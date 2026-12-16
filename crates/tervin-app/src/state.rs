@@ -1422,6 +1422,12 @@ impl AppState {
             // This binary, which answers `tervin preview` before it starts the app.
             previews: crate::drive::Previews::new(
                 std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),
+                {
+                    let store = Arc::clone(&store);
+                    Arc::new(move |record: &crate::drive::Record| {
+                        crate::drive::audit(&store, record)
+                    })
+                },
             ),
             store,
             work,

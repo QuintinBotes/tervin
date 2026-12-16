@@ -13,9 +13,15 @@ vi.mock(import("../../lib/api"), async (original) => ({
   driveStop: vi.fn(),
 }));
 
-const preview: api.PreviewRow = { id: 7, address: "127.0.0.1:5173", driving: null };
+const preview: api.PreviewRow = {
+  id: 7,
+  address: "http://127.0.0.1:5173",
+  opened: "http://127.0.0.1:5173/checkout",
+  driving: null,
+};
 const driver = { thread_id: "abcd1234-second", name: "Claude Code · Thread abcd1234", session: 2 };
-const driven = { ...preview, driving: driver };
+// A grant opens a new window on the same page (security design D4); the first stays as it was.
+const driven = { ...preview, id: 8, driving: driver };
 
 function thread(id: string, running: boolean): ThreadView {
   return {
@@ -64,11 +70,11 @@ it("the_main_window_names_the_thread_driving_and_draws_stop", async () => {
   render(<AgentsSurface />);
   const group = within(await screen.findByRole("region", { name: "Previews" }));
   expect(screen.getByRole("heading", { name: /^Previews\s*1$/ })).toBeTruthy();
-  expect(group.getByText(preview.address)).toBeTruthy();
+  expect(group.getByText(preview.opened)).toBeTruthy();
   expect(group.getByText("Claude Code · Thread abcd1234 is driving this page")).toBeTruthy();
   expect(group.queryByText("Let an agent drive")).toBeNull();
   await act(async () => fireEvent.click(group.getByRole("button", { name: "Stop" })));
-  expect(api.driveStop).toHaveBeenCalledExactlyOnceWith(preview.id);
+  expect(api.driveStop).toHaveBeenCalledExactlyOnceWith(driven.id);
   expect(api.driveList).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Previews")).toBeNull();
 });
@@ -76,10 +82,14 @@ it("the_main_window_names_the_thread_driving_and_draws_stop", async () => {
 it("the_grant_sheet_names_the_address_and_what_the_page_may_send_on", async () => {
   const sheet = await openSheet();
   expect(screen.getByText("No agent is driving this page")).toBeTruthy();
+  expect(sheet.getByText(preview.opened)).toBeTruthy();
+  expect(sheet.getByText(/Start opens a new window on this page for the Thread you choose/i)).toBeTruthy();
   expect(sheet.getByText(preview.address)).toBeTruthy();
-  expect(sheet.getByText(/click, type and go to other pages at that address/i)).toBeTruthy();
-  expect(sheet.getByText(/the page can send what the agent types to that address/i)).toBeTruthy();
-  expect(sheet.getByText(/Stop here or in the preview.s own bar.*closes the window/i)).toBeTruthy();
+  const told = screen.getByRole("dialog").textContent;
+  expect(told).toMatch(/keeps nothing and is signed in nowhere/i);
+  expect(told).toMatch(/click, type and go to other pages at http:\/\/127\.0\.0\.1:5173\./i);
+  expect(told).toMatch(/the page can send what the agent types to that address/i);
+  expect(sheet.getByText(/Stop here or in that window.s own bar.*closes it/i)).toBeTruthy();
   expect(sheet.getAllByRole("radio")).toHaveLength(2);
   expect(sheet.getByRole("radio", { name: "Claude Code · Thread 1234abcd" })).toBeTruthy();
   expect(sheet.getByRole("radio", { name: driver.name })).toBeTruthy();
@@ -101,13 +111,18 @@ it("start_grants_the_chosen_thread_and_nothing_else", async () => {
   expect(start.hasAttribute("disabled")).toBe(true);
   fireEvent.click(sheet.getByRole("radio", { name: driver.name }));
   expect(api.driveGrant).not.toHaveBeenCalled();
-  vi.mocked(api.driveList).mockResolvedValue([driven]);
+  let finishPoll!: (rows: api.PreviewRow[]) => void;
+  vi.mocked(api.driveList).mockReturnValue(new Promise((resolve) => { finishPoll = resolve; }));
   await act(async () => fireEvent.click(start));
   expect(api.driveGrant).toHaveBeenCalledExactlyOnceWith(preview.id, driver.thread_id);
   expect(api.driveStop).not.toHaveBeenCalled();
   expect(api.driveList).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("dialog")).toBeNull();
+  // Before the next list arrives, both windows are already shown.
   expect(screen.getByText(`${driver.name} is driving this page`)).toBeTruthy();
+  expect(screen.getByText("No agent is driving this page")).toBeTruthy();
+  await act(async () => finishPoll([preview, driven]));
+  expect(screen.getByRole("heading", { name: /^Previews\s*2$/ })).toBeTruthy();
 });
 
 it("no_running_thread_means_nothing_to_start", async () => {
@@ -147,7 +162,7 @@ it("a_preview_closed_in_its_own_window_disappears_on_the_next_poll", async () =>
   vi.mocked(api.driveList).mockResolvedValueOnce([driven]).mockResolvedValue([]);
   const view = render(<AgentsSurface />);
   await act(async () => vi.advanceTimersByTimeAsync(2999));
-  expect(screen.getByText(preview.address)).toBeTruthy();
+  expect(screen.getByText(preview.opened)).toBeTruthy();
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(screen.queryByText("Previews")).toBeNull();
   view.unmount();
@@ -168,4 +183,10 @@ it("a_poll_started_before_stop_cannot_bring_the_preview_back", async () => {
   expect(api.driveList).toHaveBeenCalledTimes(3);
   await act(async () => finishPoll([driven]));
   expect(screen.queryByText("Previews")).toBeNull();
+});
+
+it("a_list_that_cannot_be_read_says_so_even_with_no_preview_shown", async () => {
+  vi.mocked(api.driveList).mockRejectedValue({ code: "io", message: "The previews could not be listed." });
+  render(<AgentsSurface />);
+  expect((await screen.findByRole("alert")).textContent).toBe("The previews could not be listed.");
 });

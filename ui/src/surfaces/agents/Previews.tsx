@@ -18,7 +18,9 @@ export function Previews() {
   const threads = useWorkspace((s) => s.threads);
   const [asking, setAsking] = useState<number | null>(null);
   const preview = rows.find((row) => row.id === asking && !row.driving);
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return error ? <p role="alert" className="m-0 text-sm text-destructive">{error}</p> : null;
+  }
 
   function showSheet(id: number | null) {
     clearError();
@@ -29,15 +31,15 @@ export function Previews() {
     <>
       <GroupHeading label="Previews" count={rows.length} />
       <section aria-label="Previews" className="flex flex-col rounded-xl border bg-card text-card-foreground">
-        {rows.map(({ id, address, driving }) => (
+        {rows.map(({ id, opened, driving }) => (
           <div
             key={id}
             role="group"
-            aria-label={address}
+            aria-label={opened}
             className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-3.5 py-3 first:border-t-0"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">
-              <span className="font-mono text-sm">{address}</span>
+              <span className="font-mono text-sm">{opened}</span>
               <span className="text-xs text-muted-foreground">
                 {driving ? `${driving.name} is driving this page` : "No agent is driving this page"}
               </span>
@@ -65,6 +67,7 @@ export function Previews() {
       {preview && (
         <PreviewGrantSheet
           address={preview.address}
+          opened={preview.opened}
           threads={Object.values(threads)
             .filter((thread) => thread.info?.running && thread.paneId == null)
             .map((thread) => ({

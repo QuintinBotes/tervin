@@ -674,14 +674,18 @@ fn act(view: &wry::WebView, sites: &[Site], told: &control::Told, generation: u6
         return refused;
     }
     match &told.message {
-        Message::Navigate { to } if may_navigate(to, sites) => match view.load_url(to) {
-            Ok(()) => Reply::Dispatched,
-            Err(e) => Reply::Refused {
-                reason: format!("the page could not be asked to go there: {e}"),
+        // The address as `check` read it, so what was checked is what is loaded.
+        Message::Navigate { to } => match control::destination(to) {
+            Ok(to) if may_navigate(to.as_str(), sites) => match view.load_url(to.as_str()) {
+                Ok(()) => Reply::Dispatched,
+                Err(e) => Reply::Refused {
+                    reason: format!("the page could not be asked to go there: {e}"),
+                },
             },
-        },
-        Message::Navigate { to } => Reply::Refused {
-            reason: refusal(to),
+            Ok(to) => Reply::Refused {
+                reason: refusal(to.as_str()),
+            },
+            Err(refused) => refused,
         },
         // 044 T013 to T018 build these, each behind Rules in the main app.
         _ => Reply::Refused {
@@ -713,18 +717,21 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                 .map_err(|e| format!("could not open the page: {e}"))?;
             Ok(ready)
         });
+    let mut channel = control;
     let ready = match opened {
         Ok(ready) => ready,
         Err(problem) => {
             eprintln!("tervin preview: {problem}");
+            // The app that opened it is waiting to hear, and tells the person why.
+            say(&mut channel, &Said::Failed { reason: problem });
             return crate::cli::EXIT_FAILED;
         }
     };
     ready.window.set_visible(true);
+    say(&mut channel, &Said::Ready);
 
     let mut shown = url;
     let mut said = HashSet::new();
-    let mut channel = control;
     // The session driving this window, and the document now shown: a navigation counts one.
     let mut driving: Option<u64> = None;
     let mut generation = 0u64;
@@ -778,13 +785,21 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                         &mut channel,
                         &Said::Reply {
                             session: told.session,
+                            seq: told.seq,
                             reply,
                         },
                     );
                 }
             },
             Event::UserEvent(Told::Unreadable(reply)) => {
-                say(&mut channel, &Said::Reply { session: 0, reply });
+                say(
+                    &mut channel,
+                    &Said::Reply {
+                        session: 0,
+                        seq: 0,
+                        reply,
+                    },
+                );
             }
             Event::UserEvent(Told::StopPressed) => {
                 if let Some(session) = driving {

@@ -36,6 +36,10 @@ pub const LONGEST_ADDRESS: usize = 2048;
 #[serde(deny_unknown_fields)]
 pub struct Told {
     pub session: u64,
+    /// Which message of the session this is, echoed in the reply, so an answer that comes
+    /// after its asker gave up is never taken for the next one's.
+    #[serde(default)]
+    pub seq: u64,
     /// The document the action was addressed to, where it was addressed to one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<u64>,
@@ -106,8 +110,16 @@ pub enum Reply {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "said", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Said {
-    /// The answer to the last message of `session`.
-    Reply { session: u64, reply: Reply },
+    /// The page is loading and the window is up: the preview opened.
+    Ready,
+    /// The window could not be opened, and why; the process ends after saying it.
+    Failed { reason: String },
+    /// The answer to message `seq` of `session`.
+    Reply {
+        session: u64,
+        seq: u64,
+        reply: Reply,
+    },
     /// The person pressed Stop in the preview's own bar.
     StoppedHere { session: u64 },
 }
@@ -230,6 +242,7 @@ mod tests {
     fn action(message: Message) -> Told {
         Told {
             session: 1,
+            seq: 1,
             generation: Some(3),
             message,
         }
@@ -331,10 +344,26 @@ mod tests {
                     | Reply::PageText { .. }
                     | Reply::PageRows { .. } => {}
                 }
-                Said::Reply { session: 1, reply }
+                Said::Reply {
+                    session: 1,
+                    seq: 1,
+                    reply,
+                }
             })
             .collect();
         all.push(Said::StoppedHere { session: 1 });
+        all.push(Said::Ready);
+        all.push(Said::Failed {
+            reason: "no".into(),
+        });
+        for said in &all {
+            match said {
+                Said::Ready
+                | Said::Failed { .. }
+                | Said::Reply { .. }
+                | Said::StoppedHere { .. } => {}
+            }
+        }
         all
     }
 
@@ -427,6 +456,7 @@ mod tests {
         // What addresses no element needs no generation.
         let stop = Told {
             session: 1,
+            seq: 2,
             generation: None,
             message: Message::Stop,
         };

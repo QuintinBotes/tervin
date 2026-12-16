@@ -3510,7 +3510,10 @@ export const threadEvents = (threadId: string, limit: number) =>
 
 export interface PreviewRow {
   id: number;
+  /** Scheme, host and port: what the grant may reach. */
   address: string;
+  /** The page as first opened; a grant opens its new window here. */
+  opened: string;
   driving: { thread_id: string; name: string; session: number } | null;
 }
 

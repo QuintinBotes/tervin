@@ -36,9 +36,10 @@ export function useDrive() {
     setError(null);
     try {
       const updated = await request;
+      // A grant answers with a new window (security design D4) and leaves the first open.
       setRows((current) =>
         updated
-          ? current.map((row) => (row.id === previewId ? updated : row))
+          ? [...current.filter((row) => row.id !== updated.id), updated]
           : current.filter((row) => row.id !== previewId),
       );
       return true;

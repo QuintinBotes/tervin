@@ -3052,8 +3052,12 @@ number typed at a prompt opens no window. The page still has no route to the hos
 read on a thread of the preview's own and posted to its loop, and the view registers no handler.
 What crosses it is a closed list of JSON lines, `tervin-app/src/preview_control.rs`; an unknown kind
 is refused and logged. A session is granted only by `drive_grant`, the person's press in the main
-window, to one running Thread for one preview (`drive_list`, `drive_stop`); no `ctl` verb, MCP tool or
-other command makes or extends one, which `tests/preview_drive.rs` holds by reading the source.
+window, to one running Thread, and it opens a new window on the preview's page, so nothing the person
+did in the first is handed over (`drive_list`, `drive_stop`); no `ctl` verb, MCP tool or other command
+makes or extends one, which `tests/preview_drive.rs` holds by reading the source. The preview says it
+is ready, or why it could not open, before `preview_open` answers. Every grant and every end is
+recorded as an audit pair, and a grant that cannot be recorded is not taken. A sweep every five
+seconds ends a session whose Thread has stopped running or that has sat idle for thirty minutes.
 While one stands, the preview draws a bar of Tervin's own above the page, views of the window's and
 outside the web view's frame, naming the Thread and carrying Stop; Stop, there or in the main window,
 ends the session and closes the window. In this step a session can be granted, listed and stopped,

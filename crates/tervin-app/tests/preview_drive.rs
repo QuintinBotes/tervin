@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::time::{Duration, Instant};
 
-use tervin_app::drive::{PreviewRow, Previews};
+use tervin_app::drive::{PreviewRow, Previews, Record};
 use tervin_app::preview_control::{Message, Reply};
 
 /// One window at a time, for `preview_guard.rs`'s reason.
@@ -135,7 +135,10 @@ fn answer(stream: TcpStream, log: &Mutex<Vec<String>>) {
 }
 
 fn previews() -> Previews {
-    Previews::new(PathBuf::from(env!("CARGO_BIN_EXE_tervin")))
+    Previews::new(
+        PathBuf::from(env!("CARGO_BIN_EXE_tervin")),
+        Arc::new(|_: &Record| Ok(())),
+    )
 }
 
 /// Open a preview as the window does, and wait until its page has been asked for.
@@ -171,10 +174,12 @@ fn a_preview_opened_by_the_app_has_a_channel_and_one_typed_at_a_prompt_has_none_
     let previews = previews();
     let row = opened(&previews, &pages, Stdio::null());
     assert_eq!(previews.list(), vec![row.clone()]);
-    assert_eq!(row.address, format!("127.0.0.1:{}", pages.port));
+    assert_eq!(row.address, format!("http://127.0.0.1:{}", pages.port));
 
-    previews.grant_session(row.id, "a1", CLAUDE).unwrap();
-    let reply = previews.act(row.id, None, navigate(pages.at("/by-channel")));
+    // The session is a window opened for the agent on the same address (D4).
+    let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
+    assert_ne!(granted.id, row.id);
+    let reply = previews.act(granted.id, None, navigate(pages.at("/by-channel")));
     assert_eq!(reply, Ok(Reply::Dispatched));
     wait_for("the channel's navigation", 10, || {
         pages.was_asked("/by-channel")
@@ -188,7 +193,7 @@ fn a_preview_opened_by_the_app_has_a_channel_and_one_typed_at_a_prompt_has_none_
         .spawn()
         .unwrap();
     wait_for("the typed preview's page", 30, || pages.was_asked("/typed"));
-    assert_eq!(previews.list().len(), 1);
+    assert_eq!(previews.list().len(), 2);
     let _ = typed.kill();
     let _ = typed.wait();
 
@@ -206,6 +211,7 @@ fn a_preview_opened_by_the_app_has_a_channel_and_one_typed_at_a_prompt_has_none_
     );
     assert!(!pages.was_asked("/forged"));
     close(&row);
+    close(&granted);
 }
 
 /// Every production source file under `src`, with its tests and comments taken out.
@@ -305,26 +311,27 @@ fn a_stopped_session_refuses_the_next_action_and_says_who_stopped_it() {
     let pages = Pages::serve();
     let previews = previews();
     let row = opened(&previews, &pages, Stdio::null());
-    previews.grant_session(row.id, "a1", CLAUDE).unwrap();
+    let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
     previews
-        .stop(row.id, "the person, in the main window")
+        .stop(granted.id, "the person, in the main window")
         .unwrap();
     let refused = previews
-        .act(row.id, None, navigate(pages.at("/after")))
+        .act(granted.id, None, navigate(pages.at("/after")))
         .unwrap_err();
     assert!(
         refused.contains("the person, in the main window"),
         "{refused}"
     );
-    // Stop closes the window, as the person would expect of it.
-    wait_for("the preview to close", 10, || previews.list().is_empty());
+    // Stop closes the agent's window, as the person would expect of it.
+    wait_for("the preview to close", 10, || previews.list().len() == 1);
     let refused = previews
-        .act(row.id, None, navigate(pages.at("/after")))
+        .act(granted.id, None, navigate(pages.at("/after")))
         .unwrap_err();
     assert!(
         refused.contains("the person, in the main window"),
         "{refused}"
     );
+    close(&row);
 }
 
 #[test]
@@ -333,24 +340,25 @@ fn after_stop_no_further_action_reaches_the_test_server() {
     let pages = Pages::serve();
     let previews = previews();
     let row = opened(&previews, &pages, Stdio::null());
-    previews.grant_session(row.id, "a1", CLAUDE).unwrap();
+    let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
     // The control: before Stop, an action does reach it.
     assert_eq!(
-        previews.act(row.id, None, navigate(pages.at("/before"))),
+        previews.act(granted.id, None, navigate(pages.at("/before"))),
         Ok(Reply::Dispatched)
     );
     wait_for("the action before Stop", 10, || pages.was_asked("/before"));
 
     previews
-        .stop(row.id, "the person, in the main window")
+        .stop(granted.id, "the person, in the main window")
         .unwrap();
     for _ in 0..3 {
         assert!(previews
-            .act(row.id, None, navigate(pages.at("/after")))
+            .act(granted.id, None, navigate(pages.at("/after")))
             .is_err());
     }
     std::thread::sleep(Duration::from_secs(2));
     assert!(!pages.was_asked("/after"));
+    close(&row);
 }
 
 #[test]
@@ -359,22 +367,22 @@ fn closing_the_preview_ends_the_session_and_no_action_is_queued_for_the_next_one
     let pages = Pages::serve();
     let previews = previews();
     let first = opened(&previews, &pages, Stdio::null());
-    previews.grant_session(first.id, "a1", CLAUDE).unwrap();
-    unsafe { libc::kill(first.pid as libc::pid_t, libc::SIGTERM) };
+    let driven = previews.grant_session(first.id, "a1", CLAUDE).unwrap();
+    unsafe { libc::kill(driven.pid as libc::pid_t, libc::SIGTERM) };
     wait_for("the closed preview to leave the list", 10, || {
-        previews.list().is_empty()
+        previews.list().len() == 1
     });
     let refused = previews
-        .act(first.id, None, navigate(pages.at("/queued")))
+        .act(driven.id, None, navigate(pages.at("/queued")))
         .unwrap_err();
-    assert!(refused.contains("the preview was closed"), "{refused}");
+    assert!(refused.contains("the preview being closed"), "{refused}");
 
-    let next = opened(&previews, &pages, Stdio::null());
-    assert_ne!(next.id, first.id);
-    previews.grant_session(next.id, "a1", CLAUDE).unwrap();
+    let next = previews.grant_session(first.id, "a1", CLAUDE).unwrap();
+    assert_ne!(next.id, driven.id);
     std::thread::sleep(Duration::from_secs(2));
     assert!(!pages.was_asked("/queued"));
     close(&next);
+    close(&first);
 }
 
 #[test]
@@ -382,9 +390,14 @@ fn the_app_exiting_ends_the_session_and_the_preview_says_so() {
     let _one = alone();
     let pages = Pages::serve();
     let previews = previews();
+    let row = opened(&previews, &pages, Stdio::null());
     let log = tempfile::NamedTempFile::new().unwrap();
-    let row = opened(&previews, &pages, Stdio::from(log.reopen().unwrap()));
-    previews.grant_session(row.id, "a1", CLAUDE).unwrap();
+    // Every preview the app opened hears it go by the same route; this one's stderr is kept
+    // here, where the test can read what it says.
+    let watched = previews
+        .open_with(&row.opened, Stdio::from(log.reopen().unwrap()))
+        .unwrap();
+    let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
     // The app's end of every channel closes with it, as when its process ends.
     drop(previews);
     wait_for("the preview to say Tervin has gone", 10, || {
@@ -393,6 +406,8 @@ fn the_app_exiting_ends_the_session_and_the_preview_says_so() {
             .contains("Tervin has closed, so no agent can drive this page")
     });
     close(&row);
+    close(&watched);
+    close(&granted);
 }
 
 #[test]
@@ -401,14 +416,37 @@ fn a_second_session_on_one_preview_is_refused_and_names_the_first() {
     let pages = Pages::serve();
     let previews = previews();
     let row = opened(&previews, &pages, Stdio::null());
-    previews.grant_session(row.id, "a1", CLAUDE).unwrap();
-    let refused = previews.grant_session(row.id, "b2", CODEX).unwrap_err();
+    let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
+    let refused = previews.grant_session(granted.id, "b2", CODEX).unwrap_err();
     assert!(refused.contains(CLAUDE), "{refused}");
     // And a Thread drives one preview at a time.
-    let other = opened(&previews, &pages, Stdio::null());
-    let refused = previews.grant_session(other.id, "a1", CLAUDE).unwrap_err();
+    let refused = previews.grant_session(row.id, "a1", CLAUDE).unwrap_err();
     assert!(refused.contains("one at a time"), "{refused}");
-    assert_eq!(previews.list()[0].driving.as_ref().unwrap().name, CLAUDE);
+    let driven: Vec<String> = previews
+        .list()
+        .into_iter()
+        .filter_map(|r| r.driving.map(|d| d.name))
+        .collect();
+    assert_eq!(driven, [CLAUDE]);
     close(&row);
-    close(&other);
+    close(&granted);
+}
+
+#[test]
+fn a_preview_that_cannot_put_its_walls_up_tells_the_window_why() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    // Rules WebKit will not take, as `preview_guard.rs` gives them: one wall that cannot be
+    // put up. Set and put back under the one-window lock, which every test here holds.
+    std::env::set_var("TERVIN_PREVIEW_REHEARSAL", "unguarded");
+    let refused = previews.open_with(&pages.at("/"), Stdio::null());
+    std::env::set_var("TERVIN_PREVIEW_REHEARSAL", "behind");
+    let refused = refused.unwrap_err();
+    assert!(
+        refused.starts_with("The preview could not open: "),
+        "{refused}"
+    );
+    assert!(previews.list().is_empty());
+    assert!(!pages.was_asked("/"));
 }

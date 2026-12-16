@@ -16,8 +16,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-export function PreviewGrantSheet({ address, threads, error, onStart, onClose }: {
+export function PreviewGrantSheet({ address, opened, threads, error, onStart, onClose }: {
   address: string;
+  opened: string;
   threads: { id: string; name: string }[];
   error: string | null;
   onStart: (threadId: string) => Promise<boolean>;
@@ -51,11 +52,13 @@ export function PreviewGrantSheet({ address, threads, error, onStart, onClose }:
           <DialogTitle>Let an agent drive this preview</DialogTitle>
           <DialogDescription>
             <span className="mb-2 block font-mono text-foreground [overflow-wrap:anywhere]">
-              {address}
+              {opened}
             </span>
-            The agent can click, type and go to other pages at that address. The page can send
-            what the agent types to that address. Stop here or in the preview’s own bar ends
-            the session and closes the window.
+            Start opens a new window on this page for the Thread you choose. It keeps nothing and
+            is signed in nowhere. The agent can click, type and go to other pages at{" "}
+            <span className="font-mono text-foreground">{address}</span>. The page can send what
+            the agent types to that address. Stop here or in that window’s own bar ends the
+            session and closes it.
           </DialogDescription>
         </DialogHeader>
         {threads.length > 0 ? (

@@ -7843,140 +7843,88 @@ fn session_for(state: &AppState, thread_id: &str) -> Result<Arc<dyn agent_runtim
 
 /// Spec 034 FR-006, `browser_open` there: the person opens a preview from the palette, as
 /// this app's child with a channel to it (044 T008). Nothing an agent can call reaches this.
+/// Answers once the window is up, or with why it could not be.
 #[tauri::command]
-pub fn preview_open(
+pub async fn preview_open(
     state: State<'_, Arc<AppState>>,
     address: String,
 ) -> Result<crate::drive::PreviewRow> {
-    state
-        .previews
-        .open(&address)
-        .map_err(|e| CommandError::new("preview", e))
+    let state = Arc::clone(&state);
+    blocking(move || {
+        state
+            .previews
+            .open(&address)
+            .map_err(|e| CommandError::new("preview", e))
+    })
+    .await
 }
 
-/// The previews this app opened, and who is driving each. A session whose Thread has
-/// ended ends here, the first time anything looks.
+/// The previews this app opened, and who is driving each.
 #[tauri::command]
 pub fn drive_list(state: State<'_, Arc<AppState>>) -> Vec<crate::drive::PreviewRow> {
-    for row in state.previews.list() {
-        if let Some(driver) = row.driving {
-            let id = ThreadId::from_external(driver.thread_id.clone());
-            if !state.threads.read().contains_key(&id) {
-                let _ = state.previews.stop(row.id, "Tervin, when the Thread ended");
-            }
-        }
-    }
     state.previews.list()
 }
 
-/// The person lets one running Thread drive one preview (044 FR-003, security design D8).
-/// The only route to a session: no `ctl` verb, MCP tool or other command makes one, and
-/// `preview_drive.rs` holds that by reading the source. Recorded before it takes effect,
-/// and refused if it cannot be (D10).
+/// Whether a Thread is one this Tervin launched and is running now: the one test of who may
+/// be granted a session and whose session stands (D8).
+fn thread_is_running(state: &AppState, thread_id: &str) -> bool {
+    let id = ThreadId::from_external(thread_id.to_string());
+    state
+        .threads
+        .read()
+        .get(&id)
+        .is_some_and(|thread| thread.session.is_running())
+}
+
+/// End the sessions whose Thread has stopped or that have sat idle (D9). Called on a timer
+/// the app starts, so it does not wait for the window to look.
+pub fn drive_sweep(state: &AppState) {
+    state.previews.sweep(
+        |thread| thread_is_running(state, thread),
+        crate::drive::IDLE_END,
+    );
+}
+
+/// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
+/// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
+/// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
+/// records it before it takes effect, and refuses it if it cannot (D10).
 #[tauri::command]
-pub fn drive_grant(
+pub async fn drive_grant(
     state: State<'_, Arc<AppState>>,
     preview_id: u64,
     thread_id: String,
 ) -> Result<crate::drive::PreviewRow> {
-    let id = ThreadId::from_external(thread_id.clone());
-    // Only a Thread this Tervin launched and is running: its name is Tervin's to give.
-    let name = state
-        .threads
-        .read()
-        .get(&id)
-        .map(|thread| {
-            let short: String = thread_id.chars().take(8).collect();
-            format!("{} · Thread {short}", thread.identity.display_name)
-        })
-        .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
-    let address = state
-        .previews
-        .list()
-        .into_iter()
-        .find(|row| row.id == preview_id)
-        .map(|row| row.address)
-        .ok_or_else(|| CommandError::new("preview", "That preview is not open."))?;
-    let action = format!("browser grant {address} to {name}");
-    state
-        .store
-        .append_audit(
-            Some(&id),
-            "user",
-            &action,
-            "requested",
-            None,
-            Some("tervin"),
-            None,
-            None,
-            None,
-        )
-        .and_then(|_| {
-            state.store.append_audit(
-                Some(&id),
-                "user",
-                &action,
-                "decided",
-                Some("allow"),
-                Some("tervin"),
-                None,
-                None,
-                Some("granted in the main window"),
-            )
-        })
-        .map_err(|e| {
-            CommandError::new(
-                "audit",
-                format!("Not granted: it could not be recorded ({e})."),
-            )
-        })?;
-    state
-        .previews
-        .grant_session(preview_id, &thread_id, &name)
-        .map_err(|e| CommandError::new("drive", e))
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let running = thread_is_running(&state, &thread_id);
+        // A Thread this Tervin launched and is running: its name is Tervin's to give.
+        let name = state
+            .threads
+            .read()
+            .get(&ThreadId::from_external(thread_id.clone()))
+            .filter(|_| running)
+            .map(|thread| {
+                let short: String = thread_id.chars().take(8).collect();
+                format!("{} · Thread {short}", thread.identity.display_name)
+            })
+            .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
+        state
+            .previews
+            .grant_session(preview_id, &thread_id, &name)
+            .map_err(|e| CommandError::new("drive", e))
+    })
+    .await
 }
 
 /// The person's Stop in the main window: the session ends and the preview closes (D9).
-/// Stopping is never held back for want of a row; the row is written all the same.
+/// `drive.rs` records the end, and never holds Stop back for want of the row.
 #[tauri::command]
 pub fn drive_stop(state: State<'_, Arc<AppState>>, preview_id: u64) -> Result<()> {
-    let driving = state
-        .previews
-        .list()
-        .into_iter()
-        .find(|row| row.id == preview_id)
-        .and_then(|row| row.driving.map(|driver| (row.address, driver)));
     state
         .previews
         .stop(preview_id, "the person, in the main window")
-        .map_err(|e| CommandError::new("drive", e))?;
-    if let Some((address, driver)) = driving {
-        let id = ThreadId::from_external(driver.thread_id);
-        let action = format!("browser stop {address} driven by {}", driver.name);
-        let _ = state.store.append_audit(
-            Some(&id),
-            "user",
-            &action,
-            "requested",
-            None,
-            Some("tervin"),
-            None,
-            None,
-            None,
-        );
-        let _ = state.store.append_audit(
-            Some(&id),
-            "user",
-            &action,
-            "decided",
-            Some("stop"),
-            Some("tervin"),
-            None,
-            None,
-            Some("stopped in the main window"),
-        );
-    }
-    Ok(())
+        .map_err(|e| CommandError::new("drive", e))
 }
 
 #[derive(Debug, Serialize)]
