@@ -153,12 +153,29 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 8; i++) await vi.advanceTimersByTimeAsync(0);
 }
 
+/** A Block starting, in the shape and on the event the host actually sends. */
+function startBlock(command: string): api.BlockSummary {
+  const block = summary(command, {});
+  for (const sub of [...subscriptions]) {
+    if (sub.event === "block://started") sub.handler(block);
+  }
+  return block;
+}
+
 /** A Block finishing, in the shape and on the event the host actually sends. */
 function finishBlock(
   command: string,
   over: Partial<api.BlockSummary> = {},
 ): api.BlockSummary {
-  const block: api.BlockSummary = {
+  const block = summary(command, over);
+  for (const sub of [...subscriptions]) {
+    if (sub.event === "block://finished") sub.handler(block);
+  }
+  return block;
+}
+
+function summary(command: string, over: Partial<api.BlockSummary>): api.BlockSummary {
+  return {
     id: `block_${command}`,
     pane_id: BACKEND_PANE,
     thread_id: null,
@@ -184,10 +201,6 @@ function finishBlock(
     preview: "",
     ...over,
   };
-  for (const sub of [...subscriptions]) {
-    if (sub.event === "block://finished") sub.handler(block);
-  }
-  return block;
 }
 
 /** A request the rules engine would raise for this command. */
@@ -894,6 +907,25 @@ describe("running a sequence of steps in a pane", () => {
     finishBlock("echo pwd");
     expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "echo pwd" });
     expect(notRun).toHaveBeenCalledWith(5);
+  });
+
+  it("a_step_is_judged_by_the_first_command_to_start_after_it_not_the_first_to_end", async () => {
+    // #689: `echo ` was left at the prompt, so `pwd` ran as `echo pwd`; the person's own `pwd`
+    // started after it, and its Block reached the renderer first.
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      ports(),
+    );
+    await settle();
+    startBlock("echo pwd");
+    startBlock("pwd");
+    finishBlock("pwd");
+    await settle();
+    expect(writes).toEqual(["pwd\r"]);
+
+    finishBlock("echo pwd");
+    expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "echo pwd" });
+    expect(writes).toEqual(["pwd\r"]);
   });
 
   it("a_block_that_cannot_say_whether_it_succeeded_stops_the_sequence", async () => {
