@@ -7613,8 +7613,8 @@ const HANDOFF_EVENT_LIMIT: usize = 50_000;
 /// Everything from the read of the Thread to the insert of its snapshot happens while holding
 /// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
 /// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
-/// a forgotten Thread whose agent is still running goes on appending events, and those prove
-/// nothing about the record the person asked to delete.
+/// another Tervin on this database does not know this one forgot a Thread, and its agent can
+/// still append events for it, which prove nothing about the record the person asked to delete.
 ///
 /// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
 /// packet that called the agent "claude-code" would name it as nothing calls itself.

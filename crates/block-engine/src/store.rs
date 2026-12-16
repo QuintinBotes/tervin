@@ -146,6 +146,9 @@ type Result<T> = std::result::Result<T, StoreError>;
 /// The workspace database.
 pub struct Store {
     conn: parking_lot::Mutex<Connection>,
+    /// Threads forgotten in this process, asked under `conn`'s lock. An agent still running goes
+    /// on writing under its Thread's id, and would put back what was forgotten (#130).
+    forgotten: parking_lot::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Store {
@@ -177,6 +180,7 @@ impl Store {
         Self::migrate(&mut conn, Some(path))?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
+            forgotten: Default::default(),
         })
     }
 
@@ -187,6 +191,7 @@ impl Store {
         Self::migrate(&mut conn, None)?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
+            forgotten: Default::default(),
         })
     }
 
@@ -1478,6 +1483,9 @@ impl Store {
         raw_body: Option<&str>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
+        if self.was_forgotten(event.thread_id.as_ref()) {
+            return Ok(());
+        }
         let tx = conn.transaction()?;
 
         if let (Some(raw), Some(body)) = (&event.raw, raw_body) {
@@ -1924,6 +1932,9 @@ impl Store {
 
     pub fn upsert_thread(&self, thread: &tervin_core::thread::Thread) -> Result<()> {
         let conn = self.conn.lock();
+        if self.was_forgotten(Some(&thread.id)) {
+            return Ok(());
+        }
         conn.execute(
             "INSERT OR REPLACE INTO threads (id, updated_at, state, json, resume_id) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
@@ -2131,7 +2142,13 @@ impl Store {
         )?;
         tx.execute("DELETE FROM threads WHERE id = ?1", params![id.as_str()])?;
         tx.commit()?;
+        self.forgotten.lock().insert(id.as_str().to_string());
         Ok(removed)
+    }
+
+    /// Whether `thread` was forgotten, asked while holding `conn`.
+    fn was_forgotten(&self, thread: Option<&ThreadId>) -> bool {
+        thread.is_some_and(|id| self.forgotten.lock().contains(id.as_str()))
     }
 
     /// Forget every Thread. Returns how many rows were removed.
@@ -2141,6 +2158,10 @@ impl Store {
     pub fn forget_all_threads(&self) -> Result<usize> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
+        let ids = tx
+            .prepare("SELECT id FROM threads UNION SELECT thread_id FROM events WHERE thread_id IS NOT NULL")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         tx.execute(
             "DELETE FROM raw_payloads WHERE pointer IN \
              (SELECT raw_pointer FROM events WHERE raw_pointer IS NOT NULL)",
@@ -2150,6 +2171,7 @@ impl Store {
         let removed = tx.execute("DELETE FROM events", [])?;
         tx.execute("DELETE FROM threads", [])?;
         tx.commit()?;
+        self.forgotten.lock().extend(ids);
         Ok(removed)
     }
 
@@ -5132,6 +5154,36 @@ mod history_tests {
         assert!(store.search_prompts("find", 20).unwrap().is_empty());
         assert!(store.raw_payload("ptr-gone").unwrap().is_none());
         assert!(store.get_thread(&thread_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_forgotten_thread_is_not_recorded_again_by_its_agent_still_running() {
+        // #130: the event pump went on appending, and a state change upserted the row again,
+        // so the Thread came back with the rest of its conversation.
+        let store = Store::open_in_memory().unwrap();
+        let first = prompt("before forgetting", 1);
+        let id = first.thread_id.clone().unwrap();
+        let mut thread = tervin_core::thread::Thread::new(agent(), "/repo".to_string(), "t");
+        thread.id = id.clone();
+        store.upsert_thread(&thread).unwrap();
+        store.append_event(&first, None).unwrap();
+        store.forget_thread(&id).unwrap();
+
+        let mut late = prompt("after forgetting", 1);
+        late.thread_id = Some(id.clone());
+        store.append_event(&late, None).unwrap();
+        store.upsert_thread(&thread).unwrap();
+        assert!(store.get_thread(&id).unwrap().is_none());
+        assert!(store.search_prompts("forgetting", 10).unwrap().is_empty());
+
+        // Clear history fences every Thread it removed, and a new one is still recorded.
+        let other = prompt("another thread", 1);
+        store.append_event(&other, None).unwrap();
+        store.forget_all_threads().unwrap();
+        store.append_event(&other, None).unwrap();
+        assert!(store.search_prompts("another", 10).unwrap().is_empty());
+        store.append_event(&prompt("a new one", 1), None).unwrap();
+        assert_eq!(store.search_prompts("new", 10).unwrap().len(), 1);
     }
 
     #[test]
