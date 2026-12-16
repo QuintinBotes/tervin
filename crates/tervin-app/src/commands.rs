@@ -4423,6 +4423,18 @@ pub fn resolve_request(
             // and before the agent is woken: one whose job panicked leaves none (#609), one the
             // agent did not hear leaves none (#621), and one SQLite refused stands, as the
             // person's approval does (#587).
+            // What the approval owes if its adapter never says the agent heard it.
+            let unheard = AuditRecord {
+                detail: Some(UNDELIVERED_APPROVAL.to_string()),
+                call_id: call.clone(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    "tervin",
+                    &request.action,
+                    "decided",
+                    Some(UNDELIVERED),
+                )
+            };
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (rules, holds, waking, told) = (
                 Arc::clone(&state.rules),
@@ -4433,9 +4445,25 @@ pub fn resolve_request(
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
                 let deliver = || holds.release(&waking, crate::state::HeldAnswer::Approved);
-                let heard = match granted {
-                    Some(granted) => rules.put_in_force_if(granted, deliver),
-                    None => deliver(),
+                // Where the adapter reports delivery, a grant waits for its word that the agent
+                // heard the approval (#687): owed before the agent is woken, so its report finds
+                // it, and taken back if the approval reached nobody.
+                let heard = if holds.reports(&waking) {
+                    let owed = crate::state::Owed {
+                        grant: granted,
+                        unheard,
+                    };
+                    holds.owe(waking.clone(), owed);
+                    let heard = deliver();
+                    if !heard {
+                        holds.settle(&waking);
+                    }
+                    heard
+                } else {
+                    match granted {
+                        Some(granted) => rules.put_in_force_if(granted, deliver),
+                        None => deliver(),
+                    }
                 };
                 told.store(heard, std::sync::atomic::Ordering::SeqCst);
                 recorded
@@ -4555,6 +4583,9 @@ pub const DELIVERED: &str = "delivered";
 pub const UNDELIVERED: &str = "undelivered";
 const UNDELIVERED_DETAIL: &str =
     "The agent had stopped waiting for this answer, so it did not hear it and nothing ran on it.";
+/// What follows `approved` when the agent's adapter did not report passing the approval on (#500).
+const UNDELIVERED_APPROVAL: &str = "The agent may not have heard this approval: its runtime was \
+     not reported taking it on, so it is not known that the call ran on it.";
 
 /// What [`resolve_request`] answers when a decision was not put through because it was
 /// not confirmed on the sensor.

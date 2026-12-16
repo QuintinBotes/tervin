@@ -452,15 +452,71 @@ mod denial_first {
         ws: &Workspace,
         gate: &HookGate,
     ) -> (serde_json::Value, UnixStream) {
+        approved_through_the_hook_as(ws, gate, approve())
+    }
+
+    fn approved_through_the_hook_as(
+        ws: &Workspace,
+        gate: &HookGate,
+        approval: ApprovalOutcome,
+    ) -> (serde_json::Value, UnixStream) {
         std::thread::scope(|scope| {
             let asking = scope.spawn(|| ask_the_hook(gate, ASKED));
             let held = ws.held();
             assert_eq!(
-                ws.press(&held, approve()).join().unwrap()["result"],
+                ws.press(&held, approval).join().unwrap()["result"],
                 "approved"
             );
             asking.join().unwrap()
         })
+    }
+
+    fn approve_for_the_task(ws: &Workspace) -> ApprovalOutcome {
+        ApprovalOutcome::Approve {
+            scope: ApprovalScope::Task {
+                thread_id: ws.thread.clone(),
+            },
+        }
+    }
+
+    /// `ASKED` again, held briefly: what the rules then say of it.
+    fn asked_again(ws: &Workspace) -> Option<ArbiterDecision> {
+        let mut again = ws.ask(ASKED, Some(Duration::from_millis(300)));
+        ws.answer(&mut again, AT_ONCE)
+    }
+
+    #[test]
+    fn a_task_grant_its_hook_did_not_pass_on_is_not_in_force() {
+        // #687: the agent never heard the approval, so it granted nothing standing.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, gone) = approved_through_the_hook_as(&ws, &gate, approve_for_the_task(&ws));
+        drop(gone);
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "approved", "undelivered"]
+        );
+
+        let again = asked_again(&ws);
+        assert!(
+            matches!(again, Some(ArbiterDecision::Unanswered { .. })),
+            "{again:?}"
+        );
+    }
+
+    #[test]
+    fn a_task_grant_its_hook_passed_on_is_in_force() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, mut stream) = approved_through_the_hook_as(&ws, &gate, approve_for_the_task(&ws));
+        writeln!(stream, "{DELIVERED}").unwrap();
+        drop(stream);
+        std::thread::sleep(Duration::from_millis(300));
+
+        let again = asked_again(&ws);
+        assert!(matches!(again, Some(ArbiterDecision::Allow)), "{again:?}");
     }
 
     #[test]

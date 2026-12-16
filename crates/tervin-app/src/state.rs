@@ -3232,6 +3232,15 @@ pub enum HeldAnswer {
 #[derive(Default)]
 pub struct Holds {
     waiting: Mutex<HashMap<RequestId, Waiter>>,
+    /// What an approval sent to a waiter that reports delivery owes until that report (#687).
+    owed: Mutex<HashMap<RequestId, Owed>>,
+}
+
+/// An approval's grant, put in force once its agent is known to have heard it, and the row that
+/// says it did not, written otherwise (#687, #688).
+pub struct Owed {
+    pub grant: Option<rules_engine::policy::Granted>,
+    pub unheard: AuditRecord,
 }
 
 /// Kept until its request is answered, the waiter gone or not, so an answer can say whether
@@ -3246,6 +3255,8 @@ struct Waiter {
     /// The host's id for the call that is held, so the person's answer is written against
     /// that call (#303).
     call: Option<String>,
+    /// Whether its adapter says if an approval reached the agent.
+    reports: bool,
 }
 
 /// An edit kept with its hold, and the Thread that asked for it.
@@ -3282,6 +3293,7 @@ impl Holds {
                 until,
                 edit: None,
                 call: None,
+                reports: false,
             },
         );
         rx
@@ -3351,6 +3363,31 @@ impl Holds {
         }
     }
 
+    /// Note that `id`'s adapter says whether an approval reached its agent.
+    pub fn note_reports(&self, id: &RequestId) {
+        if let Some(waiter) = self.waiting.lock().get_mut(id) {
+            waiter.reports = true;
+        }
+    }
+
+    /// Whether an approval of `id` is to wait for its adapter's report before it grants anything.
+    pub fn reports(&self, id: &RequestId) -> bool {
+        self.waiting
+            .lock()
+            .get(id)
+            .is_some_and(|waiter| waiter.reports)
+    }
+
+    /// Keep what an approval of `id` owes until its report settles it.
+    pub fn owe(&self, id: RequestId, owed: Owed) {
+        self.owed.lock().insert(id, owed);
+    }
+
+    /// Take what an approval of `id` owes, once: whoever takes it settles it.
+    pub fn settle(&self, id: &RequestId) -> Option<Owed> {
+        self.owed.lock().remove(id)
+    }
+
     /// The host's call id a held request is about, while it is held.
     pub fn call(&self, id: &RequestId) -> Option<String> {
         self.waiting.lock().get(id)?.call.clone()
@@ -3385,6 +3422,25 @@ fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
             .pending_requests()
             .iter()
             .any(|request| &request.id == id)
+}
+
+/// Settle what an approval of `id` owes, if nothing has yet: its grant in force if the agent
+/// heard it, and its `undelivered` row if not (#687, #688).
+fn settle_approval(
+    holds: &Holds,
+    rules: &RulesEngine,
+    recorder: &Recorder,
+    id: &RequestId,
+    heard: bool,
+) {
+    let Some(Owed { grant, unheard }) = holds.settle(id) else {
+        return;
+    };
+    if !heard {
+        recorder.queue(move |rows| rows.audit(unheard));
+    } else if let Some(grant) = grant {
+        rules.put_in_force(grant);
+    }
 }
 
 /// Take back an answered request's banner from the recorder's queue, where its banner job runs:
@@ -3544,11 +3600,6 @@ const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runti
 const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
      reported passed on before the agent stopped waiting, so the Ledger does not record that it \
      stopped anything.";
-
-/// What the audit log says, after `approved`, of an approval its adapter did not report passing on
-/// (#500).
-const UNDELIVERED_APPROVAL: &str = "The agent may not have heard this approval: its runtime was \
-     not reported taking it on, so it is not known that the call ran on it.";
 
 impl TervinArbiter {
     async fn decide_with(
@@ -3782,23 +3833,21 @@ impl TervinArbiter {
             });
         };
 
-        // `approved` is written before the agent is woken, and this follows it when the agent's
-        // runtime is not known to have taken the answer on (#500).
+        // An approval for an adapter that reports delivery is settled on its report: a grant
+        // goes in force only once the agent heard it, and `undelivered` follows `approved`
+        // otherwise (#500, #687).
         // Not a promise: a Block's wait for the recorder to settle would wait out a client that
         // never says, and lose its Run.
-        let unheard_approval = |delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>| {
-            let row = AuditRecord {
-                detail: Some(UNDELIVERED_APPROVAL.to_string()),
-                ..decided(UNDELIVERED)
-            };
-            let recorder = Arc::clone(&self.recorder);
+        let reports = delivered.is_some();
+        let settle_on_report = |id: RequestId, delivered: DeliveryReceiver| {
+            let (holds, rules, recorder) = (
+                Arc::clone(&self.holds),
+                Arc::clone(&self.rules),
+                Arc::clone(&self.recorder),
+            );
             tokio::spawn(async move {
-                if let Some(delivered) = delivered {
-                    if delivered.await == Ok(Delivery::PassedOn) {
-                        return;
-                    }
-                }
-                recorder.queue(move |rows| rows.audit(row));
+                let heard = delivered.await == Ok(Delivery::PassedOn);
+                settle_approval(&holds, &rules, &recorder, &id, heard);
             });
         };
 
@@ -3814,6 +3863,9 @@ impl TervinArbiter {
             woken = Some(self.holds.hold(request.id.clone(), until));
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
+            }
+            if reports {
+                self.holds.note_reports(&request.id);
             }
             // With the hold, so a window that draws the request can already ask about it, and
             // only for one that is held.
@@ -3924,15 +3976,15 @@ impl TervinArbiter {
                 // a denial was sent first: that is the person's, and its delivery is reported as
                 // one this read would have been (#650).
                 let refuse_late = &refuse_once_delivered;
-                let unheard_late = &unheard_approval;
                 let mut gone = Waiting {
                     woken,
                     delivered,
                     gone: Some({
-                        let (holds, pause, recorder) = (
+                        let (holds, pause, recorder, rules) = (
                             Arc::clone(&self.holds),
                             Arc::clone(&self.pause),
                             Arc::clone(&self.recorder),
+                            Arc::clone(&self.rules),
                         );
                         let (id, limited) = (request.id.clone(), request.limit.is_some());
                         let (thread, runtime, ground) =
@@ -3961,7 +4013,7 @@ impl TervinArbiter {
                                 // person was told it stood (#660); with the wait dropped,
                                 // nothing wrote it to the agent (#500).
                                 Some(HeldAnswer::Approved) => {
-                                    unheard_late(None);
+                                    settle_approval(&holds, &rules, &recorder, &id, false);
                                     return;
                                 }
                                 _ => {}
@@ -4011,8 +4063,8 @@ impl TervinArbiter {
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
                     Some(HeldAnswer::Approved) => {
-                        if delivered.is_some() {
-                            unheard_approval(delivered);
+                        if let Some(delivered) = delivered {
+                            settle_on_report(request.id.clone(), delivered);
                         }
                         ArbiterDecision::Allow
                     }
