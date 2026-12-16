@@ -236,6 +236,9 @@ struct Origin {
     /// command instead (#666, #679): kept in its place, so the Block that would have claimed it
     /// takes it, and no other moves up. See [`Origin::claimed`].
     retired: bool,
+    /// The first Block in its pane after its write has finished: only that one ends its
+    /// runner's wait, so only that one may retire it (#679).
+    judged: bool,
 }
 
 /// A dispatch, once a Block has been recognised as it.
@@ -544,6 +547,7 @@ impl PendingOrigins {
             writing,
             reserved: false,
             retired: false,
+            judged: false,
         });
         id
     }
@@ -613,13 +617,13 @@ impl PendingOrigins {
         // its report arrives after this Block's row is written, and a person's identical line
         // may be reserved before then (#679).
         for origin in origins.iter_mut() {
-            if !origin.reserved
+            if !origin.judged
                 && origin.pane_id.as_deref() == Some(block.pane_id.as_str())
                 && block.started_at >= origin.at
-                && origin.command != block.command.trim()
                 && !matches!(origin.actor, Actor::External { .. })
             {
-                origin.retired = true;
+                origin.judged = true;
+                origin.retired |= origin.command != block.command.trim();
             }
         }
         let at = origins
@@ -1967,6 +1971,32 @@ mod tests {
             origins.settle(reserved, &pwd).map(|claimed| claimed.actor),
             Some(Actor::Trigger {
                 name: "Where".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_first_block_after_a_write_can_retire_it() {
+        // Review of fix-ledger-7, P2: B's `pwd` ran first and ended A's runner's wait as A's own,
+        // so the person's `sleep 1` after it says nothing about A's `pwd`, which then ran.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let b =
+            origins.dispatched_by_external("deploy.sh", "pwd", "/tmp/p", pane.as_str(), None, at);
+        origins.written(b);
+        dispatched_by_trigger(&origins, "A", "pwd", "/tmp/p", &pane, at);
+        assert!(origins
+            .claim(&block(&pane, "pwd", "/tmp/p", at, 10))
+            .is_some());
+        assert_eq!(
+            origins.claim(&block(&pane, "sleep 1", "/tmp/p", at, 20)),
+            None
+        );
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "pwd", "/tmp/p", at, 1_030)),
+            Some(Actor::Trigger {
+                name: "A".to_string()
             })
         );
     }

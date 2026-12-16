@@ -2629,8 +2629,8 @@ A write the shell runs as another command (`echo ` left at the prompt makes `pwd
 pwd`) fits no Block, so `steprunner`, whose first Block after the write is then another command,
 tells the host by id with `pty_write_not_run` (#666). That report comes after the other Block's row
 is written, too late when a person's identical line finishes first, so the host applies the same
-rule where Blocks finish, in the shell's order: a Block that started in the pane after the write and
-is another command retires the dispatch (#679). The dispatch is *retired*, not withdrawn: it
+rule where Blocks finish, in the shell's order: if the first Block that started in the pane after
+the write is another command, it retires the dispatch (#679). The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late or a person's identical line, and nothing
 says which (a step's stays `human`, its dispatcher either way). No other dispatch moves up to a
