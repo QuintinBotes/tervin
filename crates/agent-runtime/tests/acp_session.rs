@@ -1747,9 +1747,12 @@ async fn a_terminal_request_for_another_session_is_refused() {
         "only this session's command is asked about"
     );
     // Still running, so still this session's to read, kill and release.
+    let output = replies[6]["result"]
+        .as_object()
+        .expect("this session's output is answered");
     assert_eq!(
-        replies[6]["result"]["exitStatus"],
-        Value::Null,
+        output.get("exitStatus"),
+        Some(&Value::Null),
         "{}",
         replies[6]
     );
