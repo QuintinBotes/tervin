@@ -2903,6 +2903,8 @@ export const rulesResolve = (requestId: string, outcome: Record<string, unknown>
     command: string | null;
     origin?: number | null;
     notice?: string | null;
+    /** On a denial: whether its audit row was written (spec 016 E9). */
+    recorded?: boolean;
   }>("rules_resolve", {
     requestId,
     outcome,
@@ -2979,6 +2981,18 @@ export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
 
 /** A Stop pressed in the menu bar extra has settled, `{ threadId }`, success or failure. */
 export const THREAD_STOPPED_EVENT = "menu://thread-stopped";
+
+/**
+ * The approved `decided` row's detail when a fingerprint confirmed it: the host's
+ * `commands::TOUCH_ID_CONFIRMED`, word for word. Read only on an approved row Tervin decided.
+ */
+export const TOUCH_ID_CONFIRMED = "Confirmed with Touch ID before it was put through.";
+
+/** Whether a fingerprint confirmed this decision, as its row records it. */
+export function touchIdConfirmed(row: AuditRecord): boolean {
+  return row.phase === "decided" && row.decision === "approved" && row.authority === "tervin"
+    && row.detail === TOUCH_ID_CONFIRMED;
+}
 
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });

@@ -6,7 +6,12 @@ export const TOAST_VERBS = {
   agentLaunched: { tone: "good", verb: "View", opens: "terminal" },
   verdictRequested: { tone: "warn", verb: "Review", opens: "review" },
   approved: { tone: "good", verb: "Terminal", opens: "terminal" },
+  // Settings, because the audit log is drawn there; Decisions lists the Ledger's runs.
+  refused: { tone: "info", verb: "Audit log", opens: "settings" },
 } satisfies Record<string, { tone: ToastTone; verb: string; opens: Surface }>;
+
+/** Raised only where the host said the denial's audit row was written. */
+export const REFUSED_TEXT = "Refused. Recorded in the audit.";
 
 export function pushVerbToast(event: keyof typeof TOAST_VERBS, text: string, threadId?: string | null) {
   const { tone, verb, opens } = TOAST_VERBS[event];

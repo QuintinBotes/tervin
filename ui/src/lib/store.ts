@@ -8524,6 +8524,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           result: answered.result,
           command: answered.command,
           origin: answered.origin ?? null,
+          ...(answered.recorded === undefined ? {} : { recorded: answered.recorded }),
         },
       });
       // Asked for rather than inferred by dropping the answered request here: what is

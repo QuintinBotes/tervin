@@ -29,6 +29,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { AgentsSurface } from "./AgentsSurface";
+import { ToastHost } from "../../shell/ToastHost";
 
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
   return {
@@ -486,4 +487,28 @@ describe("The queue of decisions waiting on you", () => {
       expect(row?.textContent ?? "").not.toContain(label);
     }
   });
+});
+
+describe("a refusal's toast (spec 016 A7)", () => {
+  for (const recorded of [true, false]) {
+    it(recorded ? "a_refusal_raises_the_audit_toast" : "a_refusal_the_audit_did_not_take_raises_no_toast", async () => {
+      vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "denied", command: null, recorded });
+      vi.spyOn(api, "rulesPending").mockResolvedValue([]);
+      useWorkspace.setState({ toasts: [], surface: "agents" });
+      const container = show([request()]);
+      const host = render(<ToastHost />).getByTestId("toast-host");
+      await act(async () => {
+        fireEvent.click(container.querySelector('[data-testid="approval-inbox-deny"]')!);
+      });
+      const said = host.textContent ?? "";
+      if (!recorded) {
+        expect(said).not.toContain("Refused");
+        return;
+      }
+      expect(said).toContain("Refused. Recorded in the audit.");
+      expect(said).not.toMatch(/ledger/i);
+      fireEvent.click(host.querySelector("button")!);
+      expect(useWorkspace.getState().surface).toBe("settings");
+    });
+  }
 });

@@ -34,7 +34,7 @@ import {
 } from "../../lib/store";
 import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
-import { pushVerbToast } from "../../lib/toastverbs";
+import { pushVerbToast, REFUSED_TEXT } from "../../lib/toastverbs";
 import { placementNote } from "../../lib/placement";
 import { levelWord, roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
@@ -813,6 +813,13 @@ export function useAgents() {
             void s.resolveApproval(request.id, {
               outcome: "deny",
               reason: "Denied by the user.",
+            }).then((resolved) => {
+              const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();
+              if (!resolved || projectSwitches !== s.projectSwitches) return;
+              if (lastApprovalAnswer?.requestId === request.id && lastApprovalAnswer.result === "denied"
+                && lastApprovalAnswer.recorded === true) {
+                pushVerbToast("refused", REFUSED_TEXT);
+              }
             }),
           children: stoppable ? t("approval.dontRun") : t("approval.recordRefusal"),
         },

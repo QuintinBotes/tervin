@@ -174,6 +174,8 @@ export interface ApprovalAnswer {
   command: string | null;
   /** The dispatch an approval of a trigger's or step's request was filed as (#306). */
   origin?: number | null;
+  /** On a denial: whether the host wrote its audit row. Absent from a host that does not say. */
+  recorded?: boolean;
 }
 
 /** What a step did, once its Block arrived. */
