@@ -46,7 +46,7 @@
 //! an ACP agent blocked on `session/request_permission` waits as long as a person takes,
 //! which this gate does not.
 
-use crate::runtime::{ArbiterDecision, ArbiterRequest, PermissionArbiter};
+use crate::runtime::{ArbiterDecision, ArbiterRequest, Delivery, PermissionArbiter};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -433,11 +433,11 @@ pub trait HookHandler: Send + Sync {
     /// Asked for `PreToolUse` alone; every other event is answered by the server.
     async fn decide(&self, request: &HookRequest) -> HookDecision;
 
-    /// [`Self::decide`], told through `delivered` whether a refusal stopped the runtime.
+    /// [`Self::decide`], told through `delivered` what the gate knows of a refusal.
     async fn decide_reporting(
         &self,
         request: &HookRequest,
-        _delivered: tokio::sync::oneshot::Receiver<bool>,
+        _delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> HookDecision {
         self.decide(request).await
     }
@@ -509,7 +509,7 @@ impl HookHandler for ArbiterHandler {
     async fn decide_reporting(
         &self,
         request: &HookRequest,
-        delivered: tokio::sync::oneshot::Receiver<bool>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> HookDecision {
         let asked = ArbiterRequest {
             thread_id: &self.thread_id,
@@ -728,10 +728,16 @@ async fn serve_one(
     };
     let sent = respond(&mut stream, &decision, event).await;
     if let (Some(report), true) = (delivered, decision.is_deny()) {
-        // A runtime that blocks a hook that fails is stopped whatever became of the answer.
-        // One that lets the call run is stopped only once the client passed the refusal on.
-        let stopped = fails_closed || (sent.is_ok() && passed_on(&mut stream).await);
-        let _ = report.send(stopped);
+        // The client can still be killed after saying `delivered` and before exiting 2.
+        // Only a runtime that blocks a failed hook stops the call either way (#651).
+        let delivery = if fails_closed {
+            Delivery::Stopped
+        } else if sent.is_ok() && passed_on(&mut stream).await {
+            Delivery::PassedOn
+        } else {
+            Delivery::Unheard
+        };
+        let _ = report.send(delivery);
     }
 
     decision.is_deny().then(|| describe_action(&request))
@@ -981,8 +987,9 @@ fn answer(event: &str, reply: &Value) -> (i32, Option<String>) {
     }
 }
 
-/// The line the client sends back once it has passed a refusal on to the runtime, so the
-/// Ledger seals a refusal only where the runtime was told (#236).
+/// The line the client sends back once it has passed a refusal on to the runtime. It cannot
+/// report its own exit, so on a runtime that lets a call run this is `delivered`, never
+/// enforced (#236, #651).
 pub const DELIVERED: &str = "delivered";
 
 /// The flag that turns Tervin's own executable into the hook.
@@ -2674,7 +2681,7 @@ mod tests {
     }
 
     /// Refuses everything, and hands on what the gate reported of the refusal.
-    struct Reported(parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<bool>>>);
+    struct Reported(parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<Delivery>>>);
     #[async_trait::async_trait]
     impl HookHandler for Reported {
         async fn decide(&self, _: &HookRequest) -> HookDecision {
@@ -2683,13 +2690,13 @@ mod tests {
         async fn decide_reporting(
             &self,
             _: &HookRequest,
-            delivered: tokio::sync::oneshot::Receiver<bool>,
+            delivered: tokio::sync::oneshot::Receiver<Delivery>,
         ) -> HookDecision {
             let told = self.0.lock().take();
             tokio::spawn(async move {
-                let stopped = delivered.await.unwrap_or(false);
+                let delivery = delivered.await.unwrap_or(Delivery::Unheard);
                 if let Some(told) = told {
-                    let _ = told.send(stopped);
+                    let _ = told.send(delivery);
                 }
             });
             HookDecision::Deny {
@@ -2698,8 +2705,7 @@ mod tests {
         }
     }
 
-    /// The real client says it passed a refusal on, so a runtime that lets a call run once
-    /// its hook gives up is recorded as stopped only then (#236).
+    /// The test sees the client's exit code, but the gate only hears `delivered` (#651).
     #[tokio::test]
     async fn the_client_says_it_passed_a_refusal_on() {
         let dir = tempfile::tempdir().unwrap();
@@ -2717,7 +2723,7 @@ mod tests {
         let payload = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/tmp"}"#;
         let (code, _, stderr) = run_client_capturing(gate.socket_path(), payload).await;
         assert_eq!(code, 2, "{stderr}");
-        assert_eq!(reported.await, Ok(true));
+        assert_eq!(reported.await, Ok(Delivery::PassedOn));
     }
 
     /// A gate that panics drops the connection unanswered, and a Tervin release build aborts

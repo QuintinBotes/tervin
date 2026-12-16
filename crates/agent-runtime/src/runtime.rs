@@ -726,6 +726,17 @@ pub struct ArbiterRequest<'a> {
     pub call_id: Option<&'a str>,
 }
 
+/// What the adapter knows about a refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// The refusal is not known to have reached the runtime.
+    Unheard,
+    /// The adapter passed it on but cannot see what the runtime did with it.
+    PassedOn,
+    /// The refusal is known to have stopped the call.
+    Stopped,
+}
+
 /// Consulted when a runtime asks Tervin for permission before acting.
 ///
 /// Only some runtimes can ask. Where one can, Tervin Rules become a real gate;
@@ -735,13 +746,12 @@ pub struct ArbiterRequest<'a> {
 pub trait PermissionArbiter: Send + Sync {
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision;
 
-    /// [`Self::decide`] for an adapter that says, once it has sent a refusal on, whether the
-    /// runtime was stopped by it: `true` on `delivered`, and `false` or a dropped sender where
-    /// it may not have been. A refusal is sealed as enforced only on `true` (#236, #210).
+    /// [`Self::decide`] for an adapter that reports what became of a refusal. Only
+    /// [`Delivery::Stopped`] seals it as enforced. A dropped sender reads as [`Delivery::Unheard`].
     async fn decide_reporting(
         &self,
         request: ArbiterRequest<'_>,
-        _delivered: tokio::sync::oneshot::Receiver<bool>,
+        _delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> ArbiterDecision {
         self.decide(request).await
     }

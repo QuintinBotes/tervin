@@ -261,10 +261,27 @@ mod denial_first {
 
         assert_eq!(reply["exit_code"], 2, "{reply}");
         drop(held);
-        assert_eq!(ws.recorded(), ["requested", "denied"]);
-        let runs = ws.runs(1);
-        assert_eq!(runs.len(), 1, "the ledger's half of the refusal: {runs:?}");
-        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "denied", "delivered"]
+        );
+    }
+
+    #[test]
+    fn a_rules_denial_an_older_runtime_was_told_is_delivered_and_not_sealed_as_enforced() {
+        // #651: its client said `delivered` and can still be killed before it exits 2, and
+        // Tervin does not see which.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        assert_eq!(call_the_hook(&gate, REFUSED)["exit_code"], 2);
+
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "denied", "delivered"]
+        );
+        let runs = ws.state.store.recent_runs(10).unwrap();
+        assert!(runs.is_empty(), "sealed as enforced: {runs:?}");
     }
 
     #[test]
@@ -290,7 +307,7 @@ mod denial_first {
     }
 
     #[test]
-    fn a_rules_denial_its_hook_passed_on_late_is_still_enforced() {
+    fn a_rules_denial_its_hook_passed_on_late_is_still_delivered() {
         // A client descheduled past a second still passes the refusal on in time.
         let ws = Workspace::open();
         let (gate, _dir) = ws.gate(Duration::from_secs(60));
@@ -299,9 +316,10 @@ mod denial_first {
         std::thread::sleep(Duration::from_millis(1500));
         writeln!(stream, "{DELIVERED}").unwrap();
 
-        let runs = ws.runs(1);
-        assert_eq!(runs.len(), 1, "{runs:?}");
-        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "denied", "delivered"]
+        );
     }
 
     #[test]
@@ -318,10 +336,10 @@ mod denial_first {
     }
 
     #[test]
-    fn a_persons_denial_its_hook_passed_on_writes_a_refusal_run() {
+    fn a_persons_denial_a_blocking_runtime_was_sent_writes_a_refusal_run() {
         // #210.
         let ws = Workspace::open();
-        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+        let (gate, _dir) = ws.gate_on(Duration::from_secs(60), true);
 
         std::thread::scope(|scope| {
             let hook = scope.spawn(|| call_the_hook(&gate, ASKED));
@@ -390,7 +408,10 @@ mod denial_first {
             reply.to_string().contains("Not on this machine."),
             "{reply}"
         );
-        assert_eq!(ws.recorded(), ["requested", "held", "denied"]);
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "held", "denied", "delivered"]
+        );
     }
 
     #[test]

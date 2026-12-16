@@ -2945,11 +2945,12 @@ anything can answer it. At quit the recorder stops queueing behind the wait: a d
 waits for its own row before it is sent, so none is delivered and lost (#523).
 
 **A refusal is sealed in the Ledger once it is known to have stopped the call.** Claude Code's hook
-reports it through `PermissionArbiter::decide_reporting`: a runtime given `onFailure: "block"` is
-stopped either way, and an older one only once the hook's own client says it passed the refusal on
-(`DELIVERED`). Until then the arbiter writes the audit row and no Run, and a refusal never reported
-passed on is an `undelivered` row instead of `enforced_deny` (#236). A person's denial of a held
-request gets its Run the same way (#210). Other adapters do not report yet: a rule's denial is
+reports what it knows through `PermissionArbiter::decide_reporting`. Only a runtime given
+`onFailure: "block"` gets an `enforced_deny` Run, since it blocks the call even if the hook fails.
+On an older runtime Tervin writes a `delivered` audit row if the client reports passing the refusal
+on, or an `undelivered` row otherwise (#236). It writes no Run in either case. Even after receiving
+`delivered`, Tervin cannot see whether the client exited 2 (#651). The same holds for a person's
+denial of a held request (#210). Other adapters do not report yet. For those, a rule's denial is
 sealed when decided, as before, and a person's denial writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this

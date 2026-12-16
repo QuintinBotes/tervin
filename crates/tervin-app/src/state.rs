@@ -5,8 +5,11 @@
 //! does not know what a pane is. This module is the only place they meet, which
 //! is what keeps the dependency graph a tree rather than a web.
 
+use crate::commands::{DELIVERED, UNDELIVERED};
 use crate::recorder::{audit_row, Recorder};
-use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, PermissionArbiter};
+use agent_runtime::runtime::{
+    AgentSession, ArbiterDecision, ArbiterRequest, Delivery, PermissionArbiter,
+};
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
 use block_engine::{
@@ -3470,11 +3473,14 @@ impl PermissionArbiter for TervinArbiter {
     async fn decide_reporting(
         &self,
         request: ArbiterRequest<'_>,
-        delivered: tokio::sync::oneshot::Receiver<bool>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> ArbiterDecision {
         self.decide_with(request, Some(delivered)).await
     }
 }
+
+const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runtime, which does \
+     not report what it did with it, so the Ledger does not record that it stopped anything.";
 
 /// What the audit log says of a refusal its adapter did not report passing on (#236).
 const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
@@ -3485,7 +3491,7 @@ impl TervinArbiter {
     async fn decide_with(
         &self,
         request: ArbiterRequest<'_>,
-        delivered: Option<tokio::sync::oneshot::Receiver<bool>>,
+        delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>,
     ) -> ArbiterDecision {
         let ArbiterRequest {
             thread_id,
@@ -3678,32 +3684,32 @@ impl TervinArbiter {
                 record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
             });
         };
-        // The same half for an adapter that reports on its refusals: sealed once it says the
-        // runtime was stopped, since one that gave up first ran the call (#236, #210).
-        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<bool>| {
+        // Passing a refusal on does not prove the runtime stopped the call (#651).
+        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
             let (ground, action) = (ground.clone(), action.clone());
             // Counted from now, so a quit waits for the row this report decides.
             let promised = self.recorder.promise();
             tokio::spawn(async move {
-                let stopped = delivered.await.unwrap_or(false);
+                let delivery = delivered.await.unwrap_or(Delivery::Unheard);
                 promised.queue(move |rows| {
-                    if stopped {
-                        let gate = Gate::EnforcedDeny;
-                        record_refusal(
+                    let audit = |word, detail: &str| {
+                        rows.audit(AuditRecord {
+                            detail: Some(detail.to_string()),
+                            ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(word))
+                        });
+                    };
+                    match delivery {
+                        Delivery::Stopped => record_refusal(
                             &rows.store,
                             &thread_id,
                             &runtime_id,
                             &action,
                             &ground,
-                            gate,
-                        );
-                    } else {
-                        let not = crate::commands::UNDELIVERED;
-                        rows.audit(AuditRecord {
-                            detail: Some(UNDELIVERED_REFUSAL.to_string()),
-                            ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(not))
-                        });
+                            Gate::EnforcedDeny,
+                        ),
+                        Delivery::PassedOn => audit(DELIVERED, DELIVERED_REFUSAL),
+                        Delivery::Unheard => audit(UNDELIVERED, UNDELIVERED_REFUSAL),
                     }
                 });
             });
