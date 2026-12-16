@@ -8252,6 +8252,10 @@ where
     if let Some(said) = said {
         tracing::warn!("{said}");
     }
+    // Before the send, not after: a Task's old check results are not about the new work
+    // (#702), and a send that fails or may have gone must not leave them standing, nor may a
+    // clear that lands late erase the new turn's checks.
+    crate::gates::thread_sent(state, &to_thread);
     let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
         .await
         .map_err(|mut e| {
@@ -8266,8 +8270,6 @@ where
             }
             e
         })?;
-    // New work, queued or handed over: a Task's old check results are not about it (#702).
-    crate::gates::thread_sent(state, &to_thread);
     if let Some(receipt) = &delivered.receipt {
         emit(receipt);
     }
