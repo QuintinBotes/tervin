@@ -480,8 +480,19 @@ pub struct Status {
 impl Proofmesh {
     /// The installed program and Proofmesh's id for the project at `project`, which must be a
     /// root it knows.
-    pub(crate) fn resolve(&self, project: &Path) -> Result<(Program, PathBuf, String), Unanswered> {
-        let program = self.program.clone().map_or_else(Program::find, Ok)?;
+    ///
+    /// `probe` is false for what runs without a press, which never starts the login shell.
+    pub(crate) fn resolve(
+        &self,
+        project: &Path,
+        probe: bool,
+    ) -> Result<(Program, PathBuf, String), Unanswered> {
+        let find = if probe {
+            Program::find
+        } else {
+            Program::find_without_probe
+        };
+        let program = self.program.clone().map_or_else(find, Ok)?;
         let root = std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered)?;
         let repository = program.repository(&root, Instant::now() + LONGEST_CALL)?;
         Ok((program, root, repository))
@@ -490,7 +501,7 @@ impl Proofmesh {
     /// `proofmesh status --fresh` and `proofmesh status`, which start nothing: the first compares
     /// the working tree with the snapshot, the second names its commit and any index running.
     pub fn status(&self, project: &Path) -> Result<Status, Unanswered> {
-        let (program, _, repository) = self.resolve(project)?;
+        let (program, _, repository) = self.resolve(project, false)?;
         let deadline = Instant::now() + LONGEST_CALL;
         let fresh = program.json(
             &["status", &repository, "--fresh", "--json"],
@@ -503,11 +514,17 @@ impl Proofmesh {
         {
             return Err(failed("its answer was not about this project"));
         }
-        let (Some(snapshot), Some(current)) =
-            (fresh["snapshot_id"].as_str(), fresh["current"].as_bool())
-        else {
+        let (Some(snapshot), Some(current), Some(changed)) = (
+            fresh["snapshot_id"].as_str(),
+            fresh["current"].as_bool(),
+            fresh["changed_count"].as_u64(),
+        ) else {
             return Err(failed("its answer was not one Tervin can read"));
         };
+        // An index published between the two reads: neither describes the snapshot now.
+        if whole["snapshot"]["id"] != snapshot {
+            return Err(failed("its snapshot changed while Tervin read it"));
+        }
         let job = whole["data"]["jobs"]
             .as_array()
             .into_iter()
@@ -515,14 +532,12 @@ impl Proofmesh {
             .find(|j| j["state"] == "running");
         Ok(Status {
             snapshot: tidy(snapshot),
-            // Only the snapshot of `status --fresh` is compared, so only its commit is named.
-            commit: (whole["snapshot"]["id"] == snapshot)
-                .then(|| whole["snapshot"]["commit"].as_str())
-                .flatten()
+            commit: whole["snapshot"]["commit"]
+                .as_str()
                 .filter(|c| (4..=64).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_hexdigit()))
                 .map(str::to_string),
             current,
-            changed: fresh["changed_count"].as_u64().unwrap_or_default(),
+            changed,
             indexing: job.map(|j| {
                 let phase = tidy(j["phase"].as_str().unwrap_or("starting"));
                 match (j["done"].as_u64(), j["total"].as_u64()) {
@@ -592,11 +607,12 @@ impl Program {
             .filter(|p| p.is_absolute())
             .ok_or_else(|| Unanswered::NotFound(located.note("proofmesh").unwrap_or_default()))?
             .to_path_buf();
-        let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let dirs = std::env::split_paths(&inherited).filter(|d| d.is_absolute());
+        // Its PATH is the one it was found on: the login shell's only where it already answered.
+        let dirs = binaries::search_dirs_without_probe();
         Ok(Self {
             path,
-            search: std::env::join_paths(dirs).unwrap_or_default(),
+            search: std::env::join_paths(dirs.iter().filter(|d| d.is_absolute()))
+                .unwrap_or_default(),
             data_dir: std::env::var_os("PROOFMESH_DATA_DIR"),
         })
     }
@@ -627,6 +643,16 @@ impl Program {
     /// whichever project it is. Not kept, because `proofmesh repo move` gives an id another
     /// root. A tenth of a second, measured with 26 registered.
     fn repository(&self, root: &Path, deadline: Instant) -> Result<String, Unanswered> {
+        self.registration(root, deadline).map(|(id, _)| id)
+    }
+
+    /// [`Self::repository`], and whether a person trusted it for build evaluation, under which
+    /// Proofmesh's index runs the repository's build and restores its packages.
+    pub(crate) fn registration(
+        &self,
+        root: &Path,
+        deadline: Instant,
+    ) -> Result<(String, bool), Unanswered> {
         let mut command = self.command();
         command.args(["repo", "list"]);
         let left = deadline.saturating_duration_since(Instant::now());
@@ -639,7 +665,7 @@ impl Program {
         String::from_utf8_lossy(&listed)
             .lines()
             .find_map(|line| repository_at(line, root))
-            .map(str::to_string)
+            .map(|(id, trusted)| (id.to_string(), trusted))
             .ok_or(Unanswered::NotRegistered)
     }
 
@@ -689,24 +715,28 @@ impl Program {
     }
 }
 
-/// The id on a line of `proofmesh repo list`, if the line is for `root`:
-/// `<id>  <name>  <root>`, and `  trusted: build evaluation` after it where a person said so.
-fn repository_at<'a>(line: &'a str, root: &str) -> Option<&'a str> {
+/// The id on a line of `proofmesh repo list`, if the line is for `root`, and whether a person
+/// trusted it for build evaluation: `<id>  <name>  <root>`, and `  trusted: build evaluation`
+/// after it where one did.
+fn repository_at<'a>(line: &'a str, root: &str) -> Option<(&'a str, bool)> {
     let mut fields = line.splitn(3, "  ");
     let id = fields.next()?;
-    if !id.starts_with("repo_") {
+    // Drawn in a command line, so its own grammar and nothing else.
+    if !id.strip_prefix("repo_").is_some_and(|rest| {
+        !rest.is_empty() && rest.len() <= 64 && rest.bytes().all(|b| b.is_ascii_alphanumeric())
+    }) {
         return None;
     }
     let _name = fields.next()?;
     let listed = fields.next()?;
     // The suffix can be part of a directory's name. Neither reading wins if both exist.
-    let matches = match listed.strip_suffix("  trusted: build evaluation") {
-        Some(short) if root == short => !Path::new(listed).is_dir(),
-        Some(short) if root == listed => !Path::new(short).is_dir(),
-        None => root == listed,
-        _ => false,
+    let trusted = match listed.strip_suffix("  trusted: build evaluation") {
+        Some(short) if root == short && !Path::new(listed).is_dir() => true,
+        Some(short) if root == listed && !Path::new(short).is_dir() => false,
+        None if root == listed => false,
+        _ => return None,
     };
-    matches.then_some(id)
+    Some((id, trusted))
 }
 
 struct Pipes {
@@ -1148,7 +1178,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         let short = parent.path().join("app");
         let long = parent.path().join("app  trusted: build evaluation");
         let line = format!("repo_1  my app  {}", long.display());
-        let at = |root: &Path| repository_at(&line, root.to_str().unwrap());
+        let at = |root: &Path| repository_at(&line, root.to_str().unwrap()).map(|(id, _)| id);
 
         std::fs::create_dir(&short).unwrap();
         assert_eq!(at(&short), Some("repo_1"));
@@ -1160,12 +1190,26 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
 
     #[test]
     fn a_repository_is_matched_by_its_whole_root() {
-        let at = |line| repository_at(line, "/code/app");
+        let at = |line| repository_at(line, "/code/app").map(|(id, _)| id);
         assert_eq!(at("repo_1  app  /code/app"), Some("repo_1"));
         assert_eq!(
             at("repo_1  my app  /code/app  trusted: build evaluation"),
             Some("repo_1")
         );
+        // #343: the watch refuses a trusted one, and draws an id only of Proofmesh's grammar.
+        assert_eq!(
+            repository_at("repo_1  app  /code/app", "/code/app"),
+            Some(("repo_1", false))
+        );
+        assert_eq!(
+            repository_at(
+                "repo_1  app  /code/app  trusted: build evaluation",
+                "/code/app"
+            ),
+            Some(("repo_1", true))
+        );
+        assert_eq!(at("repo_\u{202e}1  app  /code/app"), None);
+        assert_eq!(at("repo_  app  /code/app"), None);
         assert_eq!(at("repo_1  app  /old/code/app"), None);
         assert_eq!(at("repo_1  app  /code/app/inner"), None);
         assert_eq!(at("repo_1  app  /odd  /code/app"), None);
@@ -1273,6 +1317,13 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         let ran = proofmesh.left("ran");
         assert!(ran.contains("status repo_a --fresh --json"), "{ran}");
         assert!(!ran.contains("index") && !ran.contains("watch"), "{ran}");
+
+        // An index published between the two reads: neither describes the snapshot now.
+        proofmesh.write(
+            "status--json.json",
+            r#"{"snapshot":{"id":"snap_2","repository_id":"repo_a","commit":"0123abc"},"data":{"jobs":[]}}"#,
+        );
+        assert!(proofmesh.client.status(proofmesh.project.path()).is_err());
 
         // Another repository's answer is no answer.
         proofmesh.write(

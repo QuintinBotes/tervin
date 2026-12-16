@@ -432,6 +432,7 @@ it("offers_proofmesh_off_by_default_and_shows_what_turning_it_on_adds", async ()
     .mockResolvedValue(preview({ preview_id: "preview-2", proofmesh: { ...offered, adds: "--mcp-config '{\"mcpServers\":{}}'" } }));
   const launched = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise(() => {}));
   const fresh = vi.spyOn(api, "proofmeshFreshness").mockResolvedValue({
+    project: "/code/app",
     state: "current", line: "Proofmesh: current at 0123456.",
     watch: { command: null, running: false, note: "Off.", last: null, budget: "" },
   });

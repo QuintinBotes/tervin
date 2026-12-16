@@ -2429,6 +2429,8 @@ export const proofmeshReach = (root: string | null) =>
 
 /** Mirrors `proofmesh_watch::Freshness`: how stale Proofmesh's snapshot is, and its watch (#343). */
 export interface ProofmeshFreshness {
+  /** The project this describes; a Start names it back and is refused once another is open. */
+  project: string;
   state: "current" | "behind" | "indexing" | "failed" | "unknown";
   line: string;
   watch: { command: string | null; running: boolean; note: string; last: string | null; budget: string };
@@ -2436,8 +2438,9 @@ export interface ProofmeshFreshness {
 
 /** The open project's snapshot staleness. Starts nothing. */
 export const proofmeshFreshness = () => invoke<ProofmeshFreshness>("proofmesh_freshness");
-/** Start `proofmesh watch` for the open project; the host takes the project, never the window. */
-export const proofmeshWatchStart = () => invoke<ProofmeshFreshness>("proofmesh_watch_start");
+/** Start `proofmesh watch` for the open project; `expected` is only compared with it. */
+export const proofmeshWatchStart = (expected: string) =>
+  invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
 
 /** One conflicted region, each side's lines as git wrote them. `base` is null where git

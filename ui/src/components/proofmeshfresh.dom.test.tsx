@@ -12,6 +12,7 @@ import * as api from "../lib/api";
 import { ProofmeshFresh } from "./ProofmeshFresh";
 
 const FRESH = (over: Partial<api.ProofmeshFreshness["watch"]> = {}, line = "Proofmesh: 1 commit behind (snapshot at 0123456)."): api.ProofmeshFreshness => ({
+  project: "/code/app",
   state: "behind",
   line,
   watch: {
@@ -50,7 +51,7 @@ it("a_press_starts_the_watch_and_a_second_stops_it", async () => {
   await flush();
   fireEvent.click(screen.getByRole("button", { name: "Keep it fresh" }));
   await flush();
-  expect(start).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledWith("/code/app");
   const box = screen.getByTestId("proofmesh-fresh").textContent!;
   expect(box).toContain("Proofmesh: current at 0123456.");
   expect(box).toContain("Proofmesh said: current snap_1");
@@ -74,4 +75,21 @@ it("a_refused_start_says_why_and_a_project_proofmesh_does_not_know_cannot_be_sta
   render(<ProofmeshFresh />);
   await flush();
   expect((screen.getByRole("button", { name: "Keep it fresh" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("a_read_slower_than_the_interval_is_drawn_and_the_next_waits_for_it", async () => {
+  vi.useFakeTimers();
+  try {
+    let answer!: (value: api.ProofmeshFreshness) => void;
+    const read = vi.spyOn(api, "proofmeshFreshness").mockImplementation(() => new Promise((r) => { answer = r; }));
+    render(<ProofmeshFresh />);
+    await act(async () => { vi.advanceTimersByTime(90_000); });
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { answer(FRESH()); });
+    expect(screen.getByTestId("proofmesh-fresh").textContent).toContain("1 commit behind");
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

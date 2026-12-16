@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import * as api from "@/lib/api";
 import { describeError, useWorkspace } from "@/lib/store";
 
-/** How often the line is read again while it is on screen: `proofmesh status` reads the tree. */
+/** How long after one read ends the next starts, while it is on screen: `proofmesh status`
+ * reads the tree, and one slower than this must not be overtaken by the next. */
 const EVERY_MS = 30_000;
 
 export function ProofmeshFresh() {
@@ -32,16 +33,20 @@ export function ProofmeshFresh() {
   }
 
   useEffect(() => {
-    void take(api.proofmeshFreshness(), here);
-    const timer = setInterval(() => void take(api.proofmeshFreshness(), here), EVERY_MS);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
+    const read = () => void take(api.proofmeshFreshness(), here).finally(() => {
+      if (!gone) timer = setTimeout(read, EVERY_MS);
+    });
+    read();
+    return () => { gone = true; clearTimeout(timer); };
   }, [here]);
 
   const value = fresh?.here === here ? fresh.value : null;
   function press() {
     if (!value || busy) return;
     setBusy(true);
-    void take(value.watch.running ? api.proofmeshWatchStop() : api.proofmeshWatchStart(), here)
+    void take(value.watch.running ? api.proofmeshWatchStop() : api.proofmeshWatchStart(value.project), here)
       .finally(() => setBusy(false));
   }
 

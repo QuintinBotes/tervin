@@ -2365,10 +2365,15 @@ start nothing, and Tervin's own git for how many commits the snapshot is behind.
 `sidecars.toml` to consent to; it starts only on the person's press, for the project that is open
 (never a path the window names), shows its whole command line and Proofmesh's memory budget first,
 restarts with spec 041's backoff (1 s doubling to 60 s, stopped after five exits in ten minutes),
-and is ended with its whole process group when the person stops it, the project closes or Tervin
-quits. It gets the same cleared environment with `GIT_ALLOW_PROTOCOL=""`, and a repository whose
-own configuration names a diff program is refused before each start, as Reach refuses it. It is not
-started `--warm`: a warm adapter leaves its process group and outlives a stop.
+and is ended when the person stops it, the project closes or Tervin quits: SIGTERM first, because
+Proofmesh ends the adapters it starts in groups of their own only then, and SIGKILL to its group
+after three seconds. The group id is held, unreaped, under one lock while it is spawned, signalled
+and reaped. It gets the same cleared environment with `GIT_ALLOW_PROTOCOL=""`. Before each start,
+and every half minute while it runs, it is refused or stopped where the repository's configuration
+names a diff program (`diff.external` too, for Reach as well), where a person trusted Proofmesh to
+evaluate its build (an index would run the build and restore packages), or where the registration
+moved. A Start names the project the row was drawn for and is refused once another is open. It is
+not started `--warm`: a warm adapter leaves its group and outlives a stop.
 
 ## The ledger is a table nothing may change
 

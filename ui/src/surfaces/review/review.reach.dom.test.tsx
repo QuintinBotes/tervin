@@ -47,6 +47,7 @@ it("asks nothing until pressed, then draws each untested dependent as Proofmesh'
 it("an answer is drawn with how stale Proofmesh's snapshot is (#343)", async () => {
   vi.spyOn(api, "proofmeshReach").mockResolvedValue(REACH);
   const fresh = vi.spyOn(api, "proofmeshFreshness").mockResolvedValue({
+    project: "/code/app",
     state: "behind", line: "Proofmesh: 2 commits behind (snapshot at 1794201).",
     watch: { command: null, running: false, note: "Off.", last: null, budget: "" },
   });

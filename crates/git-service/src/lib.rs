@@ -1048,7 +1048,7 @@ impl GitService {
         Ok(none_if_empty(answer.trim()))
     }
 
-    /// The `diff.<driver>.textconv` and `diff.<driver>.command` settings the repository at
+    /// The `diff.external`, `diff.<driver>.textconv` and `diff.<driver>.command` settings the repository at
     /// `dir` sets in its own local or worktree configuration, by key. Another program that runs
     /// `git diff` here without `--no-textconv` and `--no-ext-diff` runs what they name. The
     /// person's global and system files are theirs and are not read.
@@ -1063,7 +1063,7 @@ impl GitService {
                 "--includes",
                 "--null",
                 "--get-regexp",
-                r"^diff\..+\.(textconv|command)$",
+                r"^diff\.(external|.+\.(textconv|command))$",
             ]);
         let output = output_within(dir, config, None, GIT_LIMIT)?;
         // 1 is "no such setting"; anything else unread is refused by the caller, not skipped.
