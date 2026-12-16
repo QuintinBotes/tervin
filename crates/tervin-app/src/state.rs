@@ -1750,7 +1750,7 @@ impl AppState {
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
         let worktree = thread_id.and_then(|id| self.thread_worktree(id));
-        rules_engine::Ground {
+        let ground = rules_engine::Ground {
             cwd: cwd.to_string(),
             repository: worktree.as_ref().map(|w| w.repo.display().to_string()),
             worktree_root: worktree.map(|w| w.path.display().to_string()),
@@ -1759,7 +1759,24 @@ impl AppState {
             // cached value would be wrong in the one case it matters: a process whose
             // environment was replaced after launch.
             home: std::env::var("HOME").ok().filter(|h| !h.is_empty()),
-        }
+        };
+        // Whoever stands here meets the project's own rules, opened in the window or not (#620).
+        crate::project_rules::meet(self, &ground);
+        ground
+    }
+
+    /// [`Self::ground_for`] for a line with no Thread named, such as one `tervin ctl` submits:
+    /// a `cwd` inside a Thread's worktree stands where that Thread does (#620).
+    pub fn ground_at(&self, cwd: &str) -> rules_engine::Ground {
+        let here = std::fs::canonicalize(cwd).ok();
+        let thread = here.and_then(|here| {
+            self.worktrees
+                .read()
+                .iter()
+                .find(|(_, w)| here.starts_with(&w.path))
+                .map(|(id, _)| id.clone())
+        });
+        self.ground_for(thread.as_ref(), cwd)
     }
 
     /// Whether a project index walk has been asked for and not yet finished.

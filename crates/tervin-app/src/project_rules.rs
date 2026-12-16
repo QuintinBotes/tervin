@@ -344,6 +344,48 @@ pub fn answer(
     Ok(reload_in_turn(state, &root))
 }
 
+/// Read the policy file of every project `ground` stands in, up to its repository's root, that
+/// has none of its rules in force yet, below the home directory: a Thread started in a project the window never opened
+/// meets that project's denies and asks (#620). A file read before keeps what was read then.
+pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
+    let cwd = Path::new(&ground.cwd);
+    // A Thread's worktree stands for the same place in its repository.
+    let place = ground
+        .worktree_root
+        .as_deref()
+        .zip(ground.repository.as_deref())
+        .and_then(|(worktree, repo)| {
+            let inside = std::fs::canonicalize(cwd).ok()?;
+            let inside = inside.strip_prefix(worktree).ok()?;
+            Some(Path::new(repo).join(inside))
+        })
+        .unwrap_or_else(|| cwd.to_path_buf());
+    let Ok(place) = std::fs::canonicalize(place) else {
+        return;
+    };
+    let in_force: Vec<String> = state
+        .rules
+        .rules()
+        .into_iter()
+        .filter(|r| r.source == RuleSource::Project)
+        .filter_map(|r| r.within)
+        .collect();
+    // Never the home directory or above it: a project lives below them.
+    let home = ground.home.as_deref().and_then(|h| std::fs::canonicalize(h).ok());
+    for dir in place.ancestors() {
+        if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
+            break;
+        }
+        let read = dir.to_str().is_some_and(|d| in_force.iter().any(|w| w == d));
+        if !read && block_engine::workspace_dir::policy(dir).is_some() {
+            reload(state, dir);
+        }
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+}
+
 /// Whether `rule`, a project's allow, may decide `ctx`'s action now: on this machine, in that
 /// project and not in another checkout inside it, and while the file on disk still holds the
 /// rule and the person's approval is of those bytes. Asked by the engine each time.

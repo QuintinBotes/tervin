@@ -738,9 +738,10 @@ directory cannot be placed still meets the file's denies and asks, and never its
 whole and bounded like `.tervin/Dockerfile`, with no link followed, 64 rules at most, and a file
 with one rule Tervin cannot read puts none of its rules in force. Its limits: its denies and asks
 are read at launch, when the project is opened or its `.tervin/` is answered about, and when
-Settings reads it, so a deny added between those moments is in force from the next one; while a different project is the
-window's, a Thread working in this one still meets the rules read when it was last open, and
-none if it has not been opened since Tervin started; an approved allow covers what its pattern
+Settings reads it, and the first time anything stands in a project whose file has none of its
+rules in force (a Thread started there through `tervin ctl` or a trigger, or a line submitted
+from a Thread's worktree, which stands in the repository it was cut from; #620). A deny added
+after a project's file was read is in force from the next of those moments; an approved allow covers what its pattern
 matches, so `git -C ../other …` run from inside the project meets it; and it is a `serde_norway` parse, like the
 workflows below.
 

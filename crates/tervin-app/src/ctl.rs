@@ -379,6 +379,9 @@ pub struct CtlDeps {
     /// The panes sharing a tab with this one, itself included, as the window last said, or
     /// `None` where it has not said.
     pub tab_of: TabOf,
+    /// Where a line submitted at a directory stands, for the rules: a Thread's worktree stands
+    /// in its repository, and the project there meets its own rules (#620).
+    pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
 }
 
 impl CtlDeps {
@@ -396,6 +399,7 @@ impl CtlDeps {
         let withdrawer = Arc::clone(state);
         let occupied = Arc::clone(state);
         let tabs = Arc::clone(state);
+        let grounds = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -444,6 +448,7 @@ impl CtlDeps {
                 occupied.ctl_occupied(&tervin_core::PaneId::from_external(pane_id))
             }),
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
+            ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
         }
     }
 
@@ -1461,10 +1466,13 @@ pub(crate) fn audit_pair(
 
 /// Who a submitted line is put to the rules as, standing where it would run: one place, so
 /// `try-command` answers under the context `send-text --submit` is decided under.
-fn submit_context(tool: &str, cwd: &str, host: &str) -> ActionContext {
+fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) -> ActionContext {
     let mut ctx = ActionContext::external(tool, cwd);
     // A project's allow speaks only on this machine (#101); a remote pane is not on it.
     ctx.host = host.to_string();
+    if host == "local" {
+        ctx.ground = (deps.ground)(cwd);
+    }
     // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
     ctx.ground.cwd = cwd.to_string();
     ctx
@@ -1488,7 +1496,7 @@ fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str)
     if let Some(reason) = refusal(deps, pane_id, command, true) {
         return error(reason);
     }
-    let ctx = submit_context(tool, &cwd, &host);
+    let ctx = submit_context(deps, tool, &cwd, &host);
     let preview = crate::commands::preview_line(&deps.rules, &(deps.aliases)(), command, &ctx);
     // An alias is the person's, and what it expands to can carry what they keep out of an
     // agent's sight; the answer is given, the expanded text and its reading are not.
@@ -1566,7 +1574,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let ctx = submit_context(tool, &pane.cwd, &pane.host);
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
     if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
@@ -2478,8 +2486,51 @@ mod tests {
             window: Arc::new(|_, _, _| panic!("an answer acted on the window")),
             occupied: Arc::new(|_| None),
             tab_of: Arc::new(|_| None),
+            ground: Arc::new(|cwd| rules_engine::Ground {
+                cwd: cwd.to_string(),
+                ..Default::default()
+            }),
         };
         (deps, calls)
+    }
+
+    /// A line tried at a pane in a Thread's worktree stands in the repository it was cut from,
+    /// so that project's rules meet it (#620).
+    #[test]
+    fn a_try_from_a_worktree_meets_its_repositorys_rules() {
+        let (repo, worktree) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let repo = std::fs::canonicalize(repo.path()).unwrap();
+        let worktree = std::fs::canonicalize(worktree.path()).unwrap();
+        let (mut deps, _) = recording();
+        let mut rule = rules_engine::PolicyRule::new(
+            "Keep dist",
+            rules_engine::Pattern::Prefix {
+                prefix: "rm -rf dist".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        );
+        rule.within = Some(repo.display().to_string());
+        deps.rules.add_rule(rule);
+        let at = worktree.display().to_string();
+        let row = PaneRow {
+            id: "p1".to_string(),
+            title: None,
+            cwd: at.clone(),
+            alive: Some(true),
+            supervisor_lost: None,
+            window: "main".to_string(),
+            host: "local".to_string(),
+        };
+        deps.panes = Arc::new(move || vec![row.clone()]);
+        let (wt, rp) = (at.clone(), repo.display().to_string());
+        deps.ground = Arc::new(move |cwd| rules_engine::Ground {
+            cwd: cwd.to_string(),
+            worktree_root: Some(wt.clone()),
+            repository: Some(rp.clone()),
+            ..Default::default()
+        });
+        let answer = try_command(&deps, "rm -rf dist", Some("p1"), "t");
+        assert_eq!(answer["preview"]["decision"], json!("deny"), "{answer}");
     }
 
     /// `try-command` refuses what `send-text --submit` refuses, and gives an agent the answer

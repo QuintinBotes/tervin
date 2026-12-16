@@ -644,6 +644,10 @@ mod tests {
             window: Arc::new(|_, _, _| {}),
             occupied: Arc::new(|_| None),
             tab_of: Arc::new(|_| None),
+            ground: Arc::new(|cwd| rules_engine::Ground {
+                cwd: cwd.to_string(),
+                ..Default::default()
+            }),
         };
         (deps, writes)
     }

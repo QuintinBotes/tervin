@@ -921,3 +921,77 @@ fn the_project_open_at_launch_has_its_rules_read() {
         .iter()
         .any(|r| r.source == RuleSource::Project && r.name == "No force push here"));
 }
+
+/// A project nobody opened in the window: a repository with its own `.tervin/policy.yaml`.
+fn unopened_project(ws: &Workspace) -> std::path::PathBuf {
+    let project = ws.home.path().join("elsewhere");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::create_dir_all(project.join(".tervin")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Keep dist\n    match: prefix\n    prefix: rm -rf dist\n    effect: deny\n    reason: dist is kept here.\n",
+    )
+    .unwrap();
+    std::fs::canonicalize(project).unwrap()
+}
+
+/// A Thread working in a project the window never opened meets that project's denies (#620).
+#[test]
+fn a_thread_in_a_project_never_opened_meets_its_denies() {
+    use agent_runtime::runtime::{ArbiterDecision, ArbiterRequest};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let cwd = project.join("src");
+    std::fs::create_dir_all(&cwd).unwrap();
+
+    let arbiter = ws.state.arbiter().expect("the state wired no arbiter");
+    let thread = tervin_core::ThreadId::new();
+    let input = serde_json::json!({ "command": "rm -rf dist" });
+    let decision = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(arbiter.decide(ArbiterRequest {
+            thread_id: &thread,
+            runtime_id: "claude-code",
+            tool_name: "Bash",
+            input: &input,
+            cwd: &cwd.display().to_string(),
+            wait: Some(std::time::Duration::from_millis(200)),
+            answering: tervin_core::Answering::Policy,
+        }));
+    match decision {
+        ArbiterDecision::Deny { reason } => assert_eq!(reason, "dist is kept here."),
+        other => panic!("the project's deny did not hold: {other:?}"),
+    }
+}
+
+/// A line put to the rules from a Thread's worktree stands in the repository it was cut from,
+/// so that project's rules meet it (#620, the ctl route).
+#[test]
+fn a_line_from_a_threads_worktree_meets_the_rules_of_its_repository() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let checkout = ws.home.path().join("worktrees/t1");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let checkout = std::fs::canonicalize(checkout).unwrap();
+    ws.state.worktrees.write().insert(
+        tervin_core::ThreadId::new(),
+        tervin_app::state::ThreadWorktree {
+            path: checkout.clone(),
+            cwd: checkout.clone(),
+            repo: project.clone(),
+            branch: "tervin/t1".to_string(),
+        },
+    );
+    let at = checkout.display().to_string();
+    let mut ctx = rules_engine::ActionContext::external("t", at.clone());
+    ctx.ground = ws.state.ground_at(&at);
+    let answer = tervin_app::commands::preview_line(
+        &ws.state.rules,
+        &shell_integration::ShellAliases::default(),
+        "rm -rf dist",
+        &ctx,
+    );
+    assert_eq!(answer.decision, "deny", "{answer:?}");
+}
