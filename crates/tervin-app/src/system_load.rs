@@ -405,7 +405,7 @@ fn memory() -> Result<Memory, String> {
 /// Read once and kept. The figure cannot change while the process runs, and this is on a
 /// timer: a `sysctl` per reading would be a fork for an answer that is already known.
 #[cfg(target_os = "macos")]
-fn memory_total() -> Result<u64, String> {
+pub(crate) fn memory_total() -> Result<u64, String> {
     static TOTAL: OnceLock<Result<u64, String>> = OnceLock::new();
     TOTAL
         .get_or_init(|| {

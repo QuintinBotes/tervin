@@ -316,7 +316,7 @@ const OUTBOUND: &[Site] = &[
                   something in Tervin asks it a question. That it opens no connection is \
                   its documentation's word and what `lsof` showed of one running, not \
                   something this sweep can see.",
-        carries: "over a pipe: the name of one of five read tools, and paths, lines and \
+        carries: "over a pipe: the name of one of seven read tools, and paths, lines and \
                   symbol names in the project. Its environment is cleared down to `PATH` \
                   and `PROOFMESH_DATA_DIR`.",
     },

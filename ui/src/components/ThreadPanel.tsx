@@ -3188,6 +3188,21 @@ const KIND_COLUMN = 126;
 const ROW_GAP = 6;
 const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
 
+/**
+ * The verdict of a claim the agent checked with Proofmesh's `verify_claim` (#344), as the runtime
+ * read it from the answer's structured data. Never read from what the agent wrote.
+ */
+function claimVerdict(event: api.TervinEvent): string | null {
+  if (event.payload.type !== "tool.completed") return null;
+  const { tool_name, output_summary, is_error } = event.payload as {
+    tool_name?: string;
+    output_summary?: string;
+    is_error?: boolean;
+  };
+  if (is_error !== false || !tool_name?.endsWith("__verify_claim")) return null;
+  return /^Proofmesh verdict: (supported|refuted|inconclusive|invalid)$/.exec(output_summary ?? "")?.[1] ?? null;
+}
+
 function TimelineRow({
   event,
   repeated = 1,
@@ -3228,6 +3243,7 @@ function TimelineRow({
   // payload and never from the sentence — `../lib/severity` says why, and says what
   // that costs.
   const severity = severityOf(event);
+  const verdict = claimVerdict(event);
 
   return (
     <div
@@ -3270,6 +3286,11 @@ function TimelineRow({
           </span>
         )}
         <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text">{event.summary}</span>
+        {verdict && (
+          <Badge variant="outline" data-testid="thread-event-claim">
+            {t("thread.event.claim", { verdict })}
+          </Badge>
+        )}
         {receipt !== undefined && (
           // Where the text came from and that it went; never that the agent read it.
           <span className={cn(META, "flex-none")} data-testid="thread-event-receipt">

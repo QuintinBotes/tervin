@@ -17,6 +17,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import type { useCodeMap } from "@/surfaces/graph/useCodeMap";
 import { Graph } from "./Graph";
 
@@ -50,6 +51,7 @@ export function CodeMap({ view }: { view: ReturnType<typeof useCodeMap> }) {
               {line}
             </p>
           ))}
+          {view.proofmesh && <ProofmeshFresh />}
         </section>
       )}
 

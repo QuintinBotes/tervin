@@ -2323,7 +2323,7 @@ keeps nothing. A run reuses the bounded walk's snapshot and does not follow a li
 
 `tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
 other direction from the section above and it is not general: the owner said yes to one named, local,
-stdio server and its read tools (#341), so the program's name and the five tools are constants and
+stdio server and its read tools (#341), so the program's name and the seven tools are constants and
 there is no configuration to add a second of either. A tool off the list is refused before a process
 is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
 envelope, and `freshness`, because `strict` would have Proofmesh index the project.
@@ -2339,6 +2339,65 @@ kills its child, because an answer that arrives late on a shared pipe is read as
 a project whose child failed is left alone for a second, doubling to a minute. What comes back is
 another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
 as Proofmesh's, and it changes nothing Rules decides.
+
+**Review's Reach section uses the CLI, not the server** (#340): `proofmesh completeness` and
+`proofmesh tests --changed` answer for a commit range and are not among the five tools. On a press,
+`proofmesh_reach(root)` takes the checkout Review shows, compares its HEAD with where it forked from
+the project's checkout (or, for the project, from its upstream), and asks about the project's main
+checkout, where a Task's branch is reachable, so no copy is registered or indexed in place. It may
+index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out. Proofmesh's own `git diff` reads the repository's textconv, so a repository whose local or worktree
+configuration names a `diff.<driver>.textconv` or `.command` is refused by key before Proofmesh starts.
+
+**A launch can be given `proofmesh mcp`, and only by the person** (#339). The launch preview asks
+`proofmesh repo list` whether it knows the project and the adapter whether it can take a server for
+one launch (`AgentRuntime::mcp_offer`); the draft's `proofmesh` flag is part of what the preview
+retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview showed it.
+
+**The code map's fourth source is Proofmesh's snapshot** (#345): on a press, `proofmesh export
+--format csv` into a directory of Tervin's own under the system temporary directory, read by
+`code_map.rs` as data and removed. Only the imports it resolved between two files are drawn.
+
+**`proofmesh_watch.rs` keeps the snapshot fresh as a spec 041 sidecar, and says how stale it is**
+(#343). Every place a Proofmesh answer is drawn (Reach, the code map's Proofmesh source, the launch
+row) draws `proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
+start nothing, and Tervin's own git for how many commits the snapshot is behind. Beside it, the
+`proofmesh watch <repository>` sidecar: Tervin names the program itself, so there is no
+`sidecars.toml` to consent to; it starts only on the person's press, for the project that is open
+(never a path the window names), shows its whole command line and Proofmesh's memory budget first,
+restarts with spec 041's backoff (1 s doubling to 60 s, stopped after five exits in ten minutes),
+and is ended when the person stops it, the project closes or Tervin quits: SIGTERM first, because
+Proofmesh ends the adapters it starts in groups of their own only then, and SIGKILL to its group
+after three seconds. The group id is held, unreaped, under one lock while it is spawned, signalled
+and reaped. It gets the same cleared environment with `GIT_ALLOW_PROTOCOL=""`. Before each start,
+and every half minute while it runs, it is refused or stopped where the repository's configuration
+names a diff program (`diff.external` too, for Reach as well), where a person trusted Proofmesh to
+evaluate its build (an index would run the build and restore packages), or where the registration
+moved. A Start names the project the row was drawn for and is refused once another is open. It is
+not started `--warm`: a warm adapter leaves its group and outlives a stop.
+
+**The one thing that asks is an approval** (#342). `tervin-app/src/impact.rs` says what an agent's
+file edit reaches while the question about it is on screen. The arbiter keeps the edit's file and
+text with the hold, before the request is published, and reads them no more; `approval_impact` takes
+the request's id, so no path crosses IPC. Where the Thread works is Tervin's record and never the
+directory a call names: a worktree is not a project Proofmesh knows, so its edit is asked about the
+repository Tervin recorded cutting it from (`ThreadWorktree.repo`), and a Thread that shares a
+checkout is asked about the checkout around the directory it was started in. A file outside that
+checkout draws nothing. Proofmesh says which commit it read and not whether there were changes on
+top, so the file's lines are asked about only where the agent's copy hashes to the bytes Proofmesh
+says it read (`read_evidence`'s `object_hash`); anything less is a question about the whole file,
+and the sentence says which. No `git` runs. Four seconds for all of it, and Allow and Deny wait for
+none of it.
+
+**And what a change deletes** (#344). `tervin-app/src/deletions.rs` answers `review_deletions` for
+the file open in Review: the diff is read by the host in the mode Review draws it, every
+declaration whose lines were all taken out, and whose name no added line carries, is put to
+`verify_claim` as "nothing uses it", and what uses it is named under the hunk with the removed row
+at its first line, or above the diff when no drawn hunk has it. Proofmesh's coordinates are used
+only when the sha256 of the diff's old side equals the `object_hash` of the file it read; otherwise
+the check says it read another version. A Thread's worktree is asked about as the repository Tervin
+cut it from. A claim an agent checks itself is read from a successful `verify_claim` call's
+structured answer by the Claude Code normaliser and drawn as the agent's check on that call, never
+from what the agent wrote.
 
 ## The ledger is a table nothing may change
 

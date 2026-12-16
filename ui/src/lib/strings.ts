@@ -2463,6 +2463,49 @@ export const STRINGS = {
   "tasks.reindex.failed": "The file index could not be rebuilt: {error}",
 
   // The approval drawn inside the pane where the command would run (spec 048, phase 3).
+  /** What an edit reaches (#342): Proofmesh's word, said as Proofmesh's in every sentence. */
+  "impact.dependents":
+    "{n, plural, one {# place depends} other {# places depend}} on {what}, within three steps.",
+  "impact.dependents.atLeast":
+    "At least {n, plural, one {# place depends} other {# places depend}} on {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# place} other {# places}} may depend on {what}, some found by a name match.",
+  "impact.dependents.none": "It found nothing that depends on {what}.",
+  "impact.tests": "{n, plural, one {# test runs} other {# tests run}} it.",
+  "impact.tests.atLeast": "At least {n, plural, one {# test runs} other {# tests run}} it.",
+  "impact.tests.inferred":
+    "{n, plural, one {# test} other {# tests}} may run it, some found by a name match.",
+  "impact.tests.none": "It found no test that runs it.",
+  "impact.what.file": "this file",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} and {n} more",
+  "impact.read.none_seen": "Proofmesh, reading commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, reading commit {commit}, read another version of this file than the one being edited:",
+  "impact.read.not_compared":
+    "Proofmesh, reading commit {commit}; Tervin could not tell whether it read this file as it is being edited:",
+  "impact.list.dependents": "Depends on it",
+  /**
+   * A claim the agent itself checked with Proofmesh (#344). Said as the agent's check: the
+   * verdict is what its tool answered, which Tervin did not ask for itself.
+   */
+  "thread.event.claim": "agent's Proofmesh check: {verdict}",
+  /** What a deletion leaves calling it (#344): Proofmesh's word, at the commit it read. */
+  "review.deletion.used":
+    "Proofmesh, reading commit {commit}: {n, plural, one {# place uses} other {# places use}} {name}, which this deletes:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, reading commit {commit}: something uses {name}, which this deletes, though it names no place: {why}",
+  "review.deletion.unused":
+    "Proofmesh, reading commit {commit}: nothing it can see uses {name}, which this deletes.",
+  "review.deletion.unknown":
+    "Proofmesh, reading commit {commit}, could not tell whether anything uses {name}, which this deletes.",
+  "impact.list.tests": "Tests that run it",
+  "impact.list.more": "and {n} more",
+  "impact.list.inferred": "(by a name match)",
+  "impact.list.limits": "What it says it cannot see",
+  "impact.mainCheckout":
+    "Proofmesh reads the project's main checkout, never an agent's own worktree, and may have read changes nobody has committed; only this file was compared. It changes nothing Tervin Rules decide.",
+
   "approvalCard.heading": "Agent is waiting for approval",
   // Not "waiting": Tervin could not have stopped this one, so nothing is held.
   "approvalCard.headingObserved": "Agent action observed",
@@ -2658,6 +2701,11 @@ export const STRINGS = {
   "graph.code.graph_file.show": "Show graphify-out/graph.json",
   "graph.code.graph_file.name": "graphify-out/graph.json",
   "graph.code.graph_file.does": "Reads a graph graphify wrote, as data. graphify is not run.",
+  "graph.code.proofmesh.read": "Read Proofmesh's snapshot",
+  "graph.code.proofmesh.show": "Show Proofmesh's snapshot",
+  "graph.code.proofmesh.name": "Proofmesh snapshot",
+  "graph.code.proofmesh.does":
+    "Runs proofmesh export with the proofmesh on this Mac into a temporary directory, reads the imports it resolved between files, and removes the directory. Needs the project indexed with proofmesh index.",
   "graph.code.reading": "Reading. Nothing is drawn until it answers.",
   "graph.code.drawn": "Drawn below.",
   "graph.code.listing": "Looking at this project's root.",

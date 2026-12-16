@@ -1085,3 +1085,79 @@ fn no_label_or_source_text_crosses_in_the_answer() {
         }
     }
 }
+
+/// Proofmesh's CSV export, as 0.1.0 wrote it for a two-file TypeScript repository (#345):
+/// the import it resolved between two files is a pair, and everything else is counted.
+#[test]
+fn a_proofmesh_export_draws_its_resolved_file_imports_and_counts_the_rest() {
+    let project = tempfile::tempdir().expect("temp dir");
+    let export = tempfile::tempdir().expect("temp dir");
+    std::fs::write(
+        export.path().join("metadata.json"),
+        r#"{"snapshot":"snap_ee76","commit":"179420110f9a8d413de44cf60cfb7df11895d0b7"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        export.path().join("edges.csv"),
+        "id,source,target,type,basis,resolution,reason,path,line,candidate_keys,snapshot,commit\n\
+         \"as_1\",\"file:src/b.ts\",\"file:src/a.ts\",\"imports\",\"observed\",\"resolved\",\"\",\"src/b.ts\",\"1\",\"[]\",\"snap_ee76\",\"1794\"\n\
+         \"as_2\",\"file:src/b.ts\",\"file:src/a.ts\",\"imports\",\"observed\",\"resolved\",\"\",\"src/b.ts\",\"2\",\"[\"\"a,b\"\"]\",\"snap_ee76\",\"1794\"\n\
+         \"as_3\",\"file:src/c.ts\",\"boundary:as_3\",\"imports\",\"\",\"unresolved\",\"unknown_name\",\"src/c.ts\",\"1\",\"[]\",\"snap_ee76\",\"1794\"\n\
+         \"as_4\",\"file:../out.ts\",\"file:src/a.ts\",\"imports\",\"observed\",\"resolved\",\"\",\"\",\"1\",\"[]\",\"snap_ee76\",\"1794\"\n\
+         \"as_5\",\"symbol:src/b.ts#caller\",\"symbol:src/a.ts#core\",\"calls\",\"observed\",\"resolved\",\"\",\"src/b.ts\",\"2\",\"[]\",\"snap_ee76\",\"1794\"\n",
+    )
+    .unwrap();
+    let map =
+        code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).expect("a map");
+    assert_eq!(map.source, code_map::CodeMapSource::Proofmesh);
+    assert_eq!(
+        map.cannot_tell,
+        "Proofmesh snapshot snap_ee76 at 1794201; only the imports it resolved between files are drawn"
+    );
+    assert_eq!(map.origin.program.as_deref(), Some("proofmesh"));
+    assert_eq!(map.file_pairs.len(), 1);
+    assert_eq!(
+        (
+            map.file_pairs[0].from.as_str(),
+            map.file_pairs[0].to.as_str()
+        ),
+        ("src/b.ts", "src/a.ts")
+    );
+    assert_eq!(map.file_pairs[0].relations["imports"], 2);
+    assert_eq!(map.not_drawn["imports Proofmesh did not resolve"], 1);
+    assert_eq!(
+        map.not_drawn["imports with an end in no repository file"],
+        1
+    );
+    assert_eq!(map.not_drawn["calls links between symbols"], 1);
+
+    // A file name with a line break in it is one field, not a broken record.
+    std::fs::write(
+        export.path().join("edges.csv"),
+        "source,target,type,resolution\n\"file:src/a\nb.ts\",\"file:src/a.ts\",imports,resolved\n",
+    )
+    .unwrap();
+    let map =
+        code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).expect("a map");
+    assert_eq!(map.file_pairs[0].from, "src/a\nb.ts");
+
+    // A link out of the export, or a pipe, is not read.
+    let outside = export.path().join("outside.csv");
+    std::fs::rename(export.path().join("edges.csv"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, export.path().join("edges.csv")).unwrap();
+    assert_eq!(
+        code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).unwrap_err(),
+        "Proofmesh's export has no edges.csv Tervin can read."
+    );
+    std::fs::remove_file(export.path().join("edges.csv")).unwrap();
+    assert!(std::process::Command::new("mkfifo")
+        .arg(export.path().join("edges.csv"))
+        .status()
+        .unwrap()
+        .success());
+    assert!(code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).is_err());
+
+    std::fs::remove_file(export.path().join("edges.csv")).unwrap();
+    std::fs::write(export.path().join("edges.csv"), "a,b\n").unwrap();
+    assert!(code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).is_err());
+}

@@ -897,6 +897,16 @@ impl GitService {
 
     /// Untracked files have no diff against the index, so their content is shown
     /// as an all-added diff instead of an empty one.
+    /// The bytes `path` had on the old side of a diff in `mode`: the index's for `Unstaged`,
+    /// the last commit's otherwise.
+    pub fn old_side(&self, root: &Path, mode: DiffMode, path: &str) -> Result<Vec<u8>> {
+        let spec = match mode {
+            DiffMode::Unstaged => format!(":{path}"),
+            DiffMode::Staged | DiffMode::WorkingTree => format!("HEAD:{path}"),
+        };
+        self.run_exact(root, &["cat-file", "blob", &spec])
+    }
+
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
         // `--no-index` follows a symlink, and against `/dev/null` one to a directory is read
         // as `<target>/null`: a file wherever the link points, outside the project or the
@@ -1046,6 +1056,62 @@ impl GitService {
             &["for-each-ref", "--format=%(upstream)", "--", &reference],
         )?;
         Ok(none_if_empty(answer.trim()))
+    }
+
+    /// The `diff.external`, `diff.<driver>.textconv` and `diff.<driver>.command` settings the repository at
+    /// `dir` sets in its own local or worktree configuration, by key. Another program that runs
+    /// `git diff` here without `--no-textconv` and `--no-ext-diff` runs what they name. The
+    /// person's global and system files are theirs and are not read.
+    pub fn repository_diff_programs(&self, dir: &Path) -> Result<Vec<String>> {
+        let mut config = git(dir);
+        config
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "config",
+                "--show-scope",
+                "--includes",
+                "--null",
+                "--get-regexp",
+                r"^diff\.(external|.+\.(textconv|command))$",
+            ]);
+        let output = output_within(dir, config, None, GIT_LIMIT)?;
+        // 1 is "no such setting"; anything else unread is refused by the caller, not skipped.
+        match output.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(Vec::new()),
+            _ => {
+                return Err(std::io::Error::other(
+                    "git could not read this repository's configuration",
+                )
+                .into())
+            }
+        }
+        let mut fields = output.stdout.split(|b| *b == 0);
+        let mut keys = Vec::new();
+        while let (Some(scope), Some(setting)) = (fields.next(), fields.next()) {
+            if matches!(scope, b"local" | b"worktree") {
+                let key = setting.split(|b| *b == b'\n').next().unwrap_or_default();
+                keys.push(String::from_utf8_lossy(key).into_owned());
+            }
+        }
+        Ok(keys)
+    }
+
+    /// How many commits HEAD at `root` has that `commit` does not.
+    pub fn commits_since(&self, root: &Path, commit: &str) -> Result<u64> {
+        let range = format!("{commit}..HEAD");
+        let count = self.run(root, &["rev-list", "--count", "--end-of-options", &range])?;
+        count
+            .trim()
+            .parse()
+            .map_err(|_| std::io::Error::other("git did not answer with a count").into())
+    }
+
+    /// The commit `a` and `b` last shared, as git's full id. Both are taken as values.
+    pub fn merge_base(&self, root: &Path, a: &str, b: &str) -> Result<String> {
+        self.run(root, &["merge-base", "--end-of-options", a, b])
+            .map(|sha| sha.trim().to_string())
     }
 
     /// Resolve a ref after fetch, retaining git's full commit id rather than a

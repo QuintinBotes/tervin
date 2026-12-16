@@ -920,6 +920,13 @@ the agent has no config of its own: without this, an ACP agent would have none a
 Claude Code reads its own configuration and Tervin deliberately does not add to it:
 silently changing an agent's available tools is not something a terminal should do.
 
+The one exception is a choice the person makes for one launch. Where `proofmesh` is installed and
+knows the project, the Board's launch modal offers a row, off by default: "Give this agent
+Proofmesh's code-graph tools (read-only, local)". Turned on, it gives that launch alone
+`proofmesh mcp` (its `core` read tools): `--mcp-config <json>` for Claude Code, `-c
+mcp_servers.proofmesh.…` for Codex, and one `session/new` entry for an ACP agent. The modal shows
+the exact addition, and no configuration file is written. A container launch is not offered it.
+
 Set `"disabled": true` to turn a server off without losing its configuration.
 
 A server reached over HTTP (streamable HTTP, one endpoint) takes `"type": "http"` and a `url`,

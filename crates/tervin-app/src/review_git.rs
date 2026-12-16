@@ -513,6 +513,71 @@ pub fn checkpoint_restore(
     Ok(git.restore_checkpoint(&store, &checkout.path, sha)?)
 }
 
+/// What the commits of `checkout`'s change reach, per Proofmesh (#340).
+///
+/// The change is what an agent's copy has committed since it forked from the project's
+/// checkout, or what the project's branch has committed past its upstream. Proofmesh reads
+/// commits, so what is uncommitted is said to be left out, never counted as nothing.
+pub fn reach(
+    git: &GitService,
+    proofmesh: &crate::proofmesh::Proofmesh,
+    project_root: &Path,
+    checkout: &Checkout,
+) -> Result<crate::proofmesh::Reach> {
+    let (base, head) = range(git, project_root, checkout)?;
+    // Proofmesh's own `git diff` reads the repository's textconv, so a program a cloned
+    // repository names would run on this press. The project's checkout is the one Proofmesh
+    // reads; the copy's worktree configuration is checked too.
+    let mut named = git.repository_diff_programs(project_root)?;
+    named.extend(git.repository_diff_programs(&checkout.path)?);
+    named.sort();
+    named.dedup();
+    if !named.is_empty() {
+        return Err(CommandError::new(
+            "repository_programs",
+            format!(
+                "This repository's own configuration names a diff program ({}), and Proofmesh would run it while it compares the commits. Remove the setting to check what this change reaches.",
+                named.join(", ")
+            ),
+        ));
+    }
+    let mut reach = proofmesh
+        .reach(project_root, &base, &head)
+        .map_err(|e| CommandError::new("proofmesh", e))?;
+    reach.uncommitted = !git.changed_paths(&checkout.path, None)?.is_empty();
+    Ok(reach)
+}
+
+/// The commits a checkout's change is: from where it forked to its HEAD.
+fn range(git: &GitService, project_root: &Path, checkout: &Checkout) -> Result<(String, String)> {
+    let head = git.resolve_commit(&checkout.path, "HEAD")?;
+    let base = match checkout.root {
+        Some(_) => git.merge_base(
+            project_root,
+            &head,
+            &git.resolve_commit(project_root, "HEAD")?,
+        )?,
+        None => {
+            let upstream = git
+                .resolve_commit(project_root, "@{upstream}")
+                .map_err(|_| {
+                    CommandError::new(
+                        "no_base",
+                        "Your branch has no upstream, so there is no base to compare it with.",
+                    )
+                })?;
+            git.merge_base(project_root, &head, &upstream)?
+        }
+    };
+    if base == head {
+        return Err(CommandError::new(
+            "nothing_committed",
+            "Nothing is committed here past where it forked. Proofmesh reads commits, so uncommitted work is not checked until it is committed.",
+        ));
+    }
+    Ok((base, head))
+}
+
 /// What a Task's branch is rebased onto: the commit the project's own checkout stands on,
 /// found here and never taken from the window. Only a copy Tervin cut is rebased.
 fn rebase_target(git: &GitService, project_root: &Path, checkout: &Checkout) -> Result<String> {
@@ -611,4 +676,144 @@ pub fn overlap(
             .collect(),
         unread,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    fn at(path: &Path, root: Option<&str>) -> Checkout {
+        Checkout {
+            root: root.map(str::to_string),
+            task_key: None,
+            task_id: None,
+            role_name: None,
+            thread_id: None,
+            runtime_name: None,
+            live: false,
+            path: path.to_path_buf(),
+            ended: false,
+            busy: false,
+        }
+    }
+
+    /// P1-1 of review round 1: Proofmesh's `git diff` reads the repository's own textconv,
+    /// so a cloned repository could have a press of Reach run its script.
+    #[test]
+    fn reach_refuses_a_repository_that_names_its_own_diff_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir(&project).unwrap();
+        git(&project, &["init", "-q", "-b", "main"]);
+        std::fs::write(project.join(".gitattributes"), "*.conv diff=conv\n").unwrap();
+        git(&project, &["add", "."]);
+        git(&project, &["commit", "-q", "-m", "fork"]);
+        let copy = dir.path().join("copy");
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "tervin/a",
+                copy.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(copy.join("a.conv"), "x\n").unwrap();
+        git(&copy, &["add", "."]);
+        git(&copy, &["commit", "-q", "-m", "agent"]);
+
+        let program = dir.path().join("proofmesh");
+        let listed = format!("repo_a  p  {}\n", project.canonicalize().unwrap().display());
+        std::fs::write(dir.path().join("repos"), listed).unwrap();
+        std::fs::write(
+            &program,
+            "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$1\" >> ran\nif [ \"$1\" = repo ]; then cat repos; exit 0; fi\nexit 2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let proofmesh = crate::proofmesh::Proofmesh::scripted(program);
+        let service = GitService::new();
+        let agent = at(&copy, Some(copy.to_str().unwrap()));
+        let ran = || std::fs::read_to_string(dir.path().join("ran")).unwrap_or_default();
+
+        for key in ["diff.conv.textconv", "diff.conv.command"] {
+            git(&project, &["config", "--local", key, "./conv.sh"]);
+            let refused = reach(&service, &proofmesh, &project, &agent).unwrap_err();
+            assert_eq!(refused.code, "repository_programs");
+            assert!(refused.message.contains(key), "{}", refused.message);
+            assert_eq!(ran(), "", "Proofmesh was started");
+            git(&project, &["config", "--local", "--unset", key]);
+        }
+        // Without one, Proofmesh is asked.
+        assert!(reach(&service, &proofmesh, &project, &agent).is_err());
+        assert!(ran().contains("completeness"), "{}", ran());
+    }
+
+    #[test]
+    fn a_change_is_its_commits_since_it_forked_from_the_project_or_its_upstream() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir(&project).unwrap();
+        git(&project, &["init", "-q", "-b", "main"]);
+        git(&project, &["commit", "-q", "--allow-empty", "-m", "fork"]);
+        let fork = git(&project, &["rev-parse", "HEAD"]);
+        let copy = dir.path().join("copy");
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "tervin/a",
+                copy.to_str().unwrap(),
+            ],
+        );
+        // The project moves on after the fork; the base stays where the copy forked.
+        git(&project, &["commit", "-q", "--allow-empty", "-m", "later"]);
+        let service = GitService::new();
+        let agent = at(&copy, Some(copy.to_str().unwrap()));
+        assert_eq!(
+            range(&service, &project, &agent).unwrap_err().code,
+            "nothing_committed"
+        );
+        git(&copy, &["commit", "-q", "--allow-empty", "-m", "agent"]);
+        let head = git(&copy, &["rev-parse", "HEAD"]);
+        assert_eq!(
+            range(&service, &project, &agent).unwrap(),
+            (fork.clone(), head)
+        );
+
+        let own = at(&project, None);
+        assert_eq!(range(&service, &project, &own).unwrap_err().code, "no_base");
+        git(&project, &["branch", "-q", "--set-upstream-to=tervin/a"]);
+        let mine = git(&project, &["rev-parse", "HEAD"]);
+        assert_eq!(range(&service, &project, &own).unwrap(), (fork, mine));
+    }
 }
