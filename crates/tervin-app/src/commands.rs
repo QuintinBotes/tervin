@@ -10011,7 +10011,8 @@ fn write_beside_after(
     // one leaves the save as it was before, saying so if the directory then moves.
     let aside_name = crate::work::temp_path(Path::new(""), &name.to_string_lossy());
     let aside_c = c_string(aside_name.as_os_str())?;
-    let kept = (replaces && !changed && written.is_ok())
+    let create = matches!(expected, Expected::Absent);
+    let kept = (replaces && !changed && !create && written.is_ok())
         .then(|| {
             // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
             // the call. No `AT_SYMLINK_FOLLOW`: the entry itself gets the second name.
@@ -10034,7 +10035,6 @@ fn write_beside_after(
         }
     };
 
-    let create = matches!(expected, Expected::Absent);
     let exists = |target: &Path| {
         CommandError::new(
             "already_exists",
