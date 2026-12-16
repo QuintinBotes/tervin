@@ -757,6 +757,20 @@ pub trait PermissionArbiter: Send + Sync {
     }
 }
 
+/// What a runtime's hooks ask of Tervin beyond a permission, answered from app state this
+/// crate cannot see (spec 029 R7).
+#[async_trait]
+pub trait HostHooks: Send + Sync {
+    /// Whether the agent on `thread` may mark its task `subject` complete: `Ok(None)` lets it,
+    /// `Ok(Some(reason))` refuses with what the agent is told, and `Err` says it could not
+    /// be checked.
+    async fn task_completed(
+        &self,
+        thread: &ThreadId,
+        subject: &str,
+    ) -> std::result::Result<Option<String>, String>;
+}
+
 #[derive(Debug, Clone)]
 pub enum ArbiterDecision {
     Allow,

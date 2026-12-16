@@ -428,7 +428,7 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
     world
         .state
         .work
-        .claim_task_launch(&task, &[], None, &id)
+        .claim_task_launch(&task, &[], None, &id, None)
         .expect("the claim");
     let worktree = placement.worktree().unwrap();
     world
@@ -548,7 +548,7 @@ async fn a_failed_resume_leaves_no_hold_on_its_task() {
     world
         .state
         .work
-        .claim_task_launch(&task, &[], None, &id)
+        .claim_task_launch(&task, &[], None, &id, None)
         .unwrap();
     let worktree = placement.worktree().unwrap();
     world

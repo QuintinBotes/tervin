@@ -121,6 +121,7 @@ mod ask;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub mod discovery;
 pub mod parity;
+pub mod screen;
 pub mod watch;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
@@ -391,6 +392,8 @@ pub struct CtlDeps {
     /// Where a line submitted at a directory stands, for the rules: a Thread's worktree stands
     /// in its repository, and the project there meets its own rules (#620).
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
+    /// The screens the person attached, each waiting for one `read-screen`.
+    pub screens: Arc<screen::Screens>,
 }
 
 impl CtlDeps {
@@ -458,6 +461,7 @@ impl CtlDeps {
             }),
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
+            screens: Arc::clone(&state.screens),
         }
     }
 
@@ -585,6 +589,11 @@ enum Request {
     #[serde(rename = "request-status")]
     StatusOf {
         request_id: String,
+    },
+    ReadScreen {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
     },
     FocusPane {
         pane_id: String,
@@ -1007,6 +1016,9 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             keys,
             tool,
         } => acting::send_key(deps, &pane_id, &keys, &clean(tool.as_deref().unwrap_or(""))),
+        Request::ReadScreen { pane_id, tool } => {
+            screen::read(deps, &pane_id, &clean(tool.as_deref().unwrap_or("")))
+        }
         Request::FocusPane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusPane, tool)
         }
@@ -1980,7 +1992,8 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Err(problem) => return Some(refused(&problem)),
         },
         Some(
-            verb @ (crate::cli::VERB_FOCUS_PANE
+            verb @ (crate::cli::VERB_READ_SCREEN
+            | crate::cli::VERB_FOCUS_PANE
             | crate::cli::VERB_FOCUS_TAB
             | crate::cli::VERB_CLOSE_PANE
             | crate::cli::VERB_CLOSE_TAB
@@ -2560,6 +2573,7 @@ mod tests {
                 cwd: cwd.to_string(),
                 ..Default::default()
             }),
+            screens: Arc::default(),
         };
         (deps, calls)
     }

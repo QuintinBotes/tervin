@@ -187,6 +187,7 @@ import {
 } from "../terminal/history";
 import { cardMatches, commandsMatched, firstStop, nextStop, type FindStop } from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
+import { captureScreen } from "../terminal/screen";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
 import { PaneHeader } from "../design/tervin/PaneHeader";
@@ -7660,6 +7661,21 @@ function ContextMenu({
   const s = useWorkspace();
   const chrome = useContext(PaneChromeContext);
   const keymap = useKeymap();
+  // A second right-click can replace the menu before the first status comes back.
+  const [enabledFor, setEnabledFor] = useState<ContextMenuState | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.ctlStatus().then(
+      ({ enabled }) => {
+        if (current && enabled) setEnabledFor(state);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [state]);
+
   const items: {
     label: string;
     run: () => void;
@@ -7807,6 +7823,26 @@ function ContextMenu({
     }
   }
 
+  if (enabledFor === state) {
+    items.push({
+      label: t("pane.attachScreen"),
+      run: async () => {
+        const term = terminalIn(paneId, null);
+        const backendId = backendPaneId(paneId);
+        if (!term || !backendId) {
+          s.pushNotice(t("pane.attachScreen.noTerminal"));
+          return;
+        }
+        try {
+          await api.ctlAttachScreen(backendId, captureScreen(term));
+          s.pushNotice(t("pane.attachScreen.done"));
+        } catch (error) {
+          s.pushNotice(describeError(error));
+        }
+      },
+    });
+  }
+
   return (
     <div
       className="overlay-surface"
@@ -7816,7 +7852,8 @@ function ContextMenu({
         position: "fixed",
         // Nudged inside the viewport so a menu near an edge stays reachable.
         left: Math.min(state.x, window.innerWidth - 240),
-        top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
+        // 32px a row, as the rows below are drawn, and 8px of padding.
+        top: Math.max(0, Math.min(state.y, window.innerHeight - items.length * 32 - 8)),
         minWidth: 220,
         padding: "4px 0",
         zIndex: 300,
