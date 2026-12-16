@@ -1168,6 +1168,9 @@ pub struct AppState {
     /// (#470, #471, #491). Equal ones are kept once, so this grows with the definitions
     /// and answers seen, not with the matches.
     matches: RwLock<Vec<MatchedTrigger>>,
+    /// When each trigger acted in the last minute, and the ones the loop guard has turned
+    /// off in this process. See [`AppState::guard_dispatch`].
+    loop_guard: Mutex<HashMap<GuardKey, GuardCount>>,
     /// How many answers this process has given about each project's `.tervin/`, by
     /// [`consent_key`]. A match notes the count before it reads the answer, and a write
     /// for it is refused once the count has moved: a withdrawal then stops what waits.
@@ -1458,6 +1461,7 @@ impl AppState {
             global_triggers: Mutex::new((revision, Arc::new(stored_triggers.clone()))),
             project_consent: Mutex::new(None),
             matches: RwLock::new(Vec::new()),
+            loop_guard: Mutex::new(HashMap::new()),
             consent_answers: Mutex::new(HashMap::new()),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
@@ -2222,7 +2226,7 @@ impl AppState {
     /// Called with [`trigger_change`](Self::trigger_change) held, with the revision `global`
     /// was stored or read at.
     fn put_global_in_force(&self, revision: String, global: &[Trigger]) -> Arc<ActiveTriggers> {
-        *self.global_triggers.lock() = (revision, Arc::new(global.to_vec()));
+        self.set_global_triggers(revision, Arc::new(global.to_vec()));
         // Composed with the project's, which this call did not touch and must not drop:
         // the user editing their own triggers is not an answer about the directory, and
         // a save that quietly took the project's set out of force would be one.
@@ -2288,13 +2292,30 @@ impl AppState {
         let stored = match read_triggers_at(&self.store) {
             Ok((stored, None, revision)) => {
                 let stored = Arc::new(stored);
-                *self.global_triggers.lock() = (revision, Arc::clone(&stored));
+                self.set_global_triggers(revision, Arc::clone(&stored));
                 stored
             }
             _ => Arc::clone(&self.global_triggers.lock().1),
         };
         *self.project_triggers.write() = Arc::new(project.clone());
         self.put_in_force(&stored, &project, read)
+    }
+
+    /// Replace the user's own set in force, with [`trigger_change`](Self::trigger_change) held.
+    ///
+    /// A person turning a trigger on again is the one answer to the loop guard; a save that
+    /// only leaves it on, between the trip and the guard's own write, is not.
+    fn set_global_triggers(&self, revision: String, global: Arc<Vec<Trigger>>) {
+        let before = std::mem::replace(
+            &mut *self.global_triggers.lock(),
+            (revision, Arc::clone(&global)),
+        );
+        let mut guard = self.loop_guard.lock();
+        for on in global.iter().filter(|t| t.enabled) {
+            if before.1.iter().any(|was| was.id == on.id && !was.enabled) {
+                guard.remove(&(None, on.id.clone()));
+            }
+        }
     }
 
     /// Compile both sets together, swap them in, and hand them to every open pane.
@@ -2403,6 +2424,115 @@ impl AppState {
         matches.len() - 1
     }
 
+    /// Count one action a trigger is about to carry out: a command written at a pane's
+    /// prompt, or a Thread launched.
+    ///
+    /// Counted where the action happens rather than where the match arrived, because the
+    /// renderer holds most matches back (one action per Block, a quiet time after each).
+    /// The eleventh within a minute trips the guard, and a tripped trigger is held until a
+    /// person turns it on again: the guard only ever turns a trigger off.
+    pub fn guard_dispatch(
+        &self,
+        trigger: &Trigger,
+        project: Option<&ProjectRead>,
+        now: Instant,
+    ) -> LoopGuard {
+        let mut guard = self.loop_guard.lock();
+        let count = guard.entry(guard_key(trigger, project)).or_default();
+        if count.tripped {
+            return LoopGuard::Held;
+        }
+        count
+            .recent
+            .retain(|at| now.saturating_duration_since(*at) < Duration::from_secs(60));
+        count.recent.push_back(now);
+        if count.recent.len() <= block_engine::trigger::LOOP_GUARD_PER_MINUTE as usize {
+            return LoopGuard::Pass;
+        }
+        count.tripped = true;
+        count.recent.clear();
+        let at = tervin_core::now();
+        LoopGuard::Tripped {
+            at,
+            sentence: loop_guard_sentence(trigger, at),
+        }
+    }
+
+    /// [`Self::guard_dispatch`] for the match kept under `number`, turning the trigger off
+    /// when this action trips it. The sentence refusing the action, or `None` to carry it out.
+    pub fn count_match_action(&self, number: usize) -> Option<String> {
+        let matched = self.matches.read().get(number).cloned()?;
+        match self.guard_dispatch(&matched.trigger, matched.project.as_ref(), Instant::now()) {
+            LoopGuard::Pass => None,
+            LoopGuard::Held => Some(format!(
+                "Trigger “{}” was turned off by the loop guard.",
+                matched.trigger.name
+            )),
+            LoopGuard::Tripped { at, sentence } => {
+                self.switch_off_tripped(&matched.trigger, at);
+                Some(sentence)
+            }
+        }
+    }
+
+    /// Turn off a trigger the loop guard tripped: through the save path for one from
+    /// Settings, so it stays off across a restart, and with an audit row either way.
+    pub fn switch_off_tripped(&self, trigger: &Trigger, at: tervin_core::Timestamp) {
+        let sentence = loop_guard_sentence(trigger, at);
+        if let Err(e) = self.store.append_audit(
+            None,
+            &format!("trigger “{}”", trigger.name),
+            "loop guard",
+            "decided",
+            Some("off"),
+            Some("tervin"),
+            None,
+            None,
+            Some(&sentence),
+        ) {
+            tracing::warn!("the loop guard's audit row was not written: {e}");
+        }
+        // A project's trigger is its file's, which Tervin does not write: it stays held in
+        // this process instead.
+        if trigger.source != TriggerSource::Global {
+            return;
+        }
+        // Read again for each try, so a save in between is laid under this one rather
+        // than replaced by it (#494). A tripped trigger is held here whether or not this
+        // lands, and the refusal saying so is said either way.
+        for _ in 0..5 {
+            // A person turning it on again since the trip is the answer to it.
+            if !self
+                .loop_guard
+                .lock()
+                .get(&guard_key(trigger, None))
+                .is_some_and(|c| c.tripped)
+            {
+                return;
+            }
+            let Ok((mut stored, None, revision)) = read_triggers_at(&self.store) else {
+                return;
+            };
+            let Some(found) = stored.iter_mut().find(|t| t.id == trigger.id) else {
+                return;
+            };
+            // Off already is the person's choice, and stays theirs.
+            if !found.enabled {
+                return;
+            }
+            found.enabled = false;
+            found.tripped = Some(at);
+            match self.save_triggers_over(&revision, &stored) {
+                Ok(Some(_)) => return,
+                Ok(None) => continue,
+                Err(e) => {
+                    tracing::warn!("the loop guard could not store its trigger as off: {e}");
+                    return;
+                }
+            }
+        }
+    }
+
     /// Why the match kept under `number` may not do `act` any more, or `None` if it may.
     ///
     /// In memory, because a write asks it on the window's thread: a project's trigger
@@ -2415,6 +2545,12 @@ impl AppState {
             return Some("Tervin has no record of the trigger match that asked for this.".into());
         };
         let name = &matched.trigger.name;
+        let key = guard_key(&matched.trigger, matched.project.as_ref());
+        if self.loop_guard.lock().get(&key).is_some_and(|c| c.tripped) {
+            return Some(format!(
+                "Trigger “{name}” was turned off by the loop guard after it matched."
+            ));
+        }
         if let Some(read) = &matched.project {
             if self.consent_answers(&read.key) != matched.answers {
                 return Some(format!(
@@ -2544,6 +2680,46 @@ pub struct MatchedTrigger {
     pub project: Option<ProjectRead>,
     /// [`AppState::consent_answers`] for that project, read before its answer was.
     pub answers: u64,
+}
+
+/// What [`AppState::guard_dispatch`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoopGuard {
+    /// Carry it out.
+    Pass,
+    /// Tripped earlier: carry nothing out.
+    Held,
+    /// Tripped by this dispatch, which is not carried out, at `at`; the sentence to say.
+    Tripped {
+        at: tervin_core::Timestamp,
+        sentence: String,
+    },
+}
+
+fn guard_key(trigger: &Trigger, project: Option<&ProjectRead>) -> GuardKey {
+    let project = project.filter(|_| trigger.source == TriggerSource::Project);
+    (project.map(|read| read.key.clone()), trigger.id.clone())
+}
+
+/// What a trigger the loop guard turned off at `at` says, in one wording wherever it is said.
+pub fn loop_guard_sentence(trigger: &Trigger, at: tervin_core::Timestamp) -> String {
+    block_engine::TriggerProblem {
+        id: trigger.id.clone(),
+        name: trigger.name.clone(),
+        source: trigger.source,
+        trouble: block_engine::trigger::TriggerTrouble::LoopGuard { at },
+    }
+    .sentence()
+}
+
+/// A trigger as the loop guard counts it: a project's by the project, because every
+/// project's first trigger has the same id (#491).
+type GuardKey = (Option<String>, String);
+
+#[derive(Default)]
+struct GuardCount {
+    recent: std::collections::VecDeque<Instant>,
+    tripped: bool,
 }
 
 /// What a match is asking to do, for [`AppState::match_refusal`].

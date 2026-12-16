@@ -389,6 +389,7 @@ impl FileTrigger {
             enabled: self.enabled,
             actions,
             source: TriggerSource::Project,
+            tripped: None,
         }
     }
 }
