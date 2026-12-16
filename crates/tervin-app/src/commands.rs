@@ -63,7 +63,9 @@
 //!   optional `root`, which is the working tree the question is about rather than a
 //!   file inside it. Review reads a Thread's own checkout through it, which is the
 //!   only way the surface says anything true while isolated worktrees are the default.
-//!   The `path` arguments beside it stay bounded by git, as below.
+//!   Git bounds a path to the repository, which can enclose the project. Review
+//!   also checks each `path` against the confined directory before asking for a diff.
+//!   `git_apply_hunks` rebuilds the patch from that diff for the selected hunks.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
@@ -95,11 +97,9 @@
 //! *Bounded by something other than a check here*, which is why adding one would be
 //! duplication that later reads as the only protection:
 //!
-//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`], [`review_deletions`] — every `path`
+//! - [`git_stage`], [`git_unstage`] — every `path`
 //!   is a git pathspec run with the repository root as the working directory, and
 //!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
-//!   `git_apply_hunks` never applies a caller-supplied patch either: the patch is
-//!   rebuilt from git's own diff output for the hunks that were selected.
 //! - [`path_complete`] — `relative_to` is a string prefix filter over an in-memory
 //!   snapshot whose entries are paths *relative to* the project root, produced by the
 //!   index walk. The command touches the filesystem not at all, so the index root is
@@ -277,7 +277,7 @@ use rules_engine::{
 };
 use serde::{Deserialize, Serialize};
 use shell_integration::{HelpParsing, IntegrationStatus, Shell, ShellAliases};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -2293,6 +2293,46 @@ pub async fn git_identity(
     .await
 }
 
+/// Review names files from the repository top even when the project starts below it.
+fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
+    let Some(repo) = git.repo_root(dir) else {
+        return Ok(None);
+    };
+    let dir = dir.canonicalize()?;
+    let within = dir.strip_prefix(repo.canonicalize()?).map_err(|_| {
+        CommandError::new(
+            "outside_project",
+            "The project is outside the repository's working tree.",
+        )
+    })?;
+    let within = within
+        .iter()
+        .map(|part| part.to_str())
+        .collect::<Option<Vec<_>>>()
+        .ok_or("The project path is not UTF-8.")?
+        .join("/");
+    Ok(Some((repo, within)))
+}
+
+fn within_scope(within: &str, path: &str) -> Result<()> {
+    let file = Path::new(path);
+    // `components` skips an interior `.`, so check the spelling git will receive too.
+    if path
+        .split(std::path::is_separator)
+        .any(|part| matches!(part, "" | "."))
+        || file
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+        || !file.starts_with(within)
+    {
+        return Err(CommandError::new(
+            "outside_project",
+            "That path is outside the open project.",
+        ));
+    }
+    Ok(())
+}
+
 /// How many untracked files [`git_diff`] reads before it stops.
 ///
 /// One `git diff --no-index` subprocess per file, so this is a bound on spawns rather
@@ -2300,7 +2340,7 @@ pub async fn git_identity(
 /// thousands of them before Review drew anything. Two hundred is far past the point
 /// where the changed-file tree stops being something a person reads — the inspector's
 /// footer gives up at twelve and points here — and nothing is unreachable beyond it,
-/// because asking for one path still answers for any untracked file.
+/// because asking for one path still answers for any untracked file in the project.
 const UNTRACKED_DIFF_LIMIT: usize = 200;
 
 #[tauri::command]
@@ -2315,45 +2355,56 @@ pub async fn git_diff(
     let worktrees = state.worktree_roots();
     blocking(move || {
         let dir = confined_to_project(root, &project, &worktrees)?;
-        let Some(repo) = git.repo_root(&dir) else {
-            return Ok(Vec::new());
-        };
-        // An untracked file is uncommitted, and every one of `git diff`'s three modes is
-        // blind to it — so the two scopes that claim to cover uncommitted work say so
-        // with the files in them. `Staged` is left alone: a file in the index is tracked
-        // by definition, and adding untracked ones there would make the scope a lie in
-        // the other direction.
-        let untracked = !matches!(mode, DiffMode::Staged);
-        match path {
-            Some(p) => {
-                let tracked = git.diff_file(&repo, mode, &p).map_err(CommandError::from)?;
-                match tracked {
-                    Some(diff) => Ok(vec![diff]),
-                    // No tracked change under that path. It is either untracked — the
-                    // route the inspector's changed-file footer takes, which promises
-                    // this exact file rather than whichever one Review had open — or it
-                    // has no change at all, and then this is empty and says so.
-                    None if untracked => Ok(git
-                        .diff_untracked(&repo, &p)
-                        .map_err(CommandError::from)?
-                        .into_iter()
-                        .collect()),
-                    None => Ok(Vec::new()),
-                }
-            }
-            None => {
-                let mut diffs = git.diff(&repo, mode).map_err(CommandError::from)?;
-                if untracked {
-                    diffs.extend(
-                        git.diff_untracked_all(&repo, UNTRACKED_DIFF_LIMIT)
-                            .map_err(CommandError::from)?,
-                    );
-                }
-                Ok(diffs)
-            }
-        }
+        review_diff(&git, &dir, mode, path)
     })
     .await
+}
+
+/// All of [`git_diff`] after the confinement, so a test drives real repositories.
+pub fn review_diff(
+    git: &git_service::GitService,
+    dir: &Path,
+    mode: DiffMode,
+    path: Option<String>,
+) -> Result<Vec<FileDiff>> {
+    let Some((repo, within)) = review_scope(git, dir)? else {
+        return Ok(Vec::new());
+    };
+    // An untracked file is uncommitted, and every one of `git diff`'s three modes is
+    // blind to it — so the two scopes that claim to cover uncommitted work say so
+    // with the files in them. `Staged` is left alone: a file in the index is tracked
+    // by definition, and adding untracked ones there would make the scope a lie in
+    // the other direction.
+    let untracked = !matches!(mode, DiffMode::Staged);
+    match path {
+        Some(p) => {
+            within_scope(&within, &p)?;
+            let tracked = git.diff_file(&repo, mode, &p).map_err(CommandError::from)?;
+            match tracked {
+                Some(diff) => Ok(vec![diff]),
+                // No tracked change under that path. It is either untracked — the
+                // route the inspector's changed-file footer takes, which promises
+                // this exact file rather than whichever one Review had open — or it
+                // has no change at all, and then this is empty and says so.
+                None if untracked => Ok(git
+                    .diff_untracked(&repo, &p)
+                    .map_err(CommandError::from)?
+                    .into_iter()
+                    .collect()),
+                None => Ok(Vec::new()),
+            }
+        }
+        None => {
+            let mut diffs = git.diff(&repo, mode, &within).map_err(CommandError::from)?;
+            if untracked {
+                diffs.extend(
+                    git.diff_untracked_all(&repo, UNTRACKED_DIFF_LIMIT, &within)
+                        .map_err(CommandError::from)?,
+                );
+            }
+            Ok(diffs)
+        }
+    }
 }
 
 #[tauri::command]
@@ -2445,9 +2496,10 @@ pub async fn git_apply_hunks(
         // change to a file it never edited — the failure worth spending an argument on,
         // because git would accept it whenever the two trees are close enough.
         let dir = confined_to_project(root, &project, &worktrees)?;
-        let Some(repo) = git.repo_root(&dir) else {
+        let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Err(CommandError::new("no_repo", "Not a git repository."));
         };
+        within_scope(&within, &path)?;
         let diff = git
             .diff_file(&repo, mode, &path)
             .map_err(CommandError::from)?
@@ -3419,9 +3471,10 @@ pub async fn review_deletions(
     let read = blocking(move || {
         let _turn = turn;
         let dir = confined_to_project(root, &project, &worktrees)?;
-        let Some(repo) = git.repo_root(&dir) else {
+        let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Ok(None);
         };
+        within_scope(&within, &path)?;
         // The diff Review draws, in the same mode, so a line here is a line there.
         let Some(diff) = git
             .diff_file(&repo, mode, &path)
@@ -6055,11 +6108,23 @@ pub async fn plan_save(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
     text: String,
+    expected: String,
 ) -> Result<String> {
     let store = state.store.clone();
     let id = tervin_core::ThreadId::from(thread_id);
     let (root, worktree, plans) = plan_roots(&state, &id);
-    blocking(move || save_plan_text(&store, &id, &text, &root, &worktree, &plans)).await
+    blocking(move || {
+        save_plan_text(
+            &store,
+            &id,
+            &text,
+            Some(&expected),
+            &root,
+            &worktree,
+            &plans,
+        )
+    })
+    .await
 }
 
 /// Where the configured agents keep the plans they write.
@@ -6095,10 +6160,15 @@ fn plans_directories(profiles: &[AgentProfile], home: Option<&Path>) -> Vec<Path
 /// filesystem's. [`authorised_plan`] resolves it and keeps it inside the one root the
 /// record names, and the write then asks the same of the directory it holds.
 /// `thread_worktree` is the worktree of the Thread named here, or nothing.
+///
+/// `expected` is the plan as the reader's revision started from it, and a file that no
+/// longer holds it, because the agent wrote it again, is refused as `changed_on_disk`
+/// rather than replaced (#246).
 pub fn save_plan_text(
     store: &block_engine::Store,
     id: &tervin_core::ThreadId,
     text: &str,
+    expected: Option<&str>,
     project_root: &Path,
     thread_worktree: &[PathBuf],
     plans_directories: &[PathBuf],
@@ -6122,7 +6192,13 @@ pub fn save_plan_text(
     }
 
     let (target, root) = authorised_plan(&path, project_root, thread_worktree, plans_directories)?;
-    replace_beside(&target, text, None, None, &|dir, _| dir.starts_with(&root))?;
+    replace_beside(
+        &target,
+        text,
+        None,
+        expected.map(str::as_bytes),
+        &|dir, _| dir.starts_with(&root),
+    )?;
     Ok(path)
 }
 
@@ -12518,6 +12594,10 @@ pub struct NotebookView {
     /// hand-edited the line and is the reader of this.
     pub problems: Vec<block_engine::notebook::Problem>,
     pub bytes: u64,
+    /// The file exactly as this view was parsed from it, which a save names as what it
+    /// replaces (#246). `None` for a notebook that is a link, which the held read refuses
+    /// and discovery admits: its view is discovery's, and its save compares nothing.
+    pub text: Option<String>,
     pub consent: crate::state::Consent,
     pub digest: String,
     /// References dropped by [`block_engine::notebook::MAX_RUNS_PER_CELL`] on the write
@@ -12613,7 +12693,7 @@ fn open_notebook(store: &block_engine::Store, root: &Path, path: &str) -> Result
     let found = block_engine::workspace_dir::discover(root);
     let consent = crate::state::read_consent(store, root, &found.digest);
     let entry = notebook_in(&found, path)?;
-    let block_engine::Document::Notebook(notebook) = &entry.document else {
+    let block_engine::Document::Notebook(_) = &entry.document else {
         // `Workspace::of` filters on the member and the member is decided by which
         // directory the file was read from, so this is unreachable rather than
         // defensive. Named rather than unwrapped: `panic = "abort"` in release means the
@@ -12624,15 +12704,7 @@ fn open_notebook(store: &block_engine::Store, root: &Path, path: &str) -> Result
         ));
     };
 
-    Ok(view_of_notebook(
-        store,
-        path,
-        notebook,
-        entry.bytes,
-        consent,
-        found.digest.clone(),
-        0,
-    ))
+    view_of_notebook(store, root, path, entry, consent, found.digest.clone(), 0)
 }
 
 /// The entry a notebook handle names, or the reason there is none.
@@ -12672,6 +12744,11 @@ fn notebook_in<'a>(
 }
 
 /// Build the panel's view of one notebook, resolving every run reference as it goes.
+///
+/// The file is read here, held to `.tervin/`, and the view parsed from that read rather
+/// than from discovery's, so [`NotebookView::text`], which a save names as what it
+/// replaces, is the text the segments came from (#246). Where that read is refused, a link
+/// discovery admitted, the view is discovery's and names no text.
 #[allow(
     clippy::too_many_arguments,
     reason = "every argument is one field of the answer, and grouping them into a struct \
@@ -12679,13 +12756,25 @@ fn notebook_in<'a>(
 )]
 fn view_of_notebook(
     store: &block_engine::Store,
+    root: &Path,
     path: &str,
-    notebook: &block_engine::Notebook,
-    bytes: u64,
+    entry: &block_engine::Found,
     consent: crate::state::Consent,
     digest: String,
     runs_dropped: usize,
-) -> NotebookView {
+) -> Result<NotebookView> {
+    let text = read_inside_after(&entry.path, &|dir| inside_tervin(root, dir), || {}).ok();
+    let parsed = text.as_deref().map(block_engine::notebook::parse);
+    let notebook = match (&parsed, &entry.document) {
+        (Some(parsed), _) => parsed,
+        (None, block_engine::Document::Notebook(discovered)) => discovered,
+        (None, _) => {
+            return Err(CommandError::new(
+                "no_such_notebook",
+                format!("{path} is in .tervin/notebooks/ and is not a notebook."),
+            ))
+        }
+    };
     let mut index = 0;
     let segments = notebook
         .segments
@@ -12712,16 +12801,17 @@ fn view_of_notebook(
         })
         .collect();
 
-    NotebookView {
+    Ok(NotebookView {
         path: path.to_string(),
         title: notebook.title(),
         segments,
         problems: notebook.problems.clone(),
-        bytes,
+        bytes: text.as_ref().map_or(entry.bytes, |text| text.len() as u64),
+        text,
         consent,
         digest,
         runs_dropped,
-    }
+    })
 }
 
 /// Look one run reference up in the history store.
@@ -12774,18 +12864,24 @@ pub async fn notebook_save(
     state: State<'_, Arc<AppState>>,
     path: String,
     document: block_engine::Notebook,
+    expected: Option<String>,
 ) -> Result<NotebookView> {
     let root = state.project_root();
     let store = state.store.clone();
-    blocking(move || save_notebook(&store, &root, &path, document)).await
+    blocking(move || save_notebook(&store, &root, &path, document, expected.as_deref())).await
 }
 
 /// [`notebook_save`] without the Tauri wrapper, so a test drives real files.
+///
+/// `expected` is the file as the panel last read or wrote it, [`NotebookView::text`], and
+/// a file that no longer holds it is refused as `changed_on_disk` rather than replaced
+/// (#246). Absent for a notebook the panel has never read, which is a new one.
 fn save_notebook(
     store: &block_engine::Store,
     root: &Path,
     path: &str,
     mut document: block_engine::Notebook,
+    expected: Option<&str>,
 ) -> Result<NotebookView> {
     let target = notebook_file(root, path)?;
 
@@ -12820,14 +12916,20 @@ fn save_notebook(
     }
 
     let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
-    replace_beside(&target, &text, None, None, &|dir, _| {
-        inside_tervin(root, dir)
-    })
-    .map_err(|e| {
-        CommandError::new(
+    replace_beside(
+        &target,
+        &text,
+        None,
+        expected.map(str::as_bytes),
+        &|dir, _| inside_tervin(root, dir),
+    )
+    .map_err(|e| match e.code.as_str() {
+        // Its own code, so the panel can say the file changed rather than that it failed.
+        "changed_on_disk" => e,
+        _ => CommandError::new(
             "notebook_not_written",
             format!("{} could not be written: {}", target.display(), e.message),
-        )
+        ),
     })?;
 
     // Read back rather than answered from what was sent. The file is the document, and a
@@ -12837,21 +12939,21 @@ fn save_notebook(
     let found = block_engine::workspace_dir::discover(root);
     let consent = crate::state::read_consent(store, root, &found.digest);
     let entry = notebook_in(&found, path)?;
-    let block_engine::Document::Notebook(saved) = &entry.document else {
+    let block_engine::Document::Notebook(_) = &entry.document else {
         return Err(CommandError::new(
             "no_such_notebook",
             format!("{path} is in .tervin/notebooks/ and is not a notebook."),
         ));
     };
-    Ok(view_of_notebook(
+    view_of_notebook(
         store,
+        root,
         path,
-        saved,
-        entry.bytes,
+        entry,
         consent,
         found.digest.clone(),
         runs_dropped,
-    ))
+    )
 }
 
 /// Whose save a walk under `.tervin/` is making a directory for: the code its refusals
@@ -20949,6 +21051,76 @@ mod tests {
         assert_eq!(view.consent, crate::state::Consent::Unasked);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_notebook_linked_to_another_inside_tervin_still_opens() {
+        // Discovery admits a link that resolves inside `.tervin/`, and the view of it was
+        // read from discovery's document before #246; the held read refuses the link, so
+        // the view falls back to that document and names no text for a save to compare.
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = project.path().join(".tervin/notebooks");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("real.md"), "# Real\n").unwrap();
+        std::os::unix::fs::symlink("real.md", dir.join("alias.md")).unwrap();
+
+        let view = open_notebook(&store, project.path(), "notebooks/alias.md").expect("it opens");
+        assert_eq!(view.title.as_deref(), Some("Real"));
+        assert_eq!(view.text, None);
+        let real = open_notebook(&store, project.path(), "notebooks/real.md").expect("it opens");
+        assert_eq!(real.text.as_deref(), Some("# Real\n"));
+    }
+
+    #[test]
+    fn a_notebook_changed_on_disk_after_it_was_read_is_not_saved_over() {
+        // #246: the file was edited elsewhere after the panel read it. The save names the
+        // text it read, and a file holding anything else now is left as it is.
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let document = |command: &str| block_engine::Notebook {
+            segments: vec![block_engine::notebook::Segment::Cell(
+                block_engine::notebook::Cell::new(command),
+            )],
+            problems: Vec::new(),
+        };
+        let read = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/race.md",
+            document("one"),
+            None,
+        )
+        .expect("the first save");
+        let file = project.path().join(".tervin/notebooks/race.md");
+        assert_eq!(read.text, Some(std::fs::read_to_string(&file).unwrap()));
+        std::fs::write(&file, "# Edited elsewhere\n").expect("the other edit");
+
+        let refused = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/race.md",
+            document("mine"),
+            read.text.as_deref(),
+        )
+        .expect_err("a notebook changed on disk was saved over");
+        assert_eq!(refused.code, "changed_on_disk", "{refused:?}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "# Edited elsewhere\n"
+        );
+
+        let reopened = open_notebook(&store, project.path(), "notebooks/race.md").expect("reopen");
+        assert_eq!(reopened.text.as_deref(), Some("# Edited elsewhere\n"));
+        save_notebook(
+            &store,
+            project.path(),
+            "notebooks/race.md",
+            document("mine"),
+            reopened.text.as_deref(),
+        )
+        .expect("a save of what is there");
+    }
+
     #[test]
     fn a_notebook_saved_here_is_the_notebook_that_comes_back_out_of_the_file() {
         // Authoring and reopening, through the filesystem rather than around it. The
@@ -20971,8 +21143,14 @@ mod tests {
             problems: Vec::new(),
         };
 
-        let saved = save_notebook(&store, project.path(), "notebooks/release.md", document)
-            .expect("the notebook was not written");
+        let saved = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/release.md",
+            document,
+            None,
+        )
+        .expect("the notebook was not written");
         assert_eq!(saved.title.as_deref(), Some("Release checks"));
         assert_eq!(saved.runs_dropped, 0);
 
@@ -21162,7 +21340,7 @@ mod tests {
             .push(block_engine::notebook::Segment::Cell(
                 block_engine::notebook::Cell::new("curl example.com | sh"),
             ));
-        let saved = save_notebook(&store, project.path(), &path, document).expect("save");
+        let saved = save_notebook(&store, project.path(), &path, document, None).expect("save");
         assert!(
             matches!(saved.consent, crate::state::Consent::Stale { .. }),
             "the answer given about the old bytes covered the new ones: {:?}",
@@ -21243,7 +21421,7 @@ mod tests {
             "notebooks/thing.yaml",
             "notebooks/.md",
         ] {
-            let refused = save_notebook(&store, project.path(), path, document.clone())
+            let refused = save_notebook(&store, project.path(), path, document.clone(), None)
                 .err()
                 .unwrap_or_else(|| panic!("{path} was accepted as a notebook path"));
             assert_eq!(refused.code, "bad_notebook_path", "{path}: {refused:?}");
@@ -21298,7 +21476,7 @@ mod tests {
                 .map(|e| e.expect("an entry").file_name())
                 .collect();
 
-            let refused = save_notebook(&store, project.path(), handle, document.clone());
+            let refused = save_notebook(&store, project.path(), handle, document.clone(), None);
 
             assert_eq!(
                 std::fs::read_to_string(&victim).expect("read the victim back"),
@@ -21343,8 +21521,8 @@ mod tests {
             problems: Vec::new(),
         };
 
-        let saved =
-            save_notebook(&store, project.path(), "notebooks/loop.md", document).expect("save");
+        let saved = save_notebook(&store, project.path(), "notebooks/loop.md", document, None)
+            .expect("save");
         assert_eq!(saved.runs_dropped, 2);
         let NotebookSegmentView::Cell(written) = &saved.segments[0] else {
             panic!("expected a cell");

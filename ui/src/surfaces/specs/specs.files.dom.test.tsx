@@ -387,7 +387,12 @@ describe("the spec files a project holds", () => {
     await act(async () => {
       fireEvent.click(container.querySelector('[data-testid="spec-save"]')!);
     });
-    expect(save).toHaveBeenCalledWith("spec_1", "## Requirements\n\nRevised.\n");
+    // With the file as it was read, so another editor's save since is refused (#246).
+    expect(save).toHaveBeenCalledWith(
+      "spec_1",
+      "## Requirements\n\nRevised.\n",
+      "## Requirements\n\nA Spec is a file with state in SQLite.\n",
+    );
   });
 
   it("offers_no_save_while_the_box_still_holds_what_the_file_holds", async () => {
@@ -685,7 +690,7 @@ describe("the spec files a project holds", () => {
     expect(
       save,
       "the reader's edit of B was written to A's file",
-    ).toHaveBeenCalledWith("spec_2", "B's document, edited\n");
+    ).toHaveBeenCalledWith("spec_2", "B's document, edited\n", "B's document\n");
   });
 
   it("counts_criteria_as_a_fraction_of_what_somebody_wrote_and_draws_no_bar_from_it", async () => {

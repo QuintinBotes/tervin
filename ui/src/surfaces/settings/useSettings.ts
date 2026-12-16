@@ -380,8 +380,8 @@ export function roleDeletedLine(
 
 /** One Role as the form holds it: every field a string but the two closed sets. */
 export interface RoleForm {
-  /** The Role being edited, or null while adding a new one. */
-  editing: string | null;
+  /** The Role being edited, as it was when the form opened, or null while adding a new one. */
+  editing: api.Role | null;
   name: string;
   colour: string;
   /**
@@ -491,7 +491,7 @@ export const EMPTY_ROLE_FORM: RoleForm = {
 /** A stored Role as the form shows it. */
 export function roleFormOf(role: api.Role): RoleForm {
   return {
-    editing: role.id,
+    editing: role,
     name: role.name,
     colour: role.colour,
     glyph: role.glyph,
@@ -526,7 +526,7 @@ export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { probl
   }
   return {
     draft: {
-      ...(form.editing ? { id: form.editing } : {}),
+      ...(form.editing ? { id: form.editing.id, opened: form.editing } : {}),
       name,
       colour: form.colour.trim(),
       glyph: form.glyph,

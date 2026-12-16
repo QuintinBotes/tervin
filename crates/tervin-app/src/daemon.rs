@@ -529,7 +529,13 @@ fn catch_stop_signals() -> std::io::Result<()> {
 
 /// `tervin daemon start`.
 fn start(socket: &Path, idle_timeout: Duration) -> i32 {
-    if let Err(err) = paths::ensure_dirs() {
+    // The socket's directory as well: under a deep home `ensure_dirs` may leave the temp
+    // fallback to whoever binds in it (#407), and the daemon binds there.
+    let made = paths::ensure_dirs().and_then(|()| match socket.parent() {
+        Some(dir) => paths::create_socket_dir(dir),
+        None => Ok(()),
+    });
+    if let Err(err) = made {
         eprintln!("tervin: could not create Tervin's own directories: {err}");
         return EXIT_FAILED;
     }

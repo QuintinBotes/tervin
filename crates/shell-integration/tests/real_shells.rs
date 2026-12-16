@@ -253,6 +253,7 @@ fn observe_with_env(
         Duration::ZERO,
         false,
         extra_env,
+        None,
     )
 }
 
@@ -279,6 +280,7 @@ fn observe_through_prompt(
         Duration::ZERO,
         true,
         extra_env,
+        None,
     )
 }
 
@@ -290,6 +292,8 @@ fn observe_through_prompt(
 /// that closes the first command: a test asking "how many commands did that submission
 /// turn into" cannot stop at the first one, because the second is what it is looking for.
 /// `through_prompt` is [`observe_through_prompt`]'s stop, and `drain` is unused under it.
+// `cwd` is for the one shell whose `cd` refuses the directory under test.
+#[allow(clippy::too_many_arguments)]
 fn observe_written(
     shell: Shell,
     program: &Path,
@@ -298,6 +302,7 @@ fn observe_written(
     drain: Duration,
     through_prompt: bool,
     extra_env: &[(&str, String)],
+    cwd: Option<&Path>,
 ) -> Observed {
     let scratch = Scratch::new(shell.name());
     let injection = prepare_injection(
@@ -326,7 +331,7 @@ fn observe_written(
         // `PROMPT_COMMAND`'s entries against the working directory on every command
         // (#354), and in a `$TMPDIR` of hundreds of thousands of entries that made each
         // bash test take 10 to 38 s and fail under load. The same holds below.
-        Some(scratch.0.display().to_string()),
+        Some(cwd.unwrap_or(&scratch.0).display().to_string()),
     );
     config.env.extend(injection.env.clone());
     config
@@ -1239,6 +1244,7 @@ fn observe_pasted(shell: Shell, program: &Path, args: &[&str]) -> Option<Observe
         PASTE_DRAIN,
         false,
         &[],
+        None,
     );
     // DECSET 2004, written by the line editor itself. xterm.js reads the same bytes and
     // answers `term.modes.bracketedPasteMode` from them, which is what the UI asks.
@@ -1663,6 +1669,56 @@ fn the_bash_hook_runs_a_debug_trap_that_was_already_installed_and_still_reports_
         assert!(
             observed.text.contains("probe-marker-42"),
             "{}: the command never ran. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+    }
+}
+
+#[test]
+fn a_bash_prompt_entry_a_file_name_would_match_is_still_told_from_a_typed_command() {
+    // The string form of `PROMPT_COMMAND` was split unquoted, so each entry was also
+    // expanded as a file name: every lookup read the working directory, seconds a command
+    // in a large one (#399), and a file named `true x` turned the entry `true [x]` into
+    // something else. The entry was then reported as a command before the first prompt,
+    // and the trap's guard dropped the command the user typed.
+    for bash in every_bash() {
+        let home = Scratch::new("bash-globbed-prompt-entry");
+        std::fs::write(home.0.join("true x"), "").expect("could not write a file");
+        std::fs::write(
+            home.0.join(".bash_profile"),
+            "cd \"$HOME\"\nbuiltin set +f\nshopt -u failglob\nunset GLOBIGNORE PROMPT_COMMAND\nPROMPT_COMMAND='true [x]'\n",
+        )
+        .expect("could not write a .bash_profile");
+
+        // A glob in the typed command proves globbing is still on in the user's shell.
+        std::fs::write(home.0.join("glob-marker-42"), "").expect("could not write a file");
+        let observed = observe_with_env(
+            Shell::Bash,
+            &bash,
+            &["-l"],
+            "echo gl[o]b-marker-4[2]",
+            &[("HOME", home.0.display().to_string())],
+        );
+
+        assert_eq!(
+            observed.commands_before_typing,
+            0,
+            "{}: a prompt entry was reported as a command. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+        assert_eq!(
+            observed.reported_commands_after_typing(),
+            vec!["echo gl[o]b-marker-4[2]".to_string()],
+            "{}: the typed command was not reported. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+        assert_eq!(observed.exit_codes_after_typing(), vec![Some(0)]);
+        assert!(
+            printed_on_a_line_of_its_own(&observed.text, "glob-marker-42"),
+            "{}: the typed glob was not expanded. Output was:\n{}",
             bash.display(),
             observed.text
         );
@@ -2138,9 +2194,10 @@ fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it
     // A record, not a fix. nushell writes its own OSC 7 and Tervin does not take it over
     // (spec 037, plan.md D7). What round 1 read in nushell 0.114.1's source, and what this
     // prints the installed nushell doing: its OSC 7 encodes control bytes and non-ASCII
-    // but not a literal `%`, so `%41` is recorded as `A`, and its OSC 2 title carries the
-    // directory raw, which writes the mark its OSC 7 does not. The whole stream is printed,
-    // title included, because the title is the half the OSC 7 cannot show.
+    // but not a literal `%`, so `%41` is recorded as `A`. Its OSC 2 title carried the
+    // directory raw, which the hook now turns off (#212). The whole stream is printed,
+    // title included, so a title the hook failed to turn off shows. The shell starts in
+    // the directory, because nushell 0.117's `cd` refuses a name with a control byte.
     let Some(nu) = find(&["nu"]) else {
         eprintln!("skipping: nushell is not installed");
         return;
@@ -2153,26 +2210,111 @@ fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it
     let scratch = Scratch::new("nu-dirs");
     for dir in [scratch.0.join(FORGING_NAME), scratch.0.join("%41")] {
         std::fs::create_dir_all(&dir).expect("could not create the directory");
-        let observed = observe_through_prompt(
+        let observed = observe_written(
             Shell::Nushell,
             &nu,
             &[],
-            &cd_into(Shell::Nushell, &dir),
+            "print ok\r",
+            Duration::ZERO,
+            false,
             &[],
+            Some(&dir),
         );
         eprintln!(
-            "nushell {version}, cd into {:?}:\nsignals after typing: {:?}\nwhole stream: {:?}",
+            "nushell {version}, started in {:?}:\nsignals: {:?}\nwhole stream: {:?}",
             dir.display().to_string(),
-            observed.after_typing(),
+            observed.signals,
             observed.text
         );
-        // The one thing claimed: nushell reported a directory at all after the `cd`.
+        // The one thing claimed: nushell reported a directory at all.
         assert!(
             observed
-                .after_typing()
+                .signals
                 .iter()
                 .any(|s| matches!(s, ShellSignal::Cwd { .. })),
-            "nushell {version} reported no directory after the cd. Output was: {:?}",
+            "nushell {version} reported no directory. Output was: {:?}",
+            observed.text
+        );
+    }
+}
+
+#[test]
+fn nushell_s_title_writes_no_mark_out_of_a_directory_name() {
+    // nushell writes the directory raw into its OSC 2 title, once at each prompt and once
+    // after its own `133;C`, before the command runs (#212). A directory named with a BEL
+    // and `133;D;0` then closed every Block run in it at its start, with status 0, and the
+    // command's output fell outside it. The hook turns the title off.
+    let Some(nu) = find(&["nu"]) else {
+        eprintln!("skipping: nushell is not installed");
+        return;
+    };
+    let scratch = Scratch::new("nu-title");
+    let dir = scratch.0.join(FORGING_NAME);
+    std::fs::create_dir_all(&dir).expect("could not create the directory");
+    // A fixed prompt, as `Probe` gives the other shells. Both home directories are stand-ins,
+    // so neither the user's autoload files nor a vendor file under the data home can set a
+    // prompt that prints the directory. The shell starts in the directory, because
+    // nushell's `cd` refuses a name with control bytes in it.
+    let config = scratch.0.join("config");
+    std::fs::create_dir_all(config.join("nushell")).expect("could not create a config");
+    std::fs::create_dir_all(scratch.0.join("data")).expect("could not create a data home");
+    std::fs::write(
+        config.join("nushell").join("config.nu"),
+        "$env.config.show_banner = false\n$env.PROMPT_COMMAND = {|| 'nu' }\n\
+         $env.PROMPT_COMMAND_RIGHT = {|| '' }\n\
+         $env.config.shell_integration.osc2 = true\n\
+         $env.config.shell_integration.osc9_9 = true\n",
+    )
+    .expect("could not write config.nu");
+
+    let observed = observe_written(
+        Shell::Nushell,
+        &nu,
+        &[],
+        "print ('o' + 'k-212')\r",
+        Duration::ZERO,
+        false,
+        &[
+            ("XDG_CONFIG_HOME", config.display().to_string()),
+            (
+                "XDG_DATA_HOME",
+                scratch.0.join("data").display().to_string(),
+            ),
+        ],
+        Some(&dir),
+    );
+
+    assert_eq!(
+        observed.exits_before_typing, 0,
+        "a completion arrived before anything was typed. Output was: {:?}",
+        observed.text
+    );
+    // The read stops at the first completion after typing, so it is the shell's own only
+    // if the command's output came before it.
+    let started = observed
+        .text
+        .rfind("\x1b]133;C")
+        .expect("nushell reported no command start");
+    let rest = &observed.text[started..];
+    let output = rest.find("ok-212").unwrap_or(usize::MAX);
+    let finished = rest.find("\x1b]133;D").unwrap_or(usize::MAX);
+    assert!(
+        output < finished,
+        "the command was closed before its output. Output was: {:?}",
+        observed.text
+    );
+    assert_eq!(observed.exit_codes_after_typing(), vec![Some(0)]);
+    // The title a program left is cleared at the prompt instead.
+    assert!(
+        observed.text.contains("\x1b]2;\x07"),
+        "no empty title was written. Output was: {:?}",
+        observed.text
+    );
+    // Both sequences that carry the directory raw are off, though the config turned them on.
+    for raw in ["\x1b]9;9;", "tervin-bel\x07"] {
+        assert!(
+            !observed.text.contains(raw),
+            "{raw:?} was written. Output was: {:?}",
             observed.text
         );
     }

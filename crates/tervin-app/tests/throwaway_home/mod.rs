@@ -1,8 +1,8 @@
 //! A test's own `HOME`, and the socket directory Tervin maps it to.
 //!
 //! A home under `$TMPDIR` is too deep to bind a Unix socket in, so `paths::socket_dir_for`
-//! moves its sockets to `$TMPDIR/tervin-<hash>`, which the product makes at startup and does
-//! not remove. Every run left one behind for every home (#407).
+//! moves its sockets to `$TMPDIR/tervin-<hash>`, which the product makes when it binds there,
+//! or at startup where the temp directory is shared, and does not remove (#407).
 
 // Each test binary compiles this file and none of them uses all of it.
 #![allow(dead_code)]

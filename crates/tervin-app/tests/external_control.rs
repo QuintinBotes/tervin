@@ -399,13 +399,19 @@ fn the_control_socket_is_owner_only_in_an_owner_only_directory() {
         .to_path_buf();
 
     // Removed first, and this is the half of the test that is easy to leave out.
-    // `AppState::new` has already run `paths::ensure_dirs`, which makes this directory
+    // `AppState::new` has already run `paths::ensure_dirs`, which may make this directory
     // 0700 at startup — so a test that only looked would be reading that call's work
-    // and would stay green with the toggle's own `create_private_dir` deleted. The
+    // and would stay green with the toggle's own `create_socket_dir` deleted. Under a
+    // deep home in a private temp directory startup no longer makes it (#407). The
     // directory is per-run state that nothing is meant to outlive, in a temp directory
     // a sweeper may empty between the launch and the toggle; what has to hold is that
     // the bind makes its own directory private rather than trusting one made hours ago.
-    std::fs::remove_dir_all(&dir).expect("could not clear the socket directory");
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            panic!("could not clear the socket directory: {e}")
+        }
+        _ => {}
+    }
 
     let umask = set_umask(0);
     let status = ctl::apply(&ws.state, ws.deps(), true).expect("could not serve ctl.sock");
