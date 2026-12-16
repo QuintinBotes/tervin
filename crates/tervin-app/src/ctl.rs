@@ -254,6 +254,10 @@ pub enum WindowAct {
     RenamePane(String),
     /// The name, already cleaned; empty unpins it so it follows its panes again.
     RenameTab(String),
+    /// The group's name, already cleaned; empty takes the tab out of its group (#572).
+    GroupTab(String),
+    CollapseGroup,
+    ExpandGroup,
     /// A notice on the pane (#558): the actor as its title, the text, already cleaned, as its
     /// body, raised through the path a program's OSC 777 takes.
     Notify(String),
@@ -269,6 +273,9 @@ impl WindowAct {
             Self::CloseTab { .. } => crate::cli::VERB_CLOSE_TAB,
             Self::RenamePane(_) => crate::cli::VERB_RENAME_PANE,
             Self::RenameTab(_) => crate::cli::VERB_RENAME_TAB,
+            Self::GroupTab(_) => crate::cli::VERB_GROUP_TAB,
+            Self::CollapseGroup => crate::cli::VERB_COLLAPSE_GROUP,
+            Self::ExpandGroup => crate::cli::VERB_EXPAND_GROUP,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
         }
     }
@@ -302,7 +309,9 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
             );
         }
         let name = match act {
-            WindowAct::RenamePane(name) | WindowAct::RenameTab(name) => Some(name.as_str()),
+            WindowAct::RenamePane(name)
+            | WindowAct::RenameTab(name)
+            | WindowAct::GroupTab(name) => Some(name.as_str()),
             _ => None,
         };
         let (ending, panes) = match act {
@@ -606,6 +615,22 @@ enum Request {
     RenameTab {
         pane_id: String,
         name: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    GroupTab {
+        pane_id: String,
+        name: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    CollapseGroup {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    ExpandGroup {
+        pane_id: String,
         #[serde(default)]
         tool: Option<String>,
     },
@@ -1011,6 +1036,17 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             name,
             tool,
         } => window_verb(deps, &pane_id, WindowAct::RenameTab(clean(&name)), tool),
+        Request::GroupTab {
+            pane_id,
+            name,
+            tool,
+        } => window_verb(deps, &pane_id, WindowAct::GroupTab(clean(&name)), tool),
+        Request::CollapseGroup { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::CollapseGroup, tool)
+        }
+        Request::ExpandGroup { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::ExpandGroup, tool)
+        }
         Request::Notify {
             pane_id,
             text,
@@ -1947,7 +1983,9 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             verb @ (crate::cli::VERB_FOCUS_PANE
             | crate::cli::VERB_FOCUS_TAB
             | crate::cli::VERB_CLOSE_PANE
-            | crate::cli::VERB_CLOSE_TAB),
+            | crate::cli::VERB_CLOSE_TAB
+            | crate::cli::VERB_COLLAPSE_GROUP
+            | crate::cli::VERB_EXPAND_GROUP),
         ) => match &rest[1..] {
             [flag, pane] if flag == crate::cli::PANE_FLAG => {
                 json!({ "verb": verb, "pane_id": pane, "tool": CLI_TOOL })
@@ -1960,20 +1998,22 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 )))
             }
         },
-        Some(verb @ (crate::cli::VERB_RENAME_PANE | crate::cli::VERB_RENAME_TAB)) => {
-            match &rest[1..] {
-                [flag, pane, name] if flag == crate::cli::PANE_FLAG => {
-                    json!({ "verb": verb, "pane_id": pane, "name": name, "tool": CLI_TOOL })
-                }
-                _ => {
-                    return Some(refused(&format!(
-                        "`{verb}` takes {} <pane-id> and one name; quote it if it has spaces, \
-                         and pass \"\" to clear it",
-                        crate::cli::PANE_FLAG
-                    )))
-                }
+        Some(
+            verb @ (crate::cli::VERB_RENAME_PANE
+            | crate::cli::VERB_RENAME_TAB
+            | crate::cli::VERB_GROUP_TAB),
+        ) => match &rest[1..] {
+            [flag, pane, name] if flag == crate::cli::PANE_FLAG => {
+                json!({ "verb": verb, "pane_id": pane, "name": name, "tool": CLI_TOOL })
             }
-        }
+            _ => {
+                return Some(refused(&format!(
+                    "`{verb}` takes {} <pane-id> and one name; quote it if it has spaces, \
+                     and pass \"\" to clear it",
+                    crate::cli::PANE_FLAG
+                )))
+            }
+        },
         Some(crate::cli::VERB_NOTIFY) => match notify_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),

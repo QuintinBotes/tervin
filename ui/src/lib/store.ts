@@ -581,6 +581,10 @@ export interface Tab {
   zoomedPaneId: string | null;
   /** The colour someone gave this tab to tell projects apart (#572). Saved with the session. */
   colour?: TabColour;
+  /** The named group this tab is in (#572). Saved with the session. */
+  group?: string;
+  /** Set on every tab of a collapsed group, so the strip shows the group's name in their place. */
+  groupCollapsed?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -3795,6 +3799,13 @@ interface WorkspaceActions {
   /** Give a tab a colour, or take it away with null (#572). */
   setTabColour: (tabId: string, colour: TabColour | null) => void;
   /**
+   * Put a tab in a named group, beside the group's other tabs, or take it out with an empty
+   * name (#572). A tab joining takes the group's collapse with it.
+   */
+  setTabGroup: (tabId: string, group: string) => void;
+  /** Collapse or expand every tab of one group (#572). */
+  setGroupCollapsed: (group: string, collapsed: boolean) => void;
+  /**
    * Name a pane, or give it back its ordinal.
    *
    * No pin, unlike {@link renameTab}: nothing but a person writes {@link Pane.name}, so
@@ -6169,6 +6180,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
       zoomedPaneId: tab.zoomedPaneId,
       ...(tab.colour ? { colour: tab.colour } : {}),
+      ...(tab.group ? { group: tab.group } : {}),
+      ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -7185,6 +7198,35 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         if (tab.id !== tabId) return tab;
         const { colour: _old, ...rest } = tab;
         return colour ? { ...rest, colour } : rest;
+      }),
+    })),
+
+  setTabGroup: (tabId, group) =>
+    set((s) => {
+      const tab = s.tabs.find((t) => t.id === tabId);
+      if (!tab) return {};
+      const name = group.trim();
+      // Its own group again: moving it or taking a lone tab's collapse away would be news.
+      if (name === (tab.group ?? "")) return {};
+      const { group: left, groupCollapsed: _old, ...rest } = tab;
+      const others = s.tabs.filter((t) => t.id !== tabId);
+      const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
+      const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
+      // After the last tab of the group it joins, or of the one it left, so a group stays one
+      // run in the strip; where there is none it stays where it was.
+      const groups = others.map((t) => t.group);
+      const joined = name ? groups.lastIndexOf(name) : -1;
+      const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
+      const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
+      return { tabs: [...others.slice(0, at), moved, ...others.slice(at)] };
+    }),
+
+  setGroupCollapsed: (group, collapsed) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        if (tab.group !== group) return tab;
+        const { groupCollapsed: _old, ...rest } = tab;
+        return collapsed ? { ...rest, groupCollapsed: true } : rest;
       }),
     })),
 

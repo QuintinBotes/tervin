@@ -1232,7 +1232,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-five verbs over a local socket that a running
+`tervin ctl` is the scripting surface: twenty-eight verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1256,6 +1256,9 @@ tervin ctl close-pane --pane <pane-id>
 tervin ctl close-tab --pane <pane-id>
 tervin ctl rename-pane --pane <pane-id> <name>
 tervin ctl rename-tab --pane <pane-id> <name>
+tervin ctl group-tab --pane <pane-id> <name>
+tervin ctl collapse-group --pane <pane-id>
+tervin ctl expand-group --pane <pane-id>
 tervin ctl notify [--pane <pane-id>] <text>
 
 tervin ctl list-threads
@@ -1443,7 +1446,13 @@ arrives: it refuses one that would end a command it now sees running, unless you
 ending it, and a tab close whose panes are not the ones Tervin checked. A held verb, once approved,
 is handed to the window; the window does not answer, so `request-status` says so rather than
 "done". The quick terminal's pane is in no tab and
-takes none of the six. A rule that asks about one of them puts it to you as a held command is.
+takes none of these verbs. A rule that asks about one of them puts it to you as a held command is.
+
+Three more act on tab groups (#572), the same way: `group-tab --pane <pane-id> <name>` puts the tab
+holding the pane in the named group, beside the group's other tabs, and an empty name takes it out;
+`collapse-group` and `expand-group` collapse and expand that tab's group, and change nothing for a
+tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
+group still shows the tab on screen and any tab that wants you.
 
 ### Notices
 

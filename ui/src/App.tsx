@@ -17,8 +17,9 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { Pause, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Pause, Plus } from "lucide-react";
 import {
+  Fragment,
   Suspense,
   lazy,
   useCallback,
@@ -872,6 +873,12 @@ export default function App() {
         if (p.verb === "close-tab") s.closeTab(tab.id);
         if (p.verb === "rename-pane") s.renamePane(paneId, p.name ?? "");
         if (p.verb === "rename-tab") s.renameTab(tab.id, p.name ?? "");
+        if (p.verb === "group-tab") s.setTabGroup(tab.id, p.name ?? "");
+        // A tab in no group has no group to collapse; nothing changed, so nothing is said.
+        if (p.verb === "collapse-group" || p.verb === "expand-group") {
+          if (!tab.group) return;
+          s.setGroupCollapsed(tab.group, p.verb === "collapse-group");
+        }
         s.pushNotice(t("app.notice.ctlActed", { actor: p.actor, verb: p.verb }));
       }),
       // AppleScript's `run workflow`, which is the dictionary's answer to Terminal.app's
@@ -1031,6 +1038,9 @@ export default function App() {
         t.titlePinned,
         t.root && serialisePaneTree(t.root),
         t.activePaneId,
+        t.colour,
+        t.group,
+        t.groupCollapsed,
       ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
@@ -2077,7 +2087,12 @@ export function TabStrip({
   // The tab being renamed, and what has been typed into it so far. Held here rather than
   // in the store because it is not workspace state: an abandoned rename should leave no
   // trace, and nothing outside this strip can act on a half-typed name.
-  const [renaming, setRenaming] = useState<{ tabId: string; value: string } | null>(null);
+  // `group`: the field names the tab's group rather than the tab (#572).
+  const [renaming, setRenaming] = useState<{
+    tabId: string;
+    value: string;
+    group?: boolean;
+  } | null>(null);
   // Which tab was right-clicked, and where. Local for the same reason: a menu is a
   // gesture in progress, not something the workspace has a state about.
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
@@ -2105,7 +2120,12 @@ export function TabStrip({
     returnToTab.current = null;
     // After the render that closed the field, so the button being focused is the one that
     // has just come back rather than the node React removed with the field.
-    document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus();
+    // A tab that has just joined a collapsed group is hidden; its group's button stands in.
+    const group = useWorkspace.getState().tabs.find((tab) => tab.id === id)?.group;
+    (
+      document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`) ??
+      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null)
+    )?.focus();
   }, [renaming]);
 
   // The menu closes on the next click anywhere and on a resize, which is `ContextMenu`'s
@@ -2128,7 +2148,8 @@ export function TabStrip({
     const current = renaming;
     setRenaming(null);
     if (!current || !commit) return;
-    s.renameTab(current.tabId, current.value);
+    if (current.group) s.setTabGroup(current.tabId, current.value);
+    else s.renameTab(current.tabId, current.value);
   }
 
   /**
@@ -2139,9 +2160,9 @@ export function TabStrip({
    * menu is the sentence that says so, and a menu that opened a *different* rename would
    * be a second behaviour to keep in step.
    */
-  function beginRename(tabId: string, seed: string): void {
+  function beginRename(tabId: string, seed: string, group?: boolean): void {
     abandoned.current = false;
-    setRenaming({ tabId, value: seed });
+    setRenaming({ tabId, value: seed, group });
   }
 
   // A strip with nothing in it draws nothing — except where the trailing entry is the
@@ -2210,7 +2231,7 @@ export function TabStrip({
           : { flex: "none" }
       }
     >
-      {s.tabs.map((tab) => {
+      {s.tabs.map((tab, index) => {
         // The active tab is still the active tab while the trailing entry is showing —
         // the panes are where they were — but only one entry in a tablist may be
         // selected, and the selected one is what is on screen.
@@ -2317,13 +2338,50 @@ export function TabStrip({
         // same sixty characters on every tab; the whole of it is still one hover away,
         // and equal to `shown` whenever nothing was cut.
         const full = tabFullTitle(tab, s.panes);
+        // A group's name opens each run of its tabs and is the control that collapses it
+        // (#572). Collapsed, it never hides the tab on screen or one that wants you.
+        const members = tab.group ? s.tabs.filter((t) => t.group === tab.group).length : 0;
+        // Read from the group's first tab, so a file whose tabs disagree draws one state.
+        const collapsed = !!tab.group && !!s.tabs.find((t) => t.group === tab.group)!.groupCollapsed;
+        const chip = tab.group && s.tabs[index - 1]?.group !== tab.group && (
+          <button
+            className="tv-tab"
+            data-tab-group={tab.group}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Expand group" : "Collapse group"}
+            onClick={() => s.setGroupCollapsed(tab.group!, !collapsed)}
+            style={{ flex: "none", gap: 4, ...(vertical ? { margin: "0 6px" } : {}) }}
+          >
+            {collapsed ? (
+              <ChevronRight aria-hidden size={14} />
+            ) : (
+              <ChevronDown aria-hidden size={14} />
+            )}
+            <span className="truncate" style={{ maxWidth: 120 }}>
+              {tab.group}
+            </span>
+            {collapsed && <span className="dim">· {members} tabs</span>}
+          </button>
+        );
+        const hidden =
+          collapsed &&
+          tab.id !== s.activeTabId &&
+          !anyBell &&
+          !anyThreadWaiting &&
+          !anyProgramBlocked;
+        const withChip = (node: React.ReactNode) => (
+          <Fragment key={tab.id}>
+            {chip}
+            {!hidden && node}
+          </Fragment>
+        );
 
         // The field replaces the tab rather than sitting inside it. A `<button>` may
         // not contain interactive content — the same rule the ✕ below is a `<span>`
         // for — and a text field inside a control that answers Space by activating is
         // the case where what the browser builds from it stops being a detail.
         if (renaming?.tabId === tab.id) {
-          return (
+          return withChip(
             <div
               key={tab.id}
               className="row"
@@ -2353,12 +2411,12 @@ export function TabStrip({
                     el.select();
                   }
                 }}
-                aria-label="Tab name"
+                aria-label={renaming.group ? "Group name" : "Tab name"}
                 // The only place the two rules can be stated: a tab strip has no room
                 // for a hint, and a rename that pinned with no way back would be a
                 // control that cannot be undone.
-                title={t("app.tabRename.help")}
-                onChange={(e) => setRenaming({ tabId: tab.id, value: e.target.value })}
+                title={t(renaming.group ? "app.tabGroup.help" : "app.tabRename.help")}
+                onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -2405,7 +2463,7 @@ export function TabStrip({
           );
         }
 
-        return (
+        return withChip(
           <button
             key={tab.id}
             role="tab"
@@ -2731,6 +2789,15 @@ export function TabStrip({
             s.setTabColour(menu.tabId, colour);
             setMenu(null);
           }}
+          group={s.tabs.find((t) => t.id === menu.tabId)?.group}
+          groups={[...new Set(s.tabs.flatMap((t) => (t.group ? [t.group] : [])))]}
+          onGroup={(group) => {
+            if (group === null) {
+              const target = s.tabs.find((t) => t.id === menu.tabId);
+              if (target) beginRename(menu.tabId, target.group ?? "", true);
+            } else s.setTabGroup(menu.tabId, group);
+            setMenu(null);
+          }}
           onDismiss={() => setMenu(null)}
         />
       )}
@@ -2766,6 +2833,9 @@ function TabMenu({
   onClose,
   colour,
   onColour,
+  group,
+  groups,
+  onGroup,
   onDismiss,
 }: {
   x: number;
@@ -2774,6 +2844,10 @@ function TabMenu({
   onClose: () => void;
   colour: TabColour | undefined;
   onColour: (colour: TabColour | null) => void;
+  group: string | undefined;
+  groups: string[];
+  /** A group to join, "" to leave one, or null to name one in the field. */
+  onGroup: (group: string | null) => void;
   onDismiss: () => void;
 }) {
   // The colours sit between the two, and "No colour" only on a tab that has one (#572).
@@ -2785,6 +2859,11 @@ function TabMenu({
       checked: c === colour,
     })),
     ...(colour ? [{ label: "No colour", run: () => onColour(null) }] : []),
+    { label: "Group…", run: () => onGroup(null) },
+    ...groups
+      .filter((g) => g !== group)
+      .map((g) => ({ label: `Group: ${g}`, run: () => onGroup(g) })),
+    ...(group ? [{ label: "Leave group", run: () => onGroup("") }] : []),
     { label: "Close tab", run: onClose },
   ];
 
@@ -2808,9 +2887,12 @@ function TabMenu({
         position: "fixed",
         // Nudged inside the viewport so a menu opened on the last tab in a full strip
         // stays reachable. The same arithmetic as `ContextMenu`, against this menu's own
-        // width and its two rows.
+        // width and its rows.
         left: Math.min(x, window.innerWidth - 180),
-        top: Math.min(y, window.innerHeight - items.length * 26 - 16),
+        // Rows are 32px; a long list of groups scrolls inside the window rather than off it.
+        top: Math.max(8, Math.min(y, window.innerHeight - items.length * 32 - 16)),
+        maxHeight: "calc(100vh - 16px)",
+        overflowY: "auto",
         minWidth: 160,
         padding: "4px 0",
         zIndex: 300,

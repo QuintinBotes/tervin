@@ -3625,6 +3625,41 @@ fn a_rename_is_cleaned_before_the_window_or_the_audit_sees_it() {
 }
 
 #[test]
+fn a_group_verb_is_cleaned_rated_and_handed_to_the_window_as_itself() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let (mut client, record) = ws.serve_windowed();
+
+    let reply = client.call(json!({
+        "verb": "group-tab",
+        "pane_id": pane_id.as_str(),
+        "name": "api\u{202E}\u{7}\nwork",
+        "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(
+        on_pane(&mut client, "collapse-group", &pane_id)["ok"],
+        json!(true)
+    );
+    assert_eq!(
+        on_pane(&mut client, "expand-group", &pane_id)["ok"],
+        json!(true)
+    );
+    let acts: Vec<_> = handed(&record).into_iter().map(|(_, _, act)| act).collect();
+    assert_eq!(
+        acts,
+        vec![
+            ctl::WindowAct::GroupTab("api work".to_string()),
+            ctl::WindowAct::CollapseGroup,
+            ctl::WindowAct::ExpandGroup,
+        ]
+    );
+    assert_eq!(rows_for(&ws, "group-tab api work").len(), 2);
+    assert_eq!(rows_for(&ws, "collapse-group").len(), 2);
+}
+
+#[test]
 fn a_close_of_a_pane_tervin_cannot_see_into_is_refused_and_nothing_is_closed() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();

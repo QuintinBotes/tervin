@@ -545,11 +545,11 @@ impl HookHandler for ArbiterHandler {
             // rather than `denied`, so the log does not attribute a refusal to a person
             // who never took one. The reason below is what the *agent* is told, and it
             // says which of the two it was.
+            // The arbiter's reason says whether the request still waits: an answer that took
+            // it too late to reach this call left nothing to answer again (#501).
             ArbiterDecision::Unanswered { reason } => HookDecision::Deny {
                 reason: format!(
-                    "Held by Tervin Rules for a person and not answered in time: {reason} \
-                     Nothing was decided and the request is still waiting in Tervin; \
-                     answer it there and retry."
+                    "Held by Tervin Rules for a person and not answered in time: {reason}"
                 ),
             },
         };
@@ -734,17 +734,30 @@ async fn serve_one(
         }
     };
     let sent = respond(&mut stream, &decision, event).await;
-    if let (Some(report), true) = (delivered, decision.is_deny()) {
-        // The client can still be killed after saying `delivered` and before exiting 2.
-        // Only a runtime that blocks a failed hook stops the call either way (#651).
-        let delivery = if fails_closed {
-            Delivery::Stopped
-        } else if sent.is_ok() && passed_on(&mut stream).await {
-            Delivery::PassedOn
-        } else {
-            Delivery::Unheard
-        };
-        let _ = report.send(delivery);
+    match delivered {
+        Some(report) if decision.is_deny() => {
+            // The client can still be killed after saying `delivered` and before exiting 2.
+            // Only a runtime that blocks a failed hook stops the call either way (#651).
+            let delivery = if fails_closed {
+                Delivery::Stopped
+            } else if sent.is_ok() && passed_on(&mut stream).await {
+                Delivery::PassedOn
+            } else {
+                Delivery::Unheard
+            };
+            let _ = report.send(delivery);
+        }
+        // Only a person's approval is still listened for: a client gone before it took the
+        // answer on did not hear it (#500).
+        Some(report) if !report.is_closed() => {
+            let heard = sent.is_ok() && passed_on(&mut stream).await;
+            let _ = report.send(if heard {
+                Delivery::PassedOn
+            } else {
+                Delivery::Unheard
+            });
+        }
+        _ => {}
     }
 
     decision.is_deny().then(|| describe_action(&request))
@@ -943,7 +956,8 @@ pub fn run_hook_client(socket: &Path) -> i32 {
     };
     // Only once the refusal is on its way to a runtime still reading this hook: one that has
     // given up on it and let the call run has closed the pipe, or ended this process (#236).
-    if code == 2 && told {
+    // A go-ahead is said too, so an approval this process never took on is known (#500).
+    if (code == 0 && event == "PreToolUse") || (code == 2 && told) {
         let _ = writeln!(stream, "{DELIVERED}");
     }
     code
@@ -994,7 +1008,7 @@ fn answer(event: &str, reply: &Value) -> (i32, Option<String>) {
     }
 }
 
-/// The line the client sends back once it has passed a refusal on to the runtime. It cannot
+/// The line the client sends back once it has passed a refusal, or a go-ahead, on to the runtime. It cannot
 /// report its own exit, so on a runtime that lets a call run this is `delivered`, never
 /// enforced (#236, #651).
 pub const DELIVERED: &str = "delivered";
@@ -1875,6 +1889,8 @@ mod tests {
     /// Holds every call for a person and nobody answers, recording the hold it was given.
     struct NobodyAnswers {
         waited: parking_lot::Mutex<Vec<Option<std::time::Duration>>>,
+        /// Whether the request is still waiting, as the arbiter says in its reason.
+        reason: &'static str,
     }
 
     #[async_trait::async_trait]
@@ -1882,7 +1898,7 @@ mod tests {
         async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
             self.waited.lock().push(request.wait);
             ArbiterDecision::Unanswered {
-                reason: "this needs a person.".into(),
+                reason: self.reason.into(),
             }
         }
     }
@@ -1899,6 +1915,7 @@ mod tests {
         let thread_id = ThreadId::new();
         let arbiter = Arc::new(NobodyAnswers {
             waited: parking_lot::Mutex::new(Vec::new()),
+            reason: "this needs a person, and the request is still waiting in Tervin.",
         });
         let handler = Arc::new(
             ArbiterHandler::new(arbiter.clone(), thread_id.clone()).holding(hold_budget(true)),
@@ -1927,6 +1944,37 @@ mod tests {
         // the reason in front of the agent before the runtime's timeout does.
         assert_eq!(*arbiter.waited.lock(), vec![Some(hold_budget(true))]);
         assert_eq!(gate.denials(), vec!["git push --force"]);
+    }
+
+    #[tokio::test]
+    async fn a_hold_answered_too_late_does_not_send_the_agent_back_to_answer_it() {
+        // #501: the arbiter says the request is gone, and the hook adds nothing that says
+        // otherwise.
+        let dir = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let arbiter = Arc::new(NobodyAnswers {
+            waited: parking_lot::Mutex::new(Vec::new()),
+            reason: "an answer came too late, and the request is no longer waiting in Tervin.",
+        });
+        let handler =
+            Arc::new(ArbiterHandler::new(arbiter, thread_id.clone()).holding(hold_budget(true)));
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            Path::new("/Apps/Tervin"),
+            handler,
+            true,
+            PRE_TOOL_USE_ONLY,
+        )
+        .await
+        .unwrap();
+
+        let payload = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push --force"},"cwd":"/tmp"}"#;
+        let (code, _, err) = run_client_capturing(gate.socket_path(), payload).await;
+
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("no longer waiting"), "{err}");
+        assert!(!err.contains("still waiting"), "{err}");
     }
 
     /// Hook stdin recorded from Claude Code 2.1.325, read the way the gate reads it.
