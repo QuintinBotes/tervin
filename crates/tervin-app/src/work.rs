@@ -3451,6 +3451,21 @@ pub fn save_spec_text_over(
         }
     }
 
+    // Before the approval is touched, so a stale save that writes nothing does not withdraw
+    // another window's approval of what is there. `replace_beside` compares again at the
+    // rename, which is the check that holds; this one only orders the refusal first.
+    if let Some(expected) = expected {
+        if std::fs::read(&target).ok().as_deref() != Some(expected.as_bytes()) {
+            return Err(CommandError::new(
+                "changed_on_disk",
+                format!(
+                    "{} changed on disk after it was opened here. Nothing was written.",
+                    path.display()
+                ),
+            ));
+        }
+    }
+
     let now = chrono::Utc::now();
     // **First, and durably.** See the ruling above: the alternative order leaves a
     // replacement document under an approval nobody gave it, and an error on this line

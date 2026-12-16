@@ -4548,8 +4548,11 @@ export interface NotebookView {
    *  each starts on. Someone hand-edited that line and is the reader of this. */
   problems: { line: number; detail: string }[];
   bytes: number;
-  /** The file exactly as it was read, which a save names so a later edit is not lost. */
-  text: string;
+  /**
+   * The file exactly as it was read, which a save names so a later edit is not lost. Null
+   * for a notebook that is a link, whose save compares nothing.
+   */
+  text: string | null;
   consent: WorkspaceConsent;
   digest: string;
   /** References the per-cell cap dropped on the write that produced this view. */

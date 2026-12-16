@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { installBrowserGaps, resetWorkspace, setWindowWidth } from "../../app.harness";
 import * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
@@ -650,6 +650,32 @@ describe("a plan the agent wrote as a document", () => {
     // plan link, so this call cannot be pointed anywhere. The text it was revised from
     // goes too, so a file the agent rewrote since is refused rather than replaced (#246).
     expect(save).toHaveBeenCalledWith("thr_doc", "# Rewritten\n\n1. One\n2. Two\n", PLAN_MD);
+  });
+
+  it("a_revision_kept_across_a_remount_names_the_file_it_began_from_and_not_a_newer_read", async () => {
+    // #246: the reader edits, leaves, and the agent writes the file again. Coming back
+    // restores the edit and reads the newer file; Save still names what the edit began
+    // from, so the host refuses rather than replaces the agent's write.
+    vi.spyOn(api, "planRead").mockResolvedValue(PLAN_MD);
+    const save = vi.spyOn(api, "planSave").mockResolvedValue(PLAN_PATH);
+    show(documentPlan(true));
+    const first = render(<SpecsSurface />);
+    await waitFor(() => expect(api.planRead).toHaveBeenCalled());
+    await act(async () => {});
+    act(() => {
+      fireEvent.change(first.container.querySelector('[data-testid="plan-document"]')!, {
+        target: { value: "# Mine\n" },
+      });
+    });
+    first.unmount();
+
+    vi.mocked(api.planRead).mockResolvedValue("# The agent's rewrite\n");
+    const again = render(<SpecsSurface />);
+    await act(async () => {});
+    act(() => {
+      again.container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]')!.click();
+    });
+    expect(save).toHaveBeenCalledWith("thr_doc", "# Mine\n", PLAN_MD);
   });
 
   it("survives_gaining_a_thread_after_rendering_without_one", () => {

@@ -12458,8 +12458,9 @@ pub struct NotebookView {
     pub problems: Vec<block_engine::notebook::Problem>,
     pub bytes: u64,
     /// The file exactly as this view was parsed from it, which a save names as what it
-    /// replaces (#246).
-    pub text: String,
+    /// replaces (#246). `None` for a notebook that is a link, which the held read refuses
+    /// and discovery admits: its view is discovery's, and its save compares nothing.
+    pub text: Option<String>,
     pub consent: crate::state::Consent,
     pub digest: String,
     /// References dropped by [`block_engine::notebook::MAX_RUNS_PER_CELL`] on the write
@@ -12609,7 +12610,8 @@ fn notebook_in<'a>(
 ///
 /// The file is read here, held to `.tervin/`, and the view parsed from that read rather
 /// than from discovery's, so [`NotebookView::text`], which a save names as what it
-/// replaces, is the text the segments came from (#246).
+/// replaces, is the text the segments came from (#246). Where that read is refused, a link
+/// discovery admitted, the view is discovery's and names no text.
 #[allow(
     clippy::too_many_arguments,
     reason = "every argument is one field of the answer, and grouping them into a struct \
@@ -12624,14 +12626,18 @@ fn view_of_notebook(
     digest: String,
     runs_dropped: usize,
 ) -> Result<NotebookView> {
-    let text =
-        read_inside_after(&entry.path, &|dir| inside_tervin(root, dir), || {}).map_err(|e| {
-            CommandError::new(
-                "notebook_unreadable",
-                format!("{path} could not be read: {e}"),
-            )
-        })?;
-    let notebook = &block_engine::notebook::parse(&text);
+    let text = read_inside_after(&entry.path, &|dir| inside_tervin(root, dir), || {}).ok();
+    let parsed = text.as_deref().map(block_engine::notebook::parse);
+    let notebook = match (&parsed, &entry.document) {
+        (Some(parsed), _) => parsed,
+        (None, block_engine::Document::Notebook(discovered)) => discovered,
+        (None, _) => {
+            return Err(CommandError::new(
+                "no_such_notebook",
+                format!("{path} is in .tervin/notebooks/ and is not a notebook."),
+            ))
+        }
+    };
     let mut index = 0;
     let segments = notebook
         .segments
@@ -12663,7 +12669,7 @@ fn view_of_notebook(
         title: notebook.title(),
         segments,
         problems: notebook.problems.clone(),
-        bytes: text.len() as u64,
+        bytes: text.as_ref().map_or(entry.bytes, |text| text.len() as u64),
         text,
         consent,
         digest,
@@ -20908,6 +20914,26 @@ mod tests {
         assert_eq!(view.consent, crate::state::Consent::Unasked);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_notebook_linked_to_another_inside_tervin_still_opens() {
+        // Discovery admits a link that resolves inside `.tervin/`, and the view of it was
+        // read from discovery's document before #246; the held read refuses the link, so
+        // the view falls back to that document and names no text for a save to compare.
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = project.path().join(".tervin/notebooks");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("real.md"), "# Real\n").unwrap();
+        std::os::unix::fs::symlink("real.md", dir.join("alias.md")).unwrap();
+
+        let view = open_notebook(&store, project.path(), "notebooks/alias.md").expect("it opens");
+        assert_eq!(view.title.as_deref(), Some("Real"));
+        assert_eq!(view.text, None);
+        let real = open_notebook(&store, project.path(), "notebooks/real.md").expect("it opens");
+        assert_eq!(real.text.as_deref(), Some("# Real\n"));
+    }
+
     #[test]
     fn a_notebook_changed_on_disk_after_it_was_read_is_not_saved_over() {
         // #246: the file was edited elsewhere after the panel read it. The save names the
@@ -20929,7 +20955,7 @@ mod tests {
         )
         .expect("the first save");
         let file = project.path().join(".tervin/notebooks/race.md");
-        assert_eq!(read.text, std::fs::read_to_string(&file).unwrap());
+        assert_eq!(read.text, Some(std::fs::read_to_string(&file).unwrap()));
         std::fs::write(&file, "# Edited elsewhere\n").expect("the other edit");
 
         let refused = save_notebook(
@@ -20937,7 +20963,7 @@ mod tests {
             project.path(),
             "notebooks/race.md",
             document("mine"),
-            Some(&read.text),
+            read.text.as_deref(),
         )
         .expect_err("a notebook changed on disk was saved over");
         assert_eq!(refused.code, "changed_on_disk", "{refused:?}");
@@ -20947,13 +20973,13 @@ mod tests {
         );
 
         let reopened = open_notebook(&store, project.path(), "notebooks/race.md").expect("reopen");
-        assert_eq!(reopened.text, "# Edited elsewhere\n");
+        assert_eq!(reopened.text.as_deref(), Some("# Edited elsewhere\n"));
         save_notebook(
             &store,
             project.path(),
             "notebooks/race.md",
             document("mine"),
-            Some(&reopened.text),
+            reopened.text.as_deref(),
         )
         .expect("a save of what is there");
     }

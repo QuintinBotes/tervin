@@ -234,11 +234,24 @@ fn a_spec_changed_on_disk_after_it_was_read_is_not_saved_over() {
     let theirs = FULL.replace("A Spec is a file", "A Spec is their file");
     std::fs::write(&path, &theirs).expect("the other editor's save");
 
+    // Approved as it stands, by the other window: a refused stale save leaves that be.
+    f.board
+        .set_spec_status(&id, SpecStatus::Approved, chrono::Utc::now())
+        .expect("approve it by hand");
+
     let mine = FULL.replace("A Spec is a file", "A Spec is my file");
     let refused = work::save_spec_text_over(&f.board, f.root(), &id, &mine, Some(FULL))
         .expect_err("a Spec changed on disk was saved over");
     assert_eq!(refused.code, "changed_on_disk", "{refused:?}");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), theirs);
+    assert_eq!(
+        work::read_spec(&f.board, f.root(), &id)
+            .expect("the detail")
+            .summary
+            .status,
+        SpecStatus::Approved,
+        "a save that wrote nothing withdrew the approval of what is there"
+    );
 
     work::save_spec_text_over(&f.board, f.root(), &id, &mine, Some(&theirs))
         .expect("a save of what is there");
