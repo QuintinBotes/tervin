@@ -370,9 +370,14 @@ fn only_the_windows_commands_can_loosen_the_rules() {
             continue;
         };
         for line in text.lines().map(str::trim) {
-            if ["remove_user_rule(", "switch_built_in_rules(", "edit_rules("]
-                .iter()
-                .any(|f| line.contains(f))
+            if [
+                "remove_user_rule(",
+                "switch_built_in_rules(",
+                "edit_rules(",
+                "meet_rules(",
+            ]
+            .iter()
+            .any(|f| line.contains(f))
                 && !line.starts_with("//")
             {
                 named.push(path.file_name().unwrap().to_string_lossy().into_owned());
@@ -1048,8 +1053,60 @@ fn meeting_a_projects_rules_waits_on_no_database_and_drops_no_approval() {
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let started = std::time::Instant::now();
     let decision = tried_at(&ws, "rm -rf dist", &project);
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
     other.execute_batch("ROLLBACK").unwrap();
     assert_eq!(decision, "deny");
-    assert_eq!(ws.state.store.kv_get(&key).unwrap().as_deref(), Some("an older digest"));
+    assert_eq!(
+        ws.state.store.kv_get(&key).unwrap().as_deref(),
+        Some("an older digest")
+    );
+}
+
+/// Meeting a project's rules waits on no write of this process's either: a denial is in force
+/// while the app's own connection waits for another process's lock (#629).
+#[test]
+fn meeting_a_projects_rules_waits_on_no_write_of_the_apps_own() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let store = Arc::clone(&ws.state.store);
+    let writing = std::thread::spawn(move || store.kv_set("unrelated", "x"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let decision = tried_at(&ws, "rm -rf dist", &project);
+    let took = started.elapsed();
+    other.execute_batch("ROLLBACK").unwrap();
+    let _ = writing.join();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert_eq!(decision, "deny");
+}
+
+/// Nor on a rule edit recording itself: a denial is in force while the window's reload of
+/// another project waits on another process's lock to write its row (#629).
+#[test]
+fn meeting_a_projects_rules_waits_on_no_reload_recording_its_row() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let opened = ws.home.path().join("opened");
+    std::fs::create_dir_all(opened.join(".tervin")).unwrap();
+    std::fs::write(opened.join(".tervin/policy.yaml"), PROJECT_FILE).unwrap();
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let state = Arc::clone(&ws.state);
+    let reloading = std::thread::spawn(move || tervin_app::project_rules::reload(&state, &opened));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let decision = tried_at(&ws, "rm -rf dist", &project);
+    let took = started.elapsed();
+    other.execute_batch("ROLLBACK").unwrap();
+    let _ = reloading.join();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert_eq!(decision, "deny");
 }

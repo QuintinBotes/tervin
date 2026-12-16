@@ -13,6 +13,7 @@ use crate::commands::CommandError;
 use crate::state::AppState;
 use rules_engine::{Effect, Pattern, PolicyRule, RuleSource};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The `kv` key a project's approval is kept under, before [`crate::state::consent_key`].
@@ -153,6 +154,25 @@ fn approval_key(root: &Path) -> String {
     format!("{APPROVAL_PREFIX}{}", crate::state::consent_key(root))
 }
 
+/// Read once at launch so meeting a project's rules waits on no database (#629).
+pub(crate) fn kept_approvals(store: &block_engine::Store) -> HashMap<String, String> {
+    store
+        .kv_under(APPROVAL_PREFIX)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(Result::ok)
+        .collect()
+}
+
+fn remember_approval(state: &AppState, key: String, digest: Option<String>) {
+    let mut approvals = state.project_approvals.write();
+    if let Some(digest) = digest {
+        approvals.insert(key, digest);
+    } else {
+        approvals.remove(&key);
+    }
+}
+
 /// The project's canonical root, and its text: a root that is not UTF-8 has no text a rule
 /// can be scoped to without two roots sharing it, so it gets no rules.
 fn place(root: &Path) -> (PathBuf, Option<String>) {
@@ -204,7 +224,7 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
         Some(Ok((_, digest, _))) => Some(digest.as_str()),
         _ => None,
     };
-    let kept = state.store.kv_get(&key).ok().flatten();
+    let mut kept = state.store.kv_get(&key).ok().flatten();
     let approved = kept.is_some() && kept.as_deref() == digest;
     let mut problems = Vec::new();
     if kept.is_some() && !approved {
@@ -222,8 +242,11 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
             problems.push(format!(
                 "The approval of {FILE} no longer matches the file, and could not be deleted: {e}."
             ));
+        } else {
+            kept = None;
         }
     }
+    remember_approval(state, key, kept);
     let in_force: Vec<PolicyRule> = match &read {
         Some(Ok((_, _, rules))) => rules
             .iter()
@@ -348,8 +371,8 @@ pub fn answer(
 /// below the home directory, that has none in force yet: a Thread started in a project the
 /// window never opened meets that project's denies and asks (#620).
 ///
-/// Called while a request is placed, so it touches no lock and writes nothing that could keep a
-/// denial waiting (`denial_first.rs`): the file is read, the approval only read, and the audit
+/// Called while a request is placed, so no database may keep a denial waiting
+/// (`denial_first.rs`). The file is read from disk, the approval from memory, and the audit
 /// row naming the rules is queued on the recorder, ahead of the row of the decision they serve.
 /// A file read before keeps what was read then.
 pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
@@ -403,7 +426,7 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
     let Some(Ok((_, digest, rules))) = read_now(root, within) else {
         return;
     };
-    let approved = state.store.kv_get(&approval_key(root)).ok().flatten() == Some(digest);
+    let approved = state.project_approvals.read().get(&approval_key(root)) == Some(&digest);
     let next: Vec<PolicyRule> = rules
         .into_iter()
         .filter(|r| approved || r.effect != Effect::Allow)
@@ -414,14 +437,7 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
     let Ok(detail) = serde_json::to_string(&next) else {
         return;
     };
-    let _ = state.rules.edit_rules(|set| {
-        // Another read got here first, so what it put in force stands.
-        if set
-            .iter()
-            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
-        {
-            return Ok(());
-        }
+    state.rules.meet_rules(within, next, || {
         let mut row = crate::recorder::audit_row(
             None,
             ACTOR,
@@ -431,8 +447,6 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
         );
         row.detail = Some(detail);
         state.recorder.queue(move |rows| rows.audit(row));
-        set.extend(next);
-        Ok::<_, String>(())
     });
 }
 

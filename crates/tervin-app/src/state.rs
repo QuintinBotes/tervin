@@ -976,6 +976,9 @@ pub struct AppState {
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
     /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
     pub proofmesh: crate::proofmesh::Proofmesh,
+    /// Each project approval's digest by its `kv` key, as [`crate::project_rules::reload`] last
+    /// read it: a request meets a project's rules without waiting on the database (#629).
+    pub(crate) project_approvals: RwLock<HashMap<String, String>>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1395,6 +1398,7 @@ impl AppState {
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
+            project_approvals: RwLock::new(crate::project_rules::kept_approvals(&store)),
             store,
             work,
             launches: crate::work::Launches::default(),

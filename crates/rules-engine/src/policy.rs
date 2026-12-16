@@ -37,7 +37,7 @@
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tervin_core::{PermissionLevel, RequestId, RiskAssessment, ThreadId, Timestamp};
 
@@ -899,6 +899,21 @@ impl RulesEngine {
         self.rules.write().push(rule);
     }
 
+    /// A request being placed must meet a project's rules without waiting on an edit
+    /// recording itself (#629). An edit in progress keeps the rules met here unless it
+    /// sets that project's rules itself.
+    pub fn meet_rules(&self, within: &str, next: Vec<PolicyRule>, record: impl FnOnce()) {
+        let mut rules = self.rules.write();
+        if rules
+            .iter()
+            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
+        {
+            return;
+        }
+        record();
+        rules.extend(next);
+    }
+
     /// Change the rule set, putting the change in force only once `record` has returned.
     ///
     /// `record` is handed a copy of the set to change and is where the caller writes down
@@ -906,15 +921,26 @@ impl RulesEngine {
     /// Edits are serialised on a mutex of their own, so the copy is still the set in force
     /// when it is swapped in, and the rules lock is taken only for the swap: no evaluation
     /// sees the change before its record exists, every evaluation after the swap sees it,
-    /// and none waits on the record.
+    /// and none waits on the record. The one exception to "the copy is still the set": a
+    /// project [`Self::meet_rules`] put in force meanwhile, which the swap keeps.
     pub fn edit_rules<T, E>(
         &self,
         record: impl FnOnce(&mut Vec<PolicyRule>) -> Result<T, E>,
     ) -> Result<T, E> {
         let _editing = self.editing.lock();
         let mut next = self.rules.read().clone();
+        let project_root =
+            |r: &PolicyRule| (r.source == RuleSource::Project).then(|| r.within.clone());
+        let mut roots: HashSet<_> = next.iter().filter_map(project_root).collect();
         let out = record(&mut next)?;
-        *self.rules.write() = next;
+        roots.extend(next.iter().filter_map(project_root));
+        let mut rules = self.rules.write();
+        next.extend(
+            rules
+                .drain(..)
+                .filter(|r| r.source == RuleSource::Project && !roots.contains(&r.within)),
+        );
+        *rules = next;
         Ok(out)
     }
 
@@ -3522,6 +3548,58 @@ mod tests {
             e.evaluate("shred x", ActionKind::Command, &ctx()),
             Decision::Deny { .. }
         ));
+    }
+
+    fn project_deny(name: &str) -> PolicyRule {
+        let mut rule = PolicyRule::new(
+            name,
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        );
+        rule.source = RuleSource::Project;
+        rule.within = Some("/p".into());
+        rule
+    }
+
+    #[test]
+    fn a_project_met_while_an_edit_is_recorded_stays_in_force() {
+        let e = engine();
+        let user = no_shred();
+        let project = project_deny("met");
+        e.edit_rules(|rules| {
+            rules.push(user.clone());
+            e.meet_rules("/p", vec![project.clone()], || {});
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(e.rules(), [user, project]);
+    }
+
+    #[test]
+    fn an_edit_that_sets_a_project_wins_over_one_met_meanwhile() {
+        let e = engine();
+        let edited = project_deny("edited");
+        e.edit_rules(|rules| {
+            rules.push(edited.clone());
+            e.meet_rules("/p", vec![project_deny("met")], || {});
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(e.rules(), [edited]);
+    }
+
+    #[test]
+    fn meeting_a_project_already_in_force_records_nothing() {
+        let e = engine();
+        let first = project_deny("first");
+        let mut records = 0;
+        e.meet_rules("/p", vec![first.clone()], || records += 1);
+        assert_eq!(records, 1);
+        e.meet_rules("/p", vec![project_deny("second")], || records += 1);
+        assert_eq!(records, 1);
+        assert_eq!(e.rules(), [first]);
     }
 
     // ------------------------------------------------ spec 006: switched off
