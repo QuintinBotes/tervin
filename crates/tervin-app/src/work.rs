@@ -1674,7 +1674,7 @@ pub fn describe_review_gates(
     board: &Board,
     store: &block_engine::Store,
     root: &Path,
-    runtimes: &HashMap<ThreadId, String>,
+    running: &HashMap<ThreadId, String>,
     names: &HashMap<String, String>,
 ) {
     let roles = board.roles(&project_key(root)).unwrap_or_default();
@@ -1689,9 +1689,9 @@ pub fn describe_review_gates(
             row.role_name = Some(role.name.clone());
             row.role_colour = Some(role.colour.clone());
         }
-        let live = row.task.thread_id.as_ref().and_then(|id| runtimes.get(id));
-        if let Some(runtime) = live {
-            row.runtime_name = Some(named(runtime));
+        let live = row.task.thread_id.as_ref().and_then(|id| running.get(id));
+        if let Some(name) = live {
+            row.runtime_name = Some(name.clone());
             row.runtime_source = Some(RuntimeSource::Thread);
         } else if let Some(runtime) = store
             .list_runs(Some(&row.task.id), None, 1, None)
@@ -1787,18 +1787,25 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     let live = live_review_threads(&state.threads);
     let store = state.store.clone();
     let names = crate::commands::runtime_display_names(&state.agents.read());
-    let runtimes: HashMap<ThreadId, String> = state
-        .threads
-        .read()
-        .iter()
-        .map(|(id, runtime)| (id.clone(), runtime.runtime_id.clone()))
-        .collect();
+    let runtimes = running_names(&state.threads);
     blocking(move || {
         let mut rows = list_review_gates(&board, &git, &root, &live)?;
         describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
         Ok(rows)
     })
     .await
+}
+
+/// What each Thread this window holds was started as, by the name it calls itself. Not the
+/// registry's entry for its runtime id, which another agent can have taken since (#133).
+pub fn running_names(
+    threads: &parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+) -> HashMap<ThreadId, String> {
+    let threads = threads.read();
+    let named = threads
+        .iter()
+        .map(|(id, runtime)| (id.clone(), runtime.identity.display_name.clone()));
+    named.collect()
 }
 
 /// A retained registry entry proves ownership, while the adapter observes whether

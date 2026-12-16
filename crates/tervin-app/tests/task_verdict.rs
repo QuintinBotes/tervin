@@ -1639,9 +1639,10 @@ fn a_gate_review_names_the_runtime_last_recorded_and_the_current_role() {
     assert_eq!(row.runtime_source, Some(work::RuntimeSource::Run));
     assert_eq!(row.role_name, None, "no Role is held, and none is guessed");
 
-    let live = HashMap::from([(task.thread_id.clone().unwrap(), "claude-code".to_string())]);
+    // A running Thread by the name it was started as (#133).
+    let live = HashMap::from([(task.thread_id.clone().unwrap(), "Claude Code".to_string())]);
     work::describe_review_gates(&mut rows, &f.board, &store, &f.root(), &live, &names);
     let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
-    assert_eq!(row.runtime_name.as_deref(), Some("claude-code"));
+    assert_eq!(row.runtime_name.as_deref(), Some("Claude Code"));
     assert_eq!(row.runtime_source, Some(work::RuntimeSource::Thread));
 }

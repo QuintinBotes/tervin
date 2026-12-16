@@ -34,7 +34,6 @@ pub struct Seen {
 
 impl Seen {
     pub fn of(state: &AppState) -> Self {
-        let names = crate::commands::runtime_display_names(&state.agents.read());
         Self {
             worktrees: state
                 .worktrees
@@ -50,15 +49,7 @@ impl Seen {
                 .filter(|(_, runtime)| runtime.session.turn_active())
                 .map(|(id, _)| id.clone())
                 .collect(),
-            runtimes: state
-                .threads
-                .read()
-                .iter()
-                .map(|(id, runtime)| {
-                    let id_of = &runtime.runtime_id;
-                    (id.clone(), names.get(id_of).unwrap_or(id_of).to_string())
-                })
-                .collect(),
+            runtimes: crate::work::running_names(&state.threads),
         }
     }
 }
