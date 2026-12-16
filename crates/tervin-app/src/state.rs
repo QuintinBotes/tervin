@@ -3376,6 +3376,14 @@ fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
             .any(|request| &request.id == id)
 }
 
+/// Take back an answered request's banner from the recorder's queue, where its banner job runs:
+/// one queued before the answer took the request has posted by then, and one queued after finds
+/// it answered and posts nothing (#501).
+pub(crate) fn withdraw_banner(recorder: &Recorder, id: &RequestId, take_back: fn(&str)) {
+    let id = id.as_str().to_string();
+    recorder.queue(move |_| take_back(&id));
+}
+
 /// What each Thread launched for a Task is held to beyond the rules.
 ///
 /// In memory only, because a Thread's session does not outlive the application either; and
@@ -4034,12 +4042,23 @@ impl TervinArbiter {
                         // sentence about what did *not* happen and it has to be true at
                         // the moment it is said: the request is still pending, so
                         // "answer it and retry" is an instruction that will work.
-                        let reason = format!(
-                            "Held for a person by Tervin Rules: {}. Nobody \
-                             answered before this attempt had to be let go, so nothing \
-                             was decided: the request is still waiting in Tervin.",
-                            request.reason
-                        );
+                        // An answer that took the request while its row waited on the
+                        // database left nothing to answer again (#501).
+                        let reason = if self.rules.is_pending(&request.id) {
+                            format!(
+                                "Held for a person by Tervin Rules: {}. Nobody \
+                                 answered before this attempt had to be let go, so nothing \
+                                 was decided: the request is still waiting in Tervin.",
+                                request.reason
+                            )
+                        } else {
+                            format!(
+                                "Held for a person by Tervin Rules: {}. An answer came too \
+                                 late to reach this attempt, which had to be let go, and the \
+                                 request is no longer waiting in Tervin.",
+                                request.reason
+                            )
+                        };
                         // A row of its own, and not `denied`. Nobody decided this: the
                         // request is still pending and can still be answered, and what
                         // ran out was Tervin's ability to make that answer matter to this
@@ -4986,6 +5005,29 @@ mod tests {
         let late = ask();
         let _woken = holds.hold(late.clone(), Some(tokio::time::Instant::now()));
         assert!(!banner_due(&rules, &holds, &late), "its hold is over");
+    }
+
+    #[test]
+    fn an_answer_withdraws_a_banner_whose_job_passed_its_check_before_the_answer() {
+        // #501: the banner job saw the request waiting, the sheet answered it, and then the
+        // banner was posted. Its withdrawal comes after the post, whatever the timing.
+        static SAID: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+        let store = Arc::new(block_engine::Store::open_in_memory().expect("an in-memory store"));
+        let recorder = Recorder::new(store).unwrap();
+        let (checked, check) = std::sync::mpsc::channel();
+        let (answered, answer) = std::sync::mpsc::channel::<()>();
+        recorder.queue(move |_| {
+            checked.send(()).unwrap();
+            answer.recv().unwrap();
+            SAID.lock().push("posted".into());
+        });
+        check.recv().unwrap();
+        let id = RequestId::new();
+        withdraw_banner(&recorder, &id, |id| SAID.lock().push(format!("withdrew {id}")));
+        answered.send(()).unwrap();
+
+        assert!(recorder.settle(Duration::from_secs(10)));
+        assert_eq!(*SAID.lock(), ["posted".to_string(), format!("withdrew {id}")]);
     }
 
     #[test]

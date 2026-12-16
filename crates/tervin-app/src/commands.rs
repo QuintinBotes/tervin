@@ -4309,7 +4309,10 @@ pub fn resolve_request(
     let parked = match &result {
         rules_engine::ResolveResult::Approved { .. }
         | rules_engine::ResolveResult::Denied { .. }
-        | rules_engine::ResolveResult::ReEvaluate { .. } => state.origins.unpark(id.as_str()),
+        | rules_engine::ResolveResult::ReEvaluate { .. } => {
+            crate::state::withdraw_banner(&state.recorder, &id, crate::macos::notify::withdraw);
+            state.origins.unpark(id.as_str())
+        }
         _ => None,
     };
 

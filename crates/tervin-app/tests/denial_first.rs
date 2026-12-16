@@ -637,10 +637,11 @@ mod denial_first {
         let pressed = ws.press(&request, approve());
 
         let answer = ws.answer(&mut asked, AT_ONCE);
-        assert!(
-            matches!(answer, Some(ArbiterDecision::Unanswered { .. })),
-            "{answer:?}"
-        );
+        let Some(ArbiterDecision::Unanswered { reason }) = answer else {
+            panic!("{answer:?}")
+        };
+        // #501: the answer took the request, so the agent is not sent to answer it again.
+        assert!(!reason.contains("still waiting"), "{reason}");
         drop(held);
         assert_eq!(pressed.join().unwrap()["result"], "undelivered");
         // And then that the approval was not heard (#500).
