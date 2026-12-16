@@ -306,8 +306,14 @@ impl Attachment {
 /// flag (`-x`). Claude's argv and the app-server's JSON field do not need the grammar on their
 /// own; one contract for every builder means a catalogue's spelling is never trusted past it.
 pub fn is_effort_token(value: &str) -> bool {
-    // Thirty-two: the longest level any catalogue names today is six letters (`xhigh`, `minimal`
-    // is seven), and a bound is what keeps an argument from carrying an essay.
+    is_launch_token(value) && !matches!(value, "true" | "false" | "inf" | "nan")
+}
+
+/// Efforts and MCP server names share a grammar. Only an effort has to rule out words
+/// like `true`, which keep their spelling as TOML keys but change type as values.
+pub(crate) fn is_launch_token(value: &str) -> bool {
+    // Thirty-two leaves room beyond today's short effort and server names while keeping
+    // a launch argument from carrying an essay.
     const MAX: usize = 32;
     let bytes = value.as_bytes();
     matches!(bytes.first(), Some(b'a'..=b'z'))
@@ -315,7 +321,6 @@ pub fn is_effort_token(value: &str) -> bool {
         && bytes
             .iter()
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
-        && !matches!(value, "true" | "false" | "inf" | "nan")
 }
 
 /// What an argument builder returns for an effort outside [`is_effort_token`]: the rule,
@@ -353,6 +358,9 @@ pub struct LaunchConfig {
     pub binary: Option<String>,
     /// Arguments placed before the adapter's own.
     pub extra_args: Vec<String>,
+    /// A person's choice for this launch alone, so the agent's own MCP configuration stays intact.
+    #[serde(default)]
+    pub offered_mcp: Option<crate::mcp::OfferedServer>,
     /// Initial prompt, if the Thread starts with one.
     pub prompt: Option<String>,
     pub attachments: Vec<Attachment>,
@@ -418,6 +426,7 @@ impl LaunchConfig {
             project: None,
             binary: None,
             extra_args: Vec::new(),
+            offered_mcp: None,
             prompt: None,
             attachments: Vec::new(),
             model: None,
@@ -644,6 +653,15 @@ pub struct McpServerState {
     pub status: String,
 }
 
+impl McpServerState {
+    pub(crate) fn declared(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            status: "declared; the protocol does not report connection state".to_string(),
+        }
+    }
+}
+
 /// How permissions actually work for a live session.
 ///
 /// This is what the UI reads to decide whether to present Tervin's own approval
@@ -681,6 +699,9 @@ pub struct ArbiterRequest<'a> {
     pub runtime_id: &'a str,
     pub tool_name: &'a str,
     pub input: &'a serde_json::Value,
+    /// Files named beside the input (an ACP edit's `locations` and diffs). With no
+    /// command line, the request is rated by the file it changes. Empty otherwise (#513).
+    pub files: &'a [String],
     pub cwd: &'a str,
     /// How long this caller can be held while a human is asked, or `None` for as
     /// long as it takes.
@@ -709,6 +730,17 @@ pub struct ArbiterRequest<'a> {
 #[async_trait]
 pub trait PermissionArbiter: Send + Sync {
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision;
+
+    /// [`Self::decide`] for an adapter that says, once it has sent a refusal on, whether the
+    /// runtime was stopped by it: `true` on `delivered`, and `false` or a dropped sender where
+    /// it may not have been. A refusal is sealed as enforced only on `true` (#236, #210).
+    async fn decide_reporting(
+        &self,
+        request: ArbiterRequest<'_>,
+        _delivered: tokio::sync::oneshot::Receiver<bool>,
+    ) -> ArbiterDecision {
+        self.decide(request).await
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -762,6 +794,12 @@ pub trait AgentRuntime: Send + Sync {
     /// controls do not appear at all.
     fn launch_options(&self) -> LaunchOptions {
         LaunchOptions::default()
+    }
+
+    /// What offering `server` to a launch of this runtime adds, word for word, for the launch
+    /// preview; `None` where this runtime cannot be given one, and then it is not offered.
+    fn mcp_offer(&self, _server: &crate::mcp::OfferedServer) -> Option<String> {
+        None
     }
 
     /// Read this runtime's model catalogue now, on a person's press.
@@ -1411,6 +1449,7 @@ mod tests {
         let config = LaunchConfig::new(tervin_core::ThreadId::new(), "/tmp");
         assert!(config.binary.is_none());
         assert!(config.extra_args.is_empty());
+        assert!(config.offered_mcp.is_none());
     }
 
     /// A session of a runtime that asks nothing, with every required method unreached.

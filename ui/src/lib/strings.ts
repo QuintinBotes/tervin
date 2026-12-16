@@ -449,6 +449,8 @@ export const STRINGS = {
 
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
+  "ledger.actor.unreadable": "An actor this build cannot read. Who ran this is not known here.",
+  "ledger.gate.unreadable": "A gate this build cannot read. Nothing here says whether it could have stopped this.",
   "ledger.gate.held": "Tervin held this before it ran and waited for an answer.",
   "ledger.gate.observed": "Tervin saw this and could not stop it. It is recorded, not approved.",
   "ledger.gate.ungated":
@@ -508,6 +510,23 @@ export const STRINGS = {
   "ledger.seal.why.unsealable":
     "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
+  // Not broken and not intact: the row holds a word this build cannot read, and the seal
+  // is over that word (#195, #304).
+  "ledger.seal.state.unreadable": "seal unreadable",
+  "ledger.seal.detail.unreadable": "row {seq} cannot be read",
+  "ledger.seal.why.unreadable":
+    "One row holds a gate, outcome or actor this build cannot read, so its seal cannot be checked here.",
+  "ledger.unreadable":
+    "Row {seq} cannot be read: {detail}. {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
+  // Every row agrees with the one before it; the last one is not the end the ledger
+  // recorded. Named as a disagreement: a cut and a rewritten record read the same (#155).
+  "ledger.seal.state.endMismatch": "end does not match",
+  "ledger.seal.detail.endMismatch": "the last row is not the recorded end",
+  "ledger.seal.why.endMismatch":
+    "Every row present agrees with the one before it, and the ledger's record of its last row is missing or names a different end.",
+  "ledger.endMismatch.empty": "The end does not match: {detail}.",
+  "ledger.endMismatch":
+    "The end does not match: {detail}. {n, plural, one {The # row present verifies.} other {The # rows present verify.}}",
   "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
@@ -2151,7 +2170,7 @@ export const STRINGS = {
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
   "settings.seal.hint":
-    "Names the first row that disagrees with the one before it. Rows removed from the end are not detected. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+    "Names the first row that disagrees with the one before it, or a last row that is not the recorded end. Tamper-evident, not signed: what can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
     "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",
@@ -2463,6 +2482,64 @@ export const STRINGS = {
   "tasks.reindex.failed": "The file index could not be rebuilt: {error}",
 
   // The approval drawn inside the pane where the command would run (spec 048, phase 3).
+  /** What an edit reaches (#342): Proofmesh's word, said as Proofmesh's in every sentence. */
+  "impact.dependents":
+    "{n, plural, one {# place depends} other {# places depend}} on {what}, within three steps.",
+  "impact.dependents.atLeast":
+    "At least {n, plural, one {# place depends} other {# places depend}} on {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# place} other {# places}} may depend on {what}, some found by a name match.",
+  "impact.dependents.none": "It found nothing that depends on {what}.",
+  "impact.tests": "{n, plural, one {# test runs} other {# tests run}} it.",
+  "impact.tests.atLeast": "At least {n, plural, one {# test runs} other {# tests run}} it.",
+  "impact.tests.inferred":
+    "{n, plural, one {# test} other {# tests}} may run it, some found by a name match.",
+  "impact.tests.none": "It found no test that runs it.",
+  "impact.what.file": "this file",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} and {n} more",
+  "impact.read.none_seen": "Proofmesh, reading commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, reading commit {commit}, read another version of this file than the one being edited:",
+  "impact.read.not_compared":
+    "Proofmesh, reading commit {commit}; Tervin could not tell whether it read this file as it is being edited:",
+  "impact.list.dependents": "Depends on it",
+  /**
+   * A claim the agent itself checked with Proofmesh (#344). Said as the agent's check: the
+   * verdict is what its tool answered, which Tervin did not ask for itself.
+   */
+  "thread.event.claim": "agent's Proofmesh check: {verdict}",
+  /**
+   * A verification recipe the agent prepared with Proofmesh (#344). Its binding is read from the
+   * person's own Proofmesh, and only a press made with it on screen approves and runs it.
+   */
+  "recipe.read": "Read the recipe",
+  "recipe.reading": "Reading the recipe from your Proofmesh…",
+  "recipe.lead":
+    "The agent prepared this for Proofmesh to run once, in a copy of snapshot's files. Approving binds all of it:",
+  "recipe.expires": "Proofmesh holds it until {at}.",
+  "recipe.state": "Proofmesh says this recipe is {state}, so it cannot be approved here.",
+  "recipe.run": "Approve and run",
+  "recipe.running": "Approving and running…",
+  "recipe.asYou": "Both commands are yours: Tervin Rules is asked about each, and each is a row of yours in the Ledger.",
+  "recipe.unsandboxed":
+    "Tervin runs it without a container: Proofmesh then limits its time and output only. The command runs as a plain process on this Mac, with your files and network, whatever the binding says.",
+  /** What a deletion leaves calling it (#344): Proofmesh's word, at the commit it read. */
+  "review.deletion.used":
+    "Proofmesh, reading commit {commit}: {n, plural, one {# place uses} other {# places use}} {name}, which this deletes:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, reading commit {commit}: something uses {name}, which this deletes, though it names no place: {why}",
+  "review.deletion.unused":
+    "Proofmesh, reading commit {commit}: nothing it can see uses {name}, which this deletes.",
+  "review.deletion.unknown":
+    "Proofmesh, reading commit {commit}, could not tell whether anything uses {name}, which this deletes.",
+  "impact.list.tests": "Tests that run it",
+  "impact.list.more": "and {n} more",
+  "impact.list.inferred": "(by a name match)",
+  "impact.list.limits": "What it says it cannot see",
+  "impact.mainCheckout":
+    "Proofmesh reads the project's main checkout, never an agent's own worktree, and may have read changes nobody has committed; only this file was compared. It changes nothing Tervin Rules decide.",
+
   "approvalCard.heading": "Agent is waiting for approval",
   // Not "waiting": Tervin could not have stopped this one, so nothing is held.
   "approvalCard.headingObserved": "Agent action observed",
@@ -2566,6 +2643,7 @@ export const STRINGS = {
   "decisions.gate.enforced_unanswered": "Unanswered",
   "decisions.gate.observed": "Observed",
   "decisions.gate.ungated": "Not asked",
+  "decisions.gate.unreadable": "Unreadable",
   // Who owns this window's panes, in the three states the supervisor reports. There is
   // no "reconnecting": nothing observes one (the sidebar's daemon dot said the same before
   // phase 6 replaced it), and a lost connection is never worded as an exit.
@@ -2658,6 +2736,11 @@ export const STRINGS = {
   "graph.code.graph_file.show": "Show graphify-out/graph.json",
   "graph.code.graph_file.name": "graphify-out/graph.json",
   "graph.code.graph_file.does": "Reads a graph graphify wrote, as data. graphify is not run.",
+  "graph.code.proofmesh.read": "Read Proofmesh's snapshot",
+  "graph.code.proofmesh.show": "Show Proofmesh's snapshot",
+  "graph.code.proofmesh.name": "Proofmesh snapshot",
+  "graph.code.proofmesh.does":
+    "Runs proofmesh export with the proofmesh on this Mac into a temporary directory, reads the imports it resolved between files, and removes the directory. Needs the project indexed with proofmesh index.",
   "graph.code.reading": "Reading. Nothing is drawn until it answers.",
   "graph.code.drawn": "Drawn below.",
   "graph.code.listing": "Looking at this project's root.",
@@ -2776,7 +2859,7 @@ export const STRINGS = {
     "The newest {n} runs in this machine's ledger, by what stood between each and running. Any older runs are in History.",
   "usage.gates.count": "{count} of {n}",
   "usage.gates.unknown":
-    "A gate word this build does not know is read as Observed (issue #195), so that count can hold runs nobody observed.",
+    "A gate word this build does not know is counted as unreadable, never as one of the gates above.",
   "usage.gates.reading": "Reading the ledger…",
   "usage.board": "On this project's board",
   "usage.board.about":

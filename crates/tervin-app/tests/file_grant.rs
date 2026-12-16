@@ -58,6 +58,7 @@ impl Workspace {
                     runtime_id: runtime,
                     tool_name: tool,
                     input: &input,
+                    files: &[],
                     cwd: &cwd,
                     wait: Some(Duration::from_secs(2)),
                     answering: Answering::Policy,
@@ -197,6 +198,20 @@ fn a_workspace_grant_for_a_grep_or_an_acp_write_does_not_cover_another_directory
             "a grant for a Grep in a/report answered for b/report"
         );
         assert!(!ws.held(&thread, grep("a"), &ws.root).await);
+        // A Glob rated by its pattern keeps its directory's grant (#521, review round 1).
+        let glob = |dir: &str| {
+            let path = ws.root.join(dir).display().to_string();
+            Call(
+                agent_runtime::claude::RUNTIME_ID,
+                "Glob",
+                serde_json::json!({ "pattern": ".env", "path": path }),
+            )
+        };
+        ws.grant(&thread, glob("a"), &ws.root).await;
+        assert!(
+            ws.held(&thread, glob("b"), &ws.root).await,
+            "a grant for a Glob in a answered for b"
+        );
 
         // Long enough that both renderings are cut before the file's name.
         let deep = ws.root.join(".env-fixtures").join("x".repeat(170));

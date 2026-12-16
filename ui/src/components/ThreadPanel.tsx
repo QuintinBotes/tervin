@@ -49,6 +49,7 @@ import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
+import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
@@ -3158,7 +3159,9 @@ function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
  * and a timestamp always differ, and it is the shown line that becomes noise.
  */
 function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
-  return a.payload.type === b.payload.type && a.summary === b.summary;
+  // Two of the agent's Proofmesh calls differ in what they answered, which the summary does not say (#344).
+  const answered = (e: api.TervinEvent) => (e.payload as { output_summary?: unknown }).output_summary;
+  return a.payload.type === b.payload.type && a.summary === b.summary && answered(a) === answered(b);
 }
 
 /**
@@ -3187,6 +3190,43 @@ const TIME_COLUMN = 54;
 const KIND_COLUMN = 126;
 const ROW_GAP = 6;
 const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
+
+/**
+ * The tool a call to Proofmesh's own server named, under the names the runtimes report it
+ * (#344): Claude Code's `mcp__<server>__<tool>`, which an ACP agent's name is read as too, and
+ * Codex's `<server>/<tool>`. The server is the one Tervin offers a launch, or Claude Code's
+ * Proofmesh plugin; another server's tool of the same name is not Proofmesh's.
+ */
+function proofmeshTool(name: string | undefined): string | null {
+  return /^(?:mcp__(?:proofmesh|plugin_proofmesh_proofmesh)__|(?:proofmesh|plugin_proofmesh_proofmesh)\/)([a-z_]+)$/.exec(name ?? "")?.[1] ?? null;
+}
+
+/**
+ * The verdict of a claim the agent checked with Proofmesh's `verify_claim` (#344), as the runtime
+ * read it from the answer's structured data. Never read from what the agent wrote.
+ */
+function claimVerdict(event: api.TervinEvent): string | null {
+  if (event.payload.type !== "tool.completed") return null;
+  const { tool_name, output_summary, is_error } = event.payload as {
+    tool_name?: string;
+    output_summary?: string;
+    is_error?: boolean;
+  };
+  if (is_error !== false || proofmeshTool(tool_name) !== "verify_claim") return null;
+  return /^Proofmesh verdict: (supported|refuted|inconclusive|invalid)$/.exec(output_summary ?? "")?.[1] ?? null;
+}
+
+/** The id of a verification recipe the agent prepared with Proofmesh (#344), read as the runtime wrote it. */
+function recipeId(event: api.TervinEvent): string | null {
+  if (event.payload.type !== "tool.completed") return null;
+  const { tool_name, output_summary, is_error } = event.payload as {
+    tool_name?: string;
+    output_summary?: string;
+    is_error?: boolean;
+  };
+  if (is_error !== false || proofmeshTool(tool_name) !== "prepare_verification") return null;
+  return /^Proofmesh verification recipe: (vr_[A-Za-z0-9]{1,64})$/.exec(output_summary ?? "")?.[1] ?? null;
+}
 
 function TimelineRow({
   event,
@@ -3228,6 +3268,8 @@ function TimelineRow({
   // payload and never from the sentence — `../lib/severity` says why, and says what
   // that costs.
   const severity = severityOf(event);
+  const verdict = claimVerdict(event);
+  const recipe = recipeId(event);
 
   return (
     <div
@@ -3270,6 +3312,11 @@ function TimelineRow({
           </span>
         )}
         <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text">{event.summary}</span>
+        {verdict && (
+          <Badge variant="outline" data-testid="thread-event-claim">
+            {t("thread.event.claim", { verdict })}
+          </Badge>
+        )}
         {receipt !== undefined && (
           // Where the text came from and that it went; never that the agent read it.
           <span className={cn(META, "flex-none")} data-testid="thread-event-receipt">
@@ -3316,6 +3363,12 @@ function TimelineRow({
               {t("thread.event.observed")}
             </div>
           )}
+        </div>
+      )}
+
+      {recipe && (
+        <div className="mt-1" style={{ paddingLeft: DETAIL_INDENT }}>
+          <VerificationRecipe id={recipe} />
         </div>
       )}
     </div>

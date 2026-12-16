@@ -33,10 +33,12 @@ pub mod connection_profiles;
 pub mod containers;
 pub mod crash;
 pub mod ctl;
+pub mod deletions;
 pub mod disclosure;
 pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
+pub mod impact;
 pub mod isolation_defaults;
 pub mod knowledge;
 pub mod ledger;
@@ -52,6 +54,7 @@ pub mod preview_guard;
 mod preview_window;
 pub mod project_rules;
 pub mod proofmesh;
+pub mod proofmesh_watch;
 pub mod providers;
 pub mod pull_request;
 pub mod quick;
@@ -68,6 +71,7 @@ pub mod terminfo;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
+pub mod verification;
 pub mod window;
 pub mod work;
 
@@ -1252,6 +1256,12 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_apply_hunks,
             commands::review_attribution,
             commands::overlap_report,
+            commands::proofmesh_reach,
+            commands::proofmesh_freshness,
+            commands::proofmesh_watch_start,
+            commands::proofmesh_watch_stop,
+            commands::proofmesh_recipe,
+            commands::proofmesh_recipe_run,
             commands::git_conflicts,
             commands::git_resolve_conflict,
             commands::git_operation_continue,
@@ -1274,6 +1284,8 @@ pub fn run() -> anyhow::Result<()> {
             // rules
             commands::rules_list,
             commands::rules_pending,
+            commands::approval_impact,
+            commands::review_deletions,
             commands::rules_evaluate,
             commands::command_inspect,
             commands::rules_resolve,
@@ -1498,6 +1510,7 @@ pub fn run() -> anyhow::Result<()> {
             // The other: a `proofmesh mcp` ends at the end of its stdin, which this
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
+            link_state.proofmesh_watch.stop_all();
             gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
@@ -1507,12 +1520,8 @@ pub fn run() -> anyhow::Result<()> {
             // recorder below can still take the rows that say so (#555).
             drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
-            // between. SQLite's own busy timeout: long enough for a row already waiting
-            // on another process to be taken or refused.
-            if !link_state
-                .recorder
-                .settle(std::time::Duration::from_secs(5))
-            {
+            // between; from here on one is recorded first (#523).
+            if !link_state.recorder.close(recorder::QUIT_WAIT) {
                 tracing::warn!("Tervin quit with permission decisions still unrecorded");
             }
         }

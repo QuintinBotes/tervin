@@ -698,7 +698,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
-| Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
+| Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
 | Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -2323,7 +2323,7 @@ keeps nothing. A run reuses the bounded walk's snapshot and does not follow a li
 
 `tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
 other direction from the section above and it is not general: the owner said yes to one named, local,
-stdio server and its read tools (#341), so the program's name and the five tools are constants and
+stdio server and its read tools (#341), so the program's name and the eight tools are constants and
 there is no configuration to add a second of either. A tool off the list is refused before a process
 is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
 envelope, and `freshness`, because `strict` would have Proofmesh index the project.
@@ -2340,6 +2340,84 @@ a project whose child failed is left alone for a second, doubling to a minute. W
 another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
 as Proofmesh's, and it changes nothing Rules decides.
 
+**Review's Reach section uses the CLI, not the server** (#340): `proofmesh completeness` and
+`proofmesh tests --changed` answer for a commit range and are not among the five tools. On a press,
+`proofmesh_reach(root)` takes the checkout Review shows, compares its HEAD with where it forked from
+the project's checkout (or, for the project, from its upstream), and asks about the project's main
+checkout, where a Task's branch is reachable, so no copy is registered or indexed in place. It may
+index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out. Proofmesh's own `git diff` reads the repository's textconv, so a repository whose local or worktree
+configuration names a `diff.<driver>.textconv` or `.command` is refused by key before Proofmesh starts.
+
+**A launch can be given `proofmesh mcp`, and only by the person** (#339). The launch preview asks
+`proofmesh repo list` whether it knows the project and the adapter whether it can take a server for
+one launch (`AgentRuntime::mcp_offer`); the draft's `proofmesh` flag is part of what the preview
+retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview showed it.
+
+**The code map's fourth source is Proofmesh's snapshot** (#345): on a press, `proofmesh export
+--format csv` into a directory of Tervin's own under the system temporary directory, read by
+`code_map.rs` as data and removed. Only the imports it resolved between two files are drawn.
+
+**`proofmesh_watch.rs` keeps the snapshot fresh as a spec 041 sidecar, and says how stale it is**
+(#343). Every place a Proofmesh answer is drawn (Reach, the code map's Proofmesh source, the launch
+row, Review's deletions, and the approval sheet's impact line once it is opened) draws
+`proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
+start nothing, and Tervin's own git for how many commits the snapshot is behind. Beside it, the
+`proofmesh watch <repository>` sidecar: Tervin names the program itself, so there is no
+`sidecars.toml` to consent to; it starts only on the person's press, for the project that is open
+(never a path the window names), shows its whole command line and Proofmesh's memory budget first,
+restarts with spec 041's backoff (1 s doubling to 60 s, stopped after five exits in ten minutes),
+and is ended when the person stops it, the project closes or Tervin quits: SIGTERM first, because
+Proofmesh ends the adapters it starts in groups of their own only then, and SIGKILL to its group
+after three seconds. The group id is held, unreaped, under one lock while it is spawned, signalled
+and reaped. It gets the same cleared environment with `GIT_ALLOW_PROTOCOL=""`. Before each start,
+and every half minute while it runs, it is refused or stopped where the repository's configuration
+names a diff program (`diff.external` too, for Reach as well), where a person trusted Proofmesh to
+evaluate its build (an index would run the build and restore packages), or where the registration
+moved. A Start names the project the row was drawn for and is refused once another is open. It is
+not started `--warm`: a warm adapter leaves its group and outlives a stop.
+
+**The one thing that asks is an approval** (#342). `tervin-app/src/impact.rs` says what an agent's
+file edit reaches while the question about it is on screen. The arbiter keeps the edit's file and
+text with the hold, before the request is published, and reads them no more; `approval_impact` takes
+the request's id, so no path crosses IPC. Where the Thread works is Tervin's record and never the
+directory a call names: a worktree is not a project Proofmesh knows, so its edit is asked about the
+repository Tervin recorded cutting it from (`ThreadWorktree.repo`), and a Thread that shares a
+checkout is asked about the checkout around the directory it was started in. A file outside that
+checkout draws nothing. Proofmesh says which commit it read and not whether there were changes on
+top, so the file's lines are asked about only where the agent's copy hashes to the bytes Proofmesh
+says it read (`read_evidence`'s `object_hash`); anything less is a question about the whole file,
+and the sentence says which. No `git` runs. Four seconds for all of it, and Allow and Deny wait for
+none of it.
+
+**And what a change deletes** (#344). `tervin-app/src/deletions.rs` answers `review_deletions` for
+the file open in Review: the diff is read by the host in the mode Review draws it, every
+declaration whose lines were all taken out, and whose name no added line carries, is put to
+`verify_claim` as "nothing uses it", and what uses it is named under the hunk with the removed row
+at its first line, or above the diff when no drawn hunk has it. Proofmesh's coordinates are used
+only when the sha256 of the diff's old side equals the `object_hash` of the file it read; otherwise
+the check says it read another version. A Thread's worktree is asked about as the repository Tervin
+cut it from. A claim an agent checks itself is read from a successful `verify_claim` call's
+structured answer (`agent-runtime/src/mcp.rs`, `proofmesh_summary`) by the Claude Code, Codex and
+ACP normalisers alike, and drawn as the agent's check on that call, never from what the agent
+wrote. Only a call to Proofmesh's own server counts: `proofmesh`, the name Tervin offers a launch,
+or Claude Code's `plugin_proofmesh_proofmesh`. An ACP agent names no tool in the protocol, so its
+name is read from `_meta.claudeCode.toolName` or the call's title.
+
+**And a recipe the agent prepared** (#344, part 3). Proofmesh's `prepare_verification` pins a
+command, a snapshot and their limits under a `vr_` id, and runs it only after a person's `proofmesh
+verification approve` and `run`. The normalisers read the id from the answer as they read a verdict;
+`tervin-app/src/verification.rs` reads the binding from the person's own Proofmesh
+(`get_verification`, the eighth read tool), never from the agent, and the Thread draws it under the
+call. Approve and run is one press made with that binding on screen: it names the binding's hash,
+the host reads the recipe again and refuses one whose hash differs or that is no longer `prepared`,
+and then runs the two commands, each put to Rules as the person's own (`work::permit`, as a pull
+request's press is, and refused once another project is open) and each a Ledger row of the
+person's; a row that cannot be written stops before the run. A recipe allowing longer than the hour
+Tervin waits is refused before approval. The recipe is the agent's choice and runs
+the project's code on this machine; without `--container` Proofmesh limits its time and output but
+not its network or files, which the recipe says before the press, and which is why only a person's
+press reaches it.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds
@@ -2352,12 +2430,14 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are seven
-moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
-Run yet, #303), a gate refusing, an MCP Ledger tool
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are eight
+moments and `ledger.rs`'s header names each: a Block closing (a pane's, or a command Tervin ran for an agent
+through an ACP terminal, `record_agent_block`, #303; an agent's other commands get no Run until the
+host's call id reaches the Block), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
-ending or being refused, and a notes file written by a person's press.
+ending or being refused, a notes file written by a person's press, and a Proofmesh verification
+recipe approved and run by a person's press.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
@@ -2368,9 +2448,11 @@ must never be described as one: anything that can write the file can drop them.
 
 **Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means every row
 present agrees with the one before it, so an edit inside the chain by something that did not
-recompute it is named. Verification walks the rows that are present: rows removed from the end are
-not detected, and a ledger cut at its tail verifies as a shorter, intact one
-(`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one`). It proves nothing against a determined
+recompute it is named. Rows removed from the end are named too: `runs_head` records the last row in
+the same transaction as each append, and a chain that verifies but does not end there is reported as
+`end_mismatch` (`a_ledger_cut_at_its_tail_is_named_as_ending_short_of_its_recorded_end`, #155). That
+names a disagreement and not a cause, and the record is in the same file: anything that rewrites the
+rows can rewrite it, and a restored copy of the whole file carries its own. It proves nothing against a determined
 local attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
@@ -2501,8 +2583,8 @@ anywhere: it is what the enum reserves for an action Tervin watched and could no
 inventing one to fill the arm would be the claim this section exists to prevent.
 
 A lookup by text, `Store::gate_for`, found the newest decision about a Block's command line in the
-Block's Thread, and was removed for #226 and #313. A managed agent's own commands never reach the
-recorder (#303), so the Blocks carrying a Thread are a pane's, from a pane opened for that Thread,
+Block's Thread, and was removed for #226 and #313. A managed agent's own commands reach
+`record_agent_block` and never the pane's recorder (#303), so the Blocks carrying a Thread there are a pane's, from a pane opened for that Thread,
 and every decision the text key found there was made for some other call, of any age: a later run
 of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
 `enforced_unanswered`. Such a Block
@@ -2858,7 +2940,16 @@ worker busy can still delay the reply. An allow waits for its own row to be *att
 approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
 changes no answer: whether it should is not decided. The agent's waiter is registered, and its
 `held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
-anything can answer it.
+anything can answer it. At quit the recorder stops queueing behind the wait: a denial decided then
+waits for its own row before it is sent, so none is delivered and lost (#523).
+
+**A refusal is sealed in the Ledger once it is known to have stopped the call.** Claude Code's hook
+reports it through `PermissionArbiter::decide_reporting`: a runtime given `onFailure: "block"` is
+stopped either way, and an older one only once the hook's own client says it passed the refusal on
+(`DELIVERED`). Until then the arbiter writes the audit row and no Run, and a refusal never reported
+passed on is an `undelivered` row instead of `enforced_deny` (#236). A person's denial of a held
+request gets its Run the same way (#210). Other adapters do not report yet: a rule's denial is
+sealed when decided, as before, and a person's denial writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not

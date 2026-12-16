@@ -6,17 +6,19 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Seven moments, and no others
+//! ## Eight moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the seven moments
-//! where an outcome becomes known, and the other five are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the eight moments
+//! where an outcome becomes known, and the other six are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
-//!     guess. A managed agent's Blocks (`agent_blocks`) reach no moment yet (#303).
+//!     guess. A command Tervin ran for an agent through an ACP terminal is this moment
+//!     too ([`record_agent_block`], #303); an agent's other commands reach no moment yet,
+//!     because only the host reports them.
 //!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
@@ -35,8 +37,12 @@
 //!     taken back in the window is rendered under `.tervin/`, or an approved one promoted to
 //!     a skill there, and the row names the file. A write that failed has no row: the window
 //!     says so, and no file changed.
+//!  8. **A person's press approves and runs a Proofmesh verification recipe**
+//!     (`verification.rs`, #344). One row for `proofmesh verification approve` and one for
+//!     `run`, each the person's and each put to Rules first; a command Rules refused started
+//!     nothing and has no row.
 //!
-//! Nothing else writes here; an eighth moment moves this list in the same commit. In
+//! Nothing else writes here; a ninth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that
@@ -65,8 +71,8 @@
 //!
 //! **It is the only key.** A lookup by a Block's Thread and command line was here until
 //! #226 and #313, and every decision it found was another call's: a managed agent's own
-//! commands never reach [`record_block`] (#303), so the Blocks carrying a Thread are a
-//! pane's, from a pane opened for that Thread, and the newest decision about the same
+//! commands reach [`record_agent_block`] and never [`record_block`], so the Blocks
+//! carrying a Thread there are a pane's, from a pane opened for that Thread, and the newest decision about the same
 //! line in that Thread was made for some earlier call, of any age.
 //!
 //! The third of those routes was closed last and separately, because it is the one where
@@ -223,7 +229,37 @@ pub fn record_block(
     let claimed = origins.claim(block);
     let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
     let actor = actor_of(store, block, claimed.map(|c| c.actor));
+    append_block_run(store, block, ended_at, actor, gate).map(Some)
+}
 
+/// Record a command Tervin ran for an agent, once it has finished (#303).
+///
+/// **Only a command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
+/// `CommandStarted::allowed`), and that is evidence of both columns: it ran, because
+/// Tervin's own waiter saw it end, and an enforceable gate let it through. Every other
+/// agent Block is a host's report, which can be a refused proposal, a replayed transcript
+/// or a result paired with the wrong call, so it writes nothing until the host's call id
+/// carries the decision to it. The actor is the Thread's agent, as [`actor_of`] reads it.
+pub fn record_agent_block(
+    store: &Store,
+    block: &Block,
+    allowed: bool,
+) -> Result<Option<RunId>, block_engine::StoreError> {
+    let Some(ended_at) = block.ended_at.filter(|_| allowed) else {
+        return Ok(None);
+    };
+    let actor = actor_of(store, block, None);
+    append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some)
+}
+
+/// The Run for a finished Block, appended.
+fn append_block_run(
+    store: &Store,
+    block: &Block,
+    ended_at: tervin_core::Timestamp,
+    actor: Actor,
+    gate: Gate,
+) -> Result<RunId, block_engine::StoreError> {
     let run = Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is
@@ -256,8 +292,7 @@ pub fn record_block(
         task_id: None,
         spec_hash: None,
     };
-    let sealed = store.append_run(&run)?;
-    Ok(Some(sealed.run.id))
+    Ok(store.append_run(&run)?.run.id)
 }
 
 /// Record an action a gate stopped, or let go of before anybody answered.

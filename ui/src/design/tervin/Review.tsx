@@ -14,9 +14,11 @@ import { useId, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import type { useChanges } from "@/surfaces/review/useChanges";
+import type { Deletion, DeletionCheck, Hunk } from "@/lib/api";
 import { DiffView, hunkHeader } from "./DiffView";
 import { StateGlyph } from "./StateGlyph";
 
@@ -52,6 +54,50 @@ export function ReviewFrame({
       </div>
     </div>
   );
+}
+
+/** Where a deletion is taken out: the drawn hunk with a removed row at its first line. */
+function hunkOf(hunks: Hunk[], d: Deletion) {
+  return hunks.find((h) => h.lines.some((l) => l.kind === "removed" && l.old_lineno === d.line));
+}
+
+function DeletionList({ commit, deleted }: { commit: string; deleted: Deletion[] }) {
+  return (
+    <div data-testid="review-deletions" className="flex flex-col gap-0.5 px-3.5 py-1 font-sans text-xs text-terminal-muted [overflow-wrap:anywhere] whitespace-normal">
+      {deleted.map((d) => (
+        <span key={`${d.name}:${d.line}`} title={d.limitations.join("\n")}>
+          {deletionSentence(commit.slice(0, 8), d)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Each deletion Proofmesh checked, under the hunk that takes it out (#344). */
+function deletionNotes(checked: DeletionCheck | null, hunks: Hunk[]) {
+  if (checked?.state !== "deleted") return undefined;
+  return (hunk: Hunk) => {
+    const here = checked.deleted.filter((d) => hunkOf(hunks, d) === hunk);
+    return here.length === 0 ? null : <DeletionList commit={checked.commit} deleted={here} />;
+  };
+}
+
+/** Deletions no drawn hunk takes out, said once above the diff rather than under a wrong hunk. */
+function unplacedDeletions(checked: DeletionCheck | null, hunks: Hunk[]) {
+  if (checked?.state !== "deleted") return null;
+  const rest = checked.deleted.filter((d) => hunkOf(hunks, d) === undefined);
+  return rest.length === 0 ? null : <DeletionList commit={checked.commit} deleted={rest} />;
+}
+
+function deletionSentence(commit: string, d: Deletion): string {
+  if (d.verdict === "supported") return t("review.deletion.unused", { commit, name: d.name });
+  if (d.verdict !== "refuted") return t("review.deletion.unknown", { commit, name: d.name });
+  const where = d.users.map((u) => (u.line === null ? u.path : `${u.path}:${u.line}`)).join(", ");
+  const left = d.used - d.users.length;
+  if (d.used === 0 && d.why) return t("review.deletion.used_unnamed", { commit, name: d.name, why: d.why });
+  return t("review.deletion.used", { commit, name: d.name, n: d.used })
+    + (where ? ` ${where}` : "")
+    + (left > 0 ? ` ${t("impact.list.more", { n: left })}` : "");
 }
 
 export function ChangeSetList({ sets }: { sets: Review["sets"] }) {
@@ -207,10 +253,22 @@ export function ChangeSetDetail({
               )}
             </div>
           )}
+          {file.deletions?.state === "unanswered" && (
+            <p role="status" className="m-0 border-b px-3.5 py-2 text-xs text-muted-foreground">
+              {file.deletions.why}
+            </p>
+          )}
+          {!file.binary && unplacedDeletions(file.deletions, file.hunks)}
+          {/* Every deletion line is Proofmesh's, so how stale its snapshot is goes with them (#343). */}
+          {!file.binary && file.deletions?.state === "deleted" && (
+            <div className="border-b px-3.5 py-2">
+              <ProofmeshFresh />
+            </div>
+          )}
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (
-            <DiffView hunks={file.hunks} onLine={file.onLine} hunkActions={file.hunk ? (hunk) => {
+            <DiffView hunks={file.hunks} onLine={file.onLine} hunkNotes={deletionNotes(file.deletions, file.hunks)} hunkActions={file.hunk ? (hunk) => {
               const actions = file.hunk!(hunk);
               const header = hunkHeader(hunk);
               return (

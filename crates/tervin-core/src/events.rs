@@ -382,6 +382,12 @@ pub enum EventPayload {
         command: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         block_id: Option<BlockId>,
+        /// Tervin Rules allowed this command and Tervin started it itself (an ACP
+        /// terminal). Only such a command becomes a Ledger Run when it finishes (#303):
+        /// any other is a host's report, which may be a proposal that was refused, a
+        /// replay, or paired with the wrong result.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        allowed: bool,
     },
 
     #[serde(rename = "command.output")]

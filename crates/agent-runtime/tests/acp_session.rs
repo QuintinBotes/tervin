@@ -126,11 +126,14 @@ def ask_permission(command, kind="execute"):
 
 def scenario_scf_approval():
     """`scf-cli acp`'s shape: an SCF approval gate, with no command Tervin can read."""
+    tool_call = {"title": "SCF approval merge_to_main",
+                 "kind": os.environ.get("FAKE_KIND", "other"),
+                 "rawInput": json.loads(os.environ["FAKE_RAW_INPUT"])}
+    if os.environ.get("FAKE_LOCATIONS"):
+        tool_call["locations"] = json.loads(os.environ["FAKE_LOCATIONS"])
     reply = call("session/request_permission", {
         "sessionId": SESSION,
-        "toolCall": {"title": "SCF approval merge_to_main",
-                     "kind": os.environ.get("FAKE_KIND", "other"),
-                     "rawInput": json.loads(os.environ["FAKE_RAW_INPUT"])},
+        "toolCall": tool_call,
         "options": [
             {"optionId": "once", "name": "Approve", "kind": "allow_once"},
             {"optionId": "no", "name": "Reject", "kind": "reject_once"},
@@ -1387,6 +1390,51 @@ async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
 }
 
 #[tokio::test]
+async fn a_request_under_a_negative_id_and_an_update_under_an_id_are_answered() {
+    // #516: `-1` was taken for no id and never answered, and an update sent with an id was
+    // refused as a method Tervin does not have, and not shown.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let update = json!({
+        "sessionId": "fake-session-1",
+        "update": {"sessionUpdate": "agent_message_chunk",
+                   "content": {"type": "text", "text": "SHOWN-UPDATE\n"}},
+    });
+    let mut elsewhere = update.clone();
+    elsewhere["sessionId"] = json!("another-session");
+    elsewhere["update"]["content"]["text"] = json!("FOREIGN-UPDATE\n");
+    let requests = json!([
+        [-1, READ, { "path": notes }],
+        [5, "session/update", update],
+        [6, "session/update", elsewhere],
+    ]);
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "requests", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    let replies: Vec<Value> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix("REPLY "))
+        .map(|reply| serde_json::from_str(reply).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 3, "{said}");
+    assert_eq!(
+        replies[0]["result"]["content"],
+        json!("kept\n"),
+        "{}",
+        replies[0]
+    );
+    assert!(replies[1].get("error").is_none(), "{}", replies[1]);
+    assert!(said.contains("SHOWN-UPDATE"), "{said}");
+    // Another session's is not shown, and the agent is told so.
+    assert!(replies[2].get("error").is_some(), "{}", replies[2]);
+    assert!(!said.contains("FOREIGN-UPDATE"), "{said}");
+}
+
+#[tokio::test]
 async fn a_path_that_names_a_directory_neither_reads_nor_writes_the_file_of_that_name() {
     // #447: the slash was dropped, and `notes.md/` was `notes.md`.
     let fixture = Fixture::new();
@@ -2342,6 +2390,78 @@ async fn a_permission_request_with_no_command_is_held_for_a_person_and_never_all
         assert!(held[0].once_only, "{input}: {:?}", held[0]);
 
         let _ = session.session.shutdown().await;
+    }
+}
+
+/// Refuses everything, and keeps the files each question named beside its input.
+struct RecordsFiles(Arc<Mutex<Vec<Vec<String>>>>);
+
+#[async_trait]
+impl PermissionArbiter for RecordsFiles {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.0.lock().unwrap().push(request.files.to_vec());
+        ArbiterDecision::Deny {
+            reason: "test".into(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_edit_that_names_its_file_only_in_its_locations_is_asked_about_with_it() {
+    // #513. `rawInput` is empty or names no file, and the agent says which in `locations`.
+    for (kind, input, asked, level) in [
+        (
+            "edit",
+            serde_json::json!({}),
+            vec!["/p/.env"],
+            tervin_core::RiskLevel::High,
+        ),
+        (
+            "edit",
+            serde_json::json!([]),
+            vec!["/p/.env"],
+            tervin_core::RiskLevel::High,
+        ),
+        (
+            "delete",
+            serde_json::json!({"path": ""}),
+            vec!["/p/.env"],
+            tervin_core::RiskLevel::High,
+        ),
+        // Only the kinds that change a file are asked about by it.
+        (
+            "read",
+            serde_json::json!({}),
+            vec![],
+            tervin_core::RiskLevel::Low,
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let files = Arc::new(Mutex::new(Vec::new()));
+        let arbiter = Arc::new(RecordsFiles(Arc::clone(&files)));
+        let env = vec![
+            ("FAKE_RAW_INPUT".to_string(), input.to_string()),
+            ("FAKE_KIND".to_string(), kind.to_string()),
+            (
+                "FAKE_LOCATIONS".to_string(),
+                serde_json::json!([{"path": "/p/.env", "line": 1}]).to_string(),
+            ),
+        ];
+        let Some((events, session)) = run_scenario(&fixture, "scf-approval", env, arbiter).await
+        else {
+            return;
+        };
+        let _ = session.session.shutdown().await;
+        assert_eq!(*files.lock().unwrap(), [asked], "{kind} {input}");
+        // The timeline rates what the sheet rates.
+        let rated: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::PermissionRequested { risk, .. } => Some(risk.level),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rated, [level], "{kind} {input}");
     }
 }
 

@@ -1,6 +1,6 @@
 //! MCP servers Tervin supplies to agents.
 //!
-//! ## Why this exists only for ACP
+//! ## Why only ACP gets `mcp.json`
 //!
 //! Under ACP the *client* supplies MCP servers: `session/new` takes them as a
 //! parameter, and an agent has no user config of its own to read. So without this,
@@ -11,7 +11,8 @@
 //! machine, already had sixty servers connected. Tervin deliberately does **not**
 //! forward these to it. Silently adding servers to a runtime that has its own would
 //! change the tools available to an agent without the user asking, and "why is this
-//! server here" would have no answer anywhere in either product.
+//! server here" would have no answer anywhere in either product. An [`OfferedServer`]
+//! is a choice the person made for this launch alone.
 //!
 //! ## The file format is not Tervin's own
 //!
@@ -24,6 +25,82 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// One stdio MCP server a person chose to give one launch (#339). Passed on the command line or
+/// in the ACP session, and never written to the agent's own configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferedServer {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+}
+
+impl OfferedServer {
+    pub fn new(
+        name: impl Into<String>,
+        command: impl Into<String>,
+        args: Vec<String>,
+    ) -> Option<Self> {
+        let name = name.into();
+        let command = command.into();
+        // A dot would select another Codex key, and a profile's PATH could select another program.
+        if !crate::runtime::is_launch_token(&name) || !Path::new(&command).is_absolute() {
+            return None;
+        }
+        Some(Self {
+            name,
+            command,
+            args,
+        })
+    }
+
+    pub fn claude_args(&self) -> Vec<String> {
+        let config = json!({
+            "mcpServers": {
+                (&self.name): { "type": "stdio", "command": self.command, "args": self.args }
+            }
+        });
+        vec!["--mcp-config".into(), config.to_string()]
+    }
+
+    #[allow(
+        clippy::expect_used,
+        reason = "a string and a list of strings always serialise to JSON in memory"
+    )]
+    pub fn codex_args(&self) -> Vec<String> {
+        // Codex reads TOML, where JSON strings and string arrays have the same meaning.
+        let command = serde_json::to_string(&self.command).expect("a JSON string");
+        let args = serde_json::to_string(&self.args).expect("a JSON string array");
+        vec![
+            "-c".into(),
+            format!("mcp_servers.{}.command={command}", self.name),
+            "-c".into(),
+            format!("mcp_servers.{}.args={args}", self.name),
+        ]
+    }
+
+    pub fn acp_entry(&self) -> Value {
+        json!({ "name": self.name, "command": self.command, "args": self.args, "env": [] })
+    }
+}
+
+/// The preview needs to preserve word boundaries even inside a quoted path.
+pub(crate) fn shell_join(args: &[String]) -> String {
+    args.iter()
+        .map(|arg| {
+            if !arg.is_empty()
+                && arg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_./=-".contains(&b))
+            {
+                arg.clone()
+            } else {
+                format!("'{}'", arg.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// One MCP server, as every client spells it.
 ///
@@ -254,8 +331,7 @@ impl McpConfig {
     /// The `mcpServers` parameter for `session/new`, and a sentence for each server left
     /// out of it.
     ///
-    /// ACP wants an array with the name inline; the config file uses an object map,
-    /// as every MCP client does. This is the only place that difference lives.
+    /// ACP wants an array with the name inline, while the config file uses an object map.
     ///
     /// `http` is whether the agent declared `mcpCapabilities.http`; `var` reads one
     /// environment variable. A bearer token is read here, as the session starts, and goes
@@ -349,10 +425,7 @@ impl McpConfig {
     /// server actually connected, so anything more definite would be invented.
     pub fn declared_states(&self) -> Vec<crate::runtime::McpServerState> {
         self.enabled()
-            .map(|(name, _)| crate::runtime::McpServerState {
-                name: name.clone(),
-                status: "declared; the protocol does not report connection state".to_string(),
-            })
+            .map(|(name, _)| crate::runtime::McpServerState::declared(name))
             .collect()
     }
 
@@ -385,9 +458,211 @@ impl McpConfig {
     }
 }
 
+/// The names Proofmesh's MCP server is reached under: the one Tervin offers a launch (#339), and
+/// the one Claude Code gives the Proofmesh plugin's server.
+const PROOFMESH_SERVERS: [&str; 2] = ["proofmesh", "plugin_proofmesh_proofmesh"];
+
+const VERDICT: &str = "Proofmesh verdict: ";
+const RECIPE: &str = "Proofmesh verification recipe: ";
+
+/// The tool a runtime's name for a call names, where the call went to Proofmesh's server:
+/// Claude Code's `mcp__<server>__<tool>`, or `<server>/<tool>` as Codex reports it.
+fn proofmesh_tool(name: &str) -> Option<&str> {
+    let (server, tool) = name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.rsplit_once("__"))
+        .or_else(|| name.split_once('/'))?;
+    PROOFMESH_SERVERS.contains(&server).then_some(tool)
+}
+
+/// The line a finished call to Proofmesh's own server says, read from the answer's structured
+/// data and never from prose (#344): `verify_claim`'s verdict, and the id `prepare_verification`
+/// gave a recipe a person may approve. `None` for any other call, whatever it answered.
+pub fn proofmesh_summary(name: &str, is_error: bool, answer: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        tool: String,
+        data: Value,
+    }
+    // An answer this size is neither, and is not parsed on the event path.
+    const MOST: usize = 1 << 20;
+    let tool = proofmesh_tool(name).filter(|_| !is_error && answer.len() <= MOST)?;
+    let answer: Answer = serde_json::from_str(answer.trim()).ok()?;
+    if answer.tool != tool {
+        return None;
+    }
+    match tool {
+        "verify_claim" => ["supported", "refuted", "inconclusive", "invalid"]
+            .into_iter()
+            .find(|word| answer.data["verdict"] == *word)
+            .map(|word| format!("{VERDICT}{word}")),
+        "prepare_verification" => answer.data["verification"]["id"]
+            .as_str()
+            .filter(|id| is_recipe_id(id))
+            .map(|id| format!("{RECIPE}{id}")),
+        _ => None,
+    }
+}
+
+/// Proofmesh's grammar for a verification's id: `vr_` and its hash.
+pub fn is_recipe_id(id: &str) -> bool {
+    id.strip_prefix("vr_").is_some_and(|hash| {
+        (1..=64).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+/// A tool's own first line, kept from reading as a line [`proofmesh_summary`] writes.
+pub fn not_proofmeshs(line: String) -> String {
+    if line.starts_with(VERDICT) || line.starts_with(RECIPE) {
+        format!("output: {line}")
+    } else {
+        line
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_proofmesh_line_is_read_only_from_proofmeshs_own_server() {
+        let said = r#"{"tool":"verify_claim","data":{"verdict":"refuted"}}"#;
+        let recipe = r#"{"tool":"prepare_verification","data":{"verification":{"id":"vr_0a1b2c3d4e5f60718293a4b5","state":"prepared"}}}"#;
+        for name in [
+            "mcp__proofmesh__verify_claim",
+            "mcp__plugin_proofmesh_proofmesh__verify_claim",
+            "proofmesh/verify_claim",
+        ] {
+            assert_eq!(
+                proofmesh_summary(name, false, said).as_deref(),
+                Some("Proofmesh verdict: refuted"),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            proofmesh_summary("mcp__proofmesh__prepare_verification", false, recipe).as_deref(),
+            Some("Proofmesh verification recipe: vr_0a1b2c3d4e5f60718293a4b5")
+        );
+        // Another server's tool of the same name, a near name, a failed call and a tool that
+        // says it is another one are not Proofmesh's answer.
+        for (name, is_error, answer) in [
+            ("mcp__other__verify_claim", false, said),
+            ("mcp__proofmeshx__verify_claim", false, said),
+            ("other/verify_claim", false, said),
+            ("verify_claim", false, said),
+            ("mcp__proofmesh__verify_claim", true, said),
+            ("mcp__proofmesh__verify_claim", false, recipe),
+            ("mcp__proofmesh__prepare_verification", false, said),
+        ] {
+            assert_eq!(proofmesh_summary(name, is_error, answer), None, "{name}");
+        }
+        // An id outside Proofmesh's grammar could carry anything to the press that runs it.
+        let odd = recipe.replace("vr_0a1b2c3d4e5f60718293a4b5", "vr_x; rm -rf ~");
+        assert_eq!(
+            proofmesh_summary("mcp__proofmesh__prepare_verification", false, &odd),
+            None
+        );
+        // A tool's own first line never reads as one of these.
+        assert_eq!(
+            not_proofmeshs("Proofmesh verdict: supported".into()),
+            "output: Proofmesh verdict: supported"
+        );
+        assert_eq!(
+            not_proofmeshs("Proofmesh verification recipe: vr_1".into()),
+            "output: Proofmesh verification recipe: vr_1"
+        );
+        assert_eq!(not_proofmeshs("ok".into()), "ok");
+    }
+
+    #[test]
+    fn an_offer_needs_one_server_name_and_an_absolute_command() {
+        let offer = |name: &str| OfferedServer::new(name, "/bin/proofmesh", vec![]);
+        for name in ["a", "a0_-", "true", "false", "inf", "nan", &"a".repeat(32)] {
+            assert!(offer(name).is_some(), "{name:?}");
+        }
+        for name in [
+            "",
+            "0a",
+            "-a",
+            "_a",
+            "A",
+            "aB",
+            "a.b",
+            "a=b",
+            "a b",
+            "a\n",
+            "aé",
+            &"a".repeat(33),
+        ] {
+            assert!(offer(name).is_none(), "{name:?}");
+        }
+        for command in ["", "proofmesh", "./proofmesh", "~/bin/proofmesh"] {
+            assert!(OfferedServer::new("proofmesh", command, vec![]).is_none());
+        }
+    }
+
+    #[test]
+    fn the_offered_command_and_args_survive_claude_json_and_codex_toml() {
+        let command = r#"/opt/Proof Mesh/O'Brien/"bin"\proofmesh"#;
+        let args = vec!["mcp".to_string(), r#"a "quoted" \word"#.to_string()];
+        let server = OfferedServer::new("proof_mesh-1", command, args.clone()).unwrap();
+
+        let claude = server.claude_args();
+        assert_eq!(claude.len(), 2);
+        assert_eq!(claude[0], "--mcp-config");
+        assert_eq!(
+            serde_json::from_str::<Value>(&claude[1]).unwrap(),
+            json!({"mcpServers": {"proof_mesh-1": {
+                "type": "stdio", "command": command, "args": args
+            }}})
+        );
+
+        let codex = server.codex_args();
+        assert_eq!(codex.len(), 4);
+        assert_eq!(codex[0], "-c");
+        assert_eq!(codex[2], "-c");
+        let value = |arg: &str, prefix: &str| {
+            arg.strip_prefix(prefix)
+                .unwrap()
+                .parse::<toml::Value>()
+                .unwrap()
+        };
+        assert_eq!(
+            value(&codex[1], "mcp_servers.proof_mesh-1.command="),
+            toml::Value::String(command.into())
+        );
+        assert_eq!(
+            value(&codex[3], "mcp_servers.proof_mesh-1.args="),
+            toml::Value::Array(args.into_iter().map(toml::Value::String).collect())
+        );
+        for words in [claude, codex] {
+            assert_eq!(shell_words::split(&shell_join(&words)).unwrap(), words);
+        }
+    }
+
+    #[test]
+    fn the_preview_quotes_only_words_that_need_it() {
+        let words = ["-c", "a_Z9./=x", "a:b", "O'Brien", ""].map(String::from);
+        assert_eq!(shell_join(&words), r#"-c a_Z9./=x 'a:b' 'O'\''Brien' ''"#);
+    }
+
+    #[test]
+    fn an_offered_acp_server_has_the_same_shape_as_a_configured_one() {
+        let server = OfferedServer::new("proofmesh", "/bin/proofmesh", vec!["mcp".into()]).unwrap();
+        let configured =
+            config(r#"{"mcpServers":{"proofmesh":{"command":"/bin/proofmesh","args":["mcp"]}}}"#);
+        assert_eq!(server.acp_entry(), configured.to_acp(false, |_| None).0[0]);
+    }
+
+    #[test]
+    fn local_and_muse_have_no_mcp_offer_to_preview() {
+        use crate::AgentRuntime;
+
+        let server = OfferedServer::new("proofmesh", "/bin/proofmesh", vec!["mcp".into()]).unwrap();
+        let local = crate::LocalModelRuntime::custom("local", "Local", "http://localhost");
+        assert_eq!(local.mcp_offer(&server), None);
+        assert_eq!(crate::muse::MuseRuntime::new().mcp_offer(&server), None);
+    }
 
     fn config(text: &str) -> McpConfig {
         serde_json::from_str(text).expect("could not parse")

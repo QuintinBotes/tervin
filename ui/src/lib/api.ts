@@ -1841,7 +1841,9 @@ export type LedgerActor =
   | { kind: "human" }
   | { kind: "agent"; runtime_id: string }
   | { kind: "trigger"; name: string }
-  | { kind: "external"; tool: string };
+  | { kind: "external"; tool: string }
+  /** A kind this build cannot read (#304). Never drawn as a known actor. */
+  | { kind: "unreadable" };
 
 /**
  * Whether anything was actually stopping a run, and what it decided.
@@ -1860,10 +1862,12 @@ export type LedgerGate =
   | "enforced_deny"
   | "enforced_unanswered"
   | "observed"
-  | "ungated";
+  | "ungated"
+  /** A stored word this build cannot read (#195). Never drawn as a known gate. */
+  | "unreadable";
 
 /** How a run ended. `unobserved` is not a failure: nothing was seen to fail. */
-export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused";
+export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused" | "unreadable";
 
 /** One thing that ran, with its position in the chain and its seal. */
 export interface SealedRun {
@@ -1963,6 +1967,30 @@ export type LedgerVerification =
       run_id: string;
       field: string;
       detail: string;
+    }
+  /**
+   * A row whose gate, outcome or actor kind this build cannot read (#195, #304). Neither
+   * intact nor broken: the seal is over a word this build does not hold.
+   */
+  | {
+      result: "unreadable";
+      checked: number;
+      at_seq: number;
+      run_id: string;
+      field: string;
+      detail: string;
+    }
+  /**
+   * Every row present verifies, and the last of them is not the end the ledger recorded
+   * beside its rows (#155). A disagreement, not a cause: a cut at the tail and a rewritten
+   * record of the end read the same.
+   */
+  | {
+      result: "end_mismatch";
+      checked: number;
+      recorded_seq: number | null;
+      last_seq: number | null;
+      detail: string;
     };
 
 export const ledgerRecent = (limit?: number) =>
@@ -1975,8 +2003,8 @@ export const ledgerRecent = (limit?: number) =>
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
  * every row present agrees with the one before it, so an edit inside the chain by something
- * that did not recompute it is named. Rows removed from the end are not detected: a ledger
- * cut at its tail verifies as a shorter, intact one.
+ * that did not recompute it is named. Rows removed from the end are named against the end
+ * the ledger recorded, a record that anything able to write the file can rewrite too.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 
@@ -1998,6 +2026,7 @@ export const GATE_LABEL: Record<LedgerGate, string> = {
   enforced_unanswered: "Held, and nobody answered",
   observed: "Observed, not gated",
   ungated: "Nothing asked",
+  unreadable: "A gate this build cannot read",
 };
 
 export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
@@ -2006,6 +2035,7 @@ export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
   interrupted: "Interrupted",
   unobserved: "Ended, unobserved",
   refused: "Never ran",
+  unreadable: "An ending this build cannot read",
 };
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
@@ -2404,6 +2434,67 @@ export interface OverlapReport {
 /** Which files more than one live checkout of this project changed, per git. */
 export const overlapReport = () => invoke<OverlapReport>("overlap_report");
 
+/** Mirrors `proofmesh::Reach`: Proofmesh's words about what a change reaches (#340). */
+export interface ProofmeshReach {
+  base: string;
+  head: string;
+  snapshot: string | null;
+  commit: string | null;
+  changed_symbols: number;
+  dependents: number;
+  neither_count: number;
+  neither: {
+    name: string; path: string; line: number; relation: string; basis: string;
+    on_name: string; on_path: string; on_line: number;
+  }[];
+  tests: string[];
+  tests_incomplete: string[];
+  limitations: string[];
+  uncommitted: boolean;
+}
+
+/** What one checkout's committed change reaches, per Proofmesh; `root` null is the project. */
+export const proofmeshReach = (root: string | null) =>
+  invoke<ProofmeshReach>("proofmesh_reach", { root });
+
+/** Mirrors `proofmesh_watch::Freshness`: how stale Proofmesh's snapshot is, and its watch (#343). */
+export interface ProofmeshFreshness {
+  /** The project this describes; a Start names it back and is refused once another is open. */
+  project: string;
+  state: "current" | "behind" | "indexing" | "failed" | "unknown";
+  line: string;
+  watch: { command: string | null; running: boolean; note: string; last: string | null; budget: string };
+}
+
+/** The open project's snapshot staleness. Starts nothing. */
+export const proofmeshFreshness = () => invoke<ProofmeshFreshness>("proofmesh_freshness");
+/** Start `proofmesh watch` for the open project; `expected` is only compared with it. */
+export const proofmeshWatchStart = (expected: string) =>
+  invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
+export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
+
+/** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
+export interface ProofmeshRecipe {
+  id: string;
+  state: string;
+  /** Everything an approval binds, as indented JSON. */
+  binding: string;
+  binding_hash: string;
+  expires_at: string;
+}
+/** Mirrors `verification::Ran`: what approving and running it printed. */
+export interface ProofmeshRecipeRan {
+  approved: string[];
+  ran: string[];
+  /** `proofmesh verification run`'s exit, not the recipe's. */
+  exit_code: number | null;
+}
+/** Read a recipe from the person's Proofmesh. Runs nothing. */
+export const proofmeshRecipe = (id: string) => invoke<ProofmeshRecipe>("proofmesh_recipe", { id });
+/** Approve and run it, as the person; `bindingHash` is the binding they were shown. */
+export const proofmeshRecipeRun = (id: string, bindingHash: string) =>
+  invoke<ProofmeshRecipeRan>("proofmesh_recipe_run", { id, bindingHash });
+
 /** One conflicted region, each side's lines as git wrote them. `base` is null where git
  * wrote none, which is not "empty". */
 export interface ConflictBlock {
@@ -2588,7 +2679,7 @@ export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */
-export type CodeMapSource = "cargo" | "node" | "graph_file";
+export type CodeMapSource = "cargo" | "node" | "graph_file" | "proofmesh";
 
 /** Mirrors `CodeNode`. `dir` is project-relative; `""` is the root. */
 export interface CodeNode {
@@ -2667,6 +2758,72 @@ export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
 /** Approve the file's bytes the window showed, or withdraw the approval with `null`. */
 export const rulesProjectAnswer = (root: string, digest: string | null) =>
   invoke<ProjectPolicy>("rules_project_answer", { root, digest });
+
+/** One thing Proofmesh found, where it is. Its text, cleaned by the host and drawn as text. */
+export interface ImpactPlace {
+  name: string;
+  path: string;
+  line: number | null;
+  /** Proofmesh found it by a name or a convention, not a resolved call. */
+  inferred: boolean;
+}
+
+/** What Proofmesh found, the first of it, and whether it stopped before it had looked everywhere. */
+export interface ImpactFound {
+  total: number;
+  at_least: boolean;
+  /** Some of `total` rest on a name or a convention, so they may not reach it. */
+  inferred: boolean;
+  shown: ImpactPlace[];
+}
+
+/**
+ * What an agent's file edit reaches, as the person's own Proofmesh has it (#342).
+ *
+ * `nothing` is most requests: not an edit, no Proofmesh, or a project it was never given.
+ * `difference` is what Tervin saw of the agent's copy of the file beside the bytes Proofmesh read,
+ * and `none_seen` is not that there is none elsewhere. An empty `subjects` is a question about the whole of `file`.
+ */
+export type EditImpact =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | {
+      state: "reach";
+      commit: string;
+      difference: "none_seen" | "other_file" | "not_compared";
+      subjects: string[];
+      file: string;
+      dependents: ImpactFound;
+      tests: ImpactFound;
+      limitations: string[];
+    };
+
+/** One declaration a file's change deletes, and what Proofmesh says uses it (#344). */
+export interface Deletion {
+  name: string;
+  /** Its first line on the diff's old side. */
+  line: number;
+  /** Proofmesh's verdict on "nothing uses it". */
+  verdict: "supported" | "refuted" | "inconclusive" | "invalid";
+  used: number;
+  users: { path: string; line: number | null }[];
+  /** Why Proofmesh says it is used, when it names no place that uses it. */
+  why: string | null;
+  limitations: string[];
+}
+
+export type DeletionCheck =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | { state: "deleted"; commit: string; deleted: Deletion[] };
+
+/** What the person's Proofmesh says of what a file's change deletes, in the mode Review draws it. */
+export const reviewDeletions = (path: string, mode: DiffMode, root?: string) =>
+  invoke<DeletionCheck>("review_deletions", { path, mode, root: root ?? null });
+
+/** Information beside a waiting request, and never a reason to keep its buttons waiting. */
+export const approvalImpact = (requestId: string) =>
+  invoke<EditImpact>("approval_impact", { requestId });
 
 /**
  * What Tervin Rules would do with a command that has not run yet.
@@ -6506,6 +6663,8 @@ export interface LaunchDraft {
   branch?: string;
   baseBranch?: string;
   previewId?: string;
+  /** The person turned on Proofmesh's row (#339). Off unless they did. */
+  proofmesh?: boolean;
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
@@ -6594,6 +6753,8 @@ export interface LaunchPreview {
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
+  /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
+  proofmesh: { available: boolean; note: string; adds: string | null };
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

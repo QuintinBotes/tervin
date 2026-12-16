@@ -191,6 +191,17 @@ pub fn search_dirs() -> Vec<PathBuf> {
     search_dirs_over(std::env::var_os("PATH").as_deref(), login.as_deref().ok())
 }
 
+/// [`search_dirs`] for a caller that must never start the login shell: its PATH only where
+/// the probe has already answered, as [`locate_without_probe`] reads it.
+pub fn search_dirs_without_probe() -> Vec<PathBuf> {
+    let login = LOGIN_PATH
+        .try_lock()
+        .ok()
+        .and_then(|cached| cached.clone())
+        .and_then(Result::ok);
+    search_dirs_over(std::env::var_os("PATH").as_deref(), login.as_deref())
+}
+
 /// [`search_dirs`] over search paths given rather than discovered.
 fn search_dirs_over(inherited: Option<&OsStr>, login: Option<&OsStr>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();

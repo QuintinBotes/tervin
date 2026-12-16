@@ -145,7 +145,7 @@ export function costSentence(rows: AgentRow[]): string {
 export const LEDGER_PAGE = 200;
 
 /** The five gate words, in the host's order: decided, then held, then watched, then not asked. */
-const GATES: api.LedgerGate[] = ["enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated"];
+const GATES: api.LedgerGate[] = ["enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated", "unreadable"];
 
 /**
  * The gate column of the runs read, counted, each row naming the runs it is of.

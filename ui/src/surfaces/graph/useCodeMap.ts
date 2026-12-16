@@ -40,7 +40,13 @@ const SOURCES: { source: CodeMapSource; present: (entry: DirEntry) => boolean }[
   { source: "cargo", present: (e) => !e.is_dir && e.name === "Cargo.toml" },
   { source: "node", present: (e) => !e.is_dir && (e.name === "package.json" || e.name === "pnpm-workspace.yaml") },
   { source: "graph_file", present: (e) => e.is_dir && e.name === "graphify-out" },
+  // Proofmesh indexes git repositories. Nothing in a listing says it knows this one, so the
+  // press says whether it does.
+  { source: "proofmesh", present: (e) => e.name === ".git" },
 ];
+
+/** The sources whose map is file pairs under the repository's own directories. */
+const byFiles = (map: Map | null | undefined): map is Map => map?.source === "graph_file" || map?.source === "proofmesh";
 
 /** The tag inside a node's circle: three mono characters' room, so the kind's short word. */
 const KIND_TAG: Record<api.CodeNode["kind"], string> = {
@@ -266,7 +272,7 @@ export function useCodeMap(cut: number) {
   // root listing gave them; every level below is a listing, whatever the source.
   const listed: DirEntry[] | null = level
     ? level.entries
-    : map && map.source === "graph_file"
+    : byFiles(map)
       ? (here?.entries ?? []).filter((e) => e.is_dir)
       : null;
 
@@ -280,7 +286,7 @@ export function useCodeMap(cut: number) {
 
   // Module edges at the level on screen, from a graph file's pairs and nothing else.
   const rolled =
-    map?.source === "graph_file" && listed
+    byFiles(map) && listed
       ? rollUp(
           map.file_pairs,
           listed.map((e) => ({ id: e.path, path: e.path.slice(map.root.length + 1) })),
@@ -308,6 +314,8 @@ export function useCodeMap(cut: number) {
     noSource: here !== undefined && here.sources !== null && here.sources.length === 0,
     offers,
     header: map ? headerOf(map, status) : null,
+    /** Proofmesh's snapshot is on screen, so how stale it is is drawn with it (#343). */
+    proofmesh: map?.source === "proofmesh",
     // A count and its word beside the node and in its name, never a state (FR-012).
     nodes: drawnNodes.map((node) => {
       const on = agents?.overlay.get(node.id);
@@ -344,7 +352,7 @@ export function useCodeMap(cut: number) {
           ? t("graph.code.listingLevel", { name: level.name })
           : level.entries.length === 0
             ? t("graph.code.emptyLevel")
-            : map?.source === "graph_file"
+            : byFiles(map)
               ? null
               : t("graph.code.noModuleEdges"),
     levelBlank,

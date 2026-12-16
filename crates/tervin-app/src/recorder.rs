@@ -11,11 +11,14 @@
 //! were decided. Whoever must wait for a row waits for the job that writes it.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block_engine::{AuditRecord, Store};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
+
+use crate::state::OnDrop;
 use tervin_core::{RequestId, ThreadId};
 
 type Job = Box<dyn FnOnce(&Rows) + Send>;
@@ -25,6 +28,10 @@ type Job = Box<dyn FnOnce(&Rows) + Send>;
 /// Each took a whole busy timeout to fail, so a hundred is over eight minutes in which
 /// nothing could be written. By then the Audit log has said what it can.
 const MOST_UNRECORDED: usize = 100;
+
+/// How long the quit waits for the rows still to be written: SQLite's own busy timeout, long
+/// enough for a row already waiting on another process to be taken or refused.
+pub const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 /// Where a job writes.
 pub struct Rows {
@@ -123,6 +130,11 @@ impl<T> Started<T> {
 pub struct Recorder {
     jobs: mpsc::Sender<Job>,
     rows: Arc<Rows>,
+    /// Jobs queued and not yet run, so a quit waits for those queued after it began too.
+    pending: Arc<(Mutex<usize>, Condvar)>,
+    /// Set at quit (#523): from then on whoever queues waits for the job, so a denial is
+    /// recorded before it is delivered, and a process that ends first delivered neither.
+    closed: AtomicBool,
 }
 
 impl Recorder {
@@ -144,17 +156,54 @@ impl Recorder {
                     }
                 }
             })?;
-        Ok(Self { jobs, rows })
+        Ok(Self {
+            jobs,
+            rows,
+            pending: Arc::default(),
+            closed: AtomicBool::new(false),
+        })
     }
 
     pub fn rows(&self) -> &Rows {
         &self.rows
     }
 
-    /// Run `job` after everything already queued, without waiting for it.
+    /// Run `job` after everything already queued, without waiting for it until Tervin is
+    /// quitting.
     pub fn queue(&self, job: impl FnOnce(&Rows) + Send + 'static) {
+        let waiting = self.send(job);
+        // A job queued from the recorder's own thread would wait for itself. Bounded by the
+        // quit's own wait, after which the process is ending anyway.
+        if self.closed.load(Ordering::SeqCst)
+            && std::thread::current().name() != Some("tervin-recorder")
+        {
+            let _ = waiting.recv_timeout(QUIT_WAIT);
+        }
+    }
+
+    /// Queue `job`, counted until it has run, and hand back what says it has.
+    fn send(&self, job: impl FnOnce(&Rows) + Send + 'static) -> mpsc::Receiver<()> {
+        let (ran, waiting) = mpsc::channel();
+        let pending = Arc::clone(&self.pending);
+        *pending.0.lock() += 1;
         // Cannot fail: the thread runs for as long as this sender is there to send to it.
-        let _ = self.jobs.send(Box::new(job));
+        let _ = self.jobs.send(Box::new(move |rows: &Rows| {
+            // Counted down however the job ends, so a panic does not hold up the quit.
+            let _done = OnDrop(Some(move || {
+                *pending.0.lock() -= 1;
+                pending.1.notify_all();
+                let _ = ran.send(());
+            }));
+            job(rows);
+        }));
+        waiting
+    }
+
+    /// Count a job that will be queued later, so a quit waits for it as for one queued now.
+    /// Dropped unqueued, it is counted down.
+    pub fn promise(self: &Arc<Self>) -> Promise {
+        *self.pending.0.lock() += 1;
+        Promise(Some(Arc::clone(self)))
     }
 
     /// Queue `job` and wait until it has run, holding no thread meanwhile. `None` when it
@@ -166,9 +215,10 @@ impl Recorder {
         job: impl FnOnce(&Rows) -> T + Send + 'static,
     ) -> Option<T> {
         let (done, ran) = tokio::sync::oneshot::channel();
-        self.queue(move |rows| {
+        // Waited for below without holding the worker, quit or not.
+        drop(self.send(move |rows| {
             let _ = done.send(job(rows));
-        });
+        }));
         ran.await.ok()
     }
 
@@ -184,9 +234,51 @@ impl Recorder {
         Started(ran)
     }
 
-    /// Block until everything queued so far has run, for at most `within`. Whether it has.
+    /// Block until nothing queued is left to run, for at most `within`. Whether that is so.
     pub fn settle(&self, within: Duration) -> bool {
-        self.start(|_| ()).0.recv_timeout(within).is_ok()
+        let deadline = Instant::now() + within;
+        let (count, changed) = &*self.pending;
+        let mut count = count.lock();
+        while *count > 0 {
+            if changed.wait_until(&mut count, deadline).timed_out() {
+                return *count == 0;
+            }
+        }
+        true
+    }
+
+    fn count_down(&self) {
+        *self.pending.0.lock() -= 1;
+        self.pending.1.notify_all();
+    }
+
+    /// At quit: every job queued from now on is waited for by whoever queued it, then
+    /// [`Self::settle`]. A denial decided while this waits is recorded before it is
+    /// delivered rather than queued behind a wait that has already ended (#523).
+    pub fn close(&self, within: Duration) -> bool {
+        self.closed.store(true, Ordering::SeqCst);
+        self.settle(within)
+    }
+}
+
+/// A job [`Recorder::promise`]d and not yet queued.
+pub struct Promise(Option<Arc<Recorder>>);
+
+impl Promise {
+    /// Queue the promised job: counted from the promise until it has run.
+    pub fn queue(mut self, job: impl FnOnce(&Rows) + Send + 'static) {
+        if let Some(recorder) = self.0.take() {
+            recorder.queue(job);
+            recorder.count_down();
+        }
+    }
+}
+
+impl Drop for Promise {
+    fn drop(&mut self) {
+        if let Some(recorder) = self.0.take() {
+            recorder.count_down();
+        }
     }
 }
 
@@ -233,5 +325,71 @@ mod tests {
             .unwrap()
             .block_on(recorder.attempted(|_| -> () { panic!("a row that panicked") }));
         assert!(ran.is_none());
+    }
+
+    /// A denial decided once the quit has begun waiting, behind a row held up by another
+    /// process's lock, is in the audit log when the wait ends (#523).
+    #[test]
+    fn a_denial_decided_while_tervin_quits_is_recorded_before_the_quit_ends() {
+        let recorder = Arc::new(recorder());
+        let (release, locked) = mpsc::channel::<()>();
+        recorder.queue(move |_| {
+            let _ = locked.recv();
+        });
+        let quit = Arc::clone(&recorder);
+        let quitting = std::thread::spawn(move || quit.close(Duration::from_secs(10)));
+        std::thread::sleep(Duration::from_millis(100));
+        let arbiter = Arc::clone(&recorder);
+        std::thread::spawn(move || {
+            arbiter.queue(|rows| {
+                std::thread::sleep(Duration::from_millis(200));
+                rows.audit(audit_row(
+                    None,
+                    "tervin",
+                    "rm -rf ~",
+                    "decided",
+                    Some("denied"),
+                ));
+            });
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        release.send(()).unwrap();
+        assert!(quitting.join().unwrap());
+        let rows = recorder.rows().store.recent_audit(10).unwrap();
+        assert!(
+            rows.iter().any(|r| r.decision.as_deref() == Some("denied")),
+            "{rows:?}"
+        );
+    }
+
+    /// A row promised before the quit began, and queued after, is waited for (#523).
+    #[test]
+    fn the_quit_waits_for_a_promised_row() {
+        let recorder = Arc::new(recorder());
+        let promised = recorder.promise();
+        assert!(
+            !recorder.close(Duration::from_millis(50)),
+            "nothing waited for it"
+        );
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            promised.queue(|rows| {
+                rows.audit(audit_row(
+                    None,
+                    "tervin",
+                    "make deploy",
+                    "decided",
+                    Some("denied"),
+                ));
+            });
+        });
+        assert!(recorder.close(Duration::from_secs(10)));
+        assert_eq!(recorder.rows().store.recent_audit(10).unwrap().len(), 1);
+        later.join().unwrap();
+        drop(recorder.promise());
+        assert!(
+            recorder.close(Duration::from_millis(50)),
+            "a promise dropped unkept"
+        );
     }
 }

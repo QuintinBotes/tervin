@@ -976,6 +976,8 @@ pub struct AppState {
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
     /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
     pub proofmesh: crate::proofmesh::Proofmesh,
+    /// `proofmesh watch` for the open project, once the person starts it (#343).
+    pub proofmesh_watch: crate::proofmesh_watch::Watch,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1395,6 +1397,7 @@ impl AppState {
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
+            proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -3202,7 +3205,13 @@ struct Waiter {
     tx: Option<tokio::sync::oneshot::Sender<HeldAnswer>>,
     /// When it stops waiting, if it does.
     until: Option<tokio::time::Instant>,
+    /// The file edit it asks for, so the window can ask Proofmesh what it reaches (#342). Read
+    /// by nothing that answers it, and gone with it.
+    edit: Option<HeldEdit>,
 }
+
+/// An edit kept with its hold, and the Thread that asked for it.
+pub type HeldEdit = (Arc<crate::impact::Edit>, Option<ThreadId>);
 
 impl Waiter {
     fn waiting(&self) -> bool {
@@ -3233,6 +3242,7 @@ impl Holds {
             Waiter {
                 tx: Some(tx),
                 until,
+                edit: None,
             },
         );
         rx
@@ -3277,9 +3287,25 @@ impl Holds {
     /// `false`, and the answer is in the receiver.
     pub fn stop_waiting(&self, id: &RequestId) -> bool {
         match self.waiting.lock().get_mut(id) {
-            Some(waiter) => waiter.tx.take().is_some(),
+            // What it asked for goes with the wait; an answer given later needs none of it.
+            Some(waiter) => {
+                waiter.edit = None;
+                waiter.tx.take().is_some()
+            }
             None => false,
         }
+    }
+
+    /// Keep the edit `id` asks for beside its waiter, for as long as it waits.
+    pub fn note_edit(&self, id: &RequestId, edit: HeldEdit) {
+        if let Some(waiter) = self.waiting.lock().get_mut(id) {
+            waiter.edit = Some(edit);
+        }
+    }
+
+    /// The edit a request that is still held asks for, if it asks for one.
+    pub fn edit(&self, id: &RequestId) -> Option<HeldEdit> {
+        self.waiting.lock().get(id)?.edit.clone()
     }
 
     /// Forget `id` without answering it, for a request answered somewhere that wakes nothing.
@@ -3335,7 +3361,7 @@ struct Launched {
 }
 
 /// Runs its closure when dropped, unless it was taken out first.
-struct OnDrop<F: FnOnce()>(Option<F>);
+pub(crate) struct OnDrop<F: FnOnce()>(pub(crate) Option<F>);
 
 impl<F: FnOnce()> Drop for OnDrop<F> {
     fn drop(&mut self) {
@@ -3420,11 +3446,35 @@ fn record_refusal(
 #[async_trait::async_trait]
 impl PermissionArbiter for TervinArbiter {
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.decide_with(request, None).await
+    }
+
+    async fn decide_reporting(
+        &self,
+        request: ArbiterRequest<'_>,
+        delivered: tokio::sync::oneshot::Receiver<bool>,
+    ) -> ArbiterDecision {
+        self.decide_with(request, Some(delivered)).await
+    }
+}
+
+/// What the audit log says of a refusal its adapter did not report passing on (#236).
+const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
+     reported passed on before the agent stopped waiting, so the Ledger does not record that it \
+     stopped anything.";
+
+impl TervinArbiter {
+    async fn decide_with(
+        &self,
+        request: ArbiterRequest<'_>,
+        delivered: Option<tokio::sync::oneshot::Receiver<bool>>,
+    ) -> ArbiterDecision {
         let ArbiterRequest {
             thread_id,
             runtime_id,
             tool_name,
             input,
+            files,
             cwd,
             wait,
             answering,
@@ -3437,7 +3487,8 @@ impl PermissionArbiter for TervinArbiter {
         // the way the classifier has to read it. Everything below hangs off this
         // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
         // patterns against it, and keys standing grants on it.
-        let action = match shell_command(tool_name, input) {
+        let command = shell_command(tool_name, input);
+        let action = match command {
             Some(command) => command.to_string(),
             None => format!(
                 "{tool_name} {}",
@@ -3445,10 +3496,11 @@ impl PermissionArbiter for TervinArbiter {
             ),
         };
 
+        let ground = (self.ground)(Some(thread_id), cwd);
         // Muse's subjects are rated from their kind, and so is a file Claude Code reads: its
         // path is a name, and read as a command line `/notes; diskutil list` was Critical
-        // (#521). Every other request is rated as it was, which spec 003 does not touch.
-        let subject = match runtime_id {
+        // (#521).
+        let mut subject = match runtime_id {
             agent_runtime::muse::RUNTIME_ID => {
                 agent_runtime::muse::protocol::rated_subject(tool_name, input)
             }
@@ -3458,6 +3510,26 @@ impl PermissionArbiter for TervinArbiter {
                     access: Some("read"),
                     path: named_file(input),
                 })
+            }
+            // A search reads its directory, the cwd without one, and the files its pattern names:
+            // rated from whichever rates highest, the directory on a tie (#521). Grep's pattern
+            // is read as a name too, so `.env` in it still asks as its rendering did.
+            agent_runtime::claude::RUNTIME_ID if matches!(tool_name, "Grep" | "Glob" | "LS") => {
+                let field = |key| input.get(key).and_then(serde_json::Value::as_str);
+                let (pattern, glob) = match tool_name {
+                    "Glob" => (field("pattern"), None),
+                    "Grep" => (field("pattern"), field("glob")),
+                    _ => (None, None),
+                };
+                [pattern, glob, Some(field("path").unwrap_or("."))]
+                    .into_iter()
+                    .flatten()
+                    .map(|path| Subject::File {
+                        kind: tool_name,
+                        access: Some("read"),
+                        path: Some(path),
+                    })
+                    .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level)
             }
             // Rated as a write to a file it does not name, rather than from its rendering (#608).
             agent_runtime::claude::RUNTIME_ID
@@ -3471,6 +3543,24 @@ impl PermissionArbiter for TervinArbiter {
             }
             _ => None,
         };
+        if subject.is_none() && command.is_none() && !files.is_empty() {
+            // The first file wins a tie, and `max_by_key` keeps the last (#513).
+            let file = files
+                .iter()
+                .rev()
+                .map(|file| Subject::File {
+                    kind: tool_name,
+                    access: Some("write"),
+                    path: Some(file),
+                })
+                .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level);
+            // Never below what its input was rated: `{"path":"/p/.env"}` there is High, and
+            // that is what asks for Touch ID.
+            let rated =
+                |subject: &Subject<'_>| rules_engine::classify_subject(subject, &ground).level;
+            let input = rules_engine::classify(&action, cwd).level;
+            subject = file.filter(|file| rated(file) >= input);
+        }
         let kind = match &subject {
             Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
             Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
@@ -3488,7 +3578,6 @@ impl PermissionArbiter for TervinArbiter {
         // an audit row is attributed to, and one arbiter serves every adapter — a
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
-        let ground = (self.ground)(Some(thread_id), cwd);
         // On its own, because counting takes this lock to write.
         let level = self
             .terms
@@ -3520,12 +3609,13 @@ impl PermissionArbiter for TervinArbiter {
         // leaves the path out. An empty one is a file that could not be told, offered Once only.
         let claude = runtime_id == agent_runtime::claude::RUNTIME_ID;
         let file = match &subject {
-            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
-            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
-            // Without a path these search the cwd (#606).
+            // Without a path these search the cwd (#606), and a grant stays the directory's
+            // when the pattern decided the rating (#521).
             _ if claude && matches!(tool_name, "Grep" | "Glob" | "LS") => {
                 Some(input.get("path").and_then(|v| v.as_str()).unwrap_or("."))
             }
+            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
+            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
             _ if tool_name == "fs/write_text_file" => {
                 Some(input.get("path").and_then(|v| v.as_str()).unwrap_or(""))
             }
@@ -3561,6 +3651,36 @@ impl PermissionArbiter for TervinArbiter {
                 record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
             });
         };
+        // The same half for an adapter that reports on its refusals: sealed once it says the
+        // runtime was stopped, since one that gave up first ran the call (#236, #210).
+        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<bool>| {
+            let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
+            let (ground, action) = (ground.clone(), action.clone());
+            // Counted from now, so a quit waits for the row this report decides.
+            let promised = self.recorder.promise();
+            tokio::spawn(async move {
+                let stopped = delivered.await.unwrap_or(false);
+                promised.queue(move |rows| {
+                    if stopped {
+                        let gate = Gate::EnforcedDeny;
+                        record_refusal(
+                            &rows.store,
+                            &thread_id,
+                            &runtime_id,
+                            &action,
+                            &ground,
+                            gate,
+                        );
+                    } else {
+                        let not = crate::commands::UNDELIVERED;
+                        rows.audit(AuditRecord {
+                            detail: Some(UNDELIVERED_REFUSAL.to_string()),
+                            ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(not))
+                        });
+                    }
+                });
+            });
+        };
 
         let mut woken = None;
         // One moment, so what an answer is measured against is what this stops waiting at.
@@ -3572,6 +3692,12 @@ impl PermissionArbiter for TervinArbiter {
         let held = |request: &mut rules_engine::ApprovalRequest| {
             until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
+            // With the hold, so a window that draws the request can already ask about it, and
+            // only for one that is held.
+            if let Some(edit) = crate::impact::Edit::of(tool_name, input, cwd) {
+                let asked = (Arc::new(edit), request.thread_id.clone());
+                self.holds.note_edit(&request.id, asked);
+            }
             // So the surfaces that list the request can tell a person whether an answer
             // will still reach the agent. An inbox row that offered Approve on a hook
             // request whose five seconds had passed would be the untruth `Unanswered` was
@@ -3614,7 +3740,13 @@ impl PermissionArbiter for TervinArbiter {
                     detail: Some(reason.clone()),
                     ..decided("denied")
                 };
-                refuse(row, Gate::EnforcedDeny);
+                match delivered {
+                    Some(delivered) => {
+                        self.recorder.queue(move |rows| rows.audit(row));
+                        refuse_once_delivered(delivered);
+                    }
+                    None => refuse(row, Gate::EnforcedDeny),
+                }
                 ArbiterDecision::Deny { reason }
             }
             // The action needs a human, and the agent waits for one.
@@ -3717,22 +3849,33 @@ impl PermissionArbiter for TervinArbiter {
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
                     Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
-                    Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
+                    // The decision's own row is its decider's; the Run waits for the adapter's
+                    // report, and an adapter that gives none leaves none (#210).
+                    Some(HeldAnswer::Denied { reason }) => {
+                        if let Some(delivered) = delivered {
+                            refuse_once_delivered(delivered);
+                        }
+                        ArbiterDecision::Deny { reason }
+                    }
                     // From the top, so a raised limit answers nothing the rules would ask.
                     Some(HeldAnswer::AskAgain) => {
                         let left = until.map(|until| {
                             until.saturating_duration_since(tokio::time::Instant::now())
                         });
-                        self.decide(ArbiterRequest {
+                        let again = ArbiterRequest {
                             thread_id,
                             runtime_id,
                             tool_name,
                             input,
+                            files,
                             cwd,
                             wait: left.or(wait),
                             answering,
-                        })
-                        .await
+                        };
+                        match delivered {
+                            Some(delivered) => self.decide_reporting(again, delivered).await,
+                            None => self.decide(again).await,
+                        }
                     }
                     None => {
                         // Stop waiting, so a later answer is told it went unheard.
@@ -3833,6 +3976,7 @@ mod tests {
             runtime_id: "gemini-acp",
             tool_name,
             input,
+            files: &[],
             cwd: "/tmp",
             // A budget rather than `None`, which is what the real ACP adapter passes:
             // with no budget and nobody to answer, every held case in this module would
@@ -4426,6 +4570,82 @@ mod tests {
         }
     }
 
+    /// #342: what Proofmesh says about an edit is drawn beside the request and read by nothing
+    /// that decides it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_edit_is_held_rated_and_answered_the_same_whatever_proofmesh_does() {
+        use crate::impact::tests::{answering, two_callers_and_a_test};
+        use crate::proofmesh::tests::Scripted;
+
+        let thread = ThreadId::new();
+        let (dependents, tests) = two_callers_and_a_test();
+        let mut seen = Vec::new();
+        for answer in [
+            None,
+            Some(answering("", &dependents, &tests)),
+            Some("sleep 600".to_string()),
+        ] {
+            let scripted = Scripted::answering(answer.as_deref().unwrap_or_default());
+            let project = scripted.project.path().to_path_buf();
+            let (arbiter, _dir) = arbiter();
+            let place = crate::impact::Where {
+                root: project.canonicalize().unwrap(),
+                repo: project.clone(),
+            };
+            let input = serde_json::json!({ "path": project.join("lib.rs") });
+            let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
+            let person = async {
+                let request = loop {
+                    if let Some(request) = rules.pending_requests().into_iter().next() {
+                        break request;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                };
+                // Kept by the time the request can be seen.
+                let (edit, asked_by) = holds.edit(&request.id).expect("the edit is kept");
+                assert_eq!(asked_by, Some(thread.clone()));
+                // Asked, and answered by the person while it is still out.
+                if answer.is_some() {
+                    let out = async {
+                        while !scripted.left("received").contains("tools/call") {
+                            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                        }
+                    };
+                    tokio::select! {
+                        _ = crate::impact::of(&scripted.client, edit, place, crate::impact::WITHIN) => {}
+                        () = out => {}
+                    }
+                    assert!(scripted.left("received").contains("tools/call"));
+                }
+                let approve = rules_engine::ApprovalOutcome::Approve {
+                    scope: rules_engine::ApprovalScope::Once,
+                };
+                answer_the_first_held_request(Arc::clone(&rules), Arc::clone(&holds), approve)
+                    .await;
+                request
+            };
+            let decide = arbiter.decide(ArbiterRequest {
+                wait: None,
+                answering: tervin_core::Answering::HumanOnce,
+                ..ask(&thread, "edit", &input)
+            });
+            let (decision, request) = tokio::join!(decide, person);
+            assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+            // Gone with its hold.
+            assert_eq!(arbiter.holds.edit(&request.id), None);
+            seen.push((
+                request.kind,
+                request.risk,
+                request.reason,
+                request.once_only,
+            ));
+        }
+        assert!(seen
+            .windows(2)
+            .all(|two| format!("{:?}", two[0]) == format!("{:?}", two[1])));
+    }
+
     #[tokio::test]
     async fn a_held_request_blocks_the_agent_until_a_person_answers_and_then_carries_that_answer() {
         // The claim the whole variant exists for. Before it, an action needing a human
@@ -4455,6 +4675,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
@@ -4498,6 +4719,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
@@ -4713,6 +4935,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_acp_edit_is_rated_by_the_files_it_names_beside_its_input() {
+        // #513. The files are the subject; the action's text is what it was, for every rule.
+        use tervin_core::RiskLevel::{High, Moderate};
+        let input = serde_json::json!({});
+        for (tool, files, level, named) in [
+            ("edit", vec!["/tmp/p/.env"], High, "/tmp/p/.env"),
+            // A file, not a line for a shell to read.
+            (
+                "edit",
+                vec!["/tmp/drop table notes.txt"],
+                Moderate,
+                "drop table notes.txt",
+            ),
+            // The one that rates highest is the one shown.
+            (
+                "move",
+                vec!["/tmp/a", "/etc/hosts", "/tmp/b"],
+                High,
+                "/etc/hosts",
+            ),
+        ] {
+            let (arbiter, _dir) = arbiter();
+            let thread = ThreadId::new();
+            let files: Vec<String> = files.into_iter().map(String::from).collect();
+            let mut request = ask(&thread, tool, &input);
+            request.files = &files;
+            request.answering = tervin_core::Answering::HumanOnce;
+            let _ = arbiter.decide(request).await;
+            let pending = arbiter.rules.pending_requests();
+            assert_eq!(pending.len(), 1, "{files:?}");
+            assert_eq!(pending[0].action, format!("{tool} {{}}"));
+            assert_eq!(
+                pending[0].risk.level, level,
+                "{files:?}: {:?}",
+                pending[0].risk
+            );
+            assert!(
+                pending[0].reason.contains(named),
+                "{files:?}: {}",
+                pending[0].reason
+            );
+            assert!(
+                !pending[0].reason.contains("Drops"),
+                "{}",
+                pending[0].reason
+            );
+        }
+
+        // Never rated below its input: a `.env` there stays High beside a harmless location.
+        let (beside, _beside_dir) = arbiter();
+        let (thread, files) = (ThreadId::new(), vec!["/tmp/notes.md".to_string()]);
+        let named = serde_json::json!({"path": "/tmp/p/.env"});
+        let mut request = ask(&thread, "edit", &named);
+        request.files = &files;
+        request.answering = tervin_core::Answering::HumanOnce;
+        let _ = beside.decide(request).await;
+        assert_eq!(beside.rules.pending_requests()[0].risk.level, High);
+
+        // An exact deny of the action's text still refuses it.
+        let (arbiter, _dir) = arbiter();
+        arbiter.rules.add_rule(rules_engine::PolicyRule::new(
+            "No edits",
+            rules_engine::Pattern::Exact {
+                command: "edit {}".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        ));
+        let (thread, files) = (ThreadId::new(), vec!["/tmp/a".to_string()]);
+        let mut request = ask(&thread, "edit", &input);
+        request.files = &files;
+        request.answering = tervin_core::Answering::HumanOnce;
+        assert_eq!(answered(&arbiter, request).await, "denied");
+    }
+
+    #[tokio::test]
     async fn a_codex_shell_request_is_judged_as_the_whole_command_it_runs() {
         // Long enough that a summary would cut the destructive tail off the sheet.
         let (arbiter, _dir) = arbiter();
@@ -4792,6 +5089,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: Some(A_MOMENT),
                 answering: tervin_core::Answering::Policy,
@@ -4965,6 +5263,61 @@ mod tests {
                 ..ask(&thread, "Read", &input)
             };
             assert_eq!(answered(&arbiter, request).await, expected, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_search_claude_makes_is_rated_as_a_read_and_not_as_a_command() {
+        // #521: a pattern or a directory is a name, and nothing in it runs.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        for (tool, input, expected) in [
+            (
+                "Glob",
+                serde_json::json!({"pattern": "/notes; diskutil list"}),
+                "ran",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x; diskutil list"}),
+                "ran",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x", "path": "/notes; diskutil list"}),
+                "ran",
+            ),
+            (
+                "LS",
+                serde_json::json!({"path": "/notes; diskutil list"}),
+                "ran",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x", "path": "/tmp/.env"}),
+                "held",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x", "glob": "**/.env"}),
+                "held",
+            ),
+            ("Glob", serde_json::json!({"pattern": "**/.env"}), "held"),
+            (
+                "LS",
+                serde_json::json!({"path": "/Users/dev/.ssh/"}),
+                "held",
+            ),
+        ] {
+            let request = ArbiterRequest {
+                runtime_id: agent_runtime::claude::RUNTIME_ID,
+                ..ask(&thread, tool, &input)
+            };
+            assert_eq!(
+                answered(&arbiter, request).await,
+                expected,
+                "{tool} {input}"
+            );
         }
     }
 

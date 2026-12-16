@@ -222,15 +222,8 @@ pub fn claude_config_locations(
 /// the canonical spelling of both, so a link cannot carry a path past it. Not seen: a hard
 /// link to a file inside a location, placed in a mounted directory.
 pub fn reaches_a_config_location(mount: &Mount, locations: &[PathBuf]) -> Option<String> {
-    let sources = [mount.host.clone(), canonical_through_ancestor(&mount.host)];
     locations.iter().find_map(|location| {
-        let spellings = [location.clone(), canonical_through_ancestor(location)];
-        let reaches = sources.iter().any(|source| {
-            spellings
-                .iter()
-                .any(|loc| source.starts_with(loc) || loc.starts_with(source))
-        });
-        reaches.then(|| {
+        reaches(mount, location).then(|| {
             format!(
                 "the mount {} reaches {}, a Claude configuration location, which Tervin \
                  never mounts",
@@ -238,6 +231,32 @@ pub fn reaches_a_config_location(mount: &Mount, locations: &[PathBuf]) -> Option
                 location.display()
             )
         })
+    })
+}
+
+/// Why a mount is refused for reaching the repository's git directory, or `None`: the
+/// container never gets git (spec 008), so a mount of it, under it or holding it is refused
+/// the same way a configuration location is (#551).
+pub fn reaches_the_git_directory(mount: &Mount, git_dir: &Path) -> Option<String> {
+    reaches(mount, git_dir).then(|| {
+        format!(
+            "the mount {} reaches {}, the repository's git directory, which Tervin never \
+             mounts into a container",
+            mount.host.display(),
+            git_dir.display()
+        )
+    })
+}
+
+/// Whether `mount`'s source equals, lies under or contains `location`, by components and on
+/// the written and the canonical spelling of both.
+fn reaches(mount: &Mount, location: &Path) -> bool {
+    let sources = [mount.host.clone(), canonical_through_ancestor(&mount.host)];
+    let spellings = [location.to_path_buf(), canonical_through_ancestor(location)];
+    sources.iter().any(|source| {
+        spellings
+            .iter()
+            .any(|loc| source.starts_with(loc) || loc.starts_with(source))
     })
 }
 

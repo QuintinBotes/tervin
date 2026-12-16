@@ -108,7 +108,13 @@ pub fn classify(value: &Value) -> Option<Incoming> {
                 text.parse::<u64>().ok().map(Value::from)
             }
             Some(id @ Value::String(_)) => Some(id.clone()),
-            Some(id @ Value::Number(number)) => whole(number).map(|_| id.clone()),
+            // JSON-RPC allows any whole number, and `-1` unanswered leaves the agent waiting (#516).
+            Some(id @ Value::Number(number)) => {
+                let negative = number
+                    .as_f64()
+                    .is_some_and(|n| n.fract() == 0.0 && (i64::MIN as f64..0.0).contains(&n));
+                (number.is_i64() || negative || whole(number).is_some()).then(|| id.clone())
+            }
             _ => None,
         };
         return Some(match id {
@@ -360,6 +366,9 @@ pub enum SessionUpdate {
         kind: String,
         status: String,
         raw_input: Value,
+        /// The tool's own name, where the agent said it beside the protocol: Claude Code's
+        /// adapter puts it in `_meta.claudeCode.toolName`.
+        tool_name: Option<String>,
     },
     /// A tool call progressing or finishing.
     ToolCallUpdate {
@@ -431,6 +440,10 @@ pub fn parse_session_update(params: &Value) -> Option<(String, SessionUpdate)> {
                 .unwrap_or("pending")
                 .to_string(),
             raw_input: body.get("rawInput").cloned().unwrap_or(Value::Null),
+            tool_name: body
+                .pointer("/_meta/claudeCode/toolName")
+                .and_then(Value::as_str)
+                .map(String::from),
         },
         "tool_call_update" => SessionUpdate::ToolCallUpdate {
             id: body
@@ -479,6 +492,12 @@ pub fn content_text(value: &Value) -> Option<String> {
             .get("text")
             .and_then(Value::as_str)
             .map(String::from)
+            // A tool call's content wraps its block: `{"type": "content", "content": {...}}`.
+            .or_else(|| {
+                (value.get("type").and_then(Value::as_str) == Some("content"))
+                    .then(|| value.get("content").and_then(content_text))
+                    .flatten()
+            })
             .or_else(|| {
                 // A resource or resource_link block: show its URI rather than
                 // nothing.
@@ -506,6 +525,9 @@ pub struct PermissionRequest {
     pub kind: String,
     /// The tool's raw arguments, used for risk classification.
     pub raw_input: Value,
+    /// Files the tool call names beside its input, in `locations` and then in diffs,
+    /// each once in the order named (#513).
+    pub files: Vec<String>,
     /// The options the agent will accept as an answer.
     pub options: Vec<PermissionOption>,
 }
@@ -532,6 +554,17 @@ impl PermissionOption {
 
 pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
     let tool_call = params.get("toolCall").unwrap_or(params);
+
+    let items = |key: &str| tool_call[key].as_array().into_iter().flatten();
+    let diffs = items("content").filter(|item| item["type"] == "diff");
+    let mut seen = std::collections::HashSet::new();
+    let files = items("locations")
+        .chain(diffs)
+        .filter_map(|item| item["path"].as_str())
+        .filter(|path| !path.is_empty())
+        .filter(|path| seen.insert(*path))
+        .map(String::from)
+        .collect();
 
     let options = params
         .get("options")
@@ -575,6 +608,7 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
             .unwrap_or("other")
             .to_string(),
         raw_input: tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
+        files,
         options,
     })
 }
@@ -629,16 +663,18 @@ mod tests {
         let id = |id: &str| {
             let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
             match classify(&serde_json::from_str(&request).unwrap()) {
-                Some(Incoming::Request { id, .. }) => id.as_f64().map(|n| n as u64),
+                Some(Incoming::Request { id, .. }) => id.as_f64(),
                 _ => None,
             }
         };
         for (spelled, read) in [
-            ("1e0", Some(1)),
-            ("42", Some(42)),
-            ("1e16", Some(10_000_000_000_000_000)),
+            ("1e0", Some(1.0)),
+            ("42", Some(42.0)),
+            ("1e16", Some(1e16)),
             ("1.5", None),
-            ("-1", None),
+            ("-1", Some(-1.0)),
+            ("-1e0", Some(-1.0)),
+            ("-1.5", None),
             ("18446744073709551616", None),
         ] {
             assert_eq!(id(spelled), read, "{spelled}");
@@ -945,6 +981,31 @@ mod tests {
                 option.id
             );
         }
+    }
+
+    #[test]
+    fn a_permission_request_keeps_the_files_named_beside_its_input() {
+        // #513. Each once, in the order named; text content and a location with no path name none.
+        let request = parse_permission_request(&json!({
+            "sessionId":"s1",
+            "toolCall":{
+                "kind":"edit",
+                "title":"Update config",
+                "locations":[{"path":"/p/a"},{"line":3},{"path":""},{"path":"/p/.env","line":3}],
+                "content":[
+                    {"type":"diff","path":"/p/.env","oldText":"a","newText":"b"},
+                    {"type":"content","content":{"type":"text","text":"/p/text"}},
+                    {"type":"diff","path":"/p/b","newText":"c"}
+                ]
+            }
+        }))
+        .unwrap();
+        assert_eq!(request.files, ["/p/a", "/p/.env", "/p/b"]);
+        assert_eq!(
+            request.raw_input,
+            Value::Null,
+            "the input is as it was sent"
+        );
     }
 
     #[test]

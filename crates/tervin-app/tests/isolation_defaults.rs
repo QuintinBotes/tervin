@@ -767,6 +767,41 @@ fn no_mount_reaches_a_claude_config_location_by_any_spelling() {
     );
 }
 
+#[test]
+fn no_extra_mount_gives_the_container_the_repositorys_git_directory() {
+    if !git_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let git_dir = f.repo().join(".git");
+    let beside = f.root().join("beside");
+    std::fs::create_dir_all(&beside).unwrap();
+    let link = f.root().join("innocent");
+    std::os::unix::fs::symlink(&git_dir, &link).unwrap();
+    let docker_with = |extra: &Path| {
+        f.save(&ProjectIsolation {
+            extra_mounts: vec![Mount::same_path(extra.to_path_buf(), Mode::Rw)],
+            ..with_image(Isolation::Container)
+        });
+        f.docker(ready_probe())
+    };
+    // #551: the same guest path, read-write, so an agent could rewrite history and hooks.
+    for extra in [
+        git_dir.clone(),
+        git_dir.join("hooks"),
+        link,
+        f.repo(),
+        f.root(),
+    ] {
+        let prepared = f.preview(&f.draft(None), &docker_with(&extra));
+        let unmet = container_unmet(&prepared).unwrap_or_default();
+        assert!(unmet.contains("git directory"), "{extra:?}: {unmet}");
+        assert!(prepared.plan.is_none(), "{extra:?}");
+    }
+    let prepared = f.preview(&f.draft(None), &docker_with(&beside));
+    assert_eq!(container_unmet(&prepared), None, "beside the repository");
+}
+
 // ------------------------------------------------------------ the two commands (T036)
 
 use tervin_app::work::{
