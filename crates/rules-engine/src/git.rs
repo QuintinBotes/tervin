@@ -111,7 +111,17 @@ impl Rule {
     }
 }
 
-use RiskCategory::{Destructive, GitHistory, Network};
+use RiskCategory::{Destructive, GitHistory, Network, Publishing};
+
+/// Spec 026 FR-001: every push that sends anything publishes it, at the level D38 already gives
+/// a push. Under the Git push switch's `git.push`, so that switch still lets a push through.
+const PUSH_PUBLISHES: Rule = Rule {
+    id: "git.push",
+    level: RiskLevel::High,
+    categories: &[Publishing, Network],
+    reason: "Publishes commits to a remote.",
+    side_effect: "Whoever can read the remote can read what is pushed.",
+};
 
 const FORCE_PUSH: Rule = Rule {
     id: "git.force_push",
@@ -2302,6 +2312,8 @@ pub(crate) struct Reading {
     pub(crate) lifted: Vec<String>,
     /// One entry per word of the segment, for FR-023.
     pub(crate) consumed_by: Vec<Entry>,
+    /// The subcommand git runs, where one was found.
+    pub(crate) subcommand: Option<String>,
 }
 
 impl Reading {
@@ -2537,6 +2549,7 @@ pub(crate) fn read(seg: &Segment, line: &LineVerdict, lookup: &Lookup) -> Readin
             .iter()
             .all(|w| matches!(*w, "-P" | "--no-pager" | "--no-optional-locks"));
     let lookup = if git_stays { lookup } else { &Lookup::NotAsked };
+    r.subcommand = Some(name.to_string());
     read_subcommand(name, rest, lookup, &mut r);
     r
 }
@@ -2604,6 +2617,9 @@ fn read_subcommand(name: &str, rest: &[&str], lookup: &Lookup, r: &mut Reading) 
             }
         }
         "push" => {
+            if !dry_run {
+                push_once(&mut findings, &PUSH_PUBLISHES);
+            }
             if w.on(&["--force"]) || w.on(&["--mirror"]) {
                 findings.retain(|f| !std::ptr::eq(*f, &FORCE_PUSH_WITH_LEASE));
             }

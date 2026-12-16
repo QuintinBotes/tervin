@@ -378,11 +378,11 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/rules-engine/src/classify.rs",
-        constructs: &["\"fetch\"", "\"push\""],
+        constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
         reaches: "nowhere. The classifier reads a command somebody else is about to run \
                   and matches these words in it (`gem push`, `docker push`, the `fetch` \
-                  downloader) to rate the risk; git's own are `git.rs`'s since spec 054. \
-                  It spawns nothing.",
+                  downloader, `gh label clone`) to rate the risk; git's own are `git.rs`'s \
+                  since spec 054. It spawns nothing.",
         carries: "nothing.",
     },
     Site {
