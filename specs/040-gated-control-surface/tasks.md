@@ -89,7 +89,7 @@ landed; the access mode and the protocol step it needs are kept unmerged on the 
 
 ## Phase 8: Owner questions
 
-- [ ] T028 **Decided 2026-12-10 by the owner: allowed, only when the person attaches that pane, once each time.** [was BLOCKED: owner] `read-screen`: declined, or allowed through a per-request attach at the window? Default: declined and recorded.
+- [x] T028 **Built on `feat-read-screen` (#141): `tervin ctl read-screen --pane <id>` serves the screen the person attached from the pane's menu, one read within five minutes, never the scrollback; rated `ControlEffect::Reads` (Low), audited, deniable by a rule, refused at a pane reading a password; `Wider::Screen` is `per attach`.** **Decided 2026-12-10 by the owner: allowed, only when the person attaches that pane, once each time.** [was BLOCKED: owner] `read-screen`: declined, or allowed through a per-request attach at the window? Default: declined and recorded.
 - [x] T029 **Decided 2026-12-10 by the owner: only under a rule the person wrote.** [was BLOCKED: owner] May an agent in a Tervin pane ask `launch-task`? Default: only under a rule the person wrote; default policy holds it, and the socket refuses a hold.
 - [x] T030 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] Are acting MCP tools wanted before spec 041 needs them? Default: no.
 - [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Does the access mode govern the AppleScript `new tab` and `run workflow`? Default: yes, by the sender's process id from the Apple event, walked the same way.

@@ -1497,6 +1497,10 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
+  "pane.attachScreen": "Let an agent read this screen once",
+  "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
+  "pane.attachScreen.done":
+    "The next tervin ctl read-screen for this pane gets this screen once if it runs within five minutes.",
   "explorer.copyPath": "Copy path",
   /* The row menu. Replaced two buttons that sat in the row and spent about 130px of a
      column that floors at 180. */
@@ -2945,6 +2949,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noPaneToSelect",
   "app.notice.noPaneForBlocks",
   "app.notice.noBlockBoundaries",
+  "pane.attachScreen.noTerminal",
+  "pane.attachScreen.done",
   // The two losses the window reports about itself. Each names what is missing from a
   // timeline, and the clause naming it is the whole sentence's reason for existing.
   "thread.held.overCap",

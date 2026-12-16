@@ -1419,6 +1419,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_set,
             commands::ctl_status,
             commands::ctl_set,
+            commands::ctl_attach_screen,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,

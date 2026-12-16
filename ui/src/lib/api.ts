@@ -16,6 +16,7 @@
 
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Screen } from "../terminal/screen";
 // The board's transition table lives in `lib/board.ts`, which mirrors
 // `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
 // that already imports `api` does not import the same union from two modules, and so
@@ -6471,6 +6472,13 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
  * an error with the setting still off.
  */
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
+
+/**
+ * The person's permission covers only the screen they attached, for one
+ * `tervin ctl read-screen` of this pane within five minutes.
+ */
+export const ctlAttachScreen = (paneId: string, screen: Screen) =>
+  invoke<void>("ctl_attach_screen", { paneId, screen });
 
 /**
  * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.
