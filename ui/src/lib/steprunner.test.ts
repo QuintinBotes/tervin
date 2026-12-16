@@ -748,6 +748,26 @@ describe("running a sequence of steps in a pane", () => {
     expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 7, null);
   });
 
+  it("a_cancelled_confirmation_leaves_the_step_waiting_for_its_answer", async () => {
+    // #667: a sensor refusal is no decision, and the request is still pending.
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+    const handle = startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+    for (const result of ["unconfirmed", "unavailable", "once_only"]) {
+      vi.mocked(api.rulesResolve).mockResolvedValueOnce({ result, command: null });
+      await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+    }
+    expect(writes).toEqual([]);
+
+    await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+    expect(writes).toEqual(["terraform apply\r"]);
+    finishBlock("terraform apply");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
   it("an_edited_command_is_gated_again_before_it_is_submitted", async () => {
     verdicts.set("rm -rf build", askAbout("rm -rf build", "req_rm"));
     verdicts.set("rm -rf build/tmp", askAbout("rm -rf build/tmp", "req_rm_edited"));

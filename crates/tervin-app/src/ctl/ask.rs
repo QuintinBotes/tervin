@@ -498,23 +498,43 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
-    // Asked again: the audit row can wait seconds for SQLite, and the shell can move meanwhile.
-    if let Some(why) = unfit() {
-        return not_sent(why);
-    }
-    let at = tervin_core::now();
-    let dispatch =
-        deps.origins
-            .dispatched_by_external(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
-    match (deps.pane_write)(&d.pane_id, &bytes) {
+    // Filed, written and settled under the order every dispatch keeps, as `send_text`'s are, so
+    // two that fit one Block are claimed in the order the shell ran them (#666).
+    let (wrote, withdrawn) = {
+        let _order = deps.origins.in_order();
+        // Asked again once in order: the audit row can wait seconds for SQLite, and another
+        // dispatch's write as long, and the shell can move meanwhile.
+        if let Some(why) = unfit() {
+            drop(_order);
+            return not_sent(why);
+        }
+        let at = tervin_core::now();
+        let dispatch = deps.origins.dispatched_by_external(
+            &d.tool,
+            text,
+            &d.cwd,
+            &d.pane_id,
+            Some(&recorded),
+            at,
+        );
+        let wrote = (deps.pane_write)(&d.pane_id, &bytes);
+        let withdrawn = match wrote {
+            Ok(()) => {
+                deps.origins.written(dispatch);
+                true
+            }
+            Err(_) => deps.origins.withdraw(dispatch),
+        };
+        (wrote, withdrawn)
+    };
+    match wrote {
         Ok(()) => {
-            deps.origins.written(dispatch);
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
         Err(e) => {
-            if !deps.origins.withdraw(dispatch) {
-                tracing::warn!("an approved line was not written, and a Block had claimed it");
+            if !withdrawn {
+                tracing::warn!("an approved line failed after its dispatch had been dropped");
             }
             not_sent(format!("the pane could not be written: {e}"));
         }
@@ -699,6 +719,69 @@ mod tests {
         );
         assert_eq!(*writes.lock().unwrap(), vec![b"\x05\x15pwd\r".to_vec()]);
         assert_eq!(word(&deps, "r1"), json!("allowed"));
+    }
+
+    #[test]
+    fn an_approved_line_waits_for_a_dispatch_still_being_written() {
+        // #666: filed and written under the same order as every other dispatch, so two that
+        // fit one Block are claimed in the order the shell ran them.
+        let (deps, writes) = deps("/work/a", true);
+        let deps = Arc::new(deps);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        let other = deps.origins.in_order();
+        let approving = Arc::clone(&deps);
+        let approval = std::thread::spawn(move || {
+            answered(
+                &approving,
+                "r1",
+                Some(HeldAnswer::Approved),
+                &delivery("/work/a"),
+                later(),
+            );
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(
+            writes.lock().unwrap().is_empty(),
+            "written while another dispatch was being written"
+        );
+        drop(other);
+        approval.join().unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_approved_line_waiting_its_turn_is_not_sent_once_the_pane_has_moved() {
+        // Review of #666, P1.3: checked before waiting for another dispatch's write.
+        let (mut deps, writes) = deps("/work/a", true);
+        let cwd = Arc::new(StdMutex::new("/work/a"));
+        let (panes, now) = (Arc::clone(&deps.panes), Arc::clone(&cwd));
+        deps.panes = Arc::new(move || {
+            let mut rows = panes();
+            rows[0].cwd = now.lock().unwrap().to_string();
+            rows
+        });
+        let deps = Arc::new(deps);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        let other = deps.origins.in_order();
+        let approving = Arc::clone(&deps);
+        let approval = std::thread::spawn(move || {
+            answered(
+                &approving,
+                "r1",
+                Some(HeldAnswer::Approved),
+                &delivery("/work/a"),
+                later(),
+            );
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        *cwd.lock().unwrap() = "/work/b";
+        drop(other);
+        approval.join().unwrap();
+        assert!(
+            writes.lock().unwrap().is_empty(),
+            "sent to a pane that moved"
+        );
+        assert_eq!(deps.asks.status("r1").unwrap()["sent"], json!(false));
     }
 
     #[test]
