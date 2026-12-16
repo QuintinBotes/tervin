@@ -1901,6 +1901,17 @@ fn input_decides(ran: &[Segment], placeholder: Option<&str>) -> bool {
         if replaced(first) {
             return true;
         }
+        // An option this list does not know may take `first` as its value, which leaves the
+        // subcommand to the input: `xargs kubectl --user demo` (#519).
+        let behind_option = seg
+            .args
+            .iter()
+            .position(|a| a == first)
+            .and_then(|at| at.checked_sub(1))
+            .is_some_and(|at| seg.args[at].starts_with("--") && !seg.args[at].contains('='));
+        if seg.name != "gh" && behind_option {
+            return words.next().is_none_or(replaced);
+        }
         if seg.name != "gh" || !matches!(first, "pr" | "release" | "repo") {
             return false;
         }
@@ -3929,6 +3940,23 @@ fn gh_command(args: &[String]) -> [&str; 2] {
     }
 }
 
+/// Whether the shell expands anything in `raw`: a `$` or a backtick outside single quotes.
+fn expands(raw: &str) -> bool {
+    let (mut quote, mut escaped) = (None, false);
+    for c in raw.chars() {
+        match (quote, c) {
+            _ if std::mem::take(&mut escaped) => {}
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => escaped = true,
+            (None, '\'' | '"') => quote = Some(c),
+            (_, '$' | '`') => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// What a `gh` command changes on GitHub (#280).
 fn github(seg: &Segment) -> Option<Finding> {
     if seg.has_flag(&["--help", "-h"]) {
@@ -3942,7 +3970,7 @@ fn github(seg: &Segment) -> Option<Finding> {
         ["pr", "close"] => (RiskLevel::High, "Closes a pull request on GitHub."),
         ["release", "delete"] => (RiskLevel::High, "Deletes a release on GitHub."),
         ["repo", "delete"] => (RiskLevel::Critical, "Deletes a repository on GitHub."),
-        _ if api && gh_api_writes(&seg.args) => (
+        _ if api && gh_api_writes(&seg.args, expands(&seg.raw)) => (
             RiskLevel::High,
             "Sends a request that can change something on GitHub.",
         ),
@@ -3960,7 +3988,9 @@ fn github(seg: &Segment) -> Option<Finding> {
 /// Whether a `gh api` request is more than a read: a method other than `GET` or `HEAD`, or a
 /// field or a body and no method, which makes it a `POST`. Every GraphQL request is a `POST`,
 /// so one of those is read by what its query starts with.
-fn gh_api_writes(args: &[String]) -> bool {
+/// `expands` says the shell may rewrite a word (a `$` or a backtick outside single quotes), so a
+/// comment that names one may end before a mutation.
+fn gh_api_writes(args: &[String], expands: bool) -> bool {
     let (mut method, mut fields, mut body, mut endpoint) = (None, Vec::new(), false, None);
     let mut operands: Vec<&str> = Vec::new();
     let mut words = args.iter().map(String::as_str);
@@ -4022,6 +4052,15 @@ fn gh_api_writes(args: &[String]) -> bool {
             let Some(comment) = query.strip_prefix('#') else {
                 break query.starts_with("mutation") || query.starts_with(['@', '$', '`']);
             };
+            // `"query=#$document"`: the expansion may hold the new line and the mutation (#519).
+            if expands
+                && comment
+                    .split('\n')
+                    .next()
+                    .is_some_and(|c| c.contains(['$', '`']))
+            {
+                break true;
+            }
             // A comment hides no mutation on the line after it (#519).
             query = comment.split_once('\n').map_or("", |(_, rest)| rest);
         };
@@ -8659,6 +8698,30 @@ mod tests {
         // Review round 1, finding 5: a second reading of `env -S` spends no budget of the line's.
         let line = "env -S 'echo\\_ok'; ".repeat(85) + "env -iS 'env sudo make install'";
         assert_eq!(assess(&line).level, RiskLevel::Critical);
+    }
+
+    #[test]
+    fn the_rarer_lines_519_left_are_read_at_their_level() {
+        for line in [
+            "printf 'get pods' | xargs kubectl --user demo",
+            "printf 'x' | xargs npm --silent",
+            "gh api graphql -f \"query=#$document\"",
+            "gh api graphql -f \"query=# `cat q`\"",
+        ] {
+            at_least_high(line);
+        }
+        // gh refuses an option its group does not know before it reads the verb, so these run
+        // nothing (gh 2.106.0: "unknown flag: --squash"); #519 expected the first to ask.
+        for line in [
+            "gh pr --squash merge 1",
+            "gh pr --admin close 1",
+            "gh pr --repo o/r view 1",
+            "gh pr view --json title 1",
+            "printf 'x' | xargs kubectl get",
+            "gh api graphql -f 'query=# $owner\n{ viewer { login } }'",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
     }
 
     #[test]
