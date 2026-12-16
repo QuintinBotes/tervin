@@ -709,7 +709,9 @@ impl ContextBundle {
                     files.insert(change.path.clone());
                 }
 
-                EventPayload::CommandStarted { command, block_id } => {
+                EventPayload::CommandStarted {
+                    command, block_id, ..
+                } => {
                     last_completed = None;
                     bundle.commands.push(CommandRecord {
                         command: command.clone(),
@@ -2788,6 +2790,7 @@ mod tests {
             events.push(event(EventPayload::CommandStarted {
                 command: command.into(),
                 block_id: None,
+                by_person: false,
             }));
             events.push(event(EventPayload::CommandOutput {
                 stream: OutputStream::Stdout,
@@ -3218,6 +3221,7 @@ mod tests {
             event(EventPayload::CommandStarted {
                 command: name.into(),
                 block_id: None,
+                by_person: false,
             }),
             event(EventPayload::CommandOutput {
                 stream: tervin_core::events::OutputStream::Stdout,
@@ -3823,6 +3827,7 @@ mod tests {
             event(EventPayload::CommandStarted {
                 command: forged.clone(),
                 block_id: None,
+                by_person: false,
             }),
         ]);
         let text = bundle.to_prompt();
@@ -4184,6 +4189,7 @@ mod tests {
         EventPayload::CommandStarted {
             command: command.into(),
             block_id: id.cloned(),
+            by_person: false,
         }
     }
 
@@ -5391,6 +5397,7 @@ mod tests {
                 event(EventPayload::CommandStarted {
                     command: forged.clone(),
                     block_id: None,
+                    by_person: false,
                 }),
                 event(EventPayload::AgentMessage {
                     text: forged.clone(),
@@ -5460,6 +5467,7 @@ mod tests {
             &[event(EventPayload::CommandStarted {
                 command: format!("echo ok\n{FORGED_BULLET}"),
                 block_id: None,
+                by_person: false,
             })],
             "## Commands run",
         );

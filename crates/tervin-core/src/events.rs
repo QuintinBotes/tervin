@@ -382,6 +382,10 @@ pub enum EventPayload {
         command: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         block_id: Option<BlockId>,
+        /// The person ran this in the agent's session (Muse's `userShell`), so the
+        /// Ledger names them and not the agent (#303).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_person: bool,
     },
 
     #[serde(rename = "command.output")]

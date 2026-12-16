@@ -2412,8 +2412,8 @@ in-flight view.
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
 is not in the ledger, which is the honest shape: the fleet view owns live state. There are seven
-moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
-Run yet, #303), a gate refusing, an MCP Ledger tool
+moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
+`record_agent_block`, #303, which says `ungated` until the host's call id reaches the Block), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, and a notes file written by a person's press.
@@ -2562,8 +2562,8 @@ anywhere: it is what the enum reserves for an action Tervin watched and could no
 inventing one to fill the arm would be the claim this section exists to prevent.
 
 A lookup by text, `Store::gate_for`, found the newest decision about a Block's command line in the
-Block's Thread, and was removed for #226 and #313. A managed agent's own commands never reach the
-recorder (#303), so the Blocks carrying a Thread are a pane's, from a pane opened for that Thread,
+Block's Thread, and was removed for #226 and #313. A managed agent's own commands reach
+`record_agent_block` and never the pane's recorder (#303), so the Blocks carrying a Thread there are a pane's, from a pane opened for that Thread,
 and every decision the text key found there was made for some other call, of any age: a later run
 of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
 `enforced_unanswered`. Such a Block

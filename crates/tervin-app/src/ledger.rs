@@ -16,7 +16,8 @@
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
-//!     guess. A managed agent's Blocks (`agent_blocks`) reach no moment yet (#303).
+//!     guess. An agent's Block closing is this moment too ([`record_agent_block`], #303),
+//!     kept apart from the pane's because nothing dispatched into a pane can claim it.
 //!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
@@ -65,8 +66,8 @@
 //!
 //! **It is the only key.** A lookup by a Block's Thread and command line was here until
 //! #226 and #313, and every decision it found was another call's: a managed agent's own
-//! commands never reach [`record_block`] (#303), so the Blocks carrying a Thread are a
-//! pane's, from a pane opened for that Thread, and the newest decision about the same
+//! commands reach [`record_agent_block`] and never [`record_block`], so the Blocks
+//! carrying a Thread there are a pane's, from a pane opened for that Thread, and the newest decision about the same
 //! line in that Thread was made for some earlier call, of any age.
 //!
 //! The third of those routes was closed last and separately, because it is the one where
@@ -223,7 +224,40 @@ pub fn record_block(
     let claimed = origins.claim(block);
     let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
     let actor = actor_of(store, block, claimed.map(|c| c.actor));
+    append_block_run(store, block, ended_at, actor, gate).map(Some)
+}
 
+/// Record a Block an agent's session produced, once it has finished (#303).
+///
+/// The agent's, read from its Thread as [`actor_of`] reads it, unless the person ran the
+/// command in that session (Muse's `userShell`): naming the agent there would be #307's
+/// mistake. **The gate is [`Gate::Ungated`]**, the under-claim this module fails towards:
+/// the host's call id does not yet reach the Block, and a decision found by Thread and
+/// text would be another call's (#226).
+pub fn record_agent_block(
+    store: &Store,
+    block: &Block,
+    by_person: bool,
+) -> Result<Option<RunId>, block_engine::StoreError> {
+    let Some(ended_at) = block.ended_at else {
+        return Ok(None);
+    };
+    let actor = if by_person {
+        Actor::Human
+    } else {
+        actor_of(store, block, None)
+    };
+    append_block_run(store, block, ended_at, actor, Gate::Ungated).map(Some)
+}
+
+/// The Run for a finished Block, appended.
+fn append_block_run(
+    store: &Store,
+    block: &Block,
+    ended_at: tervin_core::Timestamp,
+    actor: Actor,
+    gate: Gate,
+) -> Result<RunId, block_engine::StoreError> {
     let run = Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is
@@ -256,8 +290,7 @@ pub fn record_block(
         task_id: None,
         spec_hash: None,
     };
-    let sealed = store.append_run(&run)?;
-    Ok(Some(sealed.run.id))
+    Ok(store.append_run(&run)?.run.id)
 }
 
 /// Record an action a gate stopped, or let go of before anybody answered.

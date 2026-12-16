@@ -588,7 +588,9 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "risk": risk_row(risk),
         }),
 
-        EventPayload::CommandStarted { command, block_id } => json!({
+        EventPayload::CommandStarted {
+            command, block_id, ..
+        } => json!({
             "command": command,
             "block_id": block_id.as_ref().map(|b| b.as_str()),
         }),

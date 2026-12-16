@@ -528,6 +528,7 @@ impl Normalizer {
             EventPayload::CommandStarted {
                 command: command.to_string(),
                 block_id: Some(block.clone()),
+                by_person: false,
             },
         )];
         self.transition(ThreadState::Executing, &mut out);
