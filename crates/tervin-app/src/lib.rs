@@ -160,6 +160,8 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 // without the command would be told an action was approved
                                 // and not told which one.
                                 "command": answer["command"],
+                                // The dispatch an approval allows, for the runner to write.
+                                "origin": answer["origin"],
                                 "notice": answer["notice"],
                                 "via": serde_json::Value::Null,
                             }),
@@ -435,6 +437,7 @@ fn handle_menu_bar_item(
                         "requestId": request,
                         "result": answer["result"],
                         "command": answer["command"],
+                        "origin": answer["origin"],
                         "notice": answer["notice"],
                         "via": serde_json::Value::Null,
                     }),

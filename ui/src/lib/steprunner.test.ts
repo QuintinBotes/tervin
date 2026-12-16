@@ -730,6 +730,24 @@ describe("running a sequence of steps in a pane", () => {
     expect(pending).toEqual([]);
   });
 
+  it("an_approved_step_is_submitted_under_the_dispatch_its_approval_recorded", async () => {
+    // #306: the host files the approval as this step's dispatch, and the write names it.
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+    vi.mocked(api.rulesResolve).mockResolvedValueOnce({
+      result: "approved",
+      command: "terraform apply",
+      origin: 7,
+    });
+    startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+    await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+
+    expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 7, null);
+  });
+
   it("an_edited_command_is_gated_again_before_it_is_submitted", async () => {
     verdicts.set("rm -rf build", askAbout("rm -rf build", "req_rm"));
     verdicts.set("rm -rf build/tmp", askAbout("rm -rf build/tmp", "req_rm_edited"));

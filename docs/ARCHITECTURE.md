@@ -2662,8 +2662,13 @@ now, and the origin carries the id to the Run via `PendingOrigins::gated_for_a_s
 did not move with it:** that origin names `Actor::Human`, the value `ledger::actor_of` reaches for a
 Block nothing claimed.
 
-**What is still under-claimed, in all three routes.** A step held for approval is answered minutes later
-and reaches a prompt outside the window an origin lives in, so its Run says `Ungated`; a step whose
+**A request held for a person is parked as it is held** (#306). `evaluate_action` asks a trigger's
+or step's line through `evaluate_waiting`, whose `before_held` parks the request before any resolver
+can see it, and only the resolver whose `resolve_held` took the request settles it: an approval
+becomes a gated origin carrying the approval row's id, which `rules_resolve`'s answer hands to the
+runner as `origin`; a denial or an edit drops it.
+
+**What is still under-claimed, in all three routes.** A step whose
 audit write failed carries no id and says the same; and a step gated but never submitted lends its
 gate to nothing, which is
 `a_step_the_rules_allowed_and_nothing_submitted_lends_its_gate_to_nothing`. All of it rests on one

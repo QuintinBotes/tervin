@@ -263,6 +263,16 @@ pub struct PendingOrigins {
     /// order their bytes reach the panes and the oldest that fits is the one the shell ran
     /// first (#306).
     order: Mutex<()>,
+    /// Requests held for a person, by request id, each filed before its request could be
+    /// answered. Apart from `origins`, so a pile of unanswered ones cannot evict a dispatch.
+    parked: Mutex<VecDeque<(String, Parked)>>,
+}
+
+/// A trigger's or step's request held for a person: who asked, for what, and where.
+pub struct Parked {
+    actor: Actor,
+    command: String,
+    cwd: String,
 }
 
 impl PendingOrigins {
@@ -328,6 +338,51 @@ impl PendingOrigins {
         at: Timestamp,
     ) -> u64 {
         self.record(Actor::Human, command, cwd, None, decision, at)
+    }
+
+    /// A trigger's or step's request `request` is about to be held for a person.
+    ///
+    /// Called before the request can be answered (`evaluate_waiting`'s `before_held`), so
+    /// whichever resolver takes it finds this (#306). `trigger` is `None` for a step.
+    pub fn park(&self, request: &str, trigger: Option<&str>, command: &str, cwd: &str) {
+        let actor = match trigger {
+            Some(name) => Actor::Trigger {
+                name: named(name, "an unnamed trigger"),
+            },
+            None => Actor::Human,
+        };
+        let mut parked = self.parked.lock();
+        if parked.len() >= MAX_PENDING_ORIGINS {
+            parked.pop_front();
+        }
+        parked.push_back((
+            request.to_string(),
+            Parked {
+                actor,
+                command: command.to_string(),
+                cwd: cwd.to_string(),
+            },
+        ));
+    }
+
+    /// The parked request `request`, taken by the one resolver that took it from the engine.
+    pub fn unpark(&self, request: &str) -> Option<Parked> {
+        let mut parked = self.parked.lock();
+        let at = parked.iter().position(|(id, _)| id == request)?;
+        parked.remove(at).map(|(_, parked)| parked)
+    }
+
+    /// A person approved a parked request, and `decision` is the row that says so. **Nothing
+    /// has been sent**: gated, as an allow is, until a write carries the id this returns.
+    pub fn approved(&self, parked: Parked, decision: Option<&str>, at: Timestamp) -> u64 {
+        self.record(
+            parked.actor,
+            &parked.command,
+            &parked.cwd,
+            None,
+            decision,
+            at,
+        )
     }
 
     /// A process outside Tervin is about to submit a command over the control socket.

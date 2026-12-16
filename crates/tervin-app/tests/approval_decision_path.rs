@@ -1533,3 +1533,119 @@ mod approval_decision_path {
         }
     }
 }
+
+/// A trigger's or step's command a person approved is the dispatch that follows (#306, item 3).
+mod an_approved_dispatch {
+    use super::*;
+    use block_engine::run::{Actor, Gate};
+    use tervin_app::commands::{evaluate_action, Asker};
+
+    fn ask(ws: &Workspace, asker: Asker<'_>) -> (ApprovalRequest, Option<u64>) {
+        let aliases = shell_integration::ShellAliases {
+            enumerated: true,
+            ..Default::default()
+        };
+        let result = evaluate_action(
+            &ws.state.rules,
+            &ws.state.store,
+            &ws.state.origins,
+            &aliases,
+            ELEVATED,
+            &ws.cwd,
+            asker,
+            rules_engine::Ground::default(),
+        );
+        match result.decision {
+            Decision::RequireApproval { request } => (*request, result.origin),
+            other => panic!("`{ELEVATED}` was not held for approval: {other:?}"),
+        }
+    }
+
+    fn finished(ws: &Workspace, pane: &tervin_core::PaneId) -> block_engine::Block {
+        let mut block = block_engine::Block::new(
+            pane.clone(),
+            tervin_core::SessionId::new(),
+            ELEVATED,
+            &ws.cwd,
+            "local",
+        );
+        block.ended_at = Some(block.started_at + chrono::Duration::seconds(1));
+        block
+    }
+
+    #[test]
+    fn an_approved_triggers_command_is_the_triggers_under_its_approval() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let (request, gated) = ask(&ws, Asker::Trigger("Rust error"));
+        assert_eq!(gated, None, "nothing is a dispatch before anyone has answered");
+
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(answer["result"], "approved", "{answer}");
+        let origin = answer["origin"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("the approval carried no dispatch: {answer}"));
+        // A second answer to the same request takes nothing, and leaves the first's dispatch.
+        let again = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(again["result"], "unknown", "{again}");
+        assert_eq!(again["origin"], serde_json::Value::Null, "{again}");
+
+        let pane = tervin_core::PaneId::new();
+        ws.state
+            .origins
+            .write_in_order(pane.as_str(), Some(origin), || Ok::<(), ()>(()))
+            .unwrap();
+        let claimed = ws
+            .state
+            .origins
+            .claim(&finished(&ws, &pane))
+            .expect("the approved command was not claimed");
+        assert_eq!(
+            claimed.actor,
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            }
+        );
+        let decision = claimed.decision.expect("no decision carried");
+        assert_eq!(
+            ws.state.store.gate_of_decision(&decision).unwrap(),
+            Some(Gate::EnforcedAllow)
+        );
+        let approved = ws.decisions(ELEVATED);
+        assert!(
+            approved.iter().any(|row| row.id == decision
+                && row.decision.as_deref() == Some("approved")),
+            "the dispatch points at a row that is not this approval: {approved:?}"
+        );
+    }
+
+    #[test]
+    fn an_approval_nobody_submitted_and_a_denial_dispatch_nothing() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let (approved, _) = ask(&ws, Asker::Step);
+        let answer = resolve_request(&ws.state, approved.id.as_str(), approve_once(), "user");
+        assert!(answer["origin"].is_u64(), "{answer}");
+        // Never written: the approved step is not claimable by the person's identical line.
+        let pane = tervin_core::PaneId::new();
+        assert_eq!(ws.state.origins.claim(&finished(&ws, &pane)), None);
+
+        let (denied, _) = ask(&ws, Asker::Trigger("Rust error"));
+        let answer = resolve_request(
+            &ws.state,
+            denied.id.as_str(),
+            ApprovalOutcome::Deny {
+                reason: Some(SHEET_DENY_REASON.to_string()),
+            },
+            "user",
+        );
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["origin"], serde_json::Value::Null, "{answer}");
+    }
+
+    fn approve_once() -> ApprovalOutcome {
+        ApprovalOutcome::Approve {
+            scope: ApprovalScope::Once,
+        }
+    }
+}

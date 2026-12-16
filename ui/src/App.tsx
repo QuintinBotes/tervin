@@ -759,7 +759,9 @@ export default function App() {
             action: { label: t("approval.refusedVia.audit"), onSelect: openAudit },
           });
         }
-        if (p.result) void store().noteApprovalAnswered(p.requestId, p.result, p.command);
+        if (p.result) {
+          void store().noteApprovalAnswered(p.requestId, p.result, p.command, p.origin ?? null);
+        }
       }),
       api.on<{ threadId: string; state: api.ThreadState }>(
         "thread://state",

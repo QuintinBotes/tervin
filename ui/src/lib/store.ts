@@ -4300,6 +4300,7 @@ interface WorkspaceActions {
     requestId: string,
     result: string,
     command: string | null,
+    origin?: number | null,
   ) => Promise<void>;
   /**
    * Record where a step sequence has got to.
@@ -8440,6 +8441,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           requestId,
           result: answered.result,
           command: answered.command,
+          origin: answered.origin ?? null,
         },
       });
       // Asked for rather than inferred by dropping the answered request here: what is
@@ -8455,10 +8457,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
   },
 
-  noteApprovalAnswered: async (requestId, result, command) => {
+  noteApprovalAnswered: async (requestId, result, command, origin = null) => {
     // Published before the refresh, exactly as `resolveApproval` does it, so a waiter
     // hears the answer at the moment it arrives rather than one round trip later.
-    set({ lastApprovalAnswer: { requestId, result, command } });
+    set({ lastApprovalAnswer: { requestId, result, command, origin } });
     await get().refreshApprovals();
   },
 

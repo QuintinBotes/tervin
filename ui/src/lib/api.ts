@@ -2879,7 +2879,13 @@ export const rulesEvaluate = (
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   // `notice`: an approval that stood but could not be written to the audit log (#587).
-  invoke<{ result: string; command: string | null; notice?: string | null }>("rules_resolve", {
+  // `origin`: the dispatch an approved trigger's or step's request was filed as (#306).
+  invoke<{
+    result: string;
+    command: string | null;
+    origin?: number | null;
+    notice?: string | null;
+  }>("rules_resolve", {
     requestId,
     outcome,
   });
@@ -2907,6 +2913,8 @@ export interface ApprovalResolved {
   requestId: string;
   result: string | null;
   command: string | null;
+  /** The dispatch an approval was filed as, for the runner waiting on it (#306). */
+  origin?: number | null;
   notice: string | null;
   /**
    * The tool a refusal over the control socket names itself as (spec 030), and null from

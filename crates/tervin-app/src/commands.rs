@@ -3710,7 +3710,24 @@ pub fn evaluate_action(
             None,
         );
     }
-    let mut decision = rules.evaluate(effective, ActionKind::Command, &ctx);
+    // A trigger's or step's request is parked as it is held, before any resolver can take it,
+    // so the approval that follows reaches the dispatch it allows (#306).
+    let trigger = match asker {
+        Asker::Trigger(name) => Some(name),
+        Asker::Step | Asker::Person => None,
+    };
+    let mut decision = if matches!(asker, Asker::Person) {
+        rules.evaluate(effective, ActionKind::Command, &ctx)
+    } else {
+        rules.evaluate_waiting(
+            effective,
+            ActionKind::Command,
+            None,
+            &ctx,
+            tervin_core::Answering::Policy,
+            |request| origins.park(request.id.as_str(), trigger, command, cwd),
+        )
+    };
 
     let mut origin = None;
 
@@ -3785,10 +3802,8 @@ pub fn evaluate_action(
         // command under something else's name. `pty_write` promotes it when the write
         // actually happens.
         //
-        // Only on `Allow`, which is the only answer that leads to a submit without a
-        // person: a denial sends nothing, and an approval is answered later by
-        // `rules_resolve` and reaches a prompt minutes after this returns — outside the
-        // window, and left as the under-claim it was.
+        // Only on `Allow`: a denial sends nothing, and a request held for a person was
+        // parked above and becomes its origin when `resolve_request` records the approval.
         //
         // `command` and not `effective`: the gate reads the expansion because the risk of
         // `deploy` is the risk of what `deploy` runs, but the pane is sent the words that
@@ -4071,6 +4086,7 @@ pub async fn rules_resolve(
             "requestId": request_id,
             "result": answer["result"],
             "command": answer["command"],
+            "origin": answer["origin"],
             "notice": serde_json::Value::Null,
             "via": serde_json::Value::Null,
         });
@@ -4145,8 +4161,16 @@ pub fn resolve_request(
     // Before the hold is released: the call the answer is about, written on its rows (#303).
     let call = state.holds.call(&id);
     let (result, granted) = state.rules.resolve_held(&id, outcome);
+    // Settled by the one resolver that took the request from the engine, never by another
+    // that found it gone (#306).
+    let parked = match &result {
+        rules_engine::ResolveResult::Approved { .. }
+        | rules_engine::ResolveResult::Denied { .. }
+        | rules_engine::ResolveResult::ReEvaluate { .. } => state.origins.unpark(id.as_str()),
+        _ => None,
+    };
 
-    let (kind, command) = match &result {
+    let (kind, command, origin) = match &result {
         rules_engine::ResolveResult::Approved {
             request,
             command,
@@ -4196,10 +4220,14 @@ pub fn resolve_request(
                     state
                         .holds
                         .release(&id, crate::state::HeldAnswer::Denied { reason });
-                    ("denied", None)
+                    ("denied", None, None)
                 }
-                Some(_) if heard.load(std::sync::atomic::Ordering::SeqCst) => {
-                    ("approved", Some(command.clone()))
+                Some(recorded) if heard.load(std::sync::atomic::Ordering::SeqCst) => {
+                    // Gated under the approval's row, stamped before the runner can write it.
+                    let decision = recorded.as_ref().ok().map(String::as_str);
+                    let origin = parked
+                        .map(|parked| state.origins.approved(parked, decision, tervin_core::now()));
+                    ("approved", Some(command.clone()), origin)
                 }
                 Some(_) => {
                     // The agent had stopped waiting, or gone: the record and the person are
@@ -4216,7 +4244,7 @@ pub fn resolve_request(
                         )
                     };
                     state.recorder.queue(move |rows| rows.audit(row));
-                    (UNDELIVERED, None)
+                    (UNDELIVERED, None, None)
                 }
             };
             // After the row, so no watcher hears of a decision Tervin has not tried to record.
@@ -4232,6 +4260,7 @@ pub fn resolve_request(
                 return serde_json::json!({
                     "result": answered.0,
                     "command": answered.1,
+                    "origin": answered.2,
                     "notice": crate::recorder::approval_not_recorded(&why),
                 });
             }
@@ -4267,7 +4296,7 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("denied", None)
+            ("denied", None, None)
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The request is gone, answered with an edit; whatever the edit raises is its own.
@@ -4277,9 +4306,9 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("re_evaluate", Some(command.clone()))
+            ("re_evaluate", Some(command.clone()), None)
         }
-        rules_engine::ResolveResult::Unknown => ("unknown", None),
+        rules_engine::ResolveResult::Unknown => ("unknown", None, None),
         // Not a decision, like `unconfirmed`: no audit row, nobody woken, and the request
         // is still pending for an answer it does take.
         rules_engine::ResolveResult::Refused { reason } => {
@@ -4287,7 +4316,7 @@ pub fn resolve_request(
         }
     };
 
-    serde_json::json!({ "result": kind, "command": command })
+    serde_json::json!({ "result": kind, "command": command, "origin": origin })
 }
 
 /// What [`resolve_request`] answers, and records after `approved`, when the agent the approval
