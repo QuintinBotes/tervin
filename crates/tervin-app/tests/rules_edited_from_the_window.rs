@@ -1235,3 +1235,63 @@ fn a_worktree_named_through_a_link_meets_its_repositorys_rules() {
     );
     assert_eq!(preview.decision, "deny");
 }
+
+/// A line from a pane whose shell has gone to another host stands on that host, so the local
+/// repository's approved allow does not speak for it, even at the same path (#659).
+#[test]
+fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    std::fs::write(project.join(".tervin/policy.yaml"), PROJECT_FILE).unwrap();
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    let at = project.display().to_string();
+    let pane = tervin_core::PaneId::new();
+    ws.state.panes.write().insert(
+        pane.clone(),
+        tervin_app::state::PaneState {
+            builder: block_engine::BlockBuilder::new(
+                pane.clone(),
+                tervin_core::SessionId::new(),
+                at.clone(),
+                ws.state.spill_dir.clone(),
+            ),
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+    let asked = |cwd: Option<String>| {
+        tervin_app::commands::evaluate_line(
+            &ws.state,
+            &shell_integration::ShellAliases::default(),
+            "rm -rf build",
+            cwd,
+            Some(pane.as_str()),
+            Asker::Trigger("on-build"),
+        )
+        .unwrap()
+        .decision
+    };
+    assert!(matches!(asked(None), Decision::Allow { .. }));
+    // `ssh buildbox`, whose shell reports the same path there.
+    let mut osc7 = terminal_core::ChunkAssembler::new();
+    osc7.push(format!("\x1b]7;file://buildbox{at}\x07").as_bytes());
+    let chunk = osc7.take(pane.clone(), false, false);
+    ws.state
+        .panes
+        .write()
+        .get_mut(&pane)
+        .unwrap()
+        .builder
+        .consume(&chunk);
+    // The window still holds the pane's last local directory.
+    let remote = asked(Some(at.clone()));
+    assert!(!matches!(remote, Decision::Allow { .. }), "{remote:?}");
+}

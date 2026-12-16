@@ -117,11 +117,10 @@
 //! ## What a claim requires
 //!
 //! Every one of these has to hold, and any one of them failing leaves the Block
-//! [`Actor::Human`] and `Gate::Ungated` — the answer before this module existed, and the
-//! under-claiming direction:
+//! [`Actor::Human`] (or, in a pane opened for a Thread, `Actor::Unresolved`, #307) and
+//! `Gate::Ungated` — the under-claiming direction. A pane opened for a Thread is claimed like
+//! any pane: a managed agent's own Blocks never reach a claim.
 //!
-//!  - **The Block belongs to no Thread.** An agent's Block is already attributed, and an
-//!    origin must never be allowed to overwrite an answer that was read from a Thread.
 //!  - **A write was observed, and this is the pane it went to.** `block://finished` names
 //!    a pane by the id the host generated, which is the same id `writeToPane` writes to —
 //!    `backendPaneId` in `TerminalPane.tsx` is the one place both are known.
@@ -187,6 +186,9 @@ const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
 /// claimed at any age, so the worst a pile of them can do is push a real dispatch out of
 /// the queue, which loses a name and never invents one.
 const MAX_PENDING_ORIGINS: usize = 32;
+
+/// How long a parked request no longer held is kept for the resolver that took it to unpark.
+const PARKED_SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One unattended dispatch, waiting for the Block it becomes.
 struct Origin {
@@ -263,6 +265,16 @@ pub struct PendingOrigins {
     /// order their bytes reach the panes and the oldest that fits is the one the shell ran
     /// first (#306).
     order: Mutex<()>,
+    /// Requests held for a person, by request id, each filed before its request could be
+    /// answered. Apart from `origins`, so a pile of unanswered ones cannot evict a dispatch.
+    parked: Mutex<VecDeque<(String, Parked, std::time::Instant)>>,
+}
+
+/// A trigger's or step's request held for a person: who asked, for what, and where.
+pub struct Parked {
+    actor: Actor,
+    command: String,
+    cwd: String,
 }
 
 impl PendingOrigins {
@@ -330,6 +342,61 @@ impl PendingOrigins {
         self.record(Actor::Human, command, cwd, None, decision, at)
     }
 
+    /// A trigger's or step's request `request` is about to be held for a person.
+    ///
+    /// Called before the request can be answered (`evaluate_waiting`'s `before_held`), so
+    /// whichever resolver takes it finds this (#306). `trigger` is `None` for a step.
+    pub fn park(
+        &self,
+        request: &str,
+        trigger: Option<&str>,
+        command: &str,
+        cwd: &str,
+        still_held: impl Fn(&str) -> bool,
+    ) {
+        let actor = match trigger {
+            Some(name) => Actor::Trigger {
+                name: named(name, "an unnamed trigger"),
+            },
+            None => Actor::Human,
+        };
+        let mut parked = self.parked.lock();
+        // Never one still held, whose approval would then name nobody; and not one a resolver
+        // took a moment ago and is about to unpark.
+        if let Some(long_ago) = std::time::Instant::now().checked_sub(PARKED_SETTLES_WITHIN) {
+            parked.retain(|(id, _, at)| *at > long_ago || still_held(id));
+        }
+        parked.push_back((
+            request.to_string(),
+            Parked {
+                actor,
+                command: command.to_string(),
+                cwd: cwd.to_string(),
+            },
+            std::time::Instant::now(),
+        ));
+    }
+
+    /// The parked request `request`, taken by the one resolver that took it from the engine.
+    pub fn unpark(&self, request: &str) -> Option<Parked> {
+        let mut parked = self.parked.lock();
+        let at = parked.iter().position(|(id, _, _)| id == request)?;
+        parked.remove(at).map(|(_, parked, _)| parked)
+    }
+
+    /// A person approved a parked request, and `decision` is the row that says so. **Nothing
+    /// has been sent**: gated, as an allow is, until a write carries the id this returns.
+    pub fn approved(&self, parked: Parked, decision: Option<&str>, at: Timestamp) -> u64 {
+        self.record(
+            parked.actor,
+            &parked.command,
+            &parked.cwd,
+            None,
+            decision,
+            at,
+        )
+    }
+
     /// A process outside Tervin is about to submit a command over the control socket.
     ///
     /// Filed before the write, then [`Self::written`] or [`Self::withdraw`]n: a command that
@@ -377,12 +444,19 @@ impl PendingOrigins {
         let _order = self.in_order();
         if let Some(id) = id {
             let mut origins = self.origins.lock();
-            if let Some(origin) = origins
-                .iter_mut()
-                .find(|origin| origin.id == id && origin.pane_id.is_none())
+            if let Some(at) = origins
+                .iter()
+                .position(|origin| origin.id == id && origin.pane_id.is_none())
             {
-                origin.pane_id = Some(pane_id.to_string());
-                origin.writing = true;
+                // Dispatched now, so a Block started before this write is not it, and queued in
+                // write order rather than gate order: an approval is answered long before it is
+                // written, and others may be written meanwhile.
+                if let Some(mut origin) = origins.remove(at) {
+                    origin.pane_id = Some(pane_id.to_string());
+                    origin.writing = true;
+                    origin.at = tervin_core::now();
+                    origins.push_back(origin);
+                }
             }
         }
         let wrote = write();
@@ -488,12 +562,8 @@ impl PendingOrigins {
     /// first's to the second's — two rows, each naming the other's trigger, and neither of
     /// them `human` enough to look wrong.
     pub fn claim(&self, block: &Block) -> Option<Claimed> {
-        // An agent's Block is attributed from its Thread and is never up for claiming. It
-        // is checked here as well as at the call site because this is the function that
-        // hands out a name, and a second reader would have to remember.
-        if block.thread_id.is_some() {
-            return None;
-        }
+        // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
+        // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
         let deadline = std::time::Instant::now() + SETTLES_WITHIN;
         loop {
@@ -545,11 +615,12 @@ impl PendingOrigins {
 /// external tool", and only because the row carries the kind in its own column: the Ledger
 /// draws `outside` beside the name, so the longer form would say `outside` twice.
 fn named(value: &str, unnamed: &'static str) -> String {
-    let value = value.trim();
+    // The seal refuses a NUL in a name, and a refused row is a Run lost.
+    let value = value.trim().replace('\0', "\u{FFFD}");
     if value.is_empty() {
         unnamed.to_string()
     } else {
-        value.to_string()
+        value
     }
 }
 
@@ -648,6 +719,78 @@ mod tests {
                 name: "Rust error".to_string()
             })
         );
+    }
+
+    #[test]
+    fn a_command_started_before_the_write_is_not_the_dispatch_however_early_its_gate() {
+        // Review of #306 item 3: an approval is stamped when it is answered, and the person's
+        // identical line started before the runner wrote the approved one.
+        let origins = PendingOrigins::default();
+        let gated_at = tervin_core::now() - chrono::Duration::seconds(2);
+        let pane = tervin_core::PaneId::new();
+        let id = origins.gated_for_trigger("Rust error", "sleep 2", "/tmp/p", None, gated_at);
+        let persons = block(&pane, "sleep 2", "/tmp/p", gated_at, 1_000);
+        origins
+            .write_in_order(pane.as_str(), Some(id), || Ok::<(), ()>(()))
+            .unwrap();
+        assert_eq!(actor_claimed(&origins, &persons), None);
+    }
+
+    #[test]
+    fn dispatches_are_claimed_in_the_order_they_were_written_not_gated() {
+        // Review of #306 item 3: trigger A was approved first and written second.
+        let origins = PendingOrigins::default();
+        let gated_at = tervin_core::now() - chrono::Duration::seconds(1);
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "echo ok", "/tmp/p", None, gated_at);
+        let b = origins.gated_for_trigger("B", "echo ok", "/tmp/p", None, gated_at);
+        for id in [b, a] {
+            origins
+                .write_in_order(pane.as_str(), Some(id), || Ok::<(), ()>(()))
+                .unwrap();
+        }
+        let first = block(&pane, "echo ok", "/tmp/p", tervin_core::now(), 10);
+        assert_eq!(
+            actor_claimed(&origins, &first),
+            Some(Actor::Trigger {
+                name: "B".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_name_carrying_a_nul_is_still_one_a_row_can_hold() {
+        // Review of #306/#307: the seal refuses a NUL, and a refused row is a lost Run.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.dispatched_by_external(
+            "build\0worker",
+            "ls",
+            "/tmp/p",
+            pane.as_str(),
+            None,
+            at,
+        );
+        origins.written(id);
+        let actor = actor_claimed(&origins, &block(&pane, "ls", "/tmp/p", at, 1)).unwrap();
+        assert!(!actor.name().contains('\0'), "{actor:?}");
+    }
+
+    #[test]
+    fn a_request_still_held_keeps_its_parked_dispatch_however_many_follow_it() {
+        // Review of #306 item 3: the 33rd parked request evicted the first, still pending.
+        let origins = PendingOrigins::default();
+        for n in 0..=MAX_PENDING_ORIGINS {
+            origins.park(
+                &format!("req_{n}"),
+                Some("Rust error"),
+                "ls",
+                "/tmp/p",
+                |_| true,
+            );
+        }
+        assert!(origins.unpark("req_0").is_some());
     }
 
     #[test]
@@ -1274,9 +1417,9 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_block_never_takes_an_unattended_dispatchs_name() {
-        // An answer read from a Thread is evidence; an origin is a join. The join must not
-        // be able to overwrite the evidence, whatever else lines up.
+    fn a_pane_opened_for_a_thread_is_claimed_like_any_pane() {
+        // #307: the Blocks with a Thread that reach a claim are a pane's; an agent's own go
+        // through `ledger::record_agent_block`, which claims nothing.
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
@@ -1289,14 +1432,14 @@ mod tests {
             at,
         );
 
-        let mut agents = block(&pane, "cargo fmt", "/tmp/project", at, 40);
-        agents.thread_id = Some(tervin_core::ThreadId::new());
+        let mut tagged = block(&pane, "cargo fmt", "/tmp/project", at, 40);
+        tagged.thread_id = Some(tervin_core::ThreadId::new());
 
-        assert_eq!(origins.claim(&agents), None);
         assert_eq!(
-            origins.waiting(),
-            1,
-            "the dispatch was spent on a block that was never up for claiming"
+            actor_claimed(&origins, &tagged),
+            Some(Actor::Trigger {
+                name: "Rust error".to_string()
+            })
         );
     }
 

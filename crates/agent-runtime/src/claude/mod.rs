@@ -535,9 +535,15 @@ impl ClaudeCodeRuntime {
             hooks::ArbiterHandler::new(arbiter, config.thread_id.clone())
                 .holding(hooks::hold_budget(fails_closed))
                 .observed_by(Box::new(move |request, decision| {
-                    for event in
-                        gate_events(&identity, &thread_id, &project, &cwd, request, decision)
-                    {
+                    for event in gate_events(
+                        &identity,
+                        &thread_id,
+                        &project,
+                        &cwd,
+                        request,
+                        decision,
+                        fails_closed,
+                    ) {
                         let _ = events.send(event);
                     }
                 }))
@@ -1548,6 +1554,7 @@ fn gate_events(
     cwd: &str,
     request: &hooks::HookRequest,
     decision: &hooks::HookDecision,
+    fails_closed: bool,
 ) -> Vec<TervinEvent> {
     let hooks::HookDecision::Deny { reason } = decision else {
         return Vec::new();
@@ -1578,7 +1585,13 @@ fn gate_events(
             },
         ),
         event(
-            format!("{action} blocked"),
+            // Only a runtime that blocks a failed hook is known to stop the call now; the
+            // hook reports what became of it elsewhere later, if at all (#660).
+            if fails_closed {
+                format!("{action} blocked")
+            } else {
+                format!("{action} refused; not known whether the agent stopped")
+            },
             tervin_core::EventPayload::PermissionDenied {
                 request_id: None,
                 action,
@@ -2528,6 +2541,7 @@ HELP",
             "/Users/dev/proj",
             &request,
             &decision,
+            true,
         );
         let kinds: Vec<&str> = events.iter().map(|e| e.kind()).collect();
         assert_eq!(kinds, vec!["permission.requested", "permission.denied"]);
@@ -2568,6 +2582,34 @@ HELP",
     }
 
     #[test]
+    fn a_refusal_says_blocked_only_where_the_runtime_blocks_a_failed_hook() {
+        // #660: elsewhere the hook's report of what became of it comes later, or never.
+        let request = hooks::HookRequest {
+            tool_name: "Bash".into(),
+            tool_input: json!({ "command": "rm -rf build" }),
+            ..Default::default()
+        };
+        let decision = hooks::HookDecision::Deny {
+            reason: "Denied by Tervin Rules: irreversible".into(),
+        };
+        let said = |fails_closed| {
+            gate_events(
+                &AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+                &tervin_core::ThreadId::new(),
+                &None,
+                "/tmp",
+                &request,
+                &decision,
+                fails_closed,
+            )[1]
+            .summary
+            .clone()
+        };
+        assert_eq!(said(true), "rm -rf build blocked");
+        assert!(!said(false).contains("blocked"), "{}", said(false));
+    }
+
+    #[test]
     fn an_allowed_action_adds_no_timeline_noise() {
         // Tervin had no opinion. A row per allowed action would bury the ones that
         // matter.
@@ -2582,6 +2624,7 @@ HELP",
                 ..Default::default()
             },
             &hooks::HookDecision::NoObjection,
+            true,
         );
         assert!(events.is_empty());
     }

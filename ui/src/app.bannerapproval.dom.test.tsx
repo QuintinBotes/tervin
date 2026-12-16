@@ -202,6 +202,7 @@ describe("a permission answered from the notification banner", () => {
       requestId: HELD.id,
       result: "denied",
       command: null,
+      origin: null,
     });
   });
 

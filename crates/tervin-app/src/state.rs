@@ -3723,8 +3723,10 @@ impl TervinArbiter {
                 record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
             });
         };
-        // Passing a refusal on does not prove the runtime stopped the call (#651).
-        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>| {
+        // Passing a refusal on does not prove the runtime stopped the call (#651), and an
+        // unanswered hold is told to the runtime as one (#660).
+        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>,
+                                     gate: Gate| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
             let (ground, action, call) = (ground.clone(), action.clone(), call.clone());
             // Counted from now, so a quit waits for the row this report decides.
@@ -3747,7 +3749,7 @@ impl TervinArbiter {
                             &runtime_id,
                             &action,
                             &ground,
-                            Gate::EnforcedDeny,
+                            gate,
                         ),
                         Delivery::PassedOn => audit(DELIVERED, DELIVERED_REFUSAL),
                         Delivery::Unheard => audit(UNDELIVERED, UNDELIVERED_REFUSAL),
@@ -3801,7 +3803,7 @@ impl TervinArbiter {
                     ..decided("allowed")
                 };
                 match self.recorder.attempted(move |rows| rows.record(row)).await {
-                    Some(Ok(())) => ArbiterDecision::Allow,
+                    Some(Ok(_)) => ArbiterDecision::Allow,
                     // Nobody decided this but Tervin, so it is not done unrecorded (#587), and a
                     // recording that panicked is answered rather than left hanging (#502).
                     Some(Err(why)) => ArbiterDecision::Deny {
@@ -3820,7 +3822,7 @@ impl TervinArbiter {
                 match delivered {
                     Some(delivered) => {
                         self.recorder.queue(move |rows| rows.audit(row));
-                        refuse_once_delivered(delivered);
+                        refuse_once_delivered(delivered, Gate::EnforcedDeny);
                     }
                     None => refuse(row, Gate::EnforcedDeny),
                 }
@@ -3903,14 +3905,25 @@ impl TervinArbiter {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
                             let answer = woken.and_then(|mut woken| woken.try_recv().ok());
-                            if let Some(HeldAnswer::Denied { .. }) = answer {
-                                if let Some(delivered) = delivered {
-                                    refuse_late(delivered);
+                            match answer {
+                                Some(HeldAnswer::Denied { .. }) => {
+                                    if let Some(delivered) = delivered {
+                                        refuse_late(delivered, Gate::EnforcedDeny);
+                                    }
+                                    return;
                                 }
-                                return;
+                                // Recorded by `resolve_request` before it was sent, and the
+                                // person was told it stood (#660).
+                                Some(HeldAnswer::Approved) => return,
+                                _ => {}
                             }
                             if limited {
                                 pause(&thread);
+                            }
+                            if let Some(delivered) = delivered {
+                                recorder.queue(move |rows| rows.audit(row));
+                                refuse_late(delivered, Gate::EnforcedUnanswered);
+                                return;
                             }
                             recorder.queue(move |rows| {
                                 let action = row.action.clone();
@@ -3953,7 +3966,7 @@ impl TervinArbiter {
                     // report, and an adapter that gives none leaves none (#210).
                     Some(HeldAnswer::Denied { reason }) => {
                         if let Some(delivered) = delivered {
-                            refuse_once_delivered(delivered);
+                            refuse_once_delivered(delivered, Gate::EnforcedDeny);
                         }
                         ArbiterDecision::Deny { reason }
                     }
@@ -4005,7 +4018,14 @@ impl TervinArbiter {
                             detail: Some(reason.clone()),
                             ..decided("unanswered")
                         };
-                        refuse(row, Gate::EnforcedUnanswered);
+                        // Its adapter refuses the call, and only a known stop is sealed (#660).
+                        match delivered {
+                            Some(delivered) => {
+                                self.recorder.queue(move |rows| rows.audit(row));
+                                refuse_once_delivered(delivered, Gate::EnforcedUnanswered);
+                            }
+                            None => refuse(row, Gate::EnforcedUnanswered),
+                        }
                         ArbiterDecision::Unanswered { reason }
                     }
                 }
