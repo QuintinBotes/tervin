@@ -393,6 +393,8 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     let mut subst_depth = 0usize;
     let mut subst: String = String::new();
     let mut subshell_depth = 0usize;
+    // The double quote a `"$(…)"` opened in, resumed where the substitution ends (#165).
+    let mut resume: Option<char> = None;
 
     let chars: Vec<char> = command.chars().collect();
     let mut i = 0;
@@ -423,6 +425,10 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             continue;
         }
 
+        // Inside double quotes `$(…)` still runs, and its own quotes are its own.
+        if quote == Some('"') && subst_depth == 0 && c == '$' && chars.get(i + 1) == Some(&'(') {
+            resume = quote.take();
+        }
         // Single quotes suppress everything, including substitution.
         if let Some(q) = quote {
             if c == q {
@@ -474,6 +480,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                 // A substitution runs on its own, not in the pipeline its host is in,
                 // and the pending `|` still belongs to the piece being accumulated.
                 pieces.push((std::mem::take(&mut subst), false, true));
+                quote = resume.take();
             } else {
                 subst.push(c);
             }
@@ -487,6 +494,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             } else {
                 subst_depth = 0;
                 pieces.push((std::mem::take(&mut subst), false, true));
+                quote = resume.take();
             }
             i += 1;
             continue;
@@ -551,6 +559,12 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         // left alone, and the command inside keeps the pipe that led into the group.
         // Whitespace before a command is never kept (below), so where one starts is where
         // `current` is empty, which is one comparison and not a pass over what it holds.
+        // After a control word too, which is a piece of its own: `if (cd x && make); then` (#165).
+        let control =
+            current.ends_with(char::is_whitespace) && CONTROL_WORDS.contains(&current.trim_end());
+        if control && c == '(' {
+            pieces.push((std::mem::take(&mut current), piped, false));
+        }
         if c == '(' && current.is_empty() {
             subshell_depth += 1;
             i += 1;
@@ -863,6 +877,16 @@ fn expand_except(
     if line.fed {
         ask_about_a_fed_shell(&mut out);
     }
+    if out.segments.iter().any(|s| function_body(s).is_some())
+        && (names_a_positional(line.typed) || out.segments.iter().any(|s| s.name == "eval"))
+    {
+        unread(
+            &mut out,
+            "Defines a function whose body runs what its caller passes it, which Tervin does \
+             not see."
+                .to_string(),
+        );
+    }
     if evaluates_an_unread_value(line.typed, &out.segments) {
         unread(
             &mut out,
@@ -875,6 +899,54 @@ fn expand_except(
         unread(&mut out, git::ROUTE_REASON.to_string());
     }
     out
+}
+
+/// The words after a function definition's `{` or `(`: `f() {`, `f () {`, `function f {` and
+/// `function f() {`. `None` for anything else.
+fn function_body(seg: &Segment) -> Option<Vec<String>> {
+    let name = |n: &str| {
+        !n.is_empty()
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+    };
+    let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
+    let rest = match args.as_slice() {
+        [f, "()", open, rest @ ..] | [f, open, rest @ ..]
+            if seg.name == "function" && name(f.trim_end_matches("()")) && is_open(open) =>
+        {
+            rest
+        }
+        _ if seg.name == "function" => return None,
+        ["()", open, rest @ ..] if name(&seg.program) && is_open(open) => rest,
+        [open, rest @ ..] if seg.program.strip_suffix("()").is_some_and(name) && is_open(open) => {
+            rest
+        }
+        _ => return None,
+    };
+    Some(rest.iter().map(|w| w.to_string()).collect())
+}
+
+fn is_open(word: &str) -> bool {
+    matches!(word, "{" | "(")
+}
+
+/// Whether `text` reads a positional parameter, or a name by indirection, which a function's
+/// body takes from wherever it is later called: `f() { rm "$@"; }` then `f -rf ~` (#165).
+fn names_a_positional(text: &str) -> bool {
+    text.match_indices('$').any(|(at, _)| {
+        let rest = &text[at + 1..];
+        let braced = rest.strip_prefix('{');
+        let rest = braced.unwrap_or(rest);
+        if braced.is_some() && rest.starts_with('!') {
+            return true;
+        }
+        let rest = rest
+            .strip_prefix(['#'])
+            .filter(|r| braced.is_some() || r.starts_with(|c: char| c.is_ascii_digit()))
+            .unwrap_or(rest);
+        rest.starts_with(|c: char| c.is_ascii_digit() || c == '@' || c == '*')
+            || rest.starts_with("argv")
+    })
 }
 
 /// Whether arithmetic (`$((…))`, `((…))`, `$[…]`, `let`) names a variable the line set to what
@@ -2075,10 +2147,13 @@ fn expand_one(
         );
     }
     // `f() { …; }` runs its body wherever `f` is later written, and `! (rm -rf ~)` is a
-    // subshell the splitter opens only where a command starts.
-    if seg.name == "function"
-        || seg.program.contains(['(', ')'])
-        || seg.args.first().is_some_and(|a| a.starts_with("()"))
+    // subshell the splitter opens only where a command starts. A definition whose body it can
+    // read is read: the body's first command here, the rest as the line's (#165).
+    let body = function_body(&seg);
+    if body.is_none()
+        && (seg.name == "function"
+            || seg.program.contains(['(', ')'])
+            || seg.args.first().is_some_and(|a| a.starts_with("()")))
     {
         unread(
             out,
@@ -2126,6 +2201,7 @@ fn expand_one(
     };
 
     match program.as_str() {
+        _ if body.is_some() => follow(body, out, budget),
         p if CONTROL_WORDS.contains(&p) => follow(Some(args.clone()), out, budget),
         // The splitter knows no `pattern)`, so an arm's command is read as its pattern.
         "case" => unread(
@@ -2163,12 +2239,6 @@ fn expand_one(
             }
             if code.is_empty() && !from_file {
                 code.extend(args.get(i).map(String::as_str));
-            }
-            if from_file {
-                unread(
-                    out,
-                    format!("Runs a `{program}` program from a file, which Tervin does not read."),
-                );
             }
             if code.iter().any(|c| awk_starts_programs(c)) {
                 unread(
@@ -2330,13 +2400,8 @@ fn expand_one(
         "trap" => {
             if let Some([script, _signal, ..]) = after_options(&args, &[], 0, shell_argv).as_deref()
             {
+                // What it runs later is the script read here (#165).
                 if !matches!(script.as_str(), "" | "-") {
-                    unread(
-                        out,
-                        "Sets a command to run when the shell exits or is signalled, which \
-                         Tervin does not follow."
-                            .to_string(),
-                    );
                     expand_text(script, depth + 1, budget, out, verdict);
                 }
             }
@@ -2645,6 +2710,11 @@ fn brace_makes_an_option(word: &str) -> bool {
 /// where the scan finds them, and `print "system("` prints. One pass: the line is an
 /// agent's to choose, and its length with it.
 fn awk_starts_programs(source: &str) -> bool {
+    // Every way awk starts a program is spelled with one of these, however the text reads: a
+    // `/` inside brackets needs no reading at all without them (#165).
+    if !source.contains(['|', '@', '\\']) && !source.contains("system") {
+        return false;
+    }
     if source.contains('/')
         && source
             .split("system")
@@ -2912,7 +2982,8 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
                     ) && chars.get(i + 5).is_none_or(|c| c.is_whitespace())
                         && (i == 0
                             || chars[i - 1].is_whitespace()
-                                && (i < 2 || chars[i - 2] != '\\'))) =>
+                                && (i < 2 || chars[i - 2] != '\\')))
+                    && !value_escape(&chars, i) =>
             {
                 return Some(
                     "Quotes a word with `$'…'`, whose escapes Tervin does not decode, so \
@@ -2922,7 +2993,6 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
             (None, '\'' | '"') => quote = Some(c),
             (Some('"'), '"') => quote = None,
             (Some('"'), '`') => return Some(QUOTED),
-            (Some('"'), '$') if chars.get(i + 1) == Some(&'(') => return Some(QUOTED),
             (None, '`') => return Some(DEEP),
             (None, '$' | '<' | '>') if chars.get(i + 1) == Some(&'(') => return Some(DEEP),
             // A `(` inside a word is zsh's glob qualifier, whose `e` runs its text and whose
@@ -2942,6 +3012,34 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Whether the `$'…'` at `at` is `\n`, `\t` or `\r` ending its word, after a plain name and `=`
+/// or a one-letter option: the value of one variable or option, which spells no program, flag
+/// or path (#165): `IFS=$'\n'`, `sort -t$'\t'`. `\0` is not, since bash drops it.
+fn value_escape(chars: &[char], at: usize) -> bool {
+    let start = chars[..at]
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .map_or(0, |p| p + 1);
+    let prefix: String = chars[start..at].iter().collect();
+    let name = |n: &str| {
+        n.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let valued = prefix
+        .strip_suffix('=')
+        .is_some_and(|n| name(n.strip_suffix('+').unwrap_or(n)))
+        || prefix
+            .strip_prefix('-')
+            .is_some_and(|o| o.len() == 1 && o.chars().all(|c| c.is_ascii_alphabetic()));
+    valued
+        && (start < 2 || chars[start - 2] != '\\')
+        && matches!(
+            chars.get(at + 2..at + 5),
+            Some(['\\', 'n' | 't' | 'r', '\''])
+        )
+        && chars.get(at + 5).is_none_or(|c| c.is_whitespace())
 }
 
 /// Whether the qualifiers after a word's `(` hold `e`, or `+` before a function's name, read
@@ -5182,6 +5280,8 @@ mod tests {
             "awk '{ getline line < \"other\"; print line } # a | b' file",
             "awk -e '{print $1}' getline.txt",
             "awk -F'|' '{n = split($2, parts, /|/); print n / 2}' file",
+            // A program in a file is one, as `python3 prog.py`'s is (#165).
+            "awk -f prog.awk file",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
@@ -5197,8 +5297,6 @@ mod tests {
             "awk '{x = n++ / 2; print | \"sh\"; y = x / 2}' file",
             "awk -e 'BEGIN{system(\"id\")}' file",
             "awk --source='BEGIN{system(\"id\")}' file",
-            // A program in a file is one Tervin has not read.
-            "awk -f prog.awk file",
         ] {
             at_least_high(cmd);
         }
@@ -6993,8 +7091,8 @@ mod tests {
             on_a_small_stack(format!("awk 'BEGIN{{{}system(\"id\")}}'", " ".repeat(n)))
                 >= RiskLevel::High
         );
-        // A regex that never ends is not skipped as one.
-        assert!(on_a_small_stack(format!("awk '/{}'", "a".repeat(n))) >= RiskLevel::High);
+        // A regex that never ends is not skipped as one, where what follows could start a program.
+        assert!(on_a_small_stack(format!("awk '/{}|'", "a".repeat(n))) >= RiskLevel::High);
         // The awk reader finds nothing in a run of `(`. FR-035's scan reads `((` as arithmetic
         // and asks at the `}` that meets an open `(` (code review round 3 finding 4), and that
         // is the only reason.
@@ -7467,7 +7565,6 @@ mod tests {
             "coproc W { rm -rf ~; }",
             "trap 'rm -rf ~' EXIT",
             "trap -- 'rm -rf ~' EXIT INT",
-            "trap cleanup EXIT",
             "alias x='rm -rf ~'; x",
             "alias ll='ls -la'",
             // The one judgment call: a variable is not a name Tervin can read, however
@@ -8999,6 +9096,55 @@ mod tests {
             "EDITOR=vim crontab -e",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_ordinary_lines_of_165_rate_as_before_the_hardening() {
+        for line in [
+            "IFS=$'\\n' read -r line",
+            "IFS=$'\\t' read -r a b",
+            "sort -t$'\\t' -k2 f",
+            "cut -d$'\\t' -f1 f",
+            "VERSION=\"$(date +%F)\"",
+            "trap cleanup EXIT",
+            "f() { echo hi; }",
+            "function f { echo hi; }",
+            "f () { make test; }",
+            "if (cd x && make); then echo ok; fi",
+            "while (true); do sleep 1; done",
+            "awk -f prog.awk data",
+            "awk '/[/]/ {print}' f",
+            "awk '$1 ~ /[a/b]/' f",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+        // Kept asking: what runs later is not on the line, or the reading lower lets one through.
+        for line in [
+            "alias ll='ls -l'",
+            "case $x in a) echo a;; esac",
+            "VERSION=\"$(git describe)\"",
+            "f() { rm \"$@\"; }",
+            "f() { echo \"$1\"; }",
+            "function f { $1; }",
+            "IFS=$'\\x41' read -r line",
+            "sort -t$'\\0' -k2 f",
+            "rm$'\\t'-rf ~/x",
+            "awk 'BEGIN { system(\"date\") }'",
+            "awk '{ print | \"sh\" }' f",
+        ] {
+            at_least_high(line);
+        }
+        for (line, inside) in [
+            ("VERSION=\"$(rm -rf ~/x)\"", "rm -rf ~/x"),
+            ("echo \"a $(echo \"b\") $(rm -rf ~/x)\"", "rm -rf ~/x"),
+            ("trap 'rm -rf ~/x' EXIT", "rm -rf ~/x"),
+            ("f() { rm -rf ~/x; }", "rm -rf ~/x"),
+            ("function f { make; rm -rf ~/x; }", "rm -rf ~/x"),
+            ("if (rm -rf ~/x); then :; fi", "rm -rf ~/x"),
+            ("! (rm -rf ~/x)", "rm -rf ~/x"),
+        ] {
+            as_risky_as(line, inside);
         }
     }
 
