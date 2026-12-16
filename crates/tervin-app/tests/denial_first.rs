@@ -376,6 +376,47 @@ mod denial_first {
     }
 
     #[test]
+    fn a_persons_denial_sent_as_its_hook_hung_up_is_kept_with_its_delivery() {
+        // #650: the denial is in the hold's receiver when the hook's hang-up drops the wait.
+        let ws = Workspace::open();
+        let arbiter = ws.state.arbiter().expect("no arbiter");
+        let (thread, input) = (ws.thread.clone(), serde_json::json!({ "command": ASKED }));
+        let (report, delivered) = tokio::sync::oneshot::channel();
+        ws.runtime.block_on(async {
+            let mut asked = Box::pin(arbiter.decide_reporting(
+                ArbiterRequest {
+                    thread_id: &thread,
+                    runtime_id: "claude-code",
+                    tool_name: "Bash",
+                    input: &input,
+                    files: &[],
+                    cwd: "/tmp",
+                    wait: Some(Duration::from_secs(60)),
+                    answering: tervin_core::Answering::Policy,
+                    call_id: None,
+                },
+                delivered,
+            ));
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(asked.as_mut(), cx).is_pending())
+            });
+            assert!(pending.await);
+            assert_eq!(
+                ws.press(&ws.held(), deny()).join().unwrap()["result"],
+                "denied"
+            );
+            drop(asked);
+        });
+        drop(report);
+
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "denied", "undelivered"]
+        );
+        assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    #[test]
     fn an_expired_hold_reaches_its_hook_while_another_process_holds_the_database() {
         let ws = Workspace::open();
         let (gate, _dir) = ws.gate(Duration::from_millis(300));

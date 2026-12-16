@@ -693,7 +693,14 @@ async fn serve_one(
             // person's later approval is recorded as undelivered, not approved (#610).
             tokio::select! {
                 decision = handler.decide_reporting(&request, reported) => decision,
-                () = hung_up(&stream) => return None,
+                () = hung_up(&stream) => {
+                    // A denial sent as it went still stopped a runtime that blocks a failed
+                    // hook (#650); anywhere else the dropped report reads as unheard.
+                    if let (true, Some(report)) = (fails_closed, delivered.take()) {
+                        let _ = report.send(Delivery::Stopped);
+                    }
+                    return None;
+                }
             }
         }
         // Observed and never answered with a veto. `can_use_tool` holds and answers the
@@ -2662,6 +2669,62 @@ mod tests {
             .await
             .expect("the question outlived the hook that asked it")
             .unwrap();
+    }
+
+    /// Never answers, and hands out the report its gate is to send.
+    struct Unanswering(
+        parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<oneshot::Receiver<Delivery>>>>,
+    );
+    use tokio::sync::oneshot;
+    #[async_trait::async_trait]
+    impl HookHandler for Unanswering {
+        async fn decide(&self, _: &HookRequest) -> HookDecision {
+            unreachable!("asked through decide_reporting")
+        }
+        async fn decide_reporting(
+            &self,
+            _: &HookRequest,
+            delivered: oneshot::Receiver<Delivery>,
+        ) -> HookDecision {
+            if let Some(out) = self.0.lock().take() {
+                let _ = out.send(delivered);
+            }
+            std::future::pending().await
+        }
+    }
+
+    /// A hook that hung up mid-question failed, which a runtime given `onFailure: "block"`
+    /// blocks: a denial already sent to the dropped question stopped the call there (#650).
+    #[tokio::test]
+    async fn a_hang_up_reports_a_refusal_stopped_only_where_a_failed_hook_blocks() {
+        for (fails_closed, expected) in [(true, Ok(Delivery::Stopped)), (false, Err(()))] {
+            let dir = tempfile::tempdir().unwrap();
+            let (tx, handed) = oneshot::channel();
+            let gate = start_gate(
+                dir.path(),
+                &ThreadId::new(),
+                Path::new("/Apps/Tervin"),
+                Arc::new(Unanswering(parking_lot::Mutex::new(Some(tx)))),
+                fails_closed,
+                PRE_TOOL_USE_ONLY,
+            )
+            .await
+            .unwrap();
+            let mut stream = tokio::net::UnixStream::connect(gate.socket_path())
+                .await
+                .unwrap();
+            let line = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/tmp"}"#;
+            stream
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .unwrap();
+            let delivered = handed.await.unwrap();
+            drop(stream);
+            let report = tokio::time::timeout(std::time::Duration::from_secs(5), delivered)
+                .await
+                .expect("no report");
+            assert_eq!(report.map_err(|_| ()), expected, "{fails_closed}");
+        }
     }
 
     /// Refuses any shell command, so the live test has something unambiguous to see.

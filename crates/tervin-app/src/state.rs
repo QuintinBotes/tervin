@@ -3392,6 +3392,24 @@ impl<F: FnOnce()> Drop for OnDrop<F> {
     }
 }
 
+type HeldReceiver = tokio::sync::oneshot::Receiver<HeldAnswer>;
+type DeliveryReceiver = tokio::sync::oneshot::Receiver<Delivery>;
+
+/// A held request's waiter: its two receivers, handed to `gone` if it is dropped while armed.
+struct Waiting<F: FnOnce(Option<HeldReceiver>, Option<DeliveryReceiver>)> {
+    woken: Option<HeldReceiver>,
+    delivered: Option<DeliveryReceiver>,
+    gone: Option<F>,
+}
+
+impl<F: FnOnce(Option<HeldReceiver>, Option<DeliveryReceiver>)> Drop for Waiting<F> {
+    fn drop(&mut self) {
+        if let Some(gone) = self.gone.take() {
+            gone(self.woken.take(), self.delivered.take());
+        }
+    }
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -3833,45 +3851,67 @@ impl TervinArbiter {
                 //
                 // The caller can stop waiting first: a hook whose process went away drops this
                 // future (#610). What the end of the hold does is then done here, so a Thread
-                // held at its limit is still paused and the record says nobody answered.
-                let mut gone = OnDrop(Some({
-                    let (holds, pause, recorder) = (
-                        Arc::clone(&self.holds),
-                        Arc::clone(&self.pause),
-                        Arc::clone(&self.recorder),
-                    );
-                    let (id, limited) = (request.id.clone(), request.limit.is_some());
-                    let (thread, runtime, ground) =
-                        (thread_id.clone(), runtime_id.to_string(), ground.clone());
-                    let row = AuditRecord {
-                        risk: serde_json::to_string(&request.risk).ok(),
-                        detail: Some(format!(
-                            "Held for a person by Tervin Rules: {}. The agent stopped waiting \
+                // held at its limit is still paused and the record says nobody answered. Unless
+                // a denial was sent first: that is the person's, and its delivery is reported as
+                // one this read would have been (#650).
+                let refuse_late = &refuse_once_delivered;
+                let mut gone = Waiting {
+                    woken,
+                    delivered,
+                    gone: Some({
+                        let (holds, pause, recorder) = (
+                            Arc::clone(&self.holds),
+                            Arc::clone(&self.pause),
+                            Arc::clone(&self.recorder),
+                        );
+                        let (id, limited) = (request.id.clone(), request.limit.is_some());
+                        let (thread, runtime, ground) =
+                            (thread_id.clone(), runtime_id.to_string(), ground.clone());
+                        let row = AuditRecord {
+                            risk: serde_json::to_string(&request.risk).ok(),
+                            detail: Some(format!(
+                                "Held for a person by Tervin Rules: {}. The agent stopped waiting \
                              before anyone answered, so nothing was decided.",
-                            request.reason
-                        )),
-                        ..decided("unanswered")
-                    };
-                    move || {
-                        holds.stop_waiting(&id);
-                        if limited {
-                            pause(&thread);
+                                request.reason
+                            )),
+                            ..decided("unanswered")
+                        };
+                        move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
+                            // After this no answer is sent, so one sent before it is in `woken`.
+                            holds.stop_waiting(&id);
+                            let answer = woken.and_then(|mut woken| woken.try_recv().ok());
+                            if let Some(HeldAnswer::Denied { .. }) = answer {
+                                if let Some(delivered) = delivered {
+                                    refuse_late(delivered);
+                                }
+                                return;
+                            }
+                            if limited {
+                                pause(&thread);
+                            }
+                            recorder.queue(move |rows| {
+                                let action = row.action.clone();
+                                rows.audit(row);
+                                let gate = Gate::EnforcedUnanswered;
+                                record_refusal(
+                                    &rows.store,
+                                    &thread,
+                                    &runtime,
+                                    &action,
+                                    &ground,
+                                    gate,
+                                );
+                            });
                         }
-                        recorder.queue(move |rows| {
-                            let action = row.action.clone();
-                            rows.audit(row);
-                            let gate = Gate::EnforcedUnanswered;
-                            record_refusal(&rows.store, &thread, &runtime, &action, &ground, gate);
-                        });
-                    }
-                }));
+                    }),
+                };
                 // The receiver's own error is the sender dropped without a value, which
                 // `Holds` does with an approval that came too late: no answer.
-                let answer = match (woken, until) {
+                let answer = match (gone.woken.as_mut(), until) {
                     (None, _) => None,
                     (Some(woken), None) => woken.await.ok(),
-                    (Some(mut woken), Some(until)) => {
-                        match tokio::time::timeout_at(until, &mut woken).await {
+                    (Some(woken), Some(until)) => {
+                        match tokio::time::timeout_at(until, &mut *woken).await {
                             Ok(answer) => answer.ok(),
                             // One moment with the answer (#498): an answer sent before this
                             // took the hold back is in the receiver, and none is sent after.
@@ -3880,7 +3920,8 @@ impl TervinArbiter {
                         }
                     }
                 };
-                gone.0 = None;
+                gone.gone = None;
+                let delivered = gone.delivered.take();
 
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
