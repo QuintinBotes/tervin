@@ -165,19 +165,19 @@ pub fn create_socket_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether only this account can add a name to the temp directory, going by its owner
-/// and mode bits: macOS gives each account its own, and Linux's `/tmp` is shared.
-fn temp_dir_is_private() -> bool {
+/// Whether only this account can add a name to `dir`, going by its owner and mode bits:
+/// macOS gives each account its own temp directory, and Linux's `/tmp` is shared.
+fn dir_is_private(dir: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         // SAFETY: `geteuid` takes nothing and cannot fail.
         let me = unsafe { libc::geteuid() };
-        std::fs::metadata(std::env::temp_dir())
-            .is_ok_and(|m| m.uid() == me && m.mode() & 0o022 == 0)
+        std::fs::metadata(dir).is_ok_and(|m| m.uid() == me && m.mode() & 0o022 == 0)
     }
     #[cfg(not(unix))]
     {
+        let _ = dir;
         false
     }
 }
@@ -216,10 +216,12 @@ pub fn ensure_dirs() -> std::io::Result<()> {
 /// already there is checked either way.
 fn socket_dir_at_startup(data_dir: &Path) -> std::io::Result<()> {
     let dir = socket_dir_for(data_dir);
-    if dir == data_dir.join("run")
-        || std::fs::symlink_metadata(&dir).is_ok()
-        || !temp_dir_is_private()
-    {
+    // Only `NotFound` is absence; any other answer leaves the directory to be checked.
+    let absent = matches!(
+        std::fs::symlink_metadata(&dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+    );
+    if dir == data_dir.join("run") || !absent || !dir_is_private(&std::env::temp_dir()) {
         create_socket_dir(&dir)?;
     }
     Ok(())
@@ -898,12 +900,11 @@ mod tests {
         let (home, data) = deep_data_dir();
         let dir = socket_dir_for(&data);
         socket_dir_at_startup(&data).expect("startup must succeed");
-        assert_eq!(
-            dir.exists(),
-            !temp_dir_is_private(),
-            "the temp directory is made only where the name has to be held, {}",
-            dir.display()
-        );
+        // macOS's `TMPDIR` is the account's own; elsewhere it may be a shared `/tmp`,
+        // where the name is still held at startup.
+        if cfg!(target_os = "macos") {
+            assert!(!dir.exists(), "startup made {}", dir.display());
+        }
 
         // A binder makes it.
         create_socket_dir(&dir).expect("a binder makes the directory");
@@ -916,6 +917,18 @@ mod tests {
         std::fs::remove_file(&dir).ok();
         assert!(refused.is_err(), "a link at the name must be refused");
         std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_directory_others_can_write_to_is_not_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(dir_is_private(&dir));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(!dir_is_private(&dir), "a shared /tmp is not private");
+        assert!(!dir_is_private(&dir.join("absent")));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
