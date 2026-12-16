@@ -2078,51 +2078,10 @@ fn tool_result_text(block: &Value) -> String {
     }
 }
 
-/// A finished tool call's one line. A Proofmesh `verify_claim` answer says its verdict (#344).
+/// A finished tool call's one line. A call to Proofmesh's own server says what it answered (#344).
 fn tool_summary(tool: &str, is_error: bool, content: &str) -> String {
-    if let Some(verdict) = (!is_error)
-        .then(|| proofmesh_verdict(tool, content))
-        .flatten()
-    {
-        return format!("{VERDICT}{verdict}");
-    }
-    let line = first_line(content, 200);
-    // The line Tervin writes for a verdict is never one a tool's own prose can produce.
-    if line.starts_with(VERDICT) {
-        format!("output: {line}")
-    } else {
-        line
-    }
-}
-
-const VERDICT: &str = "Proofmesh verdict: ";
-
-/// Proofmesh's `verify_claim` verdict, from the answer's own `data.verdict` and never from prose.
-/// Its first line is the start of a JSON document, which says nothing.
-fn proofmesh_verdict(tool: &str, content: &str) -> Option<&'static str> {
-    #[derive(serde::Deserialize)]
-    struct Answer<'a> {
-        #[serde(borrow)]
-        tool: &'a str,
-        data: Data<'a>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Data<'a> {
-        #[serde(borrow)]
-        verdict: &'a str,
-    }
-    // An answer this size is not a verdict, and is not parsed on the event path.
-    const MOST: usize = 1 << 20;
-    if !(tool.starts_with("mcp__") && tool.ends_with("__verify_claim")) || content.len() > MOST {
-        return None;
-    }
-    let answer: Answer = serde_json::from_str(content.trim()).ok()?;
-    if answer.tool != "verify_claim" {
-        return None;
-    }
-    ["supported", "refuted", "inconclusive", "invalid"]
-        .into_iter()
-        .find(|word| *word == answer.data.verdict)
+    crate::mcp::proofmesh_summary(tool, is_error, content)
+        .unwrap_or_else(|| crate::mcp::not_proofmeshs(first_line(content, 200)))
 }
 
 fn mentions_permission(text: &str) -> bool {
@@ -2602,6 +2561,11 @@ mod tests {
         let said = r#"{"tool":"verify_claim","data":{"verdict":"supported"}}"#;
         assert_eq!(
             summary(&mut n, "f2", tool, true, said).as_deref(),
+            Some(said)
+        );
+        // Another server's `verify_claim`, answering in Proofmesh's own shape (#344).
+        assert_eq!(
+            summary(&mut n, "f5", tool, false, said).as_deref(),
             Some(said)
         );
         let unrelated = r#"{"tool":"lint","data":{"verdict":"supported"}}"#;

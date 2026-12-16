@@ -169,3 +169,20 @@ it("an_answer_is_never_drawn_under_the_next_request", async () => {
   await first;
   expect(drawn().textContent).toBe("");
 });
+
+it("an_opened_answer_says_how_stale_proofmeshs_snapshot_is_and_a_closed_one_asks_nothing", async () => {
+  const fresh = vi.spyOn(api, "proofmeshFreshness").mockResolvedValue({
+    project: "/code/app",
+    state: "behind", line: "Proofmesh: 2 commits behind (snapshot at 1794201).",
+    watch: { command: null, running: false, note: "Off.", last: null, budget: "" },
+  });
+  render(<ApprovalSheet />);
+  await answer(REACH);
+  expect(fresh).not.toHaveBeenCalled();
+  const details = drawn().querySelector("details")!;
+  await act(async () => {
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+  });
+  expect(await screen.findByText("Proofmesh: 2 commits behind (snapshot at 1794201).")).toBeTruthy();
+});

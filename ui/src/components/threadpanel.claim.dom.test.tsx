@@ -85,11 +85,20 @@ it("a_claim_the_agent_checked_with_proofmesh_shows_its_verdict_on_that_call", ()
         done("odd", "Proofmesh verdict: trust me"),
         // A call that failed answered nothing.
         done("failed", "Proofmesh verdict: refuted", tool, true),
+        // Another server's tool of the same name.
+        done("elsewhere", "Proofmesh verdict: refuted", "mcp__other__verify_claim"),
+        // The names Codex and an ACP agent report a call to Tervin's offered server under.
+        done("codex", "Proofmesh verdict: supported", "proofmesh/verify_claim"),
+        done("acp", "Proofmesh verdict: inconclusive", "mcp__proofmesh__verify_claim"),
       ]),
     },
   });
   const { container } = render(<ThreadPanel />);
   const chips = [...container.querySelectorAll('[data-testid="thread-event-claim"]')];
-  expect(chips.map((chip) => chip.textContent)).toEqual(["agent's Proofmesh check: refuted"]);
+  expect(chips.map((chip) => chip.textContent)).toEqual([
+    "agent's Proofmesh check: refuted",
+    "agent's Proofmesh check: supported",
+    "agent's Proofmesh check: inconclusive",
+  ]);
   expect(chips[0]!.closest('[data-testid="thread-event"]')!.textContent).toContain("checked completed");
 });

@@ -19,6 +19,7 @@ import {
   type ImpactPlace,
 } from "@/lib/api";
 import { t } from "@/lib/strings";
+import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 
 /** How much of a commit is drawn. The whole of it is in the title. */
 const SHORT = 8;
@@ -32,6 +33,9 @@ export function EditImpact({ request }: { request: ApprovalRequest }) {
 
 function Asked({ id }: { id: string }) {
   const [impact, setImpact] = useState<Impact>({ state: "nothing" });
+  // How stale the snapshot is, read only while the answer is open (#343): a closed one keeps its
+  // two lines, and a sheet of requests does not run `proofmesh status` for each.
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let current = true;
     approvalImpact(id).then(
@@ -56,7 +60,7 @@ function Asked({ id }: { id: string }) {
         </div>
       )}
       {impact.state === "reach" && (
-        <details className="group">
+        <details className="group" onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary className="flex cursor-pointer list-none gap-1 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-4 flex-none group-open:rotate-90" />
             <span className="line-clamp-2" title={sentence(impact, impact.commit)}>
@@ -76,6 +80,7 @@ function Asked({ id }: { id: string }) {
               </div>
             )}
             <div>{t("impact.mainCheckout")}</div>
+            {open && <ProofmeshFresh />}
           </div>
         </details>
       )}

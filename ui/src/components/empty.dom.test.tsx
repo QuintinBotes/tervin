@@ -1238,6 +1238,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Drawn only for a request that exists. Its three lists — reasons, categories, side " +
       "effects — are parts of that request, and each is already guarded by its own length.",
   },
+  "components/VerificationRecipe.tsx": {
+    sites: false,
+    because: "One recipe the agent prepared: a button until it is read, then its binding; the lines a run printed are drawn only once it ran.",
+  },
   "components/LaunchModal.tsx": {
     sites: false,
     because: "A launch consent for an existing Task, with host refusals beside the primary and placeholders for unchosen profile, model and role; no independent list empty state.",
