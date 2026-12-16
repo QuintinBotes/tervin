@@ -3229,10 +3229,16 @@ impl Holds {
         }
     }
 
-    /// Whether an agent is still blocked on `id`.
+    /// Whether an agent is still blocked on `id`, and not past the end of its hold, which a
+    /// busy worker can be late to notice.
     pub fn is_waiting(&self, id: &RequestId) -> bool {
         let waiting = self.waiting.lock();
-        waiting.get(id).is_some_and(Waiter::waiting)
+        waiting.get(id).is_some_and(|waiter| {
+            waiter.waiting()
+                && waiter
+                    .until
+                    .is_none_or(|until| tokio::time::Instant::now() < until)
+        })
     }
 
     /// Stop waiting on `id` at the end of its hold, unless an answer was sent first: then
@@ -3257,6 +3263,17 @@ impl Holds {
     pub fn blocked(&self) -> usize {
         self.waiting.lock().values().filter(|w| w.waiting()).count()
     }
+}
+
+/// Whether an agent's request still wants its banner when the banner's queued job runs: one
+/// answered from the sheet meanwhile is no longer the engine's, though its agent is woken only
+/// by the answer's own job behind this one, and its banner would answer nothing (#501).
+fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
+    holds.is_waiting(id)
+        && rules
+            .pending_requests()
+            .iter()
+            .any(|request| &request.id == id)
 }
 
 /// What each Thread launched for a Task is held to beyond the rules.
@@ -3597,12 +3614,12 @@ impl PermissionArbiter for TervinArbiter {
                 //
                 // Through the recorder, because the preference is a read of the database,
                 // and looked up first: the agent may have gone by the time it is read.
-                let holds = Arc::clone(&self.holds);
+                let (rules, holds) = (Arc::clone(&self.rules), Arc::clone(&self.holds));
                 let asked = request.clone();
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
                     if notify::should_notify_approval(notification_prefs_in(&rows.store))
-                        && holds.is_waiting(&asked.id)
+                        && banner_due(&rules, &holds, &asked.id)
                     {
                         let _ = notify::post(&notify::approval::banner(&asked));
                     }
@@ -4517,6 +4534,40 @@ mod tests {
         );
         // And an answer for the one that went is told it was not heard (#500).
         assert!(!holds.release(&abandoned, HeldAnswer::Approved));
+    }
+
+    #[test]
+    fn no_banner_is_due_for_a_request_answered_or_out_of_time_while_its_job_was_queued() {
+        // #501: the banner job runs behind an answer from the sheet, or past the hold's end.
+        let rules = RulesEngine::new();
+        for rule in rules_engine::default_rules() {
+            rules.add_rule(rule);
+        }
+        let holds = Holds::default();
+        let ctx = ActionContext::user("/tmp");
+        let ask = || match rules.evaluate("rm -rf build/", ActionKind::Command, &ctx) {
+            Decision::RequireApproval { request } => request.id,
+            other => panic!("not held: {other:?}"),
+        };
+
+        let open = ask();
+        let _woken = holds.hold(open.clone(), None);
+        assert!(banner_due(&rules, &holds, &open));
+
+        rules.resolve(
+            &open,
+            rules_engine::ApprovalOutcome::Approve {
+                scope: rules_engine::ApprovalScope::Once,
+            },
+        );
+        assert!(
+            !banner_due(&rules, &holds, &open),
+            "answered from the sheet"
+        );
+
+        let late = ask();
+        let _woken = holds.hold(late.clone(), Some(tokio::time::Instant::now()));
+        assert!(!banner_due(&rules, &holds, &late), "its hold is over");
     }
 
     #[test]
