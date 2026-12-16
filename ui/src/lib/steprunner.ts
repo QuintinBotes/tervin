@@ -356,6 +356,7 @@ export interface StepPorts {
     command: string,
     cwd: string | null,
     trigger: string | null,
+    paneId: string,
   ): Promise<api.EvaluationResult>;
   /** Answer a request. Resolves to whether the host accepted the decision. */
   resolve(requestId: string, outcome: Record<string, unknown>): Promise<boolean>;
@@ -418,7 +419,7 @@ export function livePorts(access: PaneAccess): StepPorts {
     observe: access.observe,
     submit: access.submit,
 
-    async evaluate(command, cwd, trigger) {
+    async evaluate(command, cwd, trigger, paneId) {
       // `sequence` is true and is not a variant of `trigger`: it says this module will
       // submit the line if the answer is yes, which is what makes the host record the
       // decision. Without it the Run written when the step's command ends says
@@ -427,7 +428,13 @@ export function livePorts(access: PaneAccess): StepPorts {
       // no actor: a step is the user either way, and `Asker` in `commands.rs` is where
       // the two are kept apart. Constant here rather than a port argument because every
       // call this module makes is a step it is about to write.
-      const evaluation = await api.rulesEvaluate(command, cwd, trigger, true);
+      const evaluation = await api.rulesEvaluate(
+        command,
+        cwd,
+        trigger,
+        true,
+        access.backendId(paneId),
+      );
       if (evaluation.decision.decision === "require_approval") {
         // `PolicyEngine::evaluate` inserts the request into its pending set as it
         // decides, and that is the whole of what the host does with it: the workspace
@@ -1000,7 +1007,12 @@ async function passGate(
   for (let edits = 0; ; edits++) {
     let evaluation: api.EvaluationResult;
     try {
-      evaluation = await ports.evaluate(command, request.cwd, request.trigger ?? null);
+      evaluation = await ports.evaluate(
+        command,
+        request.cwd,
+        request.trigger ?? null,
+        request.paneId,
+      );
     } catch (e) {
       return {
         kind: "halt",

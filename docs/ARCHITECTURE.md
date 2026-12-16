@@ -919,8 +919,9 @@ refuses both prefixes and `rules.project:`, and `rules_remove` and `rules_switch
 only an evaluation puts its request in the pending set, so a preview and an evaluation of one line
 cannot disagree. It returns the rule that decided, an ask rule's included, which an
 `ApprovalRequest` does not carry. `commands::preview_line` adds the alias expansion and the
-inspection, and both the Settings field (`rules_preview`, as the person, with the `cwd`
-`rules_evaluate` uses) and `tervin ctl try-command` (as the context `send-text --submit` is decided
+inspection, and both the Settings field (`rules_preview`, as the person, standing where
+`rules_evaluate` stands a line: a named pane's own directory and host, so a pane that ssh'd away is
+not met by this machine's project rules, #659) and `tervin ctl try-command` (as the context `send-text --submit` is decided
 under) answer through it, so an agent is told what the person is.
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`

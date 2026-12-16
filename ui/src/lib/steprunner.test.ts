@@ -1037,6 +1037,6 @@ describe("who a sequence asks Tervin Rules as", () => {
     finishBlock("cargo fmt");
     await handle.outcome;
 
-    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null, true);
+    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null, true, BACKEND_PANE);
   });
 });

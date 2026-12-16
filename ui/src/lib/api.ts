@@ -2869,13 +2869,18 @@ export interface EvaluationResult {
  * caller whose allow is not followed by bytes at a prompt, and for those the host
  * records nothing. The three together are the host's `Asker`, whose doc carries the
  * argument for each.
+ *
+ * `pane` is the backend id of the pane the line would be submitted in. The host then reads
+ * the pane's own directory and host, so a line in a pane that ssh'd away is not met by this
+ * machine's project rules (#659).
  */
 export const rulesEvaluate = (
   command: string,
   cwd: string | null,
   trigger: string | null = null,
   sequence = false,
-) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence });
+  pane: string | null = null,
+) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence, pane });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   // `notice`: an approval that stood but could not be written to the audit log (#587).

@@ -193,6 +193,8 @@ describe("a step run against a mounted pane", () => {
     // The backend's id, not the store's. `pty_write` addressed to `pane_steprun` reaches
     // no shell at all, and would fail silently.
     expect(written).toEqual([{ paneId: BACKEND_PANE, text: "cargo fmt\r" }]);
+    // Asked about the session's own place, whose host may not be this machine (#659).
+    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/fixture", null, true, BACKEND_PANE);
 
     finishBlock("cargo fmt", BACKEND_PANE);
     await settle();
