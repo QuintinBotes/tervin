@@ -1417,16 +1417,29 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
                     if let Some(thread) = &observation.thread {
-                        if let Err(e) = state.store.upsert_thread(thread) {
-                            tracing::warn!("could not persist observed thread: {e}");
+                        match state.store.upsert_thread(thread) {
+                            // Forgotten while its agent runs on: not drawn back either (#130).
+                            Err(block_engine::StoreError::Forgotten(_)) => {}
+                            Err(e) => {
+                                tracing::warn!("could not persist observed thread: {e}");
+                                let _ = app.emit("thread://observed", thread);
+                            }
+                            Ok(()) => {
+                                let _ = app.emit("thread://observed", thread);
+                            }
                         }
-                        let _ = app.emit("thread://observed", thread);
                     }
                     for event in &observation.events {
-                        if let Err(e) = state.store.append_event(event, None) {
-                            tracing::warn!("could not persist observed event: {e}");
+                        match state.store.append_event(event, None) {
+                            Err(block_engine::StoreError::Forgotten(_)) => {}
+                            Err(e) => {
+                                tracing::warn!("could not persist observed event: {e}");
+                                let _ = app.emit("thread://event", event);
+                            }
+                            Ok(()) => {
+                                let _ = app.emit("thread://event", event);
+                            }
                         }
-                        let _ = app.emit("thread://event", event);
 
                         // A session someone ran themselves gets Blocks too. Its commands
                         // come from the transcript, so they arrive as `tool.requested`

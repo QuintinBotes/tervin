@@ -106,6 +106,9 @@ pub enum StoreError {
     /// the UI can show the message as guidance rather than as a failure.
     #[error("{0}")]
     Invalid(String),
+    /// A write for a Thread forgotten in this process, which was not made (#130).
+    #[error("Thread {0} was forgotten, so nothing more is recorded for it")]
+    Forgotten(ThreadId),
     /// A database written by a build newer than this one.
     ///
     /// Refused rather than opened, because SQLite will happily read and write a file
@@ -1483,9 +1486,7 @@ impl Store {
         raw_body: Option<&str>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
-        if self.was_forgotten(event.thread_id.as_ref()) {
-            return Ok(());
-        }
+        self.not_forgotten(event.thread_id.as_ref())?;
         let tx = conn.transaction()?;
 
         if let (Some(raw), Some(body)) = (&event.raw, raw_body) {
@@ -1932,9 +1933,7 @@ impl Store {
 
     pub fn upsert_thread(&self, thread: &tervin_core::thread::Thread) -> Result<()> {
         let conn = self.conn.lock();
-        if self.was_forgotten(Some(&thread.id)) {
-            return Ok(());
-        }
+        self.not_forgotten(Some(&thread.id))?;
         conn.execute(
             "INSERT OR REPLACE INTO threads (id, updated_at, state, json, resume_id) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
@@ -2146,9 +2145,14 @@ impl Store {
         Ok(removed)
     }
 
-    /// Whether `thread` was forgotten, asked while holding `conn`.
-    fn was_forgotten(&self, thread: Option<&ThreadId>) -> bool {
-        thread.is_some_and(|id| self.forgotten.lock().contains(id.as_str()))
+    /// Refuses a write for `thread` if it was forgotten, asked while holding `conn`.
+    fn not_forgotten(&self, thread: Option<&ThreadId>) -> Result<()> {
+        match thread {
+            Some(id) if self.forgotten.lock().contains(id.as_str()) => {
+                Err(StoreError::Forgotten(id.clone()))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Forget every Thread. Returns how many rows were removed.
@@ -2157,7 +2161,9 @@ impl Store {
     /// history and nothing else.
     pub fn forget_all_threads(&self) -> Result<usize> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
+        // Immediate: the read of the ids below would otherwise take a snapshot another writer can
+        // make stale before the first delete, and the delete would fail (`SQLITE_BUSY_SNAPSHOT`).
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let ids = tx
             .prepare("SELECT id FROM threads UNION SELECT thread_id FROM events WHERE thread_id IS NOT NULL")?
             .query_map([], |row| row.get::<_, String>(0))?
@@ -5171,8 +5177,17 @@ mod history_tests {
 
         let mut late = prompt("after forgetting", 1);
         late.thread_id = Some(id.clone());
-        store.append_event(&late, None).unwrap();
-        store.upsert_thread(&thread).unwrap();
+        // Refused, so a caller can tell it was not saved and does not show it as saved.
+        let refused = store.append_event(&late, None);
+        assert!(
+            matches!(refused, Err(StoreError::Forgotten(_))),
+            "{refused:?}"
+        );
+        let refused = store.upsert_thread(&thread);
+        assert!(
+            matches!(refused, Err(StoreError::Forgotten(_))),
+            "{refused:?}"
+        );
         assert!(store.get_thread(&id).unwrap().is_none());
         assert!(store.search_prompts("forgetting", 10).unwrap().is_empty());
 
@@ -5180,7 +5195,7 @@ mod history_tests {
         let other = prompt("another thread", 1);
         store.append_event(&other, None).unwrap();
         store.forget_all_threads().unwrap();
-        store.append_event(&other, None).unwrap();
+        assert!(store.append_event(&other, None).is_err());
         assert!(store.search_prompts("another", 10).unwrap().is_empty());
         store.append_event(&prompt("a new one", 1), None).unwrap();
         assert_eq!(store.search_prompts("new", 10).unwrap().len(), 1);
