@@ -2952,7 +2952,10 @@ On an older runtime Tervin writes a `delivered` audit row if the client reports 
 on, or an `undelivered` row otherwise (#236). It writes no Run in either case. Even after receiving
 `delivered`, Tervin cannot see whether the client exited 2 (#651). The same holds for a person's
 denial of a held request (#210). One sent just as the hook hung up keeps its row and gets the same report,
-rather than an `unanswered` row (#650). A call that ran after a refusal not known to have stopped it
+rather than an `unanswered` row (#650), and an approval sent then is the last word, with no
+`unanswered` row after it. A hold nobody answered is reported the same way and sealed
+`enforced_unanswered` only on that runtime; its timeline says *blocked* only there too, and
+elsewhere that whether the agent stopped is not known (#660). A call that ran after a refusal not known to have stopped it
 is recorded as one Tervin saw (`observed`), not as refused. Other adapters do not report yet. For those, a rule's denial is
 sealed when decided, as before, and a person's denial writes no Run.
 
