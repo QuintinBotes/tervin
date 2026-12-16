@@ -2229,16 +2229,32 @@ fn expand_one(
 }
 
 /// Whether an interpreter runs code from its input (#519): its first operand is `-`, or it
-/// names none and its input is redirected, as `python3 - <<EOF` and `node < x.js` are. One
-/// asked only to check its syntax or to describe itself runs nothing (`node --check -`).
+/// names none and its input is redirected or piped, as `python3 - <<EOF`, `node < x.js` and
+/// `cat x | python3` are (#643). One asked only to check its syntax or to describe itself runs
+/// nothing (`node --check -`).
 fn reads_its_program_from_input(seg: &Segment) -> bool {
-    if seg.has_flag(&["--check", "-c", "-l", "--version", "-V", "--help", "-h"]) {
+    if seg.has_flag(&["--check", "-c", "--version", "-V", "--help", "-h"])
+        || seg.name == "php" && seg.has_flag(&["-l"])
+    {
         return false;
     }
-    match seg.args.iter().find(|a| *a == "-" || !a.starts_with('-')) {
+    // lua's `-l` names a module, which it loads before `-` runs its input (#643).
+    let takes_a_value: &[&str] = if seg.name == "lua" { &["-l"] } else { &[] };
+    let mut words = seg.args.iter();
+    let mut operand = None;
+    while let Some(a) = words.next() {
+        if a == "-" || !a.starts_with('-') {
+            operand = Some(a);
+            break;
+        }
+        if takes_a_value.contains(&a.as_str()) {
+            words.next();
+        }
+    }
+    match operand {
         // The reading as written keeps the redirection among the words.
         Some(operand) => operand == "-" || operand.starts_with('<'),
-        None => seg.raw.contains('<'),
+        None => seg.raw.contains('<') || seg.piped_from_previous,
     }
 }
 
@@ -8280,5 +8296,31 @@ mod tests {
         // Review round 1, finding 5: a second reading of `env -S` spends no budget of the line's.
         let line = "env -S 'echo\\_ok'; ".repeat(85) + "env -iS 'env sudo make install'";
         assert_eq!(assess(&line).level, RiskLevel::Critical);
+    }
+
+    #[test]
+    fn an_interpreter_that_runs_its_input_asks() {
+        // #643: python, node, ruby and perl with no script run what is piped to them, and lua
+        // runs `-` after a module its `-l` loads.
+        for line in [
+            "cat x | python3",
+            "cat x | node",
+            "cat x | ruby",
+            "cat x | perl",
+            "lua -",
+            "lua -l mod -",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        for line in [
+            "python3",
+            "cat x | python3 -V",
+            "cat x | python3 -m json.tool",
+            "cat x | python3 script.py",
+            "lua -l mod script.lua",
+            "php -l index.php",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
     }
 }
