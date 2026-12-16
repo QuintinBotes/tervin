@@ -14,6 +14,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   isolation_detail: null,
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
+  tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, ...over,
 });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
@@ -505,4 +506,37 @@ it("the_pattern_sentence_is_drawn_beneath_the_runtime_and_route_lines_and_nothin
   expect(line.className).toContain("font-mono");
   // A sentence to read, never a choice: nothing in it can be pressed or picked.
   expect(line.querySelectorAll("button, input, select, [role=option], [role=switch]").length).toBe(0);
+});
+
+it("the_tool_line_lists_the_set_and_every_subtraction_with_its_source", async () => {
+  // Spec 012 T022: the host's one sentence, drawn under the pattern line in its style.
+  const line = "Reviewer: read, shell. Not in the Reviewer role: edit, web, mcp, subagent. Tervin passes --disallowed-tools for the built-in tools of each kind the Role lacks, and its PreToolUse hook refuses any call outside the Role, MCP tools included.";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ tools: { kinds: ["read", "shell"], lacks: ["edit", "web", "mcp", "subagent"], line } }));
+  mount(); await flush();
+  const tools = screen.getByTestId("launch-tools");
+  expect(tools.textContent).toBe(line);
+  expect(screen.getByTestId("launch-pattern").compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(tools.className).toContain("font-mono");
+  expect(tools.querySelectorAll("button, input, select, [role=option], [role=switch]").length).toBe(0);
+});
+
+it("a_refresh_that_changes_the_tools_holds_launch_until_they_are_read", async () => {
+  // A Role widened in another window between the opening preview and the refresh docker's
+  // answer asks for, with the prompt unchanged: the set Launch would hold is not the one read.
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview")
+    .mockResolvedValueOnce(preview({ tools: { kinds: ["read"], lacks: ["edit", "shell", "web", "mcp", "subagent"], line: "Reviewer: read." } }))
+    .mockResolvedValue(preview({ preview_id: "preview-2", tools: { kinds: ["read", "edit", "shell", "web", "mcp", "subagent"], lacks: [], line: "Reviewer: read, edit, shell, web, mcp, subagent." } }));
+  const launch = vi.spyOn(api, "taskLaunch").mockResolvedValue({} as api.Task);
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent)
+    .toBe("The Role's tools changed after this preview was drawn. Read them again before launching.");
+  fireEvent.click(screen.getByRole("button", { name: "Read the new tools" }));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-2" });
 });

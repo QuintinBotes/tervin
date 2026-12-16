@@ -656,6 +656,7 @@ impl CodexNormalizer {
                 request_id: None,
                 action: format!("Codex hook {event}"),
                 authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                role: None,
                 reason: Some(format!(
                     "Blocked by the hook Codex ran for {event}{from}{said}. It is a hook in Codex's own configuration, not Tervin's."
                 )),
@@ -741,6 +742,7 @@ impl CodexNormalizer {
                 request_id: None,
                 action,
                 authority,
+                role: None,
                 reason: Some(format!(
                     "Decided by Codex's auto-review, not by Tervin{rationale}"
                 )),
@@ -874,6 +876,7 @@ impl CodexNormalizer {
                             // Tervin. Saying otherwise would credit a gate that never
                             // fired, which is the exact claim Tervin must not make.
                             authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                            role: None,
                             reason: Some("Codex declined to run it.".to_string()),
                         },
                     ));

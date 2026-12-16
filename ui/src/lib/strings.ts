@@ -1189,6 +1189,7 @@ export const STRINGS = {
     "Thread ended. Its worktree {path} was kept whole on branch {branch} with {n, plural, one {# uncommitted file} other {# uncommitted files}}: {reason}",
 
   "thread.refusedBy.rules": "stopped by Tervin Rules",
+  "thread.refusedBy.role": "refused under the role it was working under",
   "thread.refusedBy.runtime": "refused by the runtime that was working on it",
   "thread.refusedBy.unattributed": "stopped by a gate the briefing did not name",
 

@@ -1014,6 +1014,7 @@ async fn answer_server_request(shared: &Shared, id: &Value, method: &str, params
                     "wider permissions for this turn",
                     false,
                     "Tervin has no form for this question yet, so it grants nothing. Codex goes on inside the sandbox it has.",
+                    None,
                 );
             }
         }
@@ -1118,7 +1119,7 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
             )
             .await
         {
-            Settled::Delivered => emit_decided(&shared, &action, false, &reason),
+            Settled::Delivered => emit_decided(&shared, &action, false, &reason, None),
             Settled::Failed => shared.delivery_failed(&action).await,
             Settled::NotOpen => {}
         }
@@ -1184,16 +1185,16 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         () = shared.until_cancelled(&id) => return,
     };
     // An answer nobody gave is not an allowance: it cancels, which also stops the turn.
-    let (answer, allowed, said) = match decision {
-        ArbiterDecision::Allow => (Decision::Accept, Some(true), String::new()),
-        ArbiterDecision::Deny { reason } => (Decision::Decline, Some(false), reason),
-        ArbiterDecision::Unanswered { .. } => (Decision::Cancel, None, String::new()),
+    let (answer, allowed, said, role) = match decision {
+        ArbiterDecision::Allow => (Decision::Accept, Some(true), String::new(), None),
+        ArbiterDecision::Deny { reason, role } => (Decision::Decline, Some(false), reason, role),
+        ArbiterDecision::Unanswered { .. } => (Decision::Cancel, None, String::new(), None),
     };
     let marked = item.as_deref().zip(allowed);
     match shared.settle(&id, answer, allowed.is_some(), marked).await {
         Settled::Delivered => {
             if let Some(allowed) = allowed {
-                emit_decided(&shared, &action, allowed, &said);
+                emit_decided(&shared, &action, allowed, &said, role);
             }
         }
         Settled::Failed => shared.delivery_failed(&action).await,
@@ -1201,7 +1202,7 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
     }
 }
 
-fn emit_decided(shared: &Shared, action: &str, allowed: bool, reason: &str) {
+fn emit_decided(shared: &Shared, action: &str, allowed: bool, reason: &str, role: Option<String>) {
     let events = {
         let n = shared.normalizer.lock();
         vec![if allowed {
@@ -1221,6 +1222,7 @@ fn emit_decided(shared: &Shared, action: &str, allowed: bool, reason: &str) {
                     request_id: None,
                     action: action.to_string(),
                     authority: DecisionAuthority::Tervin,
+                    role,
                     reason: Some(reason.to_string()).filter(|r| !r.is_empty()),
                 },
             )

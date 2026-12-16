@@ -78,11 +78,12 @@ export type ComposerRoute = "agent" | "terminal";
  * `RefusedBy::phrase` is the original and a test reads it out of the Rust.
  *
  * `unattributed` has no phrase over there, because it exists for a line that matched
- * neither, so this one is written here alone and says the absence rather than picking a
+ * none, so this one is written here alone and says the absence rather than picking a
  * gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
   tervin_rules: t("thread.refusedBy.rules"),
+  role: t("thread.refusedBy.role"),
   runtime: t("thread.refusedBy.runtime"),
   unattributed: t("thread.refusedBy.unattributed"),
 };

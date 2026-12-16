@@ -1004,8 +1004,8 @@ fn the_preview_carries_the_pattern_sentence_for_its_launch() {
     assert_eq!(
         wire["pattern"]["sentence"],
         "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
-         pass, by the Coder role's rule. Change the rule in Settings. A Role's tools are not \
-         enforced yet. This build does not yet propose or launch a handoff."
+         pass, by the Coder role's rule. Change the rule in Settings. This build does not yet \
+         propose or launch a handoff."
     );
     assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
 
@@ -3097,7 +3097,8 @@ fn a_task_launched_under_a_role_carries_that_role_on_its_stored_thread() {
     assert_eq!(
         serde_json::to_value(&read[0].role).unwrap(),
         serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80",
-            "permission": "as_rules"})
+            "permission": "as_rules",
+            "tools": ["read", "edit", "shell", "web", "mcp", "subagent"]})
     );
 }
 

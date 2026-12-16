@@ -1021,6 +1021,7 @@ async fn a_command_a_person_denies_is_declined() {
     let Some(peer) = Peer::new() else { return };
     let arbiter = TestArbiter::answering(Some(ArbiterDecision::Deny {
         reason: "not today".into(),
+        role: None,
     }));
     let mut launched = gated(&peer, "gate", arbiter).await.expect("launch");
     let events = drain(&mut launched).await;
@@ -1188,6 +1189,7 @@ async fn codexs_declined_item_after_tervins_refusal_is_not_a_second_refusal() {
     let Some(peer) = Peer::new() else { return };
     let arbiter = TestArbiter::answering(Some(ArbiterDecision::Deny {
         reason: "no".into(),
+        role: None,
     }));
     let mut launched = gated(&peer, "gate-declined-item", arbiter)
         .await
@@ -1260,6 +1262,7 @@ async fn a_real_codex_request_is_declined_and_the_file_is_absent() {
     }
     let arbiter = TestArbiter::answering(Some(ArbiterDecision::Deny {
         reason: "Refused by the live test.".into(),
+        role: None,
     }));
     let runtime = CodexRuntime::new().with_arbiter(arbiter.clone() as Arc<dyn PermissionArbiter>);
     let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string())
@@ -1634,6 +1637,7 @@ async fn a_declined_command_does_not_run_and_codex_is_told() {
     let Some(peer) = Peer::new() else { return };
     let arbiter = TestArbiter::answering(Some(ArbiterDecision::Deny {
         reason: "not in this repository".into(),
+        role: None,
     }));
     let mut launched = gated(&peer, "gate-run", arbiter.clone())
         .await
@@ -2484,14 +2488,19 @@ async fn a_role_without_edit_or_shell_keeps_codex_in_its_read_only_sandbox() {
 }
 
 #[tokio::test]
-async fn a_role_without_edit_or_shell_never_runs_on_exec() {
-    // `codex exec` asks nothing and takes its sandbox from the profile, so there is nothing
-    // to hold such a Role there.
+async fn a_role_narrower_than_all_six_never_runs_on_exec() {
+    // `codex exec` asks nothing, chosen or fallen back to, so there is nothing to hold such a
+    // Role there (replan-us3.md, the review's fallback finding).
+    use tervin_core::ToolKind::{Read, Shell};
     let Some(peer) = Peer::new() else { return };
-    for (scenario, mode) in [("basic", Some("exec")), ("mute", None)] {
+    for (scenario, mode, tools) in [
+        ("basic", Some("exec"), vec![Read]),
+        ("mute", None, vec![Read]),
+        ("mute", None, vec![Read, Shell]),
+    ] {
         let mut config = peer.config(scenario);
         config.permission_mode = mode.map(String::from);
-        config.role_tools = Some([tervin_core::ToolKind::Read].into_iter().collect());
+        config.role_tools = Some(tools.into_iter().collect());
         let refused = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
             .await
             .expect("launch timed out");

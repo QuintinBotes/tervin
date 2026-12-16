@@ -831,7 +831,7 @@ mod denial_first {
 
         let answer = ws.answer(&mut asked, Duration::from_secs(10));
         match answer {
-            Some(ArbiterDecision::Deny { reason }) => {
+            Some(ArbiterDecision::Deny { reason, .. }) => {
                 assert!(
                     reason.contains("audit log") && reason.contains("no room"),
                     "{reason}"

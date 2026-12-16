@@ -7378,9 +7378,9 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     } = prepared;
     let held = hold.is_some();
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
-    if let Some((level, task)) = hold {
+    if let Some((level, task, role)) = hold {
         state
-            .hold_to(id, level, task)
+            .hold_to(id, level, task, role)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
     }
     if let Some(worktree) = placement.worktree() {
@@ -7458,7 +7458,11 @@ struct PreparedResume {
     placement: ThreadPlacement,
     config: LaunchConfig,
     resume_id: String,
-    hold: Option<(tervin_core::PermissionLevel, tervin_core::TaskId)>,
+    hold: Option<(
+        tervin_core::PermissionLevel,
+        tervin_core::TaskId,
+        Option<crate::state::RoleHold>,
+    )>,
 }
 
 /// Every check a resume makes before anything starts, each refusal a sentence a person can
@@ -7590,7 +7594,16 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
                         .into(),
                 ));
             }
-            Some((level, task.id))
+            // The tools the launch fixed, held again; a Thread stored before Tervin kept them
+            // is not checked (spec 012).
+            let role = thread.role.as_ref().and_then(|r| {
+                Some(crate::state::RoleHold {
+                    id: r.id.as_str().to_string(),
+                    name: r.name.clone(),
+                    tools: r.tools.clone()?,
+                })
+            });
+            Some((level, task.id, role))
         }
     };
 
@@ -7603,8 +7616,10 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.env = profile.resolved_env();
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
-    if let Some((level, task)) = &hold {
+    if let Some((level, task, role)) = &hold {
         config.permission_level = *level;
+        // Codex's sandbox is chosen from these, so a resume is held as the launch was.
+        config.role_tools = role.as_ref().map(|role| role.tools.clone());
         config.token_limited = state
             .work
             .token_use(task)

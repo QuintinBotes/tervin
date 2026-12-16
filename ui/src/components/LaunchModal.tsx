@@ -125,8 +125,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   // A refresh nobody asked for (docker's answer) can bring a different prompt for the same
   // fields, such as a Role edited in another window; Launch waits until that one is read.
   const [promptChanged, setPromptChanged] = useState(false);
-  const shown = useRef<{ key: string; prompt: string } | null>(null);
+  // The same for the Role's tools (spec 012 T022): a refresh must not widen the set unread.
+  const [toolsChanged, setToolsChanged] = useState(false);
+  const shown = useRef<{ key: string; prompt: string; tools: string } | null>(null);
   const promptView = useRef<HTMLPreElement>(null);
+  const toolsView = useRef<HTMLParagraphElement>(null);
   const generation = useRef(0);
   const submitting = useRef(false);
   const probe = useRef(0);
@@ -140,6 +143,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     setProblem(null);
     setLaunching(false);
     setPromptChanged(false);
+    setToolsChanged(false);
     submitting.current = false;
   }
   const active = taskId !== null && openedAt.scope === scope;
@@ -157,7 +161,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
       void api.launchPreview(draft).then((answer) => {
         if (mine !== generation.current) return;
         if (shown.current?.key === key && shown.current.prompt !== answer.prompt) setPromptChanged(true);
-        shown.current = { key, prompt: answer.prompt };
+        if (shown.current?.key === key && shown.current.tools !== answer.tools.line) setToolsChanged(true);
+        shown.current = { key, prompt: answer.prompt, tools: answer.tools.line };
         setPreview(answer);
         setPreviewKey(key);
         setProblem(null);
@@ -188,11 +193,12 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     setPreviewKey(null);
     setProblem(null);
     setPromptChanged(false);
+    setToolsChanged(false);
     setDraft((before) => ({ ...before, ...patch }));
   };
   const close = () => { if (!submitting.current) onClose(); };
   const launch = async () => {
-    if (!current || !preview || preview.launch_unmet || promptChanged || submitting.current || !sameProject()) return;
+    if (!current || !preview || preview.launch_unmet || promptChanged || toolsChanged || submitting.current || !sameProject()) return;
     submitting.current = true;
     setLaunching(true);
     setProblem(null);
@@ -227,7 +233,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const perModelEfforts = (profile?.models ?? []).some((entry) => (entry.efforts?.length ?? 0) > 0);
   const unmet = launching ? "The launch attempt is still returning." :
     problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ??
-      (promptChanged ? "The prompt changed after this preview was drawn. Read it again before launching." : null));
+      (promptChanged ? "The prompt changed after this preview was drawn. Read it again before launching." :
+        toolsChanged ? "The Role's tools changed after this preview was drawn. Read them again before launching." : null));
 
   return <Dialog open={active} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
@@ -364,6 +371,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           <p>{preview.pattern.sentence}</p>
           {preview.pattern.warnings.map((warning) => <p key={warning}>{warning}</p>)}
         </div>
+        {/* The Role's tools and how this runtime holds them, composed by the host (T021). */}
+        <p ref={toolsView} data-testid="launch-tools" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview.tools.line}</p>
         {current && <div className="flex flex-col gap-2 text-xs">
           <p className="text-muted-foreground">{preview.fetch_note}</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
@@ -389,6 +398,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         promptView.current?.scrollIntoView?.({ block: "nearest" });
         setPromptChanged(false);
       }}>Read the new prompt</Button>}
+      {!promptChanged && toolsChanged && current && <Button variant="outline" onClick={() => {
+        toolsView.current?.scrollIntoView?.({ block: "nearest" });
+        setToolsChanged(false);
+      }}>Read the new tools</Button>}
       <Action variant="ghost" onClick={close} reason={launching ? "The launch attempt is still returning." : null}>Cancel</Action>
       {/* Launch creates an isolated attempt after this explicit review; it is not the
           Board's irreversible delete. The primary therefore marks the requested action,

@@ -534,14 +534,14 @@ async fn start(
             super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
         }
     }
-    if config.role_writes_nothing()
-        && config.permission_level == tervin_core::PermissionLevel::AsRules
+    // `exec` asks Tervin nothing, chosen or fallen back to, so nothing would hold the Role.
+    if config.role_is_narrowed() && config.permission_level == tervin_core::PermissionLevel::AsRules
     {
         return Err(RuntimeError::Unsupported {
             runtime: "Codex".into(),
-            feature: "a Role that holds neither edit nor shell here: this Thread would run on \
-                      `codex exec`, which asks Tervin nothing and keeps no sandbox Tervin chose. \
-                      Run Codex as an app-server, or launch it under another Role."
+            feature: "a Role that holds fewer than all six kinds of tool here: this Thread would \
+                      run on `codex exec`, which asks Tervin nothing, so nothing would hold the \
+                      Role. Run Codex as an app-server, or launch it under another Role."
                 .into(),
         });
     }

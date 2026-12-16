@@ -141,6 +141,7 @@ async fn a_denial_answered_to_an_agent_inside_a_container_stopped_the_command() 
     let (_dir, worktree) = scratch();
     let deny = ArbiterDecision::Deny {
         reason: "Denied by test policy".into(),
+        role: None,
     };
     let Some(denied) = one_turn(&worktree, "gate-deny", deny).await else {
         return;

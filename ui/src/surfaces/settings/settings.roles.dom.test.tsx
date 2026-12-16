@@ -341,7 +341,7 @@ describe("what the instructions box admits about itself", () => {
   });
 });
 
-describe("a Role's tools, stored and not enforced yet", () => {
+describe("a Role's tools, and where they are held", () => {
   it("a_roles_tools_are_switches_that_say_on_or_off_in_a_word_and_read_says_why_it_is_held", async () => {
     // Spec 012, US3: a switch per kind, its state in a word as well as its position, and
     // `read` held on with the host's reason beside it rather than a silent disabled control.
@@ -367,18 +367,22 @@ describe("a Role's tools, stored and not enforced yet", () => {
     expect(vi.mocked(api.roleSave).mock.calls[0]![0].tools).toEqual(["read", "edit", "shell"]);
   });
 
-  it("the_tools_say_they_are_not_enforced_yet_and_the_subagent_note_stops_promising_a_phase", async () => {
-    // The check that would hold a Role to its tools was deferred (spec 012, plan.md D17), so
-    // the switches are stored and shown and must not read as a gate.
+  it("the_tools_say_where_they_are_held_and_the_subagent_note_names_the_switch", async () => {
+    // Spec 012 T019: a call is checked against the set where the host asks Tervin, and only
+    // there, so the note says that and points at the preview rather than reading as a gate
+    // everywhere (CLAUDE.md, never present an observation as a gate).
     const rendered = await rolesSection();
     fireEvent.click(newRole(rendered));
     const note = rendered.getByTestId("role-tools-note").textContent ?? "";
-    expect(note).toContain("Not enforced yet");
-    expect(note).toContain("a Role without edit can still edit");
+    expect(note).not.toContain("Not enforced yet");
+    expect(note).toContain("where the agent asks Tervin");
+    expect(note).toContain("the launch preview says how");
     const subagent = rendered.getByTestId("role-subagent-note").textContent ?? "";
-    expect(subagent).not.toContain("read by the same phase");
     expect(subagent).toContain("read by nothing");
-    expect(subagent).toContain("which it does not yet");
+    expect(subagent).not.toContain("which it does not yet");
+    expect(subagent).toContain("The subagent switch under Tools");
+    const read = rendered.getByTestId("role-tool-read").textContent ?? "";
+    expect(read).not.toContain("once a Role's tools are enforced");
   });
 });
 

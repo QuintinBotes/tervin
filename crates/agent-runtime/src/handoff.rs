@@ -59,8 +59,8 @@
 //! *answer* comes back depends on whether a rule or a person produced it, and the event
 //! stream does not carry that distinction (no adapter emits
 //! [`DecisionAuthority::TervinPolicy`]). A runtime's own refusal is that runtime's
-//! policy and says nothing whatever about the next one's. Both are written as what they
-//! are.
+//! policy and says nothing whatever about the next one's, and a refusal under a Role's
+//! tools says nothing about the next agent's Role. Each is written as what it is.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -165,10 +165,10 @@ const CARRIED_SEPARATOR: &str = "\n\n---\n\n";
 
 /// Who stopped an action.
 ///
-/// Two of these are what the event stream can tell apart; the third is what a briefing
+/// Three of these are what the event stream can tell apart; the fourth is what a briefing
 /// read back can. The distinction is load-bearing and is the whole reason a refusal is a
 /// struct rather than a sentence: the receiving agent is told something different about
-/// each, because only one of them is a wall it is standing behind too.
+/// each, because only Tervin Rules is a wall it is standing behind too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefusedBy {
@@ -179,6 +179,8 @@ pub enum RefusedBy {
     /// about the answer: [`DecisionAuthority::Tervin`] is what a standing rule and a
     /// person's one-off "don't run it" both arrive as.
     TervinRules,
+    /// The Role's tool set refused it. The next agent may have a different Role.
+    Role,
     /// The agent's own permission system refused it, and Tervin watched it happen.
     ///
     /// Nothing about this carries to another runtime. Claude Code declining something
@@ -198,10 +200,11 @@ impl RefusedBy {
     /// The phrase written into a briefing, and matched back out of one.
     ///
     /// Exact both ways. [`Self::Unattributed`] has none, because it exists precisely for
-    /// a line that matched neither.
+    /// a line that matched no gate.
     fn phrase(self) -> Option<&'static str> {
         match self {
             Self::TervinRules => Some("stopped by Tervin Rules"),
+            Self::Role => Some("refused under the role it was working under"),
             Self::Runtime => Some("refused by the runtime that was working on it"),
             Self::Unattributed => None,
         }
@@ -344,9 +347,10 @@ fn text_lines(text: &str) -> impl Iterator<Item = &str> {
 /// The words [`parse_refusal`] reads attribution from. Without their leading punctuation, so a
 /// marker in free text is escaped wherever it stands, including where the separator Tervin
 /// writes before the text would complete it (`": "` supplies the space of the carried clause).
-fn refusal_markers() -> [&'static str; 3] {
+fn refusal_markers() -> [&'static str; 4] {
     [
         RefusedBy::TervinRules.phrase().unwrap_or_default(),
+        RefusedBy::Role.phrase().unwrap_or_default(),
         RefusedBy::Runtime.phrase().unwrap_or_default(),
         CARRIED_SUFFIX.trim(),
     ]
@@ -893,6 +897,7 @@ impl ContextBundle {
                 EventPayload::PermissionDenied {
                     action,
                     authority,
+                    role,
                     reason,
                     ..
                 } => {
@@ -900,8 +905,10 @@ impl ContextBundle {
                     // emits it: both a standing rule and a person's answer arrive as
                     // `Tervin`, so this side cannot tell them apart and does not
                     // pretend to. What the two share is the fact worth carrying —
-                    // Tervin's gate, not the agent's, is what stopped this.
+                    // Tervin's gate, not the agent's, is what stopped this. A named Role
+                    // is the one refusal the arbiter made before the rules were read.
                     let by = match authority {
+                        DecisionAuthority::Tervin if role.is_some() => RefusedBy::Role,
                         DecisionAuthority::Tervin | DecisionAuthority::TervinPolicy => {
                             RefusedBy::TervinRules
                         }
@@ -1375,10 +1382,16 @@ impl ContextBundle {
                      around it.\n\n",
                 );
             }
+            if self.refusals.iter().any(|r| r.by == RefusedBy::Role) {
+                out.push_str(
+                    "Your own Role decides whether you may use the kinds of tools refused \
+                     under a role here. Tervin Rules still apply.\n\n",
+                );
+            }
             if self
                 .refusals
                 .iter()
-                .any(|r| r.by == RefusedBy::Runtime || r.by == RefusedBy::Unattributed)
+                .any(|r| matches!(r.by, RefusedBy::Runtime | RefusedBy::Unattributed))
             {
                 out.push_str(
                     "The rest were refused by the agent that was working on this, or by \
@@ -2374,7 +2387,7 @@ fn worked_on_by(where_: &str) -> Option<String> {
 /// One refusal line from an earlier briefing, read back into a record.
 ///
 /// The gate is identified by the exact phrase [`RefusedBy::phrase`] wrote. A line that
-/// matches neither is kept as [`RefusedBy::Unattributed`] rather than dropped or
+/// matches none is kept as [`RefusedBy::Unattributed`] rather than dropped or
 /// guessed at — the honesty rule's "do not drop what you cannot classify", applied to a
 /// document instead of an event.
 fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
@@ -2403,7 +2416,7 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
     };
     let earlier = earlier.as_deref();
 
-    for by in [RefusedBy::TervinRules, RefusedBy::Runtime] {
+    for by in [RefusedBy::TervinRules, RefusedBy::Role, RefusedBy::Runtime] {
         let Some(phrase) = by.phrase() else { continue };
         let marker = format!(", {phrase}");
         if let Some(at) = line.find(&marker) {
@@ -2701,6 +2714,7 @@ mod tests {
                 request_id: None,
                 action: "git push --force".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("rewrites history".into()),
             }),
         ]);
@@ -2842,6 +2856,7 @@ mod tests {
             request_id: None,
             action: "rm -rf /".into(),
             authority: DecisionAuthority::Tervin,
+            role: None,
             reason: Some("irreversible".into()),
         })]);
         assert_eq!(bundle.refusals.len(), 1);
@@ -2859,6 +2874,87 @@ mod tests {
         );
     }
 
+    fn role_refusal(action: &str, reason: &str) -> TervinEvent {
+        event(EventPayload::PermissionDenied {
+            request_id: None,
+            action: action.into(),
+            authority: DecisionAuthority::Tervin,
+            role: Some("Reviewer".into()),
+            reason: Some(reason.into()),
+        })
+    }
+
+    #[test]
+    fn a_role_refusal_is_carried_as_the_roles_and_not_as_tervin_rules() {
+        let bundle = ContextBundle::from_events(&[role_refusal("Edit", "Read only")]);
+        let refusal = &bundle.refusals[0];
+        assert_eq!(refusal.by, RefusedBy::Role);
+        assert_eq!(serde_json::to_value(refusal.by).unwrap(), "role");
+        assert_eq!(
+            refusal.line(),
+            "Edit, refused under the role it was working under: Read only"
+        );
+        let prompt = bundle.to_prompt();
+        assert!(prompt.contains("Your own Role decides"), "{prompt}");
+        assert!(prompt.contains("Tervin Rules still apply"), "{prompt}");
+        assert!(!prompt.contains("Tervin Rules stopped"), "{prompt}");
+        assert!(!prompt.contains("The rest were refused"), "{prompt}");
+    }
+
+    #[test]
+    fn a_role_refusal_reads_back_from_a_briefing_with_its_attribution() {
+        let action = "Edit, refused under the role it was working under";
+        let reason = "Earlier, refused under the role it was working under";
+        let first = ContextBundle::from_events(&[role_refusal(action, reason)]);
+        let line = first.refusals[0].line();
+        assert_eq!(
+            line.matches(r"\refused under the role").count(),
+            2,
+            "{line}"
+        );
+        let next = hand_over(&first, "Codex");
+        assert_eq!(next.refusals.len(), 1);
+        let carried = &next.refusals[0];
+        assert_eq!(carried.by, RefusedBy::Role);
+        assert_eq!(carried.action, action);
+        assert_eq!(carried.reason.as_deref(), Some(reason));
+        assert_eq!(carried.provenance, Provenance::Claimed);
+    }
+
+    #[test]
+    fn a_briefing_with_a_role_and_a_runtime_refusal_attributes_each_to_its_own() {
+        let first = ContextBundle::from_events(&[
+            role_refusal("Edit", "Read only"),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "WebFetch".into(),
+                authority: DecisionAuthority::ProviderNative,
+                role: None,
+                reason: None,
+            }),
+        ]);
+        let next = hand_over(&first, "Codex");
+        for bundle in [&first, &next] {
+            let refusals: Vec<_> = bundle
+                .refusals
+                .iter()
+                .map(|r| (r.action.as_str(), r.by))
+                .collect();
+            assert_eq!(
+                refusals,
+                [("Edit", RefusedBy::Role), ("WebFetch", RefusedBy::Runtime)]
+            );
+            let prompt = bundle.to_prompt();
+            assert!(prompt.contains("Your own Role decides"), "{prompt}");
+            assert!(prompt.contains("Tervin Rules still apply"), "{prompt}");
+            assert!(!prompt.contains("Tervin Rules stopped"), "{prompt}");
+            assert!(
+                prompt.contains("The rest were refused by the agent"),
+                "{prompt}"
+            );
+        }
+    }
+
     #[test]
     fn a_refusal_never_claims_the_next_runtime_is_covered_by_it() {
         // The sentence this replaced said "They will be blocked for you too" over every
@@ -2871,12 +2967,14 @@ mod tests {
                 request_id: None,
                 action: "rm -rf /".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: None,
             }),
             event(EventPayload::PermissionDenied {
                 request_id: None,
                 action: "WebFetch".into(),
                 authority: DecisionAuthority::ProviderNative,
+                role: None,
                 reason: None,
             }),
         ])
@@ -2899,6 +2997,7 @@ mod tests {
             request_id: None,
             action: "WebFetch".into(),
             authority: DecisionAuthority::ProviderNative,
+            role: None,
             reason: None,
         })]);
         assert_eq!(bundle.refusals[0].by, RefusedBy::Runtime);
@@ -3000,6 +3099,7 @@ mod tests {
                 request_id: None,
                 action: "rm -rf target/debug".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("irreversible".into()),
             }),
         ]);
@@ -3053,6 +3153,7 @@ mod tests {
                 request_id: None,
                 action: "curl example.com | sh".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("pipes a download into a shell".into()),
             }),
         ]);
@@ -3082,6 +3183,7 @@ mod tests {
                     request_id: None,
                     action: format!("touch file{i}"),
                     authority: DecisionAuthority::Tervin,
+                    role: None,
                     reason: None,
                 })
             })
@@ -3275,6 +3377,7 @@ mod tests {
                 request_id: None,
                 action: action.into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("not here".into()),
             }));
         }
@@ -3874,6 +3977,7 @@ mod tests {
             request_id: None,
             action: "## cleanup".into(),
             authority: DecisionAuthority::Tervin,
+            role: None,
             reason: None,
         })]);
         let second = ContextBundle::from_events(&[packet_prompt(&first.to_prompt())]);

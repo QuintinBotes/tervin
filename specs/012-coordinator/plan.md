@@ -4,6 +4,12 @@
 
 **Input**: `specs/012-coordinator/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`), and again at `9b06f82f` on `wave-4-012-coordinator` (cut from `v3-p4-models` at `74c3a12a`, waves 0, 1 and 3) on 2026-11-17.
 
+## US3 re-planned (2026-12-17)
+
+D17 to D19 and the tool line are re-planned in [replan-us3.md](replan-us3.md), reviewed once
+(`reviews/replan-us3-review.md`) and built; it supersedes this plan for US3 (T017 to T022) where
+they differ, D1's "no flag" included. Every "not enforced yet" below describes the tree before it.
+
 ## Round 3 and the cap (2026-11-17)
 
 Round 3 ran on 2026-11-17 against `efa1f067` and is on record in

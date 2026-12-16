@@ -326,17 +326,15 @@ describe("the words a refusal is named with", () => {
       join(REPO, "crates/agent-runtime/src/handoff.rs"),
       "utf8",
     );
-    // Read out of `phrase()` rather than out of the file at large: these two literals
-    // are also what the reader matches, so a copy of them somewhere else in that file
-    // would not be the pair this table has to agree with.
+    // Read out of `phrase()` because these are the literals the reader matches.
     const phrases = [...handoff.matchAll(/Self::(\w+) => Some\("([^"]+)"\)/g)];
-    expect(phrases.length, "handoff.rs no longer writes gate phrases the way this reads them").toBe(2);
+    expect(phrases.length, "handoff.rs no longer writes gate phrases the way this reads them").toBe(3);
 
     const rust = new Map(phrases.map(([, variant, phrase]) => [variant, phrase]));
     expect(REFUSED_BY.tervin_rules).toBe(rust.get("TervinRules"));
+    expect(REFUSED_BY.role).toBe(rust.get("Role"));
     expect(REFUSED_BY.runtime).toBe(rust.get("Runtime"));
-    // The third has no phrase over there, on purpose: it exists for a line that matched
-    // neither, so this side names the absence rather than picking a gate.
+    // An unattributed line matched no gate, so this side names the absence.
     expect(handoff).toContain("Self::Unattributed => None");
     expect(REFUSED_BY.unattributed).toBe("stopped by a gate the briefing did not name");
   });
