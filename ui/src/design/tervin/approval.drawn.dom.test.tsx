@@ -24,7 +24,7 @@ function request(): api.ApprovalRequest {
     host: "local",
     thread_id: "thr1",
     actor: "claude-code",
-    risk: { level: "high", categories: [], reasons: [], side_effects: [], matched_rule: null },
+    risk: { level: "high", categories: [], reasons: [], side_effects: [], matched_rule: null, enforceable: true },
     reason: "Only a person may answer this.",
     interceptable: true,
     created_at: "2026-01-01T00:00:00Z",
