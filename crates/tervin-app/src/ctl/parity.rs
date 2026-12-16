@@ -350,7 +350,7 @@ mod tests {
     }
 
     fn in_pane(id: &str) -> bool {
-        id == "agent.approve" || PANE_PREFIXES.iter().any(|p| id.starts_with(p))
+        id.starts_with("approval.") || PANE_PREFIXES.iter().any(|p| id.starts_with(p))
     }
 
     #[test]
