@@ -1874,9 +1874,10 @@ finished rows leave the live grid**, so only the running Block is in it. `term.c
 the only call in xterm's public surface that removes scrollback, and it is what the
 prototype uses.
 
-Three files are the whole of it and nothing in the shipped tree imports them:
-`ui/src/terminal/wellc.ts` reads the buffer, `ui/src/terminal/WellColumn.tsx` draws the
-column, and `ui/src/terminal/wellc-probe.ts` is the instrument. The six scenarios are the
+Three files were the whole of it: `ui/src/terminal/wellc.ts` reads the buffer,
+`ui/src/terminal/WellColumn.tsx` drew the column, and `ui/src/terminal/wellc-probe.ts` was the
+instrument. The last two were deleted with spec 049 (`16c465d2`); `wellc.ts` stayed, as the
+reader the command cards take their rows through. The numbers below are kept as measured. The six scenarios are the
 second `describe` in `tests/e2e/well.e2e.ts`, beside form A's, so the two forms were read on
 one machine, on one commit, in one run.
 
