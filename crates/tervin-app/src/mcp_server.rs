@@ -613,7 +613,7 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
                 Ok(block_engine::run::Verification::EndMismatch {
                     checked, detail, ..
                 }) => format!(
-                    "Ends short of its record: {detail}. All {checked} row(s) present \
+                    "The end does not match its record: {detail}. All {checked} row(s) present \
                      verify against each other; what disagrees is where the ledger ends."
                 ),
                 Err(e) => return failure(format!("Tervin could not read its ledger: {e}")),
@@ -1315,7 +1315,10 @@ mod tests {
             .unwrap();
         let answer = call_tool(&store, &nobody(), "tervin_verify_ledger", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
-        assert!(body.starts_with("Ends short of its record"), "{body}");
+        assert!(
+            body.starts_with("The end does not match its record"),
+            "{body}"
+        );
         assert!(
             body.contains("row 3 as its last, and row 1 is last now"),
             "{body}"

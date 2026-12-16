@@ -698,7 +698,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
-| Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
+| Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
 | Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |

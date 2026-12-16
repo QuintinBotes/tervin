@@ -523,7 +523,7 @@ export const STRINGS = {
   "ledger.seal.state.endMismatch": "end does not match",
   "ledger.seal.detail.endMismatch": "the last row is not the recorded end",
   "ledger.seal.why.endMismatch":
-    "Every row present agrees with the one before it, and the ledger's record of its last row names a different end.",
+    "Every row present agrees with the one before it, and the ledger's record of its last row is missing or names a different end.",
   "ledger.endMismatch.empty": "The end does not match: {detail}.",
   "ledger.endMismatch":
     "The end does not match: {detail}. {n, plural, one {The # row present verifies.} other {The # rows present verify.}}",

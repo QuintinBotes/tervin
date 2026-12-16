@@ -37,9 +37,9 @@ const PREVIEW_CHARS: usize = 2000;
 /// tampered with. Refusing the file says the true thing instead, which is that this
 /// build is older than the one that wrote it.
 ///
-/// **Three is the ledger's recorded end (`runs_head`, #155).** A build without it would
-/// append past the recorded end without moving it, and this build would then report every
-/// such append as a ledger that does not end where it recorded.
+/// **Three is the ledger's recorded end (`runs_head`, #155)**, whose one-off step records
+/// the end of a ledger written before it. A trigger in the file moves it, so an older
+/// process that already had the file open moves it with each append as well.
 const SCHEMA_VERSION: i64 = 3;
 
 /// The version a database written before versioning existed is taken to be at.
@@ -635,14 +635,30 @@ impl Store {
             END;
 
             -- The row the ledger recorded as its last (#155). A chain cut at its tail
-            -- still agrees with itself, so the end is kept beside it and moved in the
-            -- same transaction as each append. One row, or none before the first append.
+            -- still agrees with itself, so the end is kept beside it. One row, or none
+            -- before the first append.
             CREATE TABLE IF NOT EXISTS runs_head (
                 only    INTEGER PRIMARY KEY CHECK (only = 1),
                 seq     INTEGER NOT NULL,
                 run_id  TEXT NOT NULL,
                 hash    TEXT NOT NULL
             );
+            -- Moved by the database rather than by `append_run`, so a writer that knows
+            -- nothing of the record (a schema-2 build already holding the file open)
+            -- moves it too, inside its own insert. Moved only from the row it names, all
+            -- three fields, so an append after a cut or an edit keeps the evidence.
+            CREATE TRIGGER IF NOT EXISTS runs_move_head
+                AFTER INSERT ON runs
+            BEGIN
+                UPDATE runs_head SET seq = NEW.seq, run_id = NEW.id, hash = NEW.hash
+                 WHERE only = 1
+                   AND seq = NEW.seq - 1
+                   AND run_id = (SELECT id FROM runs WHERE seq = NEW.seq - 1)
+                   AND hash = (SELECT hash FROM runs WHERE seq = NEW.seq - 1);
+                INSERT INTO runs_head (only, seq, run_id, hash)
+                SELECT 1, NEW.seq, NEW.id, NEW.hash
+                 WHERE NEW.seq = 1 AND NOT EXISTS (SELECT 1 FROM runs_head);
+            END;
             "#,
         )?;
 
@@ -2176,14 +2192,6 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        // Moved only from the tail it names. A record left behind by a cut stays where it
-        // is, so the append after the cut does not write over the evidence of it.
-        let end: Option<(i64, String)> = tx
-            .query_row("SELECT seq, hash FROM runs_head WHERE only = 1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .optional()?;
-        let end_is_the_tail = end == tail;
         let (seq, prev_hash) = match tail {
             Some((last_seq, last_hash)) => (last_seq + 1, last_hash),
             None => (1, crate::run::GENESIS.to_string()),
@@ -2222,14 +2230,6 @@ impl Store {
                 run.spec_hash,
             ],
         )?;
-        if end_is_the_tail {
-            tx.execute(
-                "INSERT INTO runs_head (only, seq, run_id, hash) VALUES (1, ?1, ?2, ?3)
-                 ON CONFLICT (only) DO UPDATE
-                 SET seq = excluded.seq, run_id = excluded.run_id, hash = excluded.hash",
-                params![seq, run.id.as_str(), hash],
-            )?;
-        }
         tx.commit()?;
 
         Ok(crate::run::SealedRun {
@@ -3666,6 +3666,68 @@ mod ledger_tests {
             panic!("an emptied ledger verified intact");
         };
         assert_eq!((checked, recorded_seq, last_seq), (0, Some(50), None));
+    }
+
+    #[test]
+    fn an_append_keeps_a_recorded_end_that_names_another_row() {
+        // Review finding 1: the append compared seq and hash only, so a record whose run id
+        // had been changed was written over by the next append and read intact again.
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        Connection::open(dir.path().join("workspace.sqlite3"))
+            .unwrap()
+            .execute_batch("UPDATE runs_head SET run_id = 'other';")
+            .unwrap();
+        store.append_run(&run("whoami")).unwrap();
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            Verification::EndMismatch { .. }
+        ));
+    }
+
+    #[test]
+    fn a_row_appended_by_a_writer_that_knows_nothing_of_the_end_still_moves_it() {
+        // Review finding 2: a schema-2 process already holding the file open appends with
+        // no knowledge of `runs_head`, and a legitimate ledger read as ending short.
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        let tail = store.all_runs().unwrap().pop().unwrap();
+        let mut older = run("written by an older build");
+        older.id = older.marked_id();
+        let hash = older.seal(&tail.hash);
+        Connection::open(dir.path().join("workspace.sqlite3"))
+            .unwrap()
+            .execute(
+                "INSERT INTO runs (id, seq, actor_kind, actor_name, intent, cwd, repo_root,
+                                   branch, started_at, ended_at, exit_code, outcome, gate,
+                                   prev_hash, hash)
+                 VALUES (?1, 4, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    older.id.as_str(),
+                    older.actor.kind(),
+                    older.actor.name(),
+                    older.intent,
+                    older.cwd,
+                    older.repo_root,
+                    older.branch,
+                    rfc3339(&older.started_at),
+                    rfc3339(&older.ended_at),
+                    older.exit_code,
+                    older.outcome.as_str(),
+                    older.gate.as_str(),
+                    tail.hash,
+                    hash,
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 4 }
+        );
     }
 
     #[test]
