@@ -393,13 +393,14 @@ export const STRINGS = {
     "The palette, search, Settings and the rest. These hold the keyboard already, so Escape is a binding here and a bare letter still is not.",
   "keymap.scope.composer": "In an agent composer",
   "keymap.scope.composer.hint": "The prompt box on the Agents surface.",
+  "keymap.scope.approval": "In a pane drawing an approval",
+  "keymap.scope.approval.hint":
+    "A pane whose agent is waiting on a request Tervin can still stop. The terminal's keys work here too. Only a refusal is bound: allowing takes a press on the card.",
 
   "keymap.none.searchNext":
     "Nothing dispatches it. Stepping through matches exists only inside the search overlay, on Enter and ⇧Enter.",
   "keymap.none.searchPrev":
     "Nothing dispatches it. ⇧Enter steps backwards inside the search overlay.",
-  "keymap.none.agentApprove":
-    "Nothing dispatches it. A request is answered where it is shown: the approval sheet, the inspector's Thread card, or the queue on the Agents surface. Answering is several decisions, not one (deny, edit and run, approve once, for this workspace, or for this task), and a chord would have to pick one without saying which.",
   "keymap.none.agentMode":
     "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs under an agent profile, which ⇧⌘P opens.",
   "keymap.component.composerSend":
@@ -2987,7 +2988,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // The keyboard: a chord that does nothing, said as doing nothing.
   "keymap.none.searchNext",
   "keymap.none.searchPrev",
-  "keymap.none.agentApprove",
   "keymap.none.agentMode",
   "keymap.component.composerSend",
   "keymap.component.composerRoute",

@@ -2793,7 +2793,8 @@ export function hintKey(paneId: string, event: KeyboardEvent): boolean {
   const handles = handlesByPane.get(paneId);
   const mode = handles?.hints;
   if (!handles || handles.disposed || !mode) return false;
-  if (keyContextFor(event.target as Element | null, useWorkspace.getState()) !== "terminal") {
+  const context = keyContextFor(event.target as Element | null, useWorkspace.getState());
+  if (context !== "terminal" && context !== "approval") {
     return false;
   }
   const letter = /^[a-z]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
@@ -2951,7 +2952,8 @@ export function scrollbackKey(paneId: string, event: KeyboardEvent): boolean {
   // The pattern field is a text input with focus. While it is open the keys are its,
   // including the letters that are motions everywhere else in the mode.
   if (mode.searching) return false;
-  if (keyContextFor(event.target as Element | null, useWorkspace.getState()) !== "terminal") {
+  const context = keyContextFor(event.target as Element | null, useWorkspace.getState());
+  if (context !== "terminal" && context !== "approval") {
     return false;
   }
 

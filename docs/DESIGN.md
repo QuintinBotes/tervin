@@ -400,15 +400,18 @@ bound now, so each reaches the program in the pane. A stored override for `surfa
 carried to `surface.diagnostics` by `RENAMED_ACTIONS`. Reset font size is on `⇧⌘0`.
 
 **Two rows left this table with spec 20.15, because nothing dispatched them:** `⇧⌘A` for Approve and
-`⇧⇥` for Cycle agent mode, both `where: "none"` in `ACTION_STATUS`. A shortcut table is the first
+`⇧⇥` for Cycle agent mode, both `where: "none"` in `ACTION_STATUS`. Spec 048 T049 then deleted
+`agent.approve` from the keymap: no chord approves. A shortcut table is the first
 place an implementer looks for what the product can do, which is where fake feature parity does the
 most damage. Every action is in the palette, and a palette row for an action nothing dispatches
 **says the reason rather than closing in silence**. Mouse support is additive.
 
-**An approval is answered by a press on its button, and no chord answers it.** The brief draws
-`⌘⏎` on Allow once and `⌘.` on Deny. `design/tervin/ApprovalCard.tsx` draws no key cap and binds no
-chord: the pane refuses typing while the card is drawn, and the chords wait for a review that has
-not run. `⌘.` is already Interrupt the current turn.
+**The keyboard refuses an approval and never allows one.** In a pane drawing a request Tervin can
+still stop, `⌘.` is Deny the request in this pane (`approval.deny`, in the `approval` scope); anywhere
+else it is Interrupt the current turn. Allowing takes a press on the card's button, by the owner's
+decision, so the brief's `⌘⏎` on Allow once is not bound and `design/tervin/ApprovalCard.tsx` draws no
+key cap. The pane refuses typing while the card is drawn, so Return reaches neither the shell nor the
+agent's own prompt. A request Tervin cannot stop, or whose hold has run out, is not denied by `⌘.`.
 
 **Focus is `outline: 2px solid` the ring at `outline-offset: 2px`, and it is not suppressed.** That
 is the page's `:focus-visible` rule in `tervin/app.css`, in `--ring`. The stock components draw

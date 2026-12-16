@@ -225,7 +225,10 @@ describe("Keymap", () => {
     // palette opened on it everywhere else, and the redrawn sidebar's Search row names ⌘K
     // from inside the Terminal surface, where that promise was false. `terminal.clear`
     // moved to ⇧⌘K and ⌘K opens the palette in every context.
-    const DELIBERATE: Record<string, string[]> = {};
+    //
+    // ⌘. is one, decided with the owner (spec 048 T039): in a pane drawing an approval it
+    // denies that request, and everywhere else it interrupts the turn.
+    const DELIBERATE: Record<string, string[]> = { "mod+.": ["agent.stop", "approval.deny"] };
     const byChord = new Map<string, string[]>();
     const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
@@ -252,6 +255,26 @@ describe("Keymap", () => {
     const escape = key("Escape", { code: "Escape" });
     expect(map.resolve(escape, "overlay")).toBe("overlay.close");
     expect(map.resolve(escape, "terminal")).toBeNull();
+  });
+
+  it("a_pane_drawing_an_approval_keeps_the_terminals_keys_and_adds_only_the_denial", () => {
+    onApple();
+    const map = new Keymap([
+      { id: "deny", label: "Deny", keys: "mod+.", when: "approval" },
+      { id: "stop", label: "Stop", keys: "mod+.", when: "global" },
+      { id: "clear", label: "Clear", keys: "mod+shift+k", when: "terminal" },
+      { id: "seq", label: "Seq", keys: "mod+a b", when: "approval" },
+      { id: "all", label: "All", keys: "mod+a", when: "terminal" },
+    ]);
+    const period = key(".", { meta: true });
+    expect(map.resolve(period, "approval")).toBe("deny");
+    expect(map.resolve(period, "terminal")).toBe("stop");
+    expect(map.resolve(key("k", { meta: true, shift: true }), "approval")).toBe("clear");
+    expect(map.activeIn("approval").map((b) => b.id)).toEqual(["deny", "seq", "clear", "all"]);
+    // A terminal chord and an approval sequence starting with it meet in the pane.
+    expect(map.conflicts()).toContainEqual(
+      expect.objectContaining({ ids: ["all", "seq"], kind: "prefix" }),
+    );
   });
 
   it("returns null for an unbound chord", () => {
@@ -350,7 +373,6 @@ describe("Keymap", () => {
       "block.next",
       "block.prev",
       "agent.profile",
-      "agent.approve",
       "agent.stop",
       "agent.mode",
     ]) {

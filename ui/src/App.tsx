@@ -40,6 +40,8 @@ import {
   describeHost,
   inspectorVisible,
   keyContextFor,
+  keyedApproval,
+  paneHoldsApproval,
   newPaneCwd,
   panePlaces,
   profileAppearance,
@@ -1133,9 +1135,19 @@ export default function App() {
     [s.keybindings, s.customKeybindings],
   );
 
+  // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
+  // its repeats must not deny the request drawn next, nor interrupt the agent once none is.
+  const denyHeld = useRef(false);
+
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
       const store = useWorkspace.getState();
+      if (!e.repeat) denyHeld.current = false;
+      else if (denyHeld.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
 
       // A chord being recorded in Settings is a name, not an instruction. Nothing here
       // may answer it: Settings is an overlay, `resolve` falls back to the global
@@ -1228,7 +1240,10 @@ export default function App() {
           return;
         }
         const completed = keymap.resolveWithPrefix(pending, e, context);
-        if (completed && dispatchBinding(completed, pane)) {
+        // A denial is one fresh press on the request in view, never the end of a sequence
+        // begun while another request was drawn.
+        const denial = completed && (completed.action ?? completed.id) === "approval.deny";
+        if (completed && !denial && dispatchBinding(completed, pane)) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -1248,6 +1263,7 @@ export default function App() {
         // Only a handled action consumes the key. Anything else falls through to
         // the program in the pane, which is what keeps vim and emacs usable.
         if (dispatchBinding(hit, pane)) {
+          if ((hit.action ?? hit.id) === "approval.deny") denyHeld.current = true;
           e.preventDefault();
           e.stopPropagation();
         }
@@ -3903,6 +3919,12 @@ export function dispatchAction(
         if (!performable) s.pushNotice(reading.refusal);
         return "held";
       }
+      // The pane refuses typing while it draws an approval, and a chord's bytes are typing:
+      // `y\r` would answer the agent's own prompt under the card.
+      if (pane && paneHoldsApproval(s, pane)) {
+        if (!performable) s.pushNotice(t("approvalCard.keysHeld"));
+        return "held";
+      }
       if (!pane || !submitToPane(pane, reading.text)) {
         if (!performable) {
           s.pushNotice(
@@ -4183,11 +4205,15 @@ export function dispatchAction(
       // rejects, and pressing one is deliberate in a way a stray chord is not.
       else s.pushNotice(t("app.notice.noThreadToInterrupt"));
       return "done";
-    // `agent.approve` is deliberately absent, and `ACTION_STATUS` carries the sentence
-    // a row shows instead of a chord. It switched surface here — under an approval
-    // sheet that is already covering the screen whenever there is a request to answer —
-    // so the keystroke was consumed, nothing was approved, and the product's one surface
-    // whose whole point is that a gate is real said nothing at all.
+    case "approval.deny": {
+      // Read from where the keyboard is, not from `pane`: a custom chord pressed in a
+      // composer, or a palette row, must not answer the active pane's request unseen.
+      const request = keyedApproval(document.activeElement, s);
+      if (!request) return "unhandled";
+      void s.resolveApproval(request.id, { outcome: "deny", reason: "Denied by the user." });
+      return "done";
+    }
+    // No action approves: allowing takes a press on the card (the owner, 2026-12-10).
     case "agent.profile":
       // The menu the key cap is drawn in, not Settings. Toggled rather than opened, so
       // the chord that summons it also dismisses it.

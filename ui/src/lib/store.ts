@@ -1959,6 +1959,33 @@ export function paneHoldsApproval(state: WorkspaceState, paneId: string): boolea
 }
 
 /**
+ * The one request Cmd+. would deny from the keyboard at `target`, or null.
+ *
+ * Only the request the card shows (the pane's first), only while the keyboard is in that
+ * pane's grid or on that card, and only when a refusal still reaches the agent: a request
+ * Tervin cannot stop, a deadline passed or unreadable, a dialog in the pane, or any overlay
+ * makes it null, and Cmd+. is then Interrupt as anywhere else. Read from the focused element
+ * at the moment of the key, so a press can never answer a request in a pane it is not in.
+ */
+export function keyedApproval(
+  target: Element | null,
+  state: WorkspaceState,
+): api.ApprovalRequest | null {
+  if (!target || state.surface !== "terminal" || overlayOpen(state)) return null;
+  const grid = target.classList.contains("xterm-helper-textarea");
+  if (!grid && !target.closest("[data-approval-card]")) return null;
+  const paneId = target.closest("[data-pane]")?.getAttribute("data-pane");
+  if (!paneId) return null;
+  const threadId = state.panes[paneId]?.threadId ?? null;
+  const request = approvalsForThread(state.pendingApprovals, threadId)[0];
+  if (!request?.interceptable) return null;
+  // Strictly before the deadline, and an unreadable one counts as passed: a refusal that may
+  // not arrive is not offered on a key (`answerStillReaches` leans the other way on purpose).
+  if (request.holds_until && !(Date.parse(request.holds_until) > Date.now())) return null;
+  return request;
+}
+
+/**
  * The request the modal sheet is about: the first one no pane is drawing.
  *
  * A request whose Thread runs in a pane is answered in that pane (`ApprovalCard`), and the
@@ -2050,7 +2077,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
 }
 
 /**
- * Which of the keymap's four contexts a keystroke aimed at an element resolves in.
+ * Which of the keymap's five contexts a keystroke aimed at an element resolves in.
  *
  * This was an expression inside `App`'s key handler, and it moved here the moment a
  * second reader appeared: the hint bar names the bindings in force, which means asking
@@ -2061,7 +2088,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
  *
  * An overlay wins over whatever holds focus, because `overlayOpen` is the single guard
  * and a pane can still be the document's active element underneath a dialog. Below
- * that the element decides: inside a pane is `terminal`, any other text field is
+ * that the element decides: a pane's grid or card while it draws a request Cmd+. may deny
+ * is `approval` (`keyedApproval`), inside a pane is `terminal`, any other text field is
  * `composer`, and everything else is `global`.
  *
  * **"Inside a pane" is not the same as "on the well", and the difference is a text
@@ -2081,6 +2109,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
  */
 export function keyContextFor(target: Element | null, state: WorkspaceState): KeyContext {
   if (overlayOpen(state)) return "overlay";
+  if (keyedApproval(target, state)) return "approval";
   const field = target?.tagName === "TEXTAREA" || target?.tagName === "INPUT";
   const grid = target?.classList.contains("xterm-helper-textarea") ?? false;
   if (target?.closest(".terminal-surface")) return field && !grid ? "composer" : "terminal";

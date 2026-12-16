@@ -3,9 +3,9 @@
  *
  * **It takes no focus and is not an overlay.** The pane it sits in refuses typing while it
  * is drawn (`paneHoldsApproval` in `lib/store.ts`), so plain Return reaches neither the
- * shell nor this card: an answer is a press on one of its buttons and nothing else. The
- * chords the design draws on those buttons wait for a review that has not run, so no key
- * cap is drawn and no chord answers.
+ * shell nor this card. The keyboard only refuses (the owner, 2026-12-10): Cmd+. denies the
+ * request this card shows (`keyedApproval`), and allowing takes a press on a button. No key
+ * cap is drawn: Cmd+. is named in the hint bar and the keyboard reference.
  *
  * It answers through `resolveApproval`, the call the modal sheet makes, so a decision is one
  * call site and one audit row however many places draw the request.
@@ -67,6 +67,15 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
     return () => clearInterval(timer);
   }, []);
 
+  // Drawn again the moment a hold runs out, so the card says it is too late when Cmd+. stops
+  // denying, rather than up to a minute after.
+  useEffect(() => {
+    const left = Date.parse(request.holds_until ?? "") - Date.now();
+    if (!(left > 0)) return;
+    const timer = setTimeout(() => setNow(Date.now()), left + 1);
+    return () => clearTimeout(timer);
+  }, [request.holds_until]);
+
   const agent = request.actor;
   const held = request.interceptable;
   const reaches = answerStillReaches(request, now);
@@ -87,7 +96,10 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
   }
 
   return (
-    <div className="tv flex max-h-[60%] flex-none flex-col gap-1.5 overflow-auto px-3 pt-1 pb-3">
+    <div
+      data-approval-card
+      className="tv flex max-h-[60%] flex-none flex-col gap-1.5 overflow-auto px-3 pt-1 pb-3"
+    >
       <section
         aria-label={held ? t("approvalCard.heading") : t("approvalCard.headingObserved")}
         data-testid="approval-card"

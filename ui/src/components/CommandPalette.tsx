@@ -220,9 +220,9 @@ export interface Entry {
    *
    * It occupies the row's right-hand column *instead of* {@link hint}, never beside it,
    * and that is a decision rather than a layout constraint. The column is one thing per
-   * row, and for a refused row the honest thing to put in it is the reason: `agent.approve`
-   * carries ⇧⌘A, and printing that chord would be an instruction to press a key that
-   * approves nothing.
+   * row, and for a refused row the honest thing to put in it is the reason: `search.next`
+   * carries ⌘G, and printing that chord would be an instruction to press a key that
+   * finds nothing.
    *
    * Shortened to what the column can hold — {@link openingSentence} — because pressing
    * the row is what puts the whole reason on screen, as a notice. Matched by {@link rank}

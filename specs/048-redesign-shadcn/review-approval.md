@@ -1,18 +1,60 @@
 # The inline approval: what was read, and the review that is owed
 
-## T039: the adversarial review has not run
+## T039: the review, and what was built (2026-12-16)
 
-The plan's T039 asks for a written plan and an adversarial Codex review before the approval
-chords (Cmd+Return to allow once, Cmd+. to deny) are bound. That review has not run: the
-Codex call is refused to the session that built phase 3. So, on the owner's decision:
+The owner decided first (OWNER-BATCH.md, 2026-12-10): the keyboard only denies (Cmd+.), and
+allowing takes a click. The plan reviewed is `specs/feat-approval-keys/plan.md`. Codex
+(gpt-6.3-astra, read-only) answered NO-GO with twelve findings on the approval part and GO on
+#702. What was done with each:
 
-- The card in the pane answers with two buttons, Allow once and Deny, and a "More answers"
-  menu for the wider scopes a request offers. No key cap is drawn on any of them.
-- No chord answers a pending request. `no_chord_answers_a_pending_permission_request` in
-  `ui/src/app.keybindings.dom.test.tsx` is unedited and green.
-- T047's chord tests and T049 (the `approval` key context) are blocked on this review.
+1. P1, a focused Allow button or a "More answers" item activated by Return or Space. Not
+   changed: it predates this work, and a button reached with Tab and pressed is the explicit
+   action, as `docs/ACCESSIBILITY.md` promises ("its buttons are reached with Tab like any
+   others"). Requiring a pointer would take the keyboard route to Allow away entirely. Left
+   for the owner.
+2. P1, a custom `terminal.sendText` chord typing `y\r` into a pane under its card. Fixed:
+   the action is refused while the pane draws an approval, with the card's sentence.
+   `a_custom_text_chord_does_not_type_into_a_pane_holding_an_approval`.
+3. P1, Cmd+. held down denying the next request, then interrupting. Fixed: after a denial
+   from the keyboard, repeats are consumed until a fresh press.
+   `two_requests_in_one_pane_are_denied_one_press_at_a_time`.
+4. P1, a custom chord for `approval.deny` in another scope denying the active pane's request
+   from a composer. Fixed: the dispatch reads the request from the focused element
+   (`keyedApproval(document.activeElement, ...)`), never from the active pane.
+   `a_custom_deny_chord_pressed_outside_the_pane_denies_nothing`, `cmd_period_outside_the_pane_does_not_deny`.
+5. P1, a two-chord sequence for `approval.deny` completing against a request drawn after its
+   first chord. Fixed: a denial is never dispatched as the end of a sequence.
+6. P2, a pending prefix swallowing Cmd+.: the press ends the prefix and the next press denies.
+   Not changed; every binding behaves so after a broken sequence.
+7. P2, the scope fallback: fixed. `approval` reads its own table, then the terminal's, then
+   the global one in `resolveBinding`, `prefixFor`, `resolveWithPrefix` and `activeIn`;
+   `conflicts` treats approval and terminal as meeting; hint mode and vi-mode scrollback
+   accept the `approval` context. `a_pane_drawing_an_approval_keeps_the_terminals_keys_and_adds_only_the_denial`.
+8. P2, a dialog inside the pane (the multi-line paste confirmation). Fixed: the context is
+   only the pane's grid textarea or the card itself, so a dialog's button in the pane is
+   `terminal` and Cmd+. there interrupts.
+9. P2, a hold running out while the card still says the agent waits. Fixed: the key only
+   denies strictly before `holds_until`, an unreadable deadline counts as passed, and the
+   card draws again the moment the hold runs out.
+   `an_expired_hold_does_not_offer_an_answer_that_would_not_reach_the_agent`,
+   `an_unreadable_deadline_is_not_denied_by_cmd_period`.
+10. P2, Return in the token-limit field raising the limit. Not changed: it predates this work
+    and changes a budget, not an approval.
+11. P2, Cmd+. while the sheet shows interrupts the selected Thread. Not changed: it predates
+    this work, and T039 scoped the approval context to "no overlay is open". The sheet keeps
+    its keyboard path to "Don't run it" (first in the Tab order).
+12. P3, tests that could pass without the action: the approval context is pressed in a real
+    pane drawing a request in `app.keybindings.dom.test.tsx`, and the inline tests assert
+    the exact id and outcome, no interrupt, and no bytes written.
 
-What the review should cover when it runs is T039's list in `tasks.md`, unchanged.
+So: `approval.deny` (Cmd+.) in a new `approval` scope; `agent.approve` (Shift+Cmd+A) deleted;
+no chord allows; Cmd+Return reaches the pane, which refuses it.
+
+T050: the sheet stays its own dialog element holding the request no pane draws. A Base UI
+Dialog would take Escape and an outside press as a dismissal and move focus on its own
+terms, and the card lacks what the sheet carries for such a request (the risk and gate
+badges, a step's editable line, the facts, the socket row, the move to the inspector or
+queue). The review read this as sound.
 
 ## T046: whose sentence `ApprovalRequest.reason` is
 
