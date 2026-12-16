@@ -133,6 +133,9 @@
 //!  - **The Block started after the dispatch and inside [`CLAIMABLE_FOR_MS`].**
 //!  - **Nothing has claimed it already.** One dispatch attributes at most one Block, ever.
 //!
+//! And a dispatch whose line ran with words before it, as a line left at the prompt makes it,
+//! is retired by that Block rather than left for a later one of its own line (#666).
+//!
 //! **What that leaves, stated rather than left to be found.** One thing, bounded by the
 //! window, by the pane and by consumption, and not zero: a person typing the byte-identical
 //! line at that same prompt, into the gap between the write and the shell announcing it,
@@ -572,10 +575,37 @@ impl PendingOrigins {
 
     /// The first half of [`Self::claim`]: the dispatch this Block is, held for it, taken where
     /// Blocks finish and in their order (#306), and never waiting there.
+    ///
+    /// The first dispatch written to this pane before the Block started is the one its shell
+    /// ran first. One that ran with words before it (a line left at the prompt) is retired, so
+    /// a later Block of its own line cannot take it (#666).
     pub fn reserve(&self, block: &Block) -> Option<Reserved> {
         // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
         // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
+        let first = origins.iter().position(|origin| {
+            !origin.reserved
+                && origin.pane_id.as_deref() == Some(block.pane_id.as_str())
+                && origin.at <= block.started_at
+        });
+        // Its line run with something before it, as a line left at the prompt makes it. One still
+        // being written may not have reached the shell yet.
+        // shortcut: only that shape is retired, since an unknown command run first (a person's
+        // type-ahead, an evicted dispatch) would cost the next dispatch its name; retire any
+        // mismatch once the shell reports which bytes started a Block.
+        let ran_as_another = |origin: &Origin| {
+            let line = block.command.trim();
+            !origin.writing && line != origin.command && line.ends_with(origin.command.as_str())
+        };
+        if let Some(at) = first.filter(|&at| ran_as_another(&origins[at])) {
+            if let Some(retired) = origins.remove(at) {
+                tracing::info!(
+                    "the dispatch of `{}` ran as `{}`, so no later Block is it",
+                    retired.command,
+                    block.command.trim()
+                );
+            }
+        }
         let at = origins
             .iter()
             .position(|origin| !origin.reserved && origin.fits(block))?;
@@ -824,6 +854,28 @@ mod tests {
             );
         }
         assert!(origins.unpark("req_0").is_some());
+    }
+
+    #[test]
+    fn a_dispatch_that_ran_as_another_command_is_not_a_later_ones() {
+        // #666: `echo ` was left at the prompt, so the trigger's `pwd` ran as `echo pwd`; the
+        // person's own `pwd` a moment later is not the trigger's.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.gated_for_trigger("Rust error", "pwd", "/tmp/p", None, at);
+        origins
+            .write_in_order(pane.as_str(), Some(id), || Ok::<(), ()>(()))
+            .unwrap();
+        let ran = tervin_core::now();
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "echo pwd", "/tmp/p", ran, 1)),
+            None
+        );
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "pwd", "/tmp/p", ran, 2_000)),
+            None
+        );
     }
 
     #[test]
