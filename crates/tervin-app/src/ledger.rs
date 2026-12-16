@@ -222,14 +222,34 @@ pub fn record_block(
     let Some(ended_at) = block.ended_at else {
         return Ok(None);
     };
+    record_claimed(store, origins.claim(block), block, ended_at).map(Some)
+}
 
-    // One claim, answering two columns. A dispatch is spent when it is claimed, so asking
-    // twice would let this row take one dispatch's name and a different dispatch's gate —
-    // a pair of facts that never happened together.
-    let claimed = origins.claim(block);
+/// [`record_block`], with the claim taken by the caller in the order the shell finished its
+/// Blocks (#306): a claim taken on a worker that races another takes the older dispatch.
+pub fn record_claimed_block(
+    store: &Store,
+    claimed: Option<crate::origin::Claimed>,
+    block: &Block,
+) -> Result<Option<RunId>, block_engine::StoreError> {
+    let Some(ended_at) = block.ended_at else {
+        return Ok(None);
+    };
+    record_claimed(store, claimed, block, ended_at).map(Some)
+}
+
+/// One claim, answering two columns. A dispatch is spent when it is claimed, so asking
+/// twice would let this row take one dispatch's name and a different dispatch's gate — a
+/// pair of facts that never happened together.
+fn record_claimed(
+    store: &Store,
+    claimed: Option<crate::origin::Claimed>,
+    block: &Block,
+    ended_at: tervin_core::Timestamp,
+) -> Result<RunId, block_engine::StoreError> {
     let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
     let actor = actor_of(store, block, claimed.map(|c| c.actor));
-    append_block_run(store, block, ended_at, actor, gate).map(Some)
+    append_block_run(store, block, ended_at, actor, gate)
 }
 
 /// Record a command an agent's session ran, once it has finished (#303).

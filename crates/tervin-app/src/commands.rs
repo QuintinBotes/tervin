@@ -1324,12 +1324,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // ever produce was pushed before this event, and taking on a thread
                 // could run after the next command's matches had started queueing.
                 let captures = state.captures.take(&block.id);
-                // Not taken here, unlike the captures above: an origin is spent by
-                // `record_block` and only if a row is actually written, so what crosses
-                // into the thread is the queue rather than an answer read out of it. The
-                // queue is keyed by what was dispatched and not by this Block's id, and
-                // taking early would spend it on a Block whose `upsert` then failed.
-                let origins = state.origins.clone();
+                // Claimed here, in the order the shell finished its Blocks, and not on the
+                // thread below: two of those race, and the later Block could take the older
+                // dispatch of the same line (#306). A claim spent on a Block whose upsert then
+                // fails was still that Block's dispatch.
+                let claimed = block.ended_at.and_then(|_| state.origins.claim(&block));
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
@@ -1344,7 +1343,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             // thread with nobody to return to. It is logged at `warn`
                             // rather than `debug` because a ledger that silently stopped
                             // recording is the one failure this feature cannot tolerate.
-                            if let Err(e) = crate::ledger::record_block(&store, &origins, &block) {
+                            if let Err(e) =
+                                crate::ledger::record_claimed_block(&store, claimed, &block)
+                            {
                                 tracing::warn!(
                                     "block {} ran but could not be recorded in the ledger: {e}",
                                     block.id
@@ -1928,13 +1929,12 @@ pub fn pty_write(
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
     match_may(&state, trigger_match, crate::state::MatchAct::Run)?;
+    // The dispatch reaches the pane before the bytes do, so a command that ends before the
+    // write returns is still its own (#306).
     state
-        .pane_write(&pane, &data)
-        .map_err(|e| CommandError::new("pty_write", e))?;
-    if let Some(origin) = origin {
-        state.origins.written_to_a_pane(pane.as_str(), origin);
-    }
-    Ok(())
+        .origins
+        .write_in_order(pane.as_str(), origin, || state.pane_write(&pane, &data))
+        .map_err(|e| CommandError::new("pty_write", e))
 }
 
 #[tauri::command]
@@ -16520,6 +16520,49 @@ mod tests {
         ) {
             let origin = allowed.origin.expect("the gate recorded no dispatch");
             origins.written_to_a_pane(pane.as_str(), origin);
+        }
+
+        #[test]
+        fn blocks_claimed_in_the_order_they_finished_keep_their_own_dispatch_however_they_are_written(
+        ) {
+            // #306, item 2: two triggers send one line to one pane; each Block's row was
+            // written by a worker of its own, and the second's could claim the first's
+            // dispatch. The claim is taken as each Block finishes, so write order is free.
+            let (rules, store, origins) = gate();
+            let pane = tervin_core::PaneId::new();
+            for name in ["First", "Second"] {
+                let allowed = evaluate_action(
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    "cargo fmt",
+                    "/Users/dev/proj",
+                    Asker::Trigger(name),
+                    rules_engine::Ground::default(),
+                );
+                submitted(&origins, &pane, &allowed);
+            }
+            let first = ran(&pane, "cargo fmt", "/Users/dev/proj");
+            let second = ran(&pane, "cargo fmt", "/Users/dev/proj");
+            let (one, two) = (origins.claim(&first), origins.claim(&second));
+            crate::ledger::record_claimed_block(&store, two, &second).unwrap();
+            crate::ledger::record_claimed_block(&store, one, &first).unwrap();
+            let named = |block: &block_engine::Block| {
+                store
+                    .recent_runs(2)
+                    .unwrap()
+                    .into_iter()
+                    .find(|r| r.run.block_id.as_ref() == Some(&block.id))
+                    .map(|r| r.run.actor)
+            };
+            let trigger = |name: &str| {
+                Some(block_engine::run::Actor::Trigger {
+                    name: name.to_string(),
+                })
+            };
+            assert_eq!(named(&first), trigger("First"));
+            assert_eq!(named(&second), trigger("Second"));
         }
 
         #[test]

@@ -45,7 +45,18 @@ read stays `Unreadable`.
 Not covered: Muse's agent tool calls are not Blocks at all (no `CommandStarted`), so they
 get no Run here.
 
-## #306 / #307
+## #306: the origin join
 
-See the issue comments: each standing finding asks for an ordering boundary per pane and
-a dispatch identity through `pty_write`. Attempted only if time allows.
+- Item 1 (sealed before the origin exists): `pty_write` promotes a trigger's or step's
+  dispatch before the bytes go, as being written (`PendingOrigins::write_in_order`), and
+  settles it written or withdrawn after; a claim waits for a dispatch still being written,
+  as the socket route's already did (#586).
+- Item 2 (claimed out of shell order): both routes file and write under one lock
+  (`PendingOrigins::in_order`), so dispatches are filed in the order their bytes reach the
+  panes; `handle_block_events` claims as each Block finishes, in its pane's order, and the
+  detached worker writes the row with that claim (`ledger::record_claimed_block`).
+- Item 3 (an approved trigger has no origin) is not attempted: it needs a parked origin
+  registered with the request's publication and settled only by the resolver that took it
+  (round 1's third finding on `fix-ledger-recording`).
+
+#307 depends on item 3 and on an unresolved-actor representation; not attempted.
