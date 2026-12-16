@@ -1110,17 +1110,21 @@ impl RulesEngine {
             .filter(|r| covers_everything_that_runs(&r.pattern, action))
             .cloned()
             .collect();
+        // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
+        // answering would be an approval nobody gave for this request.
+        let answerable = forced_prompt.is_none() && !human_once;
+        // Step 3's grants, read under the same guard: a deny swapped in after the rules were read
+        // could otherwise lose to a grant published after it (#631).
+        let granted = answerable.then(|| self.find_grant(action, ctx)).flatten();
         drop(rules);
         let vouch = self.vouch.read().clone();
         // A Critical line is never decided by an allow rule (spec 006 FR-006); the request names
         // the rule it did not honour.
         let mut overridden = None;
 
-        // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
-        // answering would be an approval nobody gave for this request.
-        if forced_prompt.is_none() && !human_once {
+        if answerable {
             // 3. An existing grant covers this exact action in scope.
-            if let Some(scope) = self.find_grant(action, ctx) {
+            if let Some(scope) = granted {
                 return decided(Decision::Allow {
                     reason: format!("Approved for {} earlier.", scope.label()),
                     matched_rule: None,
@@ -2469,6 +2473,35 @@ mod tests {
             Decision::Deny { reason, .. } => assert!(reason.contains("disabled")),
             other => panic!("expected denial, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_deny_in_force_before_a_grant_wins_over_it_in_an_evaluation_already_running() {
+        // #631: the evaluation is held where it reads the vouch, after the rules and before
+        // anything later; the deny lands, then the grant, and the deny must still win.
+        let e = std::sync::Arc::new(engine());
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        let paused = e.vouch.write();
+        let running = {
+            let (e, here) = (std::sync::Arc::clone(&e), here.clone());
+            std::thread::spawn(move || e.evaluate("rm -rf build", ActionKind::Command, &here))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        e.add_rule(PolicyRule::new(
+            "Keep build",
+            Pattern::Prefix {
+                prefix: "rm -rf build".to_string(),
+            },
+            Effect::Deny,
+        ));
+        e.grants.write().push(granted_here("rm -rf build", &here));
+        drop(paused);
+        let decision = running.join().unwrap();
+        assert!(
+            !matches!(decision, Decision::Allow { .. }),
+            "a grant published after a deny answered: {decision:?}"
+        );
     }
 
     #[test]
