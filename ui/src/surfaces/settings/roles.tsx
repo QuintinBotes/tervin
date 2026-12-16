@@ -174,6 +174,9 @@ export function RolesSection() {
       // colour the swatch cannot draw, a tile removed from a Role that has one. A reader
       // does not care which side said it.
       setProblem(describeError(e));
+      // The form keeps what was typed; the list is read again so Edit opens the Role as
+      // another window left it rather than the copy that was just refused (#292).
+      if ((e as { code?: string } | null)?.code === "role_changed") await read();
       return;
     }
     setForm(null);

@@ -3443,10 +3443,11 @@ export interface StoredThread {
  *
  * A Thread is named, never a path: the host takes the path from that Thread's own
  * `plan.proposed` link, so this cannot be pointed anywhere. Answers with the path it
- * wrote, which is what the surface says back.
+ * wrote, which is what the surface says back. `expected` is the text the revision was made
+ * from, and a file holding anything else now is refused as `changed_on_disk` (#246).
  */
-export const planSave = (threadId: string, text: string) =>
-  invoke<string>("plan_save", { threadId, text });
+export const planSave = (threadId: string, text: string, expected: string) =>
+  invoke<string>("plan_save", { threadId, text, expected });
 
 /**
  * The plan file this Thread wrote, read back from disk.
@@ -4568,6 +4569,11 @@ export interface NotebookView {
    *  each starts on. Someone hand-edited that line and is the reader of this. */
   problems: { line: number; detail: string }[];
   bytes: number;
+  /**
+   * The file exactly as it was read, which a save names so a later edit is not lost. Null
+   * for a notebook that is a link, whose save compares nothing.
+   */
+  text: string | null;
   consent: WorkspaceConsent;
   digest: string;
   /** References the per-cell cap dropped on the write that produced this view. */
@@ -4604,8 +4610,11 @@ export const notebookOpen = (path: string) =>
  *
  * `document` is `{segments}`; the display-only fields on a cell are ignored.
  */
-export const notebookSave = (path: string, document: { segments: NotebookSegment[] }) =>
-  invoke<NotebookView>("notebook_save", { path, document });
+export const notebookSave = (
+  path: string,
+  document: { segments: NotebookSegment[] },
+  expected: string | null,
+) => invoke<NotebookView>("notebook_save", { path, document, expected });
 
 /**
  * The line running one cell would submit, read from the file as it is now.
@@ -5649,10 +5658,12 @@ export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { sp
  *
  * The only route in the product that writes `.tervin/specs/<slug>.md`, which is spec
  * section 8.2's rule: the file is written on an explicit Save and at no other moment.
- * The write is atomic, so a half-written Spec never replaces a whole one.
+ * The write is atomic, so a half-written Spec never replaces a whole one. `expected` is the
+ * file as it was read, and a file holding anything else now is refused as `changed_on_disk`
+ * (#246); null where it could not be read.
  */
-export const specSave = (specId: string, text: string) =>
-  invoke<SpecDetail>("spec_save", { specId, text });
+export const specSave = (specId: string, text: string, expected: string | null) =>
+  invoke<SpecDetail>("spec_save", { specId, text, expected });
 
 /**
  * Approve a Spec, naming the text that was reviewed.
@@ -6012,6 +6023,12 @@ export interface RoleView {
 export interface RoleDraft {
   /** The Role being edited, or absent for one that does not exist yet. */
   id?: string;
+  /**
+   * That Role as it was when the form opened. The host compares it and writes none of it: a
+   * field left as it was keeps another window's later save of it, and a field both changed
+   * refuses the save as `role_changed` (#292).
+   */
+  opened?: Role;
   name: string;
   colour: string;
   /**
@@ -6047,7 +6064,8 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  * host's write is a single upsert over every column, and a second command would be free to
  * omit one. Refusals worth drawing: `role_name_taken`, `glyph_required`, `bad_colour`,
  * `empty_role_name`, `role_name_too_long`, `unknown_tool_kind`, `read_required`, and
- * `no_such_role` for an id this project's board does not hold.
+ * `no_such_role` for an id this project's board does not hold, and `role_changed` where another
+ * save changed a field this edit changes too.
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
 

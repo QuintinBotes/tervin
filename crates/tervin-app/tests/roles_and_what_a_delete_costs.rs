@@ -83,6 +83,7 @@ const ALL_KINDS: [&str; 6] = ["read", "edit", "shell", "web", "mcp", "subagent"]
 /// The plainest draft there is: a new Role with every required answer given.
 fn draft(name: &str) -> RoleDraft {
     RoleDraft {
+        opened: None,
         id: None,
         name: name.to_string(),
         colour: "#3CC9A7".to_string(),
@@ -224,6 +225,7 @@ fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
         &f.board,
         &project,
         &RoleDraft {
+            opened: None,
             id: Some(first.id.as_str().to_string()),
             name: "Tester".to_string(),
             colour: "#FF9F1C".to_string(),
@@ -347,6 +349,7 @@ fn a_role_written_before_the_column_keeps_no_tile_through_a_rename_and_is_bound_
         &f.board,
         &mine,
         &RoleDraft {
+            opened: None,
             id: Some(legacy.as_str().to_string()),
             name: "Reviewer (old)".to_string(),
             colour: "#7C5CFF".to_string(),
@@ -539,6 +542,155 @@ fn a_role_that_is_gone_is_not_deleted_twice() {
     )
     .expect_err("a Role that is gone was edited");
     assert_eq!(edit.code, "no_such_role");
+}
+
+/// An edit of `opened`, as the editor that read it sends one.
+fn edit_of(opened: &Role) -> RoleDraft {
+    RoleDraft {
+        id: Some(opened.id.as_str().to_string()),
+        opened: Some(opened.clone()),
+        name: opened.name.clone(),
+        colour: opened.colour.clone(),
+        glyph: opened.glyph,
+        default_mode: opened.default_mode,
+        instructions: opened.instructions.clone(),
+        handoff_rules: opened.handoff_rules.clone(),
+        subagent_policy: opened.subagent_policy.clone(),
+        tools: opened
+            .tools
+            .iter()
+            .map(|kind| {
+                serde_json::to_value(kind)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect(),
+        permission: opened.permission,
+    }
+}
+
+#[test]
+fn an_editor_holding_an_older_copy_keeps_the_newer_save_of_a_field_it_did_not_change() {
+    // #292: one board, two windows. Both open the Role; B saves new instructions, and A,
+    // which never showed them, saves a colour. A's draft still carries the old
+    // instructions, and they are not what it changed.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let b = Board::open(&f.dir.path().join("board.sqlite3")).expect("the second window");
+    let opened = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect("a new Role")
+        .role;
+
+    let newer = RoleDraft {
+        instructions: "Run the suite before you answer.".to_string(),
+        ..edit_of(&opened)
+    };
+    work::save_role(&b, &project, &newer, tervin_core::now()).expect("B's edit");
+
+    let older = RoleDraft {
+        colour: "#FF9F1C".to_string(),
+        ..edit_of(&opened)
+    };
+    let saved = work::save_role(&f.board, &project, &older, tervin_core::now())
+        .expect("A's edit touches nothing B changed")
+        .role;
+    let stored = f.board.role(&project, &opened.id).unwrap().unwrap();
+    assert_eq!(stored, saved, "the answer is not what was written");
+    assert_eq!(stored.instructions, "Run the suite before you answer.");
+    assert_eq!(stored.colour, "#FF9F1C");
+}
+
+#[test]
+fn an_editor_holding_an_older_copy_is_refused_where_both_changed_one_field() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let b = Board::open(&f.dir.path().join("board.sqlite3")).expect("the second window");
+    let opened = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect("a new Role")
+        .role;
+
+    let newer = RoleDraft {
+        instructions: "B's instructions.".to_string(),
+        ..edit_of(&opened)
+    };
+    work::save_role(&b, &project, &newer, tervin_core::now()).expect("B's edit");
+
+    let older = RoleDraft {
+        instructions: "A's instructions.".to_string(),
+        colour: "#FF9F1C".to_string(),
+        ..edit_of(&opened)
+    };
+    let refused = work::save_role(&f.board, &project, &older, tervin_core::now())
+        .expect_err("A's instructions were written over B's");
+    assert_eq!(refused.code, "role_changed");
+    let stored = f.board.role(&project, &opened.id).unwrap().unwrap();
+    assert_eq!(stored.instructions, "B's instructions.");
+    assert_eq!(
+        stored.colour, opened.colour,
+        "half of a refused save was written"
+    );
+
+    // The same text in both is no conflict: nothing of B's is lost by writing it.
+    let same = RoleDraft {
+        instructions: "B's instructions.".to_string(),
+        colour: "#FF9F1C".to_string(),
+        ..edit_of(&opened)
+    };
+    work::save_role(&f.board, &project, &same, tervin_core::now()).expect("an agreeing edit");
+}
+
+#[test]
+fn two_windows_on_one_project_each_editing_an_unbound_role_both_keep_their_edit() {
+    // A's save binds the Role to this project; B, which opened it unbound, changes another
+    // field and saves into the same project, which is where A's save already put it.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let b = Board::open(&f.dir.path().join("board.sqlite3")).expect("the second window");
+    let legacy = f.legacy_role("Reviewer");
+    let opened = f.board.role(&mine, &legacy).unwrap().unwrap();
+
+    let a = RoleDraft {
+        instructions: "A's instructions.".to_string(),
+        ..edit_of(&opened)
+    };
+    work::save_role(&f.board, &mine, &a, tervin_core::now()).expect("A binds it");
+    let theirs = RoleDraft {
+        colour: "#FF9F1C".to_string(),
+        ..edit_of(&opened)
+    };
+    let saved = work::save_role(&b, &mine, &theirs, tervin_core::now())
+        .expect("B's edit touches nothing A changed")
+        .role;
+    assert_eq!(saved.instructions, "A's instructions.");
+    assert_eq!(saved.colour, "#FF9F1C");
+    assert_eq!(saved.project_root, mine);
+}
+
+#[test]
+fn a_role_another_window_bound_to_its_project_is_not_saved_from_one_that_opened_it_unbound() {
+    // Both windows list the Role at the empty root; B's save binds it to B's project, and
+    // A's save, made from the unbound copy, would take it into A's.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let (_, theirs) = f.project("forge");
+    let b = Board::open(&f.dir.path().join("board.sqlite3")).expect("the second window");
+    let legacy = f.legacy_role("Reviewer");
+    let opened = f.board.role(&mine, &legacy).unwrap().unwrap();
+
+    work::save_role(&b, &theirs, &edit_of(&opened), tervin_core::now()).expect("B binds it");
+    let refused = work::save_role(
+        &f.board,
+        &mine,
+        &RoleDraft {
+            colour: "#FF9F1C".to_string(),
+            ..edit_of(&opened)
+        },
+        tervin_core::now(),
+    )
+    .expect_err("A took B's Role");
+    assert_eq!(refused.code, "no_such_role");
 }
 
 #[test]

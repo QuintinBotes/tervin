@@ -171,6 +171,7 @@ describe("creating and editing a Role", () => {
       permission: "as_rules",
     });
     expect("id" in sent).toBe(false);
+    expect("opened" in sent).toBe(false);
     expect("projectRoot" in sent).toBe(false);
     expect("createdAt" in sent).toBe(false);
   });
@@ -188,7 +189,7 @@ describe("creating and editing a Role", () => {
     expect(vi.mocked(api.roleSave).mock.calls[0]![0].permission).toBe("plan");
   });
 
-  it("an_edit_carries_the_id_so_the_host_reads_the_row_before_it_writes_it", async () => {
+  it("an_edit_carries_the_id_and_the_role_it_opened_so_the_host_keeps_a_later_save", async () => {
     vi.mocked(api.roleList).mockResolvedValue([view()]);
     const rendered = await rolesSection();
     fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
@@ -198,11 +199,29 @@ describe("creating and editing a Role", () => {
     await waitFor(() => expect(api.roleSave).toHaveBeenCalled());
     const sent = vi.mocked(api.roleSave).mock.calls[0]![0];
     expect(sent.id).toBe("role_1");
+    // #292: what the form opened on, so a field this edit left alone keeps another window's
+    // later save of it.
+    expect(sent.opened).toEqual(view().role);
     expect(sent.name).toBe("Tester II");
     // The form opened on the stored values rather than on blanks: an edit that sent an
     // empty `instructions` because the box was never filled would erase somebody's text.
     expect(sent.instructions).toBe("Run the suite before you answer.");
     expect(sent.handoffRules).toEqual(["hand to Reviewer"]);
+  });
+
+  it("a_save_refused_as_changed_keeps_what_was_typed_and_reads_the_list_again", async () => {
+    // #292: another window changed a field this edit changed too.
+    vi.mocked(api.roleList).mockResolvedValue([view()]);
+    vi.mocked(api.roleSave).mockRejectedValue({ code: "role_changed", message: "This Role was changed" });
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    fireEvent.change(rendered.getByTestId("role-instructions"), { target: { value: "Mine." } });
+    vi.mocked(api.roleList).mockResolvedValue([view({ name: "Renamed elsewhere" })]);
+    fireEvent.click(rendered.getByTestId("role-save"));
+
+    expect((await rendered.findByTestId("role-problem")).textContent).toContain("was changed");
+    expect((rendered.getByTestId("role-instructions") as HTMLTextAreaElement).value).toBe("Mine.");
+    expect(await rendered.findByText("Renamed elsewhere")).toBeTruthy();
   });
 
   it("a_form_opened_in_one_project_closes_when_the_window_switches_to_another", async () => {

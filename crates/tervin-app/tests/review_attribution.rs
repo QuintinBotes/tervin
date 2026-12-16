@@ -326,6 +326,7 @@ fn a_claim_names_the_task_key_the_role_and_the_runtime_resolved_host_side() {
         &board,
         &project,
         &RoleDraft {
+            opened: None,
             id: None,
             name: "Reviewer".into(),
             colour: "#3CC9A7".into(),

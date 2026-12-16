@@ -213,6 +213,7 @@ beforeEach(() => {
     consent,
     digest: "fixture-digest",
     runs_dropped: 0,
+    text: "",
   }));
   vi.spyOn(api, "notebookPlan");
   vi.spyOn(api, "rulesEvaluate");
