@@ -3706,6 +3706,7 @@ pub fn evaluate_line(
         &ground.cwd.clone(),
         asker,
         ground,
+        &crate::publish_guard::Guard::locate,
     ))
 }
 
@@ -3875,14 +3876,23 @@ pub fn evaluate_action(
     ground: rules_engine::Ground,
 ) -> EvaluationResult {
     evaluate_action_on(
-        LOCAL_HOST, rules, store, origins, aliases, command, cwd, asker, ground,
+        LOCAL_HOST,
+        rules,
+        store,
+        origins,
+        aliases,
+        command,
+        cwd,
+        asker,
+        ground,
+        &crate::publish_guard::Guard::locate,
     )
 }
 
 /// [`evaluate_action`] for a line that runs on `host`.
 #[allow(
     clippy::too_many_arguments,
-    reason = "evaluate_action's, and the host the line runs on"
+    reason = "evaluate_action's, the host the line runs on, and where publish-guard is"
 )]
 fn evaluate_action_on(
     host: &str,
@@ -3894,6 +3904,7 @@ fn evaluate_action_on(
     cwd: &str,
     asker: Asker<'_>,
     ground: rules_engine::Ground,
+    publish_guard: &dyn Fn() -> Option<crate::publish_guard::Guard>,
 ) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
     let effective = if expansion.changed() {
@@ -3933,7 +3944,23 @@ fn evaluate_action_on(
         Asker::Trigger(name) => Some(name),
         Asker::Step | Asker::Person => None,
     };
-    let mut decision = if matches!(asker, Asker::Person) {
+    // Spec 026 FR-002, as the arbiter does for an agent: before the rules, so a refusal holds
+    // nothing. Only here, where the repository it reads is the one the line runs in.
+    let scanned = (host == LOCAL_HOST && crate::publish_guard::scans(effective, cwd))
+        .then(publish_guard)
+        .flatten()
+        .and_then(|guard| {
+            let shown = serde_json::json!({ "command": effective });
+            let refused = guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)?;
+            Some((refused, guard.authority()))
+        });
+    let refused_by = scanned.as_ref().map(|(_, authority)| authority.clone());
+    let mut decision = if let Some((reason, _)) = scanned {
+        Decision::Deny {
+            reason,
+            matched_rule: None,
+        }
+    } else if matches!(asker, Asker::Person) {
         rules.evaluate(effective, ActionKind::Command, &ctx)
     } else {
         rules.evaluate_waiting(
@@ -3988,7 +4015,7 @@ fn evaluate_action_on(
                     effective,
                     "decided",
                     Some(verdict),
-                    Some("tervin"),
+                    Some(refused_by.as_deref().unwrap_or("tervin")),
                     None,
                     None,
                     Some(&reason),
@@ -16873,6 +16900,67 @@ mod tests {
             });
             let audit = store.recent_audit(10).unwrap();
             assert!(audit.iter().any(|r| r.phase == "requested"));
+        }
+
+        #[test]
+        fn a_trigger_s_push_the_scan_refuses_is_denied_with_the_scan_as_authority_and_nothing_held()
+        {
+            // Spec 026 FR-002: `evaluate_action` is the scan's second caller.
+            let dir = tempfile::tempdir().unwrap();
+            let (script, ran) = (dir.path().join("guard"), dir.path().join("ran"));
+            std::fs::write(
+                &script,
+                format!(
+                    "cat > '{}'\nprintf '%s\\n' '{}'\n",
+                    ran.display(),
+                    r#"{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"stand-in found ███"}}"#
+                ),
+            )
+            .unwrap();
+            let guard = || {
+                Some(crate::publish_guard::Guard {
+                    node: "/bin/sh".into(),
+                    script: script.clone(),
+                    env: Vec::new(),
+                })
+            };
+            let (rules, store, origins) = gate();
+            let at = |host, line| {
+                evaluate_action_on(
+                    host,
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    line,
+                    "/Users/dev/proj",
+                    Asker::Trigger("Release"),
+                    rules_engine::Ground::default(),
+                    &guard,
+                )
+            };
+            // On another host the repository the line pushes is not here to read.
+            let elsewhere = at("devbox", "git push origin main");
+            assert!(matches!(
+                elsewhere.decision,
+                Decision::RequireApproval { .. }
+            ));
+            assert!(!ran.exists());
+            assert_eq!(rules.pending_count(), 1);
+
+            let result = at(LOCAL_HOST, "git push origin main");
+            match &result.decision {
+                Decision::Deny { reason, .. } => assert_eq!(reason, "stand-in found ███"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(rules.pending_count(), 1, "nothing more is held");
+            assert_eq!(result.origin, None);
+            let audit = store.recent_audit(10).unwrap();
+            let denied = audit
+                .iter()
+                .find(|r| r.decision.as_deref() == Some("denied"))
+                .expect("the refusal is recorded");
+            assert_eq!(denied.authority.as_deref(), Some("publish-guard"));
         }
 
         #[test]

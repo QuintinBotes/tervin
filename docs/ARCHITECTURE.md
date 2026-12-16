@@ -358,6 +358,17 @@ the person's own command, each carries what was on screen and is refused when th
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
 
+`tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
+a line that publishes or commits: the classifier's `Publishing` findings (`git push`, `gh` writes,
+a GitHub MCP write) and a `git` command with the word `commit`, as the owner decided on 2026-12-10.
+It runs the plugin's own Claude hook, `node publish-guard hook claude`, found on PATH through
+`tervin_core::binaries`, with the PreToolUse JSON on standard input and the hold that is left as its
+budget. A deny refuses before any sheet opens, with the plugin's reason, which never holds the term,
+and its audit row's authority is `publish-guard <version>`; past the budget, or with an answer it
+cannot read, it refuses too. A clean scan, a missing config or a missing plugin leaves the decision
+to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
+typed in a pane is not scanned.
+
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
 branch's tip in `verdicts.head` and changes nothing else, so the Task stays in Review and its branch
