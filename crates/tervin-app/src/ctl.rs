@@ -1639,16 +1639,18 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 ask::decided(&deps.store, effective, "denied", said);
                 return error(said);
             }
-            let at = tervin_core::now();
-            // Expected before the write, so the Block it starts is this submit's and not a
-            // later one's of the same line.
-            let ticket = deps.blocks.expect(pane_id, text, at);
             // `text` rather than `effective`: the pane was sent the words as written, and
             // the shell reports the line it is running unexpanded.
             // Filed, written and settled in one step, so no other dispatch is filed between
             // and the oldest that fits a Block is the one its shell ran first (#306).
-            let (wrote, withdrawn) = {
+            let (ticket, wrote, withdrawn) = {
                 let _order = deps.origins.in_order();
+                // Stamped once in order, so a Block started while another write held it is not
+                // this submit's.
+                let at = tervin_core::now();
+                // Expected before the write, so the Block it starts is this submit's and not a
+                // later one's of the same line.
+                let ticket = deps.blocks.expect(pane_id, text, at);
                 let dispatch = deps.origins.dispatched_by_external(
                     tool,
                     text,
@@ -1665,7 +1667,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     }
                     Err(_) => deps.origins.withdraw(dispatch),
                 };
-                (wrote, withdrawn)
+                (ticket, wrote, withdrawn)
             };
             match wrote {
                 Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
@@ -2747,6 +2749,25 @@ mod tests {
         block.exit_code = Some(0);
         block.ended_at = Some(block.started_at);
         block
+    }
+
+    #[test]
+    fn a_block_started_while_a_submit_waits_its_turn_is_not_that_submit() {
+        // Review of #586, P2.2: stamped before waiting for another dispatch's write, so the
+        // person's identical line, started meanwhile, took the tool's name and gate.
+        let origins = Arc::new(crate::origin::PendingOrigins::default());
+        let deps = Arc::new(one_pane(Arc::clone(&origins), || {}));
+        let other = origins.in_order();
+        let submit = {
+            let deps = Arc::clone(&deps);
+            std::thread::spawn(move || send_text(&deps, "p1", "pwd", true, "agent-x"))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let persons = finished_at_once("pwd");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        drop(other);
+        assert_eq!(submit.join().unwrap()["ok"], json!(true));
+        assert_eq!(origins.claim(&persons), None);
     }
 
     #[test]

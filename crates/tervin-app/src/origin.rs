@@ -166,7 +166,7 @@ const CLAIMABLE_FOR_MS: i64 = 5_000;
 /// How long a claim waits for a dispatch still being written to settle. A pty write takes
 /// microseconds; past this the Block is recorded without it (#586). Long, because the wait
 /// is on the worker writing the row and not where Blocks finish.
-const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How many dispatches may be waiting for their Blocks at once.
 ///
@@ -254,7 +254,15 @@ pub struct Claimed {
 
 /// A dispatch held for one Block by [`PendingOrigins::reserve`], for [`PendingOrigins::settle`].
 #[derive(Debug)]
-pub struct Reserved(u64);
+pub struct Reserved(Held);
+
+#[derive(Debug)]
+enum Held {
+    /// Settled already, so taken out of the queue at once, where nothing can evict it.
+    Taken(Claimed),
+    /// Still being written, and kept from eviction until it settles.
+    Waiting(u64),
+}
 
 /// Unattended dispatches waiting to be recognised as ledger rows.
 #[derive(Default)]
@@ -508,7 +516,9 @@ impl PendingOrigins {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut origins = self.origins.lock();
         if origins.len() >= MAX_PENDING_ORIGINS {
-            if let Some(dropped) = origins.pop_front() {
+            // Never one a Block has reserved: its claim would then take the next that fits.
+            let oldest = origins.iter().position(|origin| !origin.reserved);
+            if let Some(dropped) = oldest.and_then(|at| origins.remove(at)) {
                 tracing::warn!(
                     "dropped the ledger origin for `{}`, which has not become a block while \
                      {MAX_PENDING_ORIGINS} other unattended dispatches were made; it will be \
@@ -579,8 +589,16 @@ impl PendingOrigins {
         let at = origins
             .iter()
             .position(|origin| !origin.reserved && origin.fits(block))?;
-        origins[at].reserved = true;
-        Some(Reserved(origins[at].id))
+        if origins[at].writing {
+            origins[at].reserved = true;
+            return Some(Reserved(Held::Waiting(origins[at].id)));
+        }
+        origins.remove(at).map(|origin| {
+            Reserved(Held::Taken(Claimed {
+                actor: origin.actor,
+                decision: origin.decision,
+            }))
+        })
     }
 
     /// The second half of [`Self::claim`]: the reserved dispatch, once its write has settled.
@@ -588,7 +606,10 @@ impl PendingOrigins {
     /// Waits, so it runs where the row is written and not where Blocks finish: a write still
     /// under way can fail, and then this Block is the person's, typed there meanwhile (#586).
     pub fn settle(&self, reserved: Option<Reserved>, block: &Block) -> Option<Claimed> {
-        let Reserved(mut id) = reserved?;
+        let mut id = match reserved? {
+            Reserved(Held::Taken(claimed)) => return Some(claimed),
+            Reserved(Held::Waiting(id)) => id,
+        };
         let mut origins = self.origins.lock();
         let deadline = std::time::Instant::now() + SETTLES_WITHIN;
         loop {
@@ -824,6 +845,48 @@ mod tests {
             );
         }
         assert!(origins.unpark("req_0").is_some());
+    }
+
+    #[test]
+    fn a_reserved_dispatch_is_the_blocks_however_many_are_filed_before_it_settles() {
+        // Review of #586, P1.2: the 33rd filing evicted A's reservation, and A's Block then
+        // took B's dispatch.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let filed = |tool: &str, writing: bool| {
+            let id = origins.dispatched_by_external(tool, "pwd", "/tmp/p", pane.as_str(), None, at);
+            if !writing {
+                origins.written(id);
+            }
+        };
+        filed("A", false);
+        filed("B", false);
+        filed("C", true);
+        for n in 3..MAX_PENDING_ORIGINS {
+            origins.gated_for_trigger("t", &format!("echo {n}"), "/tmp/p", None, at);
+        }
+        let a = block(&pane, "pwd", "/tmp/p", at, 10);
+        let reserved = origins.reserve(&a);
+        let (b, c) = (
+            block(&pane, "pwd", "/tmp/p", at, 20),
+            block(&pane, "pwd", "/tmp/p", at, 30),
+        );
+        let (reserved_b, reserved_c) = (origins.reserve(&b), origins.reserve(&c));
+        for n in 0..MAX_PENDING_ORIGINS {
+            origins.gated_for_trigger("t", &format!("ls {n}"), "/tmp/p", None, at);
+        }
+        let tool = |claimed: Option<Claimed>| claimed.map(|c| c.actor.name().to_string());
+        assert_eq!(tool(origins.settle(reserved, &a)), Some("A".to_string()));
+        assert_eq!(tool(origins.settle(reserved_b, &b)), Some("B".to_string()));
+        let written = origins
+            .origins
+            .lock()
+            .iter()
+            .find(|o| o.writing)
+            .map(|o| o.id);
+        origins.written(written.expect("C's write, reserved, was evicted"));
+        assert_eq!(tool(origins.settle(reserved_c, &c)), Some("C".to_string()));
     }
 
     #[test]

@@ -1338,9 +1338,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 let reserved = block.ended_at.and_then(|_| state.origins.reserve(&block));
                 let origins = Arc::clone(&state.origins);
                 std::thread::spawn(move || {
-                    let claimed = origins.settle(reserved, &block);
                     match store.upsert_block(&block) {
                         Ok(()) => {
+                            // After the Block is on disk, so a write slow to settle delays
+                            // only its Run.
+                            let claimed = origins.settle(reserved, &block);
                             // The ledger row, after the Block it points at is on disk and
                             // before anything is announced. The order matters in one
                             // direction only: a Run naming a Block that was never written
@@ -1375,6 +1377,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             // The captures go with it. There is nothing to anchor them
                             // to, and the Block itself is the thing that was lost.
                             tracing::warn!("could not persist block {}: {e}", block.id);
+                            // Its dispatch still, spent, and not left reserved for ever.
+                            let _ = origins.settle(reserved, &block);
                         }
                     }
                     let _ = app.emit("block://finished", &to_emit);
