@@ -462,7 +462,9 @@ disclose and cannot act, and what they disclose is already on disk under your ac
 that can connect to the socket can open the workspace's SQLite file itself. `wait-block` and
 `list-blocks` are reads of the same kind, and so is `try-command`, which answers what Tervin Rules
 would decide for a line through `RulesEngine::preview` and holds no request, creates or uses up no
-grant and writes no audit row. It refuses what `send-text` would refuse (a secure-input pane, a
+grant and writes no audit row of its own; the one row it can cause is `project_rules_loaded`, when
+the line stands in a project whose policy file was not read yet and its rules are put in force, as
+they would be for any request there (#620). It refuses what `send-text` would refuse (a secure-input pane, a
 control character), and for a line an alias changed it gives the decision without the expansion; a Block still running is answered from memory, where
 it is held with its output cleared, and the database has its row once it ends. None of the three
 serves what a command printed: `read-block` reports a Block's command, directory, times, status and

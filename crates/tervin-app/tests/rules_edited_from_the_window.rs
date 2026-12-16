@@ -972,7 +972,30 @@ fn a_line_from_a_threads_worktree_meets_the_rules_of_its_repository() {
     let _one = one_at_a_time();
     let ws = Workspace::open();
     let project = unopened_project(&ws);
-    let checkout = ws.home.path().join("worktrees/t1");
+    let checkout = worktree_of(&ws, &project, "t1");
+    // A directory only the worktree has still stands in the repository (#620 review).
+    let generated = checkout.join("generated");
+    std::fs::create_dir_all(&generated).unwrap();
+    assert_eq!(tried_at(&ws, "rm -rf dist", &generated), "deny");
+}
+
+/// What the rules would answer for `command` submitted through `tervin ctl` at `at`.
+fn tried_at(ws: &Workspace, command: &str, at: &std::path::Path) -> &'static str {
+    let at = at.display().to_string();
+    let mut ctx = rules_engine::ActionContext::external("t", at.clone());
+    ctx.ground = ws.state.ground_at(&at);
+    tervin_app::commands::preview_line(
+        &ws.state.rules,
+        &shell_integration::ShellAliases::default(),
+        command,
+        &ctx,
+    )
+    .decision
+}
+
+/// A Thread's worktree registered for `project`, at `<home>/worktrees/<name>`.
+fn worktree_of(ws: &Workspace, project: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let checkout = ws.home.path().join("worktrees").join(name);
     std::fs::create_dir_all(&checkout).unwrap();
     let checkout = std::fs::canonicalize(checkout).unwrap();
     ws.state.worktrees.write().insert(
@@ -980,18 +1003,53 @@ fn a_line_from_a_threads_worktree_meets_the_rules_of_its_repository() {
         tervin_app::state::ThreadWorktree {
             path: checkout.clone(),
             cwd: checkout.clone(),
-            repo: project.clone(),
-            branch: "tervin/t1".to_string(),
+            repo: project.to_path_buf(),
+            branch: format!("tervin/{name}"),
         },
     );
-    let at = checkout.display().to_string();
-    let mut ctx = rules_engine::ActionContext::external("t", at.clone());
-    ctx.ground = ws.state.ground_at(&at);
-    let answer = tervin_app::commands::preview_line(
-        &ws.state.rules,
-        &shell_integration::ShellAliases::default(),
-        "rm -rf dist",
-        &ctx,
+    checkout
+}
+
+/// An approved allow of the repository's never decides inside another checkout within one of
+/// its worktrees (#620 review).
+#[test]
+fn an_approved_allow_stops_at_a_checkout_inside_a_worktree() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    std::fs::write(project.join(".tervin/policy.yaml"), PROJECT_FILE).unwrap();
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    let checkout = worktree_of(&ws, &project, "t2");
+    assert_eq!(tried_at(&ws, "rm -rf build", &checkout), "allow");
+    let vendor = checkout.join("vendor");
+    std::fs::create_dir_all(vendor.join(".git")).unwrap();
+    assert_eq!(tried_at(&ws, "rm -rf build", &vendor), "ask");
+}
+
+/// Meeting a project's rules waits on no database lock and drops no approval: the denial is in
+/// force while another process holds the database (#620 review).
+#[test]
+fn meeting_a_projects_rules_waits_on_no_database_and_drops_no_approval() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let key = format!(
+        "{}{}",
+        tervin_app::project_rules::APPROVAL_PREFIX,
+        tervin_app::state::consent_key(&project)
     );
-    assert_eq!(answer.decision, "deny", "{answer:?}");
+    ws.state.store.kv_set(&key, "an older digest").unwrap();
+
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let started = std::time::Instant::now();
+    let decision = tried_at(&ws, "rm -rf dist", &project);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    other.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(decision, "deny");
+    assert_eq!(ws.state.store.kv_get(&key).unwrap().as_deref(), Some("an older digest"));
 }

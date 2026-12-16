@@ -344,23 +344,16 @@ pub fn answer(
     Ok(reload_in_turn(state, &root))
 }
 
-/// Read the policy file of every project `ground` stands in, up to its repository's root, that
-/// has none of its rules in force yet, below the home directory: a Thread started in a project the window never opened
-/// meets that project's denies and asks (#620). A file read before keeps what was read then.
+/// Put in force the rules of every project `ground` stands in, up to its repository's root and
+/// below the home directory, that has none in force yet: a Thread started in a project the
+/// window never opened meets that project's denies and asks (#620).
+///
+/// Called while a request is placed, so it touches no lock and writes nothing that could keep a
+/// denial waiting (`denial_first.rs`): the file is read, the approval only read, and the audit
+/// row naming the rules is queued on the recorder, ahead of the row of the decision they serve.
+/// A file read before keeps what was read then.
 pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
-    let cwd = Path::new(&ground.cwd);
-    // A Thread's worktree stands for the same place in its repository.
-    let place = ground
-        .worktree_root
-        .as_deref()
-        .zip(ground.repository.as_deref())
-        .and_then(|(worktree, repo)| {
-            let inside = std::fs::canonicalize(cwd).ok()?;
-            let inside = inside.strip_prefix(worktree).ok()?;
-            Some(Path::new(repo).join(inside))
-        })
-        .unwrap_or_else(|| cwd.to_path_buf());
-    let Ok(place) = std::fs::canonicalize(place) else {
+    let Some(place) = place_of(ground) else {
         return;
     };
     let in_force: Vec<String> = state
@@ -371,19 +364,76 @@ pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
         .filter_map(|r| r.within)
         .collect();
     // Never the home directory or above it: a project lives below them.
-    let home = ground.home.as_deref().and_then(|h| std::fs::canonicalize(h).ok());
+    let home = ground
+        .home
+        .as_deref()
+        .and_then(|h| std::fs::canonicalize(h).ok());
     for dir in place.ancestors() {
         if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
             break;
         }
-        let read = dir.to_str().is_some_and(|d| in_force.iter().any(|w| w == d));
-        if !read && block_engine::workspace_dir::policy(dir).is_some() {
-            reload(state, dir);
+        if let Some(within) = dir.to_str().filter(|d| !in_force.iter().any(|w| w == d)) {
+            put_in_force_first(state, dir, within);
         }
         if dir.join(".git").exists() {
             break;
         }
     }
+}
+
+/// Where `ground` stands, canonical: a Thread's worktree stands for the same place in the
+/// repository it was cut from, whether or not that subdirectory exists there.
+fn place_of(ground: &rules_engine::Ground) -> Option<PathBuf> {
+    let here = std::fs::canonicalize(&ground.cwd).ok()?;
+    let mapped = ground
+        .worktree_root
+        .as_deref()
+        .zip(ground.repository.as_deref())
+        .and_then(|(worktree, repo)| {
+            let inside = here.strip_prefix(worktree).ok()?;
+            Some(std::fs::canonicalize(repo).ok()?.join(inside))
+        });
+    Some(mapped.unwrap_or(here))
+}
+
+/// [`meet`]'s half for one root: its denies and asks, and its allows where the approval kept is
+/// of these bytes. Nothing is deleted here; a stale approval is [`reload`]'s to drop, and an
+/// allow is vouched for again when it would decide.
+fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
+    let Some(Ok((_, digest, rules))) = read_now(root, within) else {
+        return;
+    };
+    let approved = state.store.kv_get(&approval_key(root)).ok().flatten() == Some(digest);
+    let next: Vec<PolicyRule> = rules
+        .into_iter()
+        .filter(|r| approved || r.effect != Effect::Allow)
+        .collect();
+    if next.is_empty() {
+        return;
+    }
+    let Ok(detail) = serde_json::to_string(&next) else {
+        return;
+    };
+    let _ = state.rules.edit_rules(|set| {
+        // Another read got here first, so what it put in force stands.
+        if set
+            .iter()
+            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
+        {
+            return Ok(());
+        }
+        let mut row = crate::recorder::audit_row(
+            None,
+            ACTOR,
+            &format!("{FILE} under {within}"),
+            "project_rules_loaded",
+            None,
+        );
+        row.detail = Some(detail);
+        state.recorder.queue(move |rows| rows.audit(row));
+        set.extend(next);
+        Ok::<_, String>(())
+    });
 }
 
 /// Whether `rule`, a project's allow, may decide `ctx`'s action now: on this machine, in that
@@ -407,6 +457,18 @@ pub fn vouches(
     else {
         return false;
     };
+    // A checkout of its own inside a Thread's worktree is not the repository either.
+    if let Some(worktree) = ctx.ground.worktree_root.as_deref() {
+        if let Ok(inside) = here.strip_prefix(worktree) {
+            let mut at = PathBuf::from(worktree);
+            for part in inside.components() {
+                at.push(part);
+                if at.join(".git").exists() {
+                    return false;
+                }
+            }
+        }
+    }
     // A Thread's worktree stands for the same place in its repository.
     let here = ctx
         .ground
