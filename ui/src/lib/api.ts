@@ -1841,7 +1841,9 @@ export type LedgerActor =
   | { kind: "human" }
   | { kind: "agent"; runtime_id: string }
   | { kind: "trigger"; name: string }
-  | { kind: "external"; tool: string };
+  | { kind: "external"; tool: string }
+  /** A kind this build cannot read (#304). Never drawn as a known actor. */
+  | { kind: "unreadable" };
 
 /**
  * Whether anything was actually stopping a run, and what it decided.
@@ -1860,10 +1862,12 @@ export type LedgerGate =
   | "enforced_deny"
   | "enforced_unanswered"
   | "observed"
-  | "ungated";
+  | "ungated"
+  /** A stored word this build cannot read (#195). Never drawn as a known gate. */
+  | "unreadable";
 
 /** How a run ended. `unobserved` is not a failure: nothing was seen to fail. */
-export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused";
+export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused" | "unreadable";
 
 /** One thing that ran, with its position in the chain and its seal. */
 export interface SealedRun {
@@ -1963,6 +1967,30 @@ export type LedgerVerification =
       run_id: string;
       field: string;
       detail: string;
+    }
+  /**
+   * A row whose gate, outcome or actor kind this build cannot read (#195, #304). Neither
+   * intact nor broken: the seal is over a word this build does not hold.
+   */
+  | {
+      result: "unreadable";
+      checked: number;
+      at_seq: number;
+      run_id: string;
+      field: string;
+      detail: string;
+    }
+  /**
+   * Every row present verifies, and the last of them is not the end the ledger recorded
+   * beside its rows (#155). A disagreement, not a cause: a cut at the tail and a rewritten
+   * record of the end read the same.
+   */
+  | {
+      result: "end_mismatch";
+      checked: number;
+      recorded_seq: number | null;
+      last_seq: number | null;
+      detail: string;
     };
 
 export const ledgerRecent = (limit?: number) =>
@@ -1975,8 +2003,8 @@ export const ledgerRecent = (limit?: number) =>
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
  * every row present agrees with the one before it, so an edit inside the chain by something
- * that did not recompute it is named. Rows removed from the end are not detected: a ledger
- * cut at its tail verifies as a shorter, intact one.
+ * that did not recompute it is named. Rows removed from the end are named against the end
+ * the ledger recorded, a record that anything able to write the file can rewrite too.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 
@@ -1998,6 +2026,7 @@ export const GATE_LABEL: Record<LedgerGate, string> = {
   enforced_unanswered: "Held, and nobody answered",
   observed: "Observed, not gated",
   ungated: "Nothing asked",
+  unreadable: "A gate this build cannot read",
 };
 
 export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
@@ -2006,6 +2035,7 @@ export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
   interrupted: "Interrupted",
   unobserved: "Ended, unobserved",
   refused: "Never ran",
+  unreadable: "An ending this build cannot read",
 };
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");

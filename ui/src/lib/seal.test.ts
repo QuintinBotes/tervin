@@ -26,4 +26,20 @@ describe("the seal reading shared by Ledger and Settings", () => {
     expect(read).toMatchObject({ state: "seal undecidable", detail: "row 2 cannot be sealed", tone: "tone-amber" });
     expect(read.why).not.toContain("does not match");
   });
+  it("a_row_this_build_cannot_read_is_named_and_never_called_broken_or_intact", () => {
+    const read = sealState(
+      { result: "unreadable", checked: 1, at_seq: 2, run_id: "run_2", field: "gate", detail: "a word this build cannot read" },
+      false,
+    );
+    expect(read).toMatchObject({ state: "seal unreadable", detail: "row 2 cannot be read", tone: "tone-amber" });
+    expect(read.why).not.toMatch(/does not match|intact/);
+  });
+  it("a_ledger_that_ends_short_of_its_record_is_never_reported_as_intact_or_as_an_edited_row", () => {
+    const read = sealState(
+      { result: "end_mismatch", checked: 40, recorded_seq: 50, last_seq: 40, detail: "the ledger recorded row 50 as its last, and row 40 is last now" },
+      false,
+    );
+    expect(read).toMatchObject({ state: "end does not match", tone: "tone-amber" });
+    expect(read.why).not.toMatch(/its own seal|intact/);
+  });
 });

@@ -36,7 +36,11 @@ const PREVIEW_CHARS: usize = 2000;
 /// form, find a digest that does not match, and tell its user the ledger has been
 /// tampered with. Refusing the file says the true thing instead, which is that this
 /// build is older than the one that wrote it.
-const SCHEMA_VERSION: i64 = 2;
+///
+/// **Three is the ledger's recorded end (`runs_head`, #155)**, whose one-off step records
+/// the end of a ledger written before it. A trigger in the file moves it, so an older
+/// process that already had the file open moves it with each append as well.
+const SCHEMA_VERSION: i64 = 3;
 
 /// The version a database written before versioning existed is taken to be at.
 ///
@@ -76,7 +80,14 @@ const ADOPTED_VERSION: i64 = 1;
 /// A step runs only when the file's recorded version is below its number, so it runs at
 /// most once per database, and it runs in the same transaction as the version stamp so
 /// a failure leaves the file at the version it already had.
-const UPGRADES: &[(i64, &str)] = &[];
+const UPGRADES: &[(i64, &str)] = &[(3, RECORD_THE_LEDGERS_END)];
+
+/// Schema 3: record the end of a ledger written before the end was recorded (#155).
+///
+/// Once, rather than whenever the record is missing, because a missing record on a file
+/// already at 3 is evidence that it was removed, and re-seeding it would erase that.
+const RECORD_THE_LEDGERS_END: &str = "INSERT INTO runs_head (only, seq, run_id, hash) \
+     SELECT 1, seq, id, hash FROM runs ORDER BY seq DESC LIMIT 1;";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -621,6 +632,32 @@ impl Store {
                 BEFORE DELETE ON runs
             BEGIN
                 SELECT RAISE(ABORT, 'the ledger is append-only: a sealed run cannot be removed');
+            END;
+
+            -- The row the ledger recorded as its last (#155). A chain cut at its tail
+            -- still agrees with itself, so the end is kept beside it. One row, or none
+            -- before the first append.
+            CREATE TABLE IF NOT EXISTS runs_head (
+                only    INTEGER PRIMARY KEY CHECK (only = 1),
+                seq     INTEGER NOT NULL,
+                run_id  TEXT NOT NULL,
+                hash    TEXT NOT NULL
+            );
+            -- Moved by the database rather than by `append_run`, so a writer that knows
+            -- nothing of the record (a schema-2 build already holding the file open)
+            -- moves it too, inside its own insert. Moved only from the row it names, all
+            -- three fields, so an append after a cut or an edit keeps the evidence.
+            CREATE TRIGGER IF NOT EXISTS runs_move_head
+                AFTER INSERT ON runs
+            BEGIN
+                UPDATE runs_head SET seq = NEW.seq, run_id = NEW.id, hash = NEW.hash
+                 WHERE only = 1
+                   AND seq = NEW.seq - 1
+                   AND run_id = (SELECT id FROM runs WHERE seq = NEW.seq - 1)
+                   AND hash = (SELECT hash FROM runs WHERE seq = NEW.seq - 1);
+                INSERT INTO runs_head (only, seq, run_id, hash)
+                SELECT 1, NEW.seq, NEW.id, NEW.hash
+                 WHERE NEW.seq = 1 AND NOT EXISTS (SELECT 1 FROM runs_head);
             END;
             "#,
         )?;
@@ -2291,8 +2328,32 @@ impl Store {
     /// The decision is `crate::run::verify`, which is pure and takes the rows — so what
     /// is here is the read, and the claim is tested against sequences nobody had to write
     /// to a database first.
+    ///
+    /// The rows and the recorded end are read in one transaction, so an append by the
+    /// other process between the two reads cannot look like a ledger that ends short.
     pub fn verify_ledger(&self) -> Result<crate::run::Verification> {
-        Ok(crate::run::verify(&self.all_runs()?))
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let rows = {
+            let mut stmt = tx.prepare(&format!("{RUN_COLUMNS} ORDER BY seq ASC"))?;
+            let rows = stmt.query_map([], run_from_row)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let end = tx
+            .query_row(
+                "SELECT seq, run_id, hash FROM runs_head WHERE only = 1",
+                [],
+                |r| {
+                    Ok(crate::run::LedgerEnd {
+                        seq: r.get(0)?,
+                        run_id: tervin_core::RunId::from_external(r.get::<_, String>(1)?),
+                        hash: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        tx.commit()?;
+        Ok(crate::run::verify_with_end(&rows, end.as_ref()))
     }
 
     /// Recent audit records, newest first.
@@ -2937,13 +2998,10 @@ fn run_list_query(
 
 /// One ledger row, as [`RUN_COLUMNS`] selects it.
 ///
-/// An unreadable `outcome` or `gate` does **not** drop the row and does not guess. The
-/// row is real and something happened; what this build cannot do is interpret one word of
-/// it. `Outcome::Unobserved` and `Gate::Observed` are the two arms that claim least —
-/// "it ended and Tervin cannot say how", and "Tervin saw this and could not have stopped
-/// it" — and both remain true of a row written by a build that knew a word this one does
-/// not. Reading an unknown gate as enforced would be a claim of a capability; reading it
-/// as ungated would erase one.
+/// An unreadable `outcome`, `gate` or actor kind does **not** drop the row and does not
+/// guess: it reads as `Unreadable` (#195, #304). A known word in its place was drawn as
+/// something the row never said, and `verify` resealed the row over bytes it never held,
+/// so a row changed to an unknown word verified intact.
 fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun> {
     let exit_code: Option<i64> = r.get(12)?;
     let outcome: String = r.get(13)?;
@@ -2974,8 +3032,8 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
             // only true thing left to say about it.
             exit_code: exit_code.and_then(|c| i32::try_from(c).ok()),
             outcome: crate::run::Outcome::parse(&outcome)
-                .unwrap_or(crate::run::Outcome::Unobserved),
-            gate: crate::run::Gate::parse(&gate).unwrap_or(crate::run::Gate::Observed),
+                .unwrap_or(crate::run::Outcome::Unreadable),
+            gate: crate::run::Gate::parse(&gate).unwrap_or(crate::run::Gate::Unreadable),
             thread_id: thread.map(tervin_core::ThreadId::from_external),
             block_id: block.map(tervin_core::BlockId::from_external),
             cost_json: r.get(17)?,
@@ -3534,27 +3592,237 @@ mod ledger_tests {
         );
     }
 
-    #[test]
-    fn a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one() {
-        // What verification cannot detect, pinned so every sentence that says so cites
-        // this rather than reasoning: it walks the rows present, and a chain cut at its
-        // tail is a shorter chain that still agrees with itself. Removing rows needs no
-        // knowledge of the seal, only the trigger dropped, which anything that can write
-        // the file can do — here a second connection, as something other than Tervin would.
+    /// Fifty rows, then a second connection drops the delete trigger and runs `sql`, as
+    /// something other than Tervin would: removing rows needs no knowledge of the seal.
+    fn fifty_rows_then(sql: &str) -> (Store, tempfile::TempDir) {
         let (store, dir) = store();
         for i in 0..50 {
             store.append_run(&run(&format!("echo {i}"))).unwrap();
         }
         let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
         other
-            .execute_batch("DROP TRIGGER runs_refuse_delete; DELETE FROM runs WHERE seq > 40;")
+            .execute_batch(&format!("DROP TRIGGER runs_refuse_delete; {sql}"))
             .unwrap();
         drop(other);
+        (store, dir)
+    }
 
+    #[test]
+    fn a_ledger_cut_at_its_tail_is_named_as_ending_short_of_its_recorded_end() {
+        let (store, _dir) = fifty_rows_then("DELETE FROM runs WHERE seq > 40;");
+        let Verification::EndMismatch {
+            checked,
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("a ledger cut at its tail still verified intact");
+        };
+        assert_eq!((checked, recorded_seq, last_seq), (40, Some(50), Some(40)));
+    }
+
+    #[test]
+    fn an_append_after_a_cut_keeps_the_evidence_of_the_cut() {
+        let (store, _dir) = fifty_rows_then("DELETE FROM runs WHERE seq > 40;");
+        store.append_run(&run("echo after")).unwrap();
+        let Verification::EndMismatch {
+            checked,
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("an append after the cut wrote over its evidence");
+        };
+        assert_eq!((checked, recorded_seq, last_seq), (41, Some(50), Some(41)));
+    }
+
+    #[test]
+    fn a_ledger_whose_recorded_end_was_removed_is_not_intact() {
+        let (store, _dir) =
+            fifty_rows_then("DELETE FROM runs WHERE seq > 40; DELETE FROM runs_head;");
+        let Verification::EndMismatch {
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("a cut that took the recorded end with it verified intact");
+        };
+        assert_eq!((recorded_seq, last_seq), (None, Some(40)));
+    }
+
+    #[test]
+    fn a_ledger_emptied_but_still_recording_an_end_is_not_intact() {
+        let (store, _dir) = fifty_rows_then("DELETE FROM runs;");
+        let Verification::EndMismatch {
+            checked,
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("an emptied ledger verified intact");
+        };
+        assert_eq!((checked, recorded_seq, last_seq), (0, Some(50), None));
+    }
+
+    #[test]
+    fn an_append_keeps_a_recorded_end_that_names_another_row() {
+        // Review finding 1: the append compared seq and hash only, so a record whose run id
+        // had been changed was written over by the next append and read intact again.
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        Connection::open(dir.path().join("workspace.sqlite3"))
+            .unwrap()
+            .execute_batch("UPDATE runs_head SET run_id = 'other';")
+            .unwrap();
+        store.append_run(&run("whoami")).unwrap();
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            Verification::EndMismatch { .. }
+        ));
+    }
+
+    #[test]
+    fn a_row_appended_by_a_writer_that_knows_nothing_of_the_end_still_moves_it() {
+        // Review finding 2: a schema-2 process already holding the file open appends with
+        // no knowledge of `runs_head`, and a legitimate ledger read as ending short.
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        let tail = store.all_runs().unwrap().pop().unwrap();
+        let mut older = run("written by an older build");
+        older.id = older.marked_id();
+        let hash = older.seal(&tail.hash);
+        Connection::open(dir.path().join("workspace.sqlite3"))
+            .unwrap()
+            .execute(
+                "INSERT INTO runs (id, seq, actor_kind, actor_name, intent, cwd, repo_root,
+                                   branch, started_at, ended_at, exit_code, outcome, gate,
+                                   prev_hash, hash)
+                 VALUES (?1, 4, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    older.id.as_str(),
+                    older.actor.kind(),
+                    older.actor.name(),
+                    older.intent,
+                    older.cwd,
+                    older.repo_root,
+                    older.branch,
+                    rfc3339(&older.started_at),
+                    rfc3339(&older.ended_at),
+                    older.exit_code,
+                    older.outcome.as_str(),
+                    older.gate.as_str(),
+                    tail.hash,
+                    hash,
+                ],
+            )
+            .unwrap();
         assert_eq!(
             store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 40 }
+            Verification::Intact { checked: 4 }
         );
+    }
+
+    #[test]
+    fn a_ledger_that_was_never_written_is_intact_and_records_no_end() {
+        let (store, _dir) = store();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 0 }
+        );
+    }
+
+    /// Three rows, the second with `column` set to `word` behind the store's back.
+    fn second_row_reading(column: &str, word: &str) -> (Store, tempfile::TempDir) {
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch(&format!(
+                "DROP TRIGGER runs_refuse_update; UPDATE runs SET {column} = '{word}' WHERE seq = 2;"
+            ))
+            .unwrap();
+        (store, dir)
+    }
+
+    #[test]
+    fn a_word_this_build_cannot_read_is_never_read_as_a_known_one() {
+        // #195 and #304: `observed`, `unobserved` and an outside tool were substituted, so
+        // the row was drawn as something it never said and sealed over a word it never held.
+        for (column, word, field) in [
+            ("gate", "future_gate", "gate"),
+            ("outcome", "paused", "outcome"),
+            ("actor_kind", "scheduler", "actor kind"),
+        ] {
+            let (store, _dir) = second_row_reading(column, word);
+            let second = &store.all_runs().unwrap()[1].run;
+            assert_eq!(second.unreadable_field(), Some(field), "{column}");
+            let Verification::Unreadable {
+                checked,
+                at_seq,
+                field: named,
+                ..
+            } = store.verify_ledger().unwrap()
+            else {
+                panic!("a row whose {column} this build cannot read was verified");
+            };
+            assert_eq!((checked, at_seq, named.as_str()), (1, 2, field));
+        }
+    }
+
+    #[test]
+    fn a_row_sealed_over_a_known_word_and_changed_to_an_unknown_one_is_not_intact() {
+        // #304's input: `unobserved` changed to `paused` read back as `unobserved`, the
+        // word it was sealed over, and the edit verified intact.
+        let (store, _dir) = store();
+        let mut quiet = run("sleep 1");
+        quiet.outcome = Outcome::Unobserved;
+        quiet.gate = Gate::Observed;
+        store.append_run(&quiet).unwrap();
+        let other = Connection::open(_dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch(
+                "DROP TRIGGER runs_refuse_update; UPDATE runs SET outcome = 'paused' WHERE seq = 1;",
+            )
+            .unwrap();
+        assert!(!matches!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { .. }
+        ));
+    }
+
+    #[test]
+    fn a_row_this_build_cannot_read_is_never_appended() {
+        let (store, _dir) = store();
+        for row in [
+            Run {
+                gate: Gate::Unreadable,
+                ..run("ls")
+            },
+            Run {
+                outcome: Outcome::Unreadable,
+                ..run("ls")
+            },
+            Run {
+                actor: Actor::Unreadable,
+                ..run("ls")
+            },
+        ] {
+            assert!(matches!(
+                store.append_run(&row),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+        assert!(store.all_runs().unwrap().is_empty());
     }
 
     #[test]
@@ -4742,6 +5010,7 @@ mod history_tests {
             EventPayload::CommandStarted {
                 command: "sed -i '' s/a/b/ src/lib.rs".to_string(),
                 block_id: None,
+                allowed: false,
             },
         );
         event.thread_id = Some(thread);

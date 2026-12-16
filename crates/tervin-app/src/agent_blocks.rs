@@ -71,6 +71,8 @@ struct InFlight {
     /// True once output was dropped, so the Block can say the log is partial for the
     /// right reason rather than always.
     over_cap: bool,
+    /// Tervin Rules allowed it and Tervin started it (`CommandStarted::allowed`).
+    allowed: bool,
 }
 
 /// What the caller should do with one event.
@@ -80,6 +82,8 @@ pub struct BlockUpdate {
     pub started: Option<Block>,
     /// A Block that finished, to persist and show.
     pub finished: Option<Block>,
+    /// Whether Tervin Rules allowed the finished Block and Tervin started it.
+    pub finished_allowed: bool,
 }
 
 impl AgentBlocks {
@@ -97,12 +101,17 @@ impl AgentBlocks {
         let open = &mut *guard;
 
         match &event.payload {
-            EventPayload::CommandStarted { command, block_id } => {
+            EventPayload::CommandStarted {
+                command,
+                block_id,
+                allowed,
+            } => {
                 // A previous command with no completion: close it as Unknown rather than
                 // leaving a row that says "running" for the rest of the session. A keyed
                 // start says nothing about it: terminals run beside the agent's own calls.
                 if block_id.is_none() {
                     if let Some(stale) = open.by_thread.remove(thread_id) {
+                        update.finished_allowed = stale.allowed;
                         update.finished = Some(finish(stale, None, BlockStatus::Unknown, 0));
                     }
                 }
@@ -132,6 +141,7 @@ impl AgentBlocks {
                     block,
                     output: String::new(),
                     over_cap: false,
+                    allowed: *allowed,
                 };
                 match block_id {
                     Some(id) => open.by_block.insert(id.clone(), flight),
@@ -183,6 +193,7 @@ impl AgentBlocks {
                     (None, BlockStatus::Unknown)
                 };
                 if let Some(flight) = open.by_block.remove(id) {
+                    update.finished_allowed = flight.allowed;
                     update.finished = Some(finish(flight, code, status, *duration_ms));
                 }
             }
@@ -210,6 +221,7 @@ impl AgentBlocks {
                     } else {
                         (None, BlockStatus::Failed)
                     };
+                    update.finished_allowed = flight.allowed;
                     update.finished = Some(finish(flight, code, status, *duration_ms));
                 }
             }
@@ -226,6 +238,7 @@ impl AgentBlocks {
                     | tervin_core::ThreadState::Disconnected,
             } => {
                 if let Some(flight) = open.by_thread.remove(thread_id) {
+                    update.finished_allowed = flight.allowed;
                     update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0));
                 }
             }
@@ -260,6 +273,7 @@ fn finish(
         mut block,
         output,
         over_cap,
+        ..
     } = flight;
 
     let bytes = output.into_bytes();
@@ -293,16 +307,32 @@ pub fn apply(
     use tauri::Emitter as _;
 
     // Told to the watch as a pane's Blocks are, so `ctl` can follow an agent's command too.
-    if let Some(block) = update.started {
-        watch.started(&block);
-        let _ = app.emit("block://started", &block);
+    if let Some(block) = &update.started {
+        watch.started(block);
+        let _ = app.emit("block://started", block);
     }
+    persist_finished(store, &update);
     if let Some(block) = update.finished {
         watch.finished(&block);
-        if let Err(e) = store.upsert_block(&block) {
-            tracing::warn!("could not persist an agent Block: {e}");
-        }
         let _ = app.emit("block://finished", &block);
+    }
+}
+
+/// Persist a finished agent Block, then its ledger row (#303).
+///
+/// The row after the Block, as the pane path orders them: a Run naming a Block that was
+/// never written would point at nothing, and a Block with no Run is a gap the ledger can
+/// survive. Both failures are logged, because nothing here has a caller to return to.
+fn persist_finished(store: &Store, update: &BlockUpdate) {
+    let Some(block) = &update.finished else {
+        return;
+    };
+    if let Err(e) = store.upsert_block(block) {
+        tracing::warn!("could not persist an agent Block: {e}");
+        return;
+    }
+    if let Err(e) = crate::ledger::record_agent_block(store, block, update.finished_allowed) {
+        tracing::warn!("could not record an agent's command in the ledger: {e}");
     }
 }
 
@@ -326,6 +356,7 @@ mod tests {
         event(EventPayload::CommandStarted {
             command: command.to_string(),
             block_id: None,
+            allowed: false,
         })
     }
 
@@ -356,6 +387,7 @@ mod tests {
         event(EventPayload::CommandStarted {
             command: command.to_string(),
             block_id: Some(id.clone()),
+            allowed: false,
         })
     }
 
@@ -376,6 +408,82 @@ mod tests {
             exit_observed: reported,
             block_id: Some(id.clone()),
         })
+    }
+
+    /// A store holding a Thread run by `runtime`, and that Thread's id.
+    fn store_with_thread(runtime: &str) -> (Store, tempfile::TempDir, ThreadId) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = tervin_core::thread::Thread::new(
+            AgentIdentity::new(runtime, runtime, Tier::Structured),
+            "/proj",
+            "a task",
+        );
+        store.upsert_thread(&thread).unwrap();
+        let id = thread.id.clone();
+        (store, dir, id)
+    }
+
+    /// A command Tervin started for an ACP agent after Tervin Rules allowed it.
+    fn allowed_terminal(command: &str, id: &BlockId) -> TervinEvent {
+        event(EventPayload::CommandStarted {
+            command: command.to_string(),
+            block_id: Some(id.clone()),
+            allowed: true,
+        })
+    }
+
+    #[test]
+    fn a_command_tervin_ran_for_an_agent_is_recorded_in_the_ledger_as_the_agents() {
+        // #303: the Block reached History and no Run was written.
+        let (store, _dir, thread_id) = store_with_thread("gemini");
+        let blocks = AgentBlocks::new();
+        let id = BlockId::new();
+        blocks.observe(&thread_id, &allowed_terminal("cargo test", &id));
+        let update = blocks.observe(&thread_id, &keyed_completed(0, true, &id));
+        persist_finished(&store, &update);
+
+        let runs = store.recent_runs(5).unwrap();
+        assert_eq!(runs.len(), 1);
+        let run = &runs[0].run;
+        assert_eq!(run.intent, "cargo test");
+        assert_eq!(
+            run.actor,
+            block_engine::run::Actor::Agent {
+                runtime_id: "gemini".to_string()
+            }
+        );
+        assert_eq!(run.gate, block_engine::run::Gate::EnforcedAllow);
+        assert_eq!(run.outcome, block_engine::run::Outcome::Ok);
+        assert_eq!(run.block_id.as_ref(), Some(&id));
+        assert_eq!(run.thread_id.as_ref(), Some(&thread_id));
+        assert!(store.get_block(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_command_only_the_host_reported_writes_no_run() {
+        // Review round 1: a host's report can be a proposal Tervin refused, a replayed
+        // transcript, or a result paired with the wrong call, so it is not a Run's evidence.
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        let blocks = AgentBlocks::new();
+        blocks.observe(&thread_id, &started("rm -rf build"));
+        let update = blocks.observe(&thread_id, &completed(1, false));
+        assert!(update.finished.is_some());
+        persist_finished(&store, &update);
+        assert!(store.recent_runs(5).unwrap().is_empty());
+        assert!(store
+            .get_block(&update.finished.unwrap().id)
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn a_command_still_running_writes_no_run() {
+        let (store, _dir, thread_id) = store_with_thread("gemini");
+        let blocks = AgentBlocks::new();
+        let update = blocks.observe(&thread_id, &allowed_terminal("sleep 9", &BlockId::new()));
+        persist_finished(&store, &update);
+        assert!(store.recent_runs(5).unwrap().is_empty());
     }
 
     #[test]
