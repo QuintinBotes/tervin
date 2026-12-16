@@ -22,7 +22,8 @@
 
 use agent_runtime::acp::AcpRuntime;
 use agent_runtime::runtime::{
-    AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession, PermissionArbiter,
+    AgentRuntime, ArbiterDecision, ArbiterRequest, Delivery, LaunchConfig, LaunchedSession,
+    PermissionArbiter,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -486,6 +487,20 @@ def scenario_heavy_waits():
     say("ALL-ANSWERED\n")
     return "end_turn"
 
+def scenario_ask_and_stop_reading():
+    """Ask, end the turn, then stop reading while still running: an answer cannot be written."""
+    send({"jsonrpc": "2.0", "id": 4244, "method": "session/request_permission", "params": {
+        "sessionId": SESSION,
+        "toolCall": {"title": "Run `ls -la`", "kind": "execute",
+                     "rawInput": {"command": "ls -la"}},
+        "options": [{"optionId": "once", "name": "Allow once", "kind": "allow_once"}],
+    }})
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    if os.environ.get("FAKE_KEEP_READING"):
+        time.sleep(60)
+    os.close(0)
+    time.sleep(60)
+
 def scenario_ask_and_leave():
     """Ask, then exit without waiting for the answer: the agent is gone while it is held."""
     send({"jsonrpc": "2.0", "id": 4243, "method": "session/request_permission", "params": {
@@ -522,6 +537,8 @@ def run(name):
         return scenario_deaf()
     if name == "ask-and-leave":
         return scenario_ask_and_leave()
+    if name == "ask-and-stop-reading":
+        return scenario_ask_and_stop_reading()
     if name == "scf-approval":
         return scenario_scf_approval()
     if name == "fs":
@@ -2368,6 +2385,86 @@ async fn the_wait_ends_when_the_agent_is_gone(env: Vec<(String, String)>) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let _ = session.session.shutdown().await;
+}
+
+/// Allows, or refuses, once the agent has had time to stop reading, and keeps what its adapter
+/// reports of passing the answer on.
+struct Reported(Arc<Mutex<Option<Delivery>>>, bool);
+
+#[async_trait]
+impl PermissionArbiter for Reported {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        ArbiterDecision::Deny {
+            reason: "asked without a report of delivery".into(),
+        }
+    }
+
+    async fn decide_reporting(
+        &self,
+        _request: ArbiterRequest<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let said = Arc::clone(&self.0);
+        tokio::spawn(async move {
+            *said.lock().unwrap() = Some(delivered.await.unwrap_or(Delivery::Unheard));
+        });
+        if self.1 {
+            ArbiterDecision::Allow
+        } else {
+            ArbiterDecision::Deny {
+                reason: "Denied by test policy".into(),
+            }
+        }
+    }
+}
+
+/// What the adapter reported of an allow, once the agent asked under `env`.
+async fn reported_allow(env: Vec<(String, String)>) -> Option<Delivery> {
+    reported(env, true).await
+}
+
+/// What the adapter reported of an answer, once the agent asked under `env`.
+async fn reported(env: Vec<(String, String)>, allow: bool) -> Option<Delivery> {
+    let fixture = Fixture::new();
+    let said = Arc::new(Mutex::new(None));
+    let arbiter = Arc::new(Reported(Arc::clone(&said), allow));
+    let (_, session) = run_scenario(&fixture, "ask-and-stop-reading", env, arbiter).await?;
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let reported = loop {
+        if let Some(reported) = *said.lock().unwrap() {
+            break reported;
+        }
+        assert!(std::time::Instant::now() < deadline, "nothing was reported");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let _ = session.session.shutdown().await;
+    Some(reported)
+}
+
+#[tokio::test]
+async fn an_allow_the_agent_could_not_be_sent_is_reported_unheard() {
+    // #688: the arbiter's in-process answer was recorded `approved`, and the pipe write failed.
+    if let Some(reported) = reported_allow(Vec::new()).await {
+        assert_eq!(reported, Delivery::Unheard);
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_reported_stopped_as_it_is_decided() {
+    // Review of #688: a refusal waiting on a pipe the agent does not read held up every other
+    // record. It is sealed as decided, as it was before the adapter reported anything.
+    if let Some(reported) = reported(Vec::new(), false).await {
+        assert_eq!(reported, Delivery::Stopped);
+    }
+}
+
+#[tokio::test]
+async fn an_allow_written_to_the_agent_is_reported_passed_on() {
+    let env = vec![("FAKE_KEEP_READING".to_string(), "1".to_string())];
+    if let Some(reported) = reported_allow(env).await {
+        assert_eq!(reported, Delivery::PassedOn);
+    }
 }
 
 /// An arbiter nobody answered: every question comes back `Unanswered`.
