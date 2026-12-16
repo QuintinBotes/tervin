@@ -724,6 +724,17 @@ impl GitService {
         }
     }
 
+    /// The git directory every worktree of the repository containing `path` shares, if any.
+    pub fn common_dir(&self, path: &Path) -> Option<PathBuf> {
+        let out = self
+            .run(
+                path,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
+            .ok()?;
+        Some(PathBuf::from(out.trim_end_matches('\n'))).filter(|p| p.is_absolute())
+    }
+
     /// Full repository status.
     pub fn status(&self, root: &Path) -> Result<RepoStatus> {
         let raw = self.run_bytes(

@@ -2170,7 +2170,7 @@ export const STRINGS = {
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
   "settings.seal.hint":
-    "Names the first row that disagrees with the one before it, and a last row that is not the end the ledger recorded. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+    "Names the first row that disagrees with the one before it, or a last row that is not the recorded end. Tamper-evident, not signed: what can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
     "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",

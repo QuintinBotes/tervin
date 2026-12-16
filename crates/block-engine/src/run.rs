@@ -815,7 +815,8 @@ pub fn verify_with_end(rows: &[SealedRun], end: Option<&LedgerEnd>) -> Verificat
         (None, Some(last)) => {
             format!("the ledger holds {last} rows and no record of where it ends")
         }
-        (None, None) => unreachable!("no rows and no record agree"),
+        // No rows and no record of an end agree: nothing was cut.
+        (None, None) => return walked,
     };
     Verification::EndMismatch {
         checked: rows.len(),

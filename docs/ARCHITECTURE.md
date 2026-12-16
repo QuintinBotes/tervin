@@ -2941,7 +2941,16 @@ worker busy can still delay the reply. An allow waits for its own row to be *att
 approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
 changes no answer: whether it should is not decided. The agent's waiter is registered, and its
 `held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
-anything can answer it.
+anything can answer it. At quit the recorder stops queueing behind the wait: a denial decided then
+waits for its own row before it is sent, so none is delivered and lost (#523).
+
+**A refusal is sealed in the Ledger once it is known to have stopped the call.** Claude Code's hook
+reports it through `PermissionArbiter::decide_reporting`: a runtime given `onFailure: "block"` is
+stopped either way, and an older one only once the hook's own client says it passed the refusal on
+(`DELIVERED`). Until then the arbiter writes the audit row and no Run, and a refusal never reported
+passed on is an `undelivered` row instead of `enforced_deny` (#236). A person's denial of a held
+request gets its Run the same way (#210). Other adapters do not report yet: a rule's denial is
+sealed when decided, as before, and a person's denial writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not

@@ -53,7 +53,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tervin_core::ThreadId;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// The hook's timeout on a runtime older than [`FAIL_CLOSED_SINCE`].
 ///
@@ -433,6 +433,15 @@ pub trait HookHandler: Send + Sync {
     /// Asked for `PreToolUse` alone; every other event is answered by the server.
     async fn decide(&self, request: &HookRequest) -> HookDecision;
 
+    /// [`Self::decide`], told through `delivered` whether a refusal stopped the runtime.
+    async fn decide_reporting(
+        &self,
+        request: &HookRequest,
+        _delivered: tokio::sync::oneshot::Receiver<bool>,
+    ) -> HookDecision {
+        self.decide(request).await
+    }
+
     /// Told of an event Tervin observes and does not answer: a subagent starting or
     /// stopping, the agent stopping, or a name Tervin did not register. `payload` is the
     /// hook's whole input, because what is kept of an unknown event is all of it.
@@ -493,22 +502,29 @@ impl ArbiterHandler {
 #[async_trait::async_trait]
 impl HookHandler for ArbiterHandler {
     async fn decide(&self, request: &HookRequest) -> HookDecision {
-        let decision = self
-            .arbiter
-            .decide(ArbiterRequest {
-                thread_id: &self.thread_id,
-                // A hook only ever fires for Claude Code: this module writes the
-                // settings file that registers it.
-                runtime_id: super::RUNTIME_ID,
-                tool_name: &request.tool_name,
-                input: &request.tool_input,
-                files: &[],
-                cwd: &request.cwd,
-                wait: Some(self.hold),
-                answering: tervin_core::Answering::Policy,
-                call_id: Some(request.tool_use_id.as_str()).filter(|id| !id.is_empty()),
-            })
-            .await;
+        let (_, delivered) = tokio::sync::oneshot::channel();
+        self.decide_reporting(request, delivered).await
+    }
+
+    async fn decide_reporting(
+        &self,
+        request: &HookRequest,
+        delivered: tokio::sync::oneshot::Receiver<bool>,
+    ) -> HookDecision {
+        let asked = ArbiterRequest {
+            thread_id: &self.thread_id,
+            // A hook only ever fires for Claude Code: this module writes the
+            // settings file that registers it.
+            runtime_id: super::RUNTIME_ID,
+            tool_name: &request.tool_name,
+            input: &request.tool_input,
+            files: &[],
+            cwd: &request.cwd,
+            wait: Some(self.hold),
+            answering: tervin_core::Answering::Policy,
+            call_id: Some(request.tool_use_id.as_str()).filter(|id| !id.is_empty()),
+        };
+        let decision = self.arbiter.decide_reporting(asked, delivered).await;
 
         let decision = match decision {
             ArbiterDecision::Deny { reason } => HookDecision::Deny {
@@ -590,7 +606,7 @@ pub async fn start_gate(
                 let denials = denials.clone();
                 // One task per call: a slow decision must not delay the next.
                 tokio::spawn(async move {
-                    if let Some(action) = serve_one(stream, handler, &fired).await {
+                    if let Some(action) = serve_one(stream, handler, &fired, fails_closed).await {
                         denials.lock().push(action);
                     }
                 });
@@ -614,6 +630,7 @@ async fn serve_one(
     mut stream: tokio::net::UnixStream,
     handler: Arc<dyn HookHandler>,
     fired: &parking_lot::Mutex<BTreeSet<String>>,
+    fails_closed: bool,
 ) -> Option<String> {
     // One request per line, read with an explicit bound rather than `read_line`:
     // anything running as this user can reach the socket, so an unterminated write
@@ -658,6 +675,7 @@ async fn serve_one(
 
     // Dispatched on the event before anything is asked: only `PreToolUse` reaches the
     // rules (review-gate D2).
+    let mut delivered = None;
     let decision = match event {
         "PreToolUse" | "PermissionRequest" if !is_tool_call(&payload) => {
             HookDecision::ProtocolError {
@@ -669,10 +687,12 @@ async fn serve_one(
         }
         "PreToolUse" => {
             fire();
+            let (report, reported) = tokio::sync::oneshot::channel();
+            delivered = Some(report);
             // A client that has gone hears no answer, so its question is dropped with it and a
             // person's later approval is recorded as undelivered, not approved (#610).
             tokio::select! {
-                decision = handler.decide(&request) => decision,
+                decision = handler.decide_reporting(&request, reported) => decision,
                 () = hung_up(&stream) => return None,
             }
         }
@@ -706,9 +726,27 @@ async fn serve_one(
             HookDecision::NoObjection
         }
     };
-    let _ = respond(&mut stream, &decision, event).await;
+    let sent = respond(&mut stream, &decision, event).await;
+    if let (Some(report), true) = (delivered, decision.is_deny()) {
+        // A runtime that blocks a hook that fails is stopped whatever became of the answer.
+        // One that lets the call run is stopped only once the client passed the refusal on.
+        let stopped = fails_closed || (sent.is_ok() && passed_on(&mut stream).await);
+        let _ = report.send(stopped);
+    }
 
     decision.is_deny().then(|| describe_action(&request))
+}
+
+/// Whether the client says it passed the answer on to the runtime, for as long as a runtime
+/// that lets the call run once its hook gives up still waits for the hook, or until it hangs up.
+async fn passed_on(stream: &mut tokio::net::UnixStream) -> bool {
+    let mut line = Vec::new();
+    let mut reader = BufReader::new(stream).take(64);
+    let read = reader.read_until(b'\n', &mut line);
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(HOOK_TIMEOUT_SECS), read).await,
+        Ok(Ok(_)) if line.trim_ascii() == DELIVERED.as_bytes()
+    )
 }
 
 /// Resolves once the client has closed its end. The only client, [`run_hook_client`], sends one
@@ -881,8 +919,19 @@ pub fn run_hook_client(socket: &Path) -> i32 {
     };
 
     let (code, line) = answer(event, &reply);
-    if let Some(line) = line {
-        eprintln!("{line}");
+    let told = match line {
+        Some(line) => {
+            let mut stderr = std::io::stderr();
+            writeln!(stderr, "{line}")
+                .and_then(|()| stderr.flush())
+                .is_ok()
+        }
+        None => true,
+    };
+    // Only once the refusal is on its way to a runtime still reading this hook: one that has
+    // given up on it and let the call run has closed the pipe, or ended this process (#236).
+    if code == 2 && told {
+        let _ = writeln!(stream, "{DELIVERED}");
     }
     code
 }
@@ -931,6 +980,10 @@ fn answer(event: &str, reply: &Value) -> (i32, Option<String>) {
         )),
     }
 }
+
+/// The line the client sends back once it has passed a refusal on to the runtime, so the
+/// Ledger seals a refusal only where the runtime was told (#236).
+pub const DELIVERED: &str = "delivered";
 
 /// The flag that turns Tervin's own executable into the hook.
 pub const HOOK_FLAG: &str = "--tervin-hook";
@@ -2618,6 +2671,53 @@ mod tests {
                 HookDecision::NoObjection
             }
         }
+    }
+
+    /// Refuses everything, and hands on what the gate reported of the refusal.
+    struct Reported(parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<bool>>>);
+    #[async_trait::async_trait]
+    impl HookHandler for Reported {
+        async fn decide(&self, _: &HookRequest) -> HookDecision {
+            unreachable!("asked through decide_reporting")
+        }
+        async fn decide_reporting(
+            &self,
+            _: &HookRequest,
+            delivered: tokio::sync::oneshot::Receiver<bool>,
+        ) -> HookDecision {
+            let told = self.0.lock().take();
+            tokio::spawn(async move {
+                let stopped = delivered.await.unwrap_or(false);
+                if let Some(told) = told {
+                    let _ = told.send(stopped);
+                }
+            });
+            HookDecision::Deny {
+                reason: "no".into(),
+            }
+        }
+    }
+
+    /// The real client says it passed a refusal on, so a runtime that lets a call run once
+    /// its hook gives up is recorded as stopped only then (#236).
+    #[tokio::test]
+    async fn the_client_says_it_passed_a_refusal_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, reported) = tokio::sync::oneshot::channel();
+        let gate = start_gate(
+            dir.path(),
+            &ThreadId::new(),
+            Path::new("/Apps/Tervin"),
+            Arc::new(Reported(parking_lot::Mutex::new(Some(tx)))),
+            false,
+            PRE_TOOL_USE_ONLY,
+        )
+        .await
+        .unwrap();
+        let payload = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/tmp"}"#;
+        let (code, _, stderr) = run_client_capturing(gate.socket_path(), payload).await;
+        assert_eq!(code, 2, "{stderr}");
+        assert_eq!(reported.await, Ok(true));
     }
 
     /// A gate that panics drops the connection unanswered, and a Tervin release build aborts

@@ -335,6 +335,16 @@ pub enum RuleCategory {
 }
 
 impl PolicyRule {
+    /// [`Pattern::holds_back`]; the built-in Force push rule also holds back every push git's
+    /// own reader finds forced, which its regex cannot spell: `git -C dir push --force`,
+    /// `-uf`, `+main` (#152).
+    fn holds_back(&self, action: &str) -> bool {
+        self.pattern.holds_back(action)
+            || self.source == RuleSource::BuiltIn
+                && self.id == "built_in.force_push"
+                && crate::git::forces_a_push(action)
+    }
+
     pub fn new(name: impl Into<String>, pattern: Pattern, effect: Effect) -> Self {
         let name = name.into();
         Self {
@@ -1055,7 +1065,7 @@ impl RulesEngine {
         if let Some(rule) = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::Deny && speaks(r))
-            .find(|r| r.pattern.holds_back(action))
+            .find(|r| r.holds_back(action))
         {
             return decided(Decision::Deny {
                 reason: rule.reason.clone(),
@@ -1092,7 +1102,7 @@ impl RulesEngine {
         let forced_prompt = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::RequireApproval && speaks(r))
-            .find(|r| r.pattern.holds_back(action))
+            .find(|r| r.holds_back(action))
             .cloned();
         // The checks a person switched off with the built-in rule they belong to.
         let off: Vec<&'static str> = rules
@@ -1394,8 +1404,8 @@ impl RulesEngine {
                 .filter(move |r| r.enabled && r.effect == effect)
         };
         of(Effect::Deny)
-            .find(|r| r.pattern.holds_back(action))
-            .or_else(|| of(Effect::RequireApproval).find(|r| r.pattern.holds_back(action)))
+            .find(|r| r.holds_back(action))
+            .or_else(|| of(Effect::RequireApproval).find(|r| r.holds_back(action)))
             .or_else(|| of(Effect::Allow).find(|r| covers_everything_that_runs(&r.pattern, action)))
             .map(|r| (r.effect, r.reason.clone()))
     }
@@ -3546,6 +3556,49 @@ mod tests {
         ] {
             assert!(!asks(&switched(&[]), line), "{line} was asked about");
             assert!(asks(&switched(&[id]), line), "{id} on does not ask: {line}");
+        }
+    }
+
+    #[test]
+    fn the_force_push_rule_holds_back_every_spelling_git_reads_as_one() {
+        // #152: git's own options before `push`, a cluster holding `-f`, and a `+` refspec,
+        // each over a standing grant the rule must override.
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        for line in [
+            "git -C ../other push --force origin main",
+            "git -c a=b push --force-with-lease origin main",
+            "git --no-pager push -f origin main",
+            "git push -uf origin main",
+            "git push origin +main",
+            "git push origin '+main'",
+            // Review round 1: a reading no higher than another still saw the lease.
+            "git -C . push --force-with-lease>push.log origin main",
+        ] {
+            let e = switched(&[]);
+            e.grants.write().push(granted_here(line, &here));
+            let request = require(e.evaluate(line, ActionKind::Command, &here));
+            assert_eq!(
+                request.reason, "Overwrites history on the remote.",
+                "{line}"
+            );
+        }
+        // Words git does not read as a forced push. (`git -C push status -- --force` is one the
+        // c1a352a floor rates a force push, and the rule agrees with the rating it is shown.)
+        for line in [
+            "git --no-pager log -- push --force",
+            "git -C push status",
+            "git push origin main",
+        ] {
+            let e = switched(&[]);
+            e.grants.write().push(granted_here(line, &here));
+            assert!(
+                matches!(
+                    e.evaluate(line, ActionKind::Command, &here),
+                    Decision::Allow { .. }
+                ),
+                "{line}"
+            );
         }
     }
 

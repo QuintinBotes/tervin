@@ -881,7 +881,8 @@ place in the product using a *different* engine is in [Known gaps](#known-gaps).
 is drawn as the other.** A Board launch may run its agent under the docker client, Container, or
 gVisor where docker reports `runsc`, with the worktree mounted read-write at its own path and no
 other host path but the extra mounts saved for the project in Settings, each named in the preview
-and none reaching a Claude configuration location, every capability dropped, a read-only root and
+and none reaching a Claude configuration location or the repository's git directory, every
+capability dropped, a read-only root and
 no new privileges. That bounds what
 the agent's process can touch. It answers nothing the agent asks: the permission gate is still the
 runtime's, and the container is never shown as an approval. Container is not offered for a Claude
