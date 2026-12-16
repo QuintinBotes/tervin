@@ -50,7 +50,7 @@ const WITHDRAWN_LATE: &str = "It was answered, but external control was switched
 const ALIASED: &str = "This command needs an approval, and an alias makes it a different line \
      from the one typed, so what you would approve is not certainly what your shell runs. \
      Nothing was sent; run it in Tervin.";
-const MOVED: &str = "the pane is no longer in the directory it was asked in";
+const MOVED: &str = "the pane is no longer in the directory or on the host it was asked in";
 const TOO_MANY: &str = "Eight commands from outside are already waiting on an answer in Tervin. \
      Nothing was sent; ask again once one of them is answered.";
 const NO_WAITER: &str = "This command requires an approval given in Tervin, and Tervin could not \
@@ -335,6 +335,7 @@ pub(super) struct Delivery {
     pub action: String,
     pub tool: String,
     pub cwd: String,
+    pub host: String,
     pub what: What,
 }
 
@@ -472,8 +473,9 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
             return Some(format!("pane {} is no longer open", d.pane_id));
         };
-        // A relative path in the line means somewhere else once the shell has moved.
-        if pane.cwd != d.cwd {
+        // A relative path in the line means somewhere else once the shell has moved, and the
+        // same path on another host is another machine (#653).
+        if pane.cwd != d.cwd || pane.host != d.host {
             return Some(MOVED.to_string());
         }
         (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
@@ -540,11 +542,12 @@ fn deliver_act(
             ));
         }
         // A held key answers the prompt the person was shown; a shell that has since moved
-        // directory has run something, so the prompt is not that one any more.
-        (matches!(act, super::acting::Act::Keys { .. }) && pane.cwd != d.cwd).then(|| {
+        // directory has run something, and one on another host is not that prompt (#653).
+        let moved = pane.cwd != d.cwd || pane.host != d.host;
+        (matches!(act, super::acting::Act::Keys { .. }) && moved).then(|| {
             format!(
-                "the shell in pane {} moved to another directory, so its prompt is not the one \
-                 shown when it was asked",
+                "the shell in pane {} moved to another directory or host, so its prompt is not \
+                 the one shown when it was asked",
                 d.pane_id
             )
         })
@@ -659,6 +662,7 @@ mod tests {
             action: "pwd".to_string(),
             tool: "agent-x".to_string(),
             cwd: cwd.to_string(),
+            host: "local".to_string(),
             what: What::Line {
                 text: "pwd".to_string(),
             },
@@ -714,6 +718,41 @@ mod tests {
         assert!(
             said["detail"].as_str().unwrap().contains("directory"),
             "{said}"
+        );
+    }
+
+    #[test]
+    fn an_approval_sends_nothing_once_the_pane_has_moved_host() {
+        // #653: the pane ssh's to a host that reports the same directory while it waits.
+        let (deps, writes) = deps("/work/a", true);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        let held = Delivery {
+            host: "build-box".to_string(),
+            ..delivery("/work/a")
+        };
+        answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
+        assert!(writes.lock().unwrap().is_empty(), "sent to another host");
+        let said = deps.asks.status("r1").unwrap();
+        assert_eq!(said["sent"], json!(false), "{said}");
+    }
+
+    #[test]
+    fn a_held_return_is_not_sent_once_the_pane_has_moved_host() {
+        let (deps, writes) = deps("/work/a", true);
+        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        let held = Delivery {
+            action: "send-key enter".to_string(),
+            host: "build-box".to_string(),
+            what: What::Act(super::super::acting::Act::Keys {
+                bytes: b"\r".to_vec(),
+                stops_only: false,
+            }),
+            ..delivery("/work/a")
+        };
+        answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
+        assert!(
+            writes.lock().unwrap().is_empty(),
+            "the Return was sent to another host"
         );
     }
 
