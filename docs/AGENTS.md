@@ -757,6 +757,11 @@ only** denies every change, and asks you before anything is fetched. What your r
 denied with its own reason. The level is fixed when the Thread is launched and shown beside its
 Role, so editing the Role changes the next Thread and not that one.
 
+A Role's instructions are the last part of the launch prompt, word for word, so you read them in the
+launch preview before you launch and the Ledger keeps them with the Run. They are text the agent
+reads: they cannot change the Role's level or what your rules allow. A Role renamed or rewritten
+after the preview stops the launch until you preview again.
+
 A read is something Tervin recognised: one of Claude Code's own reading tools or its own to-do list,
 a file Muse asks to read, or a command line made only of commands that read, such as `rg`, `cat` or
 `git diff`. What Tervin could not read counts as a change. A program your own Git configuration adds

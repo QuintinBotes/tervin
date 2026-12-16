@@ -2063,6 +2063,7 @@ impl Store {
         criteria: &[Criterion],
         approved_hash: Option<&str>,
         thread: &ThreadId,
+        role: Option<&Role>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -2104,6 +2105,29 @@ impl Store {
             return Err(WorkError::Invalid(
                 "The criteria changed after preview. Open a fresh launch preview.".into(),
             ));
+        }
+        // The Role whose name and instructions the prompt carries, in the scope `Self::role`
+        // reads. A tightened level is a change; a loosened one launches at the level shown.
+        if let Some(shown) = role {
+            let stored = tx
+                .query_row(
+                    "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+                    params![shown.id.as_str(), expected.project_root],
+                    |row| Ok(role_from_row(row)),
+                )
+                .optional()?
+                .transpose()?
+                .ok_or_else(|| WorkError::Invalid("The selected role no longer exists.".into()))?;
+            if stored.permission > shown.permission
+                || (
+                    &stored.name,
+                    &stored.instructions,
+                    stored.glyph,
+                    &stored.colour,
+                ) != (&shown.name, &shown.instructions, shown.glyph, &shown.colour)
+            {
+                return Err(WorkError::RoleChanged);
+            }
         }
         if let Some(id) = &expected.spec_id {
             let spec = tx
@@ -5277,7 +5301,7 @@ mod tests {
         open_pr_for(&store, &task);
         let thread = ThreadId::new();
         let error = store
-            .claim_task_launch(&task, &[], None, &thread)
+            .claim_task_launch(&task, &[], None, &thread, None)
             .expect_err("the launch claim must not start work behind the verdict bar")
             .to_string();
         assert!(error.contains("verdict bar"), "{error}");
@@ -5436,7 +5460,7 @@ mod tests {
         assert_eq!(ready.worktree, task.worktree);
         let next = ThreadId::new();
         store
-            .claim_task_launch(&ready, &[], None, &next)
+            .claim_task_launch(&ready, &[], None, &next, None)
             .expect("the next launch can claim the Task");
         assert_eq!(
             store.task(&task.id).expect("read").expect("task").thread_id,
@@ -6667,7 +6691,7 @@ mod tests {
         assert_eq!(refused, "T014 waits on T012, T013.");
         // The launch's own claim refuses it too, and not only a move.
         let claimed = store
-            .claim_task_launch(&made[2], &[], None, &ThreadId::new())
+            .claim_task_launch(&made[2], &[], None, &ThreadId::new(), None)
             .unwrap_err();
         assert_eq!(claimed.to_string(), "T014 waits on T012, T013.");
 
@@ -6914,7 +6938,7 @@ mod tests {
         store.release_task_launch(&task.id, &on, None).unwrap();
         let free = store.task(&task.id).unwrap().unwrap();
         store
-            .claim_task_launch(&free, &[], None, &ThreadId::new())
+            .claim_task_launch(&free, &[], None, &ThreadId::new(), None)
             .unwrap();
         assert!(store.task_gates(&task.id).unwrap().is_empty());
     }
@@ -9943,7 +9967,7 @@ mod tests {
         );
         refused_as_later(
             "claim_task_launch",
-            store.claim_task_launch(&task, &[], None, &ThreadId::new()),
+            store.claim_task_launch(&task, &[], None, &ThreadId::new(), None),
         );
         refused_as_later(
             "release_task_launch",
