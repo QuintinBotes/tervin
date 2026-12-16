@@ -2773,6 +2773,12 @@ impl Store {
     /// One transaction, so a rule never comes back at the next launch, or fails to, without a
     /// row that says a person did it.
     pub fn record_settings(&self, changes: &[RecordedSetting]) -> Result<()> {
+        self.record_settings_as("user", changes)
+    }
+
+    /// [`Self::record_settings`], with the audit rows naming `actor`: Tervin, where it drops an
+    /// approval nobody withdrew.
+    pub fn record_settings_as(&self, actor: &str, changes: &[RecordedSetting]) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for c in changes {
@@ -2785,7 +2791,7 @@ impl Store {
             };
             tx.execute(
                 "INSERT INTO audit (id, ts, actor, action, phase, decision, authority, detail)
-                 VALUES (?1, ?2, 'user', ?3, ?4, ?5, 'tervin', ?6)",
+                 VALUES (?1, ?2, ?7, ?3, ?4, ?5, 'tervin', ?6)",
                 params![
                     uuid::Uuid::new_v4().to_string(),
                     rfc3339(&tervin_core::now()),
@@ -2793,6 +2799,7 @@ impl Store {
                     c.phase,
                     c.decision,
                     c.detail,
+                    actor,
                 ],
             )?;
         }

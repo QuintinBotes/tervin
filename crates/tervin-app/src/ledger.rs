@@ -554,6 +554,7 @@ mod tests {
             worktree_root: Some("/tmp/project/wt/thr1".to_string()),
             project_root: Some("/tmp/project".to_string()),
             home: None,
+            repository: None,
         };
         record_refusal(
             &store,

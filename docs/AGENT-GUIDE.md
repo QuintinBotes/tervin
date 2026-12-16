@@ -56,6 +56,20 @@ Tervin quits or the person turns external control off, and the command then exit
 eight watches run at once. Speaking the socket yourself, keep your side of the connection open and
 send nothing after the request: either ends the watch.
 
+## Ask the rules before you run something
+
+```sh
+"$TERVIN_BIN" ctl try-command --pane "$TERVIN_PANE" "git push --force"
+```
+
+It answers what Tervin Rules would decide if you submitted that line in that pane: `allow`, `ask`
+or `deny`, the reason, the rule that decided (`rule`) or the classifier's check that asks
+(`check`) and Tervin's reading of its risk. For a line one of the person's aliases changed, it
+says `"alias": true` and gives the decision without the expansion. It refuses what `send-text`
+would refuse. It is what the person sees under Settings, Approvals, "Try a command". Nothing is sent, held for
+the person or recorded, so it never needs an approval. A rule added or a grant given later can
+change the answer.
+
 ## Ask for an approval
 
 You cannot approve anything yourself, and there is no verb that would let you. A command that
@@ -100,6 +114,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | See the open panes | `tervin ctl list-panes` |
 | Type at the prompt, or fill it from a picker | `tervin ctl send-text` |
 | Run a command | `tervin ctl send-text --submit` |
+| Try a command against Tervin Rules without running it | `tervin ctl try-command` |
 | Run a command that needs an approval | `tervin ctl send-text --submit, then request-status` |
 | Press a key: Ctrl-C, Enter in a program, an arrow | `tervin ctl send-key` |
 | See how a command ended | `tervin ctl wait-block` |
