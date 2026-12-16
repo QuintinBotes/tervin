@@ -80,6 +80,7 @@ import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
+import { inlineSuggestion, isAcceptKey } from "../lib/suggest";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
   apply as applyScrollback,
@@ -570,6 +571,12 @@ interface Handles {
    * for the rest of the pane's life.
    */
   markedCommandOpen: boolean;
+  /**
+   * The rest of a command from this project's history drawn dim after the cursor, or null
+   * (#567). On the handles rather than in the effect, because the key handler that types it
+   * is attached once with the terminal and outlives the effect when the pane moves tabs.
+   */
+  suggestion: string | null;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -3284,17 +3291,9 @@ function expandAtPointer(
   clientX: number,
   clientY: number,
 ): PointerSpan | null {
-  const screen = term?.element?.querySelector(".xterm-screen");
-  if (!term || !screen) return null;
-
-  const rect = screen.getBoundingClientRect();
-  if (rect.width < 1 || rect.height < 1) return null;
-  const cellWidth = rect.width / term.cols;
-  const cellHeight = rect.height / term.rows;
-
-  const column = clamp(Math.floor((clientX - rect.left) / cellWidth), 0, term.cols - 1);
-  const screenRow = clamp(Math.floor((clientY - rect.top) / cellHeight), 0, term.rows - 1);
-  const row = term.buffer.active.viewportY + screenRow;
+  const cell = pointerCell(term, clientX, clientY);
+  if (!term || !cell) return null;
+  const { row, column } = cell;
   const line = term.buffer.active.getLine(row);
   if (!line) return null;
 
@@ -3309,6 +3308,130 @@ function expandAtPointer(
       term.options.wordSeparator ?? "",
     ),
   };
+}
+
+/** The buffer row and column under a point, or null for a pane with no measured geometry. */
+function pointerCell(
+  term: Terminal | null | undefined,
+  clientX: number,
+  clientY: number,
+): { row: number; column: number } | null {
+  const screen = term?.element?.querySelector(".xterm-screen");
+  if (!term || !screen) return null;
+
+  const rect = screen.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return null;
+  const cellWidth = rect.width / term.cols;
+  const cellHeight = rect.height / term.rows;
+
+  const column = clamp(Math.floor((clientX - rect.left) / cellWidth), 0, term.cols - 1);
+  const screenRow = clamp(Math.floor((clientY - rect.top) / cellHeight), 0, term.rows - 1);
+  return { row: term.buffer.active.viewportY + screenRow, column };
+}
+
+/**
+ * The arrow keys that take the shell's cursor to the clicked cell of the line at its prompt,
+ * or null when the click is not on that line (#573).
+ *
+ * Only where `currentLine` would answer: a prompt the shell marked with `133;B`, on the
+ * normal buffer, with the cursor still on that row, and no `133;C` since, because once a
+ * command is running the keys would go to it rather than to the line editor. A program that
+ * asked for the mouse owns the click. Arrows rather than a position, because a line editor
+ * has no "go to column": it is one key per character, which is what Ghostty sends too, and a
+ * wide character is one key and two cells. The target stops at the end of the typed text,
+ * so a click in the blank space after it goes to the end of the line and no further.
+ */
+function promptMoveKeys(
+  term: Terminal,
+  prompt: { marker: IMarker; col: number } | null,
+  commandOpen: boolean,
+  clientX: number,
+  clientY: number,
+): string | null {
+  if (!prompt || prompt.marker.isDisposed || commandOpen) return null;
+  if (term.modes.mouseTrackingMode !== "none") return null;
+  const buffer = term.buffer.active;
+  if (buffer.type !== "normal") return null;
+  const row = buffer.baseY + buffer.cursorY;
+  if (row !== prompt.marker.line) return null;
+  const cell = pointerCell(term, clientX, clientY);
+  const line = buffer.getLine(row);
+  if (!cell || cell.row !== row || !line) return null;
+
+  let end = buffer.cursorX;
+  for (let x = line.length - 1; x >= buffer.cursorX; x--) {
+    const chars = line.getCell(x)?.getChars() ?? "";
+    if (chars !== "" && chars !== " ") {
+      end = x + 1;
+      break;
+    }
+  }
+  const target = clamp(cell.column, prompt.col, end);
+  const left = target < buffer.cursorX;
+  const [from, to] = left ? [target, buffer.cursorX] : [buffer.cursorX, target];
+  let count = 0;
+  // The second cell of a wide character has width 0 and is not a key of its own.
+  for (let x = from; x < to; x++) if (line.getCell(x)?.getWidth() !== 0) count++;
+  if (count === 0) return null;
+  // The encoding xterm sends for a pressed arrow, so the shell reads exactly that key.
+  const key = (term.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[") + (left ? "D" : "C");
+  return key.repeat(count);
+}
+
+/**
+ * The commands each project has run, in the history's frecency order, as last read (#567).
+ *
+ * Keyed by the project name a Block is recorded under, which is the last component of the
+ * project root, as History's "this project only" filter reads it. One read per prompt is
+ * enough: history changes only when a command finishes, and a prompt follows that.
+ */
+const suggestionHistory = new Map<string, readonly string[]>();
+const suggestionReads = new Set<string>();
+
+/** The project the workspace is in, as a Block names it, or null outside one. */
+function suggestionProject(): string | null {
+  const root = useWorkspace.getState().environment?.project_root ?? "";
+  return root.split("/").filter(Boolean).pop() ?? null;
+}
+
+/** Read this project's history for suggestions, if they are on. `again` re-reads it. */
+function loadSuggestionHistory(again: boolean): void {
+  if (!useWorkspace.getState().appearance.inlineSuggestions) return;
+  const project = suggestionProject();
+  if (!project || suggestionReads.has(project)) return;
+  if (!again && suggestionHistory.has(project)) return;
+  suggestionReads.add(project);
+  // 200 is the most `command_history` returns, and more than a prefix match needs.
+  api
+    .commandHistory("", project, 200)
+    .then((hits) => suggestionHistory.set(project, hits.map((hit) => hit.command)))
+    // A history that cannot be read suggests nothing, which is what the pane shows.
+    .catch(() => {})
+    .finally(() => suggestionReads.delete(project));
+}
+
+/**
+ * The rest of a command to draw after the cursor, or null where nothing may be drawn.
+ *
+ * Only in the focused pane, at a prompt `currentLine` can read, with no command running,
+ * scrolled to the bottom, and with nothing after the cursor: text there is the shell's own,
+ * whether the tail of the line or its own autosuggestion, and drawing over it would hide it.
+ */
+function suggestionFor(paneId: string, handles: Handles, term: Terminal): string | null {
+  if (!useWorkspace.getState().appearance.inlineSuggestions || handles.markedCommandOpen) {
+    return null;
+  }
+  if (!term.textarea || document.activeElement !== term.textarea) return null;
+  const line = currentLine(paneId);
+  if (!line) return null;
+  const buffer = term.buffer.active;
+  if (buffer.viewportY !== buffer.baseY) return null;
+  const row = buffer.getLine(buffer.baseY + buffer.cursorY);
+  if (!row || row.translateToString(true, buffer.cursorX) !== "") return null;
+  const project = suggestionProject();
+  if (!project) return null;
+  loadSuggestionHistory(false);
+  return inlineSuggestion(line, suggestionHistory.get(project) ?? []);
 }
 
 function clamp(value: number, low: number, high: number): number {
@@ -3816,6 +3939,26 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const kitty = attachKittyKeyboard(term).flags;
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
+        // An inline suggestion is typed only on its accept key, and only while it is drawn;
+        // otherwise the key goes on to the shell exactly as before (#567).
+        const owner = handlesByPane.get(paneId);
+        const suggested = owner?.suggestion;
+        if (
+          owner &&
+          suggested &&
+          isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
+        ) {
+          event.preventDefault();
+          owner.suggestion = null;
+          term.element?.querySelector("[data-inline-suggestion]")?.remove();
+          const wrote = writeToPane(paneId, suggested);
+          if (wrote !== "written") {
+            useWorkspace
+              .getState()
+              .pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+          }
+          return false;
+        }
         if (event.type === "keydown") {
           // Read from the store rather than `appearanceRef`: this handler outlives the
           // component that built it when the pane is moved to another tab.
@@ -3933,6 +4076,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         },
         pairingReported: false,
         markedCommandOpen: false,
+        suggestion: null,
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -4109,6 +4253,40 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       onFocusRef.current();
     };
     host.addEventListener("mousedown", onExpandClick, true);
+
+    // ------------------------------------------------- click to move the cursor
+    //
+    // A plain click on the line at a marked prompt moves the shell's cursor there (#573).
+    // On release and only where it was pressed, so a drag is still a selection and a
+    // double-click is still a word. Through `term.input` as not typed, so it reaches this
+    // pane's shell the way a pressed arrow does and does not fan out to a broadcast group,
+    // whose panes have other lines at other columns.
+    let promptPress: { x: number; y: number } | null = null;
+    const onPromptPress = (event: MouseEvent) => {
+      const plain =
+        event.button === 0 &&
+        event.detail <= 1 &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey;
+      promptPress = plain ? { x: event.clientX, y: event.clientY } : null;
+    };
+    const onPromptRelease = (event: MouseEvent) => {
+      const press = promptPress;
+      promptPress = null;
+      if (!press || press.x !== event.clientX || press.y !== event.clientY) return;
+      const keys = promptMoveKeys(
+        term,
+        handles.prompt,
+        handles.markedCommandOpen,
+        event.clientX,
+        event.clientY,
+      );
+      if (keys) term.input(keys, false);
+    };
+    host.addEventListener("mousedown", onPromptPress, true);
+    host.addEventListener("mouseup", onPromptRelease, true);
 
     // -------------------------------------------------------- copy on select
     //
@@ -5087,9 +5265,49 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * moved in and not at all in a frame where nothing did: `refreshPaths` is a no-op for
      * a viewport that has not moved.
      */
+    // ------------------------------------------------------ inline suggestions
+    //
+    // #567. Drawn as an element over the grid rather than written into it: the text is not
+    // the shell's until the accept key types it, and an element is the one thing that can be
+    // on screen without reaching the PTY. Not React state, for the reason scrollback is not.
+    const ghost = document.createElement("span");
+    ghost.dataset.inlineSuggestion = "";
+    ghost.setAttribute("aria-hidden", "true");
+    Object.assign(ghost.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      whiteSpace: "pre",
+      color: "var(--terminal-muted)",
+      zIndex: "5",
+    });
+    const refreshSuggestion = () => {
+      const rest = suggestionFor(paneId, handles, term);
+      handles.suggestion = rest;
+      const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      if (!rest || !screen) {
+        ghost.remove();
+        return;
+      }
+      const rect = screen.getBoundingClientRect();
+      const cellWidth = rect.width / term.cols;
+      const cellHeight = rect.height / term.rows;
+      const buffer = term.buffer.active;
+      ghost.textContent = rest;
+      Object.assign(ghost.style, {
+        left: `${buffer.cursorX * cellWidth}px`,
+        top: `${buffer.cursorY * cellHeight}px`,
+        height: `${cellHeight}px`,
+        lineHeight: `${cellHeight}px`,
+        fontFamily: term.options.fontFamily ?? "",
+        fontSize: `${term.options.fontSize}px`,
+      });
+      if (ghost.parentElement !== screen) screen.appendChild(ghost);
+    };
+
     const pathSub = term.onRender(() => {
       if (handles.disposed) return;
       refreshPaths(term);
+      refreshSuggestion();
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -5603,6 +5821,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         if (handles.prompt === at) handles.prompt = null;
       });
       offerStoredCommand();
+      // The command that just ran is history now, so the next suggestion can offer it.
+      loadSuggestionHistory(true);
       return false;
     });
 
@@ -5876,6 +6096,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         host.removeEventListener(kind, onPointerEvent as EventListener, true);
       }
       host.removeEventListener("mousedown", onExpandClick, true);
+      host.removeEventListener("mousedown", onPromptPress, true);
+      host.removeEventListener("mouseup", onPromptRelease, true);
+      ghost.remove();
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());

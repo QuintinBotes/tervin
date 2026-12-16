@@ -34,7 +34,7 @@ import {
 } from "./app.harness";
 import { tabDisplayTitle, useWorkspace, type Pane } from "./lib/store";
 import { leaf, serialise } from "./lib/panes";
-import { SESSION_VERSION } from "./lib/session";
+import { SESSION_VERSION, buildSnapshot } from "./lib/session";
 
 /** Every handler currently subscribed, by event name. */
 let listeners: Map<string, Set<(payload: unknown) => void>>;
@@ -450,5 +450,82 @@ describe("a pinned name after a restart", () => {
       useWorkspace.getState().setPaneTitle("fresh-saved-pane", "~/proj");
     });
     expect(shown()).toBe("deploy");
+  });
+});
+
+describe("a tab's colour (#572)", () => {
+  it("is_given_from_the_tab_menu_drawn_in_the_palette_and_named_in_words", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    const blue = [...document.querySelectorAll('[data-testid="tab-menu"] button')].find(
+      (b) => b.textContent === "Colour: blue",
+    );
+    if (!blue) throw new Error("the tab menu offers no colour");
+    await act(async () => {
+      fireEvent.click(blue);
+    });
+
+    expect(useWorkspace.getState().tabs[0]!.colour).toBe("blue");
+    const mark = tabAt(container, 0).querySelector<HTMLElement>("[data-tab-colour]");
+    // A colour is never the only statement: the mark carries its name.
+    expect(mark?.getAttribute("aria-label")).toBe("Colour: blue");
+    expect(mark?.style.background).not.toBe("");
+    // The title is untouched by it.
+    expect(stripTitles(container)).toEqual(["Shell"]);
+
+    // And it can be taken away again from the same menu.
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    const none = [...document.querySelectorAll('[data-testid="tab-menu"] button')].find(
+      (b) => b.textContent === "No colour",
+    );
+    await act(async () => {
+      fireEvent.click(none!);
+    });
+    expect(useWorkspace.getState().tabs[0]!.colour).toBeUndefined();
+    expect(tabAt(container, 0).querySelector("[data-tab-colour]")).toBeNull();
+  });
+
+  it("is_saved_with_the_session_and_comes_back_and_a_bad_value_is_dropped", async () => {
+    backend();
+    const tab = (id: string, colour: unknown) => ({
+      title: id,
+      tree: serialise(leaf(id)),
+      activePaneId: id,
+      colour,
+    });
+    const snapshot = JSON.stringify({
+      version: SESSION_VERSION,
+      savedAt: "2026-12-13T00:00:00.000Z",
+      tabs: [tab("a", "green"), tab("b", "#ff00ff")],
+      panes: [
+        { id: "a", title: "Shell", cwd: "/a" },
+        { id: "b", title: "Shell", cwd: "/b" },
+      ],
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(snapshot);
+
+    const restored = await useWorkspace.getState().restoreSession((saved) => ({
+      id: `fresh-${saved.id}`,
+      title: saved.title,
+      cwd: saved.cwd,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    }));
+    expect(restored).toBe(true);
+    const tabs = useWorkspace.getState().tabs;
+    expect(tabs.map((t) => t.colour)).toEqual(["green", undefined]);
+
+    const written = buildSnapshot(useWorkspace.getState(), "now");
+    expect(written.tabs.map((t) => t.colour)).toEqual(["green", undefined]);
   });
 });

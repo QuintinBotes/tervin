@@ -71,6 +71,8 @@ const TERMINAL_TEXT = new Set([
   "components/TerminalPane.tsx: fontRef.current.fontSize",
   "components/TerminalPane.tsx: pane.fontSize",
   "components/TerminalPane.tsx: useWorkspace(",
+  // An inline suggestion is drawn over the grid at the grid's own size (#567).
+  "components/TerminalPane.tsx: `${term.options.fontSize",
   // The Appearance record's field and the resolved pair's, as type annotations.
   "components/TerminalPane.tsx: number",
   "lib/store.ts: number",

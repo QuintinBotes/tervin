@@ -17,7 +17,10 @@
 //! nothing in another and a request whose place cannot be told is offered no workspace
 //! grant at all. The actor is a runtime, not a session: a workspace grant covers every
 //! Thread of that runtime anywhere in the same place, and never the person's own
-//! requests, nor another runtime's.
+//! requests, nor another runtime's. A file tool's grant is also keyed on the file it names,
+//! made absolute against the request's `cwd`, because its text is a path shortened against that
+//! `cwd` and `Read .env` reads alike in every directory (#598). Grants live in memory, so
+//! none from a build before that key outlives the restart into this one.
 //!
 //! **Enforceability is tracked separately from risk.** Tervin genuinely gates
 //! actions routed through it. For a runtime that acts on its own, Tervin can
@@ -375,6 +378,10 @@ pub struct ActionContext {
     /// What the Thread's Role holds it to, beyond the rules.
     #[serde(default)]
     pub terms: Terms,
+    /// The file a file tool names, as the tool gave it, so a grant is about that file and not
+    /// about its shortened rendering (#598). `None` for anything that is not a file tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// What an action is held to after the rules, which can only make the answer stricter (#100).
@@ -424,6 +431,7 @@ impl ActionContext {
             enforceable: true,
             ground: crate::blast::Ground::default(),
             terms: Terms::default(),
+            file: None,
         }
     }
 
@@ -444,6 +452,7 @@ impl ActionContext {
             enforceable,
             ground: crate::blast::Ground::default(),
             terms,
+            file: None,
         }
     }
 
@@ -479,6 +488,7 @@ impl ActionContext {
             enforceable: true,
             ground: crate::blast::Ground::default(),
             terms: Terms::default(),
+            file: None,
         }
     }
 
@@ -519,6 +529,13 @@ impl ActionContext {
         self
     }
 
+    /// Say which file this action is about, for a file tool.
+    #[must_use]
+    pub fn naming_file(mut self, path: Option<&str>) -> Self {
+        self.file = path.map(str::to_string);
+        self
+    }
+
     pub fn external(tool: &str, cwd: impl Into<String>) -> Self {
         let tool = tool.trim();
         Self {
@@ -533,6 +550,7 @@ impl ActionContext {
             enforceable: true,
             ground: crate::blast::Ground::default(),
             terms: Terms::default(),
+            file: None,
         }
     }
 }
@@ -662,6 +680,8 @@ struct Grant {
     place: Option<PathBuf>,
     host: String,
     actor: String,
+    /// The file it was given for, from [`file_of`].
+    file: File,
 }
 
 /// A held request, and the place it was computed to stand in when it was asked.
@@ -672,6 +692,30 @@ struct Grant {
 struct Pending {
     request: ApprovalRequest,
     place: Option<PathBuf>,
+    file: File,
+}
+
+/// Which file a request is about: `None` for one that names none, `Some(None)` for a file
+/// that could not be told, which no grant covers.
+type File = Option<Option<PathBuf>>;
+
+/// The file a file tool names, made absolute against the request's `cwd` with `//` and `.`
+/// folded and `..` kept, because a link can take it anywhere.
+///
+/// Only ever narrower than the action's text: two files that render alike resolve apart, and
+/// two spellings of one file that do not resolve alike are asked about again. Read from the
+/// text alone: a call to the filesystem here could stall on a share past the hook's deadline,
+/// before anything is held (fix-security-9 review, finding 1).
+fn file_of(ctx: &ActionContext) -> File {
+    let path = Path::new(ctx.file.as_deref()?);
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else if Path::new(&ctx.cwd).is_absolute() {
+        Path::new(&ctx.cwd).join(path)
+    } else {
+        return Some(None);
+    };
+    Some(Some(path.components().collect()))
 }
 
 /// Where a request stands, for a workspace grant: the Thread's own worktree or the
@@ -923,6 +967,7 @@ impl RulesEngine {
         }
 
         let place = place_of(ctx);
+        let file = file_of(ctx);
         let mut available_scopes = vec![ApprovalScope::Once];
         if let Some(thread_id) = &ctx.thread_id {
             available_scopes.push(ApprovalScope::Task {
@@ -934,7 +979,8 @@ impl RulesEngine {
         if place.is_some() {
             available_scopes.push(ApprovalScope::Workspace);
         }
-        if human_once {
+        // A grant for a file that could not be told would answer nothing.
+        if human_once || file == Some(None) {
             available_scopes.truncate(1);
         }
 
@@ -991,6 +1037,7 @@ impl RulesEngine {
             Pending {
                 request: request.clone(),
                 place,
+                file,
             },
         );
         Decision::RequireApproval {
@@ -1016,7 +1063,12 @@ impl RulesEngine {
             }
             pending.remove(request_id)
         };
-        let Some(Pending { request, place }) = held else {
+        let Some(Pending {
+            request,
+            place,
+            file,
+        }) = held
+        else {
             return ResolveResult::Unknown;
         };
 
@@ -1034,6 +1086,7 @@ impl RulesEngine {
                         place,
                         host: request.host.clone(),
                         actor: request.actor.clone(),
+                        file,
                     });
                 }
                 let command = request.action.clone();
@@ -1108,12 +1161,18 @@ impl RulesEngine {
         // Placed only once a grant with this text and actor exists, so an evaluation with
         // nothing to inherit costs no filesystem call.
         let here = std::cell::OnceCell::new();
+        let named = std::cell::OnceCell::new();
         self.grants
             .read()
             .iter()
             .find(|g| {
                 g.key == action
                     && g.actor == ctx.actor
+                    && match (&g.file, named.get_or_init(|| file_of(ctx))) {
+                        (None, None) => true,
+                        (Some(Some(given)), Some(Some(asked))) => given == asked,
+                        _ => false,
+                    }
                     && match &g.scope {
                         ApprovalScope::Workspace => {
                             !ctx.actor.is_empty()
@@ -1404,6 +1463,7 @@ mod tests {
             place: place_of(ctx),
             host: ctx.host.clone(),
             actor: ctx.actor.clone(),
+            file: file_of(ctx),
         }
     }
 

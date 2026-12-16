@@ -253,6 +253,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // `mod+r` for "run again", matching the muscle memory of a shell's reverse search while
   // being a different key, because Ctrl-R still belongs to the shell.
   { id: "commands.history", label: "Command history", keys: "mod+r", when: "global" },
+  // ⇧⌘L for "line": describe a command in words and get one line to read (#566). Unclaimed
+  // by the rest of this table and by macOS.
+  { id: "commands.describe", label: "Describe a command", keys: "mod+shift+l", when: "global" },
   // ⇧⌘H is iTerm2's own chord for this list, which is where the feature comes from, and
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
@@ -534,6 +537,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "commands.saved": { where: "window" },
   "directory.jump": { where: "window" },
   "commands.history": { where: "window" },
+  "commands.describe": { where: "window" },
   "paste.history": { where: "window" },
   // Both reasons dropped a trailing restatement of their own first sentence — "and this
   // chord does nothing whether that overlay is open or not" says again what "Nothing

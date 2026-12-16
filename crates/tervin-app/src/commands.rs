@@ -1149,6 +1149,14 @@ fn notify_long_command(
 /// `task_title` is what a person recognises the Thread by. It is passed in rather than
 /// read here because the two callers already hold it at different costs: one has it in
 /// hand, the other has to ask the database.
+/// Run `job` on the blocking pool and wait for it, naming it if it panicked: the event loop
+/// goes on to the next event either way, and a panic said nowhere else is lost (#502).
+async fn off_the_loop(what: &str, job: impl FnOnce() + Send + 'static) {
+    if let Err(e) = tokio::task::spawn_blocking(job).await {
+        tracing::error!("{what} failed: {e}");
+    }
+}
+
 fn notify_thread_end(
     thread_id: &ThreadId,
     state: tervin_core::ThreadState,
@@ -3770,33 +3778,67 @@ pub fn resolve_request(
                     Some("approved"),
                 )
             };
-            let holds = Arc::clone(&state.holds);
-            // Wake the agent, if one is blocked on this, and in the job that writes the
-            // row: an approval waits for its row to be attempted (the owner's rule of
-            // 2026-12-10), so nothing may run on one Tervin has not tried to record.
+            // Wake the agent, if one is blocked on this, in the job that writes the row: an
+            // approval waits for its row (the owner's rule of 2026-12-10), so nothing may run
+            // on one Tervin has not tried to record, and nothing between the two moves it past
+            // the hold's end. A job that panicked is answered no rather than left waiting (#502).
+            let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (holds, waking, told) = (Arc::clone(&state.holds), id.clone(), Arc::clone(&heard));
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
-                holds.release(&id, crate::state::HeldAnswer::Approved);
+                let answer = crate::state::HeldAnswer::Approved;
+                told.store(
+                    holds.release(&waking, answer),
+                    std::sync::atomic::Ordering::SeqCst,
+                );
                 recorded
             });
             let outcome = recorded.wait();
+            let answered = match &outcome {
+                None => {
+                    let reason = crate::recorder::NOT_RECORDED.to_string();
+                    state
+                        .holds
+                        .release(&id, crate::state::HeldAnswer::Denied { reason });
+                    ("denied", None)
+                }
+                Some(_) if heard.load(std::sync::atomic::Ordering::SeqCst) => {
+                    ("approved", Some(command.clone()))
+                }
+                Some(_) => {
+                    // The agent had stopped waiting, or gone: the record and the person are
+                    // told it did not hear this, rather than left with `approved` (#500, #501).
+                    let row = AuditRecord {
+                        detail: Some(UNDELIVERED_DETAIL.to_string()),
+                        ..audit_row(
+                            request.thread_id.as_ref(),
+                            "tervin",
+                            &request.action,
+                            "decided",
+                            Some(UNDELIVERED),
+                        )
+                    };
+                    state.recorder.queue(move |rows| rows.audit(row));
+                    (UNDELIVERED, None)
+                }
+            };
             // After the row, so no watcher hears of a decision Tervin has not tried to record.
             state.blocks.events.approval_answered(
                 request_id,
-                "approved",
+                answered.0,
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
             // A person's own decision stands unrecorded, and they are told (#587): a scope
             // wider than once is already granted, and refusing would overrule them.
-            if let Err(why) = outcome {
+            if let Some(Err(why)) = outcome {
                 return serde_json::json!({
-                    "result": "approved",
-                    "command": command,
+                    "result": answered.0,
+                    "command": answered.1,
                     "notice": crate::recorder::approval_not_recorded(&why),
                 });
             }
-            ("approved", Some(command.clone()))
+            answered
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
             let row = AuditRecord {
@@ -3819,7 +3861,8 @@ pub fn resolve_request(
                     reason: reason.clone(),
                 },
             );
-            recorded.wait();
+            // Delivered already, so whether its row was written changes nothing here.
+            let _ = recorded.wait();
             state.blocks.events.approval_answered(
                 request_id,
                 "denied",
@@ -3848,6 +3891,12 @@ pub fn resolve_request(
 
     serde_json::json!({ "result": kind, "command": command })
 }
+
+/// What [`resolve_request`] answers, and records after `approved`, when the agent the approval
+/// was for had stopped waiting or gone, so it did not hear it.
+pub const UNDELIVERED: &str = "undelivered";
+const UNDELIVERED_DETAIL: &str =
+    "The agent had stopped waiting for this answer, so it did not hear it and nothing ran on it.";
 
 /// What [`resolve_request`] answers when a decision was not put through because it was
 /// not confirmed on the sensor.
@@ -6304,7 +6353,7 @@ pub(crate) async fn register_launched_thread(
                 if update.started.is_some() || update.finished.is_some() {
                     let (store, app) = (store.clone(), app.clone());
                     let watch = app_state.blocks.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
+                    off_the_loop("recording an agent's command as a Block", move || {
                         crate::agent_blocks::apply(&store, &watch, &app, update);
                     })
                     .await;
@@ -6337,7 +6386,7 @@ pub(crate) async fn register_launched_thread(
                     let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
                     // Off the worker: a write that waits on another process's lock would
                     // keep this one from carrying a denial to an agent (#442).
-                    let _ = tokio::task::spawn_blocking(move || {
+                    off_the_loop("recording a Thread's state", move || {
                         // Also to disk. The row is written once by `thread_start` and was
                         // never written again, so every Thread on disk said `starting`
                         // however far it got — and the window that reads them back listed
@@ -7708,19 +7757,24 @@ pub async fn notification_settings_save(
 
 #[tauri::command]
 pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -> Result<usize> {
+    set_history_retention(state.inner().clone(), days).await
+}
+
+/// The body of [`history_set_retention`].
+pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<usize> {
     // A year is the ceiling: beyond that the setting is indistinguishable from "keep
     // everything", which `0` already says more clearly.
     let days = days.min(365);
-    state
-        .store
-        .kv_set(crate::state::RETENTION_KEY, &days.to_string())
-        .map_err(CommandError::from)?;
-
-    if days == 0 {
-        return Ok(0);
-    }
-    let state = state.inner().clone();
+    // Both writes off the worker, which a locked database would otherwise hold past a hook's
+    // five seconds (#499).
     blocking(move || {
+        state
+            .store
+            .kv_set(crate::state::RETENTION_KEY, &days.to_string())
+            .map_err(CommandError::from)?;
+        if days == 0 {
+            return Ok(0);
+        }
         // A held session keeps its record however quiet it has been: the window draws and
         // ends it from its row (#355).
         state
@@ -8362,6 +8416,26 @@ pub async fn command_history(
             .collect())
     })
     .await
+}
+
+/// One command line for what the person described, from the model endpoint they chose (#566).
+///
+/// What is sent is the description typed into the box and a fixed instruction asking for one
+/// line, and nothing else: no directory, no history, no scrollback. Only a model endpoint is
+/// asked, never an agent that could act on the words, and the line comes back to be filled at
+/// the prompt by the window, which types it without a Return. Nothing here writes to a pane.
+#[tauri::command]
+pub async fn propose_command_line(
+    state: State<'_, Arc<AppState>>,
+    runtime_id: String,
+    description: String,
+) -> Result<String> {
+    let runtime = state.agents.read().get(&runtime_id).ok_or_else(|| {
+        CommandError::new("unknown_runtime", format!("no runtime called {runtime_id}"))
+    })?;
+    agent_runtime::local::propose_command_line(runtime.as_ref(), &description)
+        .await
+        .map_err(|e| CommandError::new("propose_command_line", e))
 }
 
 /// A directory offered for `cd`, with why it ranked where it did.
@@ -10859,6 +10933,9 @@ pub struct TriggerSet {
     /// empty list means "you have no triggers"; this is what keeps it from also
     /// meaning "your triggers could not be read".
     pub unreadable: Option<String>,
+    /// Which stored value `triggers` was read from, handed back by a save so it replaces only
+    /// that one (#494).
+    pub revision: String,
 }
 
 /// One trigger that is not running, named and explained.
@@ -10892,6 +10969,7 @@ impl From<&block_engine::TriggerProblem> for TriggerProblemView {
 fn trigger_set(
     stored: Vec<block_engine::Trigger>,
     unreadable: Option<String>,
+    revision: String,
     active: &crate::state::ActiveTriggers,
     project: Vec<block_engine::Trigger>,
     project_consent: crate::state::Consent,
@@ -10909,6 +10987,7 @@ fn trigger_set(
         max_enabled: block_engine::trigger::MAX_TRIGGERS,
         max_stored: MAX_STORED_TRIGGERS,
         unreadable,
+        revision,
     }
 }
 
@@ -10917,15 +10996,16 @@ fn trigger_set(
 pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet> {
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
-    let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
-        Ok((stored, unreadable, reading.project_consent()))
+    let (stored, unreadable, revision, consent) = blocking(move || {
+        let (stored, unreadable, revision) = crate::state::read_triggers_at(&reading.store)?;
+        Ok((stored, unreadable, revision, reading.project_consent()))
     })
     .await?;
     let project = state.project_triggers();
     Ok(trigger_set(
         stored,
         unreadable,
+        revision,
         &state.triggers(),
         project.as_ref().clone(),
         consent,
@@ -11012,6 +11092,12 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
     None
 }
 
+/// What [`triggers_save`] answers when the list it was handed was edited from a stored set
+/// another window or process has since saved over. The window lays its edits over theirs.
+const TRIGGERS_CHANGED: &str = "triggers_changed";
+const TRIGGERS_CHANGED_SENTENCE: &str =
+    "Your triggers were saved from another window since this list was read, so nothing was saved.";
+
 /// Replace the trigger set: store it, compile it, and put the result in force.
 ///
 /// A pattern that does not compile does **not** refuse the save. It is stored with the
@@ -11027,6 +11113,7 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
 pub async fn triggers_save(
     state: State<'_, Arc<AppState>>,
     triggers: Vec<block_engine::Trigger>,
+    revision: String,
 ) -> Result<TriggerSet> {
     if let Some(refusal) = trigger_set_refusal(&triggers) {
         return Err(refusal);
@@ -11038,15 +11125,22 @@ pub async fn triggers_save(
     let saving = Arc::clone(&state);
     let stored = triggers.clone();
     let (active, consent) = blocking(move || {
-        let active = saving.save_triggers(&stored).map_err(CommandError::from)?;
+        let active = saving
+            .save_triggers_over(&revision, &stored)
+            .map_err(CommandError::from)?
+            .ok_or_else(|| CommandError::new(TRIGGERS_CHANGED, TRIGGERS_CHANGED_SENTENCE))?;
         Ok((active, saving.project_consent()))
     })
     .await?;
 
     let project = state.project_triggers();
+    let revision = serde_json::to_string(&triggers)
+        .map(|json| crate::state::trigger_revision(Some(&json)))
+        .unwrap_or_default();
     Ok(trigger_set(
         triggers,
         None,
+        revision,
         &active,
         project.as_ref().clone(),
         consent,
@@ -20841,5 +20935,43 @@ mod tests {
         assert_eq!(approval_label("a\nb\nc"), "a (+2 more lines)");
         assert_eq!(approval_label("sudo -l\n"), "sudo -l (continues)");
         assert_eq!(approval_label("sudo -l"), "sudo -l");
+    }
+}
+
+#[cfg(test)]
+mod off_the_loop_tests {
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_job_that_panics_off_the_event_loop_is_named_in_the_log() {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(super::off_the_loop("recording a Thread's state", || {
+                    panic!("the database went away")
+                }));
+        });
+        let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(said.contains("recording a Thread's state failed"), "{said}");
     }
 }

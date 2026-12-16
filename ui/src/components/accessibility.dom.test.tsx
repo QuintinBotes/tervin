@@ -760,6 +760,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
   ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
   ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
+  ["DescribeCommand", "describe a command", () => useWorkspace.setState({ describeCommandOpen: true })],
   ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
   ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
   ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],

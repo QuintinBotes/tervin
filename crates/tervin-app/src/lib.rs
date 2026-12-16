@@ -1442,6 +1442,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::saved_command_delete,
             commands::saved_command_render,
             commands::command_history,
+            commands::propose_command_line,
             commands::recent_directories,
             commands::forget_directory,
             // connections
