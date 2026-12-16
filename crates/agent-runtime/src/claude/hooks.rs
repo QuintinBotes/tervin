@@ -1250,6 +1250,12 @@ mod tests {
         );
 
         assert!(gate.confirmed(), "a real call in proves the gate exists");
+        // The denial is recorded once the server has read the client's `delivered`
+        // line, which can come after the client has exited.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while gate.denials().is_empty() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
         assert_eq!(gate.denials(), vec!["echo DENY-ME"]);
     }
 
