@@ -1425,16 +1425,29 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
                     if let Some(thread) = &observation.thread {
-                        if let Err(e) = state.store.upsert_thread(thread) {
-                            tracing::warn!("could not persist observed thread: {e}");
+                        match state.store.upsert_thread(thread) {
+                            // Forgotten while its agent runs on: not drawn back either (#130).
+                            Err(block_engine::StoreError::Forgotten(_)) => {}
+                            Err(e) => {
+                                tracing::warn!("could not persist observed thread: {e}");
+                                let _ = app.emit("thread://observed", thread);
+                            }
+                            Ok(()) => {
+                                let _ = app.emit("thread://observed", thread);
+                            }
                         }
-                        let _ = app.emit("thread://observed", thread);
                     }
                     for event in &observation.events {
-                        if let Err(e) = state.store.append_event(event, None) {
-                            tracing::warn!("could not persist observed event: {e}");
+                        match state.store.append_event(event, None) {
+                            Err(block_engine::StoreError::Forgotten(_)) => {}
+                            Err(e) => {
+                                tracing::warn!("could not persist observed event: {e}");
+                                let _ = app.emit("thread://event", event);
+                            }
+                            Ok(()) => {
+                                let _ = app.emit("thread://event", event);
+                            }
                         }
-                        let _ = app.emit("thread://event", event);
 
                         // A session someone ran themselves gets Blocks too. Its commands
                         // come from the transcript, so they arrive as `tool.requested`
@@ -2597,6 +2610,7 @@ pub async fn review_attribution(
     // process, and holding it across a thread boundary would put every Thread launch
     // behind a Review refresh.
     let names = runtime_display_names(&state.agents.read());
+    let running = crate::work::running_names(&state.threads);
     blocking(move || {
         let dir = confined_to_project(root, &project, &worktrees)?;
         // Review shows one working tree, so a repository is what makes any of these
@@ -2607,7 +2621,7 @@ pub async fn review_attribution(
         let rows = store
             .file_attributions(ATTRIBUTION_EVENTS)
             .map_err(CommandError::from)?;
-        let mut claims = attribute_paths(&repo, rows, &names);
+        let mut claims = attribute_paths(&repo, rows, &names, &running);
         let key = crate::work::project_key(&project);
         let tasks = board
             .tasks(&tervin_work::TaskFilter {
@@ -3069,10 +3083,14 @@ pub fn runtime_display_names(
 ///
 /// Separate from the command so it can be driven against a real store and a real
 /// repository without a Tauri handle.
+///
+/// `running` names each Thread this window holds as it was started, which the registry's entry
+/// for its runtime id may no longer be (#133); `names` names the rest.
 pub fn attribute_paths(
     repo: &Path,
     rows: Vec<block_engine::FileAttribution>,
     names: &std::collections::HashMap<String, String>,
+    running: &std::collections::HashMap<ThreadId, String>,
 ) -> Vec<PathAttribution> {
     // Insertion order is the answer's order — the store hands these over newest first,
     // and a map that sorted by path would lose that.
@@ -3094,8 +3112,9 @@ pub fn attribute_paths(
             continue;
         }
         entry.push(ThreadClaim {
-            runtime_name: names
-                .get(&row.runtime_id)
+            runtime_name: running
+                .get(&ThreadId::from_external(row.thread_id.clone()))
+                .or_else(|| names.get(&row.runtime_id))
                 .cloned()
                 .unwrap_or_else(|| row.runtime_id.clone()),
             thread_id: row.thread_id,
@@ -7793,7 +7812,12 @@ pub async fn thread_handoff(
 ) -> Result<HandoffResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
-    let names = runtime_display_names(&state.agents.read());
+    let mut names = runtime_display_names(&state.agents.read());
+    // A running Thread by what it was started as: another agent can have its runtime id now (#133).
+    if let Some(running) = state.threads.read().get(&id) {
+        let started_as = running.identity.display_name.clone();
+        names.insert(running.runtime_id.clone(), started_as);
+    }
     blocking(move || prepare_handoff(&state.store, &state.handoff_snapshots, &id, &names)).await
 }
 
@@ -7809,8 +7833,8 @@ const HANDOFF_EVENT_LIMIT: usize = 50_000;
 /// Everything from the read of the Thread to the insert of its snapshot happens while holding
 /// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
 /// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
-/// a forgotten Thread whose agent is still running goes on appending events, and those prove
-/// nothing about the record the person asked to delete.
+/// another Tervin on this database does not know this one forgot a Thread, and its agent can
+/// still append events for it, which prove nothing about the record the person asked to delete.
 ///
 /// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
 /// packet that called the agent "claude-code" would name it as nothing calls itself.
