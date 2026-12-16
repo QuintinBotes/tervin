@@ -189,7 +189,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
       <h2 className="m-0 text-[15px] font-semibold">Run {run.id}</h2>
       <p className={PRE}>{run.intent}</p>
       <p className={MUTED}>{OUTCOME_LABEL[run.outcome]} · <span>{GATE_LABEL[run.gate]}</span></p>
-      <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : "No gate was asked."}</p>
+      <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : run.gate === "unreadable" ? "This build cannot read the gate this row recorded." : "No gate was asked."}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
         {field("Started", run.started_at)}
         {field("Ended", run.ended_at)}

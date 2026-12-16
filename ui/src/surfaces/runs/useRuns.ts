@@ -15,11 +15,12 @@ export function actor(run: SealedRun): string {
     case "agent": return run.actor.runtime_id;
     case "trigger": return run.actor.name;
     case "external": return `${run.actor.tool} (self-reported)`;
+    case "unreadable": return "an actor this build cannot read";
   }
 }
 
 function duration(run: SealedRun): string {
-  if (run.outcome === "refused" || run.outcome === "unobserved") return "not observed";
+  if (run.outcome === "refused" || run.outcome === "unobserved" || run.outcome === "unreadable") return "not observed";
   const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
   if (milliseconds === 0) return "0ms";
   return Number.isFinite(milliseconds) && milliseconds > 0 ? formatDuration(milliseconds) : "not observed";
@@ -29,6 +30,9 @@ function verificationLine(result: LedgerVerification): string {
   if (result.result === "intact") return `${result.checked} rows checked; every seal agreed.`;
   if (result.result === "broken") {
     return `First broken seal: row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
+  }
+  if (result.result === "unreadable") {
+    return `Cannot read row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
   }
   if (result.result === "end_mismatch") {
     return `The end does not match: ${result.detail}; ${result.checked} rows checked.`;

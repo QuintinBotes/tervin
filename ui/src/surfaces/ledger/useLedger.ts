@@ -57,6 +57,8 @@ function whoRan(actor: LedgerActor): {
         tone: "tone-ink2",
         why: t("ledger.actor.external", { tool: actor.tool }),
       };
+    case "unreadable":
+      return { name: "unreadable", role: null, tone: "tone-amber", why: t("ledger.actor.unreadable") };
   }
 }
 
@@ -66,6 +68,7 @@ const GATE_WORD: Readonly<Record<string, StringKey>> = {
   enforced_unanswered: "decisions.gate.enforced_unanswered",
   observed: "decisions.gate.observed",
   ungated: "decisions.gate.ungated",
+  unreadable: "decisions.gate.unreadable",
 };
 
 // Ungated is no question; observed is a question Tervin could not enforce. The word names
@@ -80,12 +83,15 @@ function stoppable(run: SealedRun): { word: string; gate: SealedRun["gate"]; ton
   if (run.gate === "observed") {
     return { word, gate: run.gate, tone: "tone-amber", why: t("ledger.gate.observed") };
   }
+  if (run.gate === "unreadable") {
+    return { word, gate: run.gate, tone: "tone-amber", why: t("ledger.gate.unreadable") };
+  }
   return { word, gate: run.gate, tone: "tone-muted", why: t("ledger.gate.ungated") };
 }
 
 // A refusal or invalid pair is not a measured duration of work.
 function duration(run: SealedRun): string | null {
-  if (run.outcome === "refused" || run.outcome === "unobserved") return null;
+  if (run.outcome === "refused" || run.outcome === "unobserved" || run.outcome === "unreadable") return null;
   const ms = Date.parse(run.ended_at) - Date.parse(run.started_at);
   if (!Number.isFinite(ms) || ms <= 0) return null;
   return formatDuration(ms);
@@ -108,6 +114,8 @@ function happened(run: SealedRun): { word: string; tone: string } {
       return { word: "no result reported", tone: "tone-muted" };
     case "refused":
       return { word: "stopped before it ran", tone: "tone-amber" };
+    case "unreadable":
+      return { word: "an ending this build cannot read", tone: "tone-amber" };
   }
 }
 
@@ -140,7 +148,8 @@ const FILTERS: readonly {
     id: "not-you",
     label: "Not you",
     why: t("ledger.filter.notYou"),
-    keeps: (r) => r.actor.kind !== "human",
+    // An unreadable actor is not known to be someone else.
+    keeps: (r) => r.actor.kind !== "human" && r.actor.kind !== "unreadable",
   },
   {
     id: "couldnt-stop",
@@ -159,7 +168,7 @@ const FILTERS: readonly {
 
 // Completed rows never borrow a live pill state merely to obtain its colour.
 function outcomeState(run: SealedRun): PillState {
-  if (run.outcome === "unobserved" || (run.outcome === "ok" && run.exit_code === null)) return "held";
+  if (run.outcome === "unobserved" || run.outcome === "unreadable" || (run.outcome === "ok" && run.exit_code === null)) return "held";
   if (run.outcome === "ok") return "done";
   if (run.outcome === "failed") return "failed";
   return "clarifying";
@@ -269,6 +278,9 @@ export function useLedger() {
     testId: "ledger-end-mismatch", className: "meta tone-amber",
     text: checked.checked === 0 ? t("ledger.endMismatch.empty", { detail: checked.detail })
       : t("ledger.endMismatch", { detail: checked.detail, n: checked.checked }),
+  } : checked.result === "unreadable" ? {
+    testId: "ledger-unreadable", className: "meta tone-amber",
+    text: t("ledger.unreadable", { seq: checked.at_seq, detail: checked.detail, n: checked.checked }),
   } : checked.result === "unsealable" ? {
     testId: "ledger-unsealable", className: "meta tone-amber",
     text: t("ledger.unsealable", { seq: checked.at_seq, detail: checked.detail, n: checked.checked }),

@@ -2998,13 +2998,10 @@ fn run_list_query(
 
 /// One ledger row, as [`RUN_COLUMNS`] selects it.
 ///
-/// An unreadable `outcome` or `gate` does **not** drop the row and does not guess. The
-/// row is real and something happened; what this build cannot do is interpret one word of
-/// it. `Outcome::Unobserved` and `Gate::Observed` are the two arms that claim least —
-/// "it ended and Tervin cannot say how", and "Tervin saw this and could not have stopped
-/// it" — and both remain true of a row written by a build that knew a word this one does
-/// not. Reading an unknown gate as enforced would be a claim of a capability; reading it
-/// as ungated would erase one.
+/// An unreadable `outcome`, `gate` or actor kind does **not** drop the row and does not
+/// guess: it reads as `Unreadable` (#195, #304). A known word in its place was drawn as
+/// something the row never said, and `verify` resealed the row over bytes it never held,
+/// so a row changed to an unknown word verified intact.
 fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun> {
     let exit_code: Option<i64> = r.get(12)?;
     let outcome: String = r.get(13)?;
@@ -3035,8 +3032,8 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
             // only true thing left to say about it.
             exit_code: exit_code.and_then(|c| i32::try_from(c).ok()),
             outcome: crate::run::Outcome::parse(&outcome)
-                .unwrap_or(crate::run::Outcome::Unobserved),
-            gate: crate::run::Gate::parse(&gate).unwrap_or(crate::run::Gate::Observed),
+                .unwrap_or(crate::run::Outcome::Unreadable),
+            gate: crate::run::Gate::parse(&gate).unwrap_or(crate::run::Gate::Unreadable),
             thread_id: thread.map(tervin_core::ThreadId::from_external),
             block_id: block.map(tervin_core::BlockId::from_external),
             cost_json: r.get(17)?,
@@ -3678,6 +3675,92 @@ mod ledger_tests {
             store.verify_ledger().unwrap(),
             Verification::Intact { checked: 0 }
         );
+    }
+
+    /// Three rows, the second with `column` set to `word` behind the store's back.
+    fn second_row_reading(column: &str, word: &str) -> (Store, tempfile::TempDir) {
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch(&format!(
+                "DROP TRIGGER runs_refuse_update; UPDATE runs SET {column} = '{word}' WHERE seq = 2;"
+            ))
+            .unwrap();
+        (store, dir)
+    }
+
+    #[test]
+    fn a_word_this_build_cannot_read_is_never_read_as_a_known_one() {
+        // #195 and #304: `observed`, `unobserved` and an outside tool were substituted, so
+        // the row was drawn as something it never said and sealed over a word it never held.
+        for (column, word, field) in [
+            ("gate", "future_gate", "gate"),
+            ("outcome", "paused", "outcome"),
+            ("actor_kind", "scheduler", "actor kind"),
+        ] {
+            let (store, _dir) = second_row_reading(column, word);
+            let second = &store.all_runs().unwrap()[1].run;
+            assert_eq!(second.unreadable_field(), Some(field), "{column}");
+            let Verification::Unreadable {
+                checked,
+                at_seq,
+                field: named,
+                ..
+            } = store.verify_ledger().unwrap()
+            else {
+                panic!("a row whose {column} this build cannot read was verified");
+            };
+            assert_eq!((checked, at_seq, named.as_str()), (1, 2, field));
+        }
+    }
+
+    #[test]
+    fn a_row_sealed_over_a_known_word_and_changed_to_an_unknown_one_is_not_intact() {
+        // #304's input: `unobserved` changed to `paused` read back as `unobserved`, the
+        // word it was sealed over, and the edit verified intact.
+        let (store, _dir) = store();
+        let mut quiet = run("sleep 1");
+        quiet.outcome = Outcome::Unobserved;
+        quiet.gate = Gate::Observed;
+        store.append_run(&quiet).unwrap();
+        let other = Connection::open(_dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch(
+                "DROP TRIGGER runs_refuse_update; UPDATE runs SET outcome = 'paused' WHERE seq = 1;",
+            )
+            .unwrap();
+        assert!(!matches!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { .. }
+        ));
+    }
+
+    #[test]
+    fn a_row_this_build_cannot_read_is_never_appended() {
+        let (store, _dir) = store();
+        for row in [
+            Run {
+                gate: Gate::Unreadable,
+                ..run("ls")
+            },
+            Run {
+                outcome: Outcome::Unreadable,
+                ..run("ls")
+            },
+            Run {
+                actor: Actor::Unreadable,
+                ..run("ls")
+            },
+        ] {
+            assert!(matches!(
+                store.append_run(&row),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+        assert!(store.all_runs().unwrap().is_empty());
     }
 
     #[test]

@@ -318,6 +318,20 @@ describe("The Ledger surface", () => {
     expect(api.gateWasEnforceable("observed")).toBe(false);
   });
 
+  it("a_row_this_build_cannot_read_is_drawn_as_unreadable_and_never_as_a_known_word", async () => {
+    // #195 and #304: the reader substituted observed, unobserved and an outside tool.
+    const container = await show([
+      row({ gate: "unreadable", outcome: "unreadable", actor: { kind: "unreadable" } }),
+    ]);
+    const [only] = rows(container);
+    const gate = cells(only!)[STOPPABLE]!;
+    expect(gate.textContent).toBe("Unreadable");
+    expect(gate.getAttribute("title")).toContain("cannot read");
+    const said = only!.textContent ?? "";
+    expect(said).toContain("an ending this build cannot read");
+    expect(said).not.toMatch(/Observed|no result reported|You\b/);
+  });
+
   it("nothing_asked_is_not_written_as_allowed", async () => {
     // `ungated` is the absence of a question and `enforced_allow` is a decision.
     // Collapsing them turns a record of what Tervin did into a claim about what Tervin
@@ -418,8 +432,9 @@ describe("The Ledger surface", () => {
       "enforced_unanswered",
       "observed",
       "ungated",
+      "unreadable",
     ];
-    const outcomes: api.LedgerOutcome[] = ["ok", "failed", "interrupted", "unobserved", "refused"];
+    const outcomes: api.LedgerOutcome[] = ["ok", "failed", "interrupted", "unobserved", "refused", "unreadable"];
 
     const container = await show([
       ...gates.map((gate, i) => row({ id: `g${i}`, gate, seq: i + 1 })),

@@ -945,7 +945,12 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
          These are the Thread's events, not events attributed to this Run.\n\
          Read {} Thread event rows (limit {}); {} events decoded.\n",
         run.gate.as_str(),
-        run.gate.was_enforceable(),
+        // Unknown for a gate this build cannot read, rather than "false" (#195).
+        if run.gate == block_engine::run::Gate::Unreadable {
+            "unknown".to_string()
+        } else {
+            run.gate.was_enforceable().to_string()
+        },
         run.outcome.as_str(),
         trace.event_rows_read,
         trace.event_limit,

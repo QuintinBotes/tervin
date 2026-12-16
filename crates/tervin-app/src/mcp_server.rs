@@ -596,6 +596,18 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
                      it verify. This is not a broken seal: nothing here says the row was \
                      changed, only that its seal cannot say it was not."
                 ),
+                // Not broken and not intact: the seal is over a word this build does not
+                // hold, so nothing here can check it (#195, #304).
+                Ok(block_engine::run::Verification::Unreadable {
+                    checked,
+                    at_seq,
+                    detail,
+                    ..
+                }) => format!(
+                    "Unreadable at row {at_seq}: {detail}. The {checked} row(s) before it \
+                     verify. Nothing here says the row was changed, only that this build \
+                     cannot check it."
+                ),
                 // A disagreement and not a cause: a cut, a rewritten record of the end and
                 // both read the same from here (#155).
                 Ok(block_engine::run::Verification::EndMismatch {

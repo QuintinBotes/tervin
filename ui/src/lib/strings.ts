@@ -449,6 +449,8 @@ export const STRINGS = {
 
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
+  "ledger.actor.unreadable": "An actor this build cannot read. It is not you and not a known tool.",
+  "ledger.gate.unreadable": "A gate this build cannot read. Nothing here says whether it could have stopped this.",
   "ledger.gate.held": "Tervin held this before it ran and waited for an answer.",
   "ledger.gate.observed": "Tervin saw this and could not stop it. It is recorded, not approved.",
   "ledger.gate.ungated":
@@ -508,6 +510,14 @@ export const STRINGS = {
   "ledger.seal.why.unsealable":
     "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
+  // Not broken and not intact: the row holds a word this build cannot read, and the seal
+  // is over that word (#195, #304).
+  "ledger.seal.state.unreadable": "seal unreadable",
+  "ledger.seal.detail.unreadable": "row {seq} cannot be read",
+  "ledger.seal.why.unreadable":
+    "One row holds a gate, outcome or actor this build cannot read, so its seal cannot be checked here.",
+  "ledger.unreadable":
+    "Row {seq} cannot be read: {detail}. {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
   // Every row agrees with the one before it; the last one is not the end the ledger
   // recorded. Named as a disagreement: a cut and a rewritten record read the same (#155).
   "ledger.seal.state.endMismatch": "end does not match",
@@ -2618,6 +2628,7 @@ export const STRINGS = {
   "decisions.gate.enforced_unanswered": "Unanswered",
   "decisions.gate.observed": "Observed",
   "decisions.gate.ungated": "Not asked",
+  "decisions.gate.unreadable": "Unreadable",
   // Who owns this window's panes, in the three states the supervisor reports. There is
   // no "reconnecting": nothing observes one (the sidebar's daemon dot said the same before
   // phase 6 replaced it), and a lost connection is never worded as an exit.
