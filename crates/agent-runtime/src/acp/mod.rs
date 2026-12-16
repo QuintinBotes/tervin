@@ -1942,6 +1942,27 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         }
         _ => tervin_core::Answering::HumanOnce,
     };
+    // Nothing a person could answer reaches the agent as an approval when it offers no
+    // once-only allow option: a yes would be sent as `cancelled` and recorded as approved
+    // (#500). So nobody is asked, and the request is cancelled as one Tervin refused.
+    if !request.options.iter().any(|o| o.is_allow_once()) {
+        let said = format!(
+            "The agent asked about `{action}` but offered no once-only allow option, so no \
+             approval could reach it; Tervin cancelled the request without asking."
+        );
+        let events = conn.shared.normalizer.lock().decided(&action, false, &said);
+        conn.shared.emit(events);
+        conn.shared.note(Severity::Warning, said);
+        if conn
+            .respond(&id, json!({ "outcome": { "outcome": "cancelled" } }))
+            .await
+        {
+            if let Some(seen) = conn.shared.metadata.lock().protocol.as_mut() {
+                seen.first_answer_at.get_or_insert_with(chrono::Utc::now);
+            }
+        }
+        return;
+    }
     let tool = match command {
         Some(_) => "execute",
         None => request.kind.as_str(),
@@ -1999,10 +2020,10 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             )
         }
         None => {
-            // The agent offered no once-only option matching the decision. Cancelling
-            // is the only honest answer: the opposite would invert the decision, and a
-            // standing option would widen it.
-            let kind = if allow { "allow" } else { "reject" };
+            // A refusal, as an approval with no once-only allow option is never asked for
+            // above, and the agent offered no once-only reject option. Cancelling is the only
+            // honest answer: a standing rejection would widen it.
+            let kind = "reject";
             if let Some(reason) = &reason {
                 let events = conn.shared.normalizer.lock().decided(
                     &action,

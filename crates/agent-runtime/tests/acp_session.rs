@@ -994,11 +994,10 @@ async fn a_once_only_approval_never_selects_a_standing_option() {
         !said.contains("OPTION=all"),
         "a standing grant was sent: {said}"
     );
-    // The decision was an approval and the agent got a cancellation: the record says
-    // both, rather than drawing a grant that was never sent.
+    // Nothing could have been approved, so nothing was (#500): the record says it was
+    // cancelled, rather than drawing a grant that was never sent.
     let (granted, reason) = the_decision(&decisions);
     assert!(!granted, "a cancelled request was drawn as approved");
-    assert!(reason.starts_with("Allowed by Tervin Rules"), "{reason}");
     assert!(reason.contains("no once-only allow option"), "{reason}");
     assert!(
         notes
@@ -1006,6 +1005,29 @@ async fn a_once_only_approval_never_selects_a_standing_option() {
             .any(|n| n.contains("offered no once-only allow option")),
         "{notes:?}"
     );
+}
+
+#[tokio::test]
+async fn a_request_no_approval_could_reach_is_not_put_to_a_person() {
+    // #500: offered no once-only allow option, a person's yes would be sent as `cancelled`
+    // and recorded as approved. Nobody is asked; the request is cancelled and says why.
+    let options = serde_json::json!([
+        {"optionId": "all", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RecordsWhere(Arc::clone(&asked)));
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter).await else {
+        return;
+    };
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "the request was put to Tervin Rules"
+    );
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted);
+    assert!(reason.contains("no once-only allow option"), "{reason}");
 }
 
 #[tokio::test]
@@ -2282,19 +2304,24 @@ async fn an_unanswered_request_the_agent_never_read_the_answer_to_is_not_said_to
     // that had stopped reading was recorded as told. This agent closes its end of stdin
     // and keeps stdout open, so the write fails against a live process rather than an
     // ended session.
+    // Each offers a once-only allow, without which nobody is asked (#500).
     for (options, not_sent) in [
-        (None, "Tervin could not deliver the agent's reject option"),
         (
-            Some(serde_json::json!([
+            serde_json::json!([
                 {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
-            ])),
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+            ]),
+            "Tervin could not deliver the agent's reject option",
+        ),
+        (
+            serde_json::json!([
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            ]),
             "Tervin could not deliver cancelled",
         ),
     ] {
         let fixture = Fixture::new();
-        let env = options
-            .map(|o| vec![("FAKE_OPTIONS".to_string(), o.to_string())])
-            .unwrap_or_default();
+        let env = vec![("FAKE_OPTIONS".to_string(), options.to_string())];
         let Some((_, session)) = run_scenario(&fixture, "deaf", env, Arc::new(NobodyHome)).await
         else {
             return;
