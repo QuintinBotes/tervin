@@ -67,8 +67,8 @@
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
-//!   [`checkpoint_list`], [`checkpoint_restore`] and [`git_blame_with_agent`]: their `root` is
-//!   exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
+//!   [`checkpoint_list`], [`checkpoint_restore`], [`proofmesh_reach`] and
+//!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
 //!   lists as unmerged there, and of the last one HEAD holds, so neither reaches a file
 //!   outside it.
 //!
