@@ -448,6 +448,9 @@ impl AcpRuntime {
             tokio::spawn(async move {
                 read_stream(stdout, conn.clone()).await;
                 conn.shared.running.store(false, Ordering::SeqCst);
+                // Nothing it is asked can be answered now, so a question it is held on stops
+                // waiting, as one whose process exited does (#621).
+                conn.shared.closing.send_replace(true);
                 // Nothing will answer outstanding requests now; releasing the
                 // waiters turns a hang into an error.
                 conn.shared.pending.lock().clear();

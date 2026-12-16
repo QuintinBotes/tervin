@@ -406,6 +406,11 @@ def scenario_ask_and_leave():
     }})
     send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
     time.sleep(0.5)
+    if os.environ.get("FAKE_STAY"):
+        # Hang up the protocol but keep running: only the reader's end says it is gone.
+        sys.stdout.flush()
+        os.close(1)
+        time.sleep(60)
     os._exit(0)
 
 def scenario_report_mode():
@@ -2112,11 +2117,20 @@ impl PermissionArbiter for WaitsForever {
 async fn a_question_whose_agent_has_gone_stops_waiting_for_a_person() {
     // #621: a wait that outlived its agent took a later approval as heard, and put its
     // standing grant in force.
+    the_wait_ends_when_the_agent_is_gone(Vec::new()).await;
+}
+
+#[tokio::test]
+async fn a_question_whose_agent_hung_up_its_output_stops_waiting_for_a_person() {
+    // Review of the fix-security-11 merge: the agent closes stdout and keeps running.
+    the_wait_ends_when_the_agent_is_gone(vec![("FAKE_STAY".to_string(), "1".to_string())]).await;
+}
+
+async fn the_wait_ends_when_the_agent_is_gone(env: Vec<(String, String)>) {
     let fixture = Fixture::new();
     let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let arbiter = Arc::new(WaitsForever(Arc::clone(&dropped)));
-    let Some((_, session)) = run_scenario(&fixture, "ask-and-leave", Vec::new(), arbiter).await
-    else {
+    let Some((_, session)) = run_scenario(&fixture, "ask-and-leave", env, arbiter).await else {
         return;
     };
     let deadline = std::time::Instant::now() + TIMEOUT;
