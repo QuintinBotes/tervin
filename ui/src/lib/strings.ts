@@ -92,6 +92,8 @@ export const STRINGS = {
   "app.tabClose.ends": "Closing the tab ends its shells.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",
+  "app.tabGroup.help":
+    "Return to put the tab in this group, Escape to cancel. An empty name takes it out of its group.",
   "app.tabTitle.typed": "This name was typed, so no program in the tab may change it.",
   "app.tabBell": "A pane in this tab rang the bell or sent a notification",
   "app.tabThreadWaiting": "A Thread in this tab is waiting on you",

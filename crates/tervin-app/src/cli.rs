@@ -77,14 +77,17 @@ pub const VERB_REQUEST_STATUS: &str = "request-status";
 /// Named keys sent to a pane, each rated by Tervin Rules from what it does (#556).
 pub const VERB_SEND_KEY: &str = "send-key";
 
-/// The pane and tab verbs (#557), each a verb of its own, put to Tervin Rules as itself. A tab
-/// verb names a pane and acts on the tab holding it, so there is no second kind of id.
+/// The pane and tab verbs (#557) and tab group verbs (#572), each put to Tervin Rules as
+/// itself. A pane names the tab holding it and its group, so there is no second kind of id.
 pub const VERB_FOCUS_PANE: &str = "focus-pane";
 pub const VERB_FOCUS_TAB: &str = "focus-tab";
 pub const VERB_CLOSE_PANE: &str = "close-pane";
 pub const VERB_CLOSE_TAB: &str = "close-tab";
 pub const VERB_RENAME_PANE: &str = "rename-pane";
 pub const VERB_RENAME_TAB: &str = "rename-tab";
+pub const VERB_GROUP_TAB: &str = "group-tab";
+pub const VERB_COLLAPSE_GROUP: &str = "collapse-group";
+pub const VERB_EXPAND_GROUP: &str = "expand-group";
 /// A notice on a pane, through the path a program's OSC 777 takes (#558).
 pub const VERB_NOTIFY: &str = "notify";
 
@@ -523,6 +526,29 @@ pub static CTL: WordSpec = WordSpec {
                 required: true,
             }],
             sentence: "name the tab holding a pane and pin the name; an empty name unpins it",
+        },
+        VerbSpec {
+            verb: VERB_GROUP_TAB,
+            flags: PANE_ONLY,
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "put the tab holding a pane in a named group, beside the other tabs of the \
+                       group; an empty name takes it out",
+        },
+        VerbSpec {
+            verb: VERB_COLLAPSE_GROUP,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "collapse the group of the tab holding a pane, so the strip shows its \
+                       name in place of its tabs",
+        },
+        VerbSpec {
+            verb: VERB_EXPAND_GROUP,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "expand the group of the tab holding a pane again",
         },
         VerbSpec {
             verb: VERB_NOTIFY,
@@ -1689,6 +1715,9 @@ mod tests {
                 VERB_CLOSE_TAB,
                 VERB_RENAME_PANE,
                 VERB_RENAME_TAB,
+                VERB_GROUP_TAB,
+                VERB_COLLAPSE_GROUP,
+                VERB_EXPAND_GROUP,
                 VERB_NOTIFY,
                 VERB_CAPABILITIES,
                 VERB_WATCH

@@ -273,6 +273,9 @@ export interface SavedTab {
   zoomedPaneId?: string;
   /** The colour someone gave the tab (#572). Optional and written only when set. */
   colour?: TabColour;
+  /** The group the tab is in, and whether that group is collapsed (#572). Written only when set. */
+  group?: string;
+  groupCollapsed?: true;
 }
 
 export interface SessionSnapshot {
@@ -293,6 +296,8 @@ export interface SnapshotSource {
     activePaneId: string | null;
     zoomedPaneId?: string | null;
     colour?: TabColour;
+    group?: string;
+    groupCollapsed?: boolean;
   }>;
   activeTabId: string | null;
   panes: Record<
@@ -359,6 +364,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       ...(tab.titlePinned ? { titlePinned: true } : {}),
       tree: serialise(pruned),
       ...(tab.colour ? { colour: tab.colour } : {}),
+      ...(tab.group ? { group: tab.group } : {}),
+      ...(tab.group && tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
       // Only a pane the snapshot carries: a zoom on one that is not coming back is no zoom.
@@ -500,6 +507,10 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(t.titlePinned === true ? { titlePinned: true } : {}),
         tree: t.tree,
         ...(tabColourFrom(t.colour) ? { colour: tabColourFrom(t.colour) } : {}),
+        // A collapse with no group to belong to is dropped with it.
+        ...(typeof t.group === "string" && t.group.trim()
+          ? { group: t.group.trim(), ...(t.groupCollapsed === true ? { groupCollapsed: true as const } : {}) }
+          : {}),
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }
@@ -558,6 +569,8 @@ export interface RestoredTab {
   /** The new id of the pane that was zoomed, or null. */
   zoomedPaneId: string | null;
   colour?: TabColour;
+  group?: string;
+  groupCollapsed?: true;
   paneIds: string[];
 }
 
@@ -736,6 +749,8 @@ export function planRestore(
       zoomedPaneId:
         zoomedSaved && idsInTab.includes(zoomedSaved.newId) ? zoomedSaved.newId : null,
       ...(tab.colour ? { colour: tab.colour } : {}),
+      ...(tab.group ? { group: tab.group } : {}),
+      ...(tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
       paneIds: idsInTab,
     });
   }

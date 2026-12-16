@@ -97,7 +97,8 @@ outside.
 `send-key` takes named keys only (`ctrl-c`, `enter`, `up` and the rest `capabilities` lists).
 `ctrl-c` and `ctrl-z` are sent at once; `enter` and `ctrl-d` are put to the person, as a command
 needing approval is, because Tervin cannot read the line they would answer. `focus-pane`,
-`focus-tab`, `rename-pane` and `rename-tab` are let through and audited. `close-pane` and
+`focus-tab`, `rename-pane`, `rename-tab`, `group-tab`, `collapse-group` and `expand-group` are let
+through and audited. `close-pane` and
 `close-tab` close only where Tervin saw nothing running; otherwise they are refused unless the
 person wrote a rule that allows them, and you are told so. `notify` puts a notice on your pane,
 titled with your tool's name. Each is off when external control is off, and a rule the person
@@ -134,6 +135,9 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Close a tab | `tervin ctl close-tab` |
 | Rename a pane | `tervin ctl rename-pane` |
 | Rename a tab | `tervin ctl rename-tab` |
+| Put a tab in a group | `tervin ctl group-tab` |
+| Collapse a tab group | `tervin ctl collapse-group` |
+| Expand a tab group | `tervin ctl expand-group` |
 | Raise a notice on a pane | `tervin ctl notify` |
 | Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |
 | Clear the scrollback | refused: Clearing erases what the person may be reading. `clear` sent with send-text --submit clears the screen through the shell, as any command does. |
