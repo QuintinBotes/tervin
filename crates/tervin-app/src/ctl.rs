@@ -15,8 +15,8 @@
 //!
 //! ## Reading and acting are two different questions
 //!
-//! Eight more verbs answer and never act: `wait-block`, `list-blocks`, `list-threads`,
-//! `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
+//! Nine more verbs answer and never act: `wait-block`, `list-blocks`, `try-command`,
+//! `list-threads`, `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
 //! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
 //! directory can read the database file itself — so the thing that bounds them is not
 //! the gate but [`crate::disclosure`], which is the one place deciding what a reader
@@ -220,6 +220,10 @@ pub struct PaneRow {
     pub supervisor_lost: Option<String>,
     /// The window holding the pane: `main`, or `quick` for the quick terminal.
     pub window: String,
+    /// The host the shell reports, so a line meant for a remote pane is put to the rules as
+    /// remote. Not listed: `list-panes` never named it.
+    #[serde(skip)]
+    pub host: String,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -375,6 +379,9 @@ pub struct CtlDeps {
     /// The panes sharing a tab with this one, itself included, as the window last said, or
     /// `None` where it has not said.
     pub tab_of: TabOf,
+    /// Where a line submitted at a directory stands, for the rules: a Thread's worktree stands
+    /// in its repository, and the project there meets its own rules (#620).
+    pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
 }
 
 impl CtlDeps {
@@ -392,6 +399,7 @@ impl CtlDeps {
         let withdrawer = Arc::clone(state);
         let occupied = Arc::clone(state);
         let tabs = Arc::clone(state);
+        let grounds = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -440,6 +448,7 @@ impl CtlDeps {
                 occupied.ctl_occupied(&tervin_core::PaneId::from_external(pane_id))
             }),
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
+            ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
         }
     }
 
@@ -528,6 +537,13 @@ enum Request {
     },
     ListBlocks {
         pane_id: String,
+    },
+    TryCommand {
+        command: String,
+        #[serde(default)]
+        pane_id: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
     },
     SendText {
         pane_id: String,
@@ -920,6 +936,16 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             timeout_s,
         } => wait_block(deps, &block_id, timeout_s),
         Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
+        Request::TryCommand {
+            command,
+            pane_id,
+            tool,
+        } => try_command(
+            deps,
+            &command,
+            pane_id.as_deref(),
+            tool.as_deref().unwrap_or(""),
+        ),
         Request::SendText {
             pane_id,
             text,
@@ -1438,24 +1464,68 @@ pub(crate) fn audit_pair(
         .ok()
 }
 
-fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
-    };
-    // The actor string and the audit rows are the same for both forms: filling a
-    // prompt is putting words at the user's cursor, which is worth a record whether
-    // or not a return follows.
-    let mut ctx = ActionContext::external(tool, pane.cwd.clone());
+/// Who a submitted line is put to the rules as, standing where it would run: one place, so
+/// `try-command` answers under the context `send-text --submit` is decided under.
+fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) -> ActionContext {
+    let mut ctx = ActionContext::external(tool, cwd);
+    // A project's allow speaks only on this machine (#101); a remote pane is not on it.
+    ctx.host = host.to_string();
+    if host == "local" {
+        ctx.ground = (deps.ground)(cwd);
+    }
     // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
-    ctx.ground.cwd = pane.cwd.clone();
+    ctx.ground.cwd = cwd.to_string();
+    ctx
+}
 
+/// `try-command`: what Tervin Rules would answer if `command` were submitted at `pane_id`, or in
+/// the open project, the same [`crate::commands::preview_line`] Settings answers with. A read:
+/// nothing is sent, held or recorded, so it is ungated like `read-block`.
+fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str) -> Value {
+    let (cwd, host) = match pane_id {
+        Some(pane_id) => match (deps.panes)().into_iter().find(|p| p.id == pane_id) {
+            Some(pane) => (pane.cwd, pane.host),
+            None => return error(format!("No pane {pane_id} in this window.")),
+        },
+        None => (
+            (deps.project_root)().display().to_string(),
+            "local".to_string(),
+        ),
+    };
+    // What `send-text --submit` would refuse before the rules are asked, it answers here too.
+    if let Some(reason) = refusal(deps, pane_id, command, true) {
+        return error(reason);
+    }
+    let ctx = submit_context(deps, tool, &cwd, &host);
+    let preview = crate::commands::preview_line(&deps.rules, &(deps.aliases)(), command, &ctx);
+    // An alias is the person's, and what it expands to can carry what they keep out of an
+    // agent's sight; the answer is given, the expanded text and its reading are not.
+    let alias = preview.expansion.is_some();
+    let mut preview = serde_json::to_value(preview).unwrap_or_default();
+    if let (true, Some(fields)) = (alias, preview.as_object_mut()) {
+        for field in ["expansion", "sentence", "risk"] {
+            fields.remove(field);
+        }
+    }
+    json!({
+        "ok": true,
+        "command": command,
+        "cwd": cwd,
+        "preview": preview,
+        "alias": alias,
+        "ran": false,
+    })
+}
+
+/// Why a line sent to `pane_id` is refused before the rules read it, or `None`. One place, so
+/// `send-text` and `try-command` refuse the same lines.
+fn refusal(deps: &CtlDeps, pane_id: Option<&str>, text: &str, submit: bool) -> Option<String> {
     // Ahead of both forms and ahead of the payload, because this is a fact about the
     // destination rather than about the text: at a pane whose pty is not echoing, the
     // picker rule's safeguard — you read the line at your own prompt — cannot operate on
     // any payload at all. See [`SECURE_INPUT_REFUSAL`].
-    if (deps.secure_input)(pane_id) {
-        audit(deps, &ctx.actor, text, "denied", SECURE_INPUT_REFUSAL);
-        return error(SECURE_INPUT_REFUSAL);
+    if pane_id.is_some_and(|id| (deps.secure_input)(id)) {
+        return Some(SECURE_INPUT_REFUSAL.to_string());
     }
 
     // Refused whole for either form, never trimmed. Without `submit` a return would
@@ -1463,15 +1533,16 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // carrying its own return would be a second command under the first one's answer.
     // The one return a submit needs is appended below, after the rules have spoken.
     if text.contains(['\r', '\n']) {
-        let reason = if submit {
-            "The text carries a return. A submit sends one command; the trailing \
+        return Some(
+            if submit {
+                "The text carries a return. A submit sends one command; the trailing \
              return is Tervin's to append after the rules have answered."
-        } else {
-            "The text carries a return, which would run it. Nothing was sent; pass \
+            } else {
+                "The text carries a return, which would run it. Nothing was sent; pass \
              submit: true to route the command through Tervin Rules instead."
-        };
-        audit(deps, &ctx.actor, text, "denied", reason);
-        return error(reason);
+            }
+            .to_string(),
+        );
     }
 
     // Every other control character, refused for the same reason one layer down: a
@@ -1487,12 +1558,24 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // appends itself after the rules have answered. Tab is in the class on purpose: it
     // does not fill a tab, it asks the shell to complete, and what would be at the
     // prompt afterwards is the shell's guess rather than what was sent.
-    if let Some(bad) = text.chars().find(|c| c.is_control()) {
-        let reason = format!(
+    text.chars().find(|c| c.is_control()).map(|bad| {
+        format!(
             "The text carries a control character (U+{:04X}), which a prompt reads as \
              an editing command rather than as text. Nothing was sent.",
             bad as u32
-        );
+        )
+    })
+}
+
+fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return error(format!("No pane {pane_id} in this window."));
+    };
+    // The actor string and the audit rows are the same for both forms: filling a
+    // prompt is putting words at the user's cursor, which is worth a record whether
+    // or not a return follows.
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
+    if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
     }
@@ -1531,11 +1614,11 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             bytes.push(CLEAR_LINE);
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
-            // Audited, stamped and filed before the write, and withdrawn when it fails. A
-            // Block cannot start before the bytes that cause it, and one that ends at once
-            // is claimed by the ledger as it ends, which can be before the write returns
-            // here (#586); nothing was sent when the write fails, so a dispatch left behind
-            // there would put an external tool's name on whatever the user typed next.
+            // Audited, stamped and filed before the write, and settled after it: written, or
+            // withdrawn when it fails. A Block cannot start before the bytes that cause it, and
+            // one that ends at once is claimed by the ledger as it ends, which can be before the
+            // write returns here (#586); such a claim waits for the write to settle, since
+            // nothing was sent when it fails and the Block is then whoever typed it.
             let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
             if recorded.is_none() {
                 return error(crate::recorder::NOT_RECORDED);
@@ -1560,19 +1643,22 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 at,
             );
             match (deps.pane_write)(pane_id, &bytes) {
-                Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
-                    Some(block_id) => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": block_id.as_str(),
-                    }),
-                    None => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": Value::Null,
-                        "block": NO_BLOCK_SEEN,
-                    }),
-                },
+                Ok(()) => {
+                    deps.origins.written(dispatch);
+                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                        Some(block_id) => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": block_id.as_str(),
+                        }),
+                        None => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": Value::Null,
+                            "block": NO_BLOCK_SEEN,
+                        }),
+                    }
+                }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
@@ -1823,6 +1909,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_LIST_BLOCKS) => match list_blocks_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_TRY_COMMAND) => match try_command_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
@@ -2148,6 +2238,57 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl try-command`'s remaining words ask for. Anything else is refused by name.
+fn try_command_request(rest: &[String]) -> Result<Value, String> {
+    let mut pane: Option<&str> = None;
+    let mut command: Option<&str> = None;
+    let mut operands = false;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if !operands && word == "--" {
+            // After `--` a command that starts with `-` is the command.
+            operands = true;
+        } else if !operands && word == crate::cli::PANE_FLAG && pane.is_some() {
+            return Err(format!(
+                "`{}` takes one {}",
+                crate::cli::VERB_TRY_COMMAND,
+                crate::cli::PANE_FLAG
+            ));
+        } else if !operands && word == crate::cli::PANE_FLAG {
+            pane = Some(words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a pane id after it, exactly as `{}` prints one",
+                    crate::cli::PANE_FLAG,
+                    crate::cli::VERB_LIST_PANES
+                )
+            })?);
+        } else if command.is_none() && (operands || !word.starts_with('-')) {
+            command = Some(word);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{}` takes; quote the command so the shell hands it \
+                 over whole",
+                crate::cli::VERB_TRY_COMMAND
+            ));
+        }
+    }
+    let Some(command) = command else {
+        return Err(format!(
+            "`{}` needs the command, as one word; quote it if it has spaces",
+            crate::cli::VERB_TRY_COMMAND
+        ));
+    };
+    let mut request = json!({
+        "verb": crate::cli::VERB_TRY_COMMAND,
+        "command": command,
+        "tool": CLI_TOOL,
+    });
+    if let Some(pane) = pane {
+        request["pane_id"] = json!(pane);
+    }
+    Ok(request)
+}
+
 /// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
 fn wait_block_request(rest: &[String]) -> Result<Value, String> {
     let mut block: Option<&str> = None;
@@ -2348,8 +2489,92 @@ mod tests {
             window: Arc::new(|_, _, _| panic!("an answer acted on the window")),
             occupied: Arc::new(|_| None),
             tab_of: Arc::new(|_| None),
+            ground: Arc::new(|cwd| rules_engine::Ground {
+                cwd: cwd.to_string(),
+                ..Default::default()
+            }),
         };
         (deps, calls)
+    }
+
+    /// A line tried at a pane in a Thread's worktree stands in the repository it was cut from,
+    /// so that project's rules meet it (#620).
+    #[test]
+    fn a_try_from_a_worktree_meets_its_repositorys_rules() {
+        let (repo, worktree) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let repo = std::fs::canonicalize(repo.path()).unwrap();
+        let worktree = std::fs::canonicalize(worktree.path()).unwrap();
+        let (mut deps, _) = recording();
+        let mut rule = rules_engine::PolicyRule::new(
+            "Keep dist",
+            rules_engine::Pattern::Prefix {
+                prefix: "rm -rf dist".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        );
+        rule.within = Some(repo.display().to_string());
+        deps.rules.add_rule(rule);
+        let at = worktree.display().to_string();
+        let row = PaneRow {
+            id: "p1".to_string(),
+            title: None,
+            cwd: at.clone(),
+            alive: Some(true),
+            supervisor_lost: None,
+            window: "main".to_string(),
+            host: "local".to_string(),
+        };
+        deps.panes = Arc::new(move || vec![row.clone()]);
+        let (wt, rp) = (at.clone(), repo.display().to_string());
+        deps.ground = Arc::new(move |cwd| rules_engine::Ground {
+            cwd: cwd.to_string(),
+            worktree_root: Some(wt.clone()),
+            repository: Some(rp.clone()),
+            ..Default::default()
+        });
+        let answer = try_command(&deps, "rm -rf dist", Some("p1"), "t");
+        assert_eq!(answer["preview"]["decision"], json!("deny"), "{answer}");
+    }
+
+    /// `try-command` refuses what `send-text --submit` refuses, and gives an agent the answer
+    /// for an alias without what the alias expands to (#101 review).
+    #[test]
+    fn a_try_refuses_as_a_send_would_and_keeps_an_alias_body_back() {
+        let (mut deps, _) = recording();
+        deps.panes = Arc::new(|| {
+            vec![PaneRow {
+                id: "p1".to_string(),
+                title: None,
+                cwd: "/tmp".to_string(),
+                alive: Some(true),
+                supervisor_lost: None,
+                window: "main".to_string(),
+                host: "local".to_string(),
+            }]
+        });
+        deps.secure_input = Arc::new(|_| true);
+        let held = try_command(&deps, "ls", Some("p1"), "t");
+        assert_eq!(held["ok"], json!(false), "{held}");
+        deps.secure_input = Arc::new(|_| false);
+        let tab = try_command(&deps, "ls\tx", Some("p1"), "t");
+        assert_eq!(tab["ok"], json!(false), "{tab}");
+
+        deps.aliases = Arc::new(|| {
+            let mut aliases = ShellAliases::default();
+            aliases.aliases.insert(
+                "deploy".to_string(),
+                "curl -H 'token: s3cret' x".to_string(),
+            );
+            aliases
+        });
+        let answer = try_command(&deps, "deploy", Some("p1"), "t");
+        assert_eq!(answer["alias"], json!(true), "{answer}");
+        assert!(!answer.to_string().contains("s3cret"), "{answer}");
+
+        let parsed = try_command_request(&["--".to_string(), "-x".to_string()]).unwrap();
+        assert_eq!(parsed["command"], json!("-x"));
+        let twice = ["--pane", "a", "--pane", "b", "ls"].map(String::from);
+        assert!(try_command_request(&twice).is_err());
     }
 
     #[test]
@@ -2476,6 +2701,7 @@ mod tests {
                 alive: Some(true),
                 supervisor_lost: None,
                 window: "main".to_string(),
+                host: "local".to_string(),
             }]
         });
         deps.origins = origins;
@@ -2521,6 +2747,32 @@ mod tests {
             }
         );
         assert!(claimed.decision.is_some(), "the Block lost its gate");
+    }
+
+    #[test]
+    fn the_persons_block_that_ends_while_a_failing_submit_is_written_stays_theirs() {
+        // #586's remainder: the person runs the same line in that pane between the filing and
+        // a write that then fails, and their Block ends meanwhile.
+        let origins = Arc::new(crate::origin::PendingOrigins::default());
+        let mut deps = one_pane(Arc::clone(&origins), || {});
+        let ledger = Arc::clone(&origins);
+        let claim = Arc::new(Mutex::new(None));
+        let joined = Arc::clone(&claim);
+        deps.pane_write = Arc::new(move |_, _| {
+            let ledger = Arc::clone(&ledger);
+            let claimed = std::thread::spawn(move || ledger.claim(&finished_at_once("pwd")));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            *joined.lock().unwrap() = Some(claimed);
+            Err(anyhow::anyhow!("the pane is closing"))
+        });
+        let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let claimed = claim.lock().unwrap().take().expect("nothing was written");
+        assert_eq!(
+            claimed.join().unwrap(),
+            None,
+            "the person's Block was filed under the tool"
+        );
     }
 
     #[test]

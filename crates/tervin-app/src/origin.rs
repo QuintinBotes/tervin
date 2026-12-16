@@ -138,7 +138,7 @@
 
 use block_engine::run::Actor;
 use block_engine::Block;
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tervin_core::Timestamp;
@@ -159,6 +159,10 @@ use tervin_core::Timestamp;
 /// mistaken for the dispatch. There is no length that makes both perfect, and the one
 /// that must not be got wrong is the second.
 const CLAIMABLE_FOR_MS: i64 = 5_000;
+
+/// How long a claim waits for a dispatch still being written to settle. A pty write takes
+/// microseconds; past this the dispatch is claimed as though written.
+const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How many dispatches may be waiting for their Blocks at once.
 ///
@@ -216,6 +220,11 @@ struct Origin {
     /// write failed, and the row it becomes then says `Ungated`.
     decision: Option<String>,
     at: Timestamp,
+    /// Filed before its write and not yet known to have reached the pane, which a failed
+    /// write would take back (#586).
+    writing: bool,
+    /// Held for the claim waiting on that write, so a later Block cannot take it meanwhile.
+    reserved: bool,
 }
 
 /// A dispatch, once a Block has been recognised as it.
@@ -244,6 +253,8 @@ pub struct PendingOrigins {
     /// matched. A `VecDeque` and a linear scan rather than a map: the scan is over at most
     /// [`MAX_PENDING_ORIGINS`] entries, and both readers want the front of it.
     origins: Mutex<VecDeque<Origin>>,
+    /// Told when a dispatch still being written is settled, written or withdrawn.
+    settled: Condvar,
 }
 
 impl PendingOrigins {
@@ -313,9 +324,9 @@ impl PendingOrigins {
 
     /// A process outside Tervin is about to submit a command over the control socket.
     ///
-    /// Filed before the write, and [`Self::withdraw`]n if the write fails: a command that
+    /// Filed before the write, then [`Self::written`] or [`Self::withdraw`]n: a command that
     /// finishes at once can end, and be claimed by the ledger, before the writer gets the
-    /// CPU back (#586). Born with its pane rather than gated, because that route writes the
+    /// CPU back (#586), and such a claim waits to learn which. Born with its pane rather than gated, because that route writes the
     /// pane itself. The tool's name is its own self-report — a socket cannot prove who
     /// connected to it — which is what [`Actor::External`] already says on the row it becomes.
     pub fn dispatched_by_external(
@@ -339,14 +350,23 @@ impl PendingOrigins {
         )
     }
 
+    /// The write of a dispatch filed by [`Self::dispatched_by_external`] went through.
+    pub fn written(&self, id: u64) {
+        let mut origins = self.origins.lock();
+        if let Some(origin) = origins.iter_mut().find(|origin| origin.id == id) {
+            origin.writing = false;
+        }
+        self.settled.notify_all();
+    }
+
     /// A dispatch whose bytes never reached the pane, so that the next command typed there
-    /// is not filed under it. `false` when a Block had already claimed it: the same line,
-    /// typed in that pane in the instant between filing and the failed write, and filed
-    /// under the tool (Review round 1 of fix-audit, finding 8).
+    /// is not filed under it. `false` when a Block had already claimed it, which a claim
+    /// waiting for the write leaves only to a write slower than [`SETTLES_WITHIN`].
     pub fn withdraw(&self, id: u64) -> bool {
         let mut origins = self.origins.lock();
         let before = origins.len();
         origins.retain(|origin| origin.id != id);
+        self.settled.notify_all();
         origins.len() != before
     }
 
@@ -371,6 +391,8 @@ impl PendingOrigins {
                 );
             }
         }
+        // Only a control-socket submit is filed before its write; the others once written.
+        let writing = matches!(actor, Actor::External { .. });
         origins.push_back(Origin {
             id,
             actor,
@@ -379,6 +401,8 @@ impl PendingOrigins {
             pane_id,
             decision: decision.map(str::to_string),
             at,
+            writing,
+            reserved: false,
         });
         id
     }
@@ -424,11 +448,30 @@ impl PendingOrigins {
             return None;
         }
         let mut origins = self.origins.lock();
-        let at = origins.iter().position(|origin| origin.fits(block))?;
-        origins.remove(at).map(|origin| Claimed {
-            actor: origin.actor,
-            decision: origin.decision,
-        })
+        let deadline = std::time::Instant::now() + SETTLES_WITHIN;
+        loop {
+            let at = origins
+                .iter()
+                .position(|origin| !origin.reserved && origin.fits(block))?;
+            let id = origins[at].id;
+            origins[at].reserved = true;
+            // A write still under way can fail, and then this Block is the person's, typed
+            // there meanwhile (#586).
+            while origins
+                .iter()
+                .any(|origin| origin.id == id && origin.writing)
+                && std::time::Instant::now() < deadline
+            {
+                self.settled.wait_until(&mut origins, deadline);
+            }
+            // Gone is withdrawn: look again for one that fits.
+            if let Some(at) = origins.iter().position(|origin| origin.id == id) {
+                return origins.remove(at).map(|origin| Claimed {
+                    actor: origin.actor,
+                    decision: origin.decision,
+                });
+            }
+        }
     }
 
     /// How many dispatches are waiting, gated and dispatched alike.
@@ -577,7 +620,7 @@ mod tests {
             at,
         );
         origins.written_to_a_pane(trigger_pane.as_str(), id);
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
@@ -585,6 +628,7 @@ mod tests {
             Some("audit-2"),
             at,
         );
+        origins.written(written);
 
         assert_eq!(
             origins
@@ -882,7 +926,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let (mine, other) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
@@ -890,6 +934,7 @@ mod tests {
             None,
             at,
         );
+        origins.written(written);
 
         assert_eq!(
             origins.claim(&block(&other, "make release", "/tmp/project", at, 40)),
@@ -1005,7 +1050,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let (one, two) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/p",
@@ -1013,7 +1058,8 @@ mod tests {
             None,
             at,
         );
-        origins.dispatched_by_external(
+        origins.written(written);
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/p",
@@ -1021,6 +1067,7 @@ mod tests {
             None,
             at,
         );
+        origins.written(written);
 
         assert!(origins
             .claim(&block(&two, "make release", "/tmp/p", at, 40))
@@ -1208,7 +1255,7 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "   ",
             "make release",
             "/tmp/project",
@@ -1216,6 +1263,7 @@ mod tests {
             None,
             at,
         );
+        origins.written(written);
 
         assert_eq!(
             actor_claimed(
@@ -1343,5 +1391,45 @@ mod tests {
 
         assert_eq!(claimed.load(Ordering::SeqCst), 1);
         assert_eq!(origins.waiting(), 0);
+    }
+
+    #[test]
+    fn a_claim_waiting_on_a_write_keeps_its_dispatch_from_a_later_block() {
+        // Review of fix-security-11, finding 2: the person's Block, ending while the tool's
+        // claim waits, must not take the dispatch from it.
+        let origins = std::sync::Arc::new(PendingOrigins::default());
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/project",
+            pane.as_str(),
+            None,
+            at,
+        );
+        let tools = {
+            let (origins, pane) = (std::sync::Arc::clone(&origins), pane.clone());
+            std::thread::spawn(move || {
+                origins.claim(&block(&pane, "make release", "/tmp/project", at, 10))
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // Without waiting too: a wait would end on the write, and then race the tool's.
+        let asked = std::time::Instant::now();
+        assert_eq!(
+            origins.claim(&block(&pane, "make release", "/tmp/project", at, 40)),
+            None
+        );
+        assert!(
+            asked.elapsed() < SETTLES_WITHIN / 2,
+            "{:?}",
+            asked.elapsed()
+        );
+        origins.written(id);
+        assert!(
+            tools.join().unwrap().is_some(),
+            "the tool's Block lost its dispatch"
+        );
     }
 }

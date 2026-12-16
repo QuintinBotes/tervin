@@ -1465,6 +1465,7 @@ async fn handle_inbound_control(
                         runtime_id: RUNTIME_ID,
                         tool_name: &tool_name,
                         input: &input,
+                        files: &[],
                         cwd,
                         // The `can_use_tool` control request, not the hook. The runtime
                         // is waiting on this reply over stdio with no deadline of its

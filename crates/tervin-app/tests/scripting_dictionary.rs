@@ -592,6 +592,10 @@ mod scripting_dictionary {
                 window: Arc::new(|_, _, _| panic!("a scripting verb acted on a pane or tab")),
                 occupied: Arc::new(|_| None),
                 tab_of: Arc::new(|_| None),
+                ground: Arc::new(|cwd| rules_engine::Ground {
+                    cwd: cwd.to_string(),
+                    ..Default::default()
+                }),
             };
             Self { deps, tabs }
         }

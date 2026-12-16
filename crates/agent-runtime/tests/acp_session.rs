@@ -126,11 +126,14 @@ def ask_permission(command, kind="execute"):
 
 def scenario_scf_approval():
     """`scf-cli acp`'s shape: an SCF approval gate, with no command Tervin can read."""
+    tool_call = {"title": "SCF approval merge_to_main",
+                 "kind": os.environ.get("FAKE_KIND", "other"),
+                 "rawInput": json.loads(os.environ["FAKE_RAW_INPUT"])}
+    if os.environ.get("FAKE_LOCATIONS"):
+        tool_call["locations"] = json.loads(os.environ["FAKE_LOCATIONS"])
     reply = call("session/request_permission", {
         "sessionId": SESSION,
-        "toolCall": {"title": "SCF approval merge_to_main",
-                     "kind": os.environ.get("FAKE_KIND", "other"),
-                     "rawInput": json.loads(os.environ["FAKE_RAW_INPUT"])},
+        "toolCall": tool_call,
         "options": [
             {"optionId": "once", "name": "Approve", "kind": "allow_once"},
             {"optionId": "no", "name": "Reject", "kind": "reject_once"},
@@ -396,6 +399,23 @@ def scenario_too_long():
         pass
     os._exit(0)
 
+def scenario_ask_and_leave():
+    """Ask, then exit without waiting for the answer: the agent is gone while it is held."""
+    send({"jsonrpc": "2.0", "id": 4243, "method": "session/request_permission", "params": {
+        "sessionId": SESSION,
+        "toolCall": {"title": "Run `ls -la`", "kind": "execute",
+                     "rawInput": {"command": "ls -la"}},
+        "options": [{"optionId": "once", "name": "Allow once", "kind": "allow_once"}],
+    }})
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    time.sleep(0.5)
+    if os.environ.get("FAKE_STAY"):
+        # Hang up the protocol but keep running: only the reader's end says it is gone.
+        sys.stdout.flush()
+        os.close(1)
+        time.sleep(60)
+    os._exit(0)
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -413,6 +433,8 @@ def run(name):
         return ask_permission("ls -la")
     if name == "deaf":
         return scenario_deaf()
+    if name == "ask-and-leave":
+        return scenario_ask_and_leave()
     if name == "scf-approval":
         return scenario_scf_approval()
     if name == "fs":
@@ -1009,6 +1031,37 @@ async fn a_once_only_approval_never_selects_a_standing_option() {
 }
 
 #[tokio::test]
+async fn a_request_no_approval_could_reach_is_refused_without_asking_anyone() {
+    // #500: offered no once-only allow option, a person's yes would be sent as `cancelled`
+    // and recorded as approved. Tervin Rules refuse it instead, holding it for nobody.
+    let options = serde_json::json!([
+        {"optionId": "all", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let answering = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RulesWithNobodyHome {
+        rules: rules_engine::RulesEngine::new(),
+        answering: Arc::clone(&answering),
+    });
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter.clone()).await
+    else {
+        return;
+    };
+    assert_eq!(
+        answering.lock().unwrap().as_slice(),
+        [tervin_core::Answering::RefuseOnly]
+    );
+    assert!(
+        arbiter.rules.pending_requests().is_empty(),
+        "it was held for a person"
+    );
+    assert!(said.contains("OPTION=no"), "{said}");
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted);
+    assert!(reason.contains("no once-only allow option"), "{reason}");
+}
+
+#[tokio::test]
 async fn an_option_without_a_kind_is_never_selected() {
     // `kind` is optional in ACP, and a missing one used to be read as `allow_once`, so
     // an option the agent named "Always" with no kind was what an approval selected.
@@ -1334,6 +1387,51 @@ async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
         assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
     }
     assert!(asked.lock().unwrap().is_empty(), "nobody is asked about it");
+}
+
+#[tokio::test]
+async fn a_request_under_a_negative_id_and_an_update_under_an_id_are_answered() {
+    // #516: `-1` was taken for no id and never answered, and an update sent with an id was
+    // refused as a method Tervin does not have, and not shown.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let update = json!({
+        "sessionId": "fake-session-1",
+        "update": {"sessionUpdate": "agent_message_chunk",
+                   "content": {"type": "text", "text": "SHOWN-UPDATE\n"}},
+    });
+    let mut elsewhere = update.clone();
+    elsewhere["sessionId"] = json!("another-session");
+    elsewhere["update"]["content"]["text"] = json!("FOREIGN-UPDATE\n");
+    let requests = json!([
+        [-1, READ, { "path": notes }],
+        [5, "session/update", update],
+        [6, "session/update", elsewhere],
+    ]);
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "requests", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    let replies: Vec<Value> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix("REPLY "))
+        .map(|reply| serde_json::from_str(reply).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 3, "{said}");
+    assert_eq!(
+        replies[0]["result"]["content"],
+        json!("kept\n"),
+        "{}",
+        replies[0]
+    );
+    assert!(replies[1].get("error").is_none(), "{}", replies[1]);
+    assert!(said.contains("SHOWN-UPDATE"), "{said}");
+    // Another session's is not shown, and the agent is told so.
+    assert!(replies[2].get("error").is_some(), "{}", replies[2]);
+    assert!(!said.contains("FOREIGN-UPDATE"), "{said}");
 }
 
 #[tokio::test]
@@ -2044,6 +2142,56 @@ async fn a_command_is_rated_in_the_directory_it_will_run_in() {
     assert_eq!(*asked_in.lock().unwrap(), [sub.display().to_string()]);
 }
 
+/// Never answers, and says when it stops being asked.
+struct WaitsForever(Arc<std::sync::atomic::AtomicBool>);
+
+struct SaysWhenDropped(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for SaysWhenDropped {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl PermissionArbiter for WaitsForever {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let _asked = SaysWhenDropped(Arc::clone(&self.0));
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_question_whose_agent_has_gone_stops_waiting_for_a_person() {
+    // #621: a wait that outlived its agent took a later approval as heard, and put its
+    // standing grant in force.
+    the_wait_ends_when_the_agent_is_gone(Vec::new()).await;
+}
+
+#[tokio::test]
+async fn a_question_whose_agent_hung_up_its_output_stops_waiting_for_a_person() {
+    // Review of the fix-security-11 merge: the agent closes stdout and keeps running.
+    the_wait_ends_when_the_agent_is_gone(vec![("FAKE_STAY".to_string(), "1".to_string())]).await;
+}
+
+async fn the_wait_ends_when_the_agent_is_gone(env: Vec<(String, String)>) {
+    let fixture = Fixture::new();
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let arbiter = Arc::new(WaitsForever(Arc::clone(&dropped)));
+    let Some((_, session)) = run_scenario(&fixture, "ask-and-leave", env, arbiter).await else {
+        return;
+    };
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    while !dropped.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the wait outlived the agent that asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _ = session.session.shutdown().await;
+}
+
 /// An arbiter nobody answered: every question comes back `Unanswered`.
 struct NobodyHome;
 
@@ -2245,6 +2393,78 @@ async fn a_permission_request_with_no_command_is_held_for_a_person_and_never_all
     }
 }
 
+/// Refuses everything, and keeps the files each question named beside its input.
+struct RecordsFiles(Arc<Mutex<Vec<Vec<String>>>>);
+
+#[async_trait]
+impl PermissionArbiter for RecordsFiles {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.0.lock().unwrap().push(request.files.to_vec());
+        ArbiterDecision::Deny {
+            reason: "test".into(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_edit_that_names_its_file_only_in_its_locations_is_asked_about_with_it() {
+    // #513. `rawInput` is empty or names no file, and the agent says which in `locations`.
+    for (kind, input, asked, level) in [
+        (
+            "edit",
+            serde_json::json!({}),
+            vec!["/p/.env"],
+            tervin_core::RiskLevel::High,
+        ),
+        (
+            "edit",
+            serde_json::json!([]),
+            vec!["/p/.env"],
+            tervin_core::RiskLevel::High,
+        ),
+        (
+            "delete",
+            serde_json::json!({"path": ""}),
+            vec!["/p/.env"],
+            tervin_core::RiskLevel::High,
+        ),
+        // Only the kinds that change a file are asked about by it.
+        (
+            "read",
+            serde_json::json!({}),
+            vec![],
+            tervin_core::RiskLevel::Low,
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let files = Arc::new(Mutex::new(Vec::new()));
+        let arbiter = Arc::new(RecordsFiles(Arc::clone(&files)));
+        let env = vec![
+            ("FAKE_RAW_INPUT".to_string(), input.to_string()),
+            ("FAKE_KIND".to_string(), kind.to_string()),
+            (
+                "FAKE_LOCATIONS".to_string(),
+                serde_json::json!([{"path": "/p/.env", "line": 1}]).to_string(),
+            ),
+        ];
+        let Some((events, session)) = run_scenario(&fixture, "scf-approval", env, arbiter).await
+        else {
+            return;
+        };
+        let _ = session.session.shutdown().await;
+        assert_eq!(*files.lock().unwrap(), [asked], "{kind} {input}");
+        // The timeline rates what the sheet rates.
+        let rated: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::PermissionRequested { risk, .. } => Some(risk.level),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rated, [level], "{kind} {input}");
+    }
+}
+
 #[tokio::test]
 async fn a_readable_command_the_agent_will_execute_is_still_answered_by_tervin_rules() {
     // The other half of the claim above (review round 3, P3): a gate that sent every
@@ -2282,19 +2502,24 @@ async fn an_unanswered_request_the_agent_never_read_the_answer_to_is_not_said_to
     // that had stopped reading was recorded as told. This agent closes its end of stdin
     // and keeps stdout open, so the write fails against a live process rather than an
     // ended session.
+    // Each offers a once-only allow, without which nobody is asked (#500).
     for (options, not_sent) in [
-        (None, "Tervin could not deliver the agent's reject option"),
         (
-            Some(serde_json::json!([
+            serde_json::json!([
                 {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
-            ])),
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+            ]),
+            "Tervin could not deliver the agent's reject option",
+        ),
+        (
+            serde_json::json!([
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            ]),
             "Tervin could not deliver cancelled",
         ),
     ] {
         let fixture = Fixture::new();
-        let env = options
-            .map(|o| vec![("FAKE_OPTIONS".to_string(), o.to_string())])
-            .unwrap_or_default();
+        let env = vec![("FAKE_OPTIONS".to_string(), options.to_string())];
         let Some((_, session)) = run_scenario(&fixture, "deaf", env, Arc::new(NobodyHome)).await
         else {
             return;

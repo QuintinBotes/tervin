@@ -1218,6 +1218,12 @@ impl AppState {
         for rule in stored_rules(&store, &mut notices) {
             rules.add_rule(rule);
         }
+        // A project's allow decides only while its file on disk still holds it and the
+        // person's approval is of those bytes, asked at the moment it would decide (#101).
+        let vouch_store = store.clone();
+        rules.vouch_with(Arc::new(move |rule, ctx| {
+            crate::project_rules::vouches(&vouch_store, rule, ctx)
+        }));
 
         // Retention, applied at startup.
         //
@@ -1534,6 +1540,8 @@ impl AppState {
         let saved_endpoints = state.profiles.read().endpoints.clone();
         state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
+        // The project open at launch meets its own rules before anything runs in it (#101).
+        crate::project_rules::reload(&state, &read_root);
 
         follow_stored_triggers(Arc::downgrade(&state))?;
         Ok(state)
@@ -1741,17 +1749,34 @@ impl AppState {
     /// rather than the project root. That distinction is the whole of what the
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
-        rules_engine::Ground {
+        let worktree = thread_id.and_then(|id| self.thread_worktree(id));
+        let ground = rules_engine::Ground {
             cwd: cwd.to_string(),
-            worktree_root: thread_id
-                .and_then(|id| self.thread_worktree(id))
-                .map(|w| w.path.display().to_string()),
+            repository: worktree.as_ref().map(|w| w.repo.display().to_string()),
+            worktree_root: worktree.map(|w| w.path.display().to_string()),
             project_root: Some(self.project_root().display().to_string()),
             // Read per call rather than cached at startup. It is one `getenv`, and a
             // cached value would be wrong in the one case it matters: a process whose
             // environment was replaced after launch.
             home: std::env::var("HOME").ok().filter(|h| !h.is_empty()),
-        }
+        };
+        // Whoever stands here meets the project's own rules, opened in the window or not (#620).
+        crate::project_rules::meet(self, &ground);
+        ground
+    }
+
+    /// [`Self::ground_for`] for a line with no Thread named, such as one `tervin ctl` submits:
+    /// a `cwd` inside a Thread's worktree stands where that Thread does (#620).
+    pub fn ground_at(&self, cwd: &str) -> rules_engine::Ground {
+        let here = std::fs::canonicalize(cwd).ok();
+        let thread = here.and_then(|here| {
+            self.worktrees
+                .read()
+                .iter()
+                .find(|(_, w)| here.starts_with(&w.path))
+                .map(|(id, _)| id.clone())
+        });
+        self.ground_for(thread.as_ref(), cwd)
     }
 
     /// Whether a project index walk has been asked for and not yet finished.
@@ -1872,6 +1897,7 @@ impl AppState {
                 },
                 supervisor_lost: pane.supervisor_lost.clone(),
                 window: pane.window.clone(),
+                host: pane.builder.host().to_string(),
             })
             .collect()
     }
@@ -2196,6 +2222,8 @@ impl AppState {
         // Resolved once, before it is read, so the files and the key are one directory's.
         let shown = self.project_root();
         let root = std::fs::canonicalize(&shown).unwrap_or(shown);
+        // The project's own rules are read at the same moments as its triggers (spec 006 US3).
+        crate::project_rules::reload(self, &root);
         let found = block_engine::workspace_dir::discover(&root);
         let project = found.triggers();
         let read = Some(project_read(&root, found.digest));
@@ -2672,6 +2700,10 @@ fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::P
             (rule.id == id
                 && rule.enabled
                 && rule.source == rules_engine::RuleSource::User
+                // A row scoped to a project or named as a project's rule is not one the
+                // window wrote, so it is not read back as the person's (#101).
+                && rule.within.is_none()
+                && !id.starts_with(crate::project_rules::ID_PREFIX)
                 && crate::commands::rule_refusal(&rule).is_none())
             .then_some(rule)
         });
@@ -3229,10 +3261,16 @@ impl Holds {
         }
     }
 
-    /// Whether an agent is still blocked on `id`.
+    /// Whether an agent is still blocked on `id`, and not past the end of its hold, which a
+    /// busy worker can be late to notice.
     pub fn is_waiting(&self, id: &RequestId) -> bool {
         let waiting = self.waiting.lock();
-        waiting.get(id).is_some_and(Waiter::waiting)
+        waiting.get(id).is_some_and(|waiter| {
+            waiter.waiting()
+                && waiter
+                    .until
+                    .is_none_or(|until| tokio::time::Instant::now() < until)
+        })
     }
 
     /// Stop waiting on `id` at the end of its hold, unless an answer was sent first: then
@@ -3257,6 +3295,17 @@ impl Holds {
     pub fn blocked(&self) -> usize {
         self.waiting.lock().values().filter(|w| w.waiting()).count()
     }
+}
+
+/// Whether an agent's request still wants its banner when the banner's queued job runs: one
+/// answered from the sheet meanwhile is no longer the engine's, though its agent is woken only
+/// by the answer's own job behind this one, and its banner would answer nothing (#501).
+fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
+    holds.is_waiting(id)
+        && rules
+            .pending_requests()
+            .iter()
+            .any(|request| &request.id == id)
 }
 
 /// What each Thread launched for a Task is held to beyond the rules.
@@ -3376,6 +3425,7 @@ impl PermissionArbiter for TervinArbiter {
             runtime_id,
             tool_name,
             input,
+            files,
             cwd,
             wait,
             answering,
@@ -3388,7 +3438,8 @@ impl PermissionArbiter for TervinArbiter {
         // the way the classifier has to read it. Everything below hangs off this
         // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
         // patterns against it, and keys standing grants on it.
-        let action = match shell_command(tool_name, input) {
+        let command = shell_command(tool_name, input);
+        let action = match command {
             Some(command) => command.to_string(),
             None => format!(
                 "{tool_name} {}",
@@ -3398,8 +3449,8 @@ impl PermissionArbiter for TervinArbiter {
 
         // Muse's subjects are rated from their kind, and so is a file Claude Code reads: its
         // path is a name, and read as a command line `/notes; diskutil list` was Critical
-        // (#521). Every other request is rated as it was, which spec 003 does not touch.
-        let subject = match runtime_id {
+        // (#521).
+        let mut subject = match runtime_id {
             agent_runtime::muse::RUNTIME_ID => {
                 agent_runtime::muse::protocol::rated_subject(tool_name, input)
             }
@@ -3422,6 +3473,25 @@ impl PermissionArbiter for TervinArbiter {
             }
             _ => None,
         };
+        let ground = (self.ground)(Some(thread_id), cwd);
+        if subject.is_none() && command.is_none() && !files.is_empty() {
+            // The first file wins a tie, and `max_by_key` keeps the last (#513).
+            let file = files
+                .iter()
+                .rev()
+                .map(|file| Subject::File {
+                    kind: tool_name,
+                    access: Some("write"),
+                    path: Some(file),
+                })
+                .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level);
+            // Never below what its input was rated: `{"path":"/p/.env"}` there is High, and
+            // that is what asks for Touch ID.
+            let rated =
+                |subject: &Subject<'_>| rules_engine::classify_subject(subject, &ground).level;
+            let input = rules_engine::classify(&action, cwd).level;
+            subject = file.filter(|file| rated(file) >= input);
+        }
         let kind = match &subject {
             Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
             Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
@@ -3439,7 +3509,6 @@ impl PermissionArbiter for TervinArbiter {
         // an audit row is attributed to, and one arbiter serves every adapter — a
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
-        let ground = (self.ground)(Some(thread_id), cwd);
         // On its own, because counting takes this lock to write.
         let level = self
             .terms
@@ -3482,13 +3551,14 @@ impl PermissionArbiter for TervinArbiter {
             }
             _ => None,
         };
-        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
+        let mut ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
             .standing_in(
                 ground.worktree_root.clone(),
                 ground.project_root.clone(),
                 ground.home.clone(),
             )
             .naming_file(file);
+        ctx.ground.repository = ground.repository.clone();
 
         // Every row below is queued and none is written here. The recorder keeps the order,
         // so this one goes ahead of the evaluation: the request can be answered from inside
@@ -3597,12 +3667,12 @@ impl PermissionArbiter for TervinArbiter {
                 //
                 // Through the recorder, because the preference is a read of the database,
                 // and looked up first: the agent may have gone by the time it is read.
-                let holds = Arc::clone(&self.holds);
+                let (rules, holds) = (Arc::clone(&self.rules), Arc::clone(&self.holds));
                 let asked = request.clone();
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
                     if notify::should_notify_approval(notification_prefs_in(&rows.store))
-                        && holds.is_waiting(&asked.id)
+                        && banner_due(&rules, &holds, &asked.id)
                     {
                         let _ = notify::post(&notify::approval::banner(&asked));
                     }
@@ -3678,6 +3748,7 @@ impl PermissionArbiter for TervinArbiter {
                             runtime_id,
                             tool_name,
                             input,
+                            files,
                             cwd,
                             wait: left.or(wait),
                             answering,
@@ -3755,6 +3826,7 @@ mod tests {
                     worktree_root: None,
                     project_root: Some("/tmp".to_string()),
                     home: Some("/Users/nobody".to_string()),
+                    repository: None,
                 }),
             },
             dir,
@@ -3782,6 +3854,7 @@ mod tests {
             runtime_id: "gemini-acp",
             tool_name,
             input,
+            files: &[],
             cwd: "/tmp",
             // A budget rather than `None`, which is what the real ACP adapter passes:
             // with no budget and nobody to answer, every held case in this module would
@@ -3979,10 +4052,13 @@ mod tests {
             ["tervin-app/src/state.rs"]
         );
         assert_eq!(naming("ActionContext::agent("), ["tervin-app/src/state.rs"]);
+        // `decide` returns every answer through `decided`, which holds a preview's request
+        // back (#101); a bare return of an allow anywhere would be a second way out.
         assert_eq!(
-            naming("return Decision::Allow {"),
+            naming("return decided(Decision::Allow {"),
             ["rules-engine/src/policy.rs"]
         );
+        assert!(naming("return Decision::Allow {").is_empty());
 
         let policy = &all
             .iter()
@@ -3994,7 +4070,9 @@ mod tests {
         let level = policy
             .find("ctx.terms.level")
             .expect("the level is applied");
-        let allows = policy.find("return Decision::Allow {").expect("an allow");
+        let allows = policy
+            .find("return decided(Decision::Allow {")
+            .expect("an allow");
         let limit = policy
             .find("ctx.terms.limit")
             .expect("the limit is applied");
@@ -4399,6 +4477,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
@@ -4442,6 +4521,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
@@ -4517,6 +4597,40 @@ mod tests {
         );
         // And an answer for the one that went is told it was not heard (#500).
         assert!(!holds.release(&abandoned, HeldAnswer::Approved));
+    }
+
+    #[test]
+    fn no_banner_is_due_for_a_request_answered_or_out_of_time_while_its_job_was_queued() {
+        // #501: the banner job runs behind an answer from the sheet, or past the hold's end.
+        let rules = RulesEngine::new();
+        for rule in rules_engine::default_rules() {
+            rules.add_rule(rule);
+        }
+        let holds = Holds::default();
+        let ctx = ActionContext::user("/tmp");
+        let ask = || match rules.evaluate("rm -rf build/", ActionKind::Command, &ctx) {
+            Decision::RequireApproval { request } => request.id,
+            other => panic!("not held: {other:?}"),
+        };
+
+        let open = ask();
+        let _woken = holds.hold(open.clone(), None);
+        assert!(banner_due(&rules, &holds, &open));
+
+        rules.resolve(
+            &open,
+            rules_engine::ApprovalOutcome::Approve {
+                scope: rules_engine::ApprovalScope::Once,
+            },
+        );
+        assert!(
+            !banner_due(&rules, &holds, &open),
+            "answered from the sheet"
+        );
+
+        let late = ask();
+        let _woken = holds.hold(late.clone(), Some(tokio::time::Instant::now()));
+        assert!(!banner_due(&rules, &holds, &late), "its hold is over");
     }
 
     #[test]
@@ -4623,6 +4737,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_acp_edit_is_rated_by_the_files_it_names_beside_its_input() {
+        // #513. The files are the subject; the action's text is what it was, for every rule.
+        use tervin_core::RiskLevel::{High, Moderate};
+        let input = serde_json::json!({});
+        for (tool, files, level, named) in [
+            ("edit", vec!["/tmp/p/.env"], High, "/tmp/p/.env"),
+            // A file, not a line for a shell to read.
+            (
+                "edit",
+                vec!["/tmp/drop table notes.txt"],
+                Moderate,
+                "drop table notes.txt",
+            ),
+            // The one that rates highest is the one shown.
+            (
+                "move",
+                vec!["/tmp/a", "/etc/hosts", "/tmp/b"],
+                High,
+                "/etc/hosts",
+            ),
+        ] {
+            let (arbiter, _dir) = arbiter();
+            let thread = ThreadId::new();
+            let files: Vec<String> = files.into_iter().map(String::from).collect();
+            let mut request = ask(&thread, tool, &input);
+            request.files = &files;
+            request.answering = tervin_core::Answering::HumanOnce;
+            let _ = arbiter.decide(request).await;
+            let pending = arbiter.rules.pending_requests();
+            assert_eq!(pending.len(), 1, "{files:?}");
+            assert_eq!(pending[0].action, format!("{tool} {{}}"));
+            assert_eq!(
+                pending[0].risk.level, level,
+                "{files:?}: {:?}",
+                pending[0].risk
+            );
+            assert!(
+                pending[0].reason.contains(named),
+                "{files:?}: {}",
+                pending[0].reason
+            );
+            assert!(
+                !pending[0].reason.contains("Drops"),
+                "{}",
+                pending[0].reason
+            );
+        }
+
+        // Never rated below its input: a `.env` there stays High beside a harmless location.
+        let (beside, _beside_dir) = arbiter();
+        let (thread, files) = (ThreadId::new(), vec!["/tmp/notes.md".to_string()]);
+        let named = serde_json::json!({"path": "/tmp/p/.env"});
+        let mut request = ask(&thread, "edit", &named);
+        request.files = &files;
+        request.answering = tervin_core::Answering::HumanOnce;
+        let _ = beside.decide(request).await;
+        assert_eq!(beside.rules.pending_requests()[0].risk.level, High);
+
+        // An exact deny of the action's text still refuses it.
+        let (arbiter, _dir) = arbiter();
+        arbiter.rules.add_rule(rules_engine::PolicyRule::new(
+            "No edits",
+            rules_engine::Pattern::Exact {
+                command: "edit {}".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        ));
+        let (thread, files) = (ThreadId::new(), vec!["/tmp/a".to_string()]);
+        let mut request = ask(&thread, "edit", &input);
+        request.files = &files;
+        request.answering = tervin_core::Answering::HumanOnce;
+        assert_eq!(answered(&arbiter, request).await, "denied");
+    }
+
+    #[tokio::test]
     async fn a_codex_shell_request_is_judged_as_the_whole_command_it_runs() {
         // Long enough that a summary would cut the destructive tail off the sheet.
         let (arbiter, _dir) = arbiter();
@@ -4702,6 +4891,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: Some(A_MOMENT),
                 answering: tervin_core::Answering::Policy,
@@ -4772,6 +4962,7 @@ mod tests {
             worktree_root: Some("/tmp".to_string()),
             project_root: Some("/tmp".to_string()),
             home: Some("/Users/nobody".to_string()),
+            repository: None,
         });
         let subject =
             serde_json::json!({"kind": "fileAccess", "access": "read", "path": "src/lib.rs"});

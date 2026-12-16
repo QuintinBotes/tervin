@@ -699,6 +699,9 @@ pub struct ArbiterRequest<'a> {
     pub runtime_id: &'a str,
     pub tool_name: &'a str,
     pub input: &'a serde_json::Value,
+    /// Files named beside the input (an ACP edit's `locations` and diffs). With no
+    /// command line, the request is rated by the file it changes. Empty otherwise (#513).
+    pub files: &'a [String],
     pub cwd: &'a str,
     /// How long this caller can be held while a human is asked, or `None` for as
     /// long as it takes.

@@ -123,6 +123,22 @@ describe("Answering a permission request", () => {
     expect(container.querySelector('[data-testid="approval-sheet"]')).toBeNull();
   });
 
+  it("an_approval_the_agent_did_not_hear_is_said_once_the_sheet_has_gone", async () => {
+    // #500/#501: the request is no longer pending, so the sheet closes on the refresh and
+    // its own sentence goes with it; the notice rail keeps it.
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "undelivered", command: null });
+    const { container } = render(<ApprovalSheet />);
+
+    await act(async () => {
+      fireEvent.click(button(container, "Allow once"));
+    });
+
+    await waitFor(() => expect(useWorkspace.getState().pendingApprovals).toHaveLength(0));
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain(
+      "The agent had stopped waiting for this answer",
+    );
+  });
+
   it("denying_from_the_sheet_sends_a_deny_outcome_and_never_an_approval", async () => {
     // The button reads "Don't run it" and the outcome on the wire is still `deny`, which
     // is the split the redesign's copy rule asks for: a control is named for what the

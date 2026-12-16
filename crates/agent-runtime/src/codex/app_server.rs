@@ -1161,6 +1161,7 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         runtime_id: "codex",
         tool_name: "shell",
         input: &input,
+        files: &[],
         cwd: &cwd,
         // Codex holds the request open until it is answered, so a person may read
         // whatever they need first.
