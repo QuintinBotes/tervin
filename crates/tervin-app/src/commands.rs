@@ -59,7 +59,7 @@
 //! - [`git_identity`]: the same argument confined the same way, for the same reason:
 //!   `git config --get user.name` resolves against the repository it is run in, so a
 //!   directory outside the project would answer with a different checkout's identity.
-//! - [`git_diff`], [`git_apply_hunks`] and [`review_attribution`] — each takes an
+//! - [`git_diff`], [`git_apply_hunks`], [`review_attribution`] and [`review_deletions`] — each takes an
 //!   optional `root`, which is the working tree the question is about rather than a
 //!   file inside it. Review reads a Thread's own checkout through it, which is the
 //!   only way the surface says anything true while isolated worktrees are the default.
@@ -67,8 +67,9 @@
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
-//!   [`checkpoint_list`], [`checkpoint_restore`], [`proofmesh_reach`] and
-//!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
+//!   [`checkpoint_list`], [`checkpoint_restore`], [`git_blame_with_agent`] and
+//!   [`proofmesh_reach`]: their `root` is
+//!   exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
 //!   lists as unmerged there, and of the last one HEAD holds, so neither reaches a file
 //!   outside it.
 //!
@@ -94,7 +95,7 @@
 //! *Bounded by something other than a check here*, which is why adding one would be
 //! duplication that later reads as the only protection:
 //!
-//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`] — every `path`
+//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`], [`review_deletions`] — every `path`
 //!   is a git pathspec run with the repository root as the working directory, and
 //!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
 //!   `git_apply_hunks` never applies a caller-supplied patch either: the patch is
@@ -3263,6 +3264,115 @@ fn from_the_main_window(window: &tauri::Window) -> Result<()> {
 #[tauri::command]
 pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
+}
+
+/// What Proofmesh says the edit behind a waiting request reaches (#342).
+///
+/// Takes the request's id and no path: the file is the one the arbiter kept when it raised the
+/// request, and the project is where Tervin put its Thread. Nothing that decides the request
+/// reads the answer.
+#[tauri::command]
+pub async fn approval_impact(
+    state: State<'_, Arc<AppState>>,
+    request_id: tervin_core::RequestId,
+) -> Result<crate::impact::Impact> {
+    use crate::impact::{Impact, Where, WITHIN};
+    // Kept only while the request is held, with the Thread that asked: no pending list is read.
+    let Some((edit, thread)) = state.holds.edit(&request_id) else {
+        return Ok(Impact::Nothing);
+    };
+    // Where Tervin put the Thread, and never the project open now: a Thread outlives a switch.
+    let Some(thread) = thread else {
+        return Ok(Impact::Nothing);
+    };
+    let place = match state.thread_worktree(&thread) {
+        Some(ThreadWorktree {
+            path: root, repo, ..
+        }) => Some(Where { root, repo }),
+        None => {
+            let threads = state.threads.read();
+            let started = threads
+                .get(&thread)
+                .map(|t| t.placement.cwd().to_path_buf());
+            drop(threads);
+            started.and_then(|dir| Where::shared(&dir))
+        }
+    };
+    let Some(place) = place else {
+        return Ok(Impact::Nothing);
+    };
+    Ok(crate::impact::of(&state.proofmesh, edit, place, WITHIN).await)
+}
+
+/// What Proofmesh says of each declaration one file's uncommitted change deletes (#344).
+///
+/// The tree is confined the way [`git_diff`]'s is, and the diff is read here, in the mode Review
+/// draws it in, rather than taken from the window. A Thread's worktree is asked about as the
+/// repository Tervin cut it from. Nothing that accepts or rejects a hunk reads the answer.
+#[tauri::command]
+pub async fn review_deletions(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    root: Option<String>,
+    mode: DiffMode,
+) -> Result<crate::deletions::Checked> {
+    use crate::deletions::{Change, Checked, MOST_REMOVED, WITHIN};
+    let git = state.git.clone();
+    let project = state.project_root();
+    let worktrees = state.worktree_roots();
+    // A turn for the git work, so reads for the window never take every blocking thread.
+    let Ok(turn) = crate::impact::advisory_turn().await else {
+        return Ok(Checked::Nothing);
+    };
+    let read = blocking(move || {
+        let _turn = turn;
+        let dir = confined_to_project(root, &project, &worktrees)?;
+        let Some(repo) = git.repo_root(&dir) else {
+            return Ok(None);
+        };
+        // The diff Review draws, in the same mode, so a line here is a line there.
+        let Some(diff) = git
+            .diff_file(&repo, mode, &path)
+            .map_err(CommandError::from)?
+        else {
+            return Ok(None);
+        };
+        let lines = || diff.hunks.iter().flat_map(|hunk| &hunk.lines);
+        let removed: std::collections::BTreeMap<u32, String> = lines()
+            .filter(|line| line.kind == git_service::DiffLineKind::Removed)
+            .take(MOST_REMOVED + 1)
+            .filter_map(|line| Some((line.old_lineno?, line.content.clone())))
+            .collect();
+        if removed.is_empty() || removed.len() > MOST_REMOVED {
+            return Ok(None);
+        }
+        let added = lines()
+            .filter(|line| line.kind == git_service::DiffLineKind::Added)
+            .take(MOST_REMOVED)
+            .map(|line| line.content.clone())
+            .collect();
+        let Ok(old) = git.old_side(&repo, mode, &path) else {
+            return Ok(None);
+        };
+        let change = Change {
+            old,
+            removed,
+            added,
+        };
+        Ok(Some((repo, path, change)))
+    })
+    .await?;
+    let Some((repo, path, change)) = read else {
+        return Ok(Checked::Nothing);
+    };
+    let cut_from = state
+        .worktrees
+        .read()
+        .values()
+        .find(|worktree| worktree.path == repo)
+        .map(|worktree| worktree.repo.clone());
+    let project = cut_from.unwrap_or(repo);
+    Ok(crate::deletions::of(&state.proofmesh, &project, &path, change, WITHIN).await)
 }
 
 /// What Tervin would do with a command, without running it.

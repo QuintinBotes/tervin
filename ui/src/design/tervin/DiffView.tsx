@@ -39,11 +39,13 @@ export function hunkHeader(hunk: Hunk): string {
 
 export type DiffSide = "new" | "old";
 
-export function DiffView({ hunks, onLine, hunkActions }: {
+export function DiffView({ hunks, onLine, hunkActions, hunkNotes }: {
   hunks: Hunk[];
   onLine?: (hunk: Hunk, side: DiffSide, line: number) => void;
   /** Drawn after each hunk's `@@` line: Review's Accept and Reject for that hunk. */
   hunkActions?: (hunk: Hunk) => ReactNode;
+  /** Drawn under each hunk's `@@` line: what Proofmesh says of what the hunk deletes (#344). */
+  hunkNotes?: (hunk: Hunk) => ReactNode;
 }) {
   /** A line's number on its own side, as a button when lines take comments. */
   const cell = (hunk: Hunk, side: DiffSide, n: number | null, own: boolean) =>
@@ -72,6 +74,7 @@ export function DiffView({ hunks, onLine, hunkActions }: {
                 {hunkActions?.(hunk)}
               </span>
             </div>
+            {hunkNotes?.(hunk)}
             {hunk.lines.map((line, i) => (
               <div key={i} data-diff-row={line.kind} className={cn(ROW, TINT[line.kind])}>
                 {cell(hunk, "old", line.old_lineno, line.kind === "removed")}

@@ -897,6 +897,16 @@ impl GitService {
 
     /// Untracked files have no diff against the index, so their content is shown
     /// as an all-added diff instead of an empty one.
+    /// The bytes `path` had on the old side of a diff in `mode`: the index's for `Unstaged`,
+    /// the last commit's otherwise.
+    pub fn old_side(&self, root: &Path, mode: DiffMode, path: &str) -> Result<Vec<u8>> {
+        let spec = match mode {
+            DiffMode::Unstaged => format!(":{path}"),
+            DiffMode::Staged | DiffMode::WorkingTree => format!("HEAD:{path}"),
+        };
+        self.run_exact(root, &["cat-file", "blob", &spec])
+    }
+
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
         // `--no-index` follows a symlink, and against `/dev/null` one to a directory is read
         // as `<target>/null`: a file wherever the link points, outside the project or the
