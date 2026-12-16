@@ -1721,9 +1721,35 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
             }
             Incoming::Request { id, method, params } => {
                 let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
-                // An update needs no answer, and before the version is agreed the agent may not be
-                // reading one. Only a number is an id there, as it was before #448.
-                let id = if negotiated && method != client_method::SESSION_UPDATE {
+                // An update sent with an id is still an update: shown in its place, and answered
+                // off the reader, which the agent may not be reading yet (#516).
+                if method == client_method::SESSION_UPDATE {
+                    // Another session's is not this one's to show, as for any request (#465).
+                    let elsewhere = names_another_session(&conn.shared, &params);
+                    if !elsewhere {
+                        handle_notification(&conn, &method, &params);
+                    }
+                    // Under the number it spells, as before #448.
+                    let number = match &id {
+                        Value::String(text) => text.parse::<u64>().ok().map(Value::from),
+                        number => Some(number.clone()),
+                    };
+                    if let Some(id) = number.filter(|_| negotiated) {
+                        let conn = conn.clone();
+                        tokio::spawn(async move {
+                            if elsewhere {
+                                let message = "That is not this session's id, so it was not shown.";
+                                conn.respond_error(&id, ERR_INVALID_PARAMS, message).await;
+                            } else {
+                                conn.respond(&id, Value::Null).await;
+                            }
+                        });
+                    }
+                    continue;
+                }
+                // Before the version is agreed the agent may not be reading an answer. Only a number
+                // is an id there, as it was before #448.
+                let id = if negotiated {
                     Some(id)
                 } else {
                     let number = id.as_u64().or_else(|| id.as_str()?.parse().ok());

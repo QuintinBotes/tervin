@@ -1339,6 +1339,51 @@ async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
 #[tokio::test]
 async fn a_path_that_names_a_directory_neither_reads_nor_writes_the_file_of_that_name() {
     // #447: the slash was dropped, and `notes.md/` was `notes.md`.
+#[tokio::test]
+async fn a_request_under_a_negative_id_and_an_update_under_an_id_are_answered() {
+    // #516: `-1` was taken for no id and never answered, and an update sent with an id was
+    // refused as a method Tervin does not have, and not shown.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let update = json!({
+        "sessionId": "fake-session-1",
+        "update": {"sessionUpdate": "agent_message_chunk",
+                   "content": {"type": "text", "text": "SHOWN-UPDATE\n"}},
+    });
+    let mut elsewhere = update.clone();
+    elsewhere["sessionId"] = json!("another-session");
+    elsewhere["update"]["content"]["text"] = json!("FOREIGN-UPDATE\n");
+    let requests = json!([
+        [-1, READ, { "path": notes }],
+        [5, "session/update", update],
+        [6, "session/update", elsewhere],
+    ]);
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "requests", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    let replies: Vec<Value> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix("REPLY "))
+        .map(|reply| serde_json::from_str(reply).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 3, "{said}");
+    assert_eq!(
+        replies[0]["result"]["content"],
+        json!("kept\n"),
+        "{}",
+        replies[0]
+    );
+    assert!(replies[1].get("error").is_none(), "{}", replies[1]);
+    assert!(said.contains("SHOWN-UPDATE"), "{said}");
+    // Another session's is not shown, and the agent is told so.
+    assert!(replies[2].get("error").is_some(), "{}", replies[2]);
+    assert!(!said.contains("FOREIGN-UPDATE"), "{said}");
+}
+
     let fixture = Fixture::new();
     let notes = fixture.root().join("notes.md");
     std::fs::write(&notes, "kept\n").unwrap();

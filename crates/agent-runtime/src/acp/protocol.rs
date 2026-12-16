@@ -108,7 +108,13 @@ pub fn classify(value: &Value) -> Option<Incoming> {
                 text.parse::<u64>().ok().map(Value::from)
             }
             Some(id @ Value::String(_)) => Some(id.clone()),
-            Some(id @ Value::Number(number)) => whole(number).map(|_| id.clone()),
+            // JSON-RPC allows any whole number, and `-1` unanswered leaves the agent waiting (#516).
+            Some(id @ Value::Number(number)) => {
+                let negative = number
+                    .as_f64()
+                    .is_some_and(|n| n.fract() == 0.0 && (i64::MIN as f64..0.0).contains(&n));
+                (number.is_i64() || negative || whole(number).is_some()).then(|| id.clone())
+            }
             _ => None,
         };
         return Some(match id {
@@ -629,16 +635,18 @@ mod tests {
         let id = |id: &str| {
             let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
             match classify(&serde_json::from_str(&request).unwrap()) {
-                Some(Incoming::Request { id, .. }) => id.as_f64().map(|n| n as u64),
+                Some(Incoming::Request { id, .. }) => id.as_f64(),
                 _ => None,
             }
         };
         for (spelled, read) in [
-            ("1e0", Some(1)),
-            ("42", Some(42)),
-            ("1e16", Some(10_000_000_000_000_000)),
+            ("1e0", Some(1.0)),
+            ("42", Some(42.0)),
+            ("1e16", Some(1e16)),
             ("1.5", None),
-            ("-1", None),
+            ("-1", Some(-1.0)),
+            ("-1e0", Some(-1.0)),
+            ("-1.5", None),
             ("18446744073709551616", None),
         ] {
             assert_eq!(id(spelled), read, "{spelled}");
