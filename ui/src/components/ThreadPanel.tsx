@@ -3194,8 +3194,12 @@ const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
  */
 function claimVerdict(event: api.TervinEvent): string | null {
   if (event.payload.type !== "tool.completed") return null;
-  const { tool_name, output_summary } = event.payload as { tool_name?: string; output_summary?: string };
-  if (!tool_name?.endsWith("__verify_claim")) return null;
+  const { tool_name, output_summary, is_error } = event.payload as {
+    tool_name?: string;
+    output_summary?: string;
+    is_error?: boolean;
+  };
+  if (is_error !== false || !tool_name?.endsWith("__verify_claim")) return null;
   return /^Proofmesh verdict: (supported|refuted|inconclusive|invalid)$/.exec(output_summary ?? "")?.[1] ?? null;
 }
 

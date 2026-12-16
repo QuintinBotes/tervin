@@ -2461,11 +2461,16 @@ export const STRINGS = {
   "impact.read.not_compared":
     "Proofmesh, reading commit {commit}; Tervin could not tell whether it read this file as it is being edited:",
   "impact.list.dependents": "Depends on it",
-  /** A claim the agent itself checked with Proofmesh (#344). */
-  "thread.event.claim": "checked by Proofmesh: {verdict}",
+  /**
+   * A claim the agent itself checked with Proofmesh (#344). Said as the agent's check: the
+   * verdict is what its tool answered, which Tervin did not ask for itself.
+   */
+  "thread.event.claim": "agent's Proofmesh check: {verdict}",
   /** What a deletion leaves calling it (#344): Proofmesh's word, at the commit it read. */
   "review.deletion.used":
     "Proofmesh, reading commit {commit}: {n, plural, one {# place uses} other {# places use}} {name}, which this deletes:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, reading commit {commit}: something uses {name}, which this deletes, though it names no place: {why}",
   "review.deletion.unused":
     "Proofmesh, reading commit {commit}: nothing it can see uses {name}, which this deletes.",
   "review.deletion.unknown":

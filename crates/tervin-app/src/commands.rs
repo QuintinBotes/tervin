@@ -3210,38 +3210,63 @@ pub async fn approval_impact(
 
 /// What Proofmesh says of each declaration one file's uncommitted change deletes (#344).
 ///
-/// The tree is confined the way [`git_diff`]'s is, and the diff is read here, against the tree's
-/// last commit, rather than taken from the window. A Thread's worktree is asked about as the
+/// The tree is confined the way [`git_diff`]'s is, and the diff is read here, in the mode Review
+/// draws it in, rather than taken from the window. A Thread's worktree is asked about as the
 /// repository Tervin cut it from. Nothing that accepts or rejects a hunk reads the answer.
 #[tauri::command]
 pub async fn review_deletions(
     state: State<'_, Arc<AppState>>,
     path: String,
     root: Option<String>,
+    mode: DiffMode,
 ) -> Result<crate::deletions::Checked> {
-    use crate::deletions::{Checked, WITHIN};
+    use crate::deletions::{Change, Checked, MOST_REMOVED, WITHIN};
     let git = state.git.clone();
     let project = state.project_root();
     let worktrees = state.worktree_roots();
+    // A turn for the git work, so reads for the window never take every blocking thread.
+    let Ok(turn) = crate::impact::advisory_turn().await else {
+        return Ok(Checked::Nothing);
+    };
     let read = blocking(move || {
+        let _turn = turn;
         let dir = confined_to_project(root, &project, &worktrees)?;
         let Some(repo) = git.repo_root(&dir) else {
             return Ok(None);
         };
-        let diff = git
-            .diff_file(&repo, DiffMode::WorkingTree, &path)
-            .map_err(CommandError::from)?;
-        let removed: std::collections::BTreeMap<u32, String> = diff
-            .iter()
-            .flat_map(|diff| &diff.hunks)
-            .flat_map(|hunk| &hunk.lines)
+        // The diff Review draws, in the same mode, so a line here is a line there.
+        let Some(diff) = git
+            .diff_file(&repo, mode, &path)
+            .map_err(CommandError::from)?
+        else {
+            return Ok(None);
+        };
+        let lines = || diff.hunks.iter().flat_map(|hunk| &hunk.lines);
+        let removed: std::collections::BTreeMap<u32, String> = lines()
             .filter(|line| line.kind == git_service::DiffLineKind::Removed)
+            .take(MOST_REMOVED + 1)
             .filter_map(|line| Some((line.old_lineno?, line.content.clone())))
             .collect();
-        Ok(Some((repo, path, removed)))
+        if removed.is_empty() || removed.len() > MOST_REMOVED {
+            return Ok(None);
+        }
+        let added = lines()
+            .filter(|line| line.kind == git_service::DiffLineKind::Added)
+            .take(MOST_REMOVED)
+            .map(|line| line.content.clone())
+            .collect();
+        let Ok(old) = git.old_side(&repo, mode, &path) else {
+            return Ok(None);
+        };
+        let change = Change {
+            old,
+            removed,
+            added,
+        };
+        Ok(Some((repo, path, change)))
     })
     .await?;
-    let Some((repo, path, removed)) = read else {
+    let Some((repo, path, change)) = read else {
         return Ok(Checked::Nothing);
     };
     let cut_from = state
@@ -3251,7 +3276,7 @@ pub async fn review_deletions(
         .find(|worktree| worktree.path == repo)
         .map(|worktree| worktree.repo.clone());
     let project = cut_from.unwrap_or(repo);
-    Ok(crate::deletions::of(&state.proofmesh, &project, &path, removed, WITHIN).await)
+    Ok(crate::deletions::of(&state.proofmesh, &project, &path, change, WITHIN).await)
 }
 
 /// What Tervin would do with a command, without running it.

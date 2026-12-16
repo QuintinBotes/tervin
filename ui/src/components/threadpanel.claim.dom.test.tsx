@@ -73,8 +73,8 @@ beforeEach(() => {
 
 it("a_claim_the_agent_checked_with_proofmesh_shows_its_verdict_on_that_call", () => {
   const tool = "mcp__plugin_proofmesh_proofmesh__verify_claim";
-  const done = (id: string, output_summary: string, tool_name = tool) =>
-    event({ type: "tool.completed", tool_use_id: id, tool_name, is_error: false, output_summary }, `${id} completed`);
+  const done = (id: string, output_summary: string, tool_name = tool, is_error = false) =>
+    event({ type: "tool.completed", tool_use_id: id, tool_name, is_error, output_summary }, `${id} completed`);
   useWorkspace.setState({
     activeThreadId: "thr_1",
     threads: {
@@ -83,11 +83,13 @@ it("a_claim_the_agent_checked_with_proofmesh_shows_its_verdict_on_that_call", ()
         // The same words from another tool, and a word Proofmesh does not answer with.
         done("other", "Proofmesh verdict: refuted", "mcp__other__lookup"),
         done("odd", "Proofmesh verdict: trust me"),
+        // A call that failed answered nothing.
+        done("failed", "Proofmesh verdict: refuted", tool, true),
       ]),
     },
   });
   const { container } = render(<ThreadPanel />);
   const chips = [...container.querySelectorAll('[data-testid="thread-event-claim"]')];
-  expect(chips.map((chip) => chip.textContent)).toEqual(["checked by Proofmesh: refuted"]);
+  expect(chips.map((chip) => chip.textContent)).toEqual(["agent's Proofmesh check: refuted"]);
   expect(chips[0]!.closest('[data-testid="thread-event"]')!.textContent).toContain("checked completed");
 });

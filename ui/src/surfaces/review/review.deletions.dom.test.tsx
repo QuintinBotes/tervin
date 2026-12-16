@@ -56,6 +56,7 @@ const PARSE: api.Deletion = {
     { path: "api/routes.ts", line: 41 },
     { path: "cli.ts", line: null },
   ],
+  why: null,
   limitations: ["Not a safety proof."],
 };
 
@@ -79,7 +80,8 @@ it("a_deleted_function_still_used_names_what_uses_it_on_its_own_hunk_with_the_co
     .mockResolvedValue({ state: "deleted", commit: COMMIT, deleted: [PARSE] });
   const view = render(<ReviewSurface />);
   const note = await waitFor(() => view.getByTestId("review-deletions"));
-  expect(asked).toHaveBeenCalledWith("src/v.ts", undefined);
+  // In the mode of the diff drawn: the file has unstaged hunks to accept, so that one.
+  expect(asked).toHaveBeenCalledWith("src/v.ts", "unstaged", undefined);
   expect(note.textContent).toBe(
     "Proofmesh, reading commit 01234567: 3 places use parse_v1, which this deletes: api/routes.ts:41, cli.ts and 1 more",
   );
@@ -107,4 +109,32 @@ it("says_when_nothing_it_can_see_uses_it_and_says_nothing_without_proofmesh", as
   const again = render(<ReviewSurface />);
   await waitFor(() => expect(again.queryByText(/@@ -3,3/)).toBeTruthy());
   expect(again.queryByTestId("review-deletions")).toBeNull();
+});
+
+// Round 1: a deletion on no drawn hunk was put under the first hunk, which does not take it out.
+it("a_deletion_no_drawn_hunk_takes_out_is_said_above_the_diff_and_under_no_hunk", async () => {
+  vi.spyOn(api, "reviewDeletions").mockResolvedValue({
+    state: "deleted",
+    commit: COMMIT,
+    deleted: [{ ...PARSE, line: 40 }],
+  });
+  const view = render(<ReviewSurface />);
+  const note = await waitFor(() => view.getByTestId("review-deletions"));
+  const rows = [...view.getByTestId("diff").children[0]!.children];
+  expect(rows).not.toContain(note);
+  expect(note.compareDocumentPosition(view.getByTestId("diff")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+// Round 1: a use Proofmesh found but named no place for read as "0 places use it".
+it("a_use_proofmesh_names_no_place_for_says_its_reason_and_never_zero", async () => {
+  vi.spyOn(api, "reviewDeletions").mockResolvedValue({
+    state: "deleted",
+    commit: COMMIT,
+    deleted: [{ ...PARSE, used: 0, users: [], why: "Only test code uses it." }],
+  });
+  const view = render(<ReviewSurface />);
+  const note = await waitFor(() => view.getByTestId("review-deletions"));
+  expect(note.textContent).toBe(
+    "Proofmesh, reading commit 01234567: something uses parse_v1, which this deletes, though it names no place: Only test code uses it.",
+  );
 });

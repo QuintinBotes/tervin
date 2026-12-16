@@ -2672,6 +2672,8 @@ export interface Deletion {
   verdict: "supported" | "refuted" | "inconclusive" | "invalid";
   used: number;
   users: { path: string; line: number | null }[];
+  /** Why Proofmesh says it is used, when it names no place that uses it. */
+  why: string | null;
   limitations: string[];
 }
 
@@ -2680,9 +2682,9 @@ export type DeletionCheck =
   | { state: "unanswered"; why: string }
   | { state: "deleted"; commit: string; deleted: Deletion[] };
 
-/** What the person's Proofmesh says of what a file's uncommitted change deletes. */
-export const reviewDeletions = (path: string, root?: string) =>
-  invoke<DeletionCheck>("review_deletions", { path, root: root ?? null });
+/** What the person's Proofmesh says of what a file's change deletes, in the mode Review draws it. */
+export const reviewDeletions = (path: string, mode: DiffMode, root?: string) =>
+  invoke<DeletionCheck>("review_deletions", { path, mode, root: root ?? null });
 
 /** Information beside a waiting request, and never a reason to keep its buttons waiting. */
 export const approvalImpact = (requestId: string) =>

@@ -2330,13 +2330,15 @@ and the sentence says which. No `git` runs. Four seconds for all of it, and Allo
 none of it.
 
 **And what a change deletes** (#344). `tervin-app/src/deletions.rs` answers `review_deletions` for
-the file open in Review: the diff is read by the host against the tree's last commit, every
-declaration whose lines were all taken out is put to `verify_claim` as "nothing uses it", and what
-uses it is named under the hunk with the commit Proofmesh read. A declaration counts as taken out
-only where the text Proofmesh read for it (`read_evidence`) is in the removed lines, because the
-snapshot can be of another commit. A Thread's worktree is asked about as the repository Tervin cut
-it from. A claim an agent checks itself is read from `verify_claim`'s structured answer by the
-Claude Code normaliser and drawn as a chip on that call, never from what the agent wrote.
+the file open in Review: the diff is read by the host in the mode Review draws it, every
+declaration whose lines were all taken out, and whose name no added line carries, is put to
+`verify_claim` as "nothing uses it", and what uses it is named under the hunk with the removed row
+at its first line, or above the diff when no drawn hunk has it. Proofmesh's coordinates are used
+only when the sha256 of the diff's old side equals the `object_hash` of the file it read; otherwise
+the check says it read another version. A Thread's worktree is asked about as the repository Tervin
+cut it from. A claim an agent checks itself is read from a successful `verify_claim` call's
+structured answer by the Claude Code normaliser and drawn as the agent's check on that call, never
+from what the agent wrote.
 
 ## The ledger is a table nothing may change
 

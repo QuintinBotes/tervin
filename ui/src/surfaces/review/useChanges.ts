@@ -324,11 +324,13 @@ export function useChanges() {
   // the tree and kept by what it was asked about, so one file's answer is never drawn on another.
   const [deletions, setDeletions] = useState<{ key: string; checked: api.DeletionCheck } | null>(null);
   const openPath = open && open.removed_lines > 0 ? open.path : null;
-  const deletionKey = openPath === null ? null : `${selectedKey ?? ""}\u0000${openPath}\u0000${loadedAt}`;
+  // The diff drawn is the unstaged one while the file has hunks to accept, so lines match it.
+  const deletionMode: api.DiffMode = openPending ? "unstaged" : "working_tree";
+  const deletionKey = openPath === null ? null : `${selectedKey ?? ""}\u0000${openPath}\u0000${deletionMode}\u0000${loadedAt}`;
   useEffect(() => {
     if (deletionKey === null || openPath === null) return;
     let current = true;
-    api.reviewDeletions(openPath, root).then(
+    api.reviewDeletions(openPath, deletionMode, root).then(
       (checked) => current && setDeletions({ key: deletionKey, checked }),
       // No answer is drawn as none was asked for: the diff is whole without it.
       () => {},
@@ -336,7 +338,7 @@ export function useChanges() {
     return () => {
       current = false;
     };
-  }, [deletionKey, openPath, root]);
+  }, [deletionKey, openPath, deletionMode, root]);
 
   /**
    * Accept or reject hunks, one `git_apply_hunks` call per file, naming every file that failed.
