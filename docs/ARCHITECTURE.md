@@ -2359,7 +2359,8 @@ retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview 
 
 **`proofmesh_watch.rs` keeps the snapshot fresh as a spec 041 sidecar, and says how stale it is**
 (#343). Every place a Proofmesh answer is drawn (Reach, the code map's Proofmesh source, the launch
-row) draws `proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
+row, Review's deletions, and the approval sheet's impact line once it is opened) draws
+`proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
 start nothing, and Tervin's own git for how many commits the snapshot is behind. Beside it, the
 `proofmesh watch <repository>` sidecar: Tervin names the program itself, so there is no
 `sidecars.toml` to consent to; it starts only on the person's press, for the project that is open
