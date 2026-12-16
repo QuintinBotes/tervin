@@ -3137,7 +3137,8 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                 reason: "Deletes a root, home, or whole-project path.".to_string(),
                 side_effects: vec!["Irreversible. Not recoverable through Git.".to_string()],
             });
-        } else if recursive || forced {
+        } else if recursive || forced || seg.continues_from_input {
+            // Its files named by its input, it deletes as many as `find -delete` (#528).
             out.push(Finding {
                 rule: "destructive.rm",
                 level: RiskLevel::High,
@@ -3146,8 +3147,10 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     "Deletes {} without confirmation.",
                     if recursive {
                         "directories recursively"
-                    } else {
+                    } else if forced {
                         "files forcibly"
+                    } else {
+                        "every file its input names"
                     }
                 ),
                 side_effects: vec![
@@ -5742,8 +5745,6 @@ mod tests {
         }
         for line in [
             "ls | xargs -I {} cp {} dest/",
-            "ls | xargs -I {} rm ./{}",
-            "ls | xargs -I {} rm -- {}",
             "ls | xargs -I {} gh pr view {}",
             "ls | xargs -I {} gh api repos/o/r/pulls/{}",
             "ls | xargs -I {} docker inspect {}",
@@ -8072,6 +8073,24 @@ mod tests {
             let parse = inspect("FOO=bar", CWD);
             assert!(parse.commands.is_empty());
             assert_eq!(parse.line.level, RiskLevel::Low);
+        }
+    }
+
+    #[test]
+    fn rm_given_its_files_by_its_input_asks_as_find_delete_does() {
+        // #528, the owner's decision of 2026-12-10, and #519's `find -exec rm`.
+        for line in [
+            "find . -name \"*.log\" | xargs rm",
+            "ls | xargs -I {} rm ./{}",
+            "ls | xargs -I {} rm -- {}",
+            "xargs rm < list",
+            r"find . -exec rm {} \;",
+            "find . -exec rm {} +",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        for line in ["rm notes.txt", "ls | xargs -I {} cp {} dest/"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
     }
 }
