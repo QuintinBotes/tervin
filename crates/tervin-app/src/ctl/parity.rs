@@ -267,7 +267,8 @@ pub static PARITY: &[Row] = &[
     },
     Row {
         person: "Approve a held request",
-        actions: &["agent.approve"],
+        // A press on the card; no chord approves (spec 048 T047, #175).
+        actions: &[],
         agent: Agent::Refused(
             "Only the window grants, by the owner's decision of 2026-11-07. answer takes deny, \
              and a submitted command that needs approval is put to the person.",
@@ -275,7 +276,7 @@ pub static PARITY: &[Row] = &[
     },
     Row {
         person: "Refuse a held request",
-        actions: &[],
+        actions: &["approval.deny"],
         agent: Agent::Verb("answer <request-id> deny"),
     },
 ];
