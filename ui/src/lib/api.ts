@@ -1652,7 +1652,7 @@ export const ptyWrite = (
 
 /**
  * The write that carried dispatch `origin` ran as another command (#666), so the host files the
- * Block that would have been its under nobody.
+ * Block that would have been its without the dispatch's name or approval.
  */
 export const ptyWriteNotRun = (origin: number) => invoke<void>("pty_write_not_run", { origin });
 

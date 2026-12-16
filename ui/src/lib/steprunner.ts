@@ -346,7 +346,7 @@ export interface StepPorts {
     origin: number | null,
     triggerMatch: number | null,
   ): Promise<void> | undefined;
-  /** The write that carried dispatch `origin` ran as another command, so it names no Block. */
+  /** The write that carried dispatch `origin` ran as another command, so no Block takes its name. */
   notRun(origin: number): void;
   /**
    * What Tervin Rules makes of a command that has not run.

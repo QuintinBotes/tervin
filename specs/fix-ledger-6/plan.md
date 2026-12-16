@@ -18,14 +18,18 @@ Instead, the step runner, which waits for the Block its own write produces and a
 run as `interrupted` on a Block for another command (`other`), tells the host by id that its
 dispatch did not run as itself: `pty_write_not_run(origin)`. The host marks that dispatch
 *retired* rather than removing it. A retired dispatch keeps its place in the pane's queue, and the
-Block that would have claimed it consumes it and is recorded with no dispatch (the person's, and
-`Ungated`). So every other Block is claimed exactly as it would have been without the call; the
-only change is that one Block loses the retired dispatch's name and decision. A lost name, never a
-moved one, whichever of the two cases `other` was:
+Block that would have claimed it consumes it and is recorded `unresolved` and `Ungated` (a step's
+stays `human`, whose dispatcher is the person either way). So every other Block is claimed exactly
+as it would have been without the call; the only change is that one Block loses the retired
+dispatch's name and decision. A lost name, never a moved one, whichever of the two cases `other`
+was:
 
-- the write ran as `echo pwd`: the person's `pwd` takes the retired entry and names nobody;
+- the write ran as `echo pwd`: the person's `pwd` takes the retired entry and is unresolved;
 - the write ran later, after someone's command (P1.1's queued `echo pwd`, tools A and B each
-  sending `pwd`): A's own `pwd` Block takes A's retired entry and names nobody; B's is B's.
+  sending `pwd`): A's own `pwd` Block takes A's retired entry and is unresolved; B's is B's.
+
+Unresolved and not `human` (review round 1, P1.1): the consumed Block may be the dispatch's own,
+and naming the person for a trigger's command is the wrong name the ledger must not write.
 
 Narrowed: a dispatch filed by the control socket (`Actor::External`) cannot be retired from the
 renderer, which did not write it. A retired dispatch expires like any other (window, eviction).
