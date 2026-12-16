@@ -13,7 +13,6 @@ use crate::commands::CommandError;
 use crate::state::AppState;
 use rules_engine::{Effect, Pattern, PolicyRule, RuleSource};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The `kv` key a project's approval is kept under, before [`crate::state::consent_key`].
@@ -29,6 +28,8 @@ const FILE: &str = ".tervin/policy.yaml";
 /// One process's reads and answers in order, so a read taken before an answer can never put
 /// its older set in force after the answer's.
 static TURN: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+/// Counts projects [`meet`] put in force, so an edit recorded meanwhile knows to say its set again.
+static MET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -154,25 +155,6 @@ fn approval_key(root: &Path) -> String {
     format!("{APPROVAL_PREFIX}{}", crate::state::consent_key(root))
 }
 
-/// Read once at launch so meeting a project's rules waits on no database (#629).
-pub(crate) fn kept_approvals(store: &block_engine::Store) -> HashMap<String, String> {
-    store
-        .kv_under(APPROVAL_PREFIX)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(Result::ok)
-        .collect()
-}
-
-fn remember_approval(state: &AppState, key: String, digest: Option<String>) {
-    let mut approvals = state.project_approvals.write();
-    if let Some(digest) = digest {
-        approvals.insert(key, digest);
-    } else {
-        approvals.remove(&key);
-    }
-}
-
 /// The project's canonical root, and its text: a root that is not UTF-8 has no text a rule
 /// can be scoped to without two roots sharing it, so it gets no rules.
 fn place(root: &Path) -> (PathBuf, Option<String>) {
@@ -224,7 +206,7 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
         Some(Ok((_, digest, _))) => Some(digest.as_str()),
         _ => None,
     };
-    let mut kept = state.store.kv_get(&key).ok().flatten();
+    let kept = state.store.kv_get(&key).ok().flatten();
     let approved = kept.is_some() && kept.as_deref() == digest;
     let mut problems = Vec::new();
     if kept.is_some() && !approved {
@@ -242,11 +224,8 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
             problems.push(format!(
                 "The approval of {FILE} no longer matches the file, and could not be deleted: {e}."
             ));
-        } else {
-            kept = None;
         }
     }
-    remember_approval(state, key, kept);
     let in_force: Vec<PolicyRule> = match &read {
         Some(Ok((_, _, rules))) => rules
             .iter()
@@ -287,12 +266,13 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
 fn put_in_force(state: &AppState, root: &str, next: Vec<PolicyRule>) -> Result<(), String> {
     let ours =
         |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(root);
-    state.rules.edit_rules(|set| {
+    let met = MET.load(std::sync::atomic::Ordering::SeqCst);
+    let detail = serde_json::to_string(&next).map_err(|e| e.to_string())?;
+    let changed = state.rules.edit_rules(|set| {
         let now: Vec<&PolicyRule> = set.iter().filter(|r| ours(r)).collect();
         if now.len() == next.len() && now.iter().zip(&next).all(|(a, b)| *a == b) {
-            return Ok(());
+            return Ok::<_, String>(false);
         }
-        let detail = serde_json::to_string(&next).map_err(|e| e.to_string())?;
         state
             .store
             .append_audit(
@@ -311,8 +291,22 @@ fn put_in_force(state: &AppState, root: &str, next: Vec<PolicyRule>) -> Result<(
             })?;
         set.retain(|r| !ours(r));
         set.extend(next);
-        Ok(())
-    })
+        Ok(true)
+    })?;
+    // A request may have met this project meanwhile and queued its row, which the recorder can
+    // write after ours although the swap put ours in force; said again behind it (#629).
+    if changed && MET.load(std::sync::atomic::Ordering::SeqCst) != met {
+        let mut row = crate::recorder::audit_row(
+            None,
+            ACTOR,
+            &format!("{FILE} under {root}"),
+            "project_rules_loaded",
+            None,
+        );
+        row.detail = Some(detail);
+        state.recorder.queue(move |rows| rows.audit(row));
+    }
+    Ok(())
 }
 
 /// Approve the bytes of `root`'s file the window showed (`Some(digest)`), or withdraw an
@@ -371,10 +365,10 @@ pub fn answer(
 /// below the home directory, that has none in force yet: a Thread started in a project the
 /// window never opened meets that project's denies and asks (#620).
 ///
-/// Called while a request is placed, so no database may keep a denial waiting
-/// (`denial_first.rs`). The file is read from disk, the approval from memory, and the audit
-/// row naming the rules is queued on the recorder, ahead of the row of the decision they serve.
-/// A file read before keeps what was read then.
+/// Called while a request is placed, so nothing here may wait on the database or on an edit
+/// recording itself (`denial_first.rs`, #629): the file is read, the approval is not read, and
+/// the audit row naming the rules is queued on the recorder, ahead of the row of the decision
+/// they serve. A file read before keeps what was read then.
 pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
     let Some(place) = place_of(ground) else {
         return;
@@ -419,17 +413,17 @@ fn place_of(ground: &rules_engine::Ground) -> Option<PathBuf> {
     Some(mapped.unwrap_or(here))
 }
 
-/// [`meet`]'s half for one root: its denies and asks, and its allows where the approval kept is
-/// of these bytes. Nothing is deleted here; a stale approval is [`reload`]'s to drop, and an
-/// allow is vouched for again when it would decide.
+/// [`meet`]'s half for one root: its denies and asks. Nothing is deleted here; a stale approval
+/// is [`reload`]'s to drop.
 fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
-    let Some(Ok((_, digest, rules))) = read_now(root, within) else {
+    let Some(Ok((_, _, rules))) = read_now(root, within) else {
         return;
     };
-    let approved = state.project_approvals.read().get(&approval_key(root)) == Some(&digest);
+    // An approval is the database's to say, and a copy of it here could be one another Tervin
+    // withdrew; its allows wait for the window's reload, which reads it (#629).
     let next: Vec<PolicyRule> = rules
         .into_iter()
-        .filter(|r| approved || r.effect != Effect::Allow)
+        .filter(|r| r.effect != Effect::Allow)
         .collect();
     if next.is_empty() {
         return;
@@ -438,6 +432,7 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
         return;
     };
     state.rules.meet_rules(within, next, || {
+        MET.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut row = crate::recorder::audit_row(
             None,
             ACTOR,
