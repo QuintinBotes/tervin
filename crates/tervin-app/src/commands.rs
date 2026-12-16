@@ -3725,7 +3725,11 @@ pub fn evaluate_action(
             None,
             &ctx,
             tervin_core::Answering::Policy,
-            |request| origins.park(request.id.as_str(), trigger, command, cwd),
+            |request| {
+                origins.park(request.id.as_str(), trigger, command, cwd, |id| {
+                    rules.is_pending(&tervin_core::RequestId::from_external(id))
+                })
+            },
         )
     };
 
