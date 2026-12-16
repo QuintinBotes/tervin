@@ -935,6 +935,23 @@ impl GitService {
         if std::fs::metadata(root.join(path)).is_ok_and(|m| m.is_dir()) {
             return Ok(None);
         }
+        // A link among the directories above it is followed by every read, so a path that
+        // names only project directories can still reach a file anywhere (#672). `ls-files`
+        // never lists one, so only a path asked for by name meets this.
+        let mut above = root.to_path_buf();
+        let parts: Vec<_> = Path::new(path).components().collect();
+        for part in &parts[..parts.len().saturating_sub(1)] {
+            above.push(part);
+            if above
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_symlink())
+            {
+                return Err(GitError::Refused(format!(
+                    "{path} is reached through a link, {}, so Review does not read it.",
+                    above.display()
+                )));
+            }
+        }
         let mut args = DIFF.to_vec();
         args.extend(["--no-index", "--", "/dev/null", path]);
         let Contained { command, emptied } = contained(root, &args, &[root], GIT_LIMIT)?;

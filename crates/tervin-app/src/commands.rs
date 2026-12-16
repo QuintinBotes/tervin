@@ -2300,6 +2300,57 @@ pub async fn git_identity(
     .await
 }
 
+/// The directory Review reads, given one already confined to the project or a Thread's worktree.
+///
+/// A worktree is a checkout of the whole repository, so a directory in one is narrowed to
+/// the open project's place in it: asked about from its top, Review would show and apply what
+/// lies outside the project (#672). The place is the project's, not where the Thread started,
+/// which can be above or below it. A directory beside it, or one that is gone from the
+/// checkout, is refused rather than widened to the whole.
+pub fn review_dir(dir: PathBuf, project: &Path, worktrees: &[ThreadWorktree]) -> Result<PathBuf> {
+    let outside = || {
+        CommandError::new(
+            "outside_project",
+            format!("{} is outside the open project.", dir.display()),
+        )
+    };
+    for worktree in worktrees {
+        let Ok(top) = worktree.path.canonicalize() else {
+            continue;
+        };
+        if !dir.starts_with(&top) {
+            continue;
+        }
+        // shortcut: a checkout of a repository the project is not inside (one nested in the
+        // project, or the project switched elsewhere) is read whole, as before.
+        let Some(within) = relative_within(project, &worktree.repo) else {
+            return Ok(dir);
+        };
+        let scope = top.join(within);
+        if dir.starts_with(&scope) {
+            return Ok(dir);
+        }
+        if scope.starts_with(&dir) {
+            return scope.canonicalize().map_err(|_| outside());
+        }
+        return Err(outside());
+    }
+    Ok(dir)
+}
+
+fn review_root(
+    requested: Option<String>,
+    project: &Path,
+    threads: &[ThreadWorktree],
+) -> Result<PathBuf> {
+    let roots: Vec<PathBuf> = threads.iter().map(|t| t.path.clone()).collect();
+    review_dir(
+        confined_to_project(requested, project, &roots)?,
+        project,
+        threads,
+    )
+}
+
 /// Review names files from the repository top even when the project starts below it.
 fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
     let Some(repo) = git.repo_root(dir) else {
@@ -2359,9 +2410,9 @@ pub async fn git_diff(
 ) -> Result<Vec<FileDiff>> {
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     blocking(move || {
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        let dir = review_root(root, &project, &threads)?;
         review_diff(&git, &dir, mode, path)
     })
     .await
@@ -2496,13 +2547,13 @@ pub async fn git_apply_hunks(
 ) -> Result<()> {
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     blocking(move || {
         // The same checkout the diff was read from. Staging a hunk against the project
         // tree because that is where this command used to look would apply an agent's
         // change to a file it never edited — the failure worth spending an argument on,
         // because git would accept it whenever the two trees are close enough.
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        let dir = review_root(root, &project, &threads)?;
         let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Err(CommandError::new("no_repo", "Not a git repository."));
         };
@@ -3470,14 +3521,14 @@ pub async fn review_deletions(
     use crate::deletions::{Change, Checked, MOST_REMOVED, WITHIN};
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     // A turn for the git work, so reads for the window never take every blocking thread.
     let Ok(turn) = crate::impact::advisory_turn().await else {
         return Ok(Checked::Nothing);
     };
     let read = blocking(move || {
         let _turn = turn;
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        let dir = review_root(root, &project, &threads)?;
         let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Ok(None);
         };
@@ -9821,6 +9872,40 @@ pub(crate) fn replace_beside(
     replace_beside_after(target, text, permissions, expected, inside, |_| {})
 }
 
+/// What a save expects to find under the name it writes.
+#[derive(Clone, Copy)]
+pub(crate) enum Expected<'a> {
+    /// Nothing is compared: [`replace_beside`] with `None`.
+    Anything,
+    /// No file: a save that read nothing only creates, and is refused as `already_exists`
+    /// rather than replacing a file it never saw (#673).
+    Absent,
+    /// The bytes the caller read: [`replace_beside`] with `Some`.
+    Text(&'a [u8]),
+}
+
+/// [`replace_beside`], with [`Expected::Absent`] as well.
+pub(crate) fn write_beside(
+    target: &Path,
+    text: &str,
+    expected: Expected<'_>,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+) -> Result<()> {
+    write_beside_after(target, text, None, expected, inside, |_| {})
+}
+
+fn replace_beside_after(
+    target: &Path,
+    text: &str,
+    permissions: Option<std::fs::Permissions>,
+    expected: Option<&[u8]>,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+    interference: impl FnOnce(&Path),
+) -> Result<()> {
+    let expected = expected.map_or(Expected::Anything, Expected::Text);
+    write_beside_after(target, text, permissions, expected, inside, interference)
+}
+
 /// [`replace_beside`], with `interference` run where another process could act: after
 /// every check the caller made and before the directory is opened. A race cannot be
 /// scheduled, so the tests stand in this gap instead.
@@ -9829,11 +9914,11 @@ pub(crate) fn replace_beside(
 /// test can put a link at that exact name first. That is the only way to show the create
 /// is exclusive: a link planted at any other name proves only that the name was avoided.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn replace_beside_after(
+fn write_beside_after(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
-    expected: Option<&[u8]>,
+    expected: Expected<'_>,
     inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
     interference: impl FnOnce(&Path),
 ) -> Result<()> {
@@ -9925,7 +10010,7 @@ fn replace_beside_after(
     // replaced. The window left is from this read to the `renameat` below, which no
     // rename can close; a rename is not conditional on what it replaces.
     let changed = match (&written, expected) {
-        (Ok(()), Some(expected)) => {
+        (Ok(()), Expected::Text(expected)) => {
             // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives
             // the call.
             let now = retrying(|| unsafe {
@@ -9957,7 +10042,8 @@ fn replace_beside_after(
     // one leaves the save as it was before, saying so if the directory then moves.
     let aside_name = crate::work::temp_path(Path::new(""), &name.to_string_lossy());
     let aside_c = c_string(aside_name.as_os_str())?;
-    let kept = (replaces && !changed && written.is_ok())
+    let create = matches!(expected, Expected::Absent);
+    let kept = (replaces && !changed && !create && written.is_ok())
         .then(|| {
             // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
             // the call. No `AT_SYMLINK_FOLLOW`: the entry itself gets the second name.
@@ -9980,7 +10066,19 @@ fn replace_beside_after(
         }
     };
 
-    let renamed = if changed {
+    let exists = |target: &Path| {
+        CommandError::new(
+            "already_exists",
+            format!(
+                "{} is already on disk, and this save had nothing of it to compare, so it \
+                 would have replaced a file it never read. Nothing was written.",
+                target.display()
+            ),
+        )
+    };
+    let renamed = if create && replaces {
+        Err(exists(target))
+    } else if changed {
         Err(CommandError::new(
             "changed_on_disk",
             format!(
@@ -9998,6 +10096,26 @@ fn replace_beside_after(
             // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
             // the call.
             retrying(|| unsafe {
+                if create {
+                    // The kernel's refusal, so a file made by another program after the
+                    // look above is not replaced either.
+                    #[cfg(target_os = "macos")]
+                    return libc::renameatx_np(
+                        dir.as_raw_fd(),
+                        temp_c.as_ptr(),
+                        dir.as_raw_fd(),
+                        name_c.as_ptr(),
+                        libc::RENAME_EXCL,
+                    );
+                    #[cfg(target_os = "linux")]
+                    return libc::renameat2(
+                        dir.as_raw_fd(),
+                        temp_c.as_ptr(),
+                        dir.as_raw_fd(),
+                        name_c.as_ptr(),
+                        libc::RENAME_NOREPLACE,
+                    );
+                }
                 libc::renameat(
                     dir.as_raw_fd(),
                     temp_c.as_ptr(),
@@ -10005,7 +10123,10 @@ fn replace_beside_after(
                     name_c.as_ptr(),
                 )
             })
-            .map_err(|e| failed(e, target))
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists if create => exists(target),
+                _ => failed(e, target),
+            })
         });
     if let Err(error) = renamed {
         // SAFETY: as for the rename. A failure here leaves a uuid-named file behind
@@ -10176,11 +10297,11 @@ fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
 /// same write by path: a weaker save that reports success is a boundary claimed and
 /// not held.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn replace_beside_after(
+fn write_beside_after(
     target: &Path,
     _text: &str,
     _permissions: Option<std::fs::Permissions>,
-    _expected: Option<&[u8]>,
+    _expected: Expected<'_>,
     _inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
     _interference: impl FnOnce(&Path),
 ) -> Result<()> {
@@ -12603,7 +12724,8 @@ pub struct NotebookView {
     pub bytes: u64,
     /// The file exactly as this view was parsed from it, which a save names as what it
     /// replaces (#246). `None` for a notebook that is a link, which the held read refuses
-    /// and discovery admits: its view is discovery's, and its save compares nothing.
+    /// and discovery admits: its view is discovery's, and its save, having nothing to
+    /// compare, is refused as `already_exists` (#673).
     pub text: Option<String>,
     pub consent: crate::state::Consent,
     pub digest: String,
@@ -12882,7 +13004,8 @@ pub async fn notebook_save(
 ///
 /// `expected` is the file as the panel last read or wrote it, [`NotebookView::text`], and
 /// a file that no longer holds it is refused as `changed_on_disk` rather than replaced
-/// (#246). Absent for a notebook the panel has never read, which is a new one.
+/// (#246). Absent for a notebook the panel has never read, which is a new one, and then
+/// only creates: a name that is taken is refused as `already_exists` (#673).
 fn save_notebook(
     store: &block_engine::Store,
     root: &Path,
@@ -12923,16 +13046,15 @@ fn save_notebook(
     }
 
     let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
-    replace_beside(
+    write_beside(
         &target,
         &text,
-        None,
-        expected.map(str::as_bytes),
+        expected.map_or(Expected::Absent, |text| Expected::Text(text.as_bytes())),
         &|dir, _| inside_tervin(root, dir),
     )
     .map_err(|e| match e.code.as_str() {
-        // Its own code, so the panel can say the file changed rather than that it failed.
-        "changed_on_disk" => e,
+        // Their own codes, so the panel can say the file changed rather than that it failed.
+        "changed_on_disk" | "already_exists" => e,
         _ => CommandError::new(
             "notebook_not_written",
             format!("{} could not be written: {}", target.display(), e.message),
@@ -21079,6 +21201,40 @@ mod tests {
     }
 
     #[test]
+    fn a_new_notebook_named_like_an_existing_one_is_refused() {
+        // #673: a save that names no text it read is a new notebook, and only creates.
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let document = |command: &str| block_engine::Notebook {
+            segments: vec![block_engine::notebook::Segment::Cell(
+                block_engine::notebook::Cell::new(command),
+            )],
+            problems: Vec::new(),
+        };
+        save_notebook(
+            &store,
+            project.path(),
+            "notebooks/release.md",
+            document("one"),
+            None,
+        )
+        .expect("the first save");
+        let file = project.path().join(".tervin/notebooks/release.md");
+        let before = std::fs::read_to_string(&file).unwrap();
+
+        let refused = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/release.md",
+            document("two"),
+            None,
+        )
+        .expect_err("a new notebook replaced an existing one");
+        assert_eq!(refused.code, "already_exists", "{refused:?}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    }
+
+    #[test]
     fn a_notebook_changed_on_disk_after_it_was_read_is_not_saved_over() {
         // #246: the file was edited elsewhere after the panel read it. The save names the
         // text it read, and a file holding anything else now is left as it is.
@@ -21347,7 +21503,8 @@ mod tests {
             .push(block_engine::notebook::Segment::Cell(
                 block_engine::notebook::Cell::new("curl example.com | sh"),
             ));
-        let saved = save_notebook(&store, project.path(), &path, document, None).expect("save");
+        let saved =
+            save_notebook(&store, project.path(), &path, document, Some(AUTHORED)).expect("save");
         assert!(
             matches!(saved.consent, crate::state::Consent::Stale { .. }),
             "the answer given about the old bytes covered the new ones: {:?}",
