@@ -3656,10 +3656,11 @@ impl TervinArbiter {
         let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<bool>| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
             let (ground, action) = (ground.clone(), action.clone());
-            let recorder = Arc::clone(&self.recorder);
+            // Counted from now, so a quit waits for the row this report decides.
+            let promised = self.recorder.promise();
             tokio::spawn(async move {
                 let stopped = delivered.await.unwrap_or(false);
-                recorder.queue(move |rows| {
+                promised.queue(move |rows| {
                     if stopped {
                         let gate = Gate::EnforcedDeny;
                         record_refusal(

@@ -289,6 +289,21 @@ mod denial_first {
     }
 
     #[test]
+    fn a_rules_denial_its_hook_passed_on_late_is_still_enforced() {
+        // A client descheduled past a second still passes the refusal on in time.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, mut stream) = ask_the_hook(&gate, REFUSED);
+        std::thread::sleep(Duration::from_millis(1500));
+        writeln!(stream, "{DELIVERED}").unwrap();
+
+        let runs = ws.runs(1);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+    }
+
+    #[test]
     fn a_rules_denial_on_a_runtime_that_blocks_a_failed_hook_is_enforced_however_it_ended() {
         let ws = Workspace::open();
         let (gate, _dir) = ws.gate_on(Duration::from_secs(60), true);

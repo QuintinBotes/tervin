@@ -736,13 +736,14 @@ async fn serve_one(
     decision.is_deny().then(|| describe_action(&request))
 }
 
-/// Whether the client says, within a moment, that it passed the answer on to the runtime.
+/// Whether the client says it passed the answer on to the runtime, for as long as a runtime
+/// that lets the call run once its hook gives up still waits for the hook, or until it hangs up.
 async fn passed_on(stream: &mut tokio::net::UnixStream) -> bool {
     let mut line = Vec::new();
     let mut reader = BufReader::new(stream).take(64);
     let read = reader.read_until(b'\n', &mut line);
     matches!(
-        tokio::time::timeout(std::time::Duration::from_secs(1), read).await,
+        tokio::time::timeout(std::time::Duration::from_secs(HOOK_TIMEOUT_SECS), read).await,
         Ok(Ok(_)) if line.trim_ascii() == DELIVERED.as_bytes()
     )
 }
