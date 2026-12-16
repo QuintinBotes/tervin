@@ -1252,6 +1252,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_apply_hunks,
             commands::review_attribution,
             commands::overlap_report,
+            commands::proofmesh_reach,
             commands::git_conflicts,
             commands::git_resolve_conflict,
             commands::git_operation_continue,

@@ -9,6 +9,7 @@ import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
 import { RoleIcon } from "@/design/tervin/roles";
@@ -322,6 +323,20 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           {current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
             <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
               Mounts: {preview.mounts.join("; ")}
+            </p>
+          )}
+        </Choice>
+        <Choice caption="Code graph">
+          <label className="flex items-center gap-2 text-xs">
+            <Switch checked={Boolean(draft.proofmesh) && preview.proofmesh.available} disabled={!preview.proofmesh.available}
+              onCheckedChange={(on) => change({ proofmesh: on })}
+              aria-label="Give this agent Proofmesh's code-graph tools (read-only, local)" />
+            <span>Give this agent Proofmesh&apos;s code-graph tools (read-only, local)</span>
+          </label>
+          <p className="text-xs text-muted-foreground">{preview.proofmesh.note}</p>
+          {preview.proofmesh.adds && (
+            <p data-testid="launch-proofmesh-adds" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+              Adds: {preview.proofmesh.adds}
             </p>
           )}
         </Choice>

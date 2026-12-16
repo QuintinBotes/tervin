@@ -67,7 +67,8 @@
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
-//!   [`checkpoint_list`], [`checkpoint_restore`] and [`git_blame_with_agent`]: their `root` is
+//!   [`checkpoint_list`], [`checkpoint_restore`], [`git_blame_with_agent`] and
+//!   [`proofmesh_reach`]: their `root` is
 //!   exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
 //!   lists as unmerged there, and of the last one HEAD holds, so neither reaches a file
 //!   outside it.
@@ -2568,6 +2569,24 @@ pub async fn git_conflicts(
     let seen = crate::review_git::Seen::of(&state);
     let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
     blocking(move || crate::review_git::conflicts(&git, &board, &project, &seen)).await
+}
+
+/// What one checkout's committed change reaches and which tests reach it, per Proofmesh
+/// (#340). A press, never on opening Review: Proofmesh may index the head commit first, and
+/// runs git over the repository to do it, under the trust the person gave Proofmesh.
+#[tauri::command]
+pub async fn proofmesh_reach(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+) -> Result<crate::proofmesh::Reach> {
+    let seen = crate::review_git::Seen::of(&state);
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let (git, board, project) = (app.git.clone(), app.work.clone(), app.project_root());
+        let checkout = crate::review_git::checkout(&git, &board, &project, &seen, root.as_deref())?;
+        crate::review_git::reach(&git, &app.proofmesh, &project, &checkout)
+    })
+    .await
 }
 
 /// Run `work` in the one checkout `root` names exactly ([`crate::review_git::checkout`]).

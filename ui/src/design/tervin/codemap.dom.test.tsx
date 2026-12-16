@@ -729,3 +729,36 @@ describe("the agents on the map (T012)", () => {
     expect(inspector().textContent).toContain("1 file outside this map, placed by the path the agent used.");
   });
 });
+
+describe("Proofmesh's snapshot as a source (#345)", () => {
+  const snapshot = (): api.CodeMap =>
+    map("proofmesh", A, {
+      origin: { program: "proofmesh", file: null, version: null, built_at_commit: "1794201abc", modified_at: null },
+      nodes: [],
+      edges: [],
+      file_pairs: [{ from: "crates/a/src/lib.rs", to: "ui/src/App.tsx", relations: { imports: 3 } }],
+      cannot_tell: "Proofmesh snapshot snap_ee76 at 1794201; only the imports it resolved between files are drawn",
+      not_drawn: { "imports Proofmesh did not resolve": 2 },
+    });
+
+  it("is_offered_in_a_git_repository_runs_only_on_a_press_and_draws_its_imports_between_directories", async () => {
+    listDir.mockImplementation(async (path) => listing(path ?? A, ["crates/", "ui/", ".git/", "README.md"]));
+    read.mockImplementation(async (source) => (source === "proofmesh" ? snapshot() : map(source)));
+    await opened();
+    expect(row("Proofmesh").textContent).toContain("Runs proofmesh export");
+    expect(read).not.toHaveBeenCalled();
+    await press("Read Proofmesh's snapshot");
+    expect(read).toHaveBeenCalledWith("proofmesh");
+    const header = screen.getByTestId("code-header").textContent!;
+    expect(header).toContain("Proofmesh snapshot snap_ee76 at 1794201");
+    expect(header).toContain("imports Proofmesh did not resolve");
+    const canvas = document.querySelector('[data-slot="graph-canvas"]')!;
+    const edges = [...canvas.querySelectorAll('[data-slot="graph-edge"]')];
+    expect(edges.map((edge) => edge.querySelector("title")!.textContent)).toEqual(["3 import links"]);
+  });
+
+  it("is_not_offered_outside_a_git_repository", async () => {
+    await opened();
+    expect(rows().some((el) => el.textContent?.includes("Proofmesh"))).toBe(false);
+  });
+});

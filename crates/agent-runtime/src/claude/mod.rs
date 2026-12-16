@@ -576,6 +576,9 @@ impl ClaudeCodeRuntime {
         // A profile's own arguments go first, so it can select a build or pass a
         // flag Tervin does not model, without displacing the protocol flags below.
         let mut args: Vec<String> = config.extra_args.clone();
+        if let Some(server) = &config.offered_mcp {
+            args.extend(server.claude_args());
+        }
         args.extend([
             "-p".into(),
             "--input-format".into(),
@@ -1030,6 +1033,10 @@ impl AgentRuntime for ClaudeCodeRuntime {
                 })
                 .collect(),
         }
+    }
+
+    fn mcp_offer(&self, server: &crate::mcp::OfferedServer) -> Option<String> {
+        Some(crate::mcp::shell_join(&server.claude_args()))
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
@@ -2253,6 +2260,27 @@ HELP",
         assert!(args
             .windows(2)
             .any(|w| w[0] == "--output-format" && w[1] == "stream-json"));
+    }
+
+    #[test]
+    fn an_mcp_offer_adds_only_the_previewed_arguments_after_the_profile() {
+        let rt = ClaudeCodeRuntime::new();
+        let mut cfg = config();
+        cfg.extra_args = vec!["--settings".into(), "/tmp/work.json".into()];
+        let server =
+            crate::mcp::OfferedServer::new("proofmesh", "/opt/Proof Mesh/bin", vec!["mcp".into()])
+                .unwrap();
+        let preview = rt.mcp_offer(&server).unwrap();
+        assert_eq!(shell_words::split(&preview).unwrap(), server.claude_args());
+        for resume in [None, Some("abc-123")] {
+            let mut expected = rt.build_args(&cfg, resume, None).unwrap();
+            assert!(!expected.iter().any(|a| a == "--mcp-config"));
+            let after_profile = cfg.extra_args.len();
+            expected.splice(after_profile..after_profile, server.claude_args());
+            let mut offered = cfg.clone();
+            offered.offered_mcp = Some(server.clone());
+            assert_eq!(rt.build_args(&offered, resume, None).unwrap(), expected);
+        }
     }
 
     #[test]

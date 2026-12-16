@@ -2658,6 +2658,11 @@ export const STRINGS = {
   "graph.code.graph_file.show": "Show graphify-out/graph.json",
   "graph.code.graph_file.name": "graphify-out/graph.json",
   "graph.code.graph_file.does": "Reads a graph graphify wrote, as data. graphify is not run.",
+  "graph.code.proofmesh.read": "Read Proofmesh's snapshot",
+  "graph.code.proofmesh.show": "Show Proofmesh's snapshot",
+  "graph.code.proofmesh.name": "Proofmesh snapshot",
+  "graph.code.proofmesh.does":
+    "Runs proofmesh export with the proofmesh on this Mac into a temporary directory, reads the imports it resolved between files, and removes the directory. Needs the project indexed with proofmesh index.",
   "graph.code.reading": "Reading. Nothing is drawn until it answers.",
   "graph.code.drawn": "Drawn below.",
   "graph.code.listing": "Looking at this project's root.",

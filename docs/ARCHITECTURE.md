@@ -2340,6 +2340,23 @@ a project whose child failed is left alone for a second, doubling to a minute. W
 another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
 as Proofmesh's, and it changes nothing Rules decides.
 
+**Review's Reach section uses the CLI, not the server** (#340): `proofmesh completeness` and
+`proofmesh tests --changed` answer for a commit range and are not among the five tools. On a press,
+`proofmesh_reach(root)` takes the checkout Review shows, compares its HEAD with where it forked from
+the project's checkout (or, for the project, from its upstream), and asks about the project's main
+checkout, where a Task's branch is reachable, so no copy is registered or indexed in place. It may
+index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out. Proofmesh's own `git diff` reads the repository's textconv, so a repository whose local or worktree
+configuration names a `diff.<driver>.textconv` or `.command` is refused by key before Proofmesh starts.
+
+**A launch can be given `proofmesh mcp`, and only by the person** (#339). The launch preview asks
+`proofmesh repo list` whether it knows the project and the adapter whether it can take a server for
+one launch (`AgentRuntime::mcp_offer`); the draft's `proofmesh` flag is part of what the preview
+retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview showed it.
+
+**The code map's fourth source is Proofmesh's snapshot** (#345): on a press, `proofmesh export
+--format csv` into a directory of Tervin's own under the system temporary directory, read by
+`code_map.rs` as data and removed. Only the imports it resolved between two files are drawn.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

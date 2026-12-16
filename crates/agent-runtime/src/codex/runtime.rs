@@ -464,6 +464,10 @@ impl AgentRuntime for CodexRuntime {
         }
     }
 
+    fn mcp_offer(&self, server: &crate::mcp::OfferedServer) -> Option<String> {
+        Some(crate::mcp::shell_join(&server.codex_args()))
+    }
+
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
         start(config, None, self.arbiter.clone()).await
     }
@@ -496,10 +500,13 @@ async fn start(
     // Resolved once, against Tervin's own directory, and used for everything after: Codex
     // reads a relative `cwd` against the directory its child already runs in, so `repo`
     // spawned in `/w/repo` and sent as `repo` means `/w/repo/repo` to it.
-    let config = LaunchConfig {
+    let mut config = LaunchConfig {
         cwd: absolute_cwd(&config.cwd)?,
         ..config
     };
+    if let Some(server) = &config.offered_mcp {
+        config.extra_args.extend(server.codex_args());
+    }
     let (tx, rx) = mpsc::unbounded_channel();
     let binary = config
         .binary
@@ -1952,6 +1959,46 @@ mod tests {
 
     fn shell_quote(s: &str) -> String {
         format!("'{}'", s.replace('\'', "'\\''"))
+    }
+
+    #[tokio::test]
+    async fn an_mcp_offer_reaches_both_codex_transports_on_launch_and_resume() {
+        let runtime = CodexRuntime::new();
+        let server =
+            crate::mcp::OfferedServer::new("proofmesh", "/opt/Proof Mesh/bin", vec!["mcp".into()])
+                .unwrap();
+        let preview = runtime.mcp_offer(&server).unwrap();
+        assert_eq!(shell_words::split(&preview).unwrap(), server.codex_args());
+
+        for resume in [None, Some("earlier-thread")] {
+            let dir = tempfile::tempdir().unwrap();
+            let binary = fake_codex(dir.path(), &[], 0);
+            // Exiting without answering initialize makes the same launch fall back to exec.
+            std::fs::write(&binary, "#!/bin/sh\nprintf '%s\\n' \"$@\" >> argv\n").unwrap();
+            let mut config = LaunchConfig::new(
+                tervin_core::ThreadId::new(),
+                dir.path().display().to_string(),
+            )
+            .with_prompt("hello");
+            config.binary = Some(binary);
+            config.extra_args = vec!["--profile".into(), "work".into()];
+            config.offered_mcp = Some(server.clone());
+            let mut prefix = config.extra_args.clone();
+            prefix.extend(server.codex_args());
+            let launched = match resume {
+                Some(id) => runtime.resume(id, config).await,
+                None => runtime.launch(config).await,
+            }
+            .unwrap();
+            drain_to_end(launched).await;
+
+            let mut expected = prefix.clone();
+            expected.push("app-server".into());
+            expected.extend(prefix);
+            expected.extend(turn_args(resume, None, None, "hello").unwrap());
+            let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
+            assert_eq!(argv.lines().collect::<Vec<_>>(), expected);
+        }
     }
 
     /// Drain a launched session to the end of its stream.

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { useConflicts } from "@/surfaces/review/useConflicts";
 import type { useOverlap } from "@/surfaces/review/useOverlap";
+import type { useReach } from "@/surfaces/review/useReach";
 import type { Press } from "@/surfaces/review/usePresses";
 
 /** A titled band above the change sets, scrolling inside itself so it never hides them. */
@@ -48,6 +49,32 @@ export function OverlapSection({ overlap }: { overlap: ReturnType<typeof useOver
           ))}
         </div>
       ))}
+    </Section>
+  );
+}
+
+/** What the change on screen reaches, in Proofmesh's words, after one press (#340). */
+export function ReachSection({ reach }: { reach: ReturnType<typeof useReach> }) {
+  if (!reach.offered) return null;
+  return (
+    <Section title="Reach">
+      <div>
+        <Button variant="outline" size="sm" disabled={reach.busy} onClick={reach.onPress}>{reach.label}</Button>
+      </div>
+      {reach.problem && <Problem>{reach.problem}</Problem>}
+      {reach.banner && <p className="m-0" data-testid="review-reach-banner">{reach.banner}</p>}
+      {reach.range && <p className="m-0 text-muted-foreground">{reach.range}</p>}
+      {reach.uncommitted && <p className="m-0 text-muted-foreground">{reach.uncommitted}</p>}
+      {reach.rows.map((row) => (
+        <div key={row.key} data-testid="review-reach-row" className="flex flex-wrap gap-x-3 gap-y-1">
+          <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{row.where}</span>
+          <span className="min-w-0 flex-1 text-muted-foreground">{row.text}</span>
+        </div>
+      ))}
+      {reach.more && <p className="m-0 text-muted-foreground">{reach.more}</p>}
+      {reach.tests && <p className="m-0">{reach.tests}</p>}
+      {reach.testsIncomplete && <p className="m-0 text-muted-foreground">{reach.testsIncomplete}</p>}
+      {reach.limitations.map((line) => <p key={line} className="m-0 text-muted-foreground">{line}</p>)}
     </Section>
   );
 }

@@ -1048,6 +1048,52 @@ impl GitService {
         Ok(none_if_empty(answer.trim()))
     }
 
+    /// The `diff.<driver>.textconv` and `diff.<driver>.command` settings the repository at
+    /// `dir` sets in its own local or worktree configuration, by key. Another program that runs
+    /// `git diff` here without `--no-textconv` and `--no-ext-diff` runs what they name. The
+    /// person's global and system files are theirs and are not read.
+    pub fn repository_diff_programs(&self, dir: &Path) -> Result<Vec<String>> {
+        let mut config = git(dir);
+        config
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "config",
+                "--show-scope",
+                "--includes",
+                "--null",
+                "--get-regexp",
+                r"^diff\..+\.(textconv|command)$",
+            ]);
+        let output = output_within(dir, config, None, GIT_LIMIT)?;
+        // 1 is "no such setting"; anything else unread is refused by the caller, not skipped.
+        match output.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(Vec::new()),
+            _ => {
+                return Err(std::io::Error::other(
+                    "git could not read this repository's configuration",
+                )
+                .into())
+            }
+        }
+        let mut fields = output.stdout.split(|b| *b == 0);
+        let mut keys = Vec::new();
+        while let (Some(scope), Some(setting)) = (fields.next(), fields.next()) {
+            if matches!(scope, b"local" | b"worktree") {
+                let key = setting.split(|b| *b == b'\n').next().unwrap_or_default();
+                keys.push(String::from_utf8_lossy(key).into_owned());
+            }
+        }
+        Ok(keys)
+    }
+
+    /// The commit `a` and `b` last shared, as git's full id. Both are taken as values.
+    pub fn merge_base(&self, root: &Path, a: &str, b: &str) -> Result<String> {
+        self.run(root, &["merge-base", "--end-of-options", a, b])
+            .map(|sha| sha.trim().to_string())
+    }
+
     /// Resolve a ref after fetch, retaining git's full commit id rather than a
     /// display abbreviation. `--end-of-options` keeps an editable base a value.
     pub fn resolve_commit(&self, root: &Path, reference: &str) -> Result<String> {
