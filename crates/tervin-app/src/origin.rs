@@ -223,6 +223,8 @@ struct Origin {
     /// Filed before its write and not yet known to have reached the pane, which a failed
     /// write would take back (#586).
     writing: bool,
+    /// Held for the claim waiting on that write, so a later Block cannot take it meanwhile.
+    reserved: bool,
 }
 
 /// A dispatch, once a Block has been recognised as it.
@@ -289,7 +291,6 @@ impl PendingOrigins {
             None,
             decision,
             at,
-            false,
         )
     }
 
@@ -318,7 +319,7 @@ impl PendingOrigins {
         decision: Option<&str>,
         at: Timestamp,
     ) -> u64 {
-        self.record(Actor::Human, command, cwd, None, decision, at, false)
+        self.record(Actor::Human, command, cwd, None, decision, at)
     }
 
     /// A process outside Tervin is about to submit a command over the control socket.
@@ -346,7 +347,6 @@ impl PendingOrigins {
             Some(pane_id.to_string()),
             decision,
             at,
-            true,
         )
     }
 
@@ -378,7 +378,6 @@ impl PendingOrigins {
         pane_id: Option<String>,
         decision: Option<&str>,
         at: Timestamp,
-        writing: bool,
     ) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut origins = self.origins.lock();
@@ -392,6 +391,8 @@ impl PendingOrigins {
                 );
             }
         }
+        // Only a control-socket submit is filed before its write; the others once written.
+        let writing = matches!(actor, Actor::External { .. });
         origins.push_back(Origin {
             id,
             actor,
@@ -401,6 +402,7 @@ impl PendingOrigins {
             decision: decision.map(str::to_string),
             at,
             writing,
+            reserved: false,
         });
         id
     }
@@ -448,17 +450,27 @@ impl PendingOrigins {
         let mut origins = self.origins.lock();
         let deadline = std::time::Instant::now() + SETTLES_WITHIN;
         loop {
-            let at = origins.iter().position(|origin| origin.fits(block))?;
+            let at = origins
+                .iter()
+                .position(|origin| !origin.reserved && origin.fits(block))?;
+            let id = origins[at].id;
+            origins[at].reserved = true;
             // A write still under way can fail, and then this Block is the person's, typed
             // there meanwhile (#586).
-            if origins[at].writing && std::time::Instant::now() < deadline {
+            while origins
+                .iter()
+                .any(|origin| origin.id == id && origin.writing)
+                && std::time::Instant::now() < deadline
+            {
                 self.settled.wait_until(&mut origins, deadline);
-                continue;
             }
-            return origins.remove(at).map(|origin| Claimed {
-                actor: origin.actor,
-                decision: origin.decision,
-            });
+            // Gone is withdrawn: look again for one that fits.
+            if let Some(at) = origins.iter().position(|origin| origin.id == id) {
+                return origins.remove(at).map(|origin| Claimed {
+                    actor: origin.actor,
+                    decision: origin.decision,
+                });
+            }
         }
     }
 
@@ -1379,5 +1391,45 @@ mod tests {
 
         assert_eq!(claimed.load(Ordering::SeqCst), 1);
         assert_eq!(origins.waiting(), 0);
+    }
+
+    #[test]
+    fn a_claim_waiting_on_a_write_keeps_its_dispatch_from_a_later_block() {
+        // Review of fix-security-11, finding 2: the person's Block, ending while the tool's
+        // claim waits, must not take the dispatch from it.
+        let origins = std::sync::Arc::new(PendingOrigins::default());
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.dispatched_by_external(
+            "deploy.sh",
+            "make release",
+            "/tmp/project",
+            pane.as_str(),
+            None,
+            at,
+        );
+        let tools = {
+            let (origins, pane) = (std::sync::Arc::clone(&origins), pane.clone());
+            std::thread::spawn(move || {
+                origins.claim(&block(&pane, "make release", "/tmp/project", at, 10))
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // Without waiting too: a wait would end on the write, and then race the tool's.
+        let asked = std::time::Instant::now();
+        assert_eq!(
+            origins.claim(&block(&pane, "make release", "/tmp/project", at, 40)),
+            None
+        );
+        assert!(
+            asked.elapsed() < SETTLES_WITHIN / 2,
+            "{:?}",
+            asked.elapsed()
+        );
+        origins.written(id);
+        assert!(
+            tools.join().unwrap().is_some(),
+            "the tool's Block lost its dispatch"
+        );
     }
 }
