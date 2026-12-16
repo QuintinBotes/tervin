@@ -63,7 +63,9 @@
 //!   optional `root`, which is the working tree the question is about rather than a
 //!   file inside it. Review reads a Thread's own checkout through it, which is the
 //!   only way the surface says anything true while isolated worktrees are the default.
-//!   The `path` arguments beside it stay bounded by git, as below.
+//!   Git bounds a path to the repository, which can enclose the project. Review
+//!   also checks each `path` against the confined directory before asking for a diff.
+//!   `git_apply_hunks` rebuilds the patch from that diff for the selected hunks.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
@@ -95,11 +97,9 @@
 //! *Bounded by something other than a check here*, which is why adding one would be
 //! duplication that later reads as the only protection:
 //!
-//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`], [`review_deletions`] — every `path`
+//! - [`git_stage`], [`git_unstage`] — every `path`
 //!   is a git pathspec run with the repository root as the working directory, and
 //!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
-//!   `git_apply_hunks` never applies a caller-supplied patch either: the patch is
-//!   rebuilt from git's own diff output for the hunks that were selected.
 //! - [`path_complete`] — `relative_to` is a string prefix filter over an in-memory
 //!   snapshot whose entries are paths *relative to* the project root, produced by the
 //!   index walk. The command touches the filesystem not at all, so the index root is
@@ -276,7 +276,7 @@ use rules_engine::{
 };
 use serde::{Deserialize, Serialize};
 use shell_integration::{HelpParsing, IntegrationStatus, Shell, ShellAliases};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -2279,6 +2279,46 @@ pub async fn git_identity(
     .await
 }
 
+/// Review names files from the repository top even when the project starts below it.
+fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
+    let Some(repo) = git.repo_root(dir) else {
+        return Ok(None);
+    };
+    let dir = dir.canonicalize()?;
+    let within = dir.strip_prefix(repo.canonicalize()?).map_err(|_| {
+        CommandError::new(
+            "outside_project",
+            "The project is outside the repository's working tree.",
+        )
+    })?;
+    let within = within
+        .iter()
+        .map(|part| part.to_str())
+        .collect::<Option<Vec<_>>>()
+        .ok_or("The project path is not UTF-8.")?
+        .join("/");
+    Ok(Some((repo, within)))
+}
+
+fn within_scope(within: &str, path: &str) -> Result<()> {
+    let file = Path::new(path);
+    // `components` skips an interior `.`, so check the spelling git will receive too.
+    if path
+        .split(std::path::is_separator)
+        .any(|part| matches!(part, "" | "."))
+        || file
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+        || !file.starts_with(within)
+    {
+        return Err(CommandError::new(
+            "outside_project",
+            "That path is outside the open project.",
+        ));
+    }
+    Ok(())
+}
+
 /// How many untracked files [`git_diff`] reads before it stops.
 ///
 /// One `git diff --no-index` subprocess per file, so this is a bound on spawns rather
@@ -2286,7 +2326,7 @@ pub async fn git_identity(
 /// thousands of them before Review drew anything. Two hundred is far past the point
 /// where the changed-file tree stops being something a person reads — the inspector's
 /// footer gives up at twelve and points here — and nothing is unreachable beyond it,
-/// because asking for one path still answers for any untracked file.
+/// because asking for one path still answers for any untracked file in the project.
 const UNTRACKED_DIFF_LIMIT: usize = 200;
 
 #[tauri::command]
@@ -2301,45 +2341,56 @@ pub async fn git_diff(
     let worktrees = state.worktree_roots();
     blocking(move || {
         let dir = confined_to_project(root, &project, &worktrees)?;
-        let Some(repo) = git.repo_root(&dir) else {
-            return Ok(Vec::new());
-        };
-        // An untracked file is uncommitted, and every one of `git diff`'s three modes is
-        // blind to it — so the two scopes that claim to cover uncommitted work say so
-        // with the files in them. `Staged` is left alone: a file in the index is tracked
-        // by definition, and adding untracked ones there would make the scope a lie in
-        // the other direction.
-        let untracked = !matches!(mode, DiffMode::Staged);
-        match path {
-            Some(p) => {
-                let tracked = git.diff_file(&repo, mode, &p).map_err(CommandError::from)?;
-                match tracked {
-                    Some(diff) => Ok(vec![diff]),
-                    // No tracked change under that path. It is either untracked — the
-                    // route the inspector's changed-file footer takes, which promises
-                    // this exact file rather than whichever one Review had open — or it
-                    // has no change at all, and then this is empty and says so.
-                    None if untracked => Ok(git
-                        .diff_untracked(&repo, &p)
-                        .map_err(CommandError::from)?
-                        .into_iter()
-                        .collect()),
-                    None => Ok(Vec::new()),
-                }
-            }
-            None => {
-                let mut diffs = git.diff(&repo, mode).map_err(CommandError::from)?;
-                if untracked {
-                    diffs.extend(
-                        git.diff_untracked_all(&repo, UNTRACKED_DIFF_LIMIT)
-                            .map_err(CommandError::from)?,
-                    );
-                }
-                Ok(diffs)
-            }
-        }
+        review_diff(&git, &dir, mode, path)
     })
     .await
+}
+
+/// All of [`git_diff`] after the confinement, so a test drives real repositories.
+pub fn review_diff(
+    git: &git_service::GitService,
+    dir: &Path,
+    mode: DiffMode,
+    path: Option<String>,
+) -> Result<Vec<FileDiff>> {
+    let Some((repo, within)) = review_scope(git, dir)? else {
+        return Ok(Vec::new());
+    };
+    // An untracked file is uncommitted, and every one of `git diff`'s three modes is
+    // blind to it — so the two scopes that claim to cover uncommitted work say so
+    // with the files in them. `Staged` is left alone: a file in the index is tracked
+    // by definition, and adding untracked ones there would make the scope a lie in
+    // the other direction.
+    let untracked = !matches!(mode, DiffMode::Staged);
+    match path {
+        Some(p) => {
+            within_scope(&within, &p)?;
+            let tracked = git.diff_file(&repo, mode, &p).map_err(CommandError::from)?;
+            match tracked {
+                Some(diff) => Ok(vec![diff]),
+                // No tracked change under that path. It is either untracked — the
+                // route the inspector's changed-file footer takes, which promises
+                // this exact file rather than whichever one Review had open — or it
+                // has no change at all, and then this is empty and says so.
+                None if untracked => Ok(git
+                    .diff_untracked(&repo, &p)
+                    .map_err(CommandError::from)?
+                    .into_iter()
+                    .collect()),
+                None => Ok(Vec::new()),
+            }
+        }
+        None => {
+            let mut diffs = git.diff(&repo, mode, &within).map_err(CommandError::from)?;
+            if untracked {
+                diffs.extend(
+                    git.diff_untracked_all(&repo, UNTRACKED_DIFF_LIMIT, &within)
+                        .map_err(CommandError::from)?,
+                );
+            }
+            Ok(diffs)
+        }
+    }
 }
 
 #[tauri::command]
@@ -2431,9 +2482,10 @@ pub async fn git_apply_hunks(
         // change to a file it never edited — the failure worth spending an argument on,
         // because git would accept it whenever the two trees are close enough.
         let dir = confined_to_project(root, &project, &worktrees)?;
-        let Some(repo) = git.repo_root(&dir) else {
+        let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Err(CommandError::new("no_repo", "Not a git repository."));
         };
+        within_scope(&within, &path)?;
         let diff = git
             .diff_file(&repo, mode, &path)
             .map_err(CommandError::from)?
@@ -3399,9 +3451,10 @@ pub async fn review_deletions(
     let read = blocking(move || {
         let _turn = turn;
         let dir = confined_to_project(root, &project, &worktrees)?;
-        let Some(repo) = git.repo_root(&dir) else {
+        let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Ok(None);
         };
+        within_scope(&within, &path)?;
         // The diff Review draws, in the same mode, so a line here is a line there.
         let Some(diff) = git
             .diff_file(&repo, mode, &path)
