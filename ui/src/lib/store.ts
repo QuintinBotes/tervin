@@ -5889,7 +5889,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             .scrollbackSave(
               saved.id,
               state.panes[saved.id]?.backendId ?? null,
-              saved.program ?? saved.heldCommand?.program ?? null,
+              // A shell held in for want of an answer is not what the command would have
+              // written, and a later launch may run that command (#489).
+              saved.program ?? (saved.heldCommand?.unasked ? null : saved.heldCommand?.program) ?? null,
               saved.cwd || null,
               body,
             )

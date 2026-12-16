@@ -630,6 +630,32 @@ describe("what Settings may promise about reopening the last session", () => {
   });
 });
 
+describe("planRestore of a command held because the host could not say (#489)", () => {
+  const held = { program: "ssh", args: ["-t", "box"], unasked: true as const };
+  const plan = (pane: Partial<SavedPane>, answer: boolean | null) =>
+    planRestore(
+      {
+        version: SESSION_VERSION,
+        savedAt: "",
+        tabs: [{ title: "t", titlePinned: false, tree: serialise(leaf("p")), activePaneId: "p" }],
+        panes: [{ id: "p", title: "t", cwd: "/work", ...pane }],
+        activeTabIndex: 0,
+      },
+      (p) => `new_${p.id}`,
+      () => answer,
+    ).panes[0]!;
+
+  it("runs it as the remote pane it was, where the host now says it starts no agent", () => {
+    const pane = plan({ heldCommand: held }, false);
+    expect(pane).toMatchObject({ program: "ssh", args: ["-t", "box"], remote: true });
+    expect(pane.heldCommand).toBeUndefined();
+  });
+
+  it("keeps it held, still to be asked, while the host cannot say", () => {
+    expect(plan({ heldCommand: held }, null).heldCommand).toEqual(held);
+  });
+});
+
 describe("startsAgent", () => {
   const names = ["claude", "codex", "gemini", "cursor-agent", "Review Assistant"];
   const starts = (program: string, ...args: string[]) => startsAgent({ program, args }, names);

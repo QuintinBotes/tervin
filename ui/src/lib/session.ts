@@ -689,11 +689,19 @@ export function planRestore(
       // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
       // is untouched, since `backendId` is kept.
       // So does one whose program can start an agent, seen or not (#434).
-      // Held at a launch where the host could not say, so asked again as the program it was (#489).
+      // Held at a launch where the host could not say, so asked again as the program it was
+      // (#489). The held command stays beside it for a shell handed back, which is the pane's
+      // and not the command's.
       const { heldCommand: was, ...rest } = saved;
       const asked =
         !saved.program && was?.unasked && !saved.agentSession
-          ? { ...rest, program: was.program, args: was.args }
+          ? {
+              ...rest,
+              program: was.program,
+              args: was.args,
+              ...(runsSsh(was.program) ? { remote: true } : {}),
+              ...(saved.backendId ? { heldCommand: was } : {}),
+            }
           : saved;
       const { program, args, ...plain } = asked;
       const command = program ? { program, args: args ?? [] } : was && { program: was.program, args: was.args };

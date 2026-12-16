@@ -831,12 +831,59 @@ describe("A saved program that can start an agent", () => {
     }));
     const [saved] = buildSnapshot(useWorkspace.getState(), "2026-12-16T00:00:00.000Z").panes;
     expect(saved!.cwd).toBe("/fixture/one");
+
+    // Its shell's output is not the connection's, so it is not filed as what ssh wrote.
+    vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    vi.spyOn(api, "scrollbackRetain").mockResolvedValue(0);
+    const filed = vi.spyOn(api, "scrollbackSave").mockResolvedValue(undefined);
+    useWorkspace.setState({ bootstrapped: true });
+    await useWorkspace.getState().saveSession(() => "$ ls\r\n");
+    expect(filed.mock.calls.map((call) => call[2])).toEqual([null]);
     cleanup();
     vi.mocked(api.ptySpawn).mockClear();
 
     const { id: _id, title: _title, ...asSaved } = saved!;
-    const { config } = await restoreOne(asSaved);
+    const { config, id } = await restoreOne(asSaved);
     expect(config).toMatchObject({ program: "ssh", args: ["-t", "build-box"] });
+    expect(useWorkspace.getState().panes[id]!.remote).toBe(true);
+  });
+
+  it("is_held_again_where_the_shell_it_was_held_in_is_handed_back", async () => {
+    const id = "saved-one";
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(
+      JSON.stringify({
+        version: SESSION_VERSION,
+        savedAt: "2026-12-16T00:00:00.000Z",
+        tabs: [{ title: "one", tree: serialise(leaf(id)), activePaneId: id }],
+        panes: [
+          {
+            id,
+            title: "one",
+            cwd: "/fixture/one",
+            heldCommand: { program: "ssh", args: ["-t", "build-box"], unasked: true },
+            backendId: LIVE_SESSION,
+          },
+        ],
+        activeTabIndex: 0,
+      }),
+    );
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    await useWorkspace.getState().restoreSession((p) => ({
+      ...restoredPane(`restored_${p.id}`, { cwd: p.cwd, title: p.title }),
+      program: p.program,
+      args: p.args,
+      remote: p.remote,
+    }));
+    const paneId = Object.keys(useWorkspace.getState().panes)[0]!;
+    render(<TerminalPane paneId={paneId} active={false} onFocus={() => {}} />);
+    await waitFor(() => expect(useWorkspace.getState().panes[paneId]!.backendId).toBe(LIVE_SESSION));
+    // That shell is the pane's, not the command's, so the command is still to be asked about.
+    const pane = useWorkspace.getState().panes[paneId]!;
+    expect(api.ptySpawn).not.toHaveBeenCalled();
+    expect(pane.program).toBeUndefined();
+    expect(pane.remote).toBeUndefined();
+    expect(pane.heldCommand).toEqual({ program: "ssh", args: ["-t", "build-box"], unasked: true });
+    expect(buildSnapshot(useWorkspace.getState(), "t").panes[0]!.cwd).toBe("/fixture/one");
   });
 
   it("is_held_for_good_once_an_agent_is_seen_in_a_pane_held_because_the_host_could_not_say", async () => {
