@@ -259,6 +259,39 @@ fn a_spec_changed_on_disk_after_it_was_read_is_not_saved_over() {
 }
 
 #[test]
+fn a_spec_too_large_to_read_is_not_saved_over_without_a_comparison() {
+    // #673: the editor had no text to name, because the file was past the read limit. A
+    // save that names nothing only creates, so the other editor's file stays.
+    let f = Fixture::new();
+    let theirs = format!("{FULL}\n{}", "x".repeat(300 * 1024));
+    let path = f.write("large.md", &theirs);
+    let id = work::list_specs(&f.board, f.root()).expect("a listing")[0]
+        .id
+        .clone();
+    f.board
+        .set_spec_status(&id, SpecStatus::Approved, chrono::Utc::now())
+        .expect("approve it by hand");
+
+    let refused = work::save_spec_text_over(&f.board, f.root(), &id, FULL, None)
+        .expect_err("an unread Spec was saved over");
+    assert_eq!(refused.code, "already_exists", "{refused:?}");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), theirs);
+    assert_eq!(
+        work::read_spec(&f.board, f.root(), &id)
+            .expect("the detail")
+            .summary
+            .status,
+        SpecStatus::Approved,
+        "a save that wrote nothing withdrew the approval of what is there"
+    );
+
+    // Gone from disk, it is restored by saving, as before.
+    std::fs::remove_file(&path).expect("remove it");
+    work::save_spec_text_over(&f.board, f.root(), &id, FULL, None).expect("the restore");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), FULL);
+}
+
+#[test]
 fn a_slug_that_would_leave_the_specs_directory_is_refused_and_writes_nothing() {
     let f = Fixture::new();
     // Written through the store directly, because no listing would ever produce this
