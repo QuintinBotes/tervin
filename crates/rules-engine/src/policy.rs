@@ -3576,7 +3576,10 @@ mod tests {
             let e = switched(&[]);
             e.grants.write().push(granted_here(line, &here));
             let request = require(e.evaluate(line, ActionKind::Command, &here));
-            assert_eq!(request.reason, "Overwrites history on the remote.", "{line}");
+            assert_eq!(
+                request.reason, "Overwrites history on the remote.",
+                "{line}"
+            );
         }
         // Words git does not read as a forced push. (`git -C push status -- --force` is one the
         // c1a352a floor rates a force push, and the rule agrees with the rating it is shown.)
@@ -3588,7 +3591,10 @@ mod tests {
             let e = switched(&[]);
             e.grants.write().push(granted_here(line, &here));
             assert!(
-                matches!(e.evaluate(line, ActionKind::Command, &here), Decision::Allow { .. }),
+                matches!(
+                    e.evaluate(line, ActionKind::Command, &here),
+                    Decision::Allow { .. }
+                ),
                 "{line}"
             );
         }
