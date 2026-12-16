@@ -100,6 +100,13 @@ function BoardCard({
         data-card-body=""
         tabIndex={0}
         aria-label={card.title}
+        title={card.clickWhy}
+        onClick={(event) => {
+          // A control inside the card, or its menu (portalled, but React bubbles through it).
+          if ((event.target as Element).closest("button, a, input, textarea, select, [role=menu]")) return;
+          if (card.openThread) card.openThread();
+          else event.currentTarget.focus();
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
           // The card owns this chord; a button or a menu inside it does not.
@@ -287,6 +294,8 @@ export function BoardColumns({ board }: { board: BoardView }) {
   const cancel = useRef<(() => void) | null>(null);
   const [targets, setTargets] = useState<readonly BoardDragTarget[]>([]);
   const [menuDismissal, setMenuDismissal] = useState(0);
+  // The click the browser sends after a drag's pointerup is not a click on the card.
+  const dragged = useRef(false);
   // A removal or a status refresh invalidates a held card as surely as unmount does. The
   // signature is stable during visual updates, which must not cancel their own drag.
   const cards = JSON.stringify(
@@ -299,7 +308,13 @@ export function BoardColumns({ board }: { board: BoardView }) {
       ref={root}
       data-testid="board-columns"
       className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-start gap-4"
+      onClickCapture={(event) => {
+        if (!dragged.current) return;
+        dragged.current = false;
+        event.stopPropagation();
+      }}
       onPointerDown={(event) => {
+        dragged.current = false;
         if (event.button !== 0 || !event.isPrimary || cancel.current) return;
         const target = event.target;
         if (!(target instanceof Element)) return;
@@ -328,6 +343,7 @@ export function BoardColumns({ board }: { board: BoardView }) {
           status: card.status,
           refuseColumn: (column) => board.refuseColumn(column, card.status),
           onStart: (answers) => {
+            dragged.current = true;
             handle.dataset.dragging = "true";
             setTargets(answers);
             // Dismissed through RowMenu, so it can keep focus that is outside it and return

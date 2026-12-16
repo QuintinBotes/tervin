@@ -21,15 +21,21 @@ export function pushVerbToast(event: keyof typeof TOAST_VERBS, text: string, thr
         state.dismissToast(id);
         if (threadId && state.projectSwitches === projectSwitches) {
           if (state.revealThreadPane(threadId)) return;
-          if (event === "agentLaunched") {
-            state.setActiveThread(threadId);
-            state.setTerminalColumn("threads", true);
-          }
+          if (event === "agentLaunched") return showThreadInTerminal(threadId);
         }
         state.setSurface(opens);
       },
     },
   });
+}
+
+/** A Thread this window holds, in its pane where it has one, else in the Threads column. */
+export function showThreadInTerminal(threadId: string) {
+  const state = useWorkspace.getState();
+  if (state.revealThreadPane(threadId)) return;
+  state.setActiveThread(threadId);
+  state.setTerminalColumn("threads", true);
+  state.setSurface("terminal");
 }
 
 // A move into Review stamps the Task and its new Pr gate in one transaction. Board

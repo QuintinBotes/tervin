@@ -110,8 +110,8 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 - [ ] T050 [SUPERSEDED by 048 T060] C4, deadline and ports: the attention badge on the card (048 T060); the port line is spec 012 T034 and T035.
 - [ ] T051 [MOOT: `Kebab` is replaced by DropdownMenu at its readers, 048 T098] C5.
 - [ ] T052 [SUPERSEDED by 048 T067] C6, the launch modal frame; the cost row is spec 011's.
-- [ ] T053 [UI: after 048 phase 4] C7. Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_card_body_click_with_a_thread_opens_it_in_the_terminal`, `a_card_with_no_thread_is_selected_in_place`, `a_drag_or_the_menu_does_not_count_as_a_click`, `the_card_title_says_which_of_the_two_a_click_does`.
-- [ ] T054 [UI: after 048 phase 4] C7. Implement in `ui/src/surfaces/board/BoardSurface.tsx` and `useBoard.ts` on the 048 card: read `task.thread_id`; set the active Thread and show the Terminal, or select the card. A waiting card keeps 048 T059's route to the request. T053 passes.
+- [x] T053 (feat-parity-016) [UI: after 048 phase 4] C7. Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_card_body_click_with_a_thread_opens_it_in_the_terminal`, `a_card_with_no_thread_is_selected_in_place`, `a_drag_or_the_menu_does_not_count_as_a_click`, `the_card_title_says_which_of_the_two_a_click_does`.
+- [x] T054 (feat-parity-016: `openThread` and `clickWhy` on the card view, a Thread this window does not hold selects in place; the drag's trailing click is swallowed in `BoardColumns`) [UI: after 048 phase 4] C7. Implement in `ui/src/surfaces/board/BoardSurface.tsx` and `useBoard.ts` on the 048 card: read `task.thread_id`; set the active Thread and show the Terminal, or select the card. A waiting card keeps 048 T059's route to the request. T053 passes.
 - [ ] T055 [SUPERSEDED by 048 T060] C8, the Board header.
 - [ ] T056 [SUPERSEDED by 048 T060] B4, the card's state (`a_card_says_its_agents_state_in_a_glyph_and_a_word`; live border only while running, 048 T009).
 - [ ] T057 [SUPERSEDED by 048 T059] B6, the column count.

@@ -1451,3 +1451,47 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     expect(shared(view.container, "b")).toBeNull();
   });
 });
+
+describe("a click on a card's body (spec 016 C7)", () => {
+  const held = { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state: "executing", events: [], capabilities: null, permissions: null, info: null } as const;
+
+  it("a_card_body_click_with_a_thread_opens_it_in_the_terminal", async () => {
+    useWorkspace.setState({ surface: "board", activeThreadId: null, threadsColumnOpen: false, threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" })]);
+    fireEvent.click(screen.getByTestId("board-card-a").querySelector("[data-card-body] span")!);
+    expect(useWorkspace.getState()).toMatchObject({ surface: "terminal", activeThreadId: "thr" });
+  });
+
+  it("a_card_with_no_thread_is_selected_in_place", async () => {
+    useWorkspace.setState({ surface: "board", activeThreadId: null });
+    await open([card("a", "backlog")]);
+    const body = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
+    fireEvent.click(body.querySelector("span")!);
+    expect(useWorkspace.getState().surface).toBe("board");
+    expect(document.activeElement).toBe(body);
+  });
+
+  it("a_drag_or_the_menu_does_not_count_as_a_click", async () => {
+    vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress", { thread_id: "thr" }).task);
+    useWorkspace.setState({ surface: "board", activeThreadId: null, threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" })]);
+    dragBoxes();
+    const body = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
+    boardPointer("pointerdown", 150, body);
+    boardPointer("pointermove", 50);
+    boardPointer("pointerup", 50);
+    // The browser's click after a drag lands on the card it started on.
+    fireEvent.click(body);
+    expect(useWorkspace.getState().surface).toBe("board");
+    fireEvent.click(within(body).getByRole("button", { name: "Task actions" }));
+    expect(useWorkspace.getState().surface).toBe("board");
+  });
+
+  it("the_card_title_says_which_of_the_two_a_click_does", async () => {
+    useWorkspace.setState({ threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" }), card("b", "backlog")]);
+    const title = (id: string) => screen.getByTestId(`board-card-${id}`).querySelector("[data-card-body]")!.getAttribute("title");
+    expect(title("a")).toBe("Click to open its Thread in the Terminal.");
+    expect(title("b")).toBe("No agent is on this Task here; a click selects it.");
+  });
+});
