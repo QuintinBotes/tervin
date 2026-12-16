@@ -325,6 +325,10 @@ impl Previews {
     fn start(&self, url: &tauri::Url, stderr: Stdio) -> Result<Started, String> {
         let (ours, theirs) =
             UnixStream::pair().map_err(|e| format!("could not make the channel: {e}"))?;
+        // Set while the host still holds the child's end: macOS refuses `setsockopt` with
+        // EINVAL once the other end has closed, which a preview that fails at once has.
+        ours.set_read_timeout(Some(READY_WAIT))
+            .map_err(|e| format!("could not make the channel: {e}"))?;
         let fd = theirs.as_raw_fd();
         let mut command = Command::new(&self.exe);
         command
@@ -362,22 +366,7 @@ impl Previews {
             .map_err(|e| format!("could not start the preview: {e}"))?;
         drop(theirs);
 
-        let heard = (|| {
-            ours.set_read_timeout(Some(READY_WAIT))
-                .map_err(|e| e.to_string())?;
-            let mut reading = BufReader::new(ours.try_clone().map_err(|e| e.to_string())?);
-            let mut first = String::new();
-            let read = reading.read_line(&mut first);
-            ours.set_read_timeout(None).map_err(|e| e.to_string())?;
-            match (read, serde_json::from_str::<Said>(&first)) {
-                (Ok(_), Ok(Said::Ready)) => Ok(reading),
-                (Ok(_), Ok(Said::Failed { reason })) => Err(reason),
-                (Ok(0), _) => Err("it closed before it opened".to_string()),
-                (Err(_), _) => Err("it did not open in time".to_string()),
-                _ => Err("it said something unreadable".to_string()),
-            }
-        })();
-        match heard {
+        match hear(&ours) {
             Ok(reading) => Ok(Started {
                 child,
                 channel: ours,
@@ -657,6 +646,25 @@ fn row(id: u64, open: &Open) -> PreviewRow {
     }
 }
 
+/// The preview's first word on `ours`: ready, or why it could not open.
+fn hear(ours: &UnixStream) -> Result<BufReader<UnixStream>, String> {
+    let mut reading = BufReader::new(ours.try_clone().map_err(|e| e.to_string())?);
+    let mut first = String::new();
+    let read = reading.read_line(&mut first);
+    match (read, serde_json::from_str::<Said>(&first)) {
+        // Cleared only for a preview still there: on one that has gone it fails (EINVAL),
+        // and would hide the reason it gave.
+        (Ok(_), Ok(Said::Ready)) => match ours.set_read_timeout(None) {
+            Ok(()) => Ok(reading),
+            Err(_) => Err("it closed as it opened".to_string()),
+        },
+        (Ok(_), Ok(Said::Failed { reason })) => Err(reason),
+        (Ok(0), _) => Err("it closed before it opened".to_string()),
+        (Err(_), _) => Err("it did not open in time".to_string()),
+        _ => Err("it said something unreadable".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -735,6 +743,21 @@ mod tests {
             .open_with("https://example.com", Stdio::null())
             .is_err());
         assert!(previews.list().is_empty());
+    }
+
+    #[test]
+    fn a_preview_that_says_why_and_exits_at_once_is_heard_after_it_has_gone() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        ours.set_read_timeout(Some(READY_WAIT)).unwrap();
+        (&theirs)
+            .write_all(b"{\"said\":\"failed\",\"reason\":\"WebKit would not take the rules\"}\n")
+            .unwrap();
+        // Gone before the host reads: what a preview that fails at once looks like.
+        drop(theirs);
+        assert_eq!(
+            hear(&ours).err().as_deref(),
+            Some("WebKit would not take the rules")
+        );
     }
 
     #[test]
