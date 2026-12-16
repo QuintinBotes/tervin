@@ -1758,8 +1758,11 @@ impl AppState {
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
         let worktree = thread_id.and_then(|id| {
-            self.thread_worktree(id)
-                .or_else(|| self.placing.read().get(id).cloned())
+            // Both read under the one guard: registration moves an entry from `placing` to
+            // `worktrees`, and two separate reads could miss it in both (#625 review).
+            let registered = self.worktrees.read();
+            let found = registered.get(id).cloned();
+            found.or_else(|| self.placing.read().get(id).cloned())
         });
         let ground = rules_engine::Ground {
             cwd: cwd.to_string(),

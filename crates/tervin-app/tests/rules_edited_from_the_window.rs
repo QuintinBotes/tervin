@@ -1180,3 +1180,58 @@ fn a_trigger_in_a_threads_worktree_meets_the_rules_of_its_repository() {
         result.decision
     );
 }
+
+/// A checkout inside a Thread's worktree keeps its own restrictions when the worktree stands in
+/// its repository: both places' files are read (#626 review).
+#[test]
+fn a_checkout_inside_a_worktree_keeps_its_own_denies() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let vendor = worktree_of(&ws, &project, "t4").join("vendor");
+    std::fs::create_dir_all(vendor.join(".git")).unwrap();
+    std::fs::create_dir_all(vendor.join(".tervin")).unwrap();
+    std::fs::write(
+        vendor.join(".tervin/policy.yaml"),
+        "rules:\n  - name: No releases\n    match: prefix\n    prefix: make release\n    effect: deny\n    reason: Released by hand.\n",
+    )
+    .unwrap();
+    assert_eq!(tried_at(&ws, "make release", &vendor), "deny");
+}
+
+/// A worktree registered under a linked spelling of its path still stands in its repository
+/// when its rules are first read (#625 review).
+#[test]
+fn a_worktree_named_through_a_link_meets_its_repositorys_rules() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let checkout = ws.home.path().join("worktrees").join("t5");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let link = ws.home.path().join("linked");
+    std::os::unix::fs::symlink(&checkout, &link).unwrap();
+    let thread = tervin_core::ThreadId::new();
+    ws.state.worktrees.write().insert(
+        thread.clone(),
+        tervin_app::state::ThreadWorktree {
+            path: link.clone(),
+            cwd: link,
+            repo: project,
+            branch: "tervin/t5".to_string(),
+        },
+    );
+    // As the arbiter places a request: by its Thread, at the directory the agent names.
+    let at = std::fs::canonicalize(checkout)
+        .unwrap()
+        .display()
+        .to_string();
+    let mut ctx = rules_engine::ActionContext::external("t", at.clone());
+    ctx.ground = ws.state.ground_for(Some(&thread), &at);
+    let preview = tervin_app::commands::preview_line(
+        &ws.state.rules,
+        &shell_integration::ShellAliases::default(),
+        "rm -rf dist",
+        &ctx,
+    );
+    assert_eq!(preview.decision, "deny");
+}
