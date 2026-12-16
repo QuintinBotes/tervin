@@ -986,6 +986,10 @@ export default function App() {
       api.on<api.TriggersSuppressed>(api.TRIGGERS_SUPPRESSED_EVENT, () => {
         store().pushNotice(t("app.trigger.suppressed"));
       }),
+      // The loop guard turned a trigger off; the host's sentence names it and says why.
+      api.on<api.TriggerTripped>(api.TRIGGER_TRIPPED_EVENT, (tripped) => {
+        store().pushNotice(tripped.sentence);
+      }),
       // The OS light/dark setting moved. Tauri's own event rather than one of Tervin's,
       // emitted per window from the platform's appearance notification — and it only
       // arrives because `tauri.conf.json` no longer pins the window's theme, which

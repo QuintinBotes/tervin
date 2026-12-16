@@ -269,6 +269,15 @@ themselves stay in the `.tervin/` panel beside the pattern that would fire them.
 trigger that only reports is not held back, because saying so runs nothing and sends
 nothing.
 
+**A trigger that fires itself again turns itself off.** A `run` or `start_thread` is
+carried out at most once per Block, and at most for ten Blocks a minute per trigger: the
+eleventh is not carried out, the trigger is switched off where it is stored, the rail and
+its row in Settings say so with the minute it happened, and the audit has a row for it.
+That is what a trigger whose command prints its own pattern, or whose Thread runs a command
+that does, reaches; a build that fails ten times a minute does not. Only a person turns it
+on again. A project's own trigger is held off for the rest of the session instead, because
+Tervin does not write `.tervin/`.
+
 Triggers are written in Settings › Agents › Triggers. A trigger's `run` action goes to
 Tervin
 Rules with the trigger as the actor rather than you, for the same reason: nobody typed

@@ -108,6 +108,15 @@ const MAX_FIRES_PER_WINDOW: u32 = 1_000;
 /// The window [`MAX_FIRES_PER_WINDOW`] is counted over.
 const FIRE_WINDOW: Duration = Duration::from_secs(1);
 
+/// How many times a minute one trigger's `run` or `start_thread` may be carried out
+/// before it turns itself off.
+///
+/// D:1449's number, the one `tervin_work::RULE_MOVES_PER_CHANGE` also holds. Counted per
+/// Block the action is carried out for, because a trigger acts once per Block however many
+/// of its lines match: what reaches eleven Blocks in a minute is a trigger whose action
+/// makes it fire again, directly or through another trigger or an agent it started.
+pub const LOOP_GUARD_PER_MINUTE: u32 = 10;
+
 /// Where a trigger came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,6 +183,10 @@ pub struct Trigger {
     pub enabled: bool,
     pub actions: Vec<TriggerAction>,
     pub source: TriggerSource,
+    /// When the loop guard turned this trigger off, read only while it is off: a person
+    /// turning it on again is the answer to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tripped: Option<tervin_core::Timestamp>,
 }
 
 impl Trigger {
@@ -186,6 +199,7 @@ impl Trigger {
             enabled: true,
             actions: Vec::new(),
             source: TriggerSource::Global,
+            tripped: None,
         }
     }
 
@@ -311,6 +325,11 @@ impl TriggerProblem {
             TriggerTrouble::SetTooLarge { detail } => {
                 format!("{name} did not fit alongside the other triggers: {detail}")
             }
+            TriggerTrouble::LoopGuard { at } => format!(
+                "{name} turned itself off at {}: its action was carried out {LOOP_GUARD_PER_MINUTE} times within a minute, and the {}th was not. A trigger whose action makes it fire again stops here; turn it on again once it no longer does.",
+                at.with_timezone(&chrono::Local).format("%H:%M"),
+                LOOP_GUARD_PER_MINUTE + 1
+            ),
         }
     }
 }
@@ -356,6 +375,8 @@ pub enum TriggerTrouble {
     OverCap { limit: usize },
     /// Compiled on its own and did not fit alongside the rest of the set.
     SetTooLarge { detail: String },
+    /// Turned off by the loop guard at `at`; see [`LOOP_GUARD_PER_MINUTE`].
+    LoopGuard { at: tervin_core::Timestamp },
 }
 
 /// A compiled trigger set: what `RegexSet` scans, and the individual patterns that
@@ -401,8 +422,12 @@ impl CompiledTriggers {
         let mut accepted: Vec<Compiled> = Vec::new();
 
         for trigger in triggers {
-            // A trigger switched off is not a problem, it is a trigger switched off.
+            // A trigger switched off is not a problem, it is a trigger switched off,
+            // unless the loop guard is what switched it off.
             if !trigger.enabled {
+                if let Some(at) = trigger.tripped {
+                    problems.push(problem(trigger, TriggerTrouble::LoopGuard { at }));
+                }
                 continue;
             }
             if accepted.len() >= MAX_TRIGGERS {

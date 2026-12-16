@@ -145,9 +145,9 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 
 ## Phase 11: E4, the output trigger loop guard
 
-- [ ] T073 [BLOCKED: spec 012 T032] Failing tests beside the `TriggerFired` handling in `crates/tervin-app/src/commands.rs`: `a_trigger_firing_more_than_the_guard_allows_in_a_minute_is_switched_off`, `the_switched_off_trigger_carries_a_problem_naming_the_count_and_the_minute`, `the_guard_never_switches_a_trigger_on`. Waits for 012's `LOOP_GUARD_PER_MINUTE`, so there is one number.
-- [ ] T074 [BLOCKED: spec 012 T032] Implement: count dispatches per trigger id per minute where `BlockEvent::TriggerFired` is handled (`commands.rs:1463`); on a trip set `enabled = false` through the existing trigger save path and add a `TriggerProblem`. T073 passes.
-- [ ] T075 [UI: after 048 phase 7] Failing test then implementation in the Triggers overlay's dom test (`ui/src/components/Triggers.tsx`, as 048 T096 redraws it): `a_tripped_trigger_reads_off_with_its_problem`.
+- [x] T073 (fix-security-19: in `crates/tervin-app/tests/triggers_store.rs`, beside `a_trigger_matching_many_lines_of_one_block_or_acting_slowly_keeps_working`; the number is `block_engine::trigger::LOOP_GUARD_PER_MINUTE`, D:1449's 10, counted per Block) Failing tests beside the `TriggerFired` handling in `crates/tervin-app/src/commands.rs`: `a_trigger_firing_more_than_the_guard_allows_in_a_minute_is_switched_off`, `the_switched_off_trigger_carries_a_problem_naming_the_count_and_the_minute`, `the_guard_never_switches_a_trigger_on`. Waits for 012's `LOOP_GUARD_PER_MINUTE`, so there is one number.
+- [x] T074 (fix-security-19: `AppState::guard_dispatch` and `switch_off_tripped`, `Trigger::tripped`, `TriggerTrouble::LoopGuard`, `trigger://tripped` to the rail, an audit row; a project's trigger is held for the session instead) Implement: count dispatches per trigger id per minute where `BlockEvent::TriggerFired` is handled (`commands.rs:1463`); on a trip set `enabled = false` through the existing trigger save path and add a `TriggerProblem`. T073 passes.
+- [x] T075 (fix-security-19: `ui/src/components/triggers.tripped.dom.test.tsx`, passing on the overlay as drawn today once the host lists the problem; the rail's notice in `app.triggers.dom.test.tsx`) Failing test then implementation in the Triggers overlay's dom test (`ui/src/components/Triggers.tsx`, as 048 T096 redraws it): `a_tripped_trigger_reads_off_with_its_problem`.
 
 ---
 

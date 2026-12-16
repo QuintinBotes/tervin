@@ -4109,6 +4109,8 @@ export interface Trigger {
   enabled: boolean;
   actions: TriggerAction[];
   source: TriggerSourceKind;
+  /** When the loop guard turned it off; read only while it is off. */
+  tripped?: string | null;
 }
 
 /** A trigger that is stored and not running, with the host's sentence saying why. */
@@ -4299,6 +4301,18 @@ export interface TriggersSuppressed {
 }
 
 export const TRIGGERS_SUPPRESSED_EVENT = "trigger://suppressed";
+
+/**
+ * A trigger the loop guard turned off: its action was carried out more times in a minute
+ * than the guard allows, so it is firing itself again. The sentence is the host's.
+ */
+export interface TriggerTripped {
+  paneId: string;
+  triggerId: string;
+  sentence: string;
+}
+
+export const TRIGGER_TRIPPED_EVENT = "trigger://tripped";
 
 /**
  * The user's own triggers, the project's, and how much of the two is running.

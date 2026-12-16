@@ -90,6 +90,7 @@ fn named(id: &str, name: &str, pattern: &str) -> Trigger {
         enabled: true,
         actions: vec![TriggerAction::Highlight],
         source: TriggerSource::Global,
+        tripped: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn a_trigger_set_survives_a_restart_unchanged() {
                 },
             ],
             source: TriggerSource::Global,
+            tripped: None,
         },
         Trigger {
             id: "t_off".to_string(),
@@ -124,6 +126,7 @@ fn a_trigger_set_survives_a_restart_unchanged() {
             enabled: false,
             actions: vec![TriggerAction::Capture],
             source: TriggerSource::Global,
+            tripped: None,
         },
     ];
 
@@ -604,5 +607,170 @@ fn a_trigger_deleted_in_another_process_stops_here_too() {
             "a trigger deleted in another process is still matching here"
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+// ------------------------------------------------------------- the loop guard (016 T073)
+
+fn runs(id: &str, name: &str) -> Trigger {
+    Trigger {
+        actions: vec![TriggerAction::Run {
+            command: "cargo build".to_string(),
+        }],
+        ..named(id, name, "error")
+    }
+}
+
+/// Dispatch `trigger` once for each of `blocks` new Blocks, all inside one second.
+fn dispatch(
+    state: &AppState,
+    trigger: &Trigger,
+    blocks: std::ops::Range<u32>,
+    at: std::time::Instant,
+) -> Vec<state::LoopGuard> {
+    blocks
+        .map(|n| {
+            let block = tervin_core::BlockId::from_external(format!("blk_{n}"));
+            state.guard_dispatch(trigger, None, &block, at)
+        })
+        .collect()
+}
+
+#[test]
+fn a_trigger_firing_more_than_the_guard_allows_in_a_minute_is_switched_off() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let looping = runs("t_loop", "Rebuild on error");
+    let other = runs("t_other", "Other");
+    state
+        .save_triggers(&[looping.clone(), other.clone()])
+        .expect("a trigger set saves");
+    let at = std::time::Instant::now();
+
+    let limit = block_engine::trigger::LOOP_GUARD_PER_MINUTE;
+    let answers = dispatch(&state, &looping, 0..limit, at);
+    assert!(
+        answers.iter().all(|a| *a == state::LoopGuard::Pass),
+        "{answers:?}"
+    );
+    let tripped = state.guard_dispatch(
+        &looping,
+        None,
+        &tervin_core::BlockId::from_external("blk_eleventh"),
+        at,
+    );
+    assert!(
+        matches!(tripped, state::LoopGuard::Tripped { .. }),
+        "{tripped:?}"
+    );
+    state.switch_off_tripped(&looping, tervin_core::now());
+
+    // Off where it is stored and where it is matched, and held meanwhile; the other
+    // trigger goes on acting.
+    let (stored, _) = state::read_triggers(&state.store).unwrap();
+    let stored_loop = stored.iter().find(|t| t.id == "t_loop").unwrap();
+    assert!(!stored_loop.enabled, "{stored:?}");
+    assert!(stored_loop.tripped.is_some(), "{stored:?}");
+    assert!(stored.iter().find(|t| t.id == "t_other").unwrap().enabled);
+    assert!(state.triggers().compiled.trigger_by_id("t_loop").is_none());
+    assert_eq!(
+        dispatch(&state, &looping, 100..101, at),
+        vec![state::LoopGuard::Held]
+    );
+    assert_eq!(
+        dispatch(&state, &other, 0..1, at),
+        vec![state::LoopGuard::Pass]
+    );
+
+    // And the audit says Tervin did it.
+    let audit = state.store.recent_audit(50).unwrap();
+    assert!(
+        audit
+            .iter()
+            .any(|row| row.actor == "trigger “Rebuild on error”"
+                && row.action == "loop guard"
+                && row.decision.as_deref() == Some("off")),
+        "{audit:?}"
+    );
+}
+
+#[test]
+fn the_switched_off_trigger_carries_a_problem_naming_the_count_and_the_minute() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let looping = runs("t_loop", "Rebuild on error");
+    state.save_triggers(std::slice::from_ref(&looping)).unwrap();
+    let at = tervin_core::now();
+    state.switch_off_tripped(&looping, at);
+
+    let active = state.triggers();
+    let problem = active
+        .problems
+        .iter()
+        .find(|p| p.id == "t_loop")
+        .unwrap_or_else(|| panic!("no problem for the tripped trigger: {:?}", active.problems));
+    let sentence = problem.sentence();
+    let minute = at.with_timezone(&chrono::Local).format("%H:%M").to_string();
+    assert!(sentence.contains(&minute), "{sentence}");
+    assert!(sentence.contains("10 times within a minute"), "{sentence}");
+    assert!(sentence.contains("11th"), "{sentence}");
+}
+
+#[test]
+fn the_guard_never_switches_a_trigger_on() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let looping = runs("t_loop", "Rebuild on error");
+    let off = Trigger {
+        enabled: false,
+        ..runs("t_off", "Off by hand")
+    };
+    // Switched off by the person after the trip and before the guard's write.
+    let looping_off = Trigger {
+        enabled: false,
+        ..looping.clone()
+    };
+    state.save_triggers(&[looping_off, off]).unwrap();
+    state.switch_off_tripped(&looping, tervin_core::now());
+
+    let (stored, _) = state::read_triggers(&state.store).unwrap();
+    assert!(stored.iter().all(|t| !t.enabled), "{stored:?}");
+    // A trigger the person turned off is theirs, not the guard's.
+    assert!(stored.iter().all(|t| t.tripped.is_none()), "{stored:?}");
+
+    // Nor does the minute passing turn a tripped trigger back on.
+    let at = std::time::Instant::now();
+    let limit = block_engine::trigger::LOOP_GUARD_PER_MINUTE;
+    dispatch(&state, &looping, 0..limit + 1, at);
+    let later = at + std::time::Duration::from_secs(600);
+    assert_eq!(
+        dispatch(&state, &looping, 500..501, later),
+        vec![state::LoopGuard::Held]
+    );
+}
+
+#[test]
+fn a_trigger_matching_many_lines_of_one_block_or_acting_slowly_keeps_working() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let busy = runs("t_busy", "Build failed");
+    state.save_triggers(std::slice::from_ref(&busy)).unwrap();
+    let at = std::time::Instant::now();
+    let block = tervin_core::BlockId::from_external("blk_one");
+    for _ in 0..200 {
+        assert_eq!(
+            state.guard_dispatch(&busy, None, &block, at),
+            state::LoopGuard::Pass
+        );
+    }
+    // Ten a minute, for ten minutes, once that Block's minute is over.
+    for n in 0..100u32 {
+        let when = at + std::time::Duration::from_secs(60 + u64::from(n) * 6);
+        let block = tervin_core::BlockId::from_external(format!("blk_slow_{n}"));
+        assert_eq!(
+            state.guard_dispatch(&busy, None, &block, when),
+            state::LoopGuard::Pass,
+            "dispatch {n}"
+        );
     }
 }
