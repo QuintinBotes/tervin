@@ -777,14 +777,8 @@ pub struct RoleDraft {
     #[serde(default)]
     pub glyph: Option<RoleGlyph>,
     pub default_mode: ExecutionMode,
-    /// What the Role would be told at launch, stored verbatim.
-    ///
-    /// **Round-tripped and composed into nothing in this build**, which is ruling R14.
-    /// `launch_prompt` writes "Role path: unavailable (roles are stored in the board
-    /// database)" and `LaunchRole` does not carry this field, so the editor that writes it
-    /// says beside the box that a launch does not yet read it. Saving the text and
-    /// admitting that is the honest half; an editable box that silently changes nothing is
-    /// the fake parity the design rules reject by name.
+    /// What the Role is told at launch, stored verbatim: `launch_prompt` ends with it, so
+    /// the preview shows it before consent and the Ledger seals it.
     #[serde(default)]
     pub instructions: String,
     /// When this Role hands off, and to whom. Read by the launch preview's pattern
@@ -5675,6 +5669,7 @@ pub fn preview_launch(
         &branch,
         task.port,
         review_note.as_deref(),
+        role.as_ref(),
     );
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
@@ -5737,6 +5732,10 @@ pub fn preview_launch(
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each is one line of the prompt, and the preview and the launch pass their own."
+)]
 fn launch_prompt(
     task: &Task,
     criteria: &[Criterion],
@@ -5745,10 +5744,15 @@ fn launch_prompt(
     branch: &str,
     port: Option<u16>,
     review_note: Option<&str>,
+    role: Option<&Role>,
 ) -> String {
     // The accepted default is a whitelist, not the Task body or a Spec attachment.
-    // Roles are SQLite rows today, so a role-file path would be an invented file.
-    let mut prompt = format!("Task: {}: {}\nSpec path: {}\nRole path: unavailable (roles are stored in the board database)\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
+    // The name as a JSON string, so no Role's name can read as `none` or as another line.
+    let role_line = role.map_or_else(
+        || "none".to_string(),
+        |role| serde_json::Value::from(role.name.as_str()).to_string(),
+    );
+    let mut prompt = format!("Task: {}: {}\nSpec path: {}\nRole: {role_line}\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
         criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch,
         port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()));
     // This is the person's explicit Send back note, displayed again in launch
@@ -5756,6 +5760,11 @@ fn launch_prompt(
     if let Some(note) = review_note {
         prompt.push_str("\nReview note: ");
         prompt.push_str(note);
+    }
+    // Last, so nothing after the person's text can be imitated by it.
+    if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
+        prompt.push_str("\nRole instructions (verbatim, to the end of this prompt):\n");
+        prompt.push_str(&role.instructions);
     }
     prompt
 }
@@ -5876,16 +5885,36 @@ pub fn attempt_launch<T>(
             "The approved notes about this project changed since the preview. Preview again.",
         ));
     }
-    // A Role tightened since the preview holds its next Thread, which is this one.
+    // A Role tightened since the preview holds its next Thread, which is this one. One whose
+    // name or text changed would launch under words the person no longer sees in Settings.
+    // A loosened one launches at the level the preview showed.
     if let Some(shown) = &prepared.role {
         let stored = board
             .role(&shown.project_root, &shown.id)
-            .map_err(|e| CommandError::new("board_unreadable", e))?;
-        if stored.is_some_and(|stored| stored.permission > shown.permission) {
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .ok_or_else(|| {
+                CommandError::new("launch_unmet", "The selected role no longer exists.")
+            })?;
+        if stored.permission > shown.permission {
             return Err(CommandError::new(
                 "stale_preview",
                 format!(
                     "The Role {} is stricter than this preview showed. Preview again.",
+                    shown.name
+                ),
+            ));
+        }
+        if (
+            &stored.name,
+            &stored.instructions,
+            stored.glyph,
+            &stored.colour,
+        ) != (&shown.name, &shown.instructions, shown.glyph, &shown.colour)
+        {
+            return Err(CommandError::new(
+                "stale_preview",
+                format!(
+                    "The Role {} changed since this preview. Preview again.",
                     shown.name
                 ),
             ));
@@ -6061,6 +6090,7 @@ pub fn attempt_launch<T>(
             &view.branch,
             Some(port),
             prepared.review_note.as_deref(),
+            prepared.role.as_ref(),
         ));
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());

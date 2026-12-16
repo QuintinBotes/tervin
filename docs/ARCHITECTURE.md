@@ -450,9 +450,11 @@ refuse it (the tier no longer offered, the daemon behind the pinned socket anoth
 gone, the checkout resolving elsewhere) but never composes another. The preview carries
 `Located` itself and its own note, preserving an unproven installation as distinct from an
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
-Task body or implicit file attachments. Role rows currently have no role-file path, which the
-preview says explicitly; choosing a role records metadata without pretending its instructions
-were delivered. The notes path is `.tervin/memory/<project>.md`. Approved notes
+Task body or implicit file attachments. The prompt names the Role as a JSON string, or `Role:
+none`, and ends with the Role's instructions verbatim, so the preview shows them before consent,
+the Run seals them, and every host receives them as the first turn's text, never as a flag or a
+shell word. A Role whose name, text, tile or colour changed since the preview, or that is gone,
+stops the launch. The notes path is `.tervin/memory/<project>.md`. Approved notes
 about the project are rendered into the worktree there before the agent starts, the preview lists
 the file among what the launch writes, and the prompt's line says how many notes it holds, or that
 there are none. No note's text is in the prompt. Notes that changed since the preview stop the

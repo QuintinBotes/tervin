@@ -5965,12 +5965,8 @@ export interface Role {
   glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
   /**
-   * What the Role would be told at launch.
-   *
-   * **Stored and composed into nothing in this build**, which is ruling R14: the launch
-   * prompt says "Role path: unavailable (roles are stored in the board database)" and
-   * `LaunchRole` does not carry this field. The editor that writes it says so beside the
-   * box, because a field that silently changes nothing is fake parity.
+   * What the Role is told at launch: the launch prompt ends with it verbatim, so the
+   * preview the person consents to shows it and the Ledger seals it.
    */
   instructions: string;
   /** Read by the launch preview's pattern sentence; nothing proposes or launches a handoff from them. */
