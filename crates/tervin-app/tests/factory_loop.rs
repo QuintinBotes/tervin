@@ -416,7 +416,10 @@ fn a_task_cannot_be_marked_complete_until_each_of_its_checks_has_passed() {
     let refused = |subject| world.complete(&thread, subject).unwrap().unwrap();
 
     let before = refused("write the retry");
-    assert!(before.contains("\"touch one\" has not run"), "{before}");
+    assert!(
+        before.contains("no result for this Task's check \"touch one\""),
+        "{before}"
+    );
     world.run(once());
     let failed = refused("write the retry");
     assert!(failed.contains("\"sh two.sh\" did not pass"), "{failed}");

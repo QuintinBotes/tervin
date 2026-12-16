@@ -1555,7 +1555,8 @@ async fn handle_inbound_control(
 
 /// Turn one gate decision into timeline events.
 ///
-/// A refusal produces two rows, not one: what was asked, and what Tervin answered.
+/// A refused tool call produces two rows, not one: what was asked, and what Tervin answered.
+/// A refused completion is one row, because nobody was asked anything.
 /// A denial with no visible request would read as Tervin blocking something out of
 /// nowhere, and the pair is what makes it reviewable.
 ///
