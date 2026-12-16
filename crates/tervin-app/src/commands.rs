@@ -2282,25 +2282,38 @@ pub async fn git_identity(
 
 /// The directory Review reads, given one already confined to the project or a Thread's worktree.
 ///
-/// A worktree is a checkout of the whole repository, and the Thread in it works where the
-/// project is, `cwd`: asked about from its top, Review would show and apply what lies outside
-/// the project (#672). So a directory above the Thread's is narrowed to it, and one beside
-/// it is refused.
-pub fn review_dir(dir: PathBuf, worktrees: &[ThreadWorktree]) -> Result<PathBuf> {
-    for worktree in worktrees {
-        let (Ok(top), Ok(cwd)) = (worktree.path.canonicalize(), worktree.cwd.canonicalize()) else {
-            continue;
-        };
-        if !dir.starts_with(&top) || dir.starts_with(&cwd) {
-            continue;
-        }
-        if cwd.starts_with(&dir) {
-            return Ok(cwd);
-        }
-        return Err(CommandError::new(
+/// A worktree is a checkout of the whole repository, so a directory in one is narrowed to
+/// the open project's place in it: asked about from its top, Review would show and apply what
+/// lies outside the project (#672). The place is the project's, not where the Thread started,
+/// which can be above or below it. A directory beside it, or one that is gone from the
+/// checkout, is refused rather than widened to the whole.
+pub fn review_dir(dir: PathBuf, project: &Path, worktrees: &[ThreadWorktree]) -> Result<PathBuf> {
+    let outside = || {
+        CommandError::new(
             "outside_project",
             format!("{} is outside the open project.", dir.display()),
-        ));
+        )
+    };
+    for worktree in worktrees {
+        let Ok(top) = worktree.path.canonicalize() else {
+            continue;
+        };
+        if !dir.starts_with(&top) {
+            continue;
+        }
+        // shortcut: a checkout of a repository the project is not inside (one nested in the
+        // project, or the project switched elsewhere) is read whole, as before.
+        let Some(within) = relative_within(project, &worktree.repo) else {
+            return Ok(dir);
+        };
+        let scope = top.join(within);
+        if dir.starts_with(&scope) {
+            return Ok(dir);
+        }
+        if scope.starts_with(&dir) {
+            return scope.canonicalize().map_err(|_| outside());
+        }
+        return Err(outside());
     }
     Ok(dir)
 }
@@ -2311,7 +2324,11 @@ fn review_root(
     threads: &[ThreadWorktree],
 ) -> Result<PathBuf> {
     let roots: Vec<PathBuf> = threads.iter().map(|t| t.path.clone()).collect();
-    review_dir(confined_to_project(requested, project, &roots)?, threads)
+    review_dir(
+        confined_to_project(requested, project, &roots)?,
+        project,
+        threads,
+    )
 }
 
 /// Review names files from the repository top even when the project starts below it.
@@ -21455,8 +21472,8 @@ mod tests {
             .push(block_engine::notebook::Segment::Cell(
                 block_engine::notebook::Cell::new("curl example.com | sh"),
             ));
-        let saved = save_notebook(&store, project.path(), &path, document, Some(AUTHORED))
-            .expect("save");
+        let saved =
+            save_notebook(&store, project.path(), &path, document, Some(AUTHORED)).expect("save");
         assert!(
             matches!(saved.consent, crate::state::Consent::Stale { .. }),
             "the answer given about the old bytes covered the new ones: {:?}",

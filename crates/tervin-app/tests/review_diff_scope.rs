@@ -131,14 +131,17 @@ fn a_thread_worktree_of_a_subdirectory_project_is_diffed_as_the_project() {
     let tree = tree.canonicalize().unwrap();
     std::fs::write(tree.join("private.txt"), "secret\n").unwrap();
     std::fs::write(tree.join("docs/a.txt"), "two\n").unwrap();
+    // Started below the project: the project's place still decides, not the Thread's.
+    std::fs::create_dir(tree.join("docs/api")).unwrap();
     let thread = ThreadWorktree {
         path: tree.clone(),
-        cwd: tree.join("docs"),
+        cwd: tree.join("docs/api"),
         repo,
         branch: "tervin/t".into(),
     };
     let git = GitService::new();
-    let root = review_dir(tree.clone(), std::slice::from_ref(&thread)).expect("the thread's");
+    let root =
+        review_dir(tree.clone(), &project, std::slice::from_ref(&thread)).expect("the thread's");
     let paths: BTreeSet<String> = review_diff(&git, &root, DiffMode::WorkingTree, None)
         .expect("a diff")
         .into_iter()
@@ -154,7 +157,10 @@ fn a_thread_worktree_of_a_subdirectory_project_is_diffed_as_the_project() {
     assert!(answer.is_err(), "private.txt was read: {answer:?}");
     // A directory of the worktree beside the Thread's is not the project either.
     std::fs::create_dir(tree.join("other")).unwrap();
-    assert!(review_dir(tree.join("other"), &[thread]).is_err());
+    assert!(review_dir(tree.join("other"), &project, std::slice::from_ref(&thread)).is_err());
+    // With the project's directory gone from the checkout, the top is not read instead.
+    std::fs::remove_dir_all(tree.join("docs")).unwrap();
+    assert!(review_dir(tree.clone(), &project, &[thread]).is_err());
 }
 
 /// `docs/shared` links to a sibling of the project: the untracked fallback must not read
