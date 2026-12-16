@@ -7,7 +7,7 @@
  */
 
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { ReachSection } from "../../design/tervin/ReviewGit";
 import { useReach } from "./useReach";
@@ -57,4 +57,24 @@ it("the project is asked for as null, and a refusal says which and draws no resu
 it("is not offered where no checkout is on screen", () => {
   render(<Harness root={null} />);
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("only the latest press is drawn, and clearing drops what was drawn", async () => {
+  let settleFirst!: (value: api.ProofmeshReach) => void;
+  const asked = vi.spyOn(api, "proofmeshReach")
+    .mockReturnValueOnce(new Promise((resolve) => { settleFirst = resolve; }))
+    .mockResolvedValueOnce({ ...REACH, snapshot: "snap_new" });
+  let reach!: ReturnType<typeof useReach>;
+  function Held() { reach = useReach("/wt/thr_1"); return <ReachSection reach={reach} />; }
+  render(<Held />);
+  act(() => reach.clear());
+  fireEvent.click(screen.getByRole("button", { name: /Check what this change reaches/ }));
+  act(() => reach.clear());
+  fireEvent.click(screen.getByRole("button", { name: /Check what this change reaches/ }));
+  expect(asked).toHaveBeenCalledTimes(2);
+  expect((await screen.findByTestId("review-reach-banner")).textContent).toContain("snap_new");
+  await act(async () => settleFirst({ ...REACH, snapshot: "snap_old" }));
+  expect(screen.getByTestId("review-reach-banner").textContent).toContain("snap_new");
+  act(() => reach.clear());
+  expect(screen.queryByTestId("review-reach-banner")).toBeNull();
 });

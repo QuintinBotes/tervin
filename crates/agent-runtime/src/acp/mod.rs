@@ -860,6 +860,12 @@ impl AgentRuntime for AcpRuntime {
     }
 
     fn mcp_offer(&self, server: &crate::mcp::OfferedServer) -> Option<String> {
+        // mcp.json's own server of that name wins at launch, so the preview could not show
+        // what the agent would get.
+        let (mcp, _) = crate::mcp::McpConfig::load();
+        if mcp.enabled().any(|(name, _)| *name == server.name) {
+            return None;
+        }
         Some(format!("mcpServers in session/new: {}", server.acp_entry()))
     }
 

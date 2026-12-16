@@ -411,7 +411,7 @@ fn relative(path: &Path, root: &Path) -> Option<String> {
 /// rolls up as it does a graph file's. Everything else it exported is counted, not drawn.
 pub fn read_proofmesh_export(root: &Path, dir: &Path, max_bytes: u64) -> Result<CodeMap, String> {
     let meta: serde_json::Value =
-        serde_json::from_slice(&read_bounded(&dir.join("metadata.json"), 64 * 1024)?)
+        serde_json::from_slice(&read_export_file(dir, "metadata.json", 64 * 1024)?)
             .map_err(|_| "Proofmesh's export has no metadata Tervin can read.".to_string())?;
     let said = |key: &str| {
         meta[key]
@@ -437,10 +437,9 @@ pub fn read_proofmesh_export(root: &Path, dir: &Path, max_bytes: u64) -> Result<
         ..Origin::default()
     };
 
-    let bytes = read_bounded(&dir.join("edges.csv"), max_bytes)?;
-    let text = String::from_utf8_lossy(&bytes);
-    let mut lines = text.lines();
-    let header = csv_fields(lines.next().unwrap_or_default());
+    let bytes = read_export_file(dir, "edges.csv", max_bytes)?;
+    let mut records = csv_records(&String::from_utf8_lossy(&bytes)).into_iter();
+    let header = records.next().unwrap_or_default();
     let column = |name: &str| header.iter().position(|h| h == name);
     let (Some(source), Some(target), Some(kind), Some(resolution)) = (
         column("source"),
@@ -451,8 +450,7 @@ pub fn read_proofmesh_export(root: &Path, dir: &Path, max_bytes: u64) -> Result<
         return Err("Proofmesh's export is not one Tervin can read.".into());
     };
     let mut pairs: BTreeMap<(String, String), u64> = BTreeMap::new();
-    for line in lines {
-        let row = csv_fields(line);
+    for row in records {
         let field = |i: usize| row.get(i).map_or("", String::as_str);
         let file = |i: usize| {
             field(i)
@@ -490,13 +488,21 @@ pub fn read_proofmesh_export(root: &Path, dir: &Path, max_bytes: u64) -> Result<
     Ok(map)
 }
 
-/// One CSV record's fields, quotes taken off and `""` read as one quote.
-///
-/// shortcut: one record per line; a field holding a line break splits its record, which
-/// Proofmesh's paths, kinds and ids never do. Read records properly if an export ever has one.
-fn csv_fields(line: &str) -> Vec<String> {
-    let (mut fields, mut field) = (Vec::new(), String::new());
-    let (mut quoted, mut chars) = (false, line.chars().peekable());
+/// One file of the export, read only where it is a regular file: a link out of the directory
+/// or a pipe that would never answer is refused by name.
+fn read_export_file(dir: &Path, name: &str, max: u64) -> Result<Vec<u8>, String> {
+    let path = dir.join(name);
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => read_bounded(&path, max),
+        _ => Err(format!("Proofmesh's export has no {name} Tervin can read.")),
+    }
+}
+
+/// CSV records, quotes taken off, `""` read as one quote, and a line break inside quotes kept
+/// in its field: a file name may hold one.
+fn csv_records(text: &str) -> Vec<Vec<String>> {
+    let (mut records, mut record, mut field) = (Vec::new(), Vec::new(), String::new());
+    let (mut quoted, mut chars) = (false, text.chars().peekable());
     while let Some(c) = chars.next() {
         match (c, quoted) {
             ('"', true) if chars.peek() == Some(&'"') => {
@@ -504,12 +510,20 @@ fn csv_fields(line: &str) -> Vec<String> {
                 field.push('"');
             }
             ('"', _) => quoted = !quoted,
-            (',', false) => fields.push(std::mem::take(&mut field)),
+            (',', false) => record.push(std::mem::take(&mut field)),
+            ('\r', false) => {}
+            ('\n', false) => {
+                record.push(std::mem::take(&mut field));
+                records.push(std::mem::take(&mut record));
+            }
             (c, _) => field.push(c),
         }
     }
-    fields.push(field);
-    fields
+    if !field.is_empty() || !record.is_empty() {
+        record.push(field);
+        records.push(record);
+    }
+    records
 }
 
 // ============================================================ graph file

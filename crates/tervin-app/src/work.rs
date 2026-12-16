@@ -6238,7 +6238,9 @@ pub fn proofmesh_row(
     (
         ProofmeshRow {
             available: true,
-            note: "Gives this agent Proofmesh's code-graph tools (read-only, local) for this launch only. Proofmesh answers from the project's last index, not this copy's uncommitted edits.".into(),
+            // What `proofmesh mcp` is, not what Tervin would like it to be: its core tools answer
+            // about every repository it knows, and a strict-freshness question starts an index.
+            note: "Gives this agent `proofmesh mcp` for this launch only: Proofmesh's core code-graph tools, local, with no network. They answer about every project Proofmesh knows, not only this one, and can start an index when asked for a current answer. Answers come from the last index, not this copy's uncommitted edits.".into(),
             adds: chosen.then_some(adds),
         },
         chosen.then_some(server),

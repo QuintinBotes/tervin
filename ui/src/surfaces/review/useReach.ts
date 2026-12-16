@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 
@@ -13,17 +13,29 @@ export function useReach(root: string | null) {
   const here = useWorkspace((s) => `${s.projectSwitches}\u0000${s.environment?.project_root ?? ""}\u0000${root ?? ""}`);
   const [answer, setAnswer] = useState<{ here: string; value: api.ProofmeshReach | null; problem: string | null } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
+  // Only the latest press is drawn: an earlier one answering late is about older commits.
+  const latest = useRef(0);
   const current = answer?.here === here ? answer : null;
   const reach = current?.value ?? null;
 
   function press() {
     if (root === null || asking === here) return;
     const asked = here;
+    const mine = ++latest.current;
     setAsking(asked);
     api.proofmeshReach(root || null).then(
-      (value) => setAnswer({ here: asked, value, problem: null }),
-      (error: unknown) => setAnswer({ here: asked, value: null, problem: describeError(error) }),
-    ).finally(() => setAsking((now) => (now === asked ? null : now)));
+      (value) => { if (mine === latest.current) setAnswer({ here: asked, value, problem: null }); },
+      (error: unknown) => {
+        if (mine === latest.current) setAnswer({ here: asked, value: null, problem: describeError(error) });
+      },
+    ).finally(() => { if (mine === latest.current) setAsking(null); });
+  }
+
+  /** Review was read again: what was drawn may be about commits that have moved. */
+  function clear() {
+    latest.current += 1;
+    setAnswer(null);
+    setAsking(null);
   }
 
   const banner = !reach ? null
@@ -35,6 +47,7 @@ export function useReach(root: string | null) {
     label: asking === here ? "Asking Proofmesh…" : "Check what this change reaches (Proofmesh)",
     busy: asking === here,
     onPress: press,
+    clear,
     problem: current?.problem ? `Proofmesh could not answer: ${current.problem}` : null,
     banner,
     range: reach ? `Commits ${short(reach.base)}..${short(reach.head)}.` : null,

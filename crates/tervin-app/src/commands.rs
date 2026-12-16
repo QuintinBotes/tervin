@@ -2564,8 +2564,8 @@ pub async fn git_conflicts(
 }
 
 /// What one checkout's committed change reaches and which tests reach it, per Proofmesh
-/// (#340). A press, never on opening Review: Proofmesh may index the head commit first. It
-/// runs nothing in the repository; Proofmesh's read commands never run its code.
+/// (#340). A press, never on opening Review: Proofmesh may index the head commit first, and
+/// runs git over the repository to do it, under the trust the person gave Proofmesh.
 #[tauri::command]
 pub async fn proofmesh_reach(
     state: State<'_, Arc<AppState>>,

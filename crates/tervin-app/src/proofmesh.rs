@@ -316,9 +316,24 @@ impl Proofmesh {
             deadline,
         )?;
 
+        // Proofmesh answers about the commits it was asked about, in the shape it documents, or
+        // the answer is no answer: a missing field read as zero would draw "no impact".
+        let data = &found["data"];
+        let same = |v: &Value| v["base"]["commit"] == base && v["head"]["commit"] == head;
+        let whole = data["changed"].is_array()
+            && ["changed_symbols", "dependents", "neither"]
+                .iter()
+                .all(|k| data["totals"][k].is_u64())
+            && tests["tests"].is_array()
+            && tests["incomplete"].is_array();
+        if !same(data) || !same(&tests) {
+            return Err(failed("its answer was about other commits"));
+        }
+        if !whole {
+            return Err(failed("its answer was not one Tervin can read"));
+        }
         let text = |v: &Value| tidy(v.as_str().unwrap_or_default());
         let number = |v: &Value| v.as_u64().unwrap_or_default();
-        let data = &found["data"];
         let mut neither = Vec::new();
         for changed in data["changed"].as_array().into_iter().flatten() {
             for dependent in changed["dependents"].as_array().into_iter().flatten() {
@@ -362,11 +377,10 @@ impl Proofmesh {
         Ok(Reach {
             base: base.into(),
             head: head.into(),
-            snapshot: found["snapshot"]["id"].as_str().map(tidy),
-            commit: found["snapshot"]["commit"]
-                .as_str()
-                .filter(|c| is_commit(c))
-                .map(str::to_string),
+            // The head's own snapshot: the envelope's is the project's current one, which can be
+            // of another commit.
+            snapshot: data["head"]["snapshot_id"].as_str().map(tidy),
+            commit: Some(head.into()),
             changed_symbols: number(&data["totals"]["changed_symbols"]),
             dependents: number(&data["totals"]["dependents"]),
             neither_count: number(&data["totals"]["neither"]),
@@ -399,7 +413,7 @@ impl Proofmesh {
         let program = self
             .program
             .clone()
-            .map_or_else(Program::find, Ok)
+            .map_or_else(Program::find_without_probe, Ok)
             .map_err(|e| e.to_string())?;
         let root =
             std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered.to_string())?;
@@ -492,11 +506,32 @@ impl Program {
         })
     }
 
+    /// [`Self::find`] without asking the login shell, which the code map never starts
+    /// (spec 053's review gate): the inherited PATH and the usual install places only.
+    fn find_without_probe() -> Result<Self, Unanswered> {
+        let located = binaries::locate_without_probe("proofmesh");
+        let path = located
+            .path()
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| Unanswered::NotFound(located.note("proofmesh").unwrap_or_default()))?
+            .to_path_buf();
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let dirs = std::env::split_paths(&inherited).filter(|d| d.is_absolute());
+        Ok(Self {
+            path,
+            search: std::env::join_paths(dirs).unwrap_or_default(),
+            data_dir: std::env::var_os("PROOFMESH_DATA_DIR"),
+        })
+    }
+
     fn command(&self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.path);
         command
             .env_clear()
             .env("PATH", &self.search)
+            // Proofmesh runs git, and git in a partial clone fetches what it lacks; an empty
+            // transport allowlist refuses that, as Tervin's own git does.
+            .env("GIT_ALLOW_PROTOCOL", "")
             // Not the project: its repository is named in each question, and a directory
             // somebody else wrote is not where to start a program from.
             .current_dir("/")
@@ -902,6 +937,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         proofmesh.ask().await.expect("an answer");
         let env = proofmesh.left("env");
         assert!(env.lines().any(|l| l == "PATH=/usr/bin:/bin"), "{env}");
+        assert!(env.lines().any(|l| l == "GIT_ALLOW_PROTOCOL="), "{env}");
         assert!(
             env.lines()
                 .any(|l| l == "PROOFMESH_DATA_DIR=/somewhere/else"),
@@ -912,7 +948,10 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         let extra: Vec<&str> = env
             .lines()
             .filter_map(|l| l.split_once('=').map(|(name, _)| name))
-            .filter(|n| !["PATH", "PROOFMESH_DATA_DIR"].contains(n) && !own.contains(n))
+            .filter(|n| {
+                !["PATH", "PROOFMESH_DATA_DIR", "GIT_ALLOW_PROTOCOL"].contains(n)
+                    && !own.contains(n)
+            })
             .collect();
         assert_eq!(extra, Vec::<&str>::new());
         assert_eq!(
@@ -1090,8 +1129,10 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
     /// What Proofmesh 0.1.0 printed for a change to `core`, which `caller` calls untested.
     fn completeness(repository: &str) -> String {
         json!({
-            "snapshot": { "id": "snap_ee76", "repository_id": repository, "commit": HEAD },
+            "snapshot": { "id": "snap_current", "repository_id": repository, "commit": BASE },
             "data": {
+                "base": { "commit": BASE, "snapshot_id": "snap_a32d" },
+                "head": { "commit": HEAD, "snapshot_id": "snap_ee76" },
                 "changed": [{
                     "name": "core", "path": "src/a.ts", "line": 1, "status": "tested",
                     "dependents": [
@@ -1109,6 +1150,12 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         .to_string()
     }
 
+    fn tests_json(tests: &str, incomplete: &str) -> String {
+        format!(
+            r#"{{"base":{{"commit":"{BASE}"}},"head":{{"commit":"{HEAD}"}},"tests":{tests},"incomplete":{incomplete}}}"#
+        )
+    }
+
     fn reaching(completeness: &str, code: i32, tests: &str, tests_code: i32) -> Scripted {
         let proofmesh = Scripted::answering(&about("repo_a"));
         proofmesh.write("completeness.json", completeness);
@@ -1123,7 +1170,10 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         let proofmesh = reaching(
             &completeness("repo_a"),
             1,
-            r#"{"tests":[{"path":"src/c.test.ts"}],"incomplete":["a dynamic import in src/e.ts"]}"#,
+            &tests_json(
+                r#"[{"path":"src/c.test.ts"}]"#,
+                r#"["a dynamic import in src/e.ts"]"#,
+            ),
             3,
         );
         let reach = proofmesh
@@ -1172,7 +1222,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
 
     #[test]
     fn a_reach_that_failed_or_is_about_another_project_is_no_answer() {
-        let tests = r#"{"tests":[],"incomplete":[]}"#;
+        let tests = &tests_json("[]", "[]");
         let usage = reaching("{}", 2, tests, 0);
         assert!(matches!(
             usage.client.reach(usage.project.path(), BASE, HEAD),
@@ -1192,6 +1242,23 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         assert_eq!(
             other.client.reach(other.project.path(), BASE, HEAD),
             Err(failed("its answer was not about this project"))
+        );
+        // A success that leaves out what it found is not "nothing found".
+        let thin = reaching(r#"{"snapshot":{"repository_id":"repo_a"}}"#, 0, "{}", 0);
+        assert_eq!(
+            thin.client.reach(thin.project.path(), BASE, HEAD),
+            Err(failed("its answer was about other commits"))
+        );
+        let shapeless = completeness("repo_a").replace(r#""neither":1"#, r#""neither":null"#);
+        let shapeless = reaching(&shapeless, 1, tests, 0);
+        assert_eq!(
+            shapeless.client.reach(shapeless.project.path(), BASE, HEAD),
+            Err(failed("its answer was not one Tervin can read"))
+        );
+        let stale = reaching(&completeness("repo_a"), 1, &tests.replace(HEAD, BASE), 0);
+        assert_eq!(
+            stale.client.reach(stale.project.path(), BASE, HEAD),
+            Err(failed("its answer was about other commits"))
         );
         let elsewhere = tempfile::tempdir().expect("temp dir");
         assert_eq!(

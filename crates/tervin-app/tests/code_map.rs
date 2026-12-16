@@ -1131,6 +1131,33 @@ fn a_proofmesh_export_draws_its_resolved_file_imports_and_counts_the_rest() {
     );
     assert_eq!(map.not_drawn["calls links between symbols"], 1);
 
+    // A file name with a line break in it is one field, not a broken record.
+    std::fs::write(
+        export.path().join("edges.csv"),
+        "source,target,type,resolution\n\"file:src/a\nb.ts\",\"file:src/a.ts\",imports,resolved\n",
+    )
+    .unwrap();
+    let map =
+        code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).expect("a map");
+    assert_eq!(map.file_pairs[0].from, "src/a\nb.ts");
+
+    // A link out of the export, or a pipe, is not read.
+    let outside = export.path().join("outside.csv");
+    std::fs::rename(export.path().join("edges.csv"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, export.path().join("edges.csv")).unwrap();
+    assert_eq!(
+        code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).unwrap_err(),
+        "Proofmesh's export has no edges.csv Tervin can read."
+    );
+    std::fs::remove_file(export.path().join("edges.csv")).unwrap();
+    assert!(std::process::Command::new("mkfifo")
+        .arg(export.path().join("edges.csv"))
+        .status()
+        .unwrap()
+        .success());
+    assert!(code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).is_err());
+
+    std::fs::remove_file(export.path().join("edges.csv")).unwrap();
     std::fs::write(export.path().join("edges.csv"), "a,b\n").unwrap();
     assert!(code_map::read_proofmesh_export(project.path(), export.path(), 1 << 20).is_err());
 }

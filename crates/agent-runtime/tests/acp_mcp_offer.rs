@@ -51,9 +51,10 @@ async fn an_mcp_offer_reaches_the_acp_session_and_thread_unless_mcp_json_has_the
         if name != "files" {
             expected.push(server.acp_entry());
         }
+        // A name mcp.json already holds is not offered: the preview could not show what wins.
         assert_eq!(
-            runtime.mcp_offer(&server).unwrap(),
-            format!("mcpServers in session/new: {}", server.acp_entry())
+            runtime.mcp_offer(&server),
+            (name != "files").then(|| format!("mcpServers in session/new: {}", server.acp_entry()))
         );
         let mut config = LaunchConfig::new(ThreadId::new(), home.path().display().to_string());
         config.offered_mcp = Some(server);

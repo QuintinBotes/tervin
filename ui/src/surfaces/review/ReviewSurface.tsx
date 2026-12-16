@@ -44,7 +44,7 @@ function Changes() {
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); }}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>

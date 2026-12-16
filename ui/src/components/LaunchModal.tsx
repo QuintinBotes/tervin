@@ -335,7 +335,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           </label>
           <p className="text-xs text-muted-foreground">{preview.proofmesh.note}</p>
           {preview.proofmesh.adds && (
-            <p data-testid="launch-proofmesh-adds" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            <p data-testid="launch-proofmesh-adds" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
               Adds: {preview.proofmesh.adds}
             </p>
           )}
