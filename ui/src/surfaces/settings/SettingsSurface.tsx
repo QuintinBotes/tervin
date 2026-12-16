@@ -208,7 +208,8 @@ function TryCommand() {
           value={line}
           onChange={(event) => setLine(event.target.value)}
         />
-        <Button type="submit" variant="outline" size="sm" data-testid="settings-rules-try-go" disabled={!line.trim()}>
+        <Button type="submit" variant="outline" size="sm" data-testid="settings-rules-try-go" disabled={!line.trim()}
+          title={line.trim() ? undefined : "Type a command line to try first."}>
           {t("settings.rules.try.go")}
         </Button>
       </form>
