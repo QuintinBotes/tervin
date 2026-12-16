@@ -63,6 +63,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("send-text --submit"),
     },
     Row {
+        person: "Try a command against Tervin Rules without running it",
+        actions: &[],
+        agent: Agent::Verb("try-command"),
+    },
+    Row {
         person: "Run a command that needs an approval",
         actions: &[],
         agent: Agent::Verb("send-text --submit, then request-status"),

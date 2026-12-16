@@ -58,6 +58,7 @@ impl Workspace {
                     runtime_id: runtime,
                     tool_name: tool,
                     input: &input,
+                    files: &[],
                     cwd: &cwd,
                     wait: Some(Duration::from_secs(2)),
                     answering: Answering::Policy,

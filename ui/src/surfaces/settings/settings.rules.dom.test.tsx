@@ -3,7 +3,8 @@
  *
  * Tervin Rules edited from Settings (spec 006): the list says whose each rule is, the form
  * adds a deny rule and nothing else, Remove is offered only on the person's own, and a built-in
- * rule that asks is switched off only past a warning. "Try a command" is deferred.
+ * rule that asks is switched off only past a warning. "Try a command" answers for the line on
+ * screen only, and a project's `.tervin/policy.yaml` asks for approval before its allows count.
  *
  * The surface and the store are the real ones; the host is mocked here, so what is held is
  * what the window sends and draws. What the host does with it is
@@ -63,6 +64,7 @@ beforeEach(() => {
   vi.spyOn(api, "rulesList").mockResolvedValue([...ALL, MINE]);
   vi.spyOn(api, "auditRecent").mockResolvedValue([]);
   vi.spyOn(api, "agentsDiscovery").mockResolvedValue({ discovered: [], import_candidates: [] });
+  vi.spyOn(api, "rulesProject").mockResolvedValue({ state: "absent", root: "/p", path: "/p/.tervin/policy.yaml", problem: null });
 });
 
 afterEach(() => {
@@ -256,5 +258,119 @@ describe("your rules", () => {
     const said = view.getByTestId("settings-rules-contract").textContent ?? "";
     expect(said).toContain("Another Tervin that is already open reads the change when it next starts");
     expect(said).toContain("a request already waiting for you is still yours to answer");
+  });
+});
+
+const PREVIEW: api.RulePreview = {
+  decision: "ask",
+  reason: "Runs with elevated privileges and can affect the whole system.",
+  rule: "Privilege escalation",
+  check: null,
+  risk: { level: "high", categories: [], reasons: [], side_effects: [], matched_rule: null, enforceable: false },
+  sentence: null,
+  expansion: null,
+};
+
+describe("try a command", () => {
+  it("trying_a_command_shows_ask_the_reason_and_the_rule_and_says_nothing_ran", async () => {
+    const preview = vi.spyOn(api, "rulesPreview").mockResolvedValue(PREVIEW);
+    const view = await open();
+    type(view, "settings-rules-try-line", "sudo ls");
+    fireEvent.click(view.getByTestId("settings-rules-try-go"));
+    const answer = await view.findByTestId("settings-rules-try-answer");
+    expect(preview).toHaveBeenCalledWith("sudo ls", null);
+    expect(view.getByTestId("settings-rules-try-decision").textContent).toBe("Would ask you");
+    expect(answer.textContent).toContain("Privilege escalation");
+    expect(view.getByTestId("settings-rules-try").textContent).toContain("Nothing runs");
+  });
+
+  it("an_answer_is_never_drawn_under_another_line", async () => {
+    let answer: (p: api.RulePreview) => void = () => {};
+    vi.spyOn(api, "rulesPreview").mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const view = await open();
+    type(view, "settings-rules-try-line", "sudo ls");
+    fireEvent.click(view.getByTestId("settings-rules-try-go"));
+    type(view, "settings-rules-try-line", "git status");
+    await act(async () => answer(PREVIEW));
+    expect(view.queryByTestId("settings-rules-try-answer")).toBeNull();
+  });
+});
+
+describe("the project's policy file", () => {
+  const ALLOWS: api.PolicyRule = {
+    ...MINE,
+    id: "project:policy.yaml#1@/p",
+    effect: "allow",
+    source: "project",
+    within: "/p",
+  };
+
+  it("with_no_file_the_row_says_tervin_never_writes_it", async () => {
+    const view = await open();
+    const row = await view.findByTestId("settings-rules-project");
+    expect(row.textContent).toContain("Tervin never writes it");
+    expect(view.queryByTestId("settings-rules-project-approve")).toBeNull();
+  });
+
+  it("a_file_that_allows_shows_its_bytes_and_approves_that_digest_only", async () => {
+    vi.spyOn(api, "rulesProject").mockResolvedValue({
+      state: "read",
+      root: "/p",
+      path: "/p/.tervin/policy.yaml",
+      text: "rules: [allow cargo test]",
+      digest: "d1",
+      rules: [ALLOWS],
+      approved: false,
+      problem: null,
+    });
+    const approve = vi.spyOn(api, "rulesProjectAnswer").mockResolvedValue({
+      state: "read",
+      root: "/p",
+      path: "/p/.tervin/policy.yaml",
+      text: "rules: [allow cargo test]",
+      digest: "d1",
+      rules: [ALLOWS],
+      approved: true,
+      problem: null,
+    });
+    const view = await open();
+    expect((await view.findByTestId("settings-rules-project-text")).textContent).toBe("rules: [allow cargo test]");
+    expect(view.getByTestId("settings-rules-project").textContent).toContain("1 rule that allow");
+    fireEvent.click(view.getByTestId("settings-rules-project-approve"));
+    await view.findByTestId("settings-rules-project-withdraw");
+    expect(approve).toHaveBeenCalledWith("/p", "d1");
+    expect(view.queryByTestId("settings-rules-project-text")).toBeNull();
+  });
+
+  it("an_approval_refused_as_stale_shows_the_file_as_it_is_now", async () => {
+    const read = (digest: string, text: string): api.ProjectPolicy => ({
+      state: "read",
+      root: "/p",
+      path: "/p/.tervin/policy.yaml",
+      text,
+      digest,
+      rules: [ALLOWS],
+      approved: false,
+      problem: null,
+    });
+    vi.spyOn(api, "rulesProject")
+      .mockResolvedValueOnce(read("d1", "old bytes"))
+      .mockResolvedValue(read("d2", "new bytes"));
+    vi.spyOn(api, "rulesProjectAnswer").mockRejectedValue({ code: "consent_stale", message: "changed" });
+    const view = await open();
+    expect((await view.findByTestId("settings-rules-project-text")).textContent).toBe("old bytes");
+    fireEvent.click(view.getByTestId("settings-rules-project-approve"));
+    await view.findByTestId("settings-rules-project-refusal");
+    await waitFor(() => expect(view.getByTestId("settings-rules-project-text").textContent).toBe("new bytes"));
+  });
+
+  it("a_project_rule_is_listed_as_this_projects_and_offers_no_remove", async () => {
+    vi.mocked(api.rulesList).mockResolvedValue([...ALL, { ...ALLOWS, effect: "deny" }]);
+    const view = await open();
+    const whose = await view.findByTestId("settings-rule-project:policy.yaml#1@/p-whose");
+    expect(whose.textContent).toBe("Project p");
+    expect(within(view.getByTestId("settings-rule-project:policy.yaml#1@/p")).queryAllByRole("button")).toEqual([]);
   });
 });

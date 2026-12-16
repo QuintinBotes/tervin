@@ -52,6 +52,7 @@ pub mod preview;
 pub mod preview_guard;
 #[cfg(target_os = "macos")]
 mod preview_window;
+pub mod project_rules;
 pub mod proofmesh;
 pub mod providers;
 pub mod pull_request;
@@ -1283,6 +1284,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_add,
             commands::rules_remove,
             commands::rules_switch,
+            commands::rules_preview,
+            commands::rules_project,
+            commands::rules_project_answer,
             commands::audit_recent,
             commands::audit_unrecorded,
             // agents

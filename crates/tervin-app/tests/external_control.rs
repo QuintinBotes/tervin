@@ -2720,6 +2720,59 @@ fn list_blocks_names_a_panes_blocks_and_never_what_they_printed() {
     assert_eq!(piped["blocks"].as_array().map(Vec::len), Some(2));
 }
 
+#[test]
+fn try_command_answers_as_a_submit_would_and_sends_holds_and_records_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+    let rows = ws.state.store.recent_audit(1000).unwrap().len();
+
+    let asked = client.call(json!({
+        "verb": "try-command",
+        "pane_id": pane_id.as_str(),
+        "command": "sudo echo tried-not-run",
+    }));
+    assert_eq!(asked["ok"], json!(true), "{asked}");
+    assert_eq!(asked["ran"], json!(false), "{asked}");
+    assert_eq!(asked["preview"]["decision"], json!("ask"), "{asked}");
+    assert_eq!(
+        asked["preview"]["rule"],
+        json!("Privilege escalation"),
+        "{asked}"
+    );
+
+    let allowed = client.call(json!({ "verb": "try-command", "command": "git status" }));
+    assert_eq!(allowed["preview"]["decision"], json!("allow"), "{allowed}");
+
+    let unknown = client.call(json!({
+        "verb": "try-command",
+        "pane_id": "pane_not_here",
+        "command": "ls",
+    }));
+    assert_eq!(unknown["ok"], json!(false), "{unknown}");
+
+    assert!(
+        ws.state.rules.pending_requests().is_empty(),
+        "a try held a request"
+    );
+    assert_eq!(
+        ws.state.store.recent_audit(1000).unwrap().len(),
+        rows,
+        "a try was recorded"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !output.lock().unwrap().contains("tried-not-run"),
+        "a try reached the pane"
+    );
+
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["try-command", "sudo ls"]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["preview"]["decision"], json!("ask"), "{piped}");
+}
+
 // ------------------------------------------------------ a command put to the person (#555)
 //
 // A submitted command Tervin Rules hold is no longer refused: it waits on the person in the

@@ -32,8 +32,15 @@ impl Workspace {
     }
 
     fn ask(&self, wait: Option<Duration>) -> tokio::task::JoinHandle<ArbiterDecision> {
+        self.ask_in(ThreadId::new(), wait)
+    }
+
+    fn ask_in(
+        &self,
+        thread: ThreadId,
+        wait: Option<Duration>,
+    ) -> tokio::task::JoinHandle<ArbiterDecision> {
         let arbiter = self.state.arbiter().expect("an arbiter");
-        let thread = ThreadId::new();
         let input = serde_json::json!({ "command": LINE });
         tokio::spawn(async move {
             arbiter
@@ -42,6 +49,7 @@ impl Workspace {
                     runtime_id: "gemini-acp",
                     tool_name: "execute",
                     input: &input,
+                    files: &[],
                     cwd: "/tmp",
                     wait,
                     answering: Answering::Policy,
@@ -61,12 +69,14 @@ impl Workspace {
     }
 
     fn approve(&self, request: &ApprovalRequest) -> serde_json::Value {
+        self.approve_for(request, ApprovalScope::Once)
+    }
+
+    fn approve_for(&self, request: &ApprovalRequest, scope: ApprovalScope) -> serde_json::Value {
         resolve_request(
             &self.state,
             request.id.as_str(),
-            ApprovalOutcome::Approve {
-                scope: ApprovalScope::Once,
-            },
+            ApprovalOutcome::Approve { scope },
             "user",
         )
     }
@@ -82,6 +92,12 @@ impl Workspace {
             .find(|row| row.phase == "decided" && row.action == LINE)
             .and_then(|row| row.decision)
             .expect("a decision was recorded")
+    }
+}
+
+fn task(thread: &ThreadId) -> ApprovalScope {
+    ApprovalScope::Task {
+        thread_id: thread.clone(),
     }
 }
 
@@ -124,6 +140,42 @@ fn an_approval_after_the_agent_went_away_says_it_did_not_hear_it() {
         let answer = ws.approve(&request);
         assert_eq!(answer["result"], "undelivered", "{answer}");
         assert_eq!(ws.last_decision(), "undelivered");
+    });
+}
+
+#[test]
+fn a_wider_approval_the_agent_did_not_hear_leaves_nothing_standing() {
+    // #621: the next identical request is asked again rather than let through on it.
+    case(|ws| async move {
+        let thread = ThreadId::new();
+        let asked = ws.ask_in(thread.clone(), Some(Duration::from_millis(300)));
+        let request = ws.waiting().await;
+        assert!(matches!(
+            asked.await.unwrap(),
+            ArbiterDecision::Unanswered { .. }
+        ));
+        let answer = ws.approve_for(&request, task(&thread));
+        assert_eq!(answer["result"], "undelivered", "{answer}");
+
+        let again = ws.ask_in(thread, Some(Duration::from_millis(300)));
+        assert!(
+            matches!(again.await.unwrap(), ArbiterDecision::Unanswered { .. }),
+            "an undelivered approval let the same request through"
+        );
+    });
+}
+
+#[test]
+fn a_wider_approval_in_time_stands_for_the_next_request() {
+    case(|ws| async move {
+        let thread = ThreadId::new();
+        let asked = ws.ask_in(thread.clone(), Some(Duration::from_secs(5)));
+        let request = ws.waiting().await;
+        let answer = ws.approve_for(&request, task(&thread));
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert!(matches!(asked.await.unwrap(), ArbiterDecision::Allow));
+        let again = ws.ask_in(thread, Some(Duration::from_millis(300)));
+        assert!(matches!(again.await.unwrap(), ArbiterDecision::Allow));
     });
 }
 

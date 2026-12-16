@@ -64,6 +64,8 @@ pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 pub const VERB_WAIT_BLOCK: &str = "wait-block";
 /// A pane's newest Blocks, without their output (#554).
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
+/// What Tervin Rules would answer for a line, with nothing run, held or recorded (#101).
+pub const VERB_TRY_COMMAND: &str = "try-command";
 
 /// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
 /// over the socket waits on a confirmation an agent cannot give.
@@ -345,6 +347,24 @@ pub static CTL: WordSpec = WordSpec {
                        status and exit code of each, and never what it printed",
         },
         VerbSpec {
+            verb: VERB_TRY_COMMAND,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane whose directory the line would run in; the open project \
+                           when not given",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[OperandSpec {
+                value: "<command>",
+                required: true,
+            }],
+            sentence: "print, as JSON, what Tervin Rules would answer if this command were \
+                       submitted: allow, ask or deny, the reason and the rule that decided; \
+                       nothing is run, held or recorded",
+        },
+        VerbSpec {
             verb: VERB_OPEN_TAB,
             flags: &[],
             operands: &[OperandSpec {
@@ -517,7 +537,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "raise a notice on a pane, titled with the name of the external tool, on the \
+            sentence:
+                "raise a notice on a pane, titled with the name of the external tool, on the \
                        notice rail and as a banner only if your switch for program \
                        notifications is on, exactly as OSC 777 from a program is",
         },
@@ -1651,6 +1672,7 @@ mod tests {
                 VERB_READ_BLOCK,
                 VERB_WAIT_BLOCK,
                 VERB_LIST_BLOCKS,
+                VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
                 VERB_READ_THREAD,

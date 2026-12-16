@@ -3809,6 +3809,7 @@ mod subject_tests {
             worktree_root: Some("/p/.worktrees/t1".into()),
             project_root: Some("/p".into()),
             home: Some("/Users/dev".into()),
+            repository: None,
         }
     }
 
@@ -7719,6 +7720,7 @@ mod tests {
             "tervin ctl read-block b1",
             "tervin ctl wait-block b1 --timeout 30",
             "tervin ctl list-blocks --pane p1",
+            "tervin ctl try-command 'git push --force'",
             "tervin ctl list-threads",
             "tervin ctl disclosure",
             "cat ~/.tmux.conf",

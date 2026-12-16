@@ -448,6 +448,9 @@ impl AcpRuntime {
             tokio::spawn(async move {
                 read_stream(stdout, conn.clone()).await;
                 conn.shared.running.store(false, Ordering::SeqCst);
+                // Nothing it is asked can be answered now, so a question it is held on stops
+                // waiting, as one whose process exited does (#621).
+                conn.shared.closing.send_replace(true);
                 // Nothing will answer outstanding requests now; releasing the
                 // waiters turns a hang into an error.
                 conn.shared.pending.lock().clear();
@@ -1292,29 +1295,39 @@ impl Conn {
         &self,
         tool: &str,
         input: &Value,
+        files: &[String],
         cwd: &str,
         answering: tervin_core::Answering,
     ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
-                arbiter
-                    .decide(ArbiterRequest {
-                        thread_id: &self.shared.thread_id,
-                        runtime_id: &self.shared.runtime_id,
-                        tool_name: tool,
-                        input,
-                        cwd,
-                        // No budget, and this is the strongest gate Tervin has rather
-                        // than an oversight. The agent is blocked inside
-                        // `session/request_permission`, which ACP gives no timeout on
-                        // purpose, so a person may go and read the diff before deciding
-                        // and the answer they give is still the one that takes effect.
-                        // Putting a deadline here would invent a refusal the protocol
-                        // never asked for.
-                        wait: None,
-                        answering,
-                    })
-                    .await
+                // Dropped when the session ends, as a hook's is when it hangs up: an answer
+                // given after the agent has gone must be told it went unheard, and grant
+                // nothing standing (#621).
+                let mut closing = self.shared.closing.subscribe();
+                let asked = arbiter.decide(ArbiterRequest {
+                    thread_id: &self.shared.thread_id,
+                    runtime_id: &self.shared.runtime_id,
+                    tool_name: tool,
+                    input,
+                    files,
+                    cwd,
+                    // No budget, and this is the strongest gate Tervin has rather
+                    // than an oversight. The agent is blocked inside
+                    // `session/request_permission`, which ACP gives no timeout on
+                    // purpose, so a person may go and read the diff before deciding
+                    // and the answer they give is still the one that takes effect.
+                    // Putting a deadline here would invent a refusal the protocol
+                    // never asked for.
+                    wait: None,
+                    answering,
+                });
+                tokio::select! {
+                    decided = asked => decided,
+                    _ = closing.wait_for(|closing| *closing) => ArbiterDecision::Unanswered {
+                        reason: "the agent's session ended while it waited".into(),
+                    },
+                }
             }
             None => ArbiterDecision::Deny {
                 reason: "No Tervin Rules arbiter is configured for this session.".into(),
@@ -1721,9 +1734,35 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
             }
             Incoming::Request { id, method, params } => {
                 let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
-                // An update needs no answer, and before the version is agreed the agent may not be
-                // reading one. Only a number is an id there, as it was before #448.
-                let id = if negotiated && method != client_method::SESSION_UPDATE {
+                // An update sent with an id is still an update: shown in its place, and answered
+                // off the reader, which the agent may not be reading yet (#516).
+                if method == client_method::SESSION_UPDATE {
+                    // Another session's is not this one's to show, as for any request (#465).
+                    let elsewhere = names_another_session(&conn.shared, &params);
+                    if !elsewhere {
+                        handle_notification(&conn, &method, &params);
+                    }
+                    // Under the number it spells, as before #448.
+                    let number = match &id {
+                        Value::String(text) => text.parse::<u64>().ok().map(Value::from),
+                        number => Some(number.clone()),
+                    };
+                    if let Some(id) = number.filter(|_| negotiated) {
+                        let conn = conn.clone();
+                        tokio::spawn(async move {
+                            if elsewhere {
+                                let message = "That is not this session's id, so it was not shown.";
+                                conn.respond_error(&id, ERR_INVALID_PARAMS, message).await;
+                            } else {
+                                conn.respond(&id, Value::Null).await;
+                            }
+                        });
+                    }
+                    continue;
+                }
+                // Before the version is agreed the agent may not be reading an answer. Only a number
+                // is an id there, as it was before #448.
+                let id = if negotiated {
                     Some(id)
                 } else {
                     let number = id.as_u64().or_else(|| id.as_str()?.parse().ok());
@@ -1916,6 +1955,10 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     };
 
     let command = request.raw_input.get("command").and_then(Value::as_str);
+    let files = match (command, request.kind.as_str()) {
+        (None, "edit" | "delete" | "move") => request.files.as_slice(),
+        _ => &[],
+    };
 
     // The action as the user will read it, and as the grant is keyed on.
     let action = command
@@ -1926,6 +1969,33 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         Some(command) => rules_engine::classify(command, &conn.shared.cwd),
         None => tervin_core::RiskAssessment::benign(),
     };
+    if !files.is_empty() {
+        // As the arbiter rates it: the files, and never below its input as a line (#513).
+        let input = crate::claude::normalize::summarise_tool_input(
+            &request.kind,
+            &request.raw_input,
+            &conn.shared.cwd,
+        );
+        risk = rules_engine::classify(&format!("{} {input}", request.kind), &conn.shared.cwd);
+        let ground = rules_engine::Ground {
+            cwd: conn.shared.cwd.clone(),
+            worktree_root: None,
+            repository: None,
+            project_root: Some(conn.shared.project_root.display().to_string()),
+            home: std::env::var("HOME").ok(),
+        };
+        for file in files {
+            let subject = rules_engine::Subject::File {
+                kind: &request.kind,
+                access: Some("write"),
+                path: Some(file),
+            };
+            let rated = rules_engine::classify_subject(&subject, &ground);
+            if rated.level > risk.level {
+                risk = rated;
+            }
+        }
+    }
     // Tervin's answer is binding here, so the assessment says so.
     risk.enforceable = true;
 
@@ -1947,13 +2017,18 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     // whatever the agent labelled it; deciding otherwise here would mean showing an
     // assessment Tervin had no intention of enforcing.
     //
-    // A request with no command line is one Tervin cannot rate, and the agent takes the
-    // answer as the approval itself: `scf-cli acp` posts it to SCF as the person's
-    // decision on a gate (#327). Only a person, or a deny rule, may answer that.
+    // Even when Tervin can rate a file, only a person or a deny rule may answer (#513).
+    // `scf-cli acp` posts the answer to SCF as the person's decision on a gate (#327).
     // Tervin Rules answer only what the agent says it will run and Tervin can read as a
     // command line. Anything else, a command under another label included, is a question
     // whose answer the agent may take for something else (review rounds 1 and 2).
+    //
+    // With no once-only allow option a yes could only be sent as `cancelled` and recorded as
+    // approved, so nobody is asked; a deny rule still answers, and is recorded (#500).
     let answering = match command {
+        _ if !request.options.iter().any(|o| o.is_allow_once()) => {
+            tervin_core::Answering::RefuseOnly
+        }
         Some(line) if request.kind == "execute" && reads_as_a_command(line) => {
             tervin_core::Answering::Policy
         }
@@ -1964,7 +2039,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         None => request.kind.as_str(),
     };
     let decision = conn
-        .decide(tool, &request.raw_input, &conn.shared.cwd, answering)
+        .decide(tool, &request.raw_input, files, &conn.shared.cwd, answering)
         .await;
 
     // `reason` is `None` when nobody answered. With `wait: None` that arrives only when
@@ -2246,8 +2321,26 @@ fn open_resolved(
     path: &Path,
     options: &mut std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
-    options.custom_flags(NO_LINKS).open(path)
+    // A pipe may have taken the file's place. Only a lease should make us wait (#514).
+    let file = match options.custom_flags(NO_LINKS | libc::O_NONBLOCK).open(path) {
+        // Waited for as before, once it is still a file: the lease let go of, a pipe can be
+        // there by the second open.
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            if !std::fs::symlink_metadata(path)?.is_file() {
+                return Err(std::io::Error::from_raw_os_error(libc::ENXIO));
+            }
+            return options.custom_flags(NO_LINKS).open(path);
+        }
+        opened => opened?,
+    };
+    let fd = file.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags == -1 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(file)
 }
 
 /// Why a file Tervin looked at, or has open, is not `done` ("read", "written"), if it is not.
@@ -2274,6 +2367,15 @@ fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, Strin
         // A link.
         Some(libc::ELOOP) => replaced(path, done),
         _ => (code, format!("{}: {e}", path.display())),
+    }
+}
+
+/// [`failed`] for [`open_resolved`], where `ENXIO` is a pipe with nobody at its other end in the
+/// place of the file that was checked (#514). Elsewhere it is the device failing.
+fn not_opened(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
+    match e.raw_os_error() {
+        Some(libc::ENXIO) => replaced(path, done),
+        _ => failed(path, e, code, done),
     }
 }
 
@@ -2349,7 +2451,8 @@ fn read_resolved(
     // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
     // and again on what was opened, which can be another file by then (#464).
     check(&std::fs::metadata(path).map_err(failed)?)?;
-    let file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
+    let file = open_resolved(path, std::fs::File::options().read(true))
+        .map_err(|e| not_opened(path, &e, ERR_INVALID_PARAMS, "read"))?;
     let meta = file.metadata().map_err(failed)?;
     check(&meta)?;
 
@@ -2404,9 +2507,7 @@ fn write_resolved(
     content: &str,
     asked_about: Option<Looks>,
 ) -> std::result::Result<(), (i64, String)> {
-    use std::io::{ErrorKind, Write};
-    use std::os::unix::fs::MetadataExt;
-    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    use std::io::ErrorKind;
     let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
         Some(message) => Err((ERR_REFUSED, message)),
         None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
@@ -2432,11 +2533,30 @@ fn write_resolved(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
     }
-    let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
+    let file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
         ErrorKind::AlreadyExists => changed(path),
         ErrorKind::NotFound if asked_about.is_some() => changed(path),
-        _ => err(e),
+        _ => not_opened(path, &e, ERR_INTERNAL, "written"),
     })?;
+    write_opened(path, file, content, asked_about)
+}
+
+/// The rest of [`write_resolved`], once `file` is open: made by it if `asked_about` is `None`.
+fn write_opened(
+    path: &Path,
+    mut file: std::fs::File,
+    content: &str,
+    asked_about: Option<Looks>,
+) -> std::result::Result<(), (i64, String)> {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
+        None => Ok(()),
+    };
     let meta = file.metadata().map_err(err)?;
     check(&meta)?;
 
@@ -2449,13 +2569,35 @@ fn write_resolved(
     if !WRITING.lock().insert(this) {
         return Err(changed(path));
     }
+    // Another Tervin has its own set. Only a file system with no flock goes on without one (#463).
+    let fd = file.as_raw_fd();
+    let locked = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    let refused =
+        (!locked)
+            .then(std::io::Error::last_os_error)
+            .and_then(|e| match e.raw_os_error() {
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP) => None,
+                _ if e.kind() == std::io::ErrorKind::WouldBlock => Some(changed(path)),
+                _ => Some(err(e)),
+            });
     let done = (|| {
-        check(&file.metadata().map_err(err)?)?;
+        if let Some(refused) = refused {
+            return Err(refused);
+        }
+        let meta = file.metadata().map_err(err)?;
+        check(&meta)?;
         if asked_about.is_some() {
             file.set_len(0).map_err(err)?;
+        } else if meta.len() != 0 {
+            // Another write filled the file we made before we got the lock (#463).
+            return Err(changed(path));
         }
         file.write_all(content.as_bytes()).map_err(err)
     })();
+    if locked {
+        // A child forked during the write may still hold the file open (#463).
+        unsafe { libc::flock(fd, libc::LOCK_UN) };
+    }
     WRITING.lock().remove(&this);
     done
 }
@@ -2551,6 +2693,7 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
         .decide(
             "fs/write_text_file",
             &json!({ "path": display, "bytes": content.len() }),
+            &[],
             &conn.shared.cwd,
             tervin_core::Answering::Policy,
         )
@@ -2707,6 +2850,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
         .decide(
             "execute",
             &json!({ "command": display }),
+            &[],
             &cwd_text,
             tervin_core::Answering::Policy,
         )
@@ -3409,6 +3553,71 @@ mod tests {
                 wrote.filter(|ok| *ok).count()
             });
             assert_eq!(wrote, 1, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_file_this_write_made_is_not_written_once_another_write_has_filled_it() {
+        // #463, #515: B was asked about the empty file A made, and wrote it before A's turn.
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("result.txt");
+        let mut options = std::fs::File::options();
+        let made = open_resolved(&path, options.write(true).create_new(true)).unwrap();
+        write_resolved(&root, &path, "by B\n", looks_now(&path)).unwrap();
+        let wrote = write_opened(&path, made, "by A, longer\n", None);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "by B\n");
+    }
+
+    #[test]
+    fn a_file_another_tervin_is_writing_is_not_written() {
+        // #463, #515. A lock taken through another open of the file stands in for the other
+        // process: it is held per open file, not per process.
+        use std::os::fd::AsRawFd;
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("f.md");
+        std::fs::write(&path, "was\n").unwrap();
+        let asked_about = looks_now(&path);
+        let other = std::fs::File::open(&path).unwrap();
+        assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let wrote = write_resolved(&root, &path, "by this one\n", asked_about);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "was\n");
+        // Let go of, it is written. Unlocked rather than closed: a child another test forks
+        // meanwhile can hold the descriptor open.
+        assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_UN) }, 0);
+        write_resolved(&root, &path, "by this one\n", asked_about).unwrap();
+    }
+
+    #[test]
+    fn a_pipe_opened_where_a_checked_file_was_is_not_waited_on() {
+        // #514. As if the FIFO was put there after the look: it is opened, nobody at its other end.
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = std::fs::canonicalize(dir.path()).unwrap().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        for write in [false, true] {
+            let (sent, opened) = std::sync::mpsc::channel();
+            let path = pipe.clone();
+            std::thread::spawn(move || {
+                let mut options = std::fs::File::options();
+                let file = open_resolved(&path, options.read(!write).write(write));
+                let _ = sent.send(file.map(|file| file.metadata().unwrap().is_file()));
+            });
+            let opened = opened.recv_timeout(std::time::Duration::from_secs(5));
+            if opened.is_err() {
+                // So the open that waits ends with the test.
+                let _ = std::fs::File::options()
+                    .read(write)
+                    .write(!write)
+                    .open(&pipe);
+            }
+            assert!(
+                matches!(opened, Ok(Err(_)) | Ok(Ok(false))),
+                "write {write}: {opened:?}"
+            );
         }
     }
 

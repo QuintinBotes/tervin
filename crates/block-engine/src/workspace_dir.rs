@@ -142,6 +142,10 @@ pub enum Member {
     /// [`dockerfile`] and never part of [`discover`]'s listing: it holds no command
     /// Tervin runs, and its consent is recorded against its own digest.
     Dockerfile,
+    /// `.tervin/policy.yaml`, rules for Tervin Rules. Read by [`policy`] and never part of
+    /// [`discover`]'s listing: what it may put in force is decided above this crate, by the
+    /// rule's effect and the person's approval of these bytes.
+    Policy,
 }
 
 impl Member {
@@ -154,6 +158,7 @@ impl Member {
             Self::Layout => "layouts",
             Self::Triggers => "triggers.toml",
             Self::Dockerfile => "Dockerfile",
+            Self::Policy => "policy.yaml",
         }
     }
 }
@@ -910,9 +915,9 @@ fn read_member(
         // `discover` never asks for one: a Dockerfile is not a listed document, and
         // [`dockerfile`] reads it. Said as a problem rather than a panic so a caller
         // that does ask is told, and nothing is listed.
-        Member::Dockerfile => {
+        Member::Dockerfile | Member::Policy => {
             return Err(trouble(Trouble::Malformed {
-                detail: "a Dockerfile is not a listed document".to_string(),
+                detail: format!("{} is not a listed document", member.location()),
             }))
         }
     };
@@ -1197,42 +1202,51 @@ pub struct Dockerfile {
 /// instruction, and nothing in this module can build an image: that is a `docker
 /// build` line the user runs at their own prompt.
 pub fn dockerfile(project_root: &Path) -> Option<Result<Dockerfile, Problem>> {
+    whole(project_root, Member::Dockerfile)
+}
+
+/// Read `.tervin/policy.yaml` under `project_root` as [`dockerfile`] reads its file, or `None`
+/// when there is none. Nothing here parses a rule or puts one in force.
+pub fn policy(project_root: &Path) -> Option<Result<Dockerfile, Problem>> {
+    whole(project_root, Member::Policy)
+}
+
+/// One member read whole, for a person to read before consenting to its bytes.
+fn whole(project_root: &Path, member: Member) -> Option<Result<Dockerfile, Problem>> {
     let root = project_root.join(DIR_NAME);
-    let path = root.join(Member::Dockerfile.location());
+    let path = root.join(member.location());
     // A dangling link is a file that is there and cannot be read, which is what it
     // is, and not an absence.
     if !path.exists() && !path.is_symlink() {
         return None;
     }
-    Some(
-        admit(&path, Member::Dockerfile, &root, project_root).and_then(|bytes| {
-            let problem = |trouble| Problem {
-                path: path.clone(),
-                member: Member::Dockerfile,
-                trouble,
-            };
-            // Its text is shown for consent, so it is reached as a layout is, from the held
-            // root with no link followed: a file swapped for a link after admission would
-            // otherwise put another file's words under this name. Bounded as every member.
-            let read = hold_root(project_root, &mut |_| {})
-                .and_then(|held| open_without_links(held.as_fd(), &root, &path, &mut |_| {}))
-                .and_then(read_bounded)
-                .map_err(problem)?;
-            let digest = hex(Sha256::digest(&read));
-            // Bytes that are not text cannot be read by the person asked to consent to them.
-            let text = String::from_utf8(read).map_err(|_| {
-                problem(Trouble::Unreadable {
-                    detail: "it is not UTF-8 text".into(),
-                })
-            })?;
-            Ok(Dockerfile {
-                path: path.clone(),
-                bytes,
-                digest,
-                text,
+    Some(admit(&path, member, &root, project_root).and_then(|bytes| {
+        let problem = |trouble| Problem {
+            path: path.clone(),
+            member,
+            trouble,
+        };
+        // Its text is shown for consent, so it is reached as a layout is, from the held
+        // root with no link followed: a file swapped for a link after admission would
+        // otherwise put another file's words under this name. Bounded as every member.
+        let read = hold_root(project_root, &mut |_| {})
+            .and_then(|held| open_without_links(held.as_fd(), &root, &path, &mut |_| {}))
+            .and_then(read_bounded)
+            .map_err(problem)?;
+        let digest = hex(Sha256::digest(&read));
+        // Bytes that are not text cannot be read by the person asked to consent to them.
+        let text = String::from_utf8(read).map_err(|_| {
+            problem(Trouble::Unreadable {
+                detail: "it is not UTF-8 text".into(),
             })
-        }),
-    )
+        })?;
+        Ok(Dockerfile {
+            path: path.clone(),
+            bytes,
+            digest,
+            text,
+        })
+    }))
 }
 
 /// Whether `path` resolves to somewhere under both `directory_root` and `project_root`.
@@ -1413,6 +1427,29 @@ steps:
         let problem = dockerfile(p.root()).unwrap().unwrap_err();
         assert_eq!(problem.member, Member::Dockerfile);
         assert_eq!(problem.trouble, Trouble::Linked);
+    }
+
+    #[test]
+    fn a_policy_file_is_read_whole_for_its_digest_and_never_listed() {
+        let p = Project::new();
+        assert!(policy(p.root()).is_none());
+        p.write(".tervin/policy.yaml", "rules: []\n");
+        let listed = discover(p.root());
+        let read = policy(p.root()).unwrap().unwrap();
+        assert_eq!(read.text, "rules: []\n");
+        assert!(listed.entries.is_empty() && listed.problems.is_empty());
+        p.write(".tervin/policy.yaml", "rules: [] \n");
+        assert_ne!(policy(p.root()).unwrap().unwrap().digest, read.digest);
+        fs::remove_file(p.root().join(".tervin/policy.yaml")).unwrap();
+        p.write("secret", "rules: []\n");
+        std::os::unix::fs::symlink(
+            p.root().join("secret"),
+            p.root().join(".tervin/policy.yaml"),
+        )
+        .unwrap();
+        let problem = policy(p.root()).unwrap().unwrap_err();
+        assert_eq!(problem.member, Member::Policy);
+        assert_eq!(problem.trouble, Trouble::OutsideDirectory);
     }
 
     fn full_project() -> Project {
