@@ -3422,10 +3422,11 @@ export interface StoredThread {
  *
  * A Thread is named, never a path: the host takes the path from that Thread's own
  * `plan.proposed` link, so this cannot be pointed anywhere. Answers with the path it
- * wrote, which is what the surface says back.
+ * wrote, which is what the surface says back. `expected` is the text the revision was made
+ * from, and a file holding anything else now is refused as `changed_on_disk` (#246).
  */
-export const planSave = (threadId: string, text: string) =>
-  invoke<string>("plan_save", { threadId, text });
+export const planSave = (threadId: string, text: string, expected: string) =>
+  invoke<string>("plan_save", { threadId, text, expected });
 
 /**
  * The plan file this Thread wrote, read back from disk.
@@ -4547,6 +4548,8 @@ export interface NotebookView {
    *  each starts on. Someone hand-edited that line and is the reader of this. */
   problems: { line: number; detail: string }[];
   bytes: number;
+  /** The file exactly as it was read, which a save names so a later edit is not lost. */
+  text: string;
   consent: WorkspaceConsent;
   digest: string;
   /** References the per-cell cap dropped on the write that produced this view. */
@@ -4583,8 +4586,11 @@ export const notebookOpen = (path: string) =>
  *
  * `document` is `{segments}`; the display-only fields on a cell are ignored.
  */
-export const notebookSave = (path: string, document: { segments: NotebookSegment[] }) =>
-  invoke<NotebookView>("notebook_save", { path, document });
+export const notebookSave = (
+  path: string,
+  document: { segments: NotebookSegment[] },
+  expected: string | null,
+) => invoke<NotebookView>("notebook_save", { path, document, expected });
 
 /**
  * The line running one cell would submit, read from the file as it is now.
@@ -5628,10 +5634,12 @@ export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { sp
  *
  * The only route in the product that writes `.tervin/specs/<slug>.md`, which is spec
  * section 8.2's rule: the file is written on an explicit Save and at no other moment.
- * The write is atomic, so a half-written Spec never replaces a whole one.
+ * The write is atomic, so a half-written Spec never replaces a whole one. `expected` is the
+ * file as it was read, and a file holding anything else now is refused as `changed_on_disk`
+ * (#246); null where it could not be read.
  */
-export const specSave = (specId: string, text: string) =>
-  invoke<SpecDetail>("spec_save", { specId, text });
+export const specSave = (specId: string, text: string, expected: string | null) =>
+  invoke<SpecDetail>("spec_save", { specId, text, expected });
 
 /**
  * Approve a Spec, naming the text that was reviewed.

@@ -647,8 +647,9 @@ describe("a plan the agent wrote as a document", () => {
       button!.click();
     });
     // A Thread is named, never a path: the host takes the path from that Thread's own
-    // plan link, so this call cannot be pointed anywhere.
-    expect(save).toHaveBeenCalledWith("thr_doc", "# Rewritten\n\n1. One\n2. Two\n");
+    // plan link, so this call cannot be pointed anywhere. The text it was revised from
+    // goes too, so a file the agent rewrote since is refused rather than replaced (#246).
+    expect(save).toHaveBeenCalledWith("thr_doc", "# Rewritten\n\n1. One\n2. Two\n", PLAN_MD);
   });
 
   it("survives_gaining_a_thread_after_rendering_without_one", () => {

@@ -367,7 +367,7 @@ export function useSpecs(): SpecsView {
     const mine = reading.current;
     setBusy(true);
     void api
-      .specSave(detail.summary.id, submitted)
+      .specSave(detail.summary.id, submitted, detail.read_problem === null ? detail.text : null)
       .then((next) => {
         if (!currentProject()) return;
         adopt(next, submitted, mine);

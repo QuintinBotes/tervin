@@ -1443,16 +1443,21 @@ pub async fn speckit_save_ticks(
 }
 
 /// Write a Spec's file back, and send it for review again.
+///
+/// `expected` is the file as the editor read it, and a file that no longer holds it is
+/// refused as `changed_on_disk` rather than replaced (#246). Null where the editor had no
+/// text to compare, because the file could not be read: that save is written as before.
 #[tauri::command]
 pub async fn spec_save(
     state: State<'_, Arc<AppState>>,
     spec_id: String,
     text: String,
+    expected: Option<String>,
 ) -> Result<SpecDetail> {
     let board = state.work.clone();
     let root = state.project_root();
     let id = SpecId::from_external(spec_id);
-    blocking(move || save_spec_text(&board, &root, &id, &text)).await
+    blocking(move || save_spec_text_over(&board, &root, &id, &text, expected.as_deref())).await
 }
 
 /// Approve a Spec, naming the text that was reviewed, and promote every Task under it.
@@ -3392,6 +3397,18 @@ fn clashing_slugs(
 /// has asked anyone to look at, and an edited one has been asked about and now has a
 /// change in it.
 pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Result<SpecDetail> {
+    save_spec_text_over(board, root, id, text, None)
+}
+
+/// [`save_spec_text`], refused as `changed_on_disk` where `expected` is given and the file
+/// no longer holds it (#246).
+pub fn save_spec_text_over(
+    board: &Board,
+    root: &Path,
+    id: &SpecId,
+    text: &str,
+    expected: Option<&str>,
+) -> Result<SpecDetail> {
     let _operation = spec_operation(board)?;
     let spec = row(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
@@ -3448,13 +3465,19 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     // directory the write holds, so a directory anywhere else, inside the project or not, is
     // not where the file goes, and the one it is goes under whatever spelling the volume
     // gives it. The kernel's name for the held directory is not read: it is a name.
-    crate::commands::replace_beside(&target, text, None, None, &|_, held| {
-        crate::commands::is_directory_below(
-            root,
-            &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
-            held,
-        )
-    })?;
+    crate::commands::replace_beside(
+        &target,
+        text,
+        None,
+        expected.map(str::as_bytes),
+        &|_, held| {
+            crate::commands::is_directory_below(
+                root,
+                &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+                held,
+            )
+        },
+    )?;
     #[cfg(test)]
     tests::spec_checkpoint(tests::SpecPoint::Written);
 

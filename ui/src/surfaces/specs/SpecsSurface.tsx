@@ -903,7 +903,7 @@ export function SpecsSurface() {
       onClick={() => {
         setSavingPlan(true);
         void api
-          .planSave(thread.id, planText)
+          .planSave(thread.id, planText, baseText)
           .then((written) => {
             // The file now holds what the draft did, so the draft stands down and the
             // base moves. Without this the surface stays "edited" against an original

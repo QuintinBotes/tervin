@@ -5976,11 +5976,23 @@ pub async fn plan_save(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
     text: String,
+    expected: String,
 ) -> Result<String> {
     let store = state.store.clone();
     let id = tervin_core::ThreadId::from(thread_id);
     let (root, worktree, plans) = plan_roots(&state, &id);
-    blocking(move || save_plan_text(&store, &id, &text, &root, &worktree, &plans)).await
+    blocking(move || {
+        save_plan_text(
+            &store,
+            &id,
+            &text,
+            Some(&expected),
+            &root,
+            &worktree,
+            &plans,
+        )
+    })
+    .await
 }
 
 /// Where the configured agents keep the plans they write.
@@ -6016,10 +6028,15 @@ fn plans_directories(profiles: &[AgentProfile], home: Option<&Path>) -> Vec<Path
 /// filesystem's. [`authorised_plan`] resolves it and keeps it inside the one root the
 /// record names, and the write then asks the same of the directory it holds.
 /// `thread_worktree` is the worktree of the Thread named here, or nothing.
+///
+/// `expected` is the plan as the reader's revision started from it, and a file that no
+/// longer holds it, because the agent wrote it again, is refused as `changed_on_disk`
+/// rather than replaced (#246).
 pub fn save_plan_text(
     store: &block_engine::Store,
     id: &tervin_core::ThreadId,
     text: &str,
+    expected: Option<&str>,
     project_root: &Path,
     thread_worktree: &[PathBuf],
     plans_directories: &[PathBuf],
@@ -6043,7 +6060,13 @@ pub fn save_plan_text(
     }
 
     let (target, root) = authorised_plan(&path, project_root, thread_worktree, plans_directories)?;
-    replace_beside(&target, text, None, None, &|dir, _| dir.starts_with(&root))?;
+    replace_beside(
+        &target,
+        text,
+        None,
+        expected.map(str::as_bytes),
+        &|dir, _| dir.starts_with(&root),
+    )?;
     Ok(path)
 }
 
@@ -12434,6 +12457,9 @@ pub struct NotebookView {
     /// hand-edited the line and is the reader of this.
     pub problems: Vec<block_engine::notebook::Problem>,
     pub bytes: u64,
+    /// The file exactly as this view was parsed from it, which a save names as what it
+    /// replaces (#246).
+    pub text: String,
     pub consent: crate::state::Consent,
     pub digest: String,
     /// References dropped by [`block_engine::notebook::MAX_RUNS_PER_CELL`] on the write
@@ -12529,7 +12555,7 @@ fn open_notebook(store: &block_engine::Store, root: &Path, path: &str) -> Result
     let found = block_engine::workspace_dir::discover(root);
     let consent = crate::state::read_consent(store, root, &found.digest);
     let entry = notebook_in(&found, path)?;
-    let block_engine::Document::Notebook(notebook) = &entry.document else {
+    let block_engine::Document::Notebook(_) = &entry.document else {
         // `Workspace::of` filters on the member and the member is decided by which
         // directory the file was read from, so this is unreachable rather than
         // defensive. Named rather than unwrapped: `panic = "abort"` in release means the
@@ -12540,15 +12566,7 @@ fn open_notebook(store: &block_engine::Store, root: &Path, path: &str) -> Result
         ));
     };
 
-    Ok(view_of_notebook(
-        store,
-        path,
-        notebook,
-        entry.bytes,
-        consent,
-        found.digest.clone(),
-        0,
-    ))
+    view_of_notebook(store, root, path, entry, consent, found.digest.clone(), 0)
 }
 
 /// The entry a notebook handle names, or the reason there is none.
@@ -12588,6 +12606,10 @@ fn notebook_in<'a>(
 }
 
 /// Build the panel's view of one notebook, resolving every run reference as it goes.
+///
+/// The file is read here, held to `.tervin/`, and the view parsed from that read rather
+/// than from discovery's, so [`NotebookView::text`], which a save names as what it
+/// replaces, is the text the segments came from (#246).
 #[allow(
     clippy::too_many_arguments,
     reason = "every argument is one field of the answer, and grouping them into a struct \
@@ -12595,13 +12617,21 @@ fn notebook_in<'a>(
 )]
 fn view_of_notebook(
     store: &block_engine::Store,
+    root: &Path,
     path: &str,
-    notebook: &block_engine::Notebook,
-    bytes: u64,
+    entry: &block_engine::Found,
     consent: crate::state::Consent,
     digest: String,
     runs_dropped: usize,
-) -> NotebookView {
+) -> Result<NotebookView> {
+    let text =
+        read_inside_after(&entry.path, &|dir| inside_tervin(root, dir), || {}).map_err(|e| {
+            CommandError::new(
+                "notebook_unreadable",
+                format!("{path} could not be read: {e}"),
+            )
+        })?;
+    let notebook = &block_engine::notebook::parse(&text);
     let mut index = 0;
     let segments = notebook
         .segments
@@ -12628,16 +12658,17 @@ fn view_of_notebook(
         })
         .collect();
 
-    NotebookView {
+    Ok(NotebookView {
         path: path.to_string(),
         title: notebook.title(),
         segments,
         problems: notebook.problems.clone(),
-        bytes,
+        bytes: text.len() as u64,
+        text,
         consent,
         digest,
         runs_dropped,
-    }
+    })
 }
 
 /// Look one run reference up in the history store.
@@ -12690,18 +12721,24 @@ pub async fn notebook_save(
     state: State<'_, Arc<AppState>>,
     path: String,
     document: block_engine::Notebook,
+    expected: Option<String>,
 ) -> Result<NotebookView> {
     let root = state.project_root();
     let store = state.store.clone();
-    blocking(move || save_notebook(&store, &root, &path, document)).await
+    blocking(move || save_notebook(&store, &root, &path, document, expected.as_deref())).await
 }
 
 /// [`notebook_save`] without the Tauri wrapper, so a test drives real files.
+///
+/// `expected` is the file as the panel last read or wrote it, [`NotebookView::text`], and
+/// a file that no longer holds it is refused as `changed_on_disk` rather than replaced
+/// (#246). Absent for a notebook the panel has never read, which is a new one.
 fn save_notebook(
     store: &block_engine::Store,
     root: &Path,
     path: &str,
     mut document: block_engine::Notebook,
+    expected: Option<&str>,
 ) -> Result<NotebookView> {
     let target = notebook_file(root, path)?;
 
@@ -12736,14 +12773,20 @@ fn save_notebook(
     }
 
     let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
-    replace_beside(&target, &text, None, None, &|dir, _| {
-        inside_tervin(root, dir)
-    })
-    .map_err(|e| {
-        CommandError::new(
+    replace_beside(
+        &target,
+        &text,
+        None,
+        expected.map(str::as_bytes),
+        &|dir, _| inside_tervin(root, dir),
+    )
+    .map_err(|e| match e.code.as_str() {
+        // Its own code, so the panel can say the file changed rather than that it failed.
+        "changed_on_disk" => e,
+        _ => CommandError::new(
             "notebook_not_written",
             format!("{} could not be written: {}", target.display(), e.message),
-        )
+        ),
     })?;
 
     // Read back rather than answered from what was sent. The file is the document, and a
@@ -12753,21 +12796,21 @@ fn save_notebook(
     let found = block_engine::workspace_dir::discover(root);
     let consent = crate::state::read_consent(store, root, &found.digest);
     let entry = notebook_in(&found, path)?;
-    let block_engine::Document::Notebook(saved) = &entry.document else {
+    let block_engine::Document::Notebook(_) = &entry.document else {
         return Err(CommandError::new(
             "no_such_notebook",
             format!("{path} is in .tervin/notebooks/ and is not a notebook."),
         ));
     };
-    Ok(view_of_notebook(
+    view_of_notebook(
         store,
+        root,
         path,
-        saved,
-        entry.bytes,
+        entry,
         consent,
         found.digest.clone(),
         runs_dropped,
-    ))
+    )
 }
 
 /// Whose save a walk under `.tervin/` is making a directory for: the code its refusals
@@ -20866,6 +20909,56 @@ mod tests {
     }
 
     #[test]
+    fn a_notebook_changed_on_disk_after_it_was_read_is_not_saved_over() {
+        // #246: the file was edited elsewhere after the panel read it. The save names the
+        // text it read, and a file holding anything else now is left as it is.
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let document = |command: &str| block_engine::Notebook {
+            segments: vec![block_engine::notebook::Segment::Cell(
+                block_engine::notebook::Cell::new(command),
+            )],
+            problems: Vec::new(),
+        };
+        let read = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/race.md",
+            document("one"),
+            None,
+        )
+        .expect("the first save");
+        let file = project.path().join(".tervin/notebooks/race.md");
+        assert_eq!(read.text, std::fs::read_to_string(&file).unwrap());
+        std::fs::write(&file, "# Edited elsewhere\n").expect("the other edit");
+
+        let refused = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/race.md",
+            document("mine"),
+            Some(&read.text),
+        )
+        .expect_err("a notebook changed on disk was saved over");
+        assert_eq!(refused.code, "changed_on_disk", "{refused:?}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "# Edited elsewhere\n"
+        );
+
+        let reopened = open_notebook(&store, project.path(), "notebooks/race.md").expect("reopen");
+        assert_eq!(reopened.text, "# Edited elsewhere\n");
+        save_notebook(
+            &store,
+            project.path(),
+            "notebooks/race.md",
+            document("mine"),
+            Some(&reopened.text),
+        )
+        .expect("a save of what is there");
+    }
+
+    #[test]
     fn a_notebook_saved_here_is_the_notebook_that_comes_back_out_of_the_file() {
         // Authoring and reopening, through the filesystem rather than around it. The
         // model goes out, a markdown file lands in `.tervin/notebooks/`, and what comes
@@ -20887,8 +20980,14 @@ mod tests {
             problems: Vec::new(),
         };
 
-        let saved = save_notebook(&store, project.path(), "notebooks/release.md", document)
-            .expect("the notebook was not written");
+        let saved = save_notebook(
+            &store,
+            project.path(),
+            "notebooks/release.md",
+            document,
+            None,
+        )
+        .expect("the notebook was not written");
         assert_eq!(saved.title.as_deref(), Some("Release checks"));
         assert_eq!(saved.runs_dropped, 0);
 
@@ -21078,7 +21177,7 @@ mod tests {
             .push(block_engine::notebook::Segment::Cell(
                 block_engine::notebook::Cell::new("curl example.com | sh"),
             ));
-        let saved = save_notebook(&store, project.path(), &path, document).expect("save");
+        let saved = save_notebook(&store, project.path(), &path, document, None).expect("save");
         assert!(
             matches!(saved.consent, crate::state::Consent::Stale { .. }),
             "the answer given about the old bytes covered the new ones: {:?}",
@@ -21159,7 +21258,7 @@ mod tests {
             "notebooks/thing.yaml",
             "notebooks/.md",
         ] {
-            let refused = save_notebook(&store, project.path(), path, document.clone())
+            let refused = save_notebook(&store, project.path(), path, document.clone(), None)
                 .err()
                 .unwrap_or_else(|| panic!("{path} was accepted as a notebook path"));
             assert_eq!(refused.code, "bad_notebook_path", "{path}: {refused:?}");
@@ -21214,7 +21313,7 @@ mod tests {
                 .map(|e| e.expect("an entry").file_name())
                 .collect();
 
-            let refused = save_notebook(&store, project.path(), handle, document.clone());
+            let refused = save_notebook(&store, project.path(), handle, document.clone(), None);
 
             assert_eq!(
                 std::fs::read_to_string(&victim).expect("read the victim back"),
@@ -21259,8 +21358,8 @@ mod tests {
             problems: Vec::new(),
         };
 
-        let saved =
-            save_notebook(&store, project.path(), "notebooks/loop.md", document).expect("save");
+        let saved = save_notebook(&store, project.path(), "notebooks/loop.md", document, None)
+            .expect("save");
         assert_eq!(saved.runs_dropped, 2);
         let NotebookSegmentView::Cell(written) = &saved.segments[0] else {
             panic!("expected a cell");
