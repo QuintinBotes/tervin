@@ -223,7 +223,7 @@ async function pressWhereItApplies(binding: KeyBinding): Promise<boolean> {
   const { container } = await mountApp();
 
   const target =
-    binding.when === "terminal"
+    binding.when === "terminal" || binding.when === "approval"
       ? paneInput(container)
       : binding.when === "composer"
         ? composerInput(container)
@@ -233,6 +233,17 @@ async function pressWhereItApplies(binding: KeyBinding): Promise<boolean> {
           document.body;
 
   if (binding.when === "overlay") useWorkspace.getState().setPalette(true);
+  // A pane drawing a request Tervin is holding: its Thread runs there and asked.
+  if (binding.when === "approval") {
+    const state = useWorkspace.getState();
+    const paneId = state.tabs[0]!.activePaneId!;
+    act(() =>
+      useWorkspace.setState({
+        panes: { ...state.panes, [paneId]: { ...state.panes[paneId]!, threadId: "thr_keys" } },
+        pendingApprovals: [{ ...pendingRequest(), thread_id: "thr_keys" }],
+      }),
+    );
+  }
 
   const { reachedTarget } = pressKey(
     target,
@@ -561,16 +572,13 @@ describe("which bindings actually do something", () => {
     );
   });
 
-  it("no_chord_answers_a_pending_permission_request", async () => {
-    // The claim the loop above cannot make. ⇧⌘A is labelled "Approve pending request",
-    // and it was marked as dispatched by the window handler while `runAction` only
-    // switched surface — under the approval sheet, which is a full-screen modal mounted
-    // for as long as anything is pending, so the redraw was invisible. The keystroke was
-    // consumed either way, which is all a "was it consumed" assertion can see.
-    //
-    // So this presses it with a request actually pending and asks the two questions that
-    // matter in the one product surface whose whole point is that a gate is real: was
-    // anything resolved, and does the request still need an answer.
+  it("no_chord_without_command_answers_a_pending_request", async () => {
+    // ⇧⌘A was labelled "Approve pending request" and approved nothing; it is gone from the
+    // keymap (spec 048 T049), and no chord approves. The one chord that answers at all is
+    // Cmd+. in a pane drawing the request, and it only denies
+    // (`app.approval.inline.dom.test.tsx`). This presses the old chord with a request
+    // pending and asks the two questions that matter: was anything resolved, and does the
+    // request still need an answer.
     const resolve = vi.spyOn(api, "rulesResolve");
     useWorkspace.setState({ pendingApprovals: [pendingRequest()] });
     const { container } = await mountApp();
@@ -582,8 +590,7 @@ describe("which bindings actually do something", () => {
 
     expect(resolve).not.toHaveBeenCalled();
     expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
-    // And it is not swallowed on the way past. A chord that answers nothing has to reach
-    // the program in the pane, which is what `ACTION_STATUS` now says about this one.
+    // And it is not swallowed on the way past: an unbound chord reaches the program.
     expect(reachedTarget).toBe(true);
     // The sheet is what answers, and it is on screen without anybody pressing anything —
     // which is why there is nothing for the chord to reveal either.

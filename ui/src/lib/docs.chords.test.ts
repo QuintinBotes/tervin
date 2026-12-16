@@ -171,9 +171,9 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
   },
   "docs/DESIGN.md": {
     "⇧⌘A":
-      "named as a row that was *removed* from the shortcut table because `agent.approve` " +
-      "is `where: \"none\"`. The paragraph is the record of the removal; the chord has to " +
-      "appear in it for the record to say which row went.",
+      "named as a row that was *removed* from the shortcut table, and later from the " +
+      "keymap, because nothing dispatched `agent.approve`. The paragraph is the record of " +
+      "the removal; the chord has to appear in it for the record to say which row went.",
     "⇧⇥": "the other removed row, `agent.mode`, in the same sentence.",
     "⌘5":
       "named as the first of the eight surface chords spec 048 phase 2 unbound, in the " +

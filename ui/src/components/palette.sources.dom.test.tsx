@@ -26,9 +26,7 @@
  *
  * And two about what a row may not be, which is a control that changes nothing when it
  * is pressed. An action the window does not dispatch is offered with the reason instead
- * of a chord, and pressing it says the whole reason — `agent.approve` is the subject
- * because its old defect is still worth guarding: it switched surface under an approval
- * sheet and approved nothing. An action with nothing to act on says that too, which is
+ * of a chord, and pressing it says the whole reason; `search.next` is the subject. An action with nothing to act on says that too, which is
  * where Interrupt with no Thread selected went from a silent chord to a sentence.
  *
  * Rows are read span by span, the way `palette.layouts.dom.test.tsx` reads them, so a
@@ -534,18 +532,26 @@ describe("the palette sources that read state the workspace already holds", () =
     }
   });
 
+  it("the_denial_chord_is_not_a_row_because_the_palette_holds_the_keyboard", async () => {
+    const view = await mountApp();
+    search(view, "Deny the request");
+    expect(paletteRows(view).map((row) => row.label)).not.toContain(
+      "Deny this pane's request",
+    );
+  });
+
   it("an_action_the_window_does_not_dispatch_is_offered_with_its_reason_and_does_not_fire", async () => {
-    const status = ACTION_STATUS["agent.approve"];
-    if (status?.where !== "none") throw new Error("agent.approve is dispatched now; rewrite this");
+    const status = ACTION_STATUS["search.next"];
+    if (status?.where !== "none") throw new Error("search.next is dispatched now; rewrite this");
 
     const view = await mountApp();
     act(() => useWorkspace.getState().setSurface("review"));
 
-    search(view, "Approve pending request");
-    const row = rowLabelled(view, "Approve pending request");
+    search(view, "Find next");
+    const row = rowLabelled(view, "Find next");
     expect(row.category).toBe("Keyboard");
-    // The opening claim rather than the chord — a row promising ⇧⌘A would be an
-    // instruction to press a key that approves nothing. Shortened to the column it sits
+    // The opening claim rather than the chord — a row promising ⌘G would be an
+    // instruction to press a key that finds nothing. Shortened to the column it sits
     // in, and taken from `ACTION_STATUS` rather than repeated here, so a reason that is
     // rewritten stays one sentence in one place.
     expect(row.hint).toBe(status.reason.slice(0, status.reason.indexOf(". ") + 1));
@@ -559,11 +565,8 @@ describe("the palette sources that read state the workspace already holds", () =
         [...document.querySelectorAll('[data-testid="notice"]')].map((n) => n.textContent ?? ""),
       ).toContainEqual(expect.stringContaining(status.reason)),
     );
-    // And nothing fired. Surface first, because that is exactly what the chord used to
-    // do: switch the workspace under an approval sheet and approve nothing.
+    // And nothing fired: the workspace stayed where it was.
     expect(markedSurface()).toBe("Review");
-    expect(useWorkspace.getState().pendingApprovals).toEqual([]);
-    expect(useWorkspace.getState().deferredApprovalId).toBeNull();
   });
 });
 
