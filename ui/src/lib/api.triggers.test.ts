@@ -68,7 +68,7 @@ function parameters(name: string): string[] {
     else if (ch === ")" && --depth === 0) break;
   }
   const params = source.slice(open, close + 1);
-  return [...params.matchAll(/(?:^|[(,])\s*([a-z_][a-z0-9_]*)\s*:(?!:)/g)]
+  return [...params.matchAll(/(?:^|[(,])\s*(?:mut\s+)?([a-z_][a-z0-9_]*)\s*:(?!:)/g)]
     .map((m) => m[1]!)
     .filter((param) => param !== "state" && param !== "app" && param !== "window");
 }

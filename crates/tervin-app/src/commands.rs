@@ -1936,6 +1936,20 @@ fn match_may(
     }
 }
 
+/// [`match_may`], at the moment the action is carried out: counted by the loop guard, which
+/// refuses it, by the same code and so in the rail, once the trigger fires itself again.
+fn match_acts(
+    state: &AppState,
+    trigger_match: Option<usize>,
+    act: crate::state::MatchAct,
+) -> Result<()> {
+    match_may(state, trigger_match, act)?;
+    match trigger_match.and_then(|number| state.count_match_action(number)) {
+        Some(reason) => Err(CommandError::new(TRIGGER_WITHHELD, reason)),
+        None => Ok(()),
+    }
+}
+
 /// Send user input to a pane.
 ///
 /// Deliberately synchronous: this is on the keystroke path. Routed through
@@ -1962,7 +1976,7 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
-    match_may(&state, trigger_match, crate::state::MatchAct::Run)?;
+    match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
     state
@@ -6853,7 +6867,7 @@ pub async fn start_thread_agent(
             .insert(thread_id.clone(), worktree.clone());
     }
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_may(
+    let launched = match match_acts(
         state,
         request.trigger_match,
         crate::state::MatchAct::StartThread,
@@ -12004,11 +12018,15 @@ const TRIGGERS_CHANGED_SENTENCE: &str =
 #[tauri::command]
 pub async fn triggers_save(
     state: State<'_, Arc<AppState>>,
-    triggers: Vec<block_engine::Trigger>,
+    mut triggers: Vec<block_engine::Trigger>,
     revision: String,
 ) -> Result<TriggerSet> {
     if let Some(refusal) = trigger_set_refusal(&triggers) {
         return Err(refusal);
+    }
+    // On again answers the loop guard; a later switch-off by hand is not the guard's.
+    for on in triggers.iter_mut().filter(|t| t.enabled) {
+        on.tripped = None;
     }
 
     // On the blocking pool for the SQLite write, which is the only slow part; the

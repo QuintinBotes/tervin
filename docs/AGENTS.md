@@ -269,6 +269,15 @@ themselves stay in the `.tervin/` panel beside the pattern that would fire them.
 trigger that only reports is not held back, because saying so runs nothing and sends
 nothing.
 
+**A trigger that fires itself again turns itself off.** A trigger carries out at most ten
+actions a minute, counting each command written at a prompt and each Thread launched: the
+eleventh is refused and the rail says why, the trigger is switched off where it is stored,
+its row in Settings says so with the minute it happened, and the audit has a row for it.
+That is what a trigger whose command prints its own or another trigger's pattern, or whose Thread runs
+a command that does, reaches; a build that fails ten times a minute does not. Only a person
+turns it on again. A project's own trigger is held off for the rest of the session instead, because
+Tervin does not write `.tervin/`.
+
 Triggers are written in Settings › Agents › Triggers. A trigger's `run` action goes to
 Tervin
 Rules with the trigger as the actor rather than you, for the same reason: nobody typed
@@ -1549,7 +1558,10 @@ by somebody at the machine: the text of your prompts, the agent's own messages, 
 body of a plan document as opposed to its steps. Until then they arrive as an object
 saying `withheld`, how many characters were withheld, and the setting that would serve
 them — because a script needs to tell "there was nothing there" from "you are not shown
-that".
+that". A runtime's own words that can echo what it was sent are held with the prompt: the
+reason a Thread failed, the reason a runtime or its hook gave for a refusal (Tervin's own
+reasons are served), and anything an adapter appended after the kind of a message it could
+not classify.
 
 `tervin ctl disclosure` prints all of this back at you: what the surface serves, which
 widenings are on, which are off, and which are **not built** — a different word on

@@ -90,6 +90,7 @@ fn named(id: &str, name: &str, pattern: &str) -> Trigger {
         enabled: true,
         actions: vec![TriggerAction::Highlight],
         source: TriggerSource::Global,
+        tripped: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn a_trigger_set_survives_a_restart_unchanged() {
                 },
             ],
             source: TriggerSource::Global,
+            tripped: None,
         },
         Trigger {
             id: "t_off".to_string(),
@@ -124,6 +126,7 @@ fn a_trigger_set_survives_a_restart_unchanged() {
             enabled: false,
             actions: vec![TriggerAction::Capture],
             source: TriggerSource::Global,
+            tripped: None,
         },
     ];
 
@@ -604,5 +607,181 @@ fn a_trigger_deleted_in_another_process_stops_here_too() {
             "a trigger deleted in another process is still matching here"
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+// ------------------------------------------------------------- the loop guard (016 T073)
+
+fn runs(id: &str, name: &str) -> Trigger {
+    Trigger {
+        actions: vec![TriggerAction::Run {
+            command: "cargo build".to_string(),
+        }],
+        ..named(id, name, "error")
+    }
+}
+
+/// Carry out `trigger`'s action `times` times at `at`.
+fn act(
+    state: &AppState,
+    trigger: &Trigger,
+    times: u32,
+    at: std::time::Instant,
+) -> Vec<state::LoopGuard> {
+    (0..times)
+        .map(|_| state.guard_dispatch(trigger, None, at))
+        .collect()
+}
+
+/// Trip the guard on `trigger`, as its eleventh action within a minute does.
+fn trip(state: &AppState, trigger: &Trigger) -> tervin_core::Timestamp {
+    let at = std::time::Instant::now();
+    let limit = block_engine::trigger::LOOP_GUARD_PER_MINUTE;
+    let answers = act(state, trigger, limit, at);
+    assert!(
+        answers.iter().all(|a| *a == state::LoopGuard::Pass),
+        "{answers:?}"
+    );
+    match state.guard_dispatch(trigger, None, at) {
+        state::LoopGuard::Tripped { at, .. } => at,
+        other => panic!("the eleventh did not trip the guard: {other:?}"),
+    }
+}
+
+#[test]
+fn a_trigger_firing_more_than_the_guard_allows_in_a_minute_is_switched_off() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let looping = runs("t_loop", "Rebuild on error");
+    let other = runs("t_other", "Other");
+    state
+        .save_triggers(&[looping.clone(), other.clone()])
+        .expect("a trigger set saves");
+
+    // Through the match numbers the write and the launch carry, as they ask.
+    let number = state.note_match(state::MatchedTrigger {
+        trigger: std::sync::Arc::new(looping.clone()),
+        project: None,
+        answers: 0,
+    });
+    let limit = block_engine::trigger::LOOP_GUARD_PER_MINUTE;
+    for n in 0..limit {
+        assert_eq!(state.count_match_action(number), None, "action {n}");
+    }
+    let refused = state
+        .count_match_action(number)
+        .expect("the eleventh action is refused");
+    assert!(
+        refused.contains("Rebuild on error turned itself off"),
+        "{refused}"
+    );
+
+    // Off where it is stored and where it is matched, and held meanwhile; the other
+    // trigger goes on acting.
+    let (stored, _) = state::read_triggers(&state.store).unwrap();
+    let stored_loop = stored.iter().find(|t| t.id == "t_loop").unwrap();
+    assert!(!stored_loop.enabled, "{stored:?}");
+    assert!(stored_loop.tripped.is_some(), "{stored:?}");
+    assert!(stored.iter().find(|t| t.id == "t_other").unwrap().enabled);
+    assert!(state.triggers().compiled.trigger_by_id("t_loop").is_none());
+    assert!(state.count_match_action(number).is_some());
+    assert!(state.match_refusal(number, state::MatchAct::Run).is_some());
+    assert_eq!(
+        act(&state, &other, 1, std::time::Instant::now()),
+        vec![state::LoopGuard::Pass]
+    );
+
+    // And the audit says Tervin did it.
+    let audit = state.store.recent_audit(50).unwrap();
+    assert!(
+        audit
+            .iter()
+            .any(|row| row.actor == "trigger “Rebuild on error”"
+                && row.action == "loop guard"
+                && row.decision.as_deref() == Some("off")),
+        "{audit:?}"
+    );
+
+    // A person turning it on again re-arms it.
+    state
+        .save_triggers(&[looping.clone(), other.clone()])
+        .unwrap();
+    assert_eq!(
+        act(&state, &looping, 1, std::time::Instant::now()),
+        vec![state::LoopGuard::Pass]
+    );
+}
+
+#[test]
+fn the_switched_off_trigger_carries_a_problem_naming_the_count_and_the_minute() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let looping = runs("t_loop", "Rebuild on error");
+    state.save_triggers(std::slice::from_ref(&looping)).unwrap();
+    let at = trip(&state, &looping);
+    state.switch_off_tripped(&looping, at);
+
+    let active = state.triggers();
+    let problem = active
+        .problems
+        .iter()
+        .find(|p| p.id == "t_loop")
+        .unwrap_or_else(|| panic!("no problem for the tripped trigger: {:?}", active.problems));
+    let sentence = problem.sentence();
+    let minute = at.with_timezone(&chrono::Local).format("%H:%M").to_string();
+    assert!(sentence.contains(&minute), "{sentence}");
+    assert!(sentence.contains("10 times within a minute"), "{sentence}");
+    assert!(sentence.contains("11th"), "{sentence}");
+}
+
+#[test]
+fn the_guard_never_switches_a_trigger_on() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let looping = runs("t_loop", "Rebuild on error");
+    let off = Trigger {
+        enabled: false,
+        ..runs("t_off", "Off by hand")
+    };
+    state
+        .save_triggers(&[looping.clone(), off.clone()])
+        .unwrap();
+    let at = trip(&state, &looping);
+    // Switched off by the person after the trip and before the guard's write.
+    let looping_off = Trigger {
+        enabled: false,
+        ..looping.clone()
+    };
+    state.save_triggers(&[looping_off, off]).unwrap();
+    state.switch_off_tripped(&looping, at);
+
+    let (stored, _) = state::read_triggers(&state.store).unwrap();
+    assert!(stored.iter().all(|t| !t.enabled), "{stored:?}");
+    // A trigger the person turned off is theirs, not the guard's.
+    assert!(stored.iter().all(|t| t.tripped.is_none()), "{stored:?}");
+
+    // Nor does the minute passing turn a tripped trigger back on.
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    assert_eq!(
+        act(&state, &looping, 1, later),
+        vec![state::LoopGuard::Held]
+    );
+}
+
+#[test]
+fn a_trigger_acting_ten_times_a_minute_keeps_working() {
+    let _one = one_at_a_time();
+    let (state, _home) = app_state();
+    let busy = runs("t_busy", "Build failed");
+    state.save_triggers(std::slice::from_ref(&busy)).unwrap();
+    let at = std::time::Instant::now();
+    // Ten a minute, for ten minutes.
+    for n in 0..100u32 {
+        let when = at + std::time::Duration::from_secs(u64::from(n) * 6);
+        assert_eq!(
+            state.guard_dispatch(&busy, None, when),
+            state::LoopGuard::Pass,
+            "action {n}"
+        );
     }
 }
