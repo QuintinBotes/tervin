@@ -2626,15 +2626,16 @@ and from another trigger's write of the same line, is the id the gate's answer c
 `steprunner` hands back with the bytes.
 
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
-pwd`) fits no Block, so `steprunner`, whose first Block after the write is then another command,
-tells the host by id with `pty_write_not_run` (#666). That report comes after the other Block's row
-is written, too late when a person's identical line finishes first, so the host applies the same
-rule where Blocks finish, in the shell's order: if the first Block that started in the pane after
-the write is another command, it retires the dispatch (#679). The dispatch is *retired*, not withdrawn: it
+pwd`) fits no Block. The host judges it where Blocks finish, in the shell's order, for every route
+including the control socket (#666, #679, #690): if the first Block that started in the pane after
+the write is another command, it retires the dispatch. `steprunner` reaches the same verdict about
+its step from the first `block://started` after its write, because `block://finished` arrives in
+no fixed order (#689). The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late or a person's identical line, and nothing
-says which (a step's stays `human`, its dispatcher either way). No other dispatch moves up to a
-Block that is not its own.
+says which (a step's stays `human`, its dispatcher either way). For the same reason every later
+dispatch of that line written before that Block started is retired with it (#690), since the
+Block may have been any of theirs. No other dispatch moves up to a Block that is not its own.
 
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell

@@ -232,9 +232,11 @@ struct Origin {
     writing: bool,
     /// Held for the claim waiting on that write, so a later Block cannot take it meanwhile.
     reserved: bool,
-    /// Its runner, or [`PendingOrigins::reserve`] by the runner's rule, saw the pane run another
-    /// command instead (#666, #679): kept in its place, so the Block that would have claimed it
-    /// takes it, and no other moves up. See [`Origin::claimed`].
+    /// [`PendingOrigins::reserve`] saw the pane run another command instead (#666, #679), or
+    /// saw a Block that may be it take a retired one's place (#690). Retired rather than
+    /// withdrawn, as nothing tells a write that ran as part of that command (`echo ` left at
+    /// the prompt) from one that runs after it: kept in its place, so the Block that would have
+    /// claimed it takes it, and no other moves up. See [`Origin::claimed`].
     retired: bool,
     /// The first Block in its pane after its write has finished: only that one ends its
     /// runner's wait, so only that one may retire it (#679).
@@ -564,24 +566,6 @@ impl PendingOrigins {
         {
             origin.pane_id = Some(pane_id.to_string());
         }
-    }
-
-    /// The runner that wrote dispatch `id` saw its pane run another command instead (#666).
-    ///
-    /// Retired rather than withdrawn: the runner cannot tell a write that ran as part of that
-    /// command (`echo ` left at the prompt) from one that runs after it, and withdrawing the
-    /// second would hand its Block the next dispatch's name. `false` for a dispatch the control
-    /// socket filed, which the renderer did not write, and for one already gone.
-    pub fn not_run(&self, id: u64) -> bool {
-        let mut origins = self.origins.lock();
-        let Some(origin) = origins
-            .iter_mut()
-            .find(|origin| origin.id == id && !matches!(origin.actor, Actor::External { .. }))
-        else {
-            return false;
-        };
-        origin.retired = true;
-        true
     }
 
     /// What gated this Block, if one of the three routes here did and nothing has claimed
@@ -1917,7 +1901,6 @@ mod tests {
             origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
             None
         );
-        assert!(origins.not_run(id));
         assert_eq!(
             origins.claim(&block(&pane, "pwd", "/tmp/p", at, 2_000)),
             Some(Claimed {
@@ -2029,7 +2012,6 @@ mod tests {
             origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
             None
         );
-        assert!(origins.not_run(a));
         assert_eq!(
             origins.claim(&block(&pane, "pwd", "/tmp/p", at, 20)),
             Some(Claimed {
@@ -2055,9 +2037,13 @@ mod tests {
         origins
             .write_in_order(pane.as_str(), Some(id), || Ok::<(), ()>(()))
             .unwrap();
-        assert!(origins.not_run(id));
+        let at = tervin_core::now();
         assert_eq!(
-            origins.claim(&block(&pane, "pwd", "/tmp/p", tervin_core::now(), 10)),
+            origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 20)),
             Some(Claimed {
                 actor: Actor::Human,
                 decision: None,
@@ -2128,24 +2114,6 @@ mod tests {
             Some(Claimed {
                 actor: Actor::Unresolved,
                 decision: None,
-            })
-        );
-    }
-
-    #[test]
-    fn a_dispatch_the_renderer_did_not_write_cannot_be_retired_from_it() {
-        // A control-socket dispatch is the tool's: the renderer's runner never wrote it.
-        let origins = PendingOrigins::default();
-        let at = tervin_core::now();
-        let pane = tervin_core::PaneId::new();
-        let id =
-            origins.dispatched_by_external("deploy.sh", "pwd", "/tmp/p", pane.as_str(), None, at);
-        origins.written(id);
-        assert!(!origins.not_run(id));
-        assert_eq!(
-            actor_claimed(&origins, &block(&pane, "pwd", "/tmp/p", at, 10)),
-            Some(Actor::External {
-                tool: "deploy.sh".to_string()
             })
         );
     }

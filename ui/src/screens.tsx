@@ -453,7 +453,6 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   ledger_recent: () => [],
   run_list: () => [],
   pty_write: () => null,
-  pty_write_not_run: () => null,
   pty_resize: () => null,
   pty_close: () => null,
   fs_watch_open: () => null,

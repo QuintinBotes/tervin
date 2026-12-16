@@ -888,27 +888,6 @@ describe("running a sequence of steps in a pane", () => {
     expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("git status");
   });
 
-  it("a_step_its_pane_ran_as_another_command_gives_up_its_dispatch", async () => {
-    // #666: `echo ` was left at the prompt, so `pwd` ran as `echo pwd`, and the person's own
-    // `pwd` a moment later must not be filed under this step's dispatch.
-    vi.mocked(api.rulesEvaluate).mockResolvedValue({
-      decision: { decision: "allow", reason: "No rule matched." },
-      expansion: null,
-      origin: 5,
-    });
-    const notRun = vi.spyOn(api, "ptyWriteNotRun").mockResolvedValue(undefined);
-    const handle = startStepRun(
-      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd")] },
-      ports(),
-    );
-    await settle();
-    expect(notRun).not.toHaveBeenCalled();
-
-    finishBlock("echo pwd");
-    expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "echo pwd" });
-    expect(notRun).toHaveBeenCalledWith(5);
-  });
-
   it("a_step_is_judged_by_the_first_command_to_start_after_it_not_the_first_to_end", async () => {
     // #689: `echo ` was left at the prompt, so `pwd` ran as `echo pwd`; the person's own `pwd`
     // started after it, and its Block reached the renderer first.

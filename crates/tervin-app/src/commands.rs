@@ -1971,14 +1971,6 @@ pub fn pty_write(
         .map_err(|e| CommandError::new("pty_write", e))
 }
 
-/// The step runner's write of dispatch `origin` was followed by a Block for another command
-/// (#666), so the Block that would have claimed it is recorded as unresolved. See
-/// [`crate::origin::PendingOrigins::not_run`].
-#[tauri::command]
-pub fn pty_write_not_run(state: State<'_, Arc<AppState>>, origin: u64) {
-    state.origins.not_run(origin);
-}
-
 #[tauri::command]
 pub fn pty_resize(
     state: State<'_, Arc<AppState>>,
