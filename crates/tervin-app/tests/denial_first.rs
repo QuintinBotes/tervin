@@ -372,7 +372,10 @@ mod denial_first {
         let answer = ws.answer(&mut asked, Duration::from_secs(10));
         match answer {
             Some(ArbiterDecision::Deny { reason }) => {
-                assert!(reason.contains("audit log") && reason.contains("no room"), "{reason}")
+                assert!(
+                    reason.contains("audit log") && reason.contains("no room"),
+                    "{reason}"
+                )
             }
             other => panic!("an unrecorded allow went ahead: {other:?}"),
         }
@@ -397,7 +400,10 @@ mod denial_first {
         let pressed = ws.press(&request, approve()).join().unwrap();
         assert_eq!(pressed["result"], "approved", "{pressed}");
         let notice = pressed["notice"].as_str().expect("the person was not told");
-        assert!(notice.contains("audit log") && notice.contains("no room"), "{notice}");
+        assert!(
+            notice.contains("audit log") && notice.contains("no room"),
+            "{notice}"
+        );
         let answer = ws.answer(&mut asked, AT_ONCE);
         assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
     }

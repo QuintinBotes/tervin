@@ -3908,8 +3908,9 @@ pub fn resolve_request(
             // on one Tervin has not tried to record, and nothing between the two moves it past
             // the hold's end. A job that panicked is answered no rather than left waiting (#502).
             // A grant wider than once goes in force in the same job, after the row is attempted
-            // and before the agent is woken: one whose job panicked leaves none (#609), and one
-            // SQLite refused stands, as the person's approval does (#587).
+            // and before the agent is woken: one whose job panicked leaves none (#609), one the
+            // agent did not hear leaves none (#621), and one SQLite refused stands, as the
+            // person's approval does (#587).
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (rules, holds, waking, told) = (
                 Arc::clone(&state.rules),
@@ -3919,14 +3920,12 @@ pub fn resolve_request(
             );
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
-                if let Some(granted) = granted {
-                    rules.put_in_force(granted);
-                }
-                let answer = crate::state::HeldAnswer::Approved;
-                told.store(
-                    holds.release(&waking, answer),
-                    std::sync::atomic::Ordering::SeqCst,
-                );
+                let deliver = || holds.release(&waking, crate::state::HeldAnswer::Approved);
+                let heard = match granted {
+                    Some(granted) => rules.put_in_force_if(granted, deliver),
+                    None => deliver(),
+                };
+                told.store(heard, std::sync::atomic::Ordering::SeqCst);
                 recorded
             });
             let outcome = recorded.wait();

@@ -621,7 +621,7 @@ mod tests {
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
@@ -629,6 +629,7 @@ mod tests {
             None,
             tervin_core::now(),
         );
+        origins.written(written);
 
         record_block(&store, &origins, &finished_in(&pane, "make release")).unwrap();
 
@@ -827,7 +828,7 @@ mod tests {
         let (allowed_pane, denied_pane) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
         let allowed = gate_decided(&store, "external tool “a”", "cargo fmt", "allowed");
         let denied = gate_decided(&store, "external tool “b”", "cargo fmt", "denied");
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "a",
             "cargo fmt",
             "/tmp/project",
@@ -835,7 +836,8 @@ mod tests {
             Some(&allowed),
             tervin_core::now(),
         );
-        origins.dispatched_by_external(
+        origins.written(written);
+        let written = origins.dispatched_by_external(
             "b",
             "cargo fmt",
             "/tmp/project",
@@ -843,6 +845,7 @@ mod tests {
             Some(&denied),
             tervin_core::now(),
         );
+        origins.written(written);
 
         // The allowed one finishes second, so the newest decision in the table is not the
         // one its row must report.
@@ -1094,7 +1097,7 @@ mod tests {
             Some(&allowed),
             now,
         );
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
@@ -1102,6 +1105,7 @@ mod tests {
             Some(&released),
             now,
         );
+        origins.written(written);
         record_block(&store, &origins, &finished_in(&trigger_pane, "cargo fmt")).unwrap();
         record_block(&store, &origins, &finished_in(&tool_pane, "make release")).unwrap();
 
