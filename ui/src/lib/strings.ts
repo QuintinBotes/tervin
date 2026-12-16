@@ -535,6 +535,9 @@ export const STRINGS = {
   "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
+  "ledger.row.seal": "Row {seq}, seal {hash}",
+  "ledger.intact.head":
+    "The last row walked is row {seq}, seal {hash}. Rows cut from the end together with the ledger's record of its end could not be told from here.",
   "ledger.broken":
     "Row {seq} does not agree: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
   "ledger.unsealable":

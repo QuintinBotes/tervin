@@ -1959,7 +1959,11 @@ export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdo
  * hundreds of problems and bury the only one anybody can act on.
  */
 export type LedgerVerification =
-  | { result: "intact"; checked: number }
+  /**
+   * `head` is the last row walked, null for an empty ledger. Since #155 it is also the end
+   * the ledger recorded; rows cut together with that record still cannot be told apart.
+   */
+  | { result: "intact"; checked: number; head?: { seq: number; hash: string } | null }
   | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string }
   /**
    * A row whose seal cannot decide, which is not a row that failed its seal.

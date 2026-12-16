@@ -575,9 +575,8 @@ mod tests {
             Some(&thread.id),
             "the pane's tag is kept"
         );
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 1 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
     }
 
@@ -1255,9 +1254,8 @@ mod tests {
             }
         );
         assert_eq!(rows[1].run.gate, Gate::EnforcedAllow);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 5 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 5)
         );
     }
 }
