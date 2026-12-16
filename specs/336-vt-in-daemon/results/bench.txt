@@ -1,0 +1,22 @@
+build log, 8 MiB:
+  ghostty        867 MiB/s    1.10 ns/byte
+  vt100           84 MiB/s   11.31 ns/byte
+  alacritty      239 MiB/s    3.99 ns/byte
+  ghostty's own count after it: primary 10000 KiB resident in 25 pages, alternate 0 KiB
+vim edits, 8 MiB:
+  ghostty        387 MiB/s    2.46 ns/byte
+  vt100          150 MiB/s    6.37 ns/byte
+  alacritty      248 MiB/s    3.85 ns/byte
+  ghostty's own count after it: primary 400 KiB resident in 1 pages, alternate 400 KiB
+format 10,000 lines of scrollback: 969 KiB in 1.584375ms
+build log, 8 MiB:
+  ghostty       1018 MiB/s    0.94 ns/byte
+  vt100           90 MiB/s   10.55 ns/byte
+  alacritty      234 MiB/s    4.07 ns/byte
+  ghostty's own count after it: primary 10000 KiB resident in 25 pages, alternate 0 KiB
+vim edits, 8 MiB:
+  ghostty        371 MiB/s    2.57 ns/byte
+  vt100          148 MiB/s    6.46 ns/byte
+  alacritty      257 MiB/s    3.71 ns/byte
+  ghostty's own count after it: primary 400 KiB resident in 1 pages, alternate 400 KiB
+format 10,000 lines of scrollback: 969 KiB in 1.596333ms

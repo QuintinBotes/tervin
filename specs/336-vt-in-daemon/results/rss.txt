@@ -1,0 +1,13 @@
+ghostty: 1000 lines kept, 50 panes x 4096 KiB of output: 60864 KiB resident, 1217 KiB per pane (libghostty's own count: 800 KiB)
+ghostty: 1000 lines kept, compressed, 50 panes x 4096 KiB of output: 61680 KiB resident, 1233 KiB per pane (libghostty's own count: 415 KiB)
+vt100: 1000 lines kept, 50 panes x 4096 KiB of output: 208768 KiB resident, 4175 KiB per pane
+alacritty: 1000 lines kept, 50 panes x 4096 KiB of output: 176320 KiB resident, 3526 KiB per pane
+ghostty: 2000 lines kept, 50 panes x 4096 KiB of output: 120960 KiB resident, 2419 KiB per pane (libghostty's own count: 2000 KiB)
+ghostty: 2000 lines kept, compressed, 50 panes x 4096 KiB of output: 124176 KiB resident, 2483 KiB per pane (libghostty's own count: 463 KiB)
+vt100: 2000 lines kept, 50 panes x 4096 KiB of output: 407744 KiB resident, 8154 KiB per pane
+alacritty: 2000 lines kept, 50 panes x 4096 KiB of output: 337696 KiB resident, 6753 KiB per pane
+ghostty: 10000 lines kept, 50 panes x 4096 KiB of output: 521504 KiB resident, 10430 KiB per pane (libghostty's own count: 10000 KiB)
+ghostty: 10000 lines kept, compressed, 50 panes x 4096 KiB of output: 540864 KiB resident, 10817 KiB per pane (libghostty's own count: 779 KiB)
+vt100: 10000 lines kept, 50 panes x 4096 KiB of output: 1828384 KiB resident, 36567 KiB per pane
+alacritty: 10000 lines kept, 50 panes x 4096 KiB of output: 1636144 KiB resident, 32722 KiB per pane
+ghostty: 1000 lines kept, 50 panes x 16 KiB of output: 10432 KiB resident, 208 KiB per pane (libghostty's own count: 400 KiB)

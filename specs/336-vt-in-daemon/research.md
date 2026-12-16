@@ -100,7 +100,7 @@ So the checksums only prove that the files match a list fetched over HTTPS from 
   directory, as `PACKAGING-LIBGHOSTTY.md` requires.
 - **Command**, from the unpacked source tarball, offline:
   `ZIG_GLOBAL_CACHE_DIR=<scratch>/zcache zig build --prefix /usr --system ../libghostty-vt-1.1.0-deps -Doptimize=ReleaseFast -Dcpu=baseline`.
-- **It builds here.** Exit 0 in **91 s wall-clock** (`results/zig-build.log`) (91 s user, 7 s sys) with a peak RSS of 0.9 GB,
+- **It builds here.** Exit 0 in **91 s wall-clock** (`results/zig-build.txt`) (91 s user, 7 s sys) with a peak RSS of 0.9 GB,
   on a machine at load average 12.
 - **Output.** `libghostty-vt.1.1.0.dylib` is 2.28 MB (1.93 MB after `strip -x`).
   `libghostty-vt.a` is 12.8 MB (arm64 with debug info, almost none of which reaches the final binary).
@@ -187,7 +187,7 @@ Under `spike/`, outside the workspace:
   inverse) and the cursor. It does this on the visible screen, and then again after `?1049l` over the
   whole primary buffer including scrollback.
 
-Results (`results/compare.log`; "loose" treats 16-colour mode and 256-colour mode for the same index under 16
+Results (`results/compare.txt`; "loose" treats 16-colour mode and 256-colour mode for the same index under 16
 as one, as explained in item 2 above):
 
 | Payload | Bytes | Screen after attach | Visible rows wrong (strict / loose) | Cursor | After `:q`: rows kept / rows wrong (loose) |
@@ -197,8 +197,8 @@ as one, as explained in item 2 above):
 | `vt100` `state_formatted()` | 19,255 | **normal** | 0 / 0 | right | 40 of 4,520 / 40 |
 | **libghostty-vt**, primary and then alternate | 491,692 | alternate | 8 / **0** | right | **4,520 of 4,520 / 0** |
 
-Formatting at the attach took 3–4 ms for this pane (`results/roundtrip.log`). A full 10,000-line scrollback formatted to
-969 KiB in 1.6 ms (`results/bench.log`).
+Formatting at the attach took 3–4 ms for this pane (`results/roundtrip.txt`). A full 10,000-line scrollback formatted to
+969 KiB in 1.6 ms (`results/bench.txt`).
 
 The spike does **not** run real `vim` through Tervin's daemon and window. That end-to-end
 demonstration, the issue's "Done when", is step 5 of the plan, and needs the daemon change it
@@ -262,7 +262,7 @@ CLAUDE.md, so step 3 needs the Codex review):
 
 **Cost in the daemon:**
 
-- **Memory per pane** (`results/rss.log`), by RSS delta over 50 panes, 120×40, each fed 4 MiB of build output:
+- **Memory per pane** (`results/rss.txt`), by RSS delta over 50 panes, 120×40, each fed 4 MiB of build output:
   **1.2 MiB** at 1,000 lines, 2.4 MiB at 2,000, 10.2 MiB at 10,000. libghostty's own counts are 0.8,
   2.0 and 10.0 MiB. Its pages are about 400 KB, so memory grows in steps of that size. A pane that has
   printed 16 KiB costs about 0.2 MiB of process RSS (libghostty counts 0.4 MiB). An alternate screen adds about

@@ -1,0 +1,2 @@
+ghostty: 1024231 bytes of history -> 491692 bytes to reattach (formatted in 3.079625ms); rebuilt equal: alternate, cursor, primary+scrollback
+vt100: 19255 bytes to reattach (visible screen only)
