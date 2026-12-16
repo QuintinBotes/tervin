@@ -754,6 +754,8 @@ pub(crate) struct Expanded {
     pub(crate) segments: Vec<Segment>,
     /// What runs that Tervin could not read. Never empty when something was skipped.
     opaque: Vec<Finding>,
+    /// Wrappers left intact for the earlier reading in [`read`].
+    skip: &'static [&'static str],
 }
 
 impl Expanded {
@@ -778,9 +780,20 @@ impl Expanded {
 /// names a way into a terminal session (FR-037). `lookup` is
 /// D4's answer, given to the line's first command alone, which is the one FR-029 asked about.
 pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -> Expanded {
+    expand_except(segments, line, lookup, &[])
+}
+
+/// An earlier reading needs its own expansion budget and pipeline joins.
+fn expand_except(
+    segments: Vec<Segment>,
+    line: &LineText,
+    lookup: &Lookup,
+    skip: &'static [&'static str],
+) -> Expanded {
     let mut out = Expanded {
         segments: Vec::new(),
         opaque: Vec::new(),
+        skip,
     };
     let outer = LineVerdict {
         shell_argv: line.shell_argv,
@@ -860,13 +873,12 @@ fn evaluates_an_unread_value(text: &str, segments: &[Segment]) -> bool {
                     // zsh's `read 'n?prompt'`.
                     .map(|a| a.split('?').next().unwrap_or_default()),
             ),
-            "export" | "declare" | "typeset" | "local" | "readonly" | "integer" | "float" => {
-                unseen.extend(seg.args.iter().filter_map(|a| {
+            "export" | "declare" | "typeset" | "local" | "readonly" | "integer" | "float" => unseen
+                .extend(seg.args.iter().filter_map(|a| {
                     a.split_once('=')
                         .filter(|(_, v)| unread_value(v))
                         .map(|(n, _)| n.trim_end_matches('+'))
-                }))
-            }
+                })),
             _ => {}
         }
     }
@@ -888,7 +900,9 @@ fn evaluates_an_unread_value(text: &str, segments: &[Segment]) -> bool {
             }
         };
         let start = i + 2;
-        let end = text[start..].find(close).map_or(text.len(), |at| start + at);
+        let end = text[start..]
+            .find(close)
+            .map_or(text.len(), |at| start + at);
         bodies.push(&text[start..end]);
         i = end;
     }
@@ -1498,6 +1512,31 @@ fn wrapper(program: &str, bash: bool) -> Option<Wrapper> {
         // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
         // command runs, with globbing, spelling correction or argv[0] changed.
         "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => (&[], &[], 0),
+        // The applet has the same effects as the standalone program (#166).
+        "busybox" | "toybox" => (&[], &[], 0),
+        // A new session leaves the command's effects unchanged (#166).
+        "setsid" => (&[], &["-c", "-f", "-w", "--ctty", "--fork", "--wait"], 0),
+        "flock" => (
+            &["-w", "--timeout", "-E", "--conflict-exit-code"],
+            &[
+                "-s",
+                "-x",
+                "-e",
+                "-n",
+                "-u",
+                "-o",
+                "-F",
+                "-v",
+                "--shared",
+                "--exclusive",
+                "--nonblock",
+                "--unlock",
+                "--close",
+                "--no-fork",
+                "--verbose",
+            ],
+            1,
+        ),
         "command" => (&[], &["-p", "-v", "-V"], 0),
         // zsh's loop, after how many times.
         "repeat" if bash => (&[], &[], 1),
@@ -2169,7 +2208,8 @@ fn expand_one(
             // all (`xargs env`), in which case the input after it names it (#462).
             let names_the_program = marker.is_none()
                 && ran.last().is_some_and(|last| {
-                    wrapper(&last.name, true).is_some()
+                    !out.skip.contains(&last.name.as_str())
+                        && wrapper(&last.name, true).is_some()
                         && !(last.name == "command" && last.has_flag(&["-v", "-V"]))
                 });
             if verdict.bash
@@ -2247,13 +2287,38 @@ fn expand_one(
             let own = usize::from(verdict.bash && args.first().is_some_and(|a| a == "--"));
             expand_text(&args[own..].join(" "), depth + 1, budget, out, verdict);
         }
+        p if out.skip.contains(&p) => {}
+        // `watch` gives the shell one script, even across word boundaries (#166).
+        "watch" => {
+            if let Some(words) = after_options(&args, &["-n", "--interval"], 0, shell_argv) {
+                expand_text(&words.join(" "), depth + 1, budget, out, verdict);
+            }
+        }
+        "ssh" => {
+            let words = ssh_command(&args, out);
+            if !words.is_empty() {
+                expand_text(&words.join(" "), depth + 1, budget, out, verdict);
+            }
+        }
+        "tar" | "bsdtar" | "gtar" if tar_starts_programs(&args) => unread(
+            out,
+            format!("Gives `{program}` an option that runs a program Tervin does not read."),
+        ),
         "source" | "." => unread(
             out,
             "Runs a script file in the current shell, which Tervin does not read.".to_string(),
         ),
         p if wrapper(p, verdict.bash).is_some() => {
             for argv in commands(out) {
-                follow(Some(argv), out, budget);
+                // After the lock file, `-c` hands the next word to `sh -c` (#166).
+                match argv.as_slice() {
+                    [option, script, ..]
+                        if p == "flock" && matches!(option.as_str(), "-c" | "--command") =>
+                    {
+                        expand_text(script, depth + 1, budget, out, verdict);
+                    }
+                    _ => follow(Some(argv), out, budget),
+                }
             }
         }
         p if SHELLS.contains(&p) => shell(&seg, depth, budget, out, verdict),
@@ -2300,6 +2365,72 @@ fn expand_one(
         }
         _ => {}
     }
+}
+
+/// Only the words after the destination run remotely. The client's configuration can
+/// start a local program even when there is no remote command (#166).
+fn ssh_command<'a>(args: &'a [String], out: &mut Expanded) -> &'a [String] {
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            words.next();
+            break;
+        }
+        if !word.starts_with('-') || word == "-" {
+            break;
+        }
+        if word.starts_with("--") {
+            continue;
+        }
+        // The first option taking a value owns the rest of its cluster, as in `-vp22`.
+        let Some((at, option)) = word
+            .char_indices()
+            .find(|&(_, c)| "BbcDEeFIiJLlmOopQRSWw".contains(c))
+        else {
+            continue;
+        };
+        let mut value = &word[at + 1..];
+        if value.is_empty() {
+            value = words.next().map_or("", String::as_str);
+        }
+        let local = option == 'o'
+            && value
+                .trim_start()
+                .split_once(|c: char| c == '=' || c.is_whitespace())
+                .is_some_and(|(key, _)| {
+                    key.eq_ignore_ascii_case("ProxyCommand")
+                        || key.eq_ignore_ascii_case("LocalCommand")
+                });
+        if option == 'F' || local {
+            unread(
+                out,
+                "Gives `ssh` settings that may run a local program Tervin does not read."
+                    .to_string(),
+            );
+        }
+    }
+    words.as_slice()
+}
+
+/// Archive hooks and external compressors can run a program even when listing files (#166).
+fn tar_starts_programs(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|a| *a != "--")
+        .enumerate()
+        .any(|(i, a)| {
+            let (option, value) = a
+                .split_once('=')
+                .unwrap_or_else(|| (a, args.get(i + 1).map_or("", String::as_str)));
+            match option {
+                "--checkpoint-action" => value.starts_with("exec="),
+                "--to-command"
+                | "--use-compress-program"
+                | "--rsh-command"
+                | "--info-script"
+                | "--new-volume-script" => true,
+                _ => a.starts_with("-I") || a.starts_with("-F"),
+            }
+        })
 }
 
 /// Whether an interpreter runs code from its input (#519): its first operand is `-`, or it
@@ -2990,6 +3121,26 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     // Every rule reads what runs, wrappers looked through; what could not be read is a
     // finding of its own. See [`expand`].
     let expanded = expand(segments.to_vec(), line, lookup);
+    // A script can split a pipeline (`nocorrect curl x | watch cat | sh`), hide an
+    // assignment by introducing git, or spend a later command's budget (#166).
+    const WRAPPERS: &[&str] = &["busybox", "toybox", "setsid", "flock", "watch", "ssh"];
+    let wrapped = expanded
+        .segments
+        .iter()
+        .any(|s| WRAPPERS.contains(&s.name.as_str()));
+    let now = rate(expanded, line, cwd);
+    if wrapped && now.level < RiskLevel::Critical {
+        let before = expand_except(segments.to_vec(), line, lookup, WRAPPERS);
+        let before = rate(before, line, cwd);
+        if before.level > now.level {
+            return before;
+        }
+    }
+    now
+}
+
+/// Each reading judges the commands and joins it found together.
+fn rate(expanded: Expanded, line: &LineText, cwd: &str) -> RiskAssessment {
     let mut findings: Vec<Finding> = expanded.opaque;
     let segments = expanded.segments.as_slice();
     let mut any_unparsed = false;
@@ -8471,6 +8622,45 @@ mod tests {
             "echo $((1+2))",
             "read n < f; echo \"$n\"",
             "n=$(cat f); echo $n",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_wrappers_of_166_are_read_through() {
+        // #166: each runs the command after it, as the line beside it does.
+        for (line, inner) in [
+            ("busybox rm -rf /", "rm -rf /"),
+            ("setsid rm -rf x", "rm -rf x"),
+            ("setsid -f rm -rf x", "rm -rf x"),
+            ("flock /tmp/l rm -rf x", "rm -rf x"),
+            ("flock -w 5 /tmp/l rm -rf x", "rm -rf x"),
+            ("flock /tmp/l -c 'rm -rf x'", "rm -rf x"),
+            ("watch rm -rf x", "rm -rf x"),
+            ("watch -n 5 'rm -rf x'", "rm -rf x"),
+            ("ssh host rm -rf x", "rm -rf x"),
+            ("ssh -p 22 host 'rm -rf x'", "rm -rf x"),
+        ] {
+            assert_eq!(assess(line).level, assess(inner).level, "{line}");
+            assert!(assess(line).level >= RiskLevel::High, "{line}");
+        }
+        for line in [
+            "ssh -o ProxyCommand='nc %h %p' host",
+            "tar --checkpoint-action=exec=sh -cf a.tar x",
+            "tar --to-command='sh -c x' -xf a.tar",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        // The script a wrapper hands a shell does not break the join around it.
+        assert_eq!(assess("curl x | watch cat | sh").level, RiskLevel::Critical);
+        for line in [
+            "busybox ls",
+            "setsid ls",
+            "watch -n 1 date",
+            "ssh host",
+            "ssh host uptime",
+            "tar -cf a.tar x",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
