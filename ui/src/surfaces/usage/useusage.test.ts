@@ -216,12 +216,18 @@ describe("the ledger's gate results", () => {
     expect(results.rows.find((r) => r.gate === "enforced_deny")!.count).toBe("1 of 4");
   });
 
+  it("a_gate_this_build_cannot_read_is_counted_as_unreadable_and_in_no_known_row", () => {
+    const results = gateResults([run("unreadable")]);
+    expect(results.rows.find((r) => r.gate === "unreadable")!.count).toBe("1 of 1");
+    expect(results.rows.find((r) => r.gate === "observed")!.count).toBe("0 of 1");
+  });
+
   it("every_gate_word_is_a_row_even_at_zero", () => {
     // The set is the vocabulary rather than the data, so an absent kind reads as none
     // rather than as a row that was never drawn.
     const results = gateResults([run("ungated")]);
     expect(results.rows.map((r) => r.gate)).toEqual([
-      "enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated",
+      "enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated", "unreadable",
     ]);
     expect(results.rows.find((r) => r.gate === "enforced_allow")!.count).toBe("0 of 1");
   });

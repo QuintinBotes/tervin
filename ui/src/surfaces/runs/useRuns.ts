@@ -174,7 +174,9 @@ export function useRuns() {
     trace, traceReading, traceProblem, copying, copyResult, checking, verification,
     rows: runs.map((run) => ({
       id: run.id, intent: run.intent, actor: actor(run), outcome: OUTCOME_LABEL[run.outcome],
-      gate: GATE_LABEL[run.gate], enforceable: gateWasEnforceable(run.gate),
+      gate: GATE_LABEL[run.gate],
+      // Unknown, not "no", for a gate this build cannot read.
+      enforceable: run.gate === "unreadable" ? null : gateWasEnforceable(run.gate),
       started: run.started_at, duration: duration(run), task: run.task_id,
       selected: run.id === selectedId, select: () => { void select(run.id); },
     })),

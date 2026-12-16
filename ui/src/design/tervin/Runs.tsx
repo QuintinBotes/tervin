@@ -89,7 +89,7 @@ export function RunsView({
                         <td className="px-3 py-2">
                           <span
                             className="inline-flex items-center gap-1.5"
-                            title={row.enforceable ? "Tervin could stop this action." : "This was not an enforceable gate."}
+                            title={row.enforceable === null ? "This build cannot read this gate." : row.enforceable ? "Tervin could stop this action." : "This was not an enforceable gate."}
                           >
                             {row.gate === GATE_LABEL.observed && <Eye aria-hidden className="size-3.5 text-muted-foreground" />}
                             {row.gate}

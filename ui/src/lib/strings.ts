@@ -449,7 +449,7 @@ export const STRINGS = {
 
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
-  "ledger.actor.unreadable": "An actor this build cannot read. It is not you and not a known tool.",
+  "ledger.actor.unreadable": "An actor this build cannot read. Who ran this is not known here.",
   "ledger.gate.unreadable": "A gate this build cannot read. Nothing here says whether it could have stopped this.",
   "ledger.gate.held": "Tervin held this before it ran and waited for an answer.",
   "ledger.gate.observed": "Tervin saw this and could not stop it. It is recorded, not approved.",
@@ -2844,7 +2844,7 @@ export const STRINGS = {
     "The newest {n} runs in this machine's ledger, by what stood between each and running. Any older runs are in History.",
   "usage.gates.count": "{count} of {n}",
   "usage.gates.unknown":
-    "A gate word this build does not know is read as Observed (issue #195), so that count can hold runs nobody observed.",
+    "A gate word this build does not know is counted as unreadable, never as one of the gates above.",
   "usage.gates.reading": "Reading the ledger…",
   "usage.board": "On this project's board",
   "usage.board.about":
