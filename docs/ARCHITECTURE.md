@@ -2627,7 +2627,10 @@ and from another trigger's write of the same line, is the id the gate's answer c
 
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
 pwd`) fits no Block, so `steprunner`, whose first Block after the write is then another command,
-tells the host by id with `pty_write_not_run` (#666). The dispatch is *retired*, not withdrawn: it
+tells the host by id with `pty_write_not_run` (#666). That report comes after the other Block's row
+is written, too late when a person's identical line finishes first, so the host applies the same
+rule where Blocks finish, in the shell's order: if the first Block that started in the pane after
+the write is another command, it retires the dispatch (#679). The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late or a person's identical line, and nothing
 says which (a step's stays `human`, its dispatcher either way). No other dispatch moves up to a
@@ -3118,7 +3121,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|try-command|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own

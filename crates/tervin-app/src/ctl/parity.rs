@@ -210,6 +210,21 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("rename-tab"),
     },
     Row {
+        person: "Put a tab in a group",
+        actions: &[],
+        agent: Agent::Verb("group-tab"),
+    },
+    Row {
+        person: "Collapse a tab group",
+        actions: &[],
+        agent: Agent::Verb("collapse-group"),
+    },
+    Row {
+        person: "Expand a tab group",
+        actions: &[],
+        agent: Agent::Verb("expand-group"),
+    },
+    Row {
         person: "Raise a notice on a pane",
         actions: &[],
         agent: Agent::Verb("notify"),
