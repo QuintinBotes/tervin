@@ -302,6 +302,46 @@ mod denial_first {
     }
 
     #[test]
+    fn a_persons_denial_its_hook_passed_on_writes_a_refusal_run() {
+        // #210.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        std::thread::scope(|scope| {
+            let hook = scope.spawn(|| call_the_hook(&gate, ASKED));
+            let pressed = ws.press(&ws.held(), deny());
+            assert_eq!(hook.join().unwrap()["exit_code"], 2);
+            assert_eq!(pressed.join().unwrap()["result"], "denied");
+        });
+
+        let runs = ws.runs(1);
+        assert_eq!(runs.len(), 1, "the ledger's half of the refusal: {runs:?}");
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+        assert_eq!(runs[0].run.intent, ASKED);
+        assert_eq!(ws.recorded(), ["requested", "held", "denied"]);
+    }
+
+    #[test]
+    fn a_persons_denial_its_hook_did_not_pass_on_writes_no_refusal_run() {
+        // #210, and #236's question for it.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        std::thread::scope(|scope| {
+            let hook = scope.spawn(|| ask_the_hook(&gate, ASKED));
+            let pressed = ws.press(&ws.held(), deny());
+            drop(hook.join().unwrap());
+            assert_eq!(pressed.join().unwrap()["result"], "denied");
+        });
+
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "denied", "undelivered"]
+        );
+        assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    #[test]
     fn an_expired_hold_reaches_its_hook_while_another_process_holds_the_database() {
         let ws = Workspace::open();
         let (gate, _dir) = ws.gate(Duration::from_millis(300));

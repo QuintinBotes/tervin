@@ -3848,7 +3848,14 @@ impl TervinArbiter {
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
                     Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
-                    Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
+                    // The decision's own row is its decider's; the Run waits for the adapter's
+                    // report, and an adapter that gives none leaves none (#210).
+                    Some(HeldAnswer::Denied { reason }) => {
+                        if let Some(delivered) = delivered {
+                            refuse_once_delivered(delivered);
+                        }
+                        ArbiterDecision::Deny { reason }
+                    }
                     // From the top, so a raised limit answers nothing the rules would ask.
                     Some(HeldAnswer::AskAgain) => {
                         let left = until.map(|until| {
