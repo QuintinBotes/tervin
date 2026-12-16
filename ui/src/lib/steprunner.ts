@@ -327,7 +327,7 @@ export interface StepRun {
 /**
  * Everything outside this module that a run touches.
  *
- * Seven functions, and the split is not arbitrary: the first two are a pane, the next two
+ * Eight functions, and the split is not arbitrary: the first three are a pane, the next two
  * are Tervin Rules, and the last two are the two feeds a run has to hear from. See
  * {@link livePorts} for what the product passes.
  */
@@ -346,6 +346,8 @@ export interface StepPorts {
     origin: number | null,
     triggerMatch: number | null,
   ): Promise<void> | undefined;
+  /** The write that carried dispatch `origin` ran as another command, so no Block takes its name. */
+  notRun(origin: number): void;
   /**
    * What Tervin Rules makes of a command that has not run.
    *
@@ -457,6 +459,11 @@ export function livePorts(access: PaneAccess): StepPorts {
 
     resolve: (requestId, outcome) =>
       useWorkspace.getState().resolveApproval(requestId, outcome),
+
+    notRun(origin) {
+      // Failing leaves the dispatch claimable for its window, which is how it was before #666.
+      api.ptyWriteNotRun(origin).catch(() => {});
+    },
 
     watchApprovals(handler) {
       // The current answer is delivered once, before anything else, and the caller
@@ -932,6 +939,9 @@ async function drive(
         case "pane_lost":
           return finish({ kind: "pane_lost", at, reason: arrived.reason });
         case "other":
+          // The first Block after the write is another command, so the write ran as part of it
+          // (`echo ` left at the prompt) or runs later: either way it may not name a Block (#666).
+          if (gate.origin != null) ports.notRun(gate.origin);
           return finish({ kind: "interrupted", at, command: arrived.command });
         case "block": {
           const block = arrived.block;
