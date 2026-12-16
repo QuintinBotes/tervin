@@ -366,6 +366,9 @@ pub enum SessionUpdate {
         kind: String,
         status: String,
         raw_input: Value,
+        /// The tool's own name, where the agent said it beside the protocol: Claude Code's
+        /// adapter puts it in `_meta.claudeCode.toolName`.
+        tool_name: Option<String>,
     },
     /// A tool call progressing or finishing.
     ToolCallUpdate {
@@ -437,6 +440,10 @@ pub fn parse_session_update(params: &Value) -> Option<(String, SessionUpdate)> {
                 .unwrap_or("pending")
                 .to_string(),
             raw_input: body.get("rawInput").cloned().unwrap_or(Value::Null),
+            tool_name: body
+                .pointer("/_meta/claudeCode/toolName")
+                .and_then(Value::as_str)
+                .map(String::from),
         },
         "tool_call_update" => SessionUpdate::ToolCallUpdate {
             id: body
@@ -485,6 +492,12 @@ pub fn content_text(value: &Value) -> Option<String> {
             .get("text")
             .and_then(Value::as_str)
             .map(String::from)
+            // A tool call's content wraps its block: `{"type": "content", "content": {...}}`.
+            .or_else(|| {
+                (value.get("type").and_then(Value::as_str) == Some("content"))
+                    .then(|| value.get("content").and_then(content_text))
+                    .flatten()
+            })
             .or_else(|| {
                 // A resource or resource_link block: show its URI rather than
                 // nothing.

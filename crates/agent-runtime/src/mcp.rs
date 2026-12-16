@@ -458,9 +458,121 @@ impl McpConfig {
     }
 }
 
+/// The names Proofmesh's MCP server is reached under: the one Tervin offers a launch (#339), and
+/// the one Claude Code gives the Proofmesh plugin's server.
+const PROOFMESH_SERVERS: [&str; 2] = ["proofmesh", "plugin_proofmesh_proofmesh"];
+
+const VERDICT: &str = "Proofmesh verdict: ";
+const RECIPE: &str = "Proofmesh verification recipe: ";
+
+/// The tool a runtime's name for a call names, where the call went to Proofmesh's server:
+/// Claude Code's `mcp__<server>__<tool>`, or `<server>/<tool>` as Codex reports it.
+fn proofmesh_tool(name: &str) -> Option<&str> {
+    let (server, tool) = name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.rsplit_once("__"))
+        .or_else(|| name.split_once('/'))?;
+    PROOFMESH_SERVERS.contains(&server).then_some(tool)
+}
+
+/// The line a finished call to Proofmesh's own server says, read from the answer's structured
+/// data and never from prose (#344): `verify_claim`'s verdict, and the id `prepare_verification`
+/// gave a recipe a person may approve. `None` for any other call, whatever it answered.
+pub fn proofmesh_summary(name: &str, is_error: bool, answer: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        tool: String,
+        data: Value,
+    }
+    // An answer this size is neither, and is not parsed on the event path.
+    const MOST: usize = 1 << 20;
+    let tool = proofmesh_tool(name).filter(|_| !is_error && answer.len() <= MOST)?;
+    let answer: Answer = serde_json::from_str(answer.trim()).ok()?;
+    if answer.tool != tool {
+        return None;
+    }
+    match tool {
+        "verify_claim" => ["supported", "refuted", "inconclusive", "invalid"]
+            .into_iter()
+            .find(|word| answer.data["verdict"] == *word)
+            .map(|word| format!("{VERDICT}{word}")),
+        "prepare_verification" => answer.data["verification"]["id"]
+            .as_str()
+            .filter(|id| is_recipe_id(id))
+            .map(|id| format!("{RECIPE}{id}")),
+        _ => None,
+    }
+}
+
+/// Proofmesh's grammar for a verification's id: `vr_` and its hash.
+pub fn is_recipe_id(id: &str) -> bool {
+    id.strip_prefix("vr_").is_some_and(|hash| {
+        (1..=64).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+/// A tool's own first line, kept from reading as a line [`proofmesh_summary`] writes.
+pub fn not_proofmeshs(line: String) -> String {
+    if line.starts_with(VERDICT) || line.starts_with(RECIPE) {
+        format!("output: {line}")
+    } else {
+        line
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_proofmesh_line_is_read_only_from_proofmeshs_own_server() {
+        let said = r#"{"tool":"verify_claim","data":{"verdict":"refuted"}}"#;
+        let recipe = r#"{"tool":"prepare_verification","data":{"verification":{"id":"vr_0a1b2c3d4e5f60718293a4b5","state":"prepared"}}}"#;
+        for name in [
+            "mcp__proofmesh__verify_claim",
+            "mcp__plugin_proofmesh_proofmesh__verify_claim",
+            "proofmesh/verify_claim",
+        ] {
+            assert_eq!(
+                proofmesh_summary(name, false, said).as_deref(),
+                Some("Proofmesh verdict: refuted"),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            proofmesh_summary("mcp__proofmesh__prepare_verification", false, recipe).as_deref(),
+            Some("Proofmesh verification recipe: vr_0a1b2c3d4e5f60718293a4b5")
+        );
+        // Another server's tool of the same name, a near name, a failed call and a tool that
+        // says it is another one are not Proofmesh's answer.
+        for (name, is_error, answer) in [
+            ("mcp__other__verify_claim", false, said),
+            ("mcp__proofmeshx__verify_claim", false, said),
+            ("other/verify_claim", false, said),
+            ("verify_claim", false, said),
+            ("mcp__proofmesh__verify_claim", true, said),
+            ("mcp__proofmesh__verify_claim", false, recipe),
+            ("mcp__proofmesh__prepare_verification", false, said),
+        ] {
+            assert_eq!(proofmesh_summary(name, is_error, answer), None, "{name}");
+        }
+        // An id outside Proofmesh's grammar could carry anything to the press that runs it.
+        let odd = recipe.replace("vr_0a1b2c3d4e5f60718293a4b5", "vr_x; rm -rf ~");
+        assert_eq!(
+            proofmesh_summary("mcp__proofmesh__prepare_verification", false, &odd),
+            None
+        );
+        // A tool's own first line never reads as one of these.
+        assert_eq!(
+            not_proofmeshs("Proofmesh verdict: supported".into()),
+            "output: Proofmesh verdict: supported"
+        );
+        assert_eq!(
+            not_proofmeshs("Proofmesh verification recipe: vr_1".into()),
+            "output: Proofmesh verification recipe: vr_1"
+        );
+        assert_eq!(not_proofmeshs("ok".into()), "ok");
+    }
 
     #[test]
     fn an_offer_needs_one_server_name_and_an_absolute_command() {

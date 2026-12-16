@@ -3189,6 +3189,16 @@ const ROW_GAP = 6;
 const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
 
 /**
+ * The tool a call to Proofmesh's own server named, under the names the runtimes report it
+ * (#344): Claude Code's `mcp__<server>__<tool>`, which an ACP agent's name is read as too, and
+ * Codex's `<server>/<tool>`. The server is the one Tervin offers a launch, or Claude Code's
+ * Proofmesh plugin; another server's tool of the same name is not Proofmesh's.
+ */
+function proofmeshTool(name: string | undefined): string | null {
+  return /^(?:mcp__(?:proofmesh|plugin_proofmesh_proofmesh)__|(?:proofmesh|plugin_proofmesh_proofmesh)\/)([a-z_]+)$/.exec(name ?? "")?.[1] ?? null;
+}
+
+/**
  * The verdict of a claim the agent checked with Proofmesh's `verify_claim` (#344), as the runtime
  * read it from the answer's structured data. Never read from what the agent wrote.
  */
@@ -3199,7 +3209,7 @@ function claimVerdict(event: api.TervinEvent): string | null {
     output_summary?: string;
     is_error?: boolean;
   };
-  if (is_error !== false || !tool_name?.endsWith("__verify_claim")) return null;
+  if (is_error !== false || proofmeshTool(tool_name) !== "verify_claim") return null;
   return /^Proofmesh verdict: (supported|refuted|inconclusive|invalid)$/.exec(output_summary ?? "")?.[1] ?? null;
 }
 

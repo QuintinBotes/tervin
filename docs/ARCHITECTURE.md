@@ -2396,8 +2396,11 @@ at its first line, or above the diff when no drawn hunk has it. Proofmesh's coor
 only when the sha256 of the diff's old side equals the `object_hash` of the file it read; otherwise
 the check says it read another version. A Thread's worktree is asked about as the repository Tervin
 cut it from. A claim an agent checks itself is read from a successful `verify_claim` call's
-structured answer by the Claude Code normaliser and drawn as the agent's check on that call, never
-from what the agent wrote.
+structured answer (`agent-runtime/src/mcp.rs`, `proofmesh_summary`) by the Claude Code, Codex and
+ACP normalisers alike, and drawn as the agent's check on that call, never from what the agent
+wrote. Only a call to Proofmesh's own server counts: `proofmesh`, the name Tervin offers a launch,
+or Claude Code's `plugin_proofmesh_proofmesh`. An ACP agent names no tool in the protocol, so its
+name is read from `_meta.claudeCode.toolName` or the call's title.
 
 ## The ledger is a table nothing may change
 
