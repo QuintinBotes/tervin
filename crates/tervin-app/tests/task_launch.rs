@@ -3020,6 +3020,7 @@ fn role_in(
         &f.board,
         f.root().to_str().unwrap(),
         &tervin_app::work::RoleDraft {
+            opened: None,
             id: None,
             name: name.into(),
             colour: "#4ADE80".into(),
@@ -3121,6 +3122,7 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
     draft.role_id = Some(role.clone());
     let attempt = launched(&f, &f.preview(&draft));
     let renamed = tervin_app::work::RoleDraft {
+        opened: None,
         id: Some(role.clone()),
         name: "verifier".into(),
         colour: "#7C5CFF".into(),

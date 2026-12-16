@@ -166,6 +166,7 @@ function notebookView(): api.NotebookView {
     consent: { state: "given", at: "2026-08-12T09:00:00Z" },
     digest: "d1d1d1",
     runs_dropped: 0,
+    text: "",
   };
 }
 

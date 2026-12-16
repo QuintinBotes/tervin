@@ -715,7 +715,7 @@ impl GitService {
         let out = self
             .run(path, &["rev-parse", "--show-toplevel"])
             .ok()?
-            .trim()
+            .trim_end_matches('\n')
             .to_string();
         if out.is_empty() {
             None
@@ -858,7 +858,7 @@ impl GitService {
     }
 
     /// Diff for the requested change set.
-    pub fn diff(&self, root: &Path, mode: DiffMode) -> Result<Vec<FileDiff>> {
+    pub fn diff(&self, root: &Path, mode: DiffMode, within: &str) -> Result<Vec<FileDiff>> {
         let mut args = DIFF.to_vec();
         args.push("--find-renames");
         args.extend(REVIEW_DIFF);
@@ -867,6 +867,12 @@ impl GitService {
             DiffMode::Staged => args.push("--cached"),
             DiffMode::WorkingTree => args.push("HEAD"),
         }
+        let pathspec: &[&str] = if within.is_empty() {
+            &[]
+        } else {
+            &["--", within]
+        };
+        args.extend_from_slice(pathspec);
         // A repository with no commits has no HEAD to diff against. Objects as stored, as
         // `apply_patch` reads them: a replacement ref would draw one old side and apply
         // another (#589).
@@ -874,9 +880,10 @@ impl GitService {
             Ok(raw) => raw,
             Err(GitError::CommandFailed { stderr, .. })
                 if stderr.contains("unknown revision")
-                    || stderr.contains("ambiguous argument 'HEAD'") =>
+                    || stderr.contains("ambiguous argument 'HEAD'")
+                    || stderr.contains("bad revision 'HEAD'") =>
             {
-                self.run_exact(root, &[&DIFF[..], &REVIEW_DIFF[..]].concat())?
+                self.run_exact(root, &[&DIFF[..], &REVIEW_DIFF[..], pathspec].concat())?
             }
             Err(e) => return Err(e),
         };
@@ -958,7 +965,7 @@ impl GitService {
             }))
     }
 
-    /// Every untracked file in the worktree, as all-added diffs.
+    /// Untracked files in the requested directory, as all-added diffs.
     ///
     /// `git diff` in any of its modes is a comparison between things git is tracking, so
     /// an untracked file is invisible to all three — which made "All uncommitted" in
@@ -970,14 +977,19 @@ impl GitService {
     /// a worktree with an unpacked archive in it would otherwise spawn thousands before
     /// the surface drew anything. Nothing is unreachable past the bound — `diff_untracked`
     /// answers for any single path, which is the route the inspector's footer takes.
-    pub fn diff_untracked_all(&self, root: &Path, limit: usize) -> Result<Vec<FileDiff>> {
+    pub fn diff_untracked_all(
+        &self,
+        root: &Path,
+        limit: usize,
+        within: &str,
+    ) -> Result<Vec<FileDiff>> {
         // `-z` because a path may contain a newline, and `ls-files` would otherwise quote
         // it into something that is no longer the path on disk.
-        let raw = self.run_bytes(
-            root,
-            &["ls-files", "--others", "--exclude-standard", "-z"],
-            &[root],
-        )?;
+        let mut args = vec!["ls-files", "--others", "--exclude-standard", "-z"];
+        if !within.is_empty() {
+            args.extend(["--", within]);
+        }
+        let raw = self.run_exact(root, &args)?;
         utf8_records(&raw)?
             .into_iter()
             .filter(|path| !path.is_empty())
@@ -1994,7 +2006,7 @@ mod tests {
 
         assert!(
             svc()
-                .diff(repo.path(), DiffMode::WorkingTree)
+                .diff(repo.path(), DiffMode::WorkingTree, "")
                 .unwrap()
                 .is_empty(),
             "git diff itself is expected to be blind to it; that is what this covers"
@@ -2024,7 +2036,7 @@ mod tests {
         repo.write("sub/deep/other.rs", "z\n");
         repo.write("build/artifact.o", "binary-ish\n");
 
-        let diffs = svc().diff_untracked_all(repo.path(), 200).unwrap();
+        let diffs = svc().diff_untracked_all(repo.path(), 200, "").unwrap();
         let paths: Vec<&str> = diffs.iter().map(|d| d.path.as_str()).collect();
         // Nested files individually, because `git status` reports a wholly-untracked
         // directory as one entry and Review needs the files inside it.
@@ -2047,7 +2059,7 @@ mod tests {
         std::fs::create_dir(repo.path().join("docs")).unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join("docs/link")).unwrap();
 
-        let diffs = svc().diff_untracked_all(repo.path(), 200).unwrap();
+        let diffs = svc().diff_untracked_all(repo.path(), 200, "").unwrap();
         assert!(
             diffs.iter().all(|d| !d.path.starts_with("docs/link")),
             "Review drew a file from the link's target: {:?}",
@@ -2072,7 +2084,7 @@ mod tests {
             repo.write(&format!("f{i}.txt"), "x\n");
         }
 
-        let diffs = svc().diff_untracked_all(repo.path(), 2).unwrap();
+        let diffs = svc().diff_untracked_all(repo.path(), 2, "").unwrap();
         assert_eq!(diffs.len(), 2);
         assert!(
             svc()
@@ -2110,7 +2122,7 @@ mod tests {
         repo.commit_file("a.txt", "one\ntwo\nthree\n", "initial");
         repo.write("a.txt", "one\nTWO\nthree\n");
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         assert_eq!(diffs.len(), 1);
         assert_eq!(diffs[0].path, "a.txt");
         assert_eq!(diffs[0].added_lines, 1);
@@ -2128,7 +2140,7 @@ mod tests {
         repo.write("a.txt", "one\n");
         repo.git(&["add", "."]);
 
-        let diffs = svc().diff(repo.path(), DiffMode::WorkingTree);
+        let diffs = svc().diff(repo.path(), DiffMode::WorkingTree, "");
         assert!(diffs.is_ok(), "unborn HEAD should not error: {diffs:?}");
     }
 
@@ -2166,7 +2178,7 @@ mod tests {
         edited[17] = "CHANGED 18\n".to_string();
         repo.write("a.txt", &edited.concat());
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let file = &diffs[0];
         assert_eq!(file.hunks.len(), 2, "expected two separate hunks");
 
@@ -2174,7 +2186,7 @@ mod tests {
         let patch = file.patch_for_hunks(&[1], false).unwrap();
         svc().apply_patch(repo.path(), &patch, false, true).unwrap();
 
-        let staged = svc().diff(repo.path(), DiffMode::Staged).unwrap();
+        let staged = svc().diff(repo.path(), DiffMode::Staged, "").unwrap();
         let staged_added: Vec<String> = staged[0]
             .hunks
             .iter()
@@ -2622,7 +2634,7 @@ mod tests {
         }
         let read = |repo: &TempRepo| {
             svc()
-                .diff(repo.path(), DiffMode::Unstaged)
+                .diff(repo.path(), DiffMode::Unstaged, "")
                 .unwrap()
                 .remove(0)
         };
@@ -3811,7 +3823,7 @@ mod tests {
             let status = svc().status(repo).unwrap();
             let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
             assert_eq!(paths, vec!["a.txt"], "status read another repository");
-            let diffs = svc().diff(repo, DiffMode::Unstaged).unwrap();
+            let diffs = svc().diff(repo, DiffMode::Unstaged, "").unwrap();
             assert_eq!(diffs.len(), 1, "diff read another repository: {diffs:?}");
             let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
             svc().apply_patch(repo, &patch, false, true).unwrap();
@@ -3944,7 +3956,7 @@ mod tests {
         repo.write("a.conv", "two\n");
 
         let status = svc().status(repo.path()).unwrap();
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let file = svc()
             .diff_file(repo.path(), DiffMode::WorkingTree, "a.conv")
             .unwrap();
@@ -4030,7 +4042,7 @@ mod tests {
         let refusals = [
             (
                 "diff",
-                svc().diff(repo.path(), DiffMode::Unstaged).map(|_| ()),
+                svc().diff(repo.path(), DiffMode::Unstaged, "").map(|_| ()),
             ),
             ("stage", svc().stage(repo.path(), &["a.txt".to_string()])),
         ];
@@ -4073,7 +4085,9 @@ mod tests {
         // git-lfs installs its filter in the global configuration; Review must still read
         // a file through it. The variable is set on a second run of this binary.
         if let Ok(repo) = std::env::var(GLOBAL_FILTER_CHILD) {
-            let diffs = svc().diff(Path::new(&repo), DiffMode::Unstaged).unwrap();
+            let diffs = svc()
+                .diff(Path::new(&repo), DiffMode::Unstaged, "")
+                .unwrap();
             assert_eq!(diffs.len(), 1, "{diffs:?}");
             return;
         }
@@ -4175,7 +4189,7 @@ mod tests {
         svc().status(repo.path()).unwrap();
         no_program_ran("status");
         for mode in [DiffMode::Unstaged, DiffMode::Staged, DiffMode::WorkingTree] {
-            svc().diff(repo.path(), mode).unwrap();
+            svc().diff(repo.path(), mode, "").unwrap();
             svc().diff_file(repo.path(), mode, "sub").unwrap();
         }
         svc().changed_paths(repo.path(), None).unwrap();
@@ -4340,7 +4354,7 @@ mod tests {
         );
         std::fs::write(clone.join("a.txt"), "edited\n").unwrap();
 
-        let answer = svc().diff(&clone, DiffMode::Unstaged);
+        let answer = svc().diff(&clone, DiffMode::Unstaged, "");
 
         assert!(!held(), "a Review read fetched from the remote");
         match answer {
@@ -4365,7 +4379,7 @@ mod tests {
         repo.commit_file("a.txt", "old\n", "initial");
         repo.write("a.txt", "new\r\n");
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         svc().apply_patch(repo.path(), &patch, false, true).unwrap();
 
@@ -4383,7 +4397,7 @@ mod tests {
         repo.commit_file("a.txt", "one\r\ntwo\r\n", "initial");
         repo.write("a.txt", "one\r\nTWO\r\n");
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], true).unwrap();
         let reverted = svc().reject_hunks(repo.path(), &diffs[0], &[0], &patch);
 
@@ -4415,7 +4429,7 @@ mod tests {
         staged.commit_file("a.txt", &lines, "initial");
         staged.write("a.txt", &edited);
         executable(&staged);
-        let diffs = svc().diff(staged.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(staged.path(), DiffMode::Unstaged, "").unwrap();
         assert!(diffs[0]
             .raw_header
             .iter()
@@ -4437,7 +4451,7 @@ mod tests {
         reverted.commit_file("a.txt", &lines, "initial");
         reverted.write("a.txt", &edited);
         executable(&reverted);
-        let diffs = svc().diff(reverted.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(reverted.path(), DiffMode::Unstaged, "").unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], true).unwrap();
         svc()
             .reject_hunks(reverted.path(), &diffs[0], &[0], &patch)
@@ -4489,7 +4503,9 @@ mod tests {
             ("status", svc().status(repo.path()).map(|s| s.files.len())),
             (
                 "diff",
-                svc().diff(repo.path(), DiffMode::Staged).map(|d| d.len()),
+                svc()
+                    .diff(repo.path(), DiffMode::Staged, "")
+                    .map(|d| d.len()),
             ),
         ];
         for (site, answer) in answers {
@@ -4513,7 +4529,7 @@ mod tests {
         repo.commit_file("café.txt", "one\n", "initial");
         repo.write("café.txt", "two\n");
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let status = svc().status(repo.path()).unwrap();
 
         assert_eq!(diffs.len(), 1);
@@ -4533,7 +4549,7 @@ mod tests {
         repo.git(&["commit", "-m", "initial"]);
         std::fs::write(repo.path().join("a.txt"), b"caf\xe8\nend\n").unwrap();
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         let staged = svc().apply_patch(repo.path(), &patch, false, true);
 
@@ -4556,7 +4572,7 @@ mod tests {
         repo.write("with space.txt", "new\n");
 
         let mut paths: Vec<String> = svc()
-            .diff(repo.path(), DiffMode::Unstaged)
+            .diff(repo.path(), DiffMode::Unstaged, "")
             .unwrap()
             .into_iter()
             .map(|d| d.path)
@@ -4582,7 +4598,7 @@ mod tests {
         repo.git(&["config", "diff.noprefix", "true"]);
         repo.write("docs/a.txt", "new\n");
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         assert_eq!(diffs[0].path, "docs/a.txt");
         let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         let staged = svc().apply_patch(repo.path(), &patch, false, true);
@@ -4606,7 +4622,7 @@ mod tests {
         repo.git(&["config", "apply.whitespace", "fix"]);
         repo.write("a.txt", "new \n");
 
-        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         svc().apply_patch(repo.path(), &patch, false, true).unwrap();
 
