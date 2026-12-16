@@ -261,6 +261,16 @@ impl CutScan {
         self.escaped = !self.escaped && byte == b'\\';
         match self.part {
             Key if !self.in_string => {
+                // A name may be spelled with escapes, and `\u0069d` is `id`.
+                if self.key.contains(&b'\\') {
+                    let mut quoted = Vec::with_capacity(self.key.len() + 2);
+                    quoted.push(b'"');
+                    quoted.extend_from_slice(&self.key);
+                    quoted.push(b'"');
+                    self.key = serde_json::from_slice::<String>(&quoted)
+                        .map(String::into_bytes)
+                        .unwrap_or_default();
+                }
                 match self.key.as_slice() {
                     b"id" => self.id.clear(),
                     b"method" | b"params" => self.asks = true,
@@ -269,7 +279,8 @@ impl CutScan {
                 }
                 self.part = Colon;
             }
-            Key if self.key.len() < 16 => self.key.push(byte),
+            // Room for the longest name that counts, every letter escaped.
+            Key if self.key.len() < 64 => self.key.push(byte),
             Key => self.part = Skip,
             Id => {
                 if !self.in_string {
@@ -824,6 +835,11 @@ mod tests {
             answer
         );
         assert_eq!(cut(r#"{"result":{},"id":"7"}"#), answer);
+        assert_eq!(cut(r#"{"\u0069d":7,"r\u0065sult":{"text":"x"#), answer);
+        assert_eq!(
+            cut(r#"{"\u006d\u0065\u0074\u0068\u006f\u0064":"m","id":-2}"#),
+            Cut::Request { id: json!(-2) }
+        );
         assert_eq!(cut(r#"{"result":{},"id":"7","x":"y"#), answer);
         assert_eq!(
             cut(r#"{"id":7,"error":{"code":-32603,"message":"long"#),

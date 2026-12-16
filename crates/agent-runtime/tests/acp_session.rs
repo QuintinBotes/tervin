@@ -456,6 +456,33 @@ def scenario_terminal_left():
     })
     tid = created["result"]["terminalId"]
     call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
+    if os.environ.get("FAKE_RELEASE"):
+        call("terminal/release", {"sessionId": SESSION, "terminalId": tid})
+    return "end_turn"
+
+def scenario_heavy_waits():
+    """Wait on a command twice with long requests, read a file, then kill what is waited on."""
+    created = call("terminal/create", {
+        "sessionId": SESSION, "command": "/bin/sleep", "args": ["120"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    pad = "x" * (31 * 1024 * 1024)
+    for rid in (7001, 7002):
+        send({"jsonrpc": "2.0", "id": rid, "method": "terminal/wait_for_exit",
+              "params": {"sessionId": SESSION, "terminalId": tid, "pad": pad}})
+    send({"jsonrpc": "2.0", "id": 7003, "method": "fs/read_text_file",
+          "params": {"sessionId": SESSION, "path": os.environ["BIG_FILE"]}})
+    send({"jsonrpc": "2.0", "id": 7004, "method": "terminal/kill",
+          "params": {"sessionId": SESSION, "terminalId": tid}})
+    waiting = {7001, 7002, 7003, 7004}
+    while waiting:
+        msg = read()
+        if msg is None:
+            os._exit(0)
+        if "method" not in msg:
+            waiting.discard(msg.get("id"))
+    say("ALL-ANSWERED\n")
     return "end_turn"
 
 def scenario_ask_and_leave():
@@ -536,6 +563,8 @@ def run(name):
         return scenario_pile()
     if name == "terminal-left":
         return scenario_terminal_left()
+    if name == "heavy-waits":
+        return scenario_heavy_waits()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -631,6 +660,9 @@ def main():
                 available.insert(1, {"id": "bypassPermissions",
                                      "name": "Bypass permissions",
                                      "description": "Runs everything without asking."})
+            if os.environ.get("FAKE_UNSOLICITED"):
+                # An answer to nothing Tervin asked, naming another session.
+                send({"jsonrpc": "2.0", "id": 9999, "result": {"sessionId": "another-session"}})
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "sessionId": SESSION,
                 "modes": {"currentModeId": "default", "availableModes": available},
@@ -3779,6 +3811,17 @@ async fn a_request_for_another_session_is_refused_while_this_one_opens() {
     let _ = session.session.shutdown().await;
     assert!(said.contains("EARLY 77 error"), "{said}");
 
+    // Nor does an answer to nothing Tervin asked name this session.
+    std::fs::remove_file(&log).unwrap();
+    let mut unsolicited = env.clone();
+    unsolicited.push(("FAKE_UNSOLICITED".to_string(), "1".to_string()));
+    let Some((_, session)) = run_scenario(&fixture, "basic", unsolicited, arbiter()).await else {
+        return;
+    };
+    let said = written(&log, "EARLY 77").await;
+    let _ = session.session.shutdown().await;
+    assert!(said.contains("EARLY 77 error"), "{said}");
+
     let runtime = AcpRuntime::custom(
         "test-acp",
         "Test ACP agent",
@@ -3867,44 +3910,78 @@ async fn answers_the_agent_is_not_reading_are_held_only_up_to_a_limit() {
 
 #[tokio::test]
 async fn a_child_a_command_left_running_is_ended_with_the_session() {
-    // #516: only the command itself was ended, and what it started in the background ran on.
+    // #516: only the command itself was ended, and what it started in the background ran on;
+    // and once ended, a stop could return before it was.
+    for release in [false, true] {
+        let fixture = Fixture::new();
+        let pid_file = fixture.root().join("child.pid");
+        let mut env = vec![
+            (
+                "PROJECT_ROOT".to_string(),
+                fixture.root().display().to_string(),
+            ),
+            ("CHILD_PID".to_string(), pid_file.display().to_string()),
+        ];
+        if release {
+            env.push(("FAKE_RELEASE".to_string(), "1".to_string()));
+        }
+        let Some((_, session)) = run_scenario(&fixture, "terminal-left", env, arbiter()).await
+        else {
+            return;
+        };
+        let pid = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .to_string();
+        assert!(!pid.is_empty());
+        tokio::time::timeout(TIMEOUT, session.session.shutdown_and_wait())
+            .await
+            .expect("the stop never finished")
+            .unwrap();
+        let running = || {
+            let ps = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+            !state.is_empty() && !state.starts_with('Z')
+        };
+        // Its SIGKILL was sent before the stop returned; only its delivery is waited for.
+        let mut gone = false;
+        for _ in 0..5 {
+            if !running() {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        if !gone {
+            let _ = std::process::Command::new("kill").arg(&pid).status();
+            panic!("the background child {pid} outlived the stop (released: {release})");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_kill_behind_long_waits_is_still_read() {
+    // Review of #516: two waits held the room a read needed, and the kill that would end them
+    // was behind the read, so nothing was ever read again.
     let fixture = Fixture::new();
-    let pid_file = fixture.root().join("child.pid");
+    let big = fixture.root().join("big.txt");
+    std::fs::write(&big, "x".repeat(1024)).unwrap();
     let env = vec![
         (
             "PROJECT_ROOT".to_string(),
             fixture.root().display().to_string(),
         ),
-        ("CHILD_PID".to_string(), pid_file.display().to_string()),
+        ("BIG_FILE".to_string(), big.display().to_string()),
     ];
-    let Some((_, session)) = run_scenario(&fixture, "terminal-left", env, arbiter()).await else {
+    let Some((events, session)) = run_scenario(&fixture, "heavy-waits", env, arbiter()).await
+    else {
         return;
     };
-    let pid = std::fs::read_to_string(&pid_file)
-        .unwrap()
-        .trim()
-        .to_string();
-    assert!(!pid.is_empty());
-    tokio::time::timeout(TIMEOUT, session.session.shutdown_and_wait())
-        .await
-        .expect("the stop never finished")
-        .unwrap();
-    let running = || {
-        let ps = std::process::Command::new("ps")
-            .args(["-o", "stat=", "-p", &pid])
-            .output()
-            .unwrap();
-        let state = String::from_utf8_lossy(&ps.stdout).trim().to_string();
-        !state.is_empty() && !state.starts_with('Z')
-    };
-    for _ in 0..40 {
-        if !running() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let _ = std::process::Command::new("kill").arg(&pid).status();
-    panic!("the background child {pid} outlived the stop");
+    let _ = session.session.shutdown().await;
+    assert!(agent_said(&events).contains("ALL-ANSWERED"));
 }
 
 #[tokio::test]

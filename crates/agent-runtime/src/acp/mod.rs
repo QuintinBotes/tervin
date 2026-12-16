@@ -913,8 +913,6 @@ pub struct AgentMode {
 
 /// One agent-hosted command.
 struct Terminal {
-    /// Its process group, which is its pid: see [`end_group`].
-    group: Option<i32>,
     output: Arc<Mutex<TerminalOutput>>,
     /// Signals the waiter task to kill the child, with why Tervin is ending it on its
     /// own account, or `None` when the agent asked. Only the first is noted, and only by
@@ -1038,11 +1036,6 @@ impl Shared {
             // a command that already ended on its own was not terminated by anyone.
             if let Some(kill) = terminal.kill.lock().take() {
                 let _ = kill.send(Some(why.to_string()));
-            }
-            // Here as well as in its waiter, so a stop that waits for the command's end does
-            // not return before what it left running is ended (#516).
-            if terminal.exit.borrow().is_some() {
-                end_group(terminal.group);
             }
         }
         self.terminals.lock().clear();
@@ -1768,7 +1761,8 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 // `session/new`'s, the only answer outstanding then: named here, before the next
                 // line is read, so a request for another session right behind it is not taken
                 // for this one's (#516).
-                if conn.shared.negotiated.load(Ordering::SeqCst) {
+                let asked = conn.shared.pending.lock().contains_key(&id);
+                if asked && conn.shared.negotiated.load(Ordering::SeqCst) {
                     let mut session = conn.shared.session_id.lock();
                     if session.is_none() {
                         *session = result["sessionId"].as_str().map(str::to_string);
@@ -1865,8 +1859,7 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 // Not in the task, which can start after the agent has said what its session is.
                 let elsewhere = names_another_session(&conn.shared, &params);
                 tokio::spawn(async move {
-                    let _held = held;
-                    handle_request(conn, id, method, params, elsewhere).await;
+                    handle_request(conn, id, method, params, elsewhere, held).await;
                 });
             }
         }
@@ -1945,7 +1938,8 @@ async fn room(
     line: usize,
     method: &str,
 ) -> Option<tokio::sync::OwnedSemaphorePermit> {
-    let answer = match method {
+    // As written: JSON spells a control character in six bytes.
+    let answer = 6 * match method {
         client_method::FS_READ_TEXT_FILE => MAX_READ_BYTES as usize,
         client_method::TERMINAL_OUTPUT => DEFAULT_TERMINAL_OUTPUT_LIMIT,
         _ => 0,
@@ -2003,6 +1997,7 @@ async fn handle_request(
     method: String,
     params: Value,
     elsewhere: bool,
+    held: tokio::sync::OwnedSemaphorePermit,
 ) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
@@ -2024,7 +2019,7 @@ async fn handle_request(
         client_method::FS_WRITE_TEXT_FILE => handle_write(conn, id, params).await,
         client_method::TERMINAL_CREATE => handle_terminal_create(conn, id, params).await,
         client_method::TERMINAL_OUTPUT => handle_terminal_output(conn, id, params).await,
-        client_method::TERMINAL_WAIT_FOR_EXIT => handle_terminal_wait(conn, id, params).await,
+        client_method::TERMINAL_WAIT_FOR_EXIT => handle_terminal_wait(conn, id, params, held).await,
         client_method::TERMINAL_KILL => handle_terminal_kill(conn, id, params).await,
         client_method::TERMINAL_RELEASE => handle_terminal_release(conn, id, params).await,
         other => {
@@ -3083,15 +3078,33 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     .collect();
 
     let (kill_tx, mut kill_rx) = oneshot::channel::<Option<String>>();
-    let group = child.id().and_then(|pid| i32::try_from(pid).ok());
+    // A member of Tervin's own keeps the group's number from going to another group while Tervin
+    // may still signal it (#516). Without one, the group is never signalled.
+    let anchor = child.id().and_then(|pid| {
+        let group = i32::try_from(pid).ok()?;
+        let anchor = tokio::process::Command::new("/bin/sleep")
+            .arg("2147483647")
+            .process_group(group)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .ok()?;
+        Some((group, anchor))
+    });
+    let group = anchor.as_ref().map(|(group, _)| *group);
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(None);
     let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+    // Said once what the command left in its group is ended too, which a stop waits for.
+    let (grouped_tx, grouped_rx) = tokio::sync::watch::channel(None);
     {
         let mut processes = conn.shared.terminal_processes.lock();
         // Completed successes no longer hold a cleanup obligation. Failed waits
         // remain visible rather than becoming proof that a process exited.
         processes.retain(|process| !matches!(*process.borrow(), Some(Ok(()))));
         processes.push(reaped_rx);
+        processes.push(grouped_rx);
     }
 
     // The waiter reports the end of the command itself rather than leaving it to
@@ -3135,6 +3148,21 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                     ended
                 }
             };
+            // What it left running in its group is ended when it would have been had it still
+            // run: a kill, a release or the session's end (#516). Not after the drain below,
+            // which a child holding its pipes makes last.
+            let grouped = async move {
+                if !ended_here && kill_rx.await.is_ok() {
+                    end_group(group);
+                }
+                drop(anchor);
+                let _ = grouped_tx.send(Some(Ok(())));
+            };
+            if ended_here {
+                grouped.await;
+            } else {
+                tokio::spawn(grouped);
+            }
             let reaped = status.as_ref().map(|_| ()).map_err(|e| e.to_string());
             let info = match status {
                 Ok(status) => ExitInfo {
@@ -3184,12 +3212,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 whole && !truncated,
             );
             shared.emit(events);
-
-            // What it left running in its group is ended when it would have been had it still
-            // run: a kill, a release or the session's end (#516).
-            if !ended_here && kill_rx.await.is_ok() {
-                end_group(group);
-            }
         });
     }
 
@@ -3200,7 +3222,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     conn.shared.terminals.lock().insert(
         terminal_id.clone(),
         Arc::new(Terminal {
-            group,
             output,
             kill: Mutex::new(Some(kill_tx)),
             exit: exit_rx,
@@ -3227,10 +3248,7 @@ impl StdStream {
     }
 }
 
-/// Kill what is left of a terminal's process group.
-///
-/// shortcut: a group whose last process ended long before could, after the pids wrapped, be
-/// another's of the same number; ask the kernel for the group's members if that ever matters.
+/// Kill what is left of a terminal's process group, whose anchor is still Tervin's.
 fn end_group(group: Option<i32>) {
     if let Some(group) = group.filter(|group| *group > 1) {
         // SAFETY: `killpg` only sends a signal; a group that is gone answers ESRCH.
@@ -3293,12 +3311,20 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: Value, params: Value) {
     .await;
 }
 
-async fn handle_terminal_wait(conn: Arc<Conn>, id: Value, params: Value) {
+async fn handle_terminal_wait(
+    conn: Arc<Conn>,
+    id: Value,
+    params: Value,
+    held: tokio::sync::OwnedSemaphorePermit,
+) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
         conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
+    // Nothing of it is needed while it waits, and the kill that ends the wait may be a message
+    // the reader can read only once there is room (#516).
+    drop((params, held));
 
     let mut exit = terminal.exit.clone();
     // Already finished, or wait for the change. The command's ending is reported by
