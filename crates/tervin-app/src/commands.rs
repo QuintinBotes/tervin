@@ -8266,6 +8266,8 @@ where
             }
             e
         })?;
+    // New work, queued or handed over: a Task's old check results are not about it (#702).
+    crate::gates::thread_sent(state, &to_thread);
     if let Some(receipt) = &delivered.receipt {
         emit(receipt);
     }

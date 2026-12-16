@@ -715,3 +715,77 @@ while True:
     assert_eq!(stored.thread_id.as_ref(), Some(&thread.id));
     let _ = launched.session.shutdown().await;
 }
+
+/// More work sent to a Task's running Thread is new work, so the checks that passed on the old
+/// work must not stand for it: the completion gate reads them (#702).
+#[tokio::test]
+async fn a_handoff_to_a_tasks_thread_forgets_its_check_results() {
+    let world = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let Some((session, received)) = acp_agent(dir.path(), false).await else {
+        return;
+    };
+    let to = ThreadId::new();
+    world.register(&to, session.clone());
+    let now = tervin_core::now();
+    let task = tervin_work::Task {
+        id: tervin_work::TaskId::new(),
+        project_root: "/proj".into(),
+        spec_id: None,
+        key: "T-1".into(),
+        title: "fix the parser".into(),
+        body: String::new(),
+        status: tervin_work::TaskStatus::InReview,
+        role_id: None,
+        execution_mode: tervin_work::ExecutionMode::SingleAgent,
+        isolation: tervin_work::Isolation::Worktree,
+        branch: None,
+        worktree: None,
+        port: None,
+        thread_id: Some(to.clone()),
+        created_at: now,
+        updated_at: now,
+        archived_at: None,
+    };
+    let board = &world.state.work;
+    board
+        .create_task(&task, &tervin_work::MoveActor::Person)
+        .unwrap();
+    board.begin_task_gates(&task.id, "run").unwrap();
+    let passed = tervin_work::TaskGate {
+        position: 0,
+        name: "test".into(),
+        command: "cargo test".into(),
+        result: tervin_work::GateResult::Pass,
+        said: "exit 0".into(),
+        output: String::new(),
+        at: now,
+    };
+    assert!(board.record_task_gate(&task.id, "run", &passed).unwrap());
+
+    let (id, prompt) = world.prepared();
+    world
+        .send(
+            &id,
+            &prompt,
+            HandoffTarget::Thread {
+                thread_id: to.to_string(),
+            },
+            || unreachable!("a running target launches nothing"),
+        )
+        .await
+        .unwrap();
+    prompts_received(&received, 1).await;
+
+    // Forgotten off the command's own path, as a direct send forgets them.
+    let mut forgotten = false;
+    for _ in 0..200 {
+        if board.task_gates(&task.id).unwrap().is_empty() {
+            forgotten = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(forgotten, "the old pass still stands for the new work");
+    let _ = session.shutdown_and_wait().await;
+}
