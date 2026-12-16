@@ -30,11 +30,11 @@ use terminal_core::daemon::{ClientError, DaemonClient, Disconnect, PaneStatus, R
 use terminal_core::{PtyConfig, PtyError, PtyEvent, TerminalRegistry};
 use tervin_core::{PaneId, RequestId, ThreadId};
 
-/// Per-pane bookkeeping the terminal layer does not own.
-
 /// How long a spill file nobody names must have gone unchanged before it is removed: well
 /// past the moment between a command's end and the row that names its file (#312).
-const SPILL_SWEEP_AGE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+const SPILL_SWEEP_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// Per-pane bookkeeping the terminal layer does not own.
 pub struct PaneState {
     pub builder: BlockBuilder,
     /// Set when this pane hosts an agent rather than a user shell.

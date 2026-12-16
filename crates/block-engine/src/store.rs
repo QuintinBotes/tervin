@@ -944,20 +944,48 @@ impl Store {
 
     /// The directory this database's spill files are written to, under `blocks` (#312).
     ///
-    /// Named by an id kept in the database itself, so a database moved aside takes its files
-    /// with it in name, and a sweep run for another database never reaches them. Two processes
-    /// opening it at once are given one id: the first insert wins and both read it back.
+    /// Named by an id kept in the database itself, beside the file it was given to, so a
+    /// database moved aside takes its files with it in name, and a sweep run for another
+    /// database never reaches them. A copy, or a backup put back, is another file, and is given
+    /// an id of its own: its rows still name the files they name, and no sweep of it reaches the
+    /// directory the original goes on writing to. Two processes opening it at once are given one
+    /// id: the first write wins and both read it back.
     pub fn spill_dir(&self, blocks: &Path) -> Result<PathBuf> {
-        let fresh = uuid::Uuid::new_v4().simple().to_string();
-        self.kv_swap(SPILL_OWNER_KEY, None, &fresh)?;
-        match self.kv_get(SPILL_OWNER_KEY)? {
-            // A directory name and nothing more, whatever was written there.
-            Some(id) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()) => {
-                Ok(blocks.join(id))
+        let file = self.file_identity();
+        for _ in 0..3 {
+            let held = self.kv_get(SPILL_OWNER_KEY)?;
+            let owner = held.as_deref().and_then(|held| held.split_once(' '));
+            match owner {
+                // A directory name and nothing more, whatever was written there.
+                Some((id, of))
+                    if of == file
+                        && !id.is_empty()
+                        && id.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+                {
+                    return Ok(blocks.join(id));
+                }
+                _ => {
+                    let fresh = format!("{} {file}", uuid::Uuid::new_v4().simple());
+                    self.kv_swap(SPILL_OWNER_KEY, held.as_deref(), &fresh)?;
+                }
             }
-            _ => Err(StoreError::Invalid(
-                "This database's spill directory is not named by an id Tervin wrote.".into(),
-            )),
+        }
+        Err(StoreError::Invalid(
+            "This database's spill directory could not be settled.".into(),
+        ))
+    }
+
+    /// Which file this database is, as the file system tells files apart.
+    fn file_identity(&self) -> String {
+        use std::os::unix::fs::MetadataExt;
+        let conn = self.conn.lock();
+        match conn
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(std::fs::metadata)
+        {
+            Some(Ok(meta)) => format!("{}:{}", meta.dev(), meta.ino()),
+            _ => "memory".into(),
         }
     }
 
@@ -6709,6 +6737,19 @@ mod migration_tests {
         std::fs::rename(&path, dir.path().join("workspace.db.aside")).unwrap();
         let second = Store::open(&path).unwrap().spill_dir(&blocks).unwrap();
         assert_ne!(second, first);
+        let aside = Store::open(&dir.path().join("workspace.db.aside")).unwrap();
+        assert_eq!(aside.spill_dir(&blocks).unwrap(), first);
+        drop(aside);
+
+        // Review of #312: a copy put back is not the file the directory was given to.
+        let copy = dir.path().join("workspace.db.copy");
+        std::fs::copy(dir.path().join("workspace.db.aside"), &copy).unwrap();
+        let copied = Store::open(&copy).unwrap().spill_dir(&blocks).unwrap();
+        assert!(copied != first && copied != second);
+        assert_eq!(
+            Store::open(&copy).unwrap().spill_dir(&blocks).unwrap(),
+            copied
+        );
         let aside = Store::open(&dir.path().join("workspace.db.aside")).unwrap();
         assert_eq!(aside.spill_dir(&blocks).unwrap(), first);
     }
