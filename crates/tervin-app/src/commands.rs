@@ -3181,15 +3181,12 @@ pub async fn approval_impact(
     request_id: tervin_core::RequestId,
 ) -> Result<crate::impact::Impact> {
     use crate::impact::{Impact, Where, WITHIN};
-    let Some(edit) = state.holds.edit(&request_id) else {
-        return Ok(Impact::Nothing);
-    };
-    let mut pending = state.rules.pending_requests().into_iter();
-    let Some(request) = pending.find(|request| request.id == request_id) else {
+    // Kept only while the request is held, with the Thread that asked: no pending list is read.
+    let Some((edit, thread)) = state.holds.edit(&request_id) else {
         return Ok(Impact::Nothing);
     };
     // Where Tervin put the Thread, and never the project open now: a Thread outlives a switch.
-    let Some(thread) = request.thread_id else {
+    let Some(thread) = thread else {
         return Ok(Impact::Nothing);
     };
     let place = match state.thread_worktree(&thread) {

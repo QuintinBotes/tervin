@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -58,10 +59,14 @@ const MOST_TEXT: usize = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     file: PathBuf,
-    /// Each piece of text taken out, with what goes in its place. Empty where the call did not
-    /// say, which is a question about the whole file.
-    replaced: Vec<(String, String)>,
+    /// Each piece of text taken out, with what goes in its place and whether every place it is
+    /// found is replaced. Empty where the call did not say, which is a question about the whole
+    /// file.
+    replaced: Vec<(String, String, bool)>,
 }
+
+/// The longest file name or directory kept for an edit. A longer one is no file on this Mac.
+const MOST_PATH: usize = 4096;
 
 impl Edit {
     /// The edit a tool call asks for, or `None` where it is not one.
@@ -91,28 +96,36 @@ impl Edit {
                 first.filter(|first| named.all(|other| other == *first))
             }
         }
-        .filter(|f| edits && !f.is_empty())?;
-        let several = input["edits"].as_array().map(Vec::as_slice);
+        .filter(|f| edits && !f.is_empty() && f.len() <= MOST_PATH && cwd.len() <= MOST_PATH)?;
+        // Only the tools whose replacement fields are what they do, each in its own shape: a
+        // write carrying such fields beside its content is a write of the whole file.
+        let pieces = match tool {
+            "MultiEdit" => input["edits"].as_array().map(Vec::as_slice),
+            "Edit" | "edit" => Some(std::slice::from_ref(input)),
+            _ => None,
+        };
         // Measured before anything is copied: an ACP frame can carry 32 MiB.
-        let replaced: Option<Vec<_>> = several
-            .unwrap_or_else(|| std::slice::from_ref(input))
-            .iter()
-            .take(LINES + 1)
-            .map(|one| {
-                Some((
-                    text(one, &["old_string", "oldText"]).filter(|t| !t.is_empty())?,
-                    text(one, &["new_string", "newText"])?,
-                ))
-            })
-            .collect();
-        let weight =
-            |all: &Vec<(&str, &str)>| all.iter().map(|(a, b)| a.len() + b.len()).sum::<usize>();
+        let replaced: Option<Vec<_>> = pieces.and_then(|all| {
+            all.iter()
+                .take(LINES + 1)
+                .map(|one| {
+                    Some((
+                        text(one, &["old_string", "oldText"]).filter(|t| !t.is_empty())?,
+                        text(one, &["new_string", "newText"])?,
+                        one["replace_all"] == true,
+                    ))
+                })
+                .collect()
+        });
+        let weight = |all: &Vec<(&str, &str, bool)>| {
+            all.iter().map(|(a, b, _)| a.len() + b.len()).sum::<usize>()
+        };
         let replaced = replaced
-            .filter(|all| all.len() <= LINES && several.map_or(1, <[Value]>::len) == all.len())
+            .filter(|all| all.len() <= LINES && pieces.map_or(0, <[Value]>::len) == all.len())
             .filter(|all| weight(all) <= MOST_TEXT)
             .map(|all| {
                 all.iter()
-                    .map(|(a, b)| (a.to_string(), b.to_string()))
+                    .map(|(a, b, every)| (a.to_string(), b.to_string(), *every))
                     .collect()
             })
             .unwrap_or_default();
@@ -129,7 +142,12 @@ impl Edit {
     /// only lines in one function on both sides say the new ones are in it.
     fn lines_in(&self, text: &str) -> Option<BTreeMap<usize, bool>> {
         let mut lines = BTreeMap::new();
-        for (old, new) in &self.replaced {
+        for (old, new, every) in &self.replaced {
+            // One replacement of text that is in two places is in one of them, and which is the
+            // agent's to know.
+            if !every && text.matches(old.as_str()).nth(1).is_some() {
+                return None;
+            }
             let (was, is): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
             if was.len() > LINES || is.len() > LINES {
                 return None;
@@ -256,7 +274,7 @@ pub struct Place {
 }
 
 /// What `edit` reaches, as Proofmesh has it, waiting at most `within`.
-pub async fn of(proofmesh: &Proofmesh, edit: Edit, place: Where, within: Duration) -> Impact {
+pub async fn of(proofmesh: &Proofmesh, edit: Arc<Edit>, place: Where, within: Duration) -> Impact {
     let deadline = Instant::now() + within;
     let reached = timeout_at(deadline, reach(proofmesh, edit, place, deadline))
         .await
@@ -272,21 +290,23 @@ pub async fn of(proofmesh: &Proofmesh, edit: Edit, place: Where, within: Duratio
 
 async fn reach(
     proofmesh: &Proofmesh,
-    edit: Edit,
+    edit: Arc<Edit>,
     place: Where,
     deadline: Instant,
 ) -> Result<Option<Reach>, Unanswered> {
+    let turn = advisory_turn().await?;
     let read = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
         let at = Checkout::of(&edit.file, &place)?;
-        let text = text_of(&at.root.join(&at.file));
+        let text = text_of(&at.root.join(&at.file), &at.root);
         let hash = text.as_deref().map(crate::handoff_snapshots::sha256_hex);
-        let lines = text.and_then(|text| edit.lines_in(&text));
-        Some((at, hash, lines))
+        let lines = text.as_deref().and_then(|text| edit.lines_in(text));
+        Some((at, hash, lines, text))
     });
     let read = read
         .await
         .map_err(|_| failed("the project could not be read"))?;
-    let Some((at, hash, lines)) = read else {
+    let Some((at, hash, lines, text)) = read else {
         return Ok(None);
     };
     let ask = |tool: &'static str, snapshot: Option<&str>, mut arguments: Value| {
@@ -346,7 +366,8 @@ async fn reach(
         let asked = json!({ "locations": lines.keys().map(of).collect::<Vec<_>>() });
         let found = ask("get_symbols_at", Some(snapshot), asked).await?;
         same(&found)?;
-        inside = symbols(&found, &at.file, lines).unwrap_or_default();
+        let text = text.as_deref().unwrap_or_default();
+        inside = symbols(&found, &at.file, lines, text).unwrap_or_default();
     }
     let (ids, subjects): (Vec<_>, Vec<_>) = inside.into_iter().unzip();
     let of = if ids.is_empty() {
@@ -398,19 +419,30 @@ fn symbols(
     answer: &Answer,
     file: &str,
     lines: &BTreeMap<usize, bool>,
+    text: &str,
 ) -> Option<Vec<(String, String)>> {
     let rows = answer.envelope["data"]["results"].as_array()?;
     let mut inside: Vec<(String, String)> = Vec::new();
     // What the line above is in, where something is put in between it and the next.
     let mut both: Option<&str> = None;
-    for (row, (_, after)) in rows.iter().zip(lines) {
+    for (row, (line, after)) in rows.iter().zip(lines) {
         let symbol = &row["symbol"];
         let (id, name) = (symbol["id"].as_str()?, symbol["name"].as_str()?);
-        // Proofmesh names one declaration of a line, and tells two of the same lines apart by
-        // id alone: one on a line of its own may be the other one on it.
-        let alone = symbol["start_line"] == symbol["end_line"];
+        let (start, end) = (symbol["start_line"].as_u64()?, symbol["end_line"].as_u64()?);
+        // Proofmesh names the narrowest declaration of a line, and a line can hold the end of
+        // one and the start of the next: only a line strictly inside it is its own, or its
+        // first line where nothing closes before its name.
+        let line = *line as u64;
+        let opened = || {
+            let at = text
+                .lines()
+                .nth(usize::try_from(line).ok()?.checked_sub(1)?)?;
+            let before = &at[..at.find(name)?];
+            (!before.contains(['}', ')', ']'])).then_some(())
+        };
+        let own = start < line && line < end || line == start && start < end && opened().is_some();
         let elsewhere = both.is_some_and(|above| above != id);
-        if symbol["kind"] == "module" || symbol["path"] != file || alone || elsewhere {
+        if symbol["kind"] == "module" || symbol["path"] != file || !own || elsewhere {
             return None;
         }
         both = after.then_some(id);
@@ -433,9 +465,16 @@ fn found(answer: &Answer, key: &str, count: &str, whole: &str) -> Result<Found, 
         total,
         at_least: !stopped.is_null() && stopped != whole
             || answer.envelope["completion"]["timed_out"] == true,
-        inferred: data["totals"]["by_basis"]["inferred"]
-            .as_u64()
-            .map_or_else(|| rows.iter().any(inferred), |n| n > 0),
+        // Of tests, only the ones that run it are counted, so only theirs is asked.
+        inferred: match key {
+            "tests" => rows
+                .iter()
+                .filter(|row| RUNS.iter().any(|runs| row["evidence"] == *runs))
+                .any(inferred),
+            _ => data["totals"]["by_basis"]["inferred"]
+                .as_u64()
+                .map_or_else(|| rows.iter().any(inferred), |n| n > 0),
+        },
         shown: rows
             .iter()
             .filter(|row| key != "tests" || RUNS.iter().any(|runs| row["evidence"] == *runs))
@@ -450,6 +489,42 @@ fn found(answer: &Answer, key: &str, count: &str, whole: &str) -> Result<Found, 
             })
             .collect(),
     })
+}
+
+/// Where an open file is, from the descriptor and not from the name it was opened by.
+#[cfg(target_os = "macos")]
+fn opened_at(file: &std::fs::File) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::AsRawFd;
+    let mut buf = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
+    let got = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) };
+    let end = buf.iter().position(|b| *b == 0)?;
+    (got != -1).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn opened_at(file: &std::fs::File) -> Option<PathBuf> {
+    use std::os::unix::io::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
+}
+
+#[cfg(not(unix))]
+fn opened_at(_: &std::fs::File) -> Option<PathBuf> {
+    None
+}
+
+/// How many reads for the window may be under way at once, so a disk or a `git` that stalls
+/// keeps a few of the blocking threads Allow and Deny are answered from, and never all of them.
+/// One waiting for a turn holds no thread, and its caller's deadline still runs.
+static ADVISORY: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+/// A turn at [`ADVISORY`], to be held until the read it is given to ends.
+pub(crate) async fn advisory_turn() -> Result<tokio::sync::SemaphorePermit<'static>, Unanswered> {
+    ADVISORY
+        .acquire()
+        .await
+        .map_err(|_| failed("the project could not be read"))
 }
 
 fn unreadable() -> Unanswered {
@@ -474,6 +549,7 @@ impl Where {
     /// For a Thread that edits the directory it was started in: the checkout around it, which
     /// is what Proofmesh registers.
     pub fn shared(dir: &Path) -> Option<Self> {
+        let dir = dir.canonicalize().ok()?;
         let top = dir.ancestors().find(|d| d.join(".git").exists())?;
         Some(Self {
             root: top.into(),
@@ -497,7 +573,12 @@ impl Checkout {
     /// `None` for a file outside the checkout the Thread runs in: the agent chose the path, and
     /// another project is not what the person is being asked about.
     fn of(file: &Path, place: &Where) -> Option<Self> {
-        let root = place.root.canonicalize().ok()?;
+        // Where Tervin recorded it, and not wherever a link put there since now points.
+        let root = place
+            .root
+            .canonicalize()
+            .ok()
+            .filter(|r| *r == place.root)?;
         // The directory and not the file, which may not be there yet.
         let dir = file.parent()?.canonicalize().ok()?;
         let file = dir.join(file.file_name()?);
@@ -511,9 +592,9 @@ impl Checkout {
     }
 }
 
-/// A file's text, where it is a file and no longer than [`MOST_FILE`]. Nothing here waits for a
-/// writer that never comes.
-fn text_of(path: &Path) -> Option<String> {
+/// A file's text, where it is a file inside `root` as it was opened and no longer than
+/// [`MOST_FILE`]. Nothing here waits for a writer that never comes.
+fn text_of(path: &Path, root: &Path) -> Option<String> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -523,6 +604,8 @@ fn text_of(path: &Path) -> Option<String> {
     }
     let file = options.open(path).ok()?;
     file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+    // A directory above it can be swapped for a link between the check and the open.
+    opened_at(&file)?.starts_with(root).then_some(())?;
     let mut text = String::new();
     let read = file.take(MOST_FILE + 1).read_to_string(&mut text).ok()?;
     (read as u64 <= MOST_FILE).then_some(text)
@@ -627,10 +710,10 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
     /// What a Thread in `worktree` is told its `edit` reaches.
     async fn asked_of(proofmesh: &Scripted, worktree: &Path, edit: Edit) -> Impact {
         let place = Where {
-            root: worktree.into(),
+            root: worktree.canonicalize().unwrap(),
             repo: proofmesh.project.path().into(),
         };
-        of(&proofmesh.client, edit, place, PLENTY).await
+        of(&proofmesh.client, Arc::new(edit), place, PLENTY).await
     }
 
     /// What the questions carried, oldest first.
@@ -703,6 +786,24 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         assert!(!reach.dependents.shown[0].inferred);
     }
 
+    /// Round 1: an inferred test that only imports it made the one that runs it "may".
+    #[tokio::test]
+    async fn only_a_test_that_runs_it_makes_the_count_inferred() {
+        let (proofmesh, worktree) = project();
+        let (dependents, _) = two_callers_and_a_test();
+        let tests = json!({
+            "totals": { "tests": 2, "executing": 1, "by_basis": { "observed": 1, "inferred": 1 } },
+            "stopped_by": null,
+            "tests": [
+                { "name": "imports_it", "path": "t.rs", "evidence": "import_only", "basis": "inferred" },
+                { "name": "runs_it", "path": "t.rs", "evidence": "call", "basis": "observed" },
+            ],
+        });
+        proofmesh.write("answer", &answering(BEFORE, &dependents, &tests));
+        let reach = reached(asked_of(&proofmesh, worktree.path(), edit(worktree.path())).await);
+        assert!(!reach.tests.inferred);
+    }
+
     /// Round 3: lines Proofmesh read in other text were taken for the file's, and a file known
     /// to differ was said to be one that "may".
     #[tokio::test]
@@ -762,7 +863,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         let said = |ids: [&str; 2]| {
             let row = |id| {
                 json!({ "symbol": { "id": id, "kind": "function", "name": "parse",
-                    "path": "src/lib.rs", "start_line": 3, "end_line": 5 } })
+                    "path": "src/lib.rs", "start_line": 3, "end_line": 6 } })
             };
             let answer = Answer {
                 commit: None,
@@ -770,7 +871,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
                 envelope: json!({ "data": { "results": ids.map(row) } }),
             };
             let lines = BTreeMap::from([(4, true), (5, false)]);
-            symbols(&answer, "src/lib.rs", &lines)
+            symbols(&answer, "src/lib.rs", &lines, BEFORE)
         };
         assert_eq!(said(["p", "p"]), Some(vec![("p".into(), "parse".into())]));
         assert_eq!(said(["p", "o"]), None);
@@ -802,9 +903,10 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         assert!(Where::shared(&inner).is_none_or(|w| w.root != top.path()));
         std::fs::create_dir(top.path().join(".git")).unwrap();
         let place = Where::shared(&inner).expect("a checkout");
+        let top = top.path().canonicalize().unwrap();
         assert_eq!(
             (place.root.as_path(), place.repo.as_path()),
-            (top.path(), top.path())
+            (top.as_path(), top.as_path())
         );
     }
 
@@ -853,10 +955,10 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         );
         proofmesh.write("answer", "sleep 600");
         let place = Where {
-            root: worktree.path().into(),
+            root: worktree.path().canonicalize().unwrap(),
             repo: proofmesh.project.path().into(),
         };
-        let edit = edit(worktree.path());
+        let edit = Arc::new(edit(worktree.path()));
         assert_eq!(
             of(&proofmesh.client, edit, place, Duration::from_secs(2)).await,
             Impact::Unanswered {
@@ -944,10 +1046,94 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         );
     }
 
+    /// Round 1 of this branch: a line that ends one function and starts the next was taken
+    /// for the narrower one, which Proofmesh names.
+    #[test]
+    fn a_line_two_declarations_share_belongs_to_neither() {
+        let text = "function charge() {\n} function refund() {\n  return 2;\n}\n";
+        let said = |name: &str, start: u64, end: u64, line: usize| {
+            let row = json!({ "symbol": { "id": "s", "kind": "function", "name": name,
+                "path": "a.ts", "start_line": start, "end_line": end } });
+            let answer = Answer {
+                commit: None,
+                freshness: String::new(),
+                envelope: json!({ "data": { "results": [row] } }),
+            };
+            symbols(&answer, "a.ts", &BTreeMap::from([(line, false)]), text)
+        };
+        // Line 2 is the end of `charge` and the start of `refund`, whichever is named.
+        assert_eq!(said("charge", 1, 2, 2), None);
+        assert_eq!(said("refund", 2, 4, 2), None);
+        // Strictly inside, and a first line nothing closes on, are the function's own.
+        assert!(said("refund", 2, 4, 3).is_some());
+        assert!(said("charge", 1, 2, 1).is_some());
+    }
+
+    /// Round 1: replacement fields read off a call that does not replace, and text found twice.
+    #[test]
+    fn only_a_replacement_that_says_where_it_is_is_read_as_lines() {
+        let both = json!({ "file_path": "a.rs", "old_string": "charge(card)",
+            "new_string": "charge(token)",
+            "edits": [{ "old_string": "refund(card)", "new_string": "refund(token)" }] });
+        let edit = Edit::of("Edit", &both, "/").expect("an edit");
+        assert_eq!(
+            edit.replaced,
+            [("charge(card)".into(), "charge(token)".into(), false)]
+        );
+        for tool in ["Write", "fs/write_text_file"] {
+            assert_eq!(
+                Edit::of(tool, &both, "/").expect(tool).replaced,
+                [],
+                "{tool}"
+            );
+        }
+        let muse =
+            json!({ "path": "a.rs", "access": "write", "old_string": "a", "new_string": "b" });
+        assert_eq!(
+            Edit::of("fileAccess", &muse, "/").expect("muse").replaced,
+            []
+        );
+        let twice = "fn a() {\n    return false;\n}\nfn b() {\n    return false;\n}\n";
+        let once = |every| {
+            let replaced = vec![("return false;".into(), "return true;".into(), every)];
+            Edit {
+                file: "/a".into(),
+                replaced,
+            }
+            .lines_in(twice)
+        };
+        assert_eq!(once(false), None);
+        assert_eq!(once(true).map(|l| l.len()), Some(2));
+        let long = json!({ "file_path": "a".repeat(MOST_PATH + 1) });
+        assert_eq!(Edit::of("Write", &long, "/"), None);
+    }
+
+    /// Round 1: a worktree replaced by a link to another checkout was read as the recorded one.
+    #[tokio::test]
+    async fn a_checkout_that_is_now_a_link_elsewhere_draws_nothing() {
+        let (proofmesh, worktree) = project();
+        let beside = tempfile::tempdir().unwrap();
+        let link = beside.path().join("wt");
+        std::os::unix::fs::symlink(worktree.path(), &link).unwrap();
+        let place = Where {
+            root: link.clone(),
+            repo: proofmesh.project.path().into(),
+        };
+        let impact = of(&proofmesh.client, Arc::new(edit(&link)), place, PLENTY).await;
+        assert_eq!(impact, Impact::Nothing);
+        // And the file is read only where it is, once opened, inside the checkout.
+        let outside = beside.path().join("x.rs");
+        std::fs::write(&outside, "x").unwrap();
+        assert_eq!(
+            text_of(&outside, &worktree.path().canonicalize().unwrap()),
+            None
+        );
+    }
+
     #[test]
     fn the_lines_asked_about_are_the_ones_that_change() {
         let lines = |old: &str, new: &str, text: &str| {
-            let replaced = vec![(old.to_string(), new.to_string())];
+            let replaced = vec![(old.to_string(), new.to_string(), false)];
             let file = "/a".into();
             let lines = Edit { file, replaced }.lines_in(text)?;
             Some(lines.into_iter().collect::<Vec<_>>())

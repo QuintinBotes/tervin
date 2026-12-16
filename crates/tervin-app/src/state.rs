@@ -3172,8 +3172,11 @@ struct Waiter {
     until: Option<tokio::time::Instant>,
     /// The file edit it asks for, so the window can ask Proofmesh what it reaches (#342). Read
     /// by nothing that answers it, and gone with it.
-    edit: Option<crate::impact::Edit>,
+    edit: Option<HeldEdit>,
 }
+
+/// An edit kept with its hold, and the Thread that asked for it.
+pub type HeldEdit = (Arc<crate::impact::Edit>, Option<ThreadId>);
 
 impl Waiter {
     fn waiting(&self) -> bool {
@@ -3243,20 +3246,24 @@ impl Holds {
     /// `false`, and the answer is in the receiver.
     pub fn stop_waiting(&self, id: &RequestId) -> bool {
         match self.waiting.lock().get_mut(id) {
-            Some(waiter) => waiter.tx.take().is_some(),
+            // What it asked for goes with the wait; an answer given later needs none of it.
+            Some(waiter) => {
+                waiter.edit = None;
+                waiter.tx.take().is_some()
+            }
             None => false,
         }
     }
 
-    /// Keep the edit `id` asks for beside its waiter.
-    pub fn note_edit(&self, id: &RequestId, edit: crate::impact::Edit) {
+    /// Keep the edit `id` asks for beside its waiter, for as long as it waits.
+    pub fn note_edit(&self, id: &RequestId, edit: HeldEdit) {
         if let Some(waiter) = self.waiting.lock().get_mut(id) {
             waiter.edit = Some(edit);
         }
     }
 
-    /// The edit a held request asks for, if it asks for one.
-    pub fn edit(&self, id: &RequestId) -> Option<crate::impact::Edit> {
+    /// The edit a request that is still held asks for, if it asks for one.
+    pub fn edit(&self, id: &RequestId) -> Option<HeldEdit> {
         self.waiting.lock().get(id)?.edit.clone()
     }
 
@@ -3528,7 +3535,6 @@ impl PermissionArbiter for TervinArbiter {
             });
         };
 
-        let mut edit = crate::impact::Edit::of(tool_name, input, cwd);
         let mut woken = None;
         // One moment, so what an answer is measured against is what this stops waiting at.
         let mut until = None;
@@ -3539,9 +3545,11 @@ impl PermissionArbiter for TervinArbiter {
         let held = |request: &mut rules_engine::ApprovalRequest| {
             until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
-            // With the hold, so a window that draws the request can already ask about it.
-            if let Some(edit) = edit.take() {
-                self.holds.note_edit(&request.id, edit);
+            // With the hold, so a window that draws the request can already ask about it, and
+            // only for one that is held.
+            if let Some(edit) = crate::impact::Edit::of(tool_name, input, cwd) {
+                let asked = (Arc::new(edit), request.thread_id.clone());
+                self.holds.note_edit(&request.id, asked);
             }
             // So the surfaces that list the request can tell a person whether an answer
             // will still reach the agent. An inbox row that offered Approve on a hook
@@ -4411,7 +4419,7 @@ mod tests {
             let project = scripted.project.path().to_path_buf();
             let (arbiter, _dir) = arbiter();
             let place = crate::impact::Where {
-                root: project.clone(),
+                root: project.canonicalize().unwrap(),
                 repo: project.clone(),
             };
             let input = serde_json::json!({ "path": project.join("lib.rs") });
@@ -4424,7 +4432,8 @@ mod tests {
                     tokio::time::sleep(std::time::Duration::from_millis(1)).await;
                 };
                 // Kept by the time the request can be seen.
-                let edit = holds.edit(&request.id).expect("the edit is kept");
+                let (edit, asked_by) = holds.edit(&request.id).expect("the edit is kept");
+                assert_eq!(asked_by, Some(thread.clone()));
                 // Asked, and answered by the person while it is still out.
                 if answer.is_some() {
                     let out = async {
