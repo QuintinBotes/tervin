@@ -937,17 +937,34 @@ impl CodexNormalizer {
                 server,
                 tool,
                 status,
-                ..
-            } if completed => vec![self.event(
-                format!("{server}/{tool}"),
-                EventPayload::ToolCompleted {
-                    tool_use_id: String::new(),
-                    tool_name: format!("{server}/{tool}"),
-                    is_error: status == CommandStatus::Failed,
-                    output_summary: String::new(),
-                    duration_ms: None,
-                },
-            )],
+                result,
+            } if completed => {
+                let name = format!("{server}/{tool}");
+                let is_error = status == CommandStatus::Failed;
+                // Only what Proofmesh's own server answered is read (#344); any other call's
+                // answer stays unsaid, as it was.
+                let text: String = result
+                    .as_ref()
+                    .and_then(|r| r["content"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|block| block["text"].as_str())
+                    .collect();
+                // Only a call Codex says completed answered anything (a declined one never ran).
+                let output_summary =
+                    crate::mcp::proofmesh_summary(&name, status != CommandStatus::Completed, &text)
+                        .unwrap_or_default();
+                vec![self.event(
+                    name.clone(),
+                    EventPayload::ToolCompleted {
+                        tool_use_id: String::new(),
+                        tool_name: name,
+                        is_error,
+                        output_summary,
+                        duration_ms: None,
+                    },
+                )]
+            }
 
             Item::WebSearch { query, .. } if completed => vec![self.event(
                 format!("Searched the web: {}", first_line(&query, 90)),
@@ -1125,6 +1142,9 @@ enum Item {
         tool: String,
         #[serde(default)]
         status: CommandStatus,
+        /// The server's answer: `content` blocks, as MCP sends them.
+        #[serde(default)]
+        result: Option<serde_json::Value>,
     },
     #[serde(rename = "webSearch", alias = "web_search")]
     WebSearch {
@@ -1949,5 +1969,41 @@ mod tests {
         let events = n.line(REAL_THREAD_STARTED);
         assert_eq!(events[0].project.as_deref(), Some("proj"));
         assert_eq!(events[0].cwd.as_deref(), Some("/proj"));
+    }
+
+    #[test]
+    fn a_proofmesh_claim_codex_checked_carries_its_verdict() {
+        let said = r#"{\"tool\":\"verify_claim\",\"data\":{\"verdict\":\"refuted\"}}"#;
+        let summary = |server: &str, status: &str| {
+            let item = format!(
+                r#"{{"id":"m1","type":"mcpToolCall","server":"{server}","tool":"verify_claim","status":"{status}","arguments":{{}},"result":{{"content":[{{"type":"text","text":"{said}"}}]}}}}"#
+            );
+            let mut exec = normalizer();
+            let mut app = normalizer();
+            let via_exec = exec.line(&format!(r#"{{"type":"item.completed","item":{item}}}"#));
+            let params: serde_json::Value =
+                serde_json::from_str(&format!(r#"{{"item":{item}}}"#)).unwrap();
+            let via_app = app.app_server_notification("item/completed", &params);
+            let read = |events: Vec<TervinEvent>| {
+                events.into_iter().find_map(|e| match e.payload {
+                    EventPayload::ToolCompleted { output_summary, .. } => Some(output_summary),
+                    _ => None,
+                })
+            };
+            let (exec, app) = (read(via_exec), read(via_app));
+            assert_eq!(exec, app);
+            exec.unwrap()
+        };
+        assert_eq!(
+            summary("proofmesh", "completed"),
+            "Proofmesh verdict: refuted"
+        );
+        // Another server's tool of the same name, and a call that failed.
+        assert_ne!(summary("other", "completed"), "Proofmesh verdict: refuted");
+        assert_ne!(summary("proofmesh", "failed"), "Proofmesh verdict: refuted");
+        assert_ne!(
+            summary("proofmesh", "declined"),
+            "Proofmesh verdict: refuted"
+        );
     }
 }

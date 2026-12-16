@@ -632,7 +632,8 @@ describe("the Thread timeline's fixed columns", () => {
       source,
       `The Thread timeline's detail indent is not the sum of the columns above it.`,
     ).toContain("const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;");
-    expect(source.match(/paddingLeft: DETAIL_INDENT/g)).toHaveLength(2);
+    // The detail, the risk reasons and a Proofmesh recipe (#344).
+    expect(source.match(/paddingLeft: DETAIL_INDENT/g)).toHaveLength(3);
     expect(/paddingLeft: \d/.test(source), "a timeline indent is a literal again")
       .toBe(false);
 

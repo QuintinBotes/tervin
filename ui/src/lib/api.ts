@@ -2473,6 +2473,28 @@ export const proofmeshWatchStart = (expected: string) =>
   invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
 
+/** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
+export interface ProofmeshRecipe {
+  id: string;
+  state: string;
+  /** Everything an approval binds, as indented JSON. */
+  binding: string;
+  binding_hash: string;
+  expires_at: string;
+}
+/** Mirrors `verification::Ran`: what approving and running it printed. */
+export interface ProofmeshRecipeRan {
+  approved: string[];
+  ran: string[];
+  /** `proofmesh verification run`'s exit, not the recipe's. */
+  exit_code: number | null;
+}
+/** Read a recipe from the person's Proofmesh. Runs nothing. */
+export const proofmeshRecipe = (id: string) => invoke<ProofmeshRecipe>("proofmesh_recipe", { id });
+/** Approve and run it, as the person; `bindingHash` is the binding they were shown. */
+export const proofmeshRecipeRun = (id: string, bindingHash: string) =>
+  invoke<ProofmeshRecipeRan>("proofmesh_recipe_run", { id, bindingHash });
+
 /** One conflicted region, each side's lines as git wrote them. `base` is null where git
  * wrote none, which is not "empty". */
 export interface ConflictBlock {

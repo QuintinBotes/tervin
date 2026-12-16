@@ -24,6 +24,8 @@ use tervin_core::{
 struct PendingTool {
     title: String,
     kind: String,
+    /// The tool's name where the agent gave one, else its title: ACP itself names none.
+    name: String,
     /// The command, for an `execute` call.
     command: Option<String>,
     /// The path, for a file call.
@@ -165,6 +167,7 @@ impl Normalizer {
                 kind,
                 status,
                 raw_input,
+                tool_name,
             } => {
                 // A call can arrive already finished, as Tervin's own `fs/read_text_file`
                 // answer does (`acp/mod.rs`'s `handle_read`), and then no update follows.
@@ -193,6 +196,7 @@ impl Normalizer {
                 self.tools.insert(
                     id.clone(),
                     PendingTool {
+                        name: tool_name.unwrap_or_else(|| title.clone()),
                         title: title.clone(),
                         kind: kind.clone(),
                         command: command.clone(),
@@ -298,6 +302,16 @@ impl Normalizer {
                     .num_milliseconds()
                     .max(0) as u64;
                 let output = content.unwrap_or_default();
+                // A call to Proofmesh's own server says what it answered, under the tool's own
+                // name so the window can tell it from any other (#344).
+                let (tool_name, output_summary) =
+                    match crate::mcp::proofmesh_summary(&pending.name, is_error, &output) {
+                        Some(said) => (pending.name.clone(), said),
+                        None => (
+                            pending.kind.clone(),
+                            crate::mcp::not_proofmeshs(first_line(&output, 200)),
+                        ),
+                    };
 
                 out.push(self.event(
                     format!(
@@ -307,9 +321,9 @@ impl Normalizer {
                     ),
                     EventPayload::ToolCompleted {
                         tool_use_id: id,
-                        tool_name: pending.kind.clone(),
+                        tool_name,
                         is_error,
-                        output_summary: first_line(&output, 200),
+                        output_summary,
                         duration_ms: Some(duration),
                     },
                 ));
@@ -999,6 +1013,7 @@ mod tests {
             kind: "read".into(),
             status: "completed".into(),
             raw_input: json!({ "path": "/p/src/lib.rs" }),
+            tool_name: None,
         });
         let seen = kinds(&events);
         assert!(seen.contains(&"file.read"), "{seen:?}");
@@ -1365,5 +1380,58 @@ mod tests {
             json!({"sessionId":"s1","update":{"sessionUpdate":"future_thing"}}),
         );
         assert_eq!(kinds(&events), vec!["runtime.unclassified"]);
+    }
+
+    /// ACP names no tool, so the call's name is read where agents put it: Claude Code's adapter
+    /// in `_meta.claudeCode.toolName`, and as the title. The answer comes as ACP's nested content.
+    #[test]
+    fn a_proofmesh_claim_an_acp_agent_checked_carries_its_verdict() {
+        let said = r#"{"tool":"verify_claim","data":{"verdict":"refuted"}}"#;
+        let completed = |title: &str, meta: serde_json::Value| {
+            let mut n = normalizer();
+            feed(
+                &mut n,
+                json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"v1",
+                    "title":title,"kind":"other","status":"pending","rawInput":{},"_meta":meta}}),
+            );
+            let events = feed(
+                &mut n,
+                json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"v1",
+                    "status":"completed",
+                    "content":[{"type":"content","content":{"type":"text","text":said}}]}}),
+            );
+            events
+                .into_iter()
+                .find_map(|e| match e.payload {
+                    EventPayload::ToolCompleted {
+                        tool_name,
+                        output_summary,
+                        ..
+                    } => Some((tool_name, output_summary)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let verdict = "Proofmesh verdict: refuted".to_string();
+        assert_eq!(
+            completed("mcp__proofmesh__verify_claim", json!(null)),
+            ("mcp__proofmesh__verify_claim".to_string(), verdict.clone())
+        );
+        assert_eq!(
+            completed(
+                "verify_claim",
+                json!({"claudeCode":{"toolName":"mcp__plugin_proofmesh_proofmesh__verify_claim"}})
+            ),
+            (
+                "mcp__plugin_proofmesh_proofmesh__verify_claim".to_string(),
+                verdict.clone()
+            )
+        );
+        // Another server's tool, and a title that only mentions Proofmesh.
+        for title in ["mcp__other__verify_claim", "Proofmesh verify_claim"] {
+            let (tool, summary) = completed(title, json!(null));
+            assert_eq!(tool, "other", "{title}");
+            assert_ne!(summary, verdict, "{title}");
+        }
     }
 }

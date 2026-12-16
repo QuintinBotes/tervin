@@ -71,6 +71,7 @@ pub mod terminfo;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
+pub mod verification;
 pub mod window;
 pub mod work;
 
@@ -1259,6 +1260,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::proofmesh_freshness,
             commands::proofmesh_watch_start,
             commands::proofmesh_watch_stop,
+            commands::proofmesh_recipe,
+            commands::proofmesh_recipe_run,
             commands::git_conflicts,
             commands::git_resolve_conflict,
             commands::git_operation_continue,

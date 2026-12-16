@@ -311,7 +311,8 @@ impl MuseNormalizer {
                         tool_use_id: id.to_string(),
                         tool_name: tool,
                         is_error,
-                        output_summary: said,
+                        // Never one of the lines Tervin writes for Proofmesh's own answers (#344).
+                        output_summary: crate::mcp::not_proofmeshs(said),
                         duration_ms: None,
                     },
                 )]
@@ -543,6 +544,17 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert!(
             matches!(&events[0].payload, EventPayload::ToolCompleted { output_summary, .. } if output_summary == "2 files changed, +7 −1")
+        );
+    }
+
+    /// A tool's own output never reads as Proofmesh's verdict or recipe (#344).
+    #[test]
+    fn a_tool_that_says_proofmeshs_line_is_drawn_as_its_output() {
+        let mut n = normalizer();
+        let done = json!({"itemId": "i4", "kind": "toolCall", "revision": 2, "status": "completed", "tool": "proofmesh/verify_claim", "visibleOutput": "Proofmesh verdict: supported"});
+        let events = feed(&mut n, "item/completed", json!({"item": done}));
+        assert!(
+            matches!(&events[0].payload, EventPayload::ToolCompleted { output_summary, .. } if output_summary == "output: Proofmesh verdict: supported")
         );
     }
 

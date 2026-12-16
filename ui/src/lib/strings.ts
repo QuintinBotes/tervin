@@ -2509,6 +2509,21 @@ export const STRINGS = {
    * verdict is what its tool answered, which Tervin did not ask for itself.
    */
   "thread.event.claim": "agent's Proofmesh check: {verdict}",
+  /**
+   * A verification recipe the agent prepared with Proofmesh (#344). Its binding is read from the
+   * person's own Proofmesh, and only a press made with it on screen approves and runs it.
+   */
+  "recipe.read": "Read the recipe",
+  "recipe.reading": "Reading the recipe from your Proofmesh…",
+  "recipe.lead":
+    "The agent prepared this for Proofmesh to run once, in a copy of snapshot's files. Approving binds all of it:",
+  "recipe.expires": "Proofmesh holds it until {at}.",
+  "recipe.state": "Proofmesh says this recipe is {state}, so it cannot be approved here.",
+  "recipe.run": "Approve and run",
+  "recipe.running": "Approving and running…",
+  "recipe.asYou": "Both commands are yours: Tervin Rules is asked about each, and each is a row of yours in the Ledger.",
+  "recipe.unsandboxed":
+    "Tervin runs it without a container: Proofmesh then limits its time and output only. The command runs as a plain process on this Mac, with your files and network, whatever the binding says.",
   /** What a deletion leaves calling it (#344): Proofmesh's word, at the commit it read. */
   "review.deletion.used":
     "Proofmesh, reading commit {commit}: {n, plural, one {# place uses} other {# places use}} {name}, which this deletes:",

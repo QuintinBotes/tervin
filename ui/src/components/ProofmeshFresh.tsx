@@ -1,6 +1,6 @@
 /**
- * How stale Proofmesh's snapshot is, drawn beside each of its answers (#343): Review's Reach,
- * the code map's Proofmesh source and the launch row. With it, the `proofmesh watch` sidecar
+ * How stale Proofmesh's snapshot is, drawn beside each of its answers (#343): Review's Reach and
+ * deletions, the code map's Proofmesh source, the launch row and an opened approval impact line. With it, the `proofmesh watch` sidecar
  * that keeps the snapshot fresh: its full command line, where it stands, its own last line and
  * what an index may hold in memory, and a press that starts or stops it for the open project.
  *

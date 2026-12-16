@@ -138,3 +138,21 @@ it("a_use_proofmesh_names_no_place_for_says_its_reason_and_never_zero", async ()
     "Proofmesh, reading commit 01234567: something uses parse_v1, which this deletes, though it names no place: Only test code uses it.",
   );
 });
+
+it("a_check_is_drawn_with_how_stale_proofmeshs_snapshot_is_and_none_is_asked_without_one", async () => {
+  const fresh = vi.spyOn(api, "proofmeshFreshness").mockResolvedValue({
+    project: "/code/app",
+    state: "behind", line: "Proofmesh: 2 commits behind (snapshot at 1794201).",
+    watch: { command: null, running: false, note: "Off.", last: null, budget: "" },
+  });
+  vi.spyOn(api, "reviewDeletions").mockResolvedValue({ state: "nothing" });
+  const none = render(<ReviewSurface />);
+  await waitFor(() => expect(none.queryByText(/@@ -3,3/)).toBeTruthy());
+  expect(fresh).not.toHaveBeenCalled();
+  cleanup();
+
+  vi.spyOn(api, "reviewDeletions").mockResolvedValue({ state: "deleted", commit: COMMIT, deleted: [PARSE] });
+  const view = render(<ReviewSurface />);
+  await waitFor(() => view.getByTestId("review-deletions"));
+  expect(await view.findByText("Proofmesh: 2 commits behind (snapshot at 1794201).")).toBeTruthy();
+});
