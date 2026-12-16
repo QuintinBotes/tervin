@@ -755,6 +755,8 @@ describe("Proofmesh's snapshot as a source (#345)", () => {
     const canvas = document.querySelector('[data-slot="graph-canvas"]')!;
     const edges = [...canvas.querySelectorAll('[data-slot="graph-edge"]')];
     expect(edges.map((edge) => edge.querySelector("title")!.textContent)).toEqual(["3 import links"]);
+    // #343: how stale the snapshot is, in the header with it.
+    expect(within(screen.getByTestId("code-header")).getByTestId("proofmesh-fresh")).toBeTruthy();
   });
 
   it("is_not_offered_outside_a_git_repository", async () => {

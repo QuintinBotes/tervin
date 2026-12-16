@@ -54,6 +54,7 @@ pub mod preview_guard;
 mod preview_window;
 pub mod project_rules;
 pub mod proofmesh;
+pub mod proofmesh_watch;
 pub mod providers;
 pub mod pull_request;
 pub mod quick;
@@ -1255,6 +1256,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::review_attribution,
             commands::overlap_report,
             commands::proofmesh_reach,
+            commands::proofmesh_freshness,
+            commands::proofmesh_watch_start,
+            commands::proofmesh_watch_stop,
             commands::git_conflicts,
             commands::git_resolve_conflict,
             commands::git_operation_continue,
@@ -1503,6 +1507,7 @@ pub fn run() -> anyhow::Result<()> {
             // The other: a `proofmesh mcp` ends at the end of its stdin, which this
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
+            link_state.proofmesh_watch.stop_all();
             gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.

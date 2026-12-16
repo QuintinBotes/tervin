@@ -44,6 +44,20 @@ it("asks nothing until pressed, then draws each untested dependent as Proofmesh'
   expect(screen.getByText("A rename is one deleted symbol and one added.")).toBeTruthy();
 });
 
+it("an answer is drawn with how stale Proofmesh's snapshot is (#343)", async () => {
+  vi.spyOn(api, "proofmeshReach").mockResolvedValue(REACH);
+  const fresh = vi.spyOn(api, "proofmeshFreshness").mockResolvedValue({
+    project: "/code/app",
+    state: "behind", line: "Proofmesh: 2 commits behind (snapshot at 1794201).",
+    watch: { command: null, running: false, note: "Off.", last: null, budget: "" },
+  });
+  render(<Harness root="/wt/thr_1" />);
+  expect(fresh).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /Check what this change reaches/ }));
+  await screen.findByTestId("review-reach-banner");
+  expect(await screen.findByText("Proofmesh: 2 commits behind (snapshot at 1794201).")).toBeTruthy();
+});
+
 it("the project is asked for as null, and a refusal says which and draws no result", async () => {
   const asked = vi.spyOn(api, "proofmeshReach").mockRejectedValue({ code: "proofmesh", message: "Proofmesh does not know this project." });
   render(<Harness root="" />);

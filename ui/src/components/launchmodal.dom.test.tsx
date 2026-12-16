@@ -431,7 +431,15 @@ it("offers_proofmesh_off_by_default_and_shows_what_turning_it_on_adds", async ()
     .mockResolvedValueOnce(preview({ proofmesh: offered }))
     .mockResolvedValue(preview({ preview_id: "preview-2", proofmesh: { ...offered, adds: "--mcp-config '{\"mcpServers\":{}}'" } }));
   const launched = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise(() => {}));
+  const fresh = vi.spyOn(api, "proofmeshFreshness").mockResolvedValue({
+    project: "/code/app",
+    state: "current", line: "Proofmesh: current at 0123456.",
+    watch: { command: null, running: false, note: "Off.", last: null, budget: "" },
+  });
   mount(); await flush();
+  // #343: the row says how current the snapshot it would answer from is.
+  expect(fresh).toHaveBeenCalled();
+  expect(screen.getByText("Proofmesh: current at 0123456.")).toBeTruthy();
   const row = screen.getByRole("switch", { name: "Give this agent Proofmesh's code-graph tools (read-only, local)" });
   expect(row.getAttribute("aria-checked")).toBe("false");
   expect(read).toHaveBeenLastCalledWith({ taskId: "task-a" });
@@ -450,4 +458,5 @@ it("an_unavailable_proofmesh_row_says_why_and_cannot_be_turned_on", async () => 
   fireEvent.click(row); await flush();
   expect(row.getAttribute("aria-checked")).toBe("false");
   expect(screen.getByText("Proofmesh is not offered. Proofmesh does not know this project.")).toBeTruthy();
+  expect(screen.queryByTestId("proofmesh-fresh")).toBeNull();
 });

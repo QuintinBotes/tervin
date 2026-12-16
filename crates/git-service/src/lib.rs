@@ -1058,7 +1058,7 @@ impl GitService {
         Ok(none_if_empty(answer.trim()))
     }
 
-    /// The `diff.<driver>.textconv` and `diff.<driver>.command` settings the repository at
+    /// The `diff.external`, `diff.<driver>.textconv` and `diff.<driver>.command` settings the repository at
     /// `dir` sets in its own local or worktree configuration, by key. Another program that runs
     /// `git diff` here without `--no-textconv` and `--no-ext-diff` runs what they name. The
     /// person's global and system files are theirs and are not read.
@@ -1073,7 +1073,7 @@ impl GitService {
                 "--includes",
                 "--null",
                 "--get-regexp",
-                r"^diff\..+\.(textconv|command)$",
+                r"^diff\.(external|.+\.(textconv|command))$",
             ]);
         let output = output_within(dir, config, None, GIT_LIMIT)?;
         // 1 is "no such setting"; anything else unread is refused by the caller, not skipped.
@@ -1096,6 +1096,16 @@ impl GitService {
             }
         }
         Ok(keys)
+    }
+
+    /// How many commits HEAD at `root` has that `commit` does not.
+    pub fn commits_since(&self, root: &Path, commit: &str) -> Result<u64> {
+        let range = format!("{commit}..HEAD");
+        let count = self.run(root, &["rev-list", "--count", "--end-of-options", &range])?;
+        count
+            .trim()
+            .parse()
+            .map_err(|_| std::io::Error::other("git did not answer with a count").into())
     }
 
     /// The commit `a` and `b` last shared, as git's full id. Both are taken as values.

@@ -314,6 +314,8 @@ export function useCodeMap(cut: number) {
     noSource: here !== undefined && here.sources !== null && here.sources.length === 0,
     offers,
     header: map ? headerOf(map, status) : null,
+    /** Proofmesh's snapshot is on screen, so how stale it is is drawn with it (#343). */
+    proofmesh: map?.source === "proofmesh",
     // A count and its word beside the node and in its name, never a state (FR-012).
     nodes: drawnNodes.map((node) => {
       const on = agents?.overlay.get(node.id);

@@ -1392,6 +1392,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/specs/SpecsSurface.tsx": { sites: true },
   "components/ProjectInstructions.tsx": { sites: true },
   "components/PromptHistory.tsx": { sites: true },
+  "components/ProofmeshFresh.tsx": {
+    sites: false,
+    because: "One line about one snapshot, and a sentence of its own while it is being read; it lists nothing that could be empty.",
+  },
   "surfaces/review/ReviewSurface.tsx": { sites: true },
   "surfaces/review/GitViews.tsx": {
     sites: false,

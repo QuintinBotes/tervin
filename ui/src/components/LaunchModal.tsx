@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
 import { RoleIcon } from "@/design/tervin/roles";
@@ -334,6 +335,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             <span>Give this agent Proofmesh&apos;s code-graph tools (read-only, local)</span>
           </label>
           <p className="text-xs text-muted-foreground">{preview.proofmesh.note}</p>
+          {preview.proofmesh.available && <ProofmeshFresh />}
           {preview.proofmesh.adds && (
             <p data-testid="launch-proofmesh-adds" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
               Adds: {preview.proofmesh.adds}

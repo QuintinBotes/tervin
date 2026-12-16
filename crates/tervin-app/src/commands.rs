@@ -2589,6 +2589,64 @@ pub async fn proofmesh_reach(
     .await
 }
 
+/// How stale Proofmesh's snapshot of the open project is, and its watch's row (#343). Starts
+/// nothing: `proofmesh status` reads the snapshot and the working tree.
+#[tauri::command]
+pub async fn proofmesh_freshness(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::proofmesh_watch::Freshness> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        Ok(crate::proofmesh_watch::freshness(
+            &app.proofmesh,
+            &app.proofmesh_watch,
+            &app.git,
+            &app.project_root(),
+        ))
+    })
+    .await
+}
+
+/// Start `proofmesh watch` for the open project, on the person's press (#343). The project is
+/// the one open in Tervin, never a path the window names: `expected` is the project the window
+/// showed the row for, compared and never used, so a press is refused once the project moved.
+#[tauri::command]
+pub async fn proofmesh_watch_start(
+    state: State<'_, Arc<AppState>>,
+    expected: String,
+) -> Result<crate::proofmesh_watch::Freshness> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let project = app.project_root();
+        let shown = std::fs::canonicalize(&project).unwrap_or_else(|_| project.clone());
+        if shown.display().to_string() != expected {
+            return Err(CommandError::new(
+                "project_changed",
+                "The project changed since this row was drawn, so nothing was started.",
+            ));
+        }
+        app.proofmesh_watch
+            .start(&app.proofmesh, &app.git, &project, || app.project_root())
+            .map_err(|e| CommandError::new("proofmesh", e))?;
+        Ok(crate::proofmesh_watch::freshness(
+            &app.proofmesh,
+            &app.proofmesh_watch,
+            &app.git,
+            &project,
+        ))
+    })
+    .await
+}
+
+/// Stop the watch, on the person's press (#343).
+#[tauri::command]
+pub async fn proofmesh_watch_stop(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::proofmesh_watch::Freshness> {
+    state.proofmesh_watch.stop("Stopped by you.");
+    proofmesh_freshness(state).await
+}
+
 /// Run `work` in the one checkout `root` names exactly ([`crate::review_git::checkout`]).
 ///
 /// The verdict lock is held throughout, so no squash, launch or worktree removal of
@@ -10484,6 +10542,8 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     *state.project_root.lock() = path.to_path_buf();
+    // A watch belongs to the project it was started for (#343).
+    state.proofmesh_watch.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store
