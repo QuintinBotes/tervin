@@ -122,6 +122,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const [problem, setProblem] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [retry, setRetry] = useState(0);
+  // A refresh nobody asked for (docker's answer) can bring a different prompt for the same
+  // fields, such as a Role edited in another window; Launch waits until that one is read.
+  const [promptChanged, setPromptChanged] = useState(false);
+  const shown = useRef<{ key: string; prompt: string } | null>(null);
+  const promptView = useRef<HTMLPreElement>(null);
   const generation = useRef(0);
   const submitting = useRef(false);
   const probe = useRef(0);
@@ -134,6 +139,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     setPreviewKey(null);
     setProblem(null);
     setLaunching(false);
+    setPromptChanged(false);
     submitting.current = false;
   }
   const active = taskId !== null && openedAt.scope === scope;
@@ -150,6 +156,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     const timer = setTimeout(() => {
       void api.launchPreview(draft).then((answer) => {
         if (mine !== generation.current) return;
+        if (shown.current?.key === key && shown.current.prompt !== answer.prompt) setPromptChanged(true);
+        shown.current = { key, prompt: answer.prompt };
         setPreview(answer);
         setPreviewKey(key);
         setProblem(null);
@@ -179,11 +187,12 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     generation.current += 1;
     setPreviewKey(null);
     setProblem(null);
+    setPromptChanged(false);
     setDraft((before) => ({ ...before, ...patch }));
   };
   const close = () => { if (!submitting.current) onClose(); };
   const launch = async () => {
-    if (!current || !preview || preview.launch_unmet || submitting.current || !sameProject()) return;
+    if (!current || !preview || preview.launch_unmet || promptChanged || submitting.current || !sameProject()) return;
     submitting.current = true;
     setLaunching(true);
     setProblem(null);
@@ -217,7 +226,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   // sentence to say; a runtime with no levels anywhere draws no row at all.
   const perModelEfforts = (profile?.models ?? []).some((entry) => (entry.efforts?.length ?? 0) > 0);
   const unmet = launching ? "The launch attempt is still returning." :
-    problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ?? null);
+    problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ??
+      (promptChanged ? "The prompt changed after this preview was drawn. Read it again before launching." : null));
 
   return <Dialog open={active} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
@@ -229,7 +239,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
     <p className="text-xs text-muted-foreground">Opening this preview fetches the configured remote before naming the base commit.</p>
     {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
-    {problem && !launching && <div><Button variant="outline" onClick={() => { setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
+    {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
     {launching ? <p role="status">Starting the reviewed launch attempt…</p> : <>
       {!current && !problem && <p role="status">Reading the launch preview…</p>}
       {!preview && <TextField label="Base branch" value={draft.baseBranch ?? ""}
@@ -361,13 +371,18 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}
             <dt>Cost basis</dt><dd>{preview.cost_basis}</dd><dt>Merge approval</dt><dd>{preview.approval_note}</dd></dl>
-          <details open><summary className="cursor-pointer text-muted-foreground">Prompt sent to the agent</summary>
-            <pre className="mt-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.prompt}</pre></details>
+          {/* Never collapsible: the text Launch sends is the text on screen. */}
+          <p className="text-muted-foreground">Prompt sent to the agent</p>
+          <pre ref={promptView} className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.prompt}</pre>
         </div>}
       </>}
     </>}
     </div>
     <div className="flex flex-wrap items-start justify-end gap-2 border-t bg-muted/50 px-4 py-3">
+      {promptChanged && current && <Button variant="outline" onClick={() => {
+        promptView.current?.scrollIntoView?.({ block: "nearest" });
+        setPromptChanged(false);
+      }}>Read the new prompt</Button>}
       <Action variant="ghost" onClick={close} reason={launching ? "The launch attempt is still returning." : null}>Cancel</Action>
       {/* Launch creates an isolated attempt after this explicit review; it is not the
           Board's irreversible delete. The primary therefore marks the requested action,

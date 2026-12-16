@@ -508,15 +508,8 @@ export function RolesSection() {
                 onChange={(e) => setForm({ ...form, instructions: e.target.value })}
                 spellCheck={false}
               />
-              {/* R14, in front of the reader rather than in a report. The whitelist is
-                  section 7's: the launch prompt names a role *path* and nothing else, ever,
-                  and a Role is a row rather than a file, so there is no path to name. */}
               <span className="text-xs text-muted-foreground" data-testid="role-instructions-note">
-                Saved and restored, and read by nothing yet. A launch prompt names a role
-                file path and nothing else, and a Role is a row in the board's database
-                rather than a file, so the prompt says the path is unavailable. No phase in
-                the plan changes that on its own: it needs a decision about whether a Role
-                gets a file.
+                {t("settings.roleForm.instructions")}
               </span>
             </label>
 

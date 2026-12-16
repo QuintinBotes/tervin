@@ -367,7 +367,10 @@ export interface StepPorts {
   /** Answers to permission requests as they are recorded; returns an unsubscribe. */
   watchApprovals(handler: (answer: ApprovalAnswer) => void): () => void;
   /**
-   * Blocks finishing in this pane; resolves to an unsubscribe.
+   * Blocks starting (`finished` false) and finishing in this pane; resolves to an unsubscribe.
+   *
+   * Starts as well, because they reach the renderer in the shell's order and ends do not:
+   * each Block's end is announced by a worker of its own (#689).
    *
    * A promise, and it is load-bearing: `listen` registers a subscription over the same
    * IPC bridge the command goes out on, so a caller that submitted without waiting for
@@ -376,7 +379,7 @@ export interface StepPorts {
    */
   watchBlocks(
     paneId: string,
-    handler: (block: api.BlockSummary) => void,
+    handler: (block: api.BlockSummary, finished: boolean) => void,
   ): Promise<() => void>;
   /** Where the run's progress is recorded. Called once per transition. */
   report(run: StepRun): void;
@@ -479,7 +482,7 @@ export function livePorts(access: PaneAccess): StepPorts {
       });
     },
 
-    watchBlocks(paneId, handler) {
+    async watchBlocks(paneId, handler) {
       // Read once, at subscribe time. The pane has a session — nothing subscribes
       // before `observe` said so — and if it loses that session the subscription is
       // dead anyway, which is what the pane check during the wait is for.
@@ -488,9 +491,12 @@ export function livePorts(access: PaneAccess): StepPorts {
       // created, and the store keys panes by the id the UI made before there was a
       // shell; filtering on the wrong one matches nothing at all, for ever.
       const backend = access.backendId(paneId);
-      return api.on<api.BlockSummary>("block://finished", (block) => {
-        if (backend !== null && block.pane_id === backend) handler(block);
-      });
+      const watch = (finished: boolean) =>
+        api.on<api.BlockSummary>(finished ? "block://finished" : "block://started", (block) => {
+          if (backend !== null && block.pane_id === backend) handler(block, finished);
+        });
+      const unwatch = await Promise.all([watch(false), watch(true)]);
+      return () => unwatch.forEach((stop) => stop());
     },
 
     report: (run) => useWorkspace.getState().noteStepRun(run),
@@ -1243,6 +1249,8 @@ async function beginBlockWait(
   });
   let submitted = false;
   let submittedAt = Infinity;
+  // The first Block to start after the write, which is the one the write ran as (#689).
+  let first: string | null = null;
   const handle = {
     done,
     submitting: () => {
@@ -1257,13 +1265,15 @@ async function beginBlockWait(
   }
 
   wait.whenDone(
-    await ports.watchBlocks(paneId, (block) => {
+    await ports.watchBlocks(paneId, (block, finished) => {
       // Over before the step was written, so it is not the step, and not something using
       // the prompt the step is written at either (#495).
       if (!submitted) return;
       // Started before the step was written, so not the step whatever it ran, and its end,
       // reported late or still running then, is not the step's either (#534).
       if (Date.parse(block.started_at) < submittedAt) return;
+      // A later command can end first; its start never comes before this one's.
+      if ((first ??= block.id) !== block.id || !finished) return;
       wait.done(
         isThisStep(block.command, command)
           ? { kind: "block", block }

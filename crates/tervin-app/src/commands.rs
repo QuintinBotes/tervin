@@ -4454,6 +4454,35 @@ pub fn resolve_request(
             // and before the agent is woken: one whose job panicked leaves none (#609), one the
             // agent did not hear leaves none (#621), and one SQLite refused stands, as the
             // person's approval does (#587).
+            // What the approval owes if its adapter never says the agent heard it. It carries the
+            // approval's scope, so it is read as about the approval and no refusal (#688).
+            let unheard = AuditRecord {
+                detail: Some(UNDELIVERED_APPROVAL.to_string()),
+                scope: Some(scope.label().to_string()),
+                call_id: call.clone(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    "tervin",
+                    &request.action,
+                    "decided",
+                    Some(UNDELIVERED),
+                )
+            };
+            // What it is followed by when the agent had stopped waiting, or gone: the record and
+            // the person are told it did not hear this, rather than left with `approved` (#500,
+            // #501).
+            let late = AuditRecord {
+                detail: Some(UNDELIVERED_DETAIL.to_string()),
+                scope: Some(scope.label().to_string()),
+                call_id: call.clone(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    "tervin",
+                    &request.action,
+                    "decided",
+                    Some(UNDELIVERED),
+                )
+            };
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (rules, holds, waking, told) = (
                 Arc::clone(&state.rules),
@@ -4464,10 +4493,28 @@ pub fn resolve_request(
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
                 let deliver = || holds.release(&waking, crate::state::HeldAnswer::Approved);
-                let heard = match granted {
-                    Some(granted) => rules.put_in_force_if(granted, deliver),
-                    None => deliver(),
+                // Where the adapter reports delivery, a grant waits for its word that the agent
+                // heard the approval (#687): owed before the agent is woken, so its report finds
+                // it, and taken back if the approval reached nobody, unless a quit wrote it.
+                let (heard, unwritten) = if holds.reports(&waking) {
+                    let owed = holds.owe(waking.clone(), granted, unheard);
+                    let heard = deliver();
+                    match owed {
+                        Ok(()) => (heard, (!heard && holds.disown(&waking)).then_some(late)),
+                        // Quitting: no report comes in time to say the agent heard it (#688).
+                        Err(unheard) => (heard, Some(if heard { *unheard } else { late })),
+                    }
+                } else {
+                    let heard = match granted {
+                        Some(granted) => rules.put_in_force_if(granted, deliver),
+                        None => deliver(),
+                    };
+                    (heard, (!heard).then_some(late))
                 };
+                // In this job, which a quit waits for (#688).
+                if let Some(row) = unwritten {
+                    rows.audit(row);
+                }
                 told.store(heard, std::sync::atomic::Ordering::SeqCst);
                 recorded
             });
@@ -4487,23 +4534,8 @@ pub fn resolve_request(
                         .map(|parked| state.origins.approved(parked, decision, tervin_core::now()));
                     ("approved", Some(command.clone()), origin)
                 }
-                Some(_) => {
-                    // The agent had stopped waiting, or gone: the record and the person are
-                    // told it did not hear this, rather than left with `approved` (#500, #501).
-                    let row = AuditRecord {
-                        detail: Some(UNDELIVERED_DETAIL.to_string()),
-                        call_id: call.clone(),
-                        ..audit_row(
-                            request.thread_id.as_ref(),
-                            "tervin",
-                            &request.action,
-                            "decided",
-                            Some(UNDELIVERED),
-                        )
-                    };
-                    state.recorder.queue(move |rows| rows.audit(row));
-                    (UNDELIVERED, None, None)
-                }
+                // Its `undelivered` row was written in the job.
+                Some(_) => (UNDELIVERED, None, None),
             };
             // After the row, so no watcher hears of a decision Tervin has not tried to record.
             state.blocks.events.approval_answered(
@@ -4586,6 +4618,10 @@ pub const DELIVERED: &str = "delivered";
 pub const UNDELIVERED: &str = "undelivered";
 const UNDELIVERED_DETAIL: &str =
     "The agent had stopped waiting for this answer, so it did not hear it and nothing ran on it.";
+/// What follows `approved` when the agent's adapter did not report passing the approval on (#500).
+pub(crate) const UNDELIVERED_APPROVAL: &str =
+    "The agent may not have heard this approval: its runtime was \
+     not reported taking it on, so it is not known that the call ran on it.";
 
 /// What [`resolve_request`] answers when a decision was not put through because it was
 /// not confirmed on the sensor.
@@ -10638,6 +10674,52 @@ pub async fn ctl_set(
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
+}
+
+/// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`
+/// (spec 040 T028). The screen is what the window draws for that pane; the host keeps it for
+/// one read within five minutes.
+#[tauri::command]
+pub fn ctl_attach_screen(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    screen: crate::ctl::screen::Screen,
+) -> Result<()> {
+    attach_screen(&state, &pane_id, screen)
+}
+
+/// [`ctl_attach_screen`]'s checks and its keeping, without a window, for the tests.
+pub fn attach_screen(
+    state: &Arc<AppState>,
+    pane_id: &str,
+    screen: crate::ctl::screen::Screen,
+) -> Result<()> {
+    // Nothing could read it, and kept it would be served the moment the switch went on.
+    if !crate::ctl::is_enabled(&state.store) {
+        return Err(CommandError::new(
+            "ctl",
+            "External control is off, so there is nothing an agent could read the screen \
+             through. Turn it on under Settings, in Bridge, then attach the pane again.",
+        ));
+    }
+    if state.is_secure_input(&PaneId::from_external(pane_id)) {
+        return Err(CommandError::new(
+            "ctl",
+            "This pane is reading input it does not echo (a password prompt), so its screen \
+             was not attached. Attach it again once the prompt is answered.",
+        ));
+    }
+    if let Some(why) = crate::ctl::screen::unfit(&screen) {
+        return Err(CommandError::new("ctl", why));
+    }
+    if !state.ctl_pane_rows().iter().any(|p| p.id == pane_id) {
+        return Err(CommandError::new(
+            "ctl",
+            format!("No pane {pane_id} in this window, so nothing was attached."),
+        ));
+    }
+    state.screens.attach(pane_id, screen);
+    Ok(())
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.

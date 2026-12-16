@@ -5,7 +5,7 @@
 //! does not know what a pane is. This module is the only place they meet, which
 //! is what keeps the dependency graph a tree rather than a web.
 
-use crate::commands::{DELIVERED, UNDELIVERED};
+use crate::commands::{DELIVERED, UNDELIVERED, UNDELIVERED_APPROVAL};
 use crate::recorder::{audit_row, Recorder};
 use agent_runtime::runtime::{
     AgentSession, ArbiterDecision, ArbiterRequest, Delivery, PermissionArbiter,
@@ -1191,6 +1191,8 @@ pub struct AppState {
     /// Blocks seen starting and finishing, without their output, so `ctl` can answer about a
     /// Block before its row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// The screens the person attached for `tervin ctl read-screen`, one read each.
+    pub screens: Arc<crate::ctl::screen::Screens>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1460,6 +1462,7 @@ impl AppState {
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            screens: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
@@ -1531,7 +1534,12 @@ impl AppState {
             }),
             publish_guard: Arc::new(crate::publish_guard::Guard::locate),
         });
-        *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        let tasks = Arc::new(crate::gates::Completion {
+            board: Arc::clone(&state.work),
+            recorder: Arc::clone(&state.recorder),
+        });
+        *state.agents.write() =
+            RuntimeRegistry::with_host_hooks(Some(arbiter.clone()), Some(tasks));
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
         // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
@@ -1597,6 +1605,13 @@ impl AppState {
     /// hands its keystrokes to anything else.
     pub fn is_secure_input(&self, pane_id: &PaneId) -> bool {
         self.secure_input.read().contains(pane_id)
+    }
+
+    /// Close the recorder at quit, writing first what each approval still owes: nothing said its
+    /// agent heard it before Tervin went (#688).
+    pub fn close_recorder(&self, within: Duration) -> bool {
+        self.holds.close(&self.recorder);
+        self.recorder.close(within)
     }
 
     /// The permission arbiter, for adapters registered after startup.
@@ -3230,9 +3245,20 @@ pub enum HeldAnswer {
 /// A request with no waiter is the ordinary case, not an error: a command the user typed
 /// and a trigger's held command are both held by a person who is already looking at the
 /// window, and nothing is blocked on them.
-#[derive(Default)]
 pub struct Holds {
     waiting: Mutex<HashMap<RequestId, Waiter>>,
+    /// What an approval sent to a waiter that reports delivery owes until that report (#687).
+    /// `None` once Tervin is quitting: nothing reports in time then, so nothing is owed.
+    owed: Mutex<Option<HashMap<RequestId, Owed>>>,
+}
+
+/// An approval's grant, put in force once its agent is known to have heard it, and the row that
+/// says it did not, written otherwise (#687, #688). The report is kept with them, so a quit reads
+/// one already given.
+struct Owed {
+    grant: Option<rules_engine::policy::Granted>,
+    unheard: AuditRecord,
+    report: Option<DeliveryReceiver>,
 }
 
 /// Kept until its request is answered, the waiter gone or not, so an answer can say whether
@@ -3247,10 +3273,21 @@ struct Waiter {
     /// The host's id for the call that is held, so the person's answer is written against
     /// that call (#303).
     call: Option<String>,
+    /// Whether its adapter says if an approval reached the agent.
+    reports: bool,
 }
 
 /// An edit kept with its hold, and the Thread that asked for it.
 pub type HeldEdit = (Arc<crate::impact::Edit>, Option<ThreadId>);
+
+impl Default for Holds {
+    fn default() -> Self {
+        Self {
+            waiting: Mutex::default(),
+            owed: Mutex::new(Some(HashMap::new())),
+        }
+    }
+}
 
 impl Waiter {
     fn waiting(&self) -> bool {
@@ -3283,6 +3320,7 @@ impl Holds {
                 until,
                 edit: None,
                 call: None,
+                reports: false,
             },
         );
         rx
@@ -3349,6 +3387,118 @@ impl Holds {
     pub fn note_call(&self, id: &RequestId, call: &str) {
         if let Some(waiter) = self.waiting.lock().get_mut(id) {
             waiter.call = Some(call.to_string());
+        }
+    }
+
+    /// Note that `id`'s adapter says whether an approval reached its agent.
+    pub fn note_reports(&self, id: &RequestId) {
+        if let Some(waiter) = self.waiting.lock().get_mut(id) {
+            waiter.reports = true;
+        }
+    }
+
+    /// Whether an approval of `id` is to wait for its adapter's report before it grants anything.
+    pub fn reports(&self, id: &RequestId) -> bool {
+        self.waiting
+            .lock()
+            .get(id)
+            .is_some_and(|waiter| waiter.reports)
+    }
+
+    /// Keep what an approval of `id` owes until its report settles it, or hand back its row when
+    /// Tervin is quitting.
+    pub fn owe(
+        &self,
+        id: RequestId,
+        grant: Option<rules_engine::policy::Granted>,
+        unheard: AuditRecord,
+    ) -> Result<(), Box<AuditRecord>> {
+        match self.owed.lock().as_mut() {
+            Some(owed) => {
+                let report = None;
+                owed.insert(
+                    id,
+                    Owed {
+                        grant,
+                        unheard,
+                        report,
+                    },
+                );
+                Ok(())
+            }
+            None => Err(Box::new(unheard)),
+        }
+    }
+
+    /// Take back what an approval of `id` owes, as one that reached nobody: `false` if a quit
+    /// has written its row already.
+    pub fn disown(&self, id: &RequestId) -> bool {
+        self.owed
+            .lock()
+            .as_mut()
+            .is_some_and(|owed| owed.remove(id).is_some())
+    }
+
+    /// Keep the adapter's report on `id`'s approval with what it settles, before the agent is
+    /// answered and so before it can report: a quit reads a report already given (#688). `false`
+    /// if nothing is owed.
+    fn await_report(&self, id: &RequestId, delivered: DeliveryReceiver) -> bool {
+        match self.owed.lock().as_mut().and_then(|owed| owed.get_mut(id)) {
+            Some(owed) => {
+                owed.report = Some(delivered);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Settle `id`'s approval on its report: its grant in force if the agent heard it, its row
+    /// written if not.
+    async fn settle_on_report(&self, id: &RequestId, rules: &RulesEngine, recorder: &Recorder) {
+        let grant = std::future::poll_fn(|cx| {
+            let mut owed = self.owed.lock();
+            let Some(map) = owed.as_mut() else {
+                return std::task::Poll::Ready(None);
+            };
+            let Some(report) = map.get_mut(id).and_then(|o| o.report.as_mut()) else {
+                return std::task::Poll::Ready(None);
+            };
+            let heard =
+                std::task::ready!(std::future::Future::poll(std::pin::Pin::new(report), cx));
+            let Some(Owed { grant, unheard, .. }) = map.remove(id) else {
+                return std::task::Poll::Ready(None);
+            };
+            if heard == Ok(Delivery::PassedOn) {
+                return std::task::Poll::Ready(grant);
+            }
+            // Under the lock a quit drains by, so it finds this owed or its row queued.
+            recorder.queue(move |rows| rows.audit(unheard));
+            std::task::Poll::Ready(None)
+        })
+        .await;
+        if let Some(grant) = grant {
+            rules.put_in_force(grant);
+        }
+    }
+
+    /// Settle `id`'s approval as not heard, for a wait dropped with it unread.
+    fn unheard(&self, id: &RequestId, recorder: &Recorder) {
+        let mut owed = self.owed.lock();
+        if let Some(Owed { unheard, .. }) = owed.as_mut().and_then(|owed| owed.remove(id)) {
+            recorder.queue(move |rows| rows.audit(unheard));
+        }
+    }
+
+    /// At quit: write each approval still owed as not heard, unless its report already said it
+    /// was, and owe nothing more (#688).
+    pub fn close(&self, recorder: &Recorder) {
+        let mut owed = self.owed.lock();
+        for (_, mut owed) in owed.take().into_iter().flatten() {
+            let heard = owed.report.as_mut().map(|report| report.try_recv());
+            if heard != Some(Ok(Delivery::PassedOn)) {
+                let unheard = owed.unheard;
+                recorder.queue(move |rows| rows.audit(unheard));
+            }
         }
     }
 
@@ -3548,11 +3698,6 @@ const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runti
 const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
      reported passed on before the agent stopped waiting, so the Ledger does not record that it \
      stopped anything.";
-
-/// What the audit log says, after `approved`, of an approval its adapter did not report passing on
-/// (#500).
-const UNDELIVERED_APPROVAL: &str = "The agent may not have heard this approval: its runtime was \
-     not reported taking it on, so it is not known that the call ran on it.";
 
 impl TervinArbiter {
     async fn decide_with(
@@ -3786,23 +3931,23 @@ impl TervinArbiter {
             });
         };
 
-        // `approved` is written before the agent is woken, and this follows it when the agent's
-        // runtime is not known to have taken the answer on (#500).
+        // An approval for an adapter that reports delivery is settled on its report: a grant
+        // goes in force only once the agent heard it, and `undelivered` follows `approved`
+        // otherwise (#500, #687).
         // Not a promise: a Block's wait for the recorder to settle would wait out a client that
-        // never says, and lose its Run.
-        let unheard_approval = |delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>| {
-            let row = AuditRecord {
-                detail: Some(UNDELIVERED_APPROVAL.to_string()),
-                ..decided(UNDELIVERED)
-            };
-            let recorder = Arc::clone(&self.recorder);
+        // never says, and lose its Run. A quit writes what is still owed (#688).
+        let reports = delivered.is_some();
+        let settle_on_report = |id: RequestId, delivered: DeliveryReceiver| {
+            if !self.holds.await_report(&id, delivered) {
+                return;
+            }
+            let (holds, rules, recorder) = (
+                Arc::clone(&self.holds),
+                Arc::clone(&self.rules),
+                Arc::clone(&self.recorder),
+            );
             tokio::spawn(async move {
-                if let Some(delivered) = delivered {
-                    if delivered.await == Ok(Delivery::PassedOn) {
-                        return;
-                    }
-                }
-                recorder.queue(move |rows| rows.audit(row));
+                holds.settle_on_report(&id, &rules, &recorder).await;
             });
         };
 
@@ -3818,6 +3963,9 @@ impl TervinArbiter {
             woken = Some(self.holds.hold(request.id.clone(), until));
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
+            }
+            if reports {
+                self.holds.note_reports(&request.id);
             }
             // With the hold, so a window that draws the request can already ask about it, and
             // only for one that is held.
@@ -3972,7 +4120,6 @@ impl TervinArbiter {
                 // a denial was sent first: that is the person's, and its delivery is reported as
                 // one this read would have been (#650).
                 let refuse_late = &refuse_once_delivered;
-                let unheard_late = &unheard_approval;
                 let mut gone = Waiting {
                     woken,
                     delivered,
@@ -3982,6 +4129,10 @@ impl TervinArbiter {
                             Arc::clone(&self.pause),
                             Arc::clone(&self.recorder),
                         );
+                        let unheard = AuditRecord {
+                            detail: Some(UNDELIVERED_APPROVAL.to_string()),
+                            ..decided(UNDELIVERED)
+                        };
                         let (id, limited) = (request.id.clone(), request.limit.is_some());
                         let (thread, runtime, ground) =
                             (thread_id.clone(), runtime_id.to_string(), ground.clone());
@@ -4008,8 +4159,14 @@ impl TervinArbiter {
                                 // Recorded by `resolve_request` before it was sent, and the
                                 // person was told it stood (#660); with the wait dropped,
                                 // nothing wrote it to the agent (#500).
+                                // An adapter that reports settles what the approval owes; for
+                                // one that does not, this is the only word on it.
                                 Some(HeldAnswer::Approved) => {
-                                    unheard_late(None);
+                                    if reports {
+                                        holds.unheard(&id, &recorder);
+                                    } else {
+                                        recorder.queue(move |rows| rows.audit(unheard));
+                                    }
                                     return;
                                 }
                                 _ => {}
@@ -4059,8 +4216,8 @@ impl TervinArbiter {
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
                     Some(HeldAnswer::Approved) => {
-                        if delivered.is_some() {
-                            unheard_approval(delivered);
+                        if let Some(delivered) = delivered {
+                            settle_on_report(request.id.clone(), delivered);
                         }
                         ArbiterDecision::Allow
                     }
@@ -5067,6 +5224,51 @@ mod tests {
         let late = ask();
         let _woken = holds.hold(late.clone(), Some(tokio::time::Instant::now()));
         assert!(!banner_due(&rules, &holds, &late), "its hold is over");
+    }
+
+    /// A recorder over an in-memory store, and the decisions it has written, oldest first.
+    fn recorder_and_rows() -> (Recorder, Arc<Store>) {
+        let store = Arc::new(Store::open_in_memory().expect("an in-memory store"));
+        (Recorder::new(Arc::clone(&store)).unwrap(), store)
+    }
+
+    fn decisions(recorder: &Recorder, store: &Store) -> Vec<String> {
+        assert!(recorder.settle(Duration::from_secs(10)));
+        let rows = store.recent_audit(10).unwrap();
+        rows.into_iter()
+            .rev()
+            .filter_map(|row| row.decision)
+            .collect()
+    }
+
+    fn unheard() -> AuditRecord {
+        audit_row(None, "tervin", "ls", "decided", Some(UNDELIVERED))
+    }
+
+    #[test]
+    fn a_quit_writes_what_an_approval_owes_once() {
+        // Review of #688: a quit took the row, and the approval then failed to reach its agent.
+        let (recorder, store) = recorder_and_rows();
+        let (holds, id) = (Holds::default(), RequestId::new());
+        assert!(holds.owe(id.clone(), None, unheard()).is_ok());
+        holds.close(&recorder);
+        assert!(!holds.disown(&id), "the quit wrote it");
+        assert_eq!(decisions(&recorder, &store), [UNDELIVERED]);
+        // And nothing is owed from then on: the approval's own job writes it.
+        assert!(holds.owe(RequestId::new(), None, unheard()).is_err());
+    }
+
+    #[test]
+    fn a_quit_reads_a_report_already_given() {
+        // Review of #688: the hook said it passed the approval on before the quit drained.
+        let (recorder, store) = recorder_and_rows();
+        let (holds, id) = (Holds::default(), RequestId::new());
+        assert!(holds.owe(id.clone(), None, unheard()).is_ok());
+        let (report, delivered) = tokio::sync::oneshot::channel();
+        assert!(holds.await_report(&id, delivered));
+        report.send(Delivery::PassedOn).unwrap();
+        holds.close(&recorder);
+        assert!(decisions(&recorder, &store).is_empty());
     }
 
     #[test]

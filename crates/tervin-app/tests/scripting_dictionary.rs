@@ -596,6 +596,7 @@ mod scripting_dictionary {
                     cwd: cwd.to_string(),
                     ..Default::default()
                 }),
+                screens: Arc::default(),
             };
             Self { deps, tabs }
         }

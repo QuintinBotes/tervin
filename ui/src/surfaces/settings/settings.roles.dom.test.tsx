@@ -303,15 +303,15 @@ describe("creating and editing a Role", () => {
 });
 
 describe("what the instructions box admits about itself", () => {
-  it("says_the_text_is_saved_and_read_by_nothing_yet", async () => {
-    // R14. `launch_prompt` emits "Role path: unavailable (roles are stored in the board
-    // database)" and `LaunchRole` does not carry this field, so a box with no sentence
-    // under it would be a control that appears to change what an agent is told.
+  it("the_instructions_note_says_they_are_composed_into_the_prompt", async () => {
+    // `launch_prompt` ends with the Role's instructions verbatim, so the box says where its
+    // text goes and where the record of it is.
     const rendered = await rolesSection();
     fireEvent.click(newRole(rendered));
     const note = rendered.getByTestId("role-instructions-note").textContent ?? "";
-    expect(note).toContain("read by nothing yet");
-    expect(note).toContain("the prompt says the path is unavailable");
+    expect(note).toBe(
+      "Composed into the launch prompt you consent to; the Ledger's sealed prompt is the record of what ran.",
+    );
     // The handoff rules make the same admission and name their one reader, the launch
     // preview's pattern sentence (spec 012, T012), which acts on nothing.
     expect(rendered.getByTestId("role-handoff-note").textContent).toContain("not enforced");

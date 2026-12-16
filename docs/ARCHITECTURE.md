@@ -463,9 +463,11 @@ refuse it (the tier no longer offered, the daemon behind the pinned socket anoth
 gone, the checkout resolving elsewhere) but never composes another. The preview carries
 `Located` itself and its own note, preserving an unproven installation as distinct from an
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
-Task body or implicit file attachments. Role rows currently have no role-file path, which the
-preview says explicitly; choosing a role records metadata without pretending its instructions
-were delivered. The notes path is `.tervin/memory/<project>.md`. Approved notes
+Task body or implicit file attachments. The prompt names the Role as a JSON string, or `Role:
+none`, and ends with the Role's instructions verbatim, so the preview shows them before consent,
+the Run seals them, and every host receives them as the first turn's text, never as a flag or a
+shell word. A Role whose name, text, tile or colour changed since the preview, or that is gone,
+stops the launch. The notes path is `.tervin/memory/<project>.md`. Approved notes
 about the project are rendered into the worktree there before the agent starts, the preview lists
 the file among what the launch writes, and the prompt's line says how many notes it holds, or that
 there are none. No note's text is in the prompt. Notes that changed since the preview stop the
@@ -2639,15 +2641,21 @@ and from another trigger's write of the same line, is the id the gate's answer c
 `steprunner` hands back with the bytes.
 
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
-pwd`) fits no Block, so `steprunner`, whose first Block after the write is then another command,
-tells the host by id with `pty_write_not_run` (#666). That report comes after the other Block's row
-is written, too late when a person's identical line finishes first, so the host applies the same
-rule where Blocks finish, in the shell's order: if the first Block that started in the pane after
-the write is another command, it retires the dispatch (#679). The dispatch is *retired*, not withdrawn: it
+pwd`) fits no Block, so `steprunner`, whose first Block to start after the write is then another
+command, tells the host by id with `pty_write_not_run` (#666). It reads starts from
+`block://started`, which arrive in the shell's order, because `block://finished` does not (#689).
+That report comes after the other Block's row is written, too late when a person's identical line
+finishes first, so the host applies the same rule where Blocks finish, in the shell's order, to
+every route including the control socket: if the first Block that started in the pane after the
+write is another command, it retires the dispatch (#679, #690). The report stays: the runner's
+write boundary is earlier than the host's, and a Block started between the two can swallow the
+line without the host seeing it. The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
-dispatch's approval: that Block is the dispatch run late or a person's identical line, and nothing
-says which (a step's stays `human`, its dispatcher either way). No other dispatch moves up to a
-Block that is not its own.
+dispatch's approval: that Block is the dispatch run late, a person's identical line or a later
+dispatch's, and nothing says which, so a step's is `unresolved` too. For the same reason every
+later dispatch of that line written before that Block started is retired with it (#690). No other
+dispatch moves up to a Block that is not its own while it is still queued; one written after that
+Block started can still be taken by the retired dispatch's own late Block.
 
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell
@@ -2984,11 +2992,19 @@ on, or an `undelivered` row otherwise (#236). It writes no Run in either case. E
 denial of a held request (#210). One sent just as the hook hung up keeps its row and gets the same report,
 rather than an `unanswered` row (#650), and an approval sent then is kept, with no
 `unanswered` row after it. The hook never wrote that approval, so `undelivered` follows it, as it
-follows one whose client did not report passing it on (#500). A hold nobody answered is reported the same way and sealed
+follows one whose client did not report passing it on (#500), and one still unreported when Tervin
+quits, unless the report had already said it was passed on (#688). That row carries the approval's scope, so `gate_of_call` reads it as about the
+approval alone and never about a refusal between the two (#688). A grant wider than once that such
+an adapter's approval gives goes in force only once the adapter reports passing it on, so an
+approval the agent never heard leaves no grant standing (#687). A hold nobody answered is reported the same way and sealed
 `enforced_unanswered` only on that runtime; its timeline says *blocked* only there too, and
 elsewhere that whether the agent stopped is not known (#660). A call that ran after a refusal not known to have stopped it
-is recorded as one Tervin saw (`observed`), not as refused. Other adapters do not report yet. For those, a rule's denial is
-sealed when decided, as before, and a person's denial writes no Run.
+is recorded as one Tervin saw (`observed`), not as refused. The ACP adapter reports its answer to
+`session/request_permission` too: an allow is passed on once its allow-once option is written, and
+unheard otherwise; a refusal, a person's included, is sealed as it is decided, the agent being told
+no in the protocol, so no record waits on a pipe the agent may not read (#688). Other adapters do not
+report yet. For those, a rule's denial is sealed when decided, as before, and a person's denial
+writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not
@@ -3125,7 +3141,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|try-command|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -3209,11 +3225,15 @@ rows, gate decisions, refusals, and diffs Tervin had already computed. What it d
 contents. Every payload is projected onto its fields by a `match` rather than serialised, so a
 variant added to `EventPayload` fails to compile until somebody decides what of it may leave.
 
-Widening is a setting rather than a patch, and the table has two kinds of row. Three entries, prompt
+Widening is a setting rather than a patch, and the table has three kinds of row. Three entries, prompt
 text, agent messages and the body of a plan document, have a stored key and are off. The other three
 have no code path at all and report themselves as **not built** rather than as off, because
 CLAUDE.md refuses all three outright and a switch that appeared to enable one would claim a
-capability the product has declined. `tervin ctl disclosure` prints the whole table, which is what
+capability the product has declined. The seventh, a pane's screen, is **per attach**: no setting
+turns it on, and `read-screen` serves it only after the person attaches that pane from its menu, one
+read each time (spec 040 T028). It is the screen the person saw, never the scrollback, and unlike
+the reads above it is rated and audited and a rule can deny it, because what leaves is contents.
+`tervin ctl disclosure` prints the whole table, which is what
 lets a script tell "there was none" from "you are not shown that".
 
 The manual and the completions are *emitted* by the binary rather than shipped as files, because an

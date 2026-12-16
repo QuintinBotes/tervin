@@ -1420,6 +1420,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_set,
             commands::ctl_status,
             commands::ctl_set,
+            commands::ctl_attach_screen,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,
@@ -1526,7 +1527,7 @@ pub fn run() -> anyhow::Result<()> {
             drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between; from here on one is recorded first (#523).
-            if !link_state.recorder.close(recorder::QUIT_WAIT) {
+            if !link_state.close_recorder(recorder::QUIT_WAIT) {
                 tracing::warn!("Tervin quit with permission decisions still unrecorded");
             }
         }

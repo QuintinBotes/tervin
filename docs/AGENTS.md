@@ -757,6 +757,11 @@ only** denies every change, and asks you before anything is fetched. What your r
 denied with its own reason. The level is fixed when the Thread is launched and shown beside its
 Role, so editing the Role changes the next Thread and not that one.
 
+A Role's instructions are the last part of the launch prompt, word for word, so you read them in the
+launch preview before you launch and the Ledger keeps them with the Run. They are text the agent
+reads: they cannot change the Role's level or what your rules allow. A Role renamed or rewritten
+after the preview stops the launch until you preview again.
+
 A read is something Tervin recognised: one of Claude Code's own reading tools or its own to-do list,
 a file Muse asks to read, or a command line made only of commands that read, such as `rg`, `cat` or
 `git diff`. What Tervin could not read counts as a change. A program your own Git configuration adds
@@ -835,14 +840,18 @@ parks the call and ends the agent's turn. Turning the gate on can only add refus
 never turn something the runtime would have asked about into something it does silently.
 
 On **Claude Code 2.1.325 or later** the same settings file also registers the hook on
-`PermissionRequest`, `SubagentStart`, `SubagentStop`, `Stop` and `TaskCompleted`. None of them
-is asked anything: only `PreToolUse` reaches Tervin Rules, and the other five are answered
-with nothing. That includes `PermissionRequest`, because the `can_use_tool` bridge answers the
+`PermissionRequest`, `SubagentStart`, `SubagentStop`, `Stop` and `TaskCompleted`. Only
+`PreToolUse` reaches Tervin Rules. `TaskCompleted` is refused while the Board Task the Thread
+works on has a project check that has not passed on the work as it is: the agent is told which
+check and the command to run, the Thread shows the refusal, and the audit log keeps it. A Thread
+off the board, or a project with no checks, is never refused, and a completion Tervin could not
+check is said in the hook's row and let through. The other four are answered with nothing. That
+includes `PermissionRequest`, because the `can_use_tool` bridge answers the
 same question and the two run side by side (observed on 2.1.325), so a refusal sent from the
 hook could race an approval the bridge is still holding. The subagent events let the Thread
 say a subagent started as soon as either the hook or the stream does, and only once. Fail-closed
 is claimed for `PreToolUse` alone: the runtime ignores `onFailure` on `Stop`, `SubagentStop`
-and `TaskCompleted`. The Thread panel draws each registered event as "registered, not
+and `TaskCompleted`, so a completion refusal holds only while Tervin answers. The Thread panel draws each registered event as "registered, not
 consulted yet" until a call for it reaches Tervin, and "fired" after. An older release gets the
 `PreToolUse` hook alone, because a settings file the runtime rejects is discarded without a
 word, and it would take the gate with it.
@@ -1232,7 +1241,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-eight verbs over a local socket that a running
+`tervin ctl` is the scripting surface: twenty-nine verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1245,6 +1254,7 @@ tervin ctl list-panes
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
+tervin ctl read-screen --pane <pane-id>
 tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
@@ -1454,6 +1464,24 @@ holding the pane in the named group, beside the group's other tabs, and an empty
 tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
 group still shows the tab on screen and any tab that wants you.
 
+### Reading a pane's screen
+
+`read-screen` gives an agent the screen of one pane, as you saw it, only when you attach that pane:
+right-click it and choose **Let an agent read this screen once** (the row is there while external
+control is on). The window hands Tervin the screen it is drawing, and the next `read-screen` of that
+pane gets it, once, within five minutes; any request spends the attach, so a second read needs a
+second attach. It is the screen and never the scrollback: the rows of the live screen, or of the
+alternate screen a full-screen program is drawing, with a row the terminal wrapped joined to the one
+it continues and wide characters once. Where you have scrolled to does not change it. It is rated
+Low, audited as `read-screen` before it is answered, and a rule can deny it; a rule that asks refuses
+it, because your attach is the one yes it takes. A pane reading a password is not attached and not
+read. Without an attach the refusal tells the agent where your menu row is.
+
+```sh
+$ tervin ctl read-screen --pane "$TERVIN_PANE"
+{"ok":true,"pane_id":"…","screen":{"lines":["$ cargo test","test result: ok"],"cols":120,"rows":40,"alternate":false,"attached_at":"…"}}
+```
+
 ### Notices
 
 `notify` raises a notice on a pane: inside a Tervin pane it is that pane, from `TERVIN_PANE`, unless
@@ -1526,7 +1554,8 @@ that".
 `tervin ctl disclosure` prints all of this back at you: what the surface serves, which
 widenings are on, which are off, and which are **not built** — a different word on
 purpose. Command output, file contents and environment have no code path and no setting;
-reporting them as "off" would be a switch claiming a capability Tervin has declined.
+reporting them as "off" would be a switch claiming a capability Tervin has declined. A
+pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once.
 
 ### What a CLI cannot do to a Thread
 

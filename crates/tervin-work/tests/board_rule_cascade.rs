@@ -333,7 +333,7 @@ fn a_launch_and_a_creation_fire_no_rule_and_a_same_status_move_fires_none() {
 
     let thread = ThreadId::new();
     store
-        .claim_task_launch(&same, &[], None, &thread)
+        .claim_task_launch(&same, &[], None, &thread, None)
         .expect("a launch claim");
     let launched = store
         .finish_task_launch(

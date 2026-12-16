@@ -4633,6 +4633,8 @@ pub enum Subject<'a> {
 /// What a [`Subject::Control`] does, which is all it is rated on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ControlEffect {
+    /// Reads what a pane shows and changes nothing: a screen the person attached (spec 040).
+    Reads,
     /// Changes what is drawn or the line being edited, and runs nothing: a focus, a name, a
     /// notice, an arrow or Tab at a prompt.
     Shows,
@@ -4726,6 +4728,10 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
         ),
         Subject::Control { kind, effect } => {
             let (level, does) = match effect {
+                ControlEffect::Reads => (
+                    RiskLevel::Low,
+                    "reads a screen the person attached for one read, and changes nothing",
+                ),
                 ControlEffect::Shows => (
                     RiskLevel::Low,
                     "changes what is drawn or the line being edited, and runs nothing",
@@ -4782,6 +4788,7 @@ mod subject_tests {
             )
         };
         for (effect, level) in [
+            (ControlEffect::Reads, RiskLevel::Low),
             (ControlEffect::Shows, RiskLevel::Low),
             (ControlEffect::Stops, RiskLevel::Moderate),
             (ControlEffect::Discards, RiskLevel::Moderate),
@@ -8914,6 +8921,8 @@ mod tests {
             "collapse-group",
             "expand-group",
             "notify",
+            // Rated again by the socket, after the person's attach.
+            "read-screen",
         ];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()
