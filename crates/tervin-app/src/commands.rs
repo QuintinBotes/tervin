@@ -3170,6 +3170,47 @@ pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
 }
 
+/// What Proofmesh says the edit behind a waiting request reaches (#342).
+///
+/// Takes the request's id and no path: the file is the one the arbiter kept when it raised the
+/// request, and the project is where Tervin put its Thread. Nothing that decides the request
+/// reads the answer.
+#[tauri::command]
+pub async fn approval_impact(
+    state: State<'_, Arc<AppState>>,
+    request_id: tervin_core::RequestId,
+) -> Result<crate::impact::Impact> {
+    use crate::impact::{Impact, Where, WITHIN};
+    let Some(edit) = state.holds.edit(&request_id) else {
+        return Ok(Impact::Nothing);
+    };
+    let mut pending = state.rules.pending_requests().into_iter();
+    let Some(request) = pending.find(|request| request.id == request_id) else {
+        return Ok(Impact::Nothing);
+    };
+    // Where Tervin put the Thread, and never the project open now: a Thread outlives a switch.
+    let Some(thread) = request.thread_id else {
+        return Ok(Impact::Nothing);
+    };
+    let place = match state.thread_worktree(&thread) {
+        Some(ThreadWorktree {
+            path: root, repo, ..
+        }) => Some(Where { root, repo }),
+        None => {
+            let threads = state.threads.read();
+            let started = threads
+                .get(&thread)
+                .map(|t| t.placement.cwd().to_path_buf());
+            drop(threads);
+            started.and_then(|dir| Where::shared(&dir))
+        }
+    };
+    let Some(place) = place else {
+        return Ok(Impact::Nothing);
+    };
+    Ok(crate::impact::of(&state.proofmesh, edit, place, WITHIN).await)
+}
+
 /// What Tervin would do with a command, without running it.
 ///
 /// Aliases are expanded first: the risk of `deploy` depends entirely on what
@@ -14056,7 +14097,9 @@ fn ghostty_stray_option(text: &str) -> Option<String> {
         let key = line.split_once('=')?.0.trim();
         let option = (1..=64).contains(&key.len())
             && key.starts_with(|c: char| c.is_ascii_lowercase())
-            && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
         if key == "palette" || GHOSTTY_KEYS.contains(&key) {
             colour = true;
         } else if !option {
@@ -19726,10 +19769,18 @@ mod tests {
         let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
         let ghostty = std::fs::read_to_string(design.join("ghostty-dracula.fixture.txt")).unwrap();
         let config = root.join("config");
-        std::fs::write(&config, format!("{ghostty}font-size = 14\nfont-family = x\n")).unwrap();
+        std::fs::write(
+            &config,
+            format!("{ghostty}font-size = 14\nfont-family = x\n"),
+        )
+        .unwrap();
         let error = read_theme_file(&config).expect_err("a config was returned");
         assert_eq!(error.code, "not_a_theme");
-        assert!(error.message.contains("sets font-size,"), "{}", error.message);
+        assert!(
+            error.message.contains("sets font-size,"),
+            "{}",
+            error.message
+        );
         // A key the list does not hold is placed by its line, never repeated (review round 1).
         let token = root.join("token");
         std::fs::write(&token, "background = #282a36\nsk-live-1234 = x\n").unwrap();
@@ -19747,8 +19798,16 @@ mod tests {
             let path = root.join(name);
             std::fs::write(&path, text).unwrap();
             let error = read_theme_file(&path).expect_err(name);
-            assert!(!error.message.contains("sk-live"), "{name}: {}", error.message);
-            assert!(!error.message.contains("api-token"), "{name}: {}", error.message);
+            assert!(
+                !error.message.contains("sk-live"),
+                "{name}: {}",
+                error.message
+            );
+            assert!(
+                !error.message.contains("api-token"),
+                "{name}: {}",
+                error.message
+            );
         }
     }
 

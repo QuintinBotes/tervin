@@ -3170,6 +3170,9 @@ struct Waiter {
     tx: Option<tokio::sync::oneshot::Sender<HeldAnswer>>,
     /// When it stops waiting, if it does.
     until: Option<tokio::time::Instant>,
+    /// The file edit it asks for, so the window can ask Proofmesh what it reaches (#342). Read
+    /// by nothing that answers it, and gone with it.
+    edit: Option<crate::impact::Edit>,
 }
 
 impl Waiter {
@@ -3201,6 +3204,7 @@ impl Holds {
             Waiter {
                 tx: Some(tx),
                 until,
+                edit: None,
             },
         );
         rx
@@ -3242,6 +3246,18 @@ impl Holds {
             Some(waiter) => waiter.tx.take().is_some(),
             None => false,
         }
+    }
+
+    /// Keep the edit `id` asks for beside its waiter.
+    pub fn note_edit(&self, id: &RequestId, edit: crate::impact::Edit) {
+        if let Some(waiter) = self.waiting.lock().get_mut(id) {
+            waiter.edit = Some(edit);
+        }
+    }
+
+    /// The edit a held request asks for, if it asks for one.
+    pub fn edit(&self, id: &RequestId) -> Option<crate::impact::Edit> {
+        self.waiting.lock().get(id)?.edit.clone()
     }
 
     /// Forget `id` without answering it, for a request answered somewhere that wakes nothing.
@@ -3512,6 +3528,7 @@ impl PermissionArbiter for TervinArbiter {
             });
         };
 
+        let mut edit = crate::impact::Edit::of(tool_name, input, cwd);
         let mut woken = None;
         // One moment, so what an answer is measured against is what this stops waiting at.
         let mut until = None;
@@ -3522,6 +3539,10 @@ impl PermissionArbiter for TervinArbiter {
         let held = |request: &mut rules_engine::ApprovalRequest| {
             until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
+            // With the hold, so a window that draws the request can already ask about it.
+            if let Some(edit) = edit.take() {
+                self.holds.note_edit(&request.id, edit);
+            }
             // So the surfaces that list the request can tell a person whether an answer
             // will still reach the agent. An inbox row that offered Approve on a hook
             // request whose five seconds had passed would be the untruth `Unanswered` was
@@ -4368,6 +4389,81 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
+    }
+
+    /// #342: what Proofmesh says about an edit is drawn beside the request and read by nothing
+    /// that decides it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_edit_is_held_rated_and_answered_the_same_whatever_proofmesh_does() {
+        use crate::impact::tests::{answering, two_callers_and_a_test};
+        use crate::proofmesh::tests::Scripted;
+
+        let thread = ThreadId::new();
+        let (dependents, tests) = two_callers_and_a_test();
+        let mut seen = Vec::new();
+        for answer in [
+            None,
+            Some(answering("", &dependents, &tests)),
+            Some("sleep 600".to_string()),
+        ] {
+            let scripted = Scripted::answering(answer.as_deref().unwrap_or_default());
+            let project = scripted.project.path().to_path_buf();
+            let (arbiter, _dir) = arbiter();
+            let place = crate::impact::Where {
+                root: project.clone(),
+                repo: project.clone(),
+            };
+            let input = serde_json::json!({ "path": project.join("lib.rs") });
+            let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
+            let person = async {
+                let request = loop {
+                    if let Some(request) = rules.pending_requests().into_iter().next() {
+                        break request;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                };
+                // Kept by the time the request can be seen.
+                let edit = holds.edit(&request.id).expect("the edit is kept");
+                // Asked, and answered by the person while it is still out.
+                if answer.is_some() {
+                    let out = async {
+                        while !scripted.left("received").contains("tools/call") {
+                            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                        }
+                    };
+                    tokio::select! {
+                        _ = crate::impact::of(&scripted.client, edit, place, crate::impact::WITHIN) => {}
+                        () = out => {}
+                    }
+                    assert!(scripted.left("received").contains("tools/call"));
+                }
+                let approve = rules_engine::ApprovalOutcome::Approve {
+                    scope: rules_engine::ApprovalScope::Once,
+                };
+                answer_the_first_held_request(Arc::clone(&rules), Arc::clone(&holds), approve)
+                    .await;
+                request
+            };
+            let decide = arbiter.decide(ArbiterRequest {
+                wait: None,
+                answering: tervin_core::Answering::HumanOnce,
+                ..ask(&thread, "edit", &input)
+            });
+            let (decision, request) = tokio::join!(decide, person);
+            assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+            // Gone with its hold.
+            assert_eq!(arbiter.holds.edit(&request.id), None);
+            seen.push((
+                request.kind,
+                request.risk,
+                request.reason,
+                request.once_only,
+            ));
+        }
+        assert!(seen
+            .windows(2)
+            .all(|two| format!("{:?}", two[0]) == format!("{:?}", two[1])));
     }
 
     #[tokio::test]

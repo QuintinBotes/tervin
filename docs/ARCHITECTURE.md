@@ -2299,7 +2299,7 @@ keeps nothing. A run reuses the bounded walk's snapshot and does not follow a li
 
 `tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
 other direction from the section above and it is not general: the owner said yes to one named, local,
-stdio server and its read tools (#341), so the program's name and the five tools are constants and
+stdio server and its read tools (#341), so the program's name and the seven tools are constants and
 there is no configuration to add a second of either. A tool off the list is refused before a process
 is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
 envelope, and `freshness`, because `strict` would have Proofmesh index the project.
@@ -2315,6 +2315,19 @@ kills its child, because an answer that arrives late on a shared pipe is read as
 a project whose child failed is left alone for a second, doubling to a minute. What comes back is
 another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
 as Proofmesh's, and it changes nothing Rules decides.
+
+**The one thing that asks is an approval** (#342). `tervin-app/src/impact.rs` says what an agent's
+file edit reaches while the question about it is on screen. The arbiter keeps the edit's file and
+text with the hold, before the request is published, and reads them no more; `approval_impact` takes
+the request's id, so no path crosses IPC. Where the Thread works is Tervin's record and never the
+directory a call names: a worktree is not a project Proofmesh knows, so its edit is asked about the
+repository Tervin recorded cutting it from (`ThreadWorktree.repo`), and a Thread that shares a
+checkout is asked about the checkout around the directory it was started in. A file outside that
+checkout draws nothing. Proofmesh says which commit it read and not whether there were changes on
+top, so the file's lines are asked about only where the agent's copy hashes to the bytes Proofmesh
+says it read (`read_evidence`'s `object_hash`); anything less is a question about the whole file,
+and the sentence says which. No `git` runs. Four seconds for all of it, and Allow and Deny wait for
+none of it.
 
 ## The ledger is a table nothing may change
 
