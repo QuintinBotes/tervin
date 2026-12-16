@@ -29,7 +29,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { beginPaneMove } from "../lib/panemove";
 import { leaf, serialise, splitPane } from "../lib/panes";
-import { SESSION_VERSION } from "../lib/session";
+import { buildSnapshot, SESSION_VERSION } from "../lib/session";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
 
@@ -819,6 +819,36 @@ describe("A saved program that can start an agent", () => {
     expect(config.program ?? null).toBeNull();
     prompt();
     await waitFor(() => expect(offers()).toHaveLength(1));
+  });
+
+  it("runs_again_at_a_launch_where_the_host_answers_after_one_where_it_could_not", async () => {
+    vi.mocked(api.agentsOverview).mockRejectedValueOnce(new Error("gone"));
+    const first = await restoreOne({ program: "ssh", args: ["-t", "build-box"], remote: true });
+    expect(first.config.program ?? null).toBeNull();
+    // The shell it holds in goes elsewhere; the program is saved where it was to start (#489).
+    useWorkspace.setState((s) => ({
+      panes: { ...s.panes, [first.id]: { ...s.panes[first.id]!, cwd: "/elsewhere" } },
+    }));
+    const [saved] = buildSnapshot(useWorkspace.getState(), "2026-12-16T00:00:00.000Z").panes;
+    expect(saved!.cwd).toBe("/fixture/one");
+    cleanup();
+    vi.mocked(api.ptySpawn).mockClear();
+
+    const { id: _id, title: _title, ...asSaved } = saved!;
+    const { config } = await restoreOne(asSaved);
+    expect(config).toMatchObject({ program: "ssh", args: ["-t", "build-box"] });
+  });
+
+  it("is_held_for_good_once_an_agent_is_seen_in_a_pane_held_because_the_host_could_not_say", async () => {
+    vi.mocked(api.agentsOverview).mockRejectedValueOnce(new Error("gone"));
+    const first = await restoreOne({ program: "/opt/bin/mystery", args: ["x"] });
+    cleanup();
+    useWorkspace.setState((s) => ({
+      threads: { ...s.threads, th1: { runtimeId: "claude-code" } as never },
+      panes: { ...s.panes, [first.id]: { ...s.panes[first.id]!, threadId: "th1" } },
+    }));
+    const [saved] = buildSnapshot(useWorkspace.getState(), "2026-12-16T00:00:00.000Z").panes;
+    expect(saved!.heldCommand).toEqual({ program: "/opt/bin/mystery", args: ["x"] });
   });
 
   it("is_named_by_the_resume_and_not_twice_where_the_session_was_seen", async () => {

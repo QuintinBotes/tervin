@@ -219,6 +219,8 @@ export interface SavedPane {
 export interface HeldCommand {
   program: string;
   args: string[];
+  /** Held only because the host could not say which programs are agents, so asked again (#489). */
+  unasked?: true;
 }
 
 /** Whether a program is `ssh`, the one Tervin opens another machine with. */
@@ -397,7 +399,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
         const held = pane.program
           ? { program: pane.program, args: pane.args ?? [] }
           : pane.heldCommand;
-        if (held) saved.heldCommand = held;
+        // An agent seen in the pane is an answer of its own.
+        if (held) saved.heldCommand = agentSeen ? { program: held.program, args: held.args } : held;
       }
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
@@ -533,7 +536,8 @@ function heldCommandFrom(raw: unknown): { heldCommand?: HeldCommand } {
   const { program, args } = raw as Record<string, unknown>;
   if (typeof program !== "string" || !program) return {};
   const words = Array.isArray(args) ? args.filter((a): a is string => typeof a === "string") : [];
-  return { heldCommand: { program, args: words } };
+  const unasked = (raw as Record<string, unknown>).unasked === true;
+  return { heldCommand: { program, args: words, ...(unasked ? { unasked } : {}) } };
 }
 
 /** A pane to create while restoring, carrying the saved id it stands in for. */
@@ -648,7 +652,8 @@ export function heldCommandLine({ program, args }: HeldCommand): string | null {
  * Turn a snapshot into the tabs and panes to create.
  *
  * `mayStart` says which saved programs can start an agent: those come back as a shell with the
- * program in `heldCommand`. A layout passes nothing, because it opens on a press.
+ * program in `heldCommand`, as do all of them where it answers null, for no answer. A layout
+ * passes nothing, because it opens on a press.
  *
  * `freshId` supplies a new pane id per saved pane, because the old ones belong to
  * processes that no longer exist. Tabs whose panes have all been dropped are left out
@@ -657,7 +662,7 @@ export function heldCommandLine({ program, args }: HeldCommand): string | null {
 export function planRestore(
   snapshot: SessionSnapshot,
   freshId: (savedPane: SavedPane) => string,
-  mayStart: (command: HeldCommand) => boolean = () => false,
+  mayStart: (command: HeldCommand) => boolean | null = () => false,
 ): RestorePlan {
   const bySavedId = new Map(snapshot.panes.map((p) => [p.id, p]));
   const created = new Map<string, RestoredPane>();
@@ -678,11 +683,20 @@ export function planRestore(
       // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
       // is untouched, since `backendId` is kept.
       // So does one whose program can start an agent, seen or not (#434).
-      const { program, args, ...plain } = saved;
-      const command = program ? { program, args: args ?? [] } : saved.heldCommand;
-      const offerHeld = command !== undefined && mayStart(command);
-      const held = saved.agentSession || (program && offerHeld);
-      const base = held ? { ...plain, ...(command ? { heldCommand: command } : {}) } : saved;
+      // Held at a launch where the host could not say, so asked again as the program it was (#489).
+      const { heldCommand: was, ...rest } = saved;
+      const asked =
+        !saved.program && was?.unasked && !saved.agentSession
+          ? { ...rest, program: was.program, args: was.args }
+          : saved;
+      const { program, args, ...plain } = asked;
+      const command = program ? { program, args: args ?? [] } : was && { program: was.program, args: was.args };
+      const answer = command === undefined ? false : mayStart(command);
+      const offerHeld = answer !== false;
+      const held = asked.agentSession || (program && offerHeld);
+      const unasked = Boolean(program) && answer === null && !asked.agentSession;
+      const heldCommand = command && (unasked ? { ...command, unasked: true as const } : command);
+      const base = held ? { ...plain, ...(heldCommand ? { heldCommand } : {}) } : asked;
       const pane: RestoredPane = {
         ...base,
         newId: freshId(base),
