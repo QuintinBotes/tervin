@@ -120,7 +120,9 @@ __tervin_is_prompt_entry() {
     [[ "${PROMPT_COMMAND-}" == *"$1"* ]] || return 1
     builtin set -- "$1" "${PROMPT_COMMAND-};"
     while [[ -n "$2" ]]; do
-      builtin set -- "$1" "${2#*;}" "${2%%;*}"
+      builtin set -- "$1" "$2" "${2/;*/}"
+      # By length, not `${2#*;}`, which bash 3.2 matches in the square of the entry's.
+      builtin set -- "$1" "${2:${#3}+1}" "$3"
       builtin set -- "$1" "$2" "${3#"${3%%[![:space:]]*}"}"
       builtin set -- "$1" "$2" "${3%"${3##*[![:space:]]}"}"
       [[ -n "$3" && "$1" == "$3" ]] && return 0
