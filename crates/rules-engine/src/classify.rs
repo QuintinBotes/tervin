@@ -2593,10 +2593,41 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
             (Some('"'), '$') if chars.get(i + 1) == Some(&'(') => return Some(QUOTED),
             (None, '`') => return Some(DEEP),
             (None, '$' | '<' | '>') if chars.get(i + 1) == Some(&'(') => return Some(DEEP),
+            // A `(` inside a word is zsh's glob qualifier, whose `e` runs its text and whose
+            // `+` calls a function for each file matched (#224): `ls *(e:'touch x':)`.
+            (None, '(')
+                if i > 0
+                    && !chars[i - 1].is_whitespace()
+                    && !"$(<>=|&;".contains(chars[i - 1])
+                    && qualifier_runs_code(&chars[i + 1..]) =>
+            {
+                return Some(
+                    "Runs a zsh glob qualifier's code for each file it matches, which Tervin \
+                     does not read.",
+                )
+            }
             _ => {}
         }
     }
     None
+}
+
+/// Whether the qualifiers after a word's `(` hold `e` or `+`, read up to where an argument,
+/// the group or the word ends. One holding `|` is an alternation, not a qualifier. Never past
+/// the next `(`, so a line of them is read once.
+fn qualifier_runs_code(after: &[char]) -> bool {
+    let flags = after.strip_prefix(&['#', 'q']).unwrap_or(after);
+    let flags = flags
+        .iter()
+        .take_while(|c| !matches!(c, ')' | ':' | '\'' | '"' | '(') && !c.is_whitespace());
+    let mut runs = false;
+    for &c in flags {
+        if c == '|' {
+            return false;
+        }
+        runs |= matches!(c, 'e' | '+');
+    }
+    runs
 }
 
 /// A finding produced by one built-in rule.
@@ -8319,6 +8350,30 @@ mod tests {
             "cat x | python3 script.py",
             "lua -l mod script.lua",
             "php -l index.php",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_zsh_glob_qualifier_that_runs_code_asks() {
+        // #224: zsh evaluates `e`'s text, and calls `+`'s function, for each file it matches.
+        for line in [
+            "ls *(e:'touch ran':)",
+            "ls *(+fn)",
+            "ls *(.e:true:)",
+            "print -l **/*(Ne'[[ -x $REPLY ]]')",
+            "ls *(oe:REPLY=x:)",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        for line in [
+            "ls *(.)",
+            "ls *(om[1,3])",
+            "ls *(u:root:)",
+            "echo $((e+1))",
+            "(echo e)",
+            "ls '*(e:x:)'",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
