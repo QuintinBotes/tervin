@@ -1066,6 +1066,10 @@ pub struct AppState {
     /// uncommitted work keeps its checkout, and the reason it was kept — there is
     /// work in there — is also the reason Review must still be able to look at it.
     pub worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
+    /// The worktree of a Thread still being launched, for the rules alone: an ACP agent can ask
+    /// while answering `session/new`, before [`Self::worktrees`] holds it (#625). Confinement
+    /// never reads it, so it grants nothing.
+    pub placing: RwLock<HashMap<ThreadId, ThreadWorktree>>,
     /// The files the file panel currently has open, and what is known about each.
     ///
     /// Deliberately narrow, and the narrowness is the decision: see
@@ -1418,6 +1422,7 @@ impl AppState {
             threads: RwLock::new(HashMap::new()),
             handoff_snapshots,
             worktrees: RwLock::new(HashMap::new()),
+            placing: RwLock::new(HashMap::new()),
             open_files: crate::open_files::OpenFiles::new(),
             spill_dir,
             project_root: Mutex::new(project_root),
@@ -1752,7 +1757,10 @@ impl AppState {
     /// rather than the project root. That distinction is the whole of what the
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
-        let worktree = thread_id.and_then(|id| self.thread_worktree(id));
+        let worktree = thread_id.and_then(|id| {
+            self.thread_worktree(id)
+                .or_else(|| self.placing.read().get(id).cloned())
+        });
         let ground = rules_engine::Ground {
             cwd: cwd.to_string(),
             repository: worktree.as_ref().map(|w| w.repo.display().to_string()),

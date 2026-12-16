@@ -6527,6 +6527,12 @@ pub async fn start_thread_agent(
         let (git, path) = (state.git.clone(), path.clone());
         launch.commit = blocking(move || Ok(git.head_commit(&path))).await?;
     }
+    if let Some(worktree) = placement.worktree() {
+        state
+            .placing
+            .write()
+            .insert(thread_id.clone(), worktree.clone());
+    }
     // Asked again, because cutting a worktree takes a while.
     let launched = match match_may(
         state,
@@ -6543,6 +6549,7 @@ pub async fn start_thread_agent(
     let launched = match launched {
         Ok(launched) => launched,
         Err(e) => {
+            state.placing.write().remove(&thread_id);
             // A worktree for a Thread that never started is an empty checkout nobody
             // will ever look at. It is clean by construction, so this is the one
             // removal that cannot destroy work.
@@ -6659,6 +6666,7 @@ pub(crate) async fn register_launched_thread(
             .write()
             .insert(thread_id.clone(), worktree.clone());
     }
+    state.placing.write().remove(&thread_id);
 
     // Persist the Thread so it survives a restart. A resumed Thread's row is its stored one,
     // so its title, history and counts are kept.
@@ -7011,7 +7019,11 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
             .hold_to(id, level, task)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
     }
+    if let Some(worktree) = placement.worktree() {
+        state.placing.write().insert(id.clone(), worktree.clone());
+    }
     let refused = |e: CommandError| {
+        state.placing.write().remove(id);
         if held {
             state.release_hold(id);
         }
