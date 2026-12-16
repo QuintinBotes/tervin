@@ -710,8 +710,9 @@ impl Program {
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .find(|message| message["id"] == 2)
             .and_then(|mut answer| {
-                answer["result"]["structuredContent"]["data"]["repositories"]
-                    .as_array_mut()
+                answer
+                    .pointer_mut("/result/structuredContent/data/repositories")
+                    .and_then(Value::as_array_mut)
                     .map(std::mem::take)
             })
             .ok_or_else(unlisted)
@@ -734,12 +735,20 @@ impl Program {
             return Err(failed("it could not list the projects it knows"));
         }
         // Only this listing says so. Its line is known whole from the catalog, and another
-        // repository's name can at most add the words, which makes the watch refuse (#636).
+        // repository's name can at most add a trusted one, which makes the watch refuse (#636).
         let root = root.to_string_lossy();
-        let trusted = format!("\n{}", String::from_utf8_lossy(&listed)).contains(&format!(
-            "\n{id}  {name}  {root}  trusted: build evaluation\n"
-        ));
-        Ok((id, trusted))
+        let listed = format!("\n{}", String::from_utf8_lossy(&listed));
+        let line = format!("\n{id}  {name}  {root}");
+        if listed.contains(&format!("{line}  trusted: build evaluation\n")) {
+            Ok((id, true))
+        } else if listed.contains(&format!("{line}\n")) {
+            Ok((id, false))
+        } else {
+            // Moved or renamed between the two readings: neither says what the other did.
+            Err(failed(
+                "its registration of this project changed while Tervin read it",
+            ))
+        }
     }
 
     /// One CLI command's JSON, where it exits with one of `fine`. Its stderr is not read: an
@@ -1287,6 +1296,27 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         assert_eq!(
             program.registration(&root, deadline),
             Ok(("repo_a".to_string(), true))
+        );
+
+        // Review of #636: the two listings disagreeing is no answer, and neither is a catalog of
+        // another shape.
+        proofmesh.write(
+            "repos",
+            &format!(
+                "repo_a  my  app  {}  trusted: build evaluation\n",
+                elsewhere.path().display()
+            ),
+        );
+        assert_eq!(
+            program.registration(&root, deadline),
+            Err(failed(
+                "its registration of this project changed while Tervin read it"
+            ))
+        );
+        proofmesh.write("repos.json", r#"{"oops":1}"#);
+        assert_eq!(
+            program.registration(&root, deadline),
+            Err(failed("it could not list the projects it knows"))
         );
     }
 
