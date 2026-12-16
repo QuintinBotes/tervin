@@ -68,7 +68,9 @@ import {
   type AgentSession,
   type HeldCommand,
   type SavedPane,
+  type TabColour,
 } from "./session";
+import type { SuggestionAcceptKey } from "./suggest";
 import {
   closedPane,
   closedTab,
@@ -577,6 +579,8 @@ export interface Tab {
   activePaneId: string | null;
   /** Set when one pane is zoomed to fill the tab. */
   zoomedPaneId: string | null;
+  /** The colour someone gave this tab to tell projects apart (#572). Saved with the session. */
+  colour?: TabColour;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -1151,6 +1155,14 @@ export interface Appearance {
   ligatures: boolean;
   /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
   gridLigatures: boolean;
+  /**
+   * Draw the rest of a command this project has run, dim after the cursor, and type it on
+   * the accept key (#567). Off by default: a suggestion is a guess, and a terminal that
+   * starts guessing at every keystroke is one the person did not ask for.
+   */
+  inlineSuggestions: boolean;
+  /** The key that types a suggestion. See `lib/suggest`. */
+  suggestionAcceptKey: SuggestionAcceptKey;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -1520,6 +1532,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   lineHeight: 1.4,
   ligatures: false,
   gridLigatures: false,
+  inlineSuggestions: false,
+  suggestionAcceptKey: "right",
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
@@ -2011,6 +2025,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // keys have to move the file rather than the shell's history.
     state.markdownFile !== null ||
     state.commandHistoryOpen ||
+    // A text box whose Return asks the model; it must not reach the shell under it.
+    state.describeCommandOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2378,6 +2394,8 @@ interface WorkspaceState {
   openFiles: string[];
   /** The command-history overlay. */
   commandHistoryOpen: boolean;
+  /** The box that asks a model endpoint for one command line from a description (#566). */
+  describeCommandOpen: boolean;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -3436,6 +3454,7 @@ interface WorkspaceActions {
    */
   closeFile: (path: string) => void;
   setCommandHistory: (open: boolean) => void;
+  setDescribeCommand: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
@@ -3770,6 +3789,8 @@ interface WorkspaceActions {
    * again, which is otherwise a state with no route out of it.
    */
   renameTab: (tabId: string, title: string) => void;
+  /** Give a tab a colour, or take it away with null (#572). */
+  setTabColour: (tabId: string, colour: TabColour | null) => void;
   /**
    * Name a pane, or give it back its ordinal.
    *
@@ -5472,6 +5493,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   markdownFile: null,
   openFiles: [],
   commandHistoryOpen: false,
+  describeCommandOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -5760,6 +5782,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return { markdownFile: openFiles[Math.max(0, at - 1)]!, openFiles };
     }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
+  setDescribeCommand: (describeCommandOpen) => set({ describeCommandOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
@@ -6134,6 +6157,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       activePaneId: tab.activePaneId,
       // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
       zoomedPaneId: tab.zoomedPaneId,
+      ...(tab.colour ? { colour: tab.colour } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -7143,6 +7167,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ),
       };
     }),
+
+  setTabColour: (tabId, colour) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        const { colour: _old, ...rest } = tab;
+        return colour ? { ...rest, colour } : rest;
+      }),
+    })),
 
   renamePane: (paneId, name) =>
     set((s) => {

@@ -1142,6 +1142,10 @@ pub struct AppState {
     /// project reload take turns: one that published what it read before the other's
     /// write would bring back a trigger just deleted (#474).
     trigger_change: Mutex<()>,
+    /// The user's own set in force, and the revision of the stored value it was read from,
+    /// so another process's save is followed here and a reload that cannot read the store
+    /// keeps what is running (#494). Changed only with `trigger_change` held.
+    global_triggers: Mutex<(String, Arc<Vec<Trigger>>)>,
     /// The last answer [`AppState::project_consent`] read, and when.
     ///
     /// See that method for why an answer that costs a directory walk is reused at all.
@@ -1311,11 +1315,18 @@ impl AppState {
         // become a trigger that silently stopped firing, which is indistinguishable from
         // a trigger whose output never arrived. Settings reports the same list when the
         // set is saved; this is for the run where nobody opens Settings.
-        let (stored_triggers, unreadable) = read_triggers(&store).unwrap_or_else(|e| {
-            let sentence =
-                format!("Your saved triggers could not be read, so none are running: {e}.");
-            (Vec::new(), Some(sentence))
-        });
+        // A revision no stored value has, so a set that could not be read is read again.
+        let (stored_triggers, unreadable, revision) =
+            read_triggers_at(&store).unwrap_or_else(|e| {
+                let sentence =
+                    format!("Your saved triggers could not be read, so none are running: {e}.");
+                (Vec::new(), Some(sentence), String::new())
+            });
+        let revision = if unreadable.is_some() {
+            String::new()
+        } else {
+            revision
+        };
         if let Some(sentence) = unreadable {
             notices.push(sentence);
         }
@@ -1421,6 +1432,7 @@ impl AppState {
             triggers: RwLock::new(Arc::new(triggers)),
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             trigger_change: Mutex::new(()),
+            global_triggers: Mutex::new((revision, Arc::new(stored_triggers.clone()))),
             project_consent: Mutex::new(None),
             matches: RwLock::new(Vec::new()),
             consent_answers: Mutex::new(HashMap::new()),
@@ -1531,6 +1543,7 @@ impl AppState {
         // The project open at launch meets its own rules before anything runs in it (#101).
         crate::project_rules::reload(&state, &read_root);
 
+        follow_stored_triggers(Arc::downgrade(&state))?;
         Ok(state)
     }
 
@@ -2096,13 +2109,56 @@ impl AppState {
     /// and the right outcome is the rest of it running and the bad one named.
     pub fn save_triggers(&self, triggers: &[Trigger]) -> Result<Arc<ActiveTriggers>, StoreError> {
         let _turn = self.trigger_change.lock();
-        write_triggers(&self.store, triggers)?;
+        let revision = write_triggers(&self.store, triggers)?;
+        Ok(self.put_global_in_force(revision, triggers))
+    }
+
+    /// [`Self::save_triggers`], only over the stored value `seen` is the revision of, from
+    /// [`read_triggers_at`]. `None`, and nothing stored, when another window or process has
+    /// saved since: replacing the whole set would drop its edit (#494).
+    pub fn save_triggers_over(
+        &self,
+        seen: &str,
+        triggers: &[Trigger],
+    ) -> Result<Option<Arc<ActiveTriggers>>, StoreError> {
+        let _turn = self.trigger_change.lock();
+        let raw = self.store.kv_get(TRIGGERS_KEY)?;
+        if trigger_revision(raw.as_deref()) != seen {
+            return Ok(None);
+        }
+        keep_unreadable(&self.store, raw.as_deref())?;
+        let json = serde_json::to_string(triggers)?;
+        if !self.store.kv_swap(TRIGGERS_KEY, raw.as_deref(), &json)? {
+            return Ok(None);
+        }
+        Ok(Some(self.put_global_in_force(
+            trigger_revision(Some(&json)),
+            triggers,
+        )))
+    }
+
+    /// Put the stored set in force here when another process has saved over the one that is,
+    /// so a trigger deleted there stops here (#494). A store that cannot be read, or holds a
+    /// set that cannot be, leaves what is running.
+    pub fn follow_stored_triggers(&self) {
+        let _turn = self.trigger_change.lock();
+        if let Ok((stored, None, revision)) = read_triggers_at(&self.store) {
+            if self.global_triggers.lock().0 != revision {
+                self.put_global_in_force(revision, &stored);
+            }
+        }
+    }
+
+    /// Called with [`trigger_change`](Self::trigger_change) held, with the revision `global`
+    /// was stored or read at.
+    fn put_global_in_force(&self, revision: String, global: &[Trigger]) -> Arc<ActiveTriggers> {
+        *self.global_triggers.lock() = (revision, Arc::new(global.to_vec()));
         // Composed with the project's, which this call did not touch and must not drop:
         // the user editing their own triggers is not an answer about the directory, and
         // a save that quietly took the project's set out of force would be one.
         let project = self.project_triggers();
         let read = self.triggers().compiled.project.clone();
-        Ok(self.put_in_force(triggers, &project, read))
+        self.put_in_force(global, &project, read)
     }
 
     /// Record on every pane a lost connection was carrying that this window has lost it.
@@ -2157,7 +2213,16 @@ impl AppState {
         // The answer belongs to the directory, and the directory has just been read
         // again; keeping the previous one would answer for bytes nobody looked at.
         *self.project_consent.lock() = None;
-        let (stored, _) = read_triggers(&self.store).unwrap_or_default();
+        // What is running stays when the stored set cannot be read: a reload is about the
+        // project, and an empty set here would stop the user's own until the next save (#494).
+        let stored = match read_triggers_at(&self.store) {
+            Ok((stored, None, revision)) => {
+                let stored = Arc::new(stored);
+                *self.global_triggers.lock() = (revision, Arc::clone(&stored));
+                stored
+            }
+            _ => Arc::clone(&self.global_triggers.lock().1),
+        };
         *self.project_triggers.write() = Arc::new(project.clone());
         self.put_in_force(&stored, &project, read)
     }
@@ -2447,22 +2512,70 @@ pub struct ActiveTriggers {
 /// A read the database refused is the error, and not an empty set: the set is still
 /// there, and a panel that drew none would save none over it (#473).
 pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), StoreError> {
-    let Some(raw) = store.kv_get(TRIGGERS_KEY)? else {
-        return Ok((Vec::new(), None));
+    read_triggers_at(store).map(|(triggers, unreadable, _)| (triggers, unreadable))
+}
+
+/// [`read_triggers`], and the revision of the value it read, for
+/// [`AppState::save_triggers_over`]. One read, so the set and its revision are one value's.
+pub fn read_triggers_at(
+    store: &Store,
+) -> Result<(Vec<Trigger>, Option<String>, String), StoreError> {
+    let raw = store.kv_get(TRIGGERS_KEY)?;
+    let revision = trigger_revision(raw.as_deref());
+    let Some(raw) = raw else {
+        return Ok((Vec::new(), None, revision));
     };
     Ok(match serde_json::from_str::<Vec<Trigger>>(&raw) {
-        Ok(triggers) => (triggers, None),
+        Ok(triggers) => (triggers, None, revision),
         Err(e) => (
             Vec::new(),
             // Says what will happen to the unreadable value, because the next save
             // overwrites it.
             Some(format!(
-                "Your saved triggers could not be read, so none are running: {e}. \
-                 Saving in Settings replaces the stored set, and keeps a copy of it in \
+                "Your saved triggers could not be read: {e}. Any running are the ones \
+                 read before it. Saving in Settings replaces the stored set, and keeps a copy of it in \
                  Tervin's database."
             )),
+            revision,
         ),
     })
+}
+
+/// How often the stored trigger set is read for another process's save.
+///
+/// A trigger deleted in another Tervin stops here within this, and it costs one read of one
+/// key; it is not read when a trigger fires, which would widen the gap between a check and
+/// the write it guards (specs/fix-security-7/plan.md).
+const FOLLOW_TRIGGERS_EVERY: Duration = Duration::from_secs(2);
+
+/// Read the stored trigger set every [`FOLLOW_TRIGGERS_EVERY`] for as long as `state` lives.
+fn follow_stored_triggers(state: std::sync::Weak<AppState>) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("tervin-triggers".into())
+        .spawn(move || loop {
+            std::thread::sleep(FOLLOW_TRIGGERS_EVERY);
+            let Some(state) = state.upgrade() else { return };
+            state.follow_stored_triggers();
+        })
+        .map(drop)
+}
+
+/// Which stored value a trigger set was read from.
+pub fn trigger_revision(raw: Option<&str>) -> String {
+    raw.map_or_else(
+        || "absent".to_string(),
+        crate::handoff_snapshots::sha256_hex,
+    )
+}
+
+/// Copy a stored set that cannot be decoded to a key of its own, before it is replaced: it may
+/// be the only one, and written by a later version (#494).
+fn keep_unreadable(store: &Store, raw: Option<&str>) -> Result<(), StoreError> {
+    if let Some(raw) = raw.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
+        let at = chrono::Utc::now().to_rfc3339();
+        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), raw)?;
+    }
+    Ok(())
 }
 
 /// Store a trigger set, replacing whatever was there.
@@ -2473,14 +2586,14 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
 ///
 /// A set that is there and cannot be decoded is copied to a key of its own first: it may be
 /// the only one, and written by a later version (#494).
-pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreError> {
+///
+/// Answers the revision it stored.
+pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<String, StoreError> {
     let json = serde_json::to_string(triggers)?;
     let stored = store.kv_get(TRIGGERS_KEY).ok().flatten();
-    if let Some(raw) = stored.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
-        let at = chrono::Utc::now().to_rfc3339();
-        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), &raw)?;
-    }
-    store.kv_set(TRIGGERS_KEY, &json)
+    keep_unreadable(store, stored.as_deref())?;
+    store.kv_set(TRIGGERS_KEY, &json)?;
+    Ok(trigger_revision(Some(&json)))
 }
 
 /// Compile the user's own triggers and the project's as one set.
@@ -3053,10 +3166,18 @@ pub struct Holds {
     waiting: Mutex<HashMap<RequestId, Waiter>>,
 }
 
+/// Kept until its request is answered, the waiter gone or not, so an answer can say whether
+/// it was heard (#500). `None` once the waiter has stopped waiting.
 struct Waiter {
-    tx: tokio::sync::oneshot::Sender<HeldAnswer>,
+    tx: Option<tokio::sync::oneshot::Sender<HeldAnswer>>,
     /// When it stops waiting, if it does.
     until: Option<tokio::time::Instant>,
+}
+
+impl Waiter {
+    fn waiting(&self) -> bool {
+        self.tx.as_ref().is_some_and(|tx| !tx.is_closed())
+    }
 }
 
 impl Holds {
@@ -3069,50 +3190,63 @@ impl Holds {
         until: Option<tokio::time::Instant>,
     ) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let mut waiting = self.waiting.lock();
-        // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
-        // while one of its actions is held drops the future that was waiting, and
-        // `release` is then never called for that request — so without this, every
-        // Thread stopped mid-approval leaves an entry behind for the life of the
-        // process, and `blocked()` goes on counting agents that are not there.
+        // An entry stays after its agent has gone, which stopping a Thread mid-approval does
+        // by dropping the future that waited: an answer given later has to be told it went
+        // unheard. So there is one entry per held request nobody has answered, as the engine
+        // holds one pending request each.
         //
-        // Done here rather than on a timer because this is the only place that grows the
-        // map, so the sweep runs exactly as often as it needs to and never otherwise.
-        waiting.retain(|_, waiter| !waiter.tx.is_closed());
-        waiting.insert(id, Waiter { tx, until });
+        // shortcut: an entry whose request the engine stops holding unanswered (`withdraw`
+        // with nothing to wake) stays for the life of the process; sweep against the pending
+        // set if that ever grows.
+        self.waiting.lock().insert(
+            id,
+            Waiter {
+                tx: Some(tx),
+                until,
+            },
+        );
         rx
     }
 
-    /// Wake whatever is blocked on `id`.
+    /// Wake whatever is blocked on `id`, and say whether it heard: `false` only when
+    /// something was held on `id` and is not told this answer.
     ///
     /// Not with an approval once its time is up, whether or not its own task has been run
     /// to notice: a busy worker can be late to look, and would take the answer for one
-    /// that came in time.
-    pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
-        let Some(waiter) = self.waiting.lock().remove(id) else {
-            return;
+    /// that came in time. Decided and sent under the lock [`Self::stop_waiting`] takes, so
+    /// the end of a hold and an answer are one moment and one of them wins (#498).
+    pub fn release(&self, id: &RequestId, answer: HeldAnswer) -> bool {
+        let mut waiting = self.waiting.lock();
+        let Some(waiter) = waiting.remove(id) else {
+            return true;
         };
         let late = waiter
             .until
             .is_some_and(|until| tokio::time::Instant::now() >= until);
-        if late && !matches!(answer, HeldAnswer::Denied { .. }) {
-            return;
+        match waiter.tx {
+            Some(tx) if !late || matches!(answer, HeldAnswer::Denied { .. }) => {
+                tx.send(answer).is_ok()
+            }
+            _ => false,
         }
-        let _ = waiter.tx.send(answer);
     }
 
     /// Whether an agent is still blocked on `id`.
     pub fn is_waiting(&self, id: &RequestId) -> bool {
         let waiting = self.waiting.lock();
-        waiting.get(id).is_some_and(|waiter| !waiter.tx.is_closed())
+        waiting.get(id).is_some_and(Waiter::waiting)
     }
 
-    /// Stop waiting on `id` without answering it.
-    ///
-    /// Called by a waiter that has run out of time, so the sender is dropped rather than
-    /// left in the map. Without it a long session would accumulate one entry per request
-    /// that nobody got to in time, and a much later answer would try to wake a receiver
-    /// that no longer exists.
+    /// Stop waiting on `id` at the end of its hold, unless an answer was sent first: then
+    /// `false`, and the answer is in the receiver.
+    pub fn stop_waiting(&self, id: &RequestId) -> bool {
+        match self.waiting.lock().get_mut(id) {
+            Some(waiter) => waiter.tx.take().is_some(),
+            None => false,
+        }
+    }
+
+    /// Forget `id` without answering it, for a request answered somewhere that wakes nothing.
     pub fn abandon(&self, id: &RequestId) {
         self.waiting.lock().remove(id);
     }
@@ -3123,7 +3257,7 @@ impl Holds {
     /// having: pending counts requests waiting for an answer, and this counts the ones
     /// where something is actually stopped until it arrives.
     pub fn blocked(&self) -> usize {
-        self.waiting.lock().len()
+        self.waiting.lock().values().filter(|w| w.waiting()).count()
     }
 }
 
@@ -3237,6 +3371,9 @@ impl PermissionArbiter for TervinArbiter {
             wait,
             answering,
         } = request;
+        // The hold's budget runs from here, so what delays it below comes out of it rather than
+        // pushing its end past the caller's own deadline (#499).
+        let (asked, asked_at) = (tokio::time::Instant::now(), tervin_core::now());
 
         // Render the action the way the user will see it — and, more importantly,
         // the way the classifier has to read it. Everything below hangs off this
@@ -3313,12 +3450,25 @@ impl PermissionArbiter for TervinArbiter {
                 }
             },
         };
+        // The file a grant is then about, as its rendering above is shortened against `cwd`.
+        let file = match &subject {
+            Some(Subject::File { path, .. }) => *path,
+            _ if runtime_id == agent_runtime::claude::RUNTIME_ID
+                && matches!(tool_name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") =>
+            {
+                ["file_path", "notebook_path"]
+                    .into_iter()
+                    .find_map(|key| input.get(key).and_then(|v| v.as_str()))
+            }
+            _ => None,
+        };
         let mut ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
             .standing_in(
                 ground.worktree_root.clone(),
                 ground.project_root.clone(),
                 ground.home.clone(),
-            );
+            )
+            .naming_file(file);
         ctx.ground.repository = ground.repository.clone();
 
         // Every row below is queued and none is written here. The recorder keeps the order,
@@ -3351,7 +3501,7 @@ impl PermissionArbiter for TervinArbiter {
         // can press sooner than that: either would reach `resolve_request`, find nothing
         // waiting, and leave the agent to wait out its hold for an answer already given.
         let held = |request: &mut rules_engine::ApprovalRequest| {
-            until = wait.and_then(|budget| tokio::time::Instant::now().checked_add(budget));
+            until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
             // So the surfaces that list the request can tell a person whether an answer
             // will still reach the agent. An inbox row that offered Approve on a hook
@@ -3359,7 +3509,7 @@ impl PermissionArbiter for TervinArbiter {
             // added to end, arriving one layer up.
             request.holds_until = wait.and_then(|budget| {
                 let budget = chrono::Duration::from_std(budget).ok()?;
-                Some(tervin_core::now() + budget)
+                Some(asked_at + budget)
             });
             let row = AuditRecord {
                 risk: serde_json::to_string(&request.risk).ok(),
@@ -3379,10 +3529,14 @@ impl PermissionArbiter for TervinArbiter {
                     ..decided("allowed")
                 };
                 match self.recorder.attempted(move |rows| rows.record(row)).await {
-                    Ok(()) => ArbiterDecision::Allow,
-                    // Nobody decided this but Tervin, so it is not done unrecorded (#587).
-                    Err(why) => ArbiterDecision::Deny {
+                    Some(Ok(())) => ArbiterDecision::Allow,
+                    // Nobody decided this but Tervin, so it is not done unrecorded (#587), and a
+                    // recording that panicked is answered rather than left hanging (#502).
+                    Some(Err(why)) => ArbiterDecision::Deny {
                         reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                    },
+                    None => ArbiterDecision::Deny {
+                        reason: crate::recorder::NOT_RECORDED.to_string(),
                     },
                 }
             }
@@ -3442,10 +3596,18 @@ impl PermissionArbiter for TervinArbiter {
                 //
                 // The receiver's own error is the sender dropped without a value, which
                 // `Holds` does with an approval that came too late: no answer.
-                let answer = async { woken?.await.ok() };
-                let answer = match until {
-                    Some(until) => tokio::time::timeout_at(until, answer).await.ok().flatten(),
-                    None => answer.await,
+                let answer = match (woken, until) {
+                    (None, _) => None,
+                    (Some(woken), None) => woken.await.ok(),
+                    (Some(mut woken), Some(until)) => {
+                        match tokio::time::timeout_at(until, &mut woken).await {
+                            Ok(answer) => answer.ok(),
+                            // One moment with the answer (#498): an answer sent before this
+                            // took the hold back is in the receiver, and none is sent after.
+                            Err(_) if self.holds.stop_waiting(&request.id) => None,
+                            Err(_) => woken.try_recv().ok(),
+                        }
+                    }
                 };
 
                 match answer {
@@ -3469,9 +3631,8 @@ impl PermissionArbiter for TervinArbiter {
                         .await
                     }
                     None => {
-                        // Stop waiting, so the registry does not keep an entry per
-                        // request nobody got to.
-                        self.holds.abandon(&request.id);
+                        // Stop waiting, so a later answer is told it went unheard.
+                        self.holds.stop_waiting(&request.id);
                         if request.limit.is_some() {
                             (self.pause)(thread_id);
                         }
@@ -4294,24 +4455,20 @@ mod tests {
     #[tokio::test]
     async fn a_waiter_whose_agent_has_gone_stops_being_counted_as_blocked() {
         // Stopping a Thread mid-approval drops the future that was waiting, so nothing
-        // ever calls `release` for that request. Without the sweep the entry stays for
-        // the life of the process and `blocked()` keeps counting an agent that is not
-        // there — a number the fleet view is meant to be believed about.
+        // ever calls `release` for that request, and `blocked()` must not go on counting
+        // an agent that is not there — a number the fleet view is meant to be believed about.
         let holds = Holds::default();
         let abandoned = RequestId::new();
         drop(holds.hold(abandoned.clone(), None));
-
-        // Still counted until something looks, which is honest: nothing has run.
-        assert_eq!(holds.blocked(), 1);
-
-        // The next hold is what looks.
         let live = RequestId::new();
         let _kept = holds.hold(live, None);
         assert_eq!(
             holds.blocked(),
             1,
-            "the dead waiter should have gone and the live one stayed"
+            "the dead waiter should not count and the live one should"
         );
+        // And an answer for the one that went is told it was not heard (#500).
+        assert!(!holds.release(&abandoned, HeldAnswer::Approved));
     }
 
     #[test]

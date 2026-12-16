@@ -63,8 +63,10 @@ export function AboutSection() {
               list and the document's own number, so the document is what this points at. */}
           <span>
             Tervin itself reaches the network only in the places SECURITY.md lists, each
-            with what it carries. An agent you run is a separate program and talks to its
-            own provider.
+            with what it carries. An agent you run is a separate program and connects to
+            its own provider. For each HTTP MCP server you enable, Tervin gives a compatible
+            ACP agent the URL and headers, including any bearer token. The agent connects
+            to the server.
           </span>
           <span className="font-mono select-text">{s.environment?.home}/.local/share/tervin</span>
         </div>

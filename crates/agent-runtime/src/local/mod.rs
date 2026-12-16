@@ -1365,6 +1365,115 @@ async fn stream_turn(
     Ok(())
 }
 
+/// The words sent ahead of what the person typed when they ask for a command line (#566).
+///
+/// Fixed text and nothing about the machine: no shell, no directory, no history. The person
+/// attached their description by typing it into the box and asking; this is the request it
+/// is wrapped in, and SECURITY.md's row for this file says both are what is sent.
+pub const PROPOSE_INSTRUCTION: &str = "Reply with exactly one shell command line that does what \
+     is described below, and nothing else: no explanation, no code fence, no second line.\n\n";
+
+/// The longest description accepted, in characters. A sentence or a paragraph describes a
+/// command; anything longer is a paste of something else, which this box does not send.
+pub const MAX_DESCRIPTION_CHARS: usize = 2_000;
+
+/// How long a proposal may take. Two minutes, because a local model loading its weights on
+/// the first request can take most of one, and a box that gave up sooner would report a
+/// failure for an endpoint that was about to answer.
+const PROPOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Ask a model endpoint for one command line that does what `description` says (#566).
+///
+/// Only a runtime of the [`Tier::Conversational`] tier is asked: a model endpoint answers and
+/// cannot act, while an agent given the same words could run something on its own, and a
+/// proposal is a line for the person to read and never something run. The session is one
+/// turn, started with the endpoint's first listed model and shut down when it answers. The
+/// answer is reduced to one line by [`one_command_line`].
+pub async fn propose_command_line(runtime: &dyn AgentRuntime, description: &str) -> Result<String> {
+    if runtime.capabilities().tier != Tier::Conversational {
+        return Err(RuntimeError::Unsupported {
+            runtime: runtime.runtime_id().to_string(),
+            feature: "proposing a command line (only a model endpoint, which cannot act, is asked)"
+                .into(),
+        });
+    }
+    let description = description.trim();
+    if description.is_empty() {
+        return Err(RuntimeError::Protocol(
+            "there is no description to send".into(),
+        ));
+    }
+    if description.chars().count() > MAX_DESCRIPTION_CHARS {
+        return Err(RuntimeError::Protocol(format!(
+            "a description is at most {MAX_DESCRIPTION_CHARS} characters"
+        )));
+    }
+    // No directory of the person's: the session records one on its events, and none is sent.
+    let config = LaunchConfig::new(ThreadId::new(), "/")
+        .with_prompt(format!("{PROPOSE_INSTRUCTION}{description}"));
+    let LaunchedSession {
+        session,
+        mut events,
+    } = runtime.launch(config).await?;
+    let answer = tokio::time::timeout(PROPOSE_TIMEOUT, async {
+        // The session waits for input once before the prompt and once after the answer; only
+        // the second ends the turn, and it ends it without a message when the reply was empty.
+        let mut prompted = false;
+        while let Some(event) = events.recv().await {
+            match event.payload {
+                EventPayload::UserPrompted { .. } => prompted = true,
+                EventPayload::AgentMessage { text, .. } => return Ok(text),
+                EventPayload::ThreadFailed { reason, .. } => {
+                    return Err(RuntimeError::Protocol(reason))
+                }
+                EventPayload::ThreadState {
+                    state: ThreadState::AwaitingInput,
+                } if prompted => {
+                    return Err(RuntimeError::Protocol(
+                        "the model answered with nothing".into(),
+                    ))
+                }
+                _ => {}
+            }
+        }
+        Err(RuntimeError::SessionEnded)
+    })
+    .await;
+    let _ = session.shutdown().await;
+    let text = answer.map_err(|_| {
+        RuntimeError::Protocol(format!(
+            "no answer within {} seconds",
+            PROPOSE_TIMEOUT.as_secs()
+        ))
+    })??;
+    one_command_line(&text)
+}
+
+/// The command line in a model's answer: the first non-blank line, outside a code fence's
+/// markers and without a `$ ` prompt in front of it.
+///
+/// Refused rather than cleaned when what is left holds a control character, because the line
+/// is typed at a prompt and a line editor reads one as a key.
+pub fn one_command_line(answer: &str) -> Result<String> {
+    let line = answer
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("```"))
+        .map(|line| line.strip_prefix("$ ").unwrap_or(line).trim())
+        .unwrap_or("");
+    if line.is_empty() {
+        return Err(RuntimeError::Protocol(
+            "the model answered with no command line".into(),
+        ));
+    }
+    if line.chars().any(char::is_control) {
+        return Err(RuntimeError::Protocol(
+            "the model's line holds a control character, so it is not offered".into(),
+        ));
+    }
+    Ok(line.to_string())
+}
+
 /// Turn a transport failure into something a user can act on.
 fn describe_transport_error(error: &reqwest::Error, url: &str) -> String {
     if error.is_connect() {
@@ -1391,6 +1500,21 @@ fn first_line(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_proposal_is_reduced_to_one_line_and_a_control_character_is_refused() {
+        assert_eq!(one_command_line("ls -la\n").unwrap(), "ls -la");
+        assert_eq!(
+            one_command_line("```bash\n$ git log -1\n```").unwrap(),
+            "git log -1"
+        );
+        assert_eq!(
+            one_command_line("\n\n  du -sh .  \nthen more").unwrap(),
+            "du -sh ."
+        );
+        assert!(one_command_line("```\n```").is_err());
+        assert!(one_command_line("echo \u{1b}[31m").is_err());
+    }
 
     #[test]
     fn a_model_endpoint_never_claims_it_can_act() {

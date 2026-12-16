@@ -89,7 +89,7 @@ describe("the trigger IPC wrappers", () => {
         actions: [{ action: "highlight" }],
         source: "global",
       },
-    ]);
+    ], "absent");
     await api.triggersTest("^error:", "error: here\n");
 
     expect(calls.map((c) => c.command)).toEqual([
@@ -106,7 +106,7 @@ describe("the trigger IPC wrappers", () => {
 
   it("the_arguments_each_wrapper_sends_are_the_ones_the_command_declares", async () => {
     await api.triggersList();
-    await api.triggersSave([]);
+    await api.triggersSave([], "absent");
     await api.triggersTest("x", "y");
 
     for (const call of calls) {

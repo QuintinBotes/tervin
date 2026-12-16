@@ -828,12 +828,25 @@ pub fn run_hook_client(socket: &Path) -> i32 {
     }
 
     let mut response = String::new();
-    if std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut stream), &mut response)
-        .is_err()
-        || response.trim().is_empty()
-    {
-        eprintln!("{HOOK_STDERR_PREFIX}Tervin did not answer within {HELD_HOOK_TIMEOUT_SECS}s.");
-        return 1;
+    match std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut stream), &mut response) {
+        Err(_) => {
+            eprintln!(
+                "{HOOK_STDERR_PREFIX}Tervin did not answer within {HELD_HOOK_TIMEOUT_SECS}s."
+            );
+            return 1;
+        }
+        // Closed with nothing said: the gate panicked, or Tervin stopped. Not a timeout, so
+        // a refusal on `PreToolUse` reaches a runtime that would read 1 as go-ahead (#499).
+        Ok(_) if response.trim().is_empty() => {
+            let refused = if event == "PreToolUse" {
+                ", so this tool call was refused"
+            } else {
+                ""
+            };
+            eprintln!("{HOOK_STDERR_PREFIX}Tervin stopped before answering{refused}.");
+            return failure_exit(event);
+        }
+        Ok(_) => {}
     }
 
     let Ok(reply) = serde_json::from_str::<Value>(response.trim()) else {
@@ -2524,6 +2537,25 @@ mod tests {
                 HookDecision::NoObjection
             }
         }
+    }
+
+    /// A gate that panics drops the connection unanswered, and a Tervin release build aborts
+    /// whole. Exit 1 there is "go ahead" to a runtime older than `FAIL_CLOSED_SINCE` (#499).
+    #[tokio::test]
+    async fn a_gate_that_stops_before_answering_refuses_the_tool_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("gate.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let gate = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).ok();
+        });
+        let payload = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/tmp"}"#;
+        let (code, stdout, stderr) = run_client_capturing(&socket, payload).await;
+        gate.join().unwrap();
+        assert_eq!(code, 2, "{stderr}");
+        assert!(stdout.is_empty(), "{stdout}");
     }
 
     /// Run the real client against a socket, capturing exit code, stdout and stderr.
