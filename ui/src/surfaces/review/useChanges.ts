@@ -371,6 +371,8 @@ export function useChanges() {
 
   return {
     verdict, empty, busy,
+    /** The checkout on screen: null where none is, "" for the project, else its path. */
+    root: selectedKey,
     count: t("review.count", { n: keys.length }),
     refreshLabel: loading ? t("review.refresh.busy") : t("review.refresh"),
     // One Refresh for the diff and the verdicts: the verdict bar's own is drawn only while

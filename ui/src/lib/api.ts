@@ -2368,6 +2368,29 @@ export interface OverlapReport {
 /** Which files more than one live checkout of this project changed, per git. */
 export const overlapReport = () => invoke<OverlapReport>("overlap_report");
 
+/** Mirrors `proofmesh::Reach`: Proofmesh's words about what a change reaches (#340). */
+export interface ProofmeshReach {
+  base: string;
+  head: string;
+  snapshot: string | null;
+  commit: string | null;
+  changed_symbols: number;
+  dependents: number;
+  neither_count: number;
+  neither: {
+    name: string; path: string; line: number; relation: string; basis: string;
+    on_name: string; on_path: string; on_line: number;
+  }[];
+  tests: string[];
+  tests_incomplete: string[];
+  limitations: string[];
+  uncommitted: boolean;
+}
+
+/** What one checkout's committed change reaches, per Proofmesh; `root` null is the project. */
+export const proofmeshReach = (root: string | null) =>
+  invoke<ProofmeshReach>("proofmesh_reach", { root });
+
 /** One conflicted region, each side's lines as git wrote them. `base` is null where git
  * wrote none, which is not "empty". */
 export interface ConflictBlock {

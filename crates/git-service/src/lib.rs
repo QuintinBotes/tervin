@@ -1048,6 +1048,12 @@ impl GitService {
         Ok(none_if_empty(answer.trim()))
     }
 
+    /// The commit `a` and `b` last shared, as git's full id. Both are taken as values.
+    pub fn merge_base(&self, root: &Path, a: &str, b: &str) -> Result<String> {
+        self.run(root, &["merge-base", "--end-of-options", a, b])
+            .map(|sha| sha.trim().to_string())
+    }
+
     /// Resolve a ref after fetch, retaining git's full commit id rather than a
     /// display abbreviation. `--end-of-options` keeps an editable base a value.
     pub fn resolve_commit(&self, root: &Path, reference: &str) -> Result<String> {

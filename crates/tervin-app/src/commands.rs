@@ -2563,6 +2563,24 @@ pub async fn git_conflicts(
     blocking(move || crate::review_git::conflicts(&git, &board, &project, &seen)).await
 }
 
+/// What one checkout's committed change reaches and which tests reach it, per Proofmesh
+/// (#340). A press, never on opening Review: Proofmesh may index the head commit first. It
+/// runs nothing in the repository; Proofmesh's read commands never run its code.
+#[tauri::command]
+pub async fn proofmesh_reach(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+) -> Result<crate::proofmesh::Reach> {
+    let seen = crate::review_git::Seen::of(&state);
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let (git, board, project) = (app.git.clone(), app.work.clone(), app.project_root());
+        let checkout = crate::review_git::checkout(&git, &board, &project, &seen, root.as_deref())?;
+        crate::review_git::reach(&git, &app.proofmesh, &project, &checkout)
+    })
+    .await
+}
+
 /// Run `work` in the one checkout `root` names exactly ([`crate::review_git::checkout`]).
 ///
 /// The verdict lock is held throughout, so no squash, launch or worktree removal of

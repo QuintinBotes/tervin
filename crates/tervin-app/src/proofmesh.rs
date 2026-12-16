@@ -228,6 +228,170 @@ impl Proofmesh {
     }
 }
 
+/// How long `proofmesh completeness` may take. It indexes a side that has no snapshot yet and
+/// waits for it, which is minutes on a large repository; past this the answer is "it did not
+/// answer in time", never a part of one.
+pub const LONGEST_REACH: Duration = Duration::from_secs(300);
+
+/// The most rows of one kind a [`Reach`] carries; the count says how many there were.
+const MAX_ROWS: usize = 200;
+
+/// What a change reaches, as `proofmesh completeness` and `proofmesh tests --changed` said it
+/// (#340). Drawn as Proofmesh's, with the snapshot and commit it read.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct Reach {
+    /// The commits compared: where the change forked, and the commit it stands on now.
+    pub base: String,
+    pub head: String,
+    /// The snapshot of `head` Proofmesh answered from, and its commit.
+    pub snapshot: Option<String>,
+    pub commit: Option<String>,
+    pub changed_symbols: u64,
+    pub dependents: u64,
+    /// Every dependent neither changed nor tested, counted; `neither` lists the first
+    /// [`MAX_ROWS`].
+    pub neither_count: u64,
+    pub neither: Vec<Dependent>,
+    /// The test files that reach a changed symbol or a dependent of one.
+    pub tests: Vec<String>,
+    /// Why that list may miss tests, in Proofmesh's words; empty where it said it is whole.
+    pub tests_incomplete: Vec<String>,
+    /// What Proofmesh says this kind of answer cannot tell, and that it was cut short.
+    pub limitations: Vec<String>,
+    /// Set by the caller: the checkout has uncommitted work, which no commit holds.
+    pub uncommitted: bool,
+}
+
+/// One dependent of a changed symbol that no change and no test touches.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Dependent {
+    pub name: String,
+    pub path: String,
+    pub line: u64,
+    /// `calls`, `imports`, `references` ...: how it depends.
+    pub relation: String,
+    /// `observed` or `inferred`: whether a resolver saw it or a name match suggests it.
+    pub basis: String,
+    /// The changed symbol it depends on.
+    pub on_name: String,
+    pub on_path: String,
+    pub on_line: u64,
+}
+
+impl Proofmesh {
+    /// What the commits `base..head` of the repository at `project` reach, per Proofmesh's CLI.
+    ///
+    /// Blocking, and for a person's press only: it may index `head` first. The repository is
+    /// the project's main checkout, where a Task's branch is reachable too, so an agent's copy
+    /// is never registered or indexed in place.
+    pub fn reach(&self, project: &Path, base: &str, head: &str) -> Result<Reach, Unanswered> {
+        let is_commit =
+            |c: &str| (4..=64).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_commit(base) || !is_commit(head) {
+            return Err(failed("Tervin did not name two commits"));
+        }
+        let program = self.program.clone().map_or_else(Program::find, Ok)?;
+        let root = std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered)?;
+        let deadline = Instant::now() + LONGEST_REACH;
+        let repository = program.repository(&root, deadline)?;
+        let range = format!("{base}..{head}");
+
+        // 0: no dependent is neither; 1: one is. 2 is a usage error or an unknown commit.
+        let found = program.json(
+            &["completeness", &repository, &range, "--json"],
+            &[0, 1],
+            deadline,
+        )?;
+        if found["snapshot"]["repository_id"] != repository.as_str() {
+            return Err(failed("its answer was not about this project"));
+        }
+        // 0: answered; 3: it may miss tests, and says why in `incomplete`.
+        let tests = program.json(
+            &["tests", &repository, "--changed", &range, "--json"],
+            &[0, 3],
+            deadline,
+        )?;
+
+        let text = |v: &Value| tidy(v.as_str().unwrap_or_default());
+        let number = |v: &Value| v.as_u64().unwrap_or_default();
+        let data = &found["data"];
+        let mut neither = Vec::new();
+        for changed in data["changed"].as_array().into_iter().flatten() {
+            for dependent in changed["dependents"].as_array().into_iter().flatten() {
+                if dependent["status"] == "neither" && neither.len() < MAX_ROWS {
+                    neither.push(Dependent {
+                        name: text(&dependent["name"]),
+                        path: text(&dependent["path"]),
+                        line: number(&dependent["line"]),
+                        relation: text(&dependent["relation"]),
+                        basis: text(&dependent["basis"]),
+                        on_name: text(&changed["name"]),
+                        on_path: text(&changed["path"]),
+                        on_line: number(&changed["line"]),
+                    });
+                }
+            }
+        }
+        let mut limitations: Vec<String> = found["limitations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(text)
+            .collect();
+        if found["completion"]["truncated"] == true {
+            limitations.push("Proofmesh cut this answer short.".into());
+        }
+        let strings = |v: &Value| -> Vec<String> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .take(MAX_ROWS)
+                .map(|s| match s {
+                    Value::String(s) => tidy(s),
+                    // A test row is an object with its path; a reason may be either.
+                    other => other["path"]
+                        .as_str()
+                        .map_or_else(|| tidy(&other.to_string()), tidy),
+                })
+                .collect()
+        };
+        Ok(Reach {
+            base: base.into(),
+            head: head.into(),
+            snapshot: found["snapshot"]["id"].as_str().map(tidy),
+            commit: found["snapshot"]["commit"]
+                .as_str()
+                .filter(|c| is_commit(c))
+                .map(str::to_string),
+            changed_symbols: number(&data["totals"]["changed_symbols"]),
+            dependents: number(&data["totals"]["dependents"]),
+            neither_count: number(&data["totals"]["neither"]),
+            neither,
+            tests: strings(&tests["tests"]),
+            tests_incomplete: strings(&tests["incomplete"]),
+            limitations,
+            uncommitted: false,
+        })
+    }
+}
+
+/// [`clean`] with room for a sentence: Proofmesh's limitations run to three hundred characters.
+fn tidy(text: &str) -> String {
+    const LONGEST: usize = 600;
+    let kept: String = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect();
+    let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    match joined.char_indices().nth(LONGEST) {
+        Some((at, _)) => format!("{}…", &joined[..at]),
+        None => joined,
+    }
+}
+
 /// The installed Proofmesh, and the whole environment it is given.
 #[derive(Debug, Clone)]
 struct Program {
@@ -294,6 +458,30 @@ impl Program {
             .find_map(|line| repository_at(line, root))
             .map(str::to_string)
             .ok_or(Unanswered::NotRegistered)
+    }
+
+    /// One CLI command's JSON, where it exits with one of `fine`. Its stderr is not read: an
+    /// error there is said by the exit code, and its progress lines are noise here.
+    fn json(&self, args: &[&str], fine: &[i32], deadline: Instant) -> Result<Value, Unanswered> {
+        let mut command = self.command();
+        command.args(args);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let (status, out) = binaries::run_bounded(&mut command, left, MAX_ANSWER_BYTES as u64)
+            .map_err(|e| match e {
+                binaries::RunFailure::TimedOut => Unanswered::TimedOut,
+                binaries::RunFailure::Overflow { .. } => failed("its answer was too long"),
+                binaries::RunFailure::NotStarted(why) => {
+                    failed(format!("it could not be started ({why})"))
+                }
+            })?;
+        let parsed: Option<Value> = serde_json::from_slice(&out).ok();
+        match (status.code(), parsed) {
+            (Some(code), Some(value @ Value::Object(_))) if fine.contains(&code) => Ok(value),
+            (_, Some(value)) if value["error"]["message"].is_string() => Err(Unanswered::Refused(
+                clean(value["error"]["message"].as_str().unwrap_or_default()),
+            )),
+            _ => Err(failed(format!("`proofmesh {}` did not answer", args[0]))),
+        }
     }
 
     fn start(&self) -> Result<(Child, Pipes), Unanswered> {
@@ -464,6 +652,7 @@ mod tests {
 cd "$(dirname "$0")" || exit 9
 echo "$*" >> ran
 if [ "$1" = repo ]; then cat repos; exit 0; fi
+if [ "$1" = completeness ] || [ "$1" = tests ]; then cat "$1.json"; exit "$(cat "$1.code")"; fi
 echo $$ >> pids
 env > env
 while IFS= read -r line; do
@@ -821,6 +1010,128 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         proofmesh.write("answer", &about("repo_a"));
         proofmesh.ask().await.expect("an answer");
         assert_eq!(proofmesh.left("pids").lines().count(), 1);
+    }
+
+    const BASE: &str = "456c84077e65dbc0380c2aa0939cb15a981580aa";
+    const HEAD: &str = "179420110f9a8d413de44cf60cfb7df11895d0b7";
+
+    /// What Proofmesh 0.1.0 printed for a change to `core`, which `caller` calls untested.
+    fn completeness(repository: &str) -> String {
+        json!({
+            "snapshot": { "id": "snap_ee76", "repository_id": repository, "commit": HEAD },
+            "data": {
+                "changed": [{
+                    "name": "core", "path": "src/a.ts", "line": 1, "status": "tested",
+                    "dependents": [
+                        { "name": "caller", "path": "src/b.ts", "line": 2, "relation": "calls",
+                          "basis": "observed", "status": "neither" },
+                        { "name": "used", "path": "src/d.ts", "line": 7, "relation": "calls",
+                          "basis": "observed", "status": "tested" },
+                    ],
+                }],
+                "totals": { "changed_symbols": 1, "dependents": 2, "neither": 1 },
+            },
+            "completion": { "truncated": true },
+            "limitations": ["A rename is one deleted symbol\u{1b}[2J and one added."],
+        })
+        .to_string()
+    }
+
+    fn reaching(completeness: &str, code: i32, tests: &str, tests_code: i32) -> Scripted {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        proofmesh.write("completeness.json", completeness);
+        proofmesh.write("completeness.code", &code.to_string());
+        proofmesh.write("tests.json", tests);
+        proofmesh.write("tests.code", &tests_code.to_string());
+        proofmesh
+    }
+
+    #[test]
+    fn a_change_reaches_its_untested_dependents_per_proofmesh() {
+        let proofmesh = reaching(
+            &completeness("repo_a"),
+            1,
+            r#"{"tests":[{"path":"src/c.test.ts"}],"incomplete":["a dynamic import in src/e.ts"]}"#,
+            3,
+        );
+        let reach = proofmesh
+            .client
+            .reach(proofmesh.project.path(), BASE, HEAD)
+            .expect("an answer");
+        assert_eq!(
+            reach,
+            Reach {
+                base: BASE.into(),
+                head: HEAD.into(),
+                snapshot: Some("snap_ee76".into()),
+                commit: Some(HEAD.into()),
+                changed_symbols: 1,
+                dependents: 2,
+                neither_count: 1,
+                neither: vec![Dependent {
+                    name: "caller".into(),
+                    path: "src/b.ts".into(),
+                    line: 2,
+                    relation: "calls".into(),
+                    basis: "observed".into(),
+                    on_name: "core".into(),
+                    on_path: "src/a.ts".into(),
+                    on_line: 1,
+                }],
+                tests: vec!["src/c.test.ts".into()],
+                tests_incomplete: vec!["a dynamic import in src/e.ts".into()],
+                limitations: vec![
+                    "A rename is one deleted symbol[2J and one added.".into(),
+                    "Proofmesh cut this answer short.".into(),
+                ],
+                uncommitted: false,
+            }
+        );
+        let ran = proofmesh.left("ran");
+        assert!(
+            ran.contains(&format!("completeness repo_a {BASE}..{HEAD} --json")),
+            "{ran}"
+        );
+        assert!(
+            ran.contains(&format!("tests repo_a --changed {BASE}..{HEAD} --json")),
+            "{ran}"
+        );
+    }
+
+    #[test]
+    fn a_reach_that_failed_or_is_about_another_project_is_no_answer() {
+        let tests = r#"{"tests":[],"incomplete":[]}"#;
+        let usage = reaching("{}", 2, tests, 0);
+        assert!(matches!(
+            usage.client.reach(usage.project.path(), BASE, HEAD),
+            Err(Unanswered::Failed(_))
+        ));
+        let said = reaching(
+            r#"{"error":{"code":"NOT_FOUND","message":"unknown commit"}}"#,
+            2,
+            tests,
+            0,
+        );
+        assert_eq!(
+            said.client.reach(said.project.path(), BASE, HEAD),
+            Err(Unanswered::Refused("unknown commit".into()))
+        );
+        let other = reaching(&completeness("repo_b"), 0, tests, 0);
+        assert_eq!(
+            other.client.reach(other.project.path(), BASE, HEAD),
+            Err(failed("its answer was not about this project"))
+        );
+        let elsewhere = tempfile::tempdir().expect("temp dir");
+        assert_eq!(
+            other.client.reach(elsewhere.path(), BASE, HEAD),
+            Err(Unanswered::NotRegistered)
+        );
+        assert_eq!(
+            other
+                .client
+                .reach(other.project.path(), "--output=/tmp/x", HEAD),
+            Err(failed("Tervin did not name two commits"))
+        );
     }
 
     #[tokio::test]

@@ -11,12 +11,13 @@ import { Button } from "../../components/ui/button";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
-import { ConflictsSection, OverlapSection } from "../../design/tervin/ReviewGit";
+import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
 import { useWorkspace } from "../../lib/store";
 import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useOverlap } from "./useOverlap";
+import { useReach } from "./useReach";
 import { VerdictBar } from "./VerdictBar";
 
 /** The changes, or the git view the store names: the palette and a change set open one. */
@@ -35,6 +36,7 @@ export function ReviewSurface() {
 function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
+  const reach = useReach(review.root);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
   return (
@@ -51,6 +53,7 @@ function Changes() {
         <>
           <VerdictBar verdict={review.verdict} />
           <OverlapSection overlap={overlap} />
+          <ReachSection reach={reach} />
           <ConflictsSection conflicts={conflicts} />
           {review.leftovers && (
             <div

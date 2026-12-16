@@ -2316,6 +2316,13 @@ a project whose child failed is left alone for a second, doubling to a minute. W
 another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
 as Proofmesh's, and it changes nothing Rules decides.
 
+**Review's Reach section uses the CLI, not the server** (#340): `proofmesh completeness` and
+`proofmesh tests --changed` answer for a commit range and are not among the five tools. On a press,
+`proofmesh_reach(root)` takes the checkout Review shows, compares its HEAD with where it forked from
+the project's checkout (or, for the project, from its upstream), and asks about the project's main
+checkout, where a Task's branch is reachable, so no copy is registered or indexed in place. It may
+index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds
