@@ -8382,6 +8382,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     try {
       const answered = await api.rulesResolve(requestId, outcome);
       if (answered.notice) get().pushNotice(answered.notice);
+      // On the rail, because the request is no longer pending and the sheet that would say so
+      // closes on the refresh below (#500, #501).
+      if (answered.result === "undelivered") {
+        get().pushNotice(t("approval.notConfirmed.undelivered"));
+      }
       // Published before the refresh below, so a caller waiting on this request hears
       // the answer at the moment the host gives it rather than one round trip later.
       // `result` goes through as the host wrote it: a word this build does not know is
