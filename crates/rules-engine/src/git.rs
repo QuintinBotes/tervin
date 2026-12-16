@@ -130,10 +130,10 @@ const FORCE_PUSH_WITH_LEASE: Rule = Rule {
 /// Whether git, as the classifier reads `command`, force-pushes: the built-in Force push
 /// rule's question, answered by the reader rather than by a second account of git's argv (#152).
 pub(crate) fn forces_a_push(command: &str) -> bool {
-    let reasons = crate::classify::classify(command, "").reasons;
+    let reasons = crate::classify::every_reason(command);
     [FORCE_PUSH.reason, FORCE_PUSH_WITH_LEASE.reason]
         .iter()
-        .any(|forced| reasons.iter().any(|r| r == forced))
+        .any(|forced| reasons.contains(*forced))
 }
 const PUSH_DELETE: Rule = Rule {
     id: "git.push_delete",

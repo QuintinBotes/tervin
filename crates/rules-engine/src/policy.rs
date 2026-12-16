@@ -3572,6 +3572,8 @@ mod tests {
             "git push -uf origin main",
             "git push origin +main",
             "git push origin '+main'",
+            // Review round 1: a reading no higher than another still saw the lease.
+            "git -C . push --force-with-lease>push.log origin main",
         ] {
             let e = switched(&[]);
             e.grants.write().push(granted_here(line, &here));

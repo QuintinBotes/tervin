@@ -2953,6 +2953,33 @@ fn classify_line(
     assess(&split_line(command), &line, cwd, lookup)
 }
 
+/// Every reason any reading of `command` gives, the floor's included: a reading that rated the
+/// line no higher than the one kept still saw what it saw (#152, review round 1 finding 2:
+/// `git -C . push --force-with-lease>push.log origin main`).
+pub(crate) fn every_reason(command: &str) -> HashSet<String> {
+    let rewritten = message_bodies(command);
+    let line = LineText {
+        typed: command,
+        rewritten: &rewritten,
+        marks: matches!(rewritten, Cow::Owned(_)),
+        shell_argv: false,
+        bash: false,
+        fed: false,
+        off: &[],
+    };
+    let segments = split_line(command);
+    let lookup = &Lookup::NotAsked;
+    [
+        read(&segments, &line, "", lookup),
+        read_as_the_shells_do(&segments, &line, "", lookup),
+        read_as_bash_does(&line, "", lookup),
+        legacy::classify(line.rewritten, ""),
+    ]
+    .into_iter()
+    .flat_map(|reading| reading.reasons)
+    .collect()
+}
+
 /// Where a line will run, as the caller observed it (spec 054, FR-028).
 #[derive(Debug, Clone, Copy)]
 pub struct Execution<'a> {
