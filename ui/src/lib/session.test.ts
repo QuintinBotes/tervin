@@ -643,6 +643,11 @@ describe("startsAgent", () => {
     ["env", "X=1", "claude"],
     ["/usr/bin/env", "-Sclaude", "-p", "status"],
     ["env", "-vSclaude -p status"],
+    // `env -S` reads `\_`, `\t` and the like as a space and `\c` as the end (#484).
+    ["/usr/bin/env", "-Sclaude\\_-p\\_status"],
+    ["env", "-S", "\\tclaude\\t-p"],
+    ["env", "-Sclaude\\cignored"],
+    ["sh", "-c", "exec env 2>/dev/null -S 'claude\\_-p'"],
     ["npx", "-y", "@openai/codex@latest", "exec", "x"],
     ["npx", "@google/gemini-cli"],
     ["sudo", "-u", "me", "timeout", "5", "codex"],
@@ -672,6 +677,8 @@ describe("startsAgent", () => {
     ["vim", "/Users/me/.claude/settings.json"],
     ["tail", "-f", "claudette.log"],
     ["tmux", "new-session", "-A", "-s", "work"],
+    // Only what an escape spells counts, not that the words `env -S` are there.
+    ["/usr/bin/env", "/usr/bin/printf", "%s\\n", "env", "-S"],
   ])("is false of %s %s %s %s %s %s", (...command) => {
     expect(starts(...(command as [string, ...string[]]))).toBe(false);
   });
