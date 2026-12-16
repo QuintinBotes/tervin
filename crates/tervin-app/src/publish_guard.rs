@@ -6,7 +6,7 @@
 //! a refusal; a clean scan approves nothing, and the rules still decide.
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tervin_core::binaries;
@@ -24,22 +24,39 @@ pub const PAST_BUDGET: &str = "publish-guard could not finish checking what this
 pub const UNREADABLE: &str = "publish-guard did not give an answer Tervin could read while \
      checking what this would publish, so it is blocked.";
 
+/// A refusal when the plugin is installed and `node`, which runs it, is not found.
+pub const NO_NODE: &str = "publish-guard is installed, and Tervin could not find `node` to run \
+     it, so what this would publish was not checked and it is blocked.";
+
 /// The plugin, and the `node` that runs it.
 pub struct Guard {
+    /// Empty where it was not found, which refuses every check.
     pub node: PathBuf,
     pub script: PathBuf,
     /// Added to the child's environment; empty but in tests, which name a config with it.
     pub env: Vec<(String, String)>,
 }
 
+/// Why an action is refused, and who refused it: the plugin, or Tervin when the check did not
+/// finish.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: String,
+    pub authority: String,
+}
+
 impl Guard {
     /// The plugin where its README has a person link it, on PATH; `None` when it is not there,
-    /// and then nothing is scanned and nothing says it was.
+    /// and then nothing is scanned and nothing says it was. A PATH that could not be read is
+    /// taken as no plugin, or every push would be refused on a machine without one.
     /// shortcut: PATH only; the Claude host's plugin list (spec 004 US3) would also find an
     /// install that was never linked, once that list is read.
     pub fn locate() -> Option<Self> {
         let script = binaries::locate("publish-guard").path()?.to_path_buf();
-        let node = binaries::locate("node").path()?.to_path_buf();
+        let node = binaries::locate("node")
+            .path()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
         Some(Self {
             node,
             script,
@@ -47,7 +64,7 @@ impl Guard {
         })
     }
 
-    /// The audit row's `authority` for a refusal: the plugin and the version its manifest says.
+    /// The audit row's `authority` for the plugin's refusal: its name and its manifest's version.
     pub fn authority(&self) -> String {
         let version = std::fs::canonicalize(&self.script).ok().and_then(|script| {
             let manifest = script
@@ -64,19 +81,31 @@ impl Guard {
         }
     }
 
-    /// The plugin's refusal of `tool_name` called with `tool_input` in `cwd`, or `None` where it
-    /// has none. Past `budget`, or with no answer it can read, it refuses.
+    /// The refusal of `tool_name` called with `tool_input` in `cwd`, or `None` where the plugin
+    /// has none. Past `budget`, or with no answer it can read, Tervin refuses.
     pub fn check(
         &self,
         tool_name: &str,
         tool_input: &serde_json::Value,
         cwd: &str,
         budget: Duration,
-    ) -> Option<String> {
-        // Under a second, the plugin could not load before the hold ends (spec 026, edge cases).
-        let Some(own) = budget.checked_sub(Duration::from_secs(1)) else {
-            return Some(PAST_BUDGET.to_string());
+    ) -> Option<Refusal> {
+        let unfinished = |reason: &str| {
+            Some(Refusal {
+                reason: reason.to_string(),
+                authority: "tervin".to_string(),
+            })
         };
+        if self.node.as_os_str().is_empty() {
+            return unfinished(NO_NODE);
+        }
+        // Half the budget each for the run and for a pipe a descendant may hold after it
+        // (`run_bounded`'s second wait), and the plugin stops in its own words before either.
+        let limit = budget / 2;
+        let own = limit.saturating_sub(Duration::from_millis(500));
+        if own < Duration::from_millis(250) {
+            return unfinished(PAST_BUDGET);
+        }
         let payload = serde_json::json!({
             "hook_event_name": "PreToolUse",
             "tool_name": tool_name,
@@ -85,62 +114,68 @@ impl Guard {
         })
         .to_string();
         let Ok((reader, mut writer)) = std::io::pipe() else {
-            return Some(UNREADABLE.to_string());
+            return unfinished(UNREADABLE);
         };
         let mut command = std::process::Command::new(&self.node);
         command
             .arg(&self.script)
             .args(["hook", "claude"])
-            // The plugin stops and refuses in its own words a second before Tervin kills it.
             .env("PUBLISH_GUARD_HOOK_BUDGET_MS", own.as_millis().to_string())
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .stdin(reader);
-        let feed = std::thread::spawn(move || {
+        // Not joined: a descendant holding the pipe unread would hold the caller past its budget.
+        std::thread::spawn(move || {
             let _ = writer.write_all(payload.as_bytes());
         });
-        let ran = binaries::run_bounded(&mut command, budget, 1 << 20);
-        // The last reader goes with the command, so a write the child never read ends.
-        drop(command);
-        let _ = feed.join();
+        let ran = binaries::run_bounded(&mut command, limit, 1 << 20);
         match ran {
-            Err(binaries::RunFailure::TimedOut) => Some(PAST_BUDGET.to_string()),
-            Err(_) => Some(UNREADABLE.to_string()),
-            Ok((status, stdout)) => refusal(status.success(), &stdout),
+            Err(binaries::RunFailure::TimedOut) => unfinished(PAST_BUDGET),
+            Err(_) => unfinished(UNREADABLE),
+            Ok((status, stdout)) => match answer(status.success(), &stdout) {
+                Answer::Denied(reason) => Some(Refusal {
+                    reason,
+                    authority: self.authority(),
+                }),
+                Answer::Unreadable => unfinished(UNREADABLE),
+                Answer::Nothing => None,
+            },
         }
     }
 }
 
-/// The plugin's answer: a deny is a refusal with its reason; a notice or nothing, from a run
-/// that exited 0, is none. Its exit code is not its verdict, but a run that failed and denied
-/// nothing is no scan.
-fn refusal(succeeded: bool, stdout: &[u8]) -> Option<String> {
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    Denied(String),
+    Unreadable,
+    Nothing,
+}
+
+/// The plugin's answer: a deny with its reason; a notice or nothing, from a run that exited 0,
+/// is no refusal. Its exit code is not its verdict, but a run that failed and denied nothing
+/// checked nothing.
+fn answer(succeeded: bool, stdout: &[u8]) -> Answer {
     let text = String::from_utf8_lossy(stdout);
-    let answer: Option<serde_json::Value> = serde_json::from_str(text.trim()).ok();
-    if let Some(answer) = &answer {
-        let output = &answer["hookSpecificOutput"];
+    let parsed: Option<serde_json::Value> = serde_json::from_str(text.trim()).ok();
+    if let Some(output) = parsed.as_ref().map(|a| &a["hookSpecificOutput"]) {
         if output["permissionDecision"] == "deny" {
-            let reason = output["permissionDecisionReason"].as_str();
-            return Some(reason.unwrap_or(UNREADABLE).to_string());
+            return match output["permissionDecisionReason"].as_str() {
+                Some(reason) => Answer::Denied(reason.to_string()),
+                None => Answer::Unreadable,
+            };
         }
     }
-    let notice = answer.is_some_and(|a| a.get("systemMessage").is_some());
-    (!succeeded || !(text.trim().is_empty() || notice)).then(|| UNREADABLE.to_string())
+    let notice = parsed.is_some_and(|a| a.get("systemMessage").is_some());
+    if succeeded && (text.trim().is_empty() || notice) {
+        Answer::Nothing
+    } else {
+        Answer::Unreadable
+    }
 }
 
-/// Whether `line` is scanned: what the classifier says publishes, and a `git` command that
-/// commits. Text that only names `git push`, as `grep 'git push'` does, is neither.
-/// shortcut: a commit is a `git` command with the word `commit`, so `git log --grep commit` is
-/// scanned too, which costs a check and refuses nothing; an alias for commit is not seen.
-pub fn scans(line: &str, cwd: &str) -> bool {
-    let parse = rules_engine::inspect(line, cwd);
-    parse
-        .line
-        .categories
-        .contains(&tervin_core::RiskCategory::Publishing)
-        || parse
-            .commands
-            .iter()
-            .any(|c| c.program == "git" && c.arguments.iter().any(|a| a.text == "commit"))
+/// Whether `line` is scanned: what some reading of it publishes or commits with git. Text that
+/// only names `git push`, as `grep 'git push'` does, is neither.
+pub fn scans(line: &str) -> bool {
+    rules_engine::publishes_or_commits(line)
 }
 
 #[cfg(test)]
@@ -150,39 +185,34 @@ mod tests {
     #[test]
     fn a_deny_is_refused_with_its_reason_and_a_notice_or_nothing_is_not() {
         let deny = br#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"private term #1: \u2588\u2588\u2588"}}"#;
+        let denied = Answer::Denied("private term #1: \u{2588}\u{2588}\u{2588}".to_string());
+        assert_eq!(answer(true, deny), denied);
+        assert_eq!(answer(false, deny), denied);
+        assert_eq!(answer(true, b""), Answer::Nothing);
         assert_eq!(
-            refusal(true, deny).as_deref(),
-            Some("private term #1: \u{2588}\u{2588}\u{2588}")
+            answer(true, b"{\"systemMessage\":\"no config\"}\n"),
+            Answer::Nothing
         );
-        assert_eq!(
-            refusal(false, deny).as_deref(),
-            refusal(true, deny).as_deref()
-        );
-        assert_eq!(refusal(true, b""), None);
-        assert_eq!(refusal(true, b"{\"systemMessage\":\"no config\"}\n"), None);
         for (ok, out) in [(false, &b""[..]), (true, b"allow"), (true, b"{}")] {
-            assert_eq!(refusal(ok, out).as_deref(), Some(UNREADABLE), "{out:?}");
+            assert_eq!(answer(ok, out), Answer::Unreadable, "{out:?}");
         }
     }
 
     #[test]
-    fn a_push_a_pr_and_a_commit_are_scanned_and_text_about_them_is_not() {
-        for line in [
-            "git push origin main",
-            "gh pr create --fill",
-            "git commit -m 'x'",
-            "git -C repo commit -am x",
-            "mcp__github__create_issue {}",
-        ] {
-            assert!(scans(line, "/tmp"), "`{line}`");
-        }
-        for line in [
-            "grep -rn 'git push' docs",
-            "echo git commit",
-            "git status",
-            "git push --dry-run",
-        ] {
-            assert!(!scans(line, "/tmp"), "`{line}`");
+    fn a_check_that_did_not_finish_is_tervins_refusal_and_not_the_plugins() {
+        // Review of this change, finding 11.
+        let guard = |node: &str| Guard {
+            node: node.into(),
+            script: "/nonexistent/publish-guard".into(),
+            env: Vec::new(),
+        };
+        let input = serde_json::json!({ "command": "git push" });
+        let short = guard("/bin/sh").check("Bash", &input, "/tmp", Duration::from_millis(1400));
+        let no_node = guard("").check("Bash", &input, "/tmp", BUDGET);
+        for (refused, reason) in [(short, PAST_BUDGET), (no_node, NO_NODE)] {
+            let refused = refused.expect("refused");
+            assert_eq!(refused.reason, reason);
+            assert_eq!(refused.authority, "tervin");
         }
     }
 }

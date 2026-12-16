@@ -4314,10 +4314,18 @@ fn expands(raw: &str) -> bool {
 /// What a `gh` command changes on GitHub (#280), which others then read: each is publishing
 /// (spec 026 FR-001, 043 T021). `release`'s writes are the publishing rule's above.
 fn github(seg: &Segment) -> Option<Finding> {
-    if seg.has_flag(&["--help", "-h"]) {
+    let command = gh_command(&seg.args);
+    // `-h` is `--homepage` to these two.
+    let help = match command {
+        ["repo", "create" | "edit"] => &["--help"][..],
+        _ => &["--help", "-h"],
+    };
+    if seg.has_flag(help) {
         return None;
     }
-    let command = gh_command(&seg.args);
+    if command == ["issue", "develop"] && seg.has_flag(&["--list", "-l"]) {
+        return None;
+    }
     // Behind an option, `api` may still be the command: `gh --template -R api -f…` (#519).
     let api = command[0] == "api" || command[0] == "-" && seg.args.iter().any(|a| a == "api");
     let (level, reason) = match command {
@@ -4329,13 +4337,14 @@ fn github(seg: &Segment) -> Option<Finding> {
         ["issue", "create"] => (RiskLevel::High, "Opens an issue on GitHub."),
         ["pr" | "issue", "comment"] => (RiskLevel::High, "Posts a comment on GitHub."),
         ["pr", "review"] => (RiskLevel::High, "Posts a review on GitHub."),
-        ["repo", "create"] => (RiskLevel::High, "Creates a repository on GitHub."),
+        ["repo", "create" | "fork"] => (RiskLevel::High, "Creates a repository on GitHub."),
         ["gist", "create"] => (RiskLevel::High, "Publishes a gist on GitHub."),
-        ["pr", "edit" | "reopen" | "ready"]
-        | ["issue", "edit" | "close" | "reopen" | "develop" | "delete"]
+        ["pr", "edit" | "reopen" | "ready" | "update-branch"]
+        | ["issue", "edit" | "close" | "reopen" | "develop" | "delete" | "transfer" | "lock" | "unlock"
+        | "pin" | "unpin"]
         | ["repo", "edit" | "rename" | "archive"]
-        | ["gist", "edit" | "delete"]
-        | ["label", "create" | "edit" | "delete"] => {
+        | ["gist", "edit" | "delete" | "rename"]
+        | ["label", "create" | "edit" | "delete" | "clone"] => {
             (RiskLevel::High, "Changes what others see on GitHub.")
         }
         _ if api && gh_api_writes(&seg.args, expands(&seg.raw)) => (
@@ -4355,6 +4364,25 @@ fn github(seg: &Segment) -> Option<Finding> {
         reason: reason.to_string(),
         side_effects,
     })
+}
+
+/// Whether some reading of `command` publishes, or commits with git: what publish-guard is shown
+/// before the rules decide (spec 026 FR-002; the owner's D5, at commit and at push). Every reading
+/// counts and not only the one whose level is reported: `git push>log` is a push to the shells'.
+pub fn publishes_or_commits(command: &str) -> bool {
+    [(false, false), (true, false), (true, true)]
+        .into_iter()
+        .flat_map(|(shell_argv, bash)| expand_reading(command, shell_argv, bash).segments)
+        .any(|seg| {
+            classify_segment(&seg, "")
+                .iter()
+                .any(|f| f.categories.contains(&RiskCategory::Publishing))
+                || seg.name == "git"
+                    && git::read(&seg, &LineVerdict::PLAIN, &Lookup::NotAsked)
+                        .subcommand
+                        .as_deref()
+                        == Some("commit")
+        })
 }
 
 /// A GitHub MCP server's tool, as publish-guard's hook matches one, that does more than read
@@ -6860,6 +6888,15 @@ mod tests {
             "gh release create v1.0",
             "gh api -X POST repos/a/b/issues",
             "gh api repos/a/b/issues -f title=x",
+            // Review of this change: more writes, and `-h` that is `--homepage` here.
+            "gh pr update-branch 12",
+            "gh issue transfer 12 o/r",
+            "gh issue lock 3",
+            "gh repo fork o/r",
+            "gh gist rename 1 a.txt b.txt",
+            "gh label clone o/src",
+            "gh repo create foo -h https://x.example",
+            "gh repo edit -h https://x.example",
         ] {
             let a = assess(line);
             assert!(publishes(line), "`{line}`: {:?}", a.categories);
@@ -6894,6 +6931,9 @@ mod tests {
             "gh repo view",
             "gh gist list",
             "gh run view 5",
+            "gh issue develop --list 123",
+            "gh issue develop -l 123",
+            "gh pr create -h",
             "gh api repos/a/b/pulls",
             "gh api graphql -f query='query { viewer { login } }'",
         ] {
@@ -6920,6 +6960,32 @@ mod tests {
             "mcp__deploy__create_release {}",
         ] {
             assert!(!publishes(line), "`{line}`");
+        }
+    }
+
+    #[test]
+    fn a_publish_or_a_commit_is_found_in_every_reading_and_text_about_one_is_not() {
+        // Spec 026 FR-002 and the owner's D5, as publish-guard is shown them.
+        for line in [
+            "git push",
+            "git push>push.log",
+            "nice git push origin main",
+            "env git commit -m docs",
+            "git -C repo commit -am x",
+            "bash -c 'git commit -m x'",
+            "gh pr create --fill",
+            "mcp__github__create_issue {}",
+        ] {
+            assert!(publishes_or_commits(line), "`{line}`");
+        }
+        for line in [
+            "grep -rn 'git push' docs",
+            "echo git commit",
+            "git status",
+            "git log --oneline",
+            "gh pr view 1",
+        ] {
+            assert!(!publishes_or_commits(line), "`{line}`");
         }
     }
 

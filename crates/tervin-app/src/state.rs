@@ -3842,41 +3842,39 @@ impl TervinArbiter {
         };
         // Spec 026 FR-002: publish-guard reads what a publish or a commit would carry before the
         // rules do, so its refusal opens no sheet. A clean scan approves nothing.
-        let guard = crate::publish_guard::scans(&action, cwd)
-            .then(|| (self.publish_guard)())
-            .flatten();
-        let scanned = match guard {
-            Some(guard) => {
-                let (name, shown) = match command {
-                    Some(command) => (
-                        "Bash".to_string(),
-                        serde_json::json!({ "command": command }),
-                    ),
-                    None => (tool_name.to_string(), input.clone()),
-                };
-                // What is left of the hold, which the rules' own hold below is counted against too.
-                let budget = wait
-                    .map_or(crate::publish_guard::BUDGET, |w| {
-                        w.saturating_sub(asked.elapsed())
-                    })
-                    .min(crate::publish_guard::BUDGET);
-                let cwd = cwd.to_string();
-                tokio::task::spawn_blocking(move || {
-                    let refused = guard.check(&name, &shown, &cwd, budget)?;
-                    Some((refused, guard.authority()))
+        let scanned = if crate::publish_guard::scans(&action) {
+            let (name, shown) = match command {
+                Some(command) => (
+                    "Bash".to_string(),
+                    serde_json::json!({ "command": command }),
+                ),
+                None => (tool_name.to_string(), input.clone()),
+            };
+            // What is left of the hold, which the rules' own hold below is counted against too,
+            // as are finding the plugin and waiting for a thread to look for it on.
+            let left = wait.map_or(crate::publish_guard::BUDGET, |w| {
+                w.saturating_sub(asked.elapsed())
+            });
+            let deadline = std::time::Instant::now() + left.min(crate::publish_guard::BUDGET);
+            let (find, cwd) = (Arc::clone(&self.publish_guard), cwd.to_string());
+            tokio::task::spawn_blocking(move || {
+                let budget = deadline.saturating_duration_since(std::time::Instant::now());
+                find()?.check(&name, &shown, &cwd, budget)
+            })
+            .await
+            .unwrap_or_else(|_| {
+                Some(crate::publish_guard::Refusal {
+                    reason: crate::publish_guard::UNREADABLE.to_string(),
+                    authority: "tervin".to_string(),
                 })
-                .await
-                .unwrap_or_else(|_| {
-                    let reason = crate::publish_guard::UNREADABLE.to_string();
-                    Some((reason, "publish-guard".to_string()))
-                })
-            }
-            None => None,
+            })
+        } else {
+            None
         };
-        let refused_by = scanned.as_ref().map(|(_, authority)| authority.clone());
+        let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
         let decision = match scanned {
-            Some((reason, _)) => Decision::Deny {
-                reason,
+            Some(refused) => Decision::Deny {
+                reason: refused.reason,
                 matched_rule: None,
             },
             None => {
@@ -3908,8 +3906,10 @@ impl TervinArbiter {
                     detail: Some(reason.clone()),
                     ..decided("denied")
                 };
+                // The report's first line, as spec 026 has it; the agent is told all of it.
                 if refused_by.is_some() {
                     row.authority = refused_by;
+                    row.detail = reason.lines().next().map(str::to_string);
                 }
                 match delivered {
                     Some(delivered) => {

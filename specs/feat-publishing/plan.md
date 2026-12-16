@@ -25,8 +25,9 @@ rules engine's classifier, and the arbiter and `evaluate_action` in `tervin-app`
 
 Owner, 2026-12-10 (026 D5): scan at commit and at push.
 
-- Runs when the classifier finds `Publishing` on the line, or a `git` command on it has the word
-  `commit`; a GitHub MCP write is scanned with its own name and input. Text that only mentions
+- Runs when any of the classifier's readings finds `Publishing` on the line or a `git commit`
+  (`rules_engine::publishes_or_commits`, after review finding 2 and 3); a GitHub MCP write is
+  scanned with its own name and input. Text that only mentions
   `git push` is never scanned (`grep 'git push'` has no finding).
 - `node <publish-guard> hook claude`, both resolved through `tervin_core::binaries` from PATH
   (the plugin's README links `publish-guard` there), stdin the PreToolUse JSON

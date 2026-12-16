@@ -2312,6 +2312,8 @@ pub(crate) struct Reading {
     pub(crate) lifted: Vec<String>,
     /// One entry per word of the segment, for FR-023.
     pub(crate) consumed_by: Vec<Entry>,
+    /// The subcommand git runs, where one was found.
+    pub(crate) subcommand: Option<String>,
 }
 
 impl Reading {
@@ -2547,6 +2549,7 @@ pub(crate) fn read(seg: &Segment, line: &LineVerdict, lookup: &Lookup) -> Readin
             .iter()
             .all(|w| matches!(*w, "-P" | "--no-pager" | "--no-optional-locks"));
     let lookup = if git_stays { lookup } else { &Lookup::NotAsked };
+    r.subcommand = Some(name.to_string());
     read_subcommand(name, rest, lookup, &mut r);
     r
 }

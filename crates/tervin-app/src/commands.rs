@@ -3946,18 +3946,17 @@ fn evaluate_action_on(
     };
     // Spec 026 FR-002, as the arbiter does for an agent: before the rules, so a refusal holds
     // nothing. Only here, where the repository it reads is the one the line runs in.
-    let scanned = (host == LOCAL_HOST && crate::publish_guard::scans(effective, cwd))
+    let scanned = (host == LOCAL_HOST && crate::publish_guard::scans(effective))
         .then(publish_guard)
         .flatten()
         .and_then(|guard| {
             let shown = serde_json::json!({ "command": effective });
-            let refused = guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)?;
-            Some((refused, guard.authority()))
+            guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)
         });
-    let refused_by = scanned.as_ref().map(|(_, authority)| authority.clone());
-    let mut decision = if let Some((reason, _)) = scanned {
+    let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
+    let mut decision = if let Some(refused) = scanned {
         Decision::Deny {
-            reason,
+            reason: refused.reason,
             matched_rule: None,
         }
     } else if matches!(asker, Asker::Person) {
@@ -4004,6 +4003,11 @@ fn evaluate_action_on(
         // what it said while the row was unreachable.
         let decided = match &decision {
             Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
+            // A scan's report by its first line, as spec 026 has it.
+            Decision::Deny { reason, .. } if refused_by.is_some() => Some((
+                "denied",
+                reason.lines().next().unwrap_or_default().to_string(),
+            )),
             Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
             Decision::RequireApproval { .. } => None,
         };

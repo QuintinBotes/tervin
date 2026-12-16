@@ -119,7 +119,7 @@ fn a_push_carrying_a_protected_term_is_denied_before_any_sheet_and_the_reason_ho
     };
     let cwd = repo(&dir);
     let line = "git push origin main";
-    assert!(publish_guard::scans(line, &cwd));
+    assert!(publish_guard::scans(line));
     assert_eq!(
         guard.check("Bash", &bash(line), &cwd, BUDGET),
         None,
@@ -137,9 +137,10 @@ fn a_push_carrying_a_protected_term_is_denied_before_any_sheet_and_the_reason_ho
             &format!("about {TERM}"),
         ],
     );
-    let reason = guard
+    let refused = guard
         .check("Bash", &bash(line), &cwd, BUDGET)
         .expect("the push is refused");
+    let reason = refused.reason;
     assert!(
         !reason.to_lowercase().contains(&TERM.to_lowercase()),
         "{reason}"
@@ -149,9 +150,9 @@ fn a_push_carrying_a_protected_term_is_denied_before_any_sheet_and_the_reason_ho
         "the match is blacked out: {reason}"
     );
     assert!(
-        guard.authority().starts_with("publish-guard "),
+        refused.authority.starts_with("publish-guard "),
         "{}",
-        guard.authority()
+        refused.authority
     );
 }
 
@@ -167,10 +168,11 @@ fn a_pr_body_file_holding_the_term_is_denied() {
     )
     .unwrap();
     let line = "gh pr create --title t --body-file body.md";
-    assert!(publish_guard::scans(line, &cwd));
+    assert!(publish_guard::scans(line));
     let reason = guard
         .check("Bash", &bash(line), &cwd, BUDGET)
-        .expect("refused");
+        .expect("refused")
+        .reason;
     assert!(!reason.contains(TERM), "{reason}");
 }
 
@@ -184,10 +186,11 @@ fn a_commit_carrying_the_term_is_denied() {
     std::fs::write(dir.path().join("repo/a.txt"), format!("hello {TERM}\n")).unwrap();
     git_in(&guard, &dir, &["add", "a.txt"]);
     let line = "git commit -m 'a change'";
-    assert!(publish_guard::scans(line, &cwd));
+    assert!(publish_guard::scans(line));
     let reason = guard
         .check("Bash", &bash(line), &cwd, BUDGET)
-        .expect("refused");
+        .expect("refused")
+        .reason;
     assert!(!reason.contains(TERM), "{reason}");
 }
 
@@ -198,7 +201,7 @@ fn text_that_only_mentions_git_push_is_not_a_publish_and_is_not_scanned() {
         "sed -n 1p x | grep 'git push'",
         "echo gh pr create",
     ] {
-        assert!(!publish_guard::scans(line, "/tmp"), "`{line}`");
+        assert!(!publish_guard::scans(line), "`{line}`");
     }
 }
 
@@ -230,33 +233,39 @@ fn with_no_config_the_decision_is_unchanged_and_the_sheet_says_nothing_is_protec
 #[test]
 fn a_scan_past_its_budget_denies_with_the_terminal_sentence() {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("slow");
-    std::fs::write(&script, "cat >/dev/null; sleep 5\n").unwrap();
-    let guard = Guard {
-        node: PathBuf::from("/bin/sh"),
-        script,
-        env: Vec::new(),
+    let stand_in = |name: &str, body: &str| {
+        let script = dir.path().join(name);
+        std::fs::write(&script, body).unwrap();
+        Guard {
+            node: PathBuf::from("/bin/sh"),
+            script,
+            env: Vec::new(),
+        }
     };
-    let started = std::time::Instant::now();
-    let reason = guard.check(
-        "Bash",
-        &bash("git push"),
-        "/tmp",
-        Duration::from_millis(1500),
+    let check = |guard: &Guard, budget| {
+        let started = std::time::Instant::now();
+        let refused = guard.check("Bash", &bash("git push"), "/tmp", budget);
+        (refused, started.elapsed())
+    };
+    let slow = stand_in("slow", "cat >/dev/null; sleep 5\n");
+    let (refused, took) = check(&slow, Duration::from_millis(1500));
+    let refused = refused.expect("refused");
+    assert_eq!(refused.reason, PAST_BUDGET);
+    assert_eq!(
+        refused.authority, "tervin",
+        "Tervin stopped it, not the plugin"
     );
-    assert_eq!(reason.as_deref(), Some(PAST_BUDGET));
-    assert!(
-        started.elapsed() < Duration::from_secs(4),
-        "{:?}",
-        started.elapsed()
-    );
-    // With under a second of the hold left, nothing is started.
-    let reason = guard.check(
-        "Bash",
-        &bash("git push"),
-        "/tmp",
-        Duration::from_millis(900),
-    );
-    assert_eq!(reason.as_deref(), Some(PAST_BUDGET));
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    // A descendant left holding the output pipe does not hold the check past its budget either.
+    let leaves = stand_in("leaves", "cat >/dev/null; (sleep 5 &); exit 0\n");
+    let (_, took) = check(&leaves, Duration::from_secs(2));
+    assert!(took < Duration::from_millis(2200), "{took:?}");
+    // With too little of the hold left for the plugin to answer, nothing is started; a second
+    // is too little.
+    for budget in [Duration::from_millis(900), Duration::from_secs(1)] {
+        let (refused, took) = check(&slow, budget);
+        assert_eq!(refused.expect("refused").reason, PAST_BUDGET);
+        assert!(took < Duration::from_millis(100), "{took:?}");
+    }
     assert!(PAST_BUDGET.contains("Push from a terminal instead"));
 }
