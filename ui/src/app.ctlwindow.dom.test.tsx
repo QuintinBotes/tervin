@@ -3,7 +3,7 @@
  *
  * What the window does with a pane or tab verb the host has already let through (#557).
  *
- * The host puts `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+ * The host puts `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane`, the group verbs (#572) and
  * `rename-tab` to Tervin Rules, audits them and checks a close against what it saw running,
  * then emits `ctl://window` naming the pane by its backend id. This mounts the whole
  * application with the PTY boundary stubbed as `app.zoom.dom.test.tsx` stubs it, so the event
@@ -156,6 +156,20 @@ describe("a pane or tab verb from outside", () => {
     expect(s.panes[first]).toBeUndefined();
     expect(s.panes[second]).toBeUndefined();
     expect(s.tabs).toHaveLength(1);
+  });
+
+  it("a_group_tab_groups_the_tab_and_the_group_collapses_expands_and_is_left", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    await fromTheHost("group-tab", secondBackend, "api");
+    expect(tabOf(second)!.group).toBe("api");
+    await fromTheHost("collapse-group", secondBackend);
+    expect(tabOf(second)!.groupCollapsed).toBe(true);
+    await fromTheHost("expand-group", secondBackend);
+    expect(tabOf(second)!.groupCollapsed).toBeUndefined();
+    await fromTheHost("group-tab", secondBackend, "");
+    expect(tabOf(second)!.group).toBeUndefined();
+    expect(useWorkspace.getState().notices.some((n) => n.includes("group-tab"))).toBe(true);
   });
 
   it("a_close_is_refused_when_a_command_started_after_the_host_looked", async () => {
