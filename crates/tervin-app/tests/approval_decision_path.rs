@@ -1578,7 +1578,10 @@ mod an_approved_dispatch {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
         let (request, gated) = ask(&ws, Asker::Trigger("Rust error"));
-        assert_eq!(gated, None, "nothing is a dispatch before anyone has answered");
+        assert_eq!(
+            gated, None,
+            "nothing is a dispatch before anyone has answered"
+        );
 
         let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
         assert_eq!(answer["result"], "approved", "{answer}");
@@ -1613,8 +1616,9 @@ mod an_approved_dispatch {
         );
         let approved = ws.decisions(ELEVATED);
         assert!(
-            approved.iter().any(|row| row.id == decision
-                && row.decision.as_deref() == Some("approved")),
+            approved
+                .iter()
+                .any(|row| row.id == decision && row.decision.as_deref() == Some("approved")),
             "the dispatch points at a row that is not this approval: {approved:?}"
         );
     }

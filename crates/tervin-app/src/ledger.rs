@@ -570,7 +570,11 @@ mod tests {
 
         let rows = store.recent_runs(1).unwrap();
         assert_eq!(rows[0].run.actor, Actor::Unresolved);
-        assert_eq!(rows[0].run.thread_id.as_ref(), Some(&thread.id), "the pane's tag is kept");
+        assert_eq!(
+            rows[0].run.thread_id.as_ref(),
+            Some(&thread.id),
+            "the pane's tag is kept"
+        );
         assert_eq!(
             store.verify_ledger().unwrap(),
             Verification::Intact { checked: 1 }
