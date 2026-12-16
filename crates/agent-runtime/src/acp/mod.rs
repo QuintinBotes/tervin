@@ -621,22 +621,34 @@ impl AcpRuntime {
             }
             // shortcut: the process environment only; 042 T007's login-shell read is not
             // built yet, and a token exported only in a shell profile reads as unset.
-            let (servers, left_out) = mcp.to_acp(init.agent_capabilities.mcp.http, |name| {
+            let (mut servers, left_out) = mcp.to_acp(init.agent_capabilities.mcp.http, |name| {
                 std::env::var(name).ok()
             });
             for sentence in left_out {
                 shared.note(Severity::Warning, sentence);
             }
-            // Only what was passed on: a server left out above is not declared to anyone.
-            shared.metadata.lock().mcp_servers = mcp
-                .declared_states()
-                .into_iter()
-                .filter(|s| {
-                    servers
-                        .as_array()
-                        .is_some_and(|a| a.iter().any(|e| e["name"] == *s.name))
-                })
-                .collect();
+            if let Some(entries) = servers.as_array_mut() {
+                if let Some(server) = &config.offered_mcp {
+                    if entries.iter().any(|entry| entry["name"] == server.name) {
+                        shared.note(
+                            Severity::Warning,
+                            format!(
+                                "The offered MCP server `{}` was left out because mcp.json \
+                                 already supplies a server with that name.",
+                                server.name
+                            ),
+                        );
+                    } else {
+                        entries.push(server.acp_entry());
+                    }
+                }
+                // Only names handed to the agent belong on the Thread, never arguments or tokens.
+                shared.metadata.lock().mcp_servers = entries
+                    .iter()
+                    .filter_map(|entry| entry["name"].as_str())
+                    .map(McpServerState::declared)
+                    .collect();
+            }
 
             let session_params = json!({
                 "cwd": config.cwd,
@@ -845,6 +857,10 @@ impl AgentRuntime for AcpRuntime {
 
     fn capabilities(&self) -> Capabilities {
         Self::static_capabilities(&self.spec.runtime_id)
+    }
+
+    fn mcp_offer(&self, server: &crate::mcp::OfferedServer) -> Option<String> {
+        Some(format!("mcpServers in session/new: {}", server.acp_entry()))
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {

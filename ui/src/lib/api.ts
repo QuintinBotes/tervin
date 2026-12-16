@@ -6485,6 +6485,8 @@ export interface LaunchDraft {
   branch?: string;
   baseBranch?: string;
   previewId?: string;
+  /** The person turned on Proofmesh's row (#339). Off unless they did. */
+  proofmesh?: boolean;
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
@@ -6573,6 +6575,8 @@ export interface LaunchPreview {
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
+  /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
+  proofmesh: { available: boolean; note: string; adds: string | null };
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

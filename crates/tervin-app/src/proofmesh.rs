@@ -375,6 +375,30 @@ impl Proofmesh {
     }
 }
 
+impl Proofmesh {
+    /// The installed `proofmesh`, where it knows the project at `project`: what a launch may
+    /// be offered (#339). It lists the repositories it knows, and starts nothing else.
+    pub fn offer(&self, project: &Path) -> Result<PathBuf, Unanswered> {
+        let program = self.program.clone().map_or_else(Program::find, Ok)?;
+        let root = std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered)?;
+        program.repository(&root, Instant::now() + LONGEST_CALL)?;
+        Ok(program.path)
+    }
+
+    /// A client of `program` in place of the installed one, for a test outside this module.
+    #[cfg(test)]
+    pub(crate) fn scripted(program: PathBuf) -> Self {
+        Self {
+            program: Some(Program {
+                path: program,
+                search: "/usr/bin:/bin".into(),
+                data_dir: None,
+            }),
+            ..Self::default()
+        }
+    }
+}
+
 /// [`clean`] with room for a sentence: Proofmesh's limitations run to three hundred characters.
 fn tidy(text: &str) -> String {
     const LONGEST: usize = 600;

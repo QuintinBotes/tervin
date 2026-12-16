@@ -2323,6 +2323,11 @@ the project's checkout (or, for the project, from its upstream), and asks about 
 checkout, where a Task's branch is reachable, so no copy is registered or indexed in place. It may
 index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out.
 
+**A launch can be given `proofmesh mcp`, and only by the person** (#339). The launch preview asks
+`proofmesh repo list` whether it knows the project and the adapter whether it can take a server for
+one launch (`AgentRuntime::mcp_offer`); the draft's `proofmesh` flag is part of what the preview
+retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview showed it.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

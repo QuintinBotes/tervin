@@ -4932,6 +4932,9 @@ pub struct LaunchDraft {
     pub branch: Option<String>,
     pub base_branch: Option<String>,
     pub preview_id: Option<String>,
+    /// Whether the person turned on Proofmesh's row (#339). Off unless they did.
+    #[serde(default)]
+    pub proofmesh: bool,
 }
 
 /// Sanitized profile metadata: env and secret values never cross this command.
@@ -5108,6 +5111,19 @@ pub struct LaunchPreview {
     /// The pattern this launch runs under, as the coordinator reads the launched Role's
     /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
     pub pattern: tervin_work::coordinator::CoordinationPlan,
+    pub proofmesh: ProofmeshRow,
+}
+
+/// Proofmesh's row in the launch modal (#339). Never on unless the person turns it on, and
+/// what it adds is a flag or a session entry for this launch, never a line in the agent's
+/// own configuration: silently changing an agent's tools is not something Tervin does.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ProofmeshRow {
+    /// Whether the row can be turned on; `note` says why not where it cannot.
+    pub available: bool,
+    pub note: String,
+    /// What turning it on adds to this launch, word for word; `None` while it is off.
+    pub adds: Option<String>,
 }
 
 /// The opaque ticket retains what was reviewed, including the effective profile.
@@ -5134,6 +5150,8 @@ pub struct PreparedLaunch {
     pub thread_id: ThreadId,
     env: Vec<(String, String)>,
     runtime: Option<Arc<dyn agent_runtime::runtime::AgentRuntime>>,
+    /// The server the person chose to give this launch, as the preview showed it.
+    offered_mcp: Option<agent_runtime::mcp::OfferedServer>,
     lifecycle_unmet: Option<String>,
     /// The one value a container launch is composed from: the argv, the Task's and the
     /// placement's tier and the Ledger's detail are derived from it, and the submit never
@@ -5618,9 +5636,9 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        pattern,
+        pattern, proofmesh: ProofmeshRow::default(),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 fn launch_prompt(
@@ -5972,6 +5990,7 @@ pub fn attempt_launch<T>(
             .map(|p| p.display().to_string())
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
+        config.offered_mcp = prepared.offered_mcp.clone();
         let mut config = config.with_port(Some(port));
         if let Some(plan) = plan {
             // On disk before the client is spawned, so a crash after the spawn leaves the
@@ -6155,11 +6174,75 @@ pub async fn launch_preview(
             &docker,
         )?;
         prepared.runtime = runtimes.get(&prepared.profile.runtime_id).cloned();
+        let (row, offered) = proofmesh_row(
+            &state.proofmesh,
+            &root,
+            prepared.view.isolation,
+            prepared.runtime.as_deref(),
+            draft.proofmesh,
+        );
+        prepared.view.proofmesh = row;
+        prepared.offered_mcp = offered;
         let view = prepared.view.clone();
         state.launches.remember(prepared);
         Ok(view)
     })
     .await
+}
+
+/// Proofmesh's row for one launch (#339), and the server it gives the launch when chosen.
+///
+/// Offered only where the installed `proofmesh` knows this project and the agent can be given
+/// a server for one launch. A container launch is not offered it: the program is on this Mac.
+pub fn proofmesh_row(
+    proofmesh: &crate::proofmesh::Proofmesh,
+    root: &Path,
+    isolation: Isolation,
+    runtime: Option<&dyn agent_runtime::runtime::AgentRuntime>,
+    chosen: bool,
+) -> (ProofmeshRow, Option<agent_runtime::mcp::OfferedServer>) {
+    let unavailable = |note: String| {
+        (
+            ProofmeshRow {
+                available: false,
+                note,
+                adds: None,
+            },
+            None,
+        )
+    };
+    if isolation != Isolation::Worktree {
+        return unavailable(
+            "Proofmesh is not offered to a container launch: it is installed on this Mac, outside the container.".into(),
+        );
+    }
+    let Some(runtime) = runtime else {
+        return unavailable("Proofmesh is not offered: this agent is not available.".into());
+    };
+    let path = match proofmesh.offer(root) {
+        Ok(path) => path,
+        Err(why) => return unavailable(format!("Proofmesh is not offered. {why}")),
+    };
+    let server = agent_runtime::mcp::OfferedServer::new(
+        "proofmesh",
+        path.display().to_string(),
+        vec!["mcp".into()],
+    );
+    let Some((server, adds)) = server.and_then(|s| runtime.mcp_offer(&s).map(|adds| (s, adds)))
+    else {
+        return unavailable(format!(
+            "Proofmesh is not offered: Tervin cannot give {} a server for one launch.",
+            runtime.identity().display_name
+        ));
+    };
+    (
+        ProofmeshRow {
+            available: true,
+            note: "Gives this agent Proofmesh's code-graph tools (read-only, local) for this launch only. Proofmesh answers from the project's last index, not this copy's uncommitted edits.".into(),
+            adds: chosen.then_some(adds),
+        },
+        chosen.then_some(server),
+    )
 }
 
 /// What `isolation_probe` may do: a closed choice, so nothing else selects a container.
@@ -6583,6 +6666,97 @@ pub async fn task_launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn proofmesh_is_offered_off_and_adds_only_what_the_person_turned_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let program = dir.path().join("proofmesh");
+        let listed = format!(
+            "repo_a  p  {}\n",
+            project.path().canonicalize().unwrap().display()
+        );
+        std::fs::write(dir.path().join("repos"), listed).unwrap();
+        std::fs::write(&program, "#!/bin/sh\ncat \"$(dirname \"$0\")/repos\"\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let proofmesh = crate::proofmesh::Proofmesh::scripted(program.clone());
+        let claude = agent_runtime::claude::ClaudeCodeRuntime::new();
+        let muse = agent_runtime::muse::MuseRuntime::new();
+
+        let (off, none) = proofmesh_row(
+            &proofmesh,
+            project.path(),
+            Isolation::Worktree,
+            Some(&claude),
+            false,
+        );
+        assert!(off.available, "{}", off.note);
+        assert_eq!((off.adds, none), (None, None));
+
+        let (on, offered) = proofmesh_row(
+            &proofmesh,
+            project.path(),
+            Isolation::Worktree,
+            Some(&claude),
+            true,
+        );
+        let offered = offered.expect("offered");
+        assert_eq!(offered.command, program.display().to_string());
+        assert_eq!(offered.args, ["mcp"]);
+        assert_eq!(
+            on.adds,
+            agent_runtime::runtime::AgentRuntime::mcp_offer(&claude, &offered)
+        );
+        assert!(on.adds.unwrap().starts_with("--mcp-config "));
+
+        for (row, given) in [
+            proofmesh_row(
+                &proofmesh,
+                project.path(),
+                Isolation::Container,
+                Some(&claude),
+                true,
+            ),
+            proofmesh_row(
+                &proofmesh,
+                project.path(),
+                Isolation::Worktree,
+                Some(&muse),
+                true,
+            ),
+            proofmesh_row(&proofmesh, project.path(), Isolation::Worktree, None, true),
+            proofmesh_row(
+                &proofmesh,
+                dir.path(),
+                Isolation::Worktree,
+                Some(&claude),
+                true,
+            ),
+        ] {
+            assert!(
+                !row.available && row.adds.is_none() && given.is_none(),
+                "{row:?}"
+            );
+            assert!(
+                row.note.starts_with("Proofmesh is not offered"),
+                "{}",
+                row.note
+            );
+        }
+        let (unknown, _) = proofmesh_row(
+            &proofmesh,
+            dir.path(),
+            Isolation::Worktree,
+            Some(&claude),
+            true,
+        );
+        assert_eq!(
+            unknown.note,
+            "Proofmesh is not offered. Proofmesh does not know this project."
+        );
+    }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(super) enum SpecPoint {
