@@ -292,6 +292,8 @@ fn observe_through_prompt(
 /// that closes the first command: a test asking "how many commands did that submission
 /// turn into" cannot stop at the first one, because the second is what it is looking for.
 /// `through_prompt` is [`observe_through_prompt`]'s stop, and `drain` is unused under it.
+// `cwd` is for the one shell whose `cd` refuses the directory under test.
+#[allow(clippy::too_many_arguments)]
 fn observe_written(
     shell: Shell,
     program: &Path,
