@@ -562,6 +562,16 @@ such as U+200F are left, as they are in a program's own notice. The pane it land
 (`a_notice_from_outside_is_titled_with_the_actor_and_cleaned_before_the_window_sees_it`,
 `a_notice_a_rule_denies_is_never_raised`).
 
+**`read-screen` serves a screen only on the person's attach, once** (spec 040 T028). The person
+attaches a pane from its own menu, which exists only while external control is on; the window
+hands the host the screen it draws, never the scrollback, and the host keeps it for the next
+`read-screen` of that pane within five minutes. Any request spends it. It is rated Low and audited,
+a rule can deny it, and a rule that asks refuses it rather than putting a second question to the
+person. A pane reading input it does not echo is neither attached nor read
+(`a_screen_is_not_served_until_the_person_attaches_the_pane`,
+`a_pane_that_is_not_echoing_serves_no_screen`). Whichever process asks first gets the attach: the
+tool's name is a self-report here as everywhere on the socket.
+
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
 so this is stated rather than left to be found. What holds it is the rule a `tervin://project`

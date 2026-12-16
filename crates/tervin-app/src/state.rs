@@ -1194,6 +1194,8 @@ pub struct AppState {
     /// Blocks seen starting and finishing, without their output, so `ctl` can answer about a
     /// Block before its row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// The screens the person attached for `tervin ctl read-screen`, one read each.
+    pub screens: Arc<crate::ctl::screen::Screens>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1464,6 +1466,7 @@ impl AppState {
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            screens: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
@@ -1534,7 +1537,12 @@ impl AppState {
                 },
             }),
         });
-        *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        let tasks = Arc::new(crate::gates::Completion {
+            board: Arc::clone(&state.work),
+            recorder: Arc::clone(&state.recorder),
+        });
+        *state.agents.write() =
+            RuntimeRegistry::with_host_hooks(Some(arbiter.clone()), Some(tasks));
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
         // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its

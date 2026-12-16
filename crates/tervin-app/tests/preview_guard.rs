@@ -143,9 +143,14 @@ struct Elsewhere {
 
 impl Elsewhere {
     fn at(address: std::net::IpAddr) -> Elsewhere {
-        let tcp = TcpListener::bind((address, 0)).expect("a port");
-        let at = tcp.local_addr().expect("its address");
-        let udp = UdpSocket::bind(at).expect("the same port over UDP");
+        // A free TCP port can be taken over UDP by another program, so try a few.
+        let (tcp, at, udp) = (0..20)
+            .find_map(|_| {
+                let tcp = TcpListener::bind((address, 0)).expect("a port");
+                let at = tcp.local_addr().expect("its address");
+                UdpSocket::bind(at).ok().map(|udp| (tcp, at, udp))
+            })
+            .expect("a port free over both TCP and UDP");
         let heard = Arc::new(Mutex::new(Vec::new()));
         let (by_tcp, by_udp) = (heard.clone(), heard.clone());
         std::thread::spawn(move || {

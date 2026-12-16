@@ -43,7 +43,8 @@
 //!
 //! [`Wider`] is the table of everything a reader could be shown beyond the floor. Three
 //! entries have a switch and are off; three have no code path at all and report
-//! themselves as not built. A caller can ask for the table — `tervin ctl disclosure` —
+//! themselves as not built; and a pane's screen is served `per attach`, one read each time
+//! the person attaches that pane, which is the user attaching it in CLAUDE.md's words. A caller can ask for the table — `tervin ctl disclosure` —
 //! so a script is told what it is not being shown and why, rather than reading a short
 //! answer as a complete one.
 
@@ -60,8 +61,8 @@ use tervin_core::{EventPayload, Link, TervinEvent, ThreadId};
 ///
 /// A table rather than six loose booleans, so the surface that reports what a reader is
 /// not being shown reads the same list the code that decides consults. The three with a
-/// key are switches; the three without are entries whose whole content is the sentence
-/// saying Tervin will not do this.
+/// key are switches; three without are entries whose whole content is the sentence saying
+/// Tervin will not do this, and [`Wider::Screen`] is decided by the person each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Wider {
@@ -77,6 +78,9 @@ pub enum Wider {
     FileContents,
     /// The environment a pane or a Thread runs in.
     Environment,
+    /// A pane's screen, served one read at a time when the person attaches that pane (spec 040
+    /// T028). Neither a switch nor refused: the person's attach is the consent, each time.
+    Screen,
 }
 
 impl Wider {
@@ -88,6 +92,7 @@ impl Wider {
         Wider::CommandOutput,
         Wider::FileContents,
         Wider::Environment,
+        Wider::Screen,
     ];
 
     /// The three with no code path behind them, in this build or any planned one.
@@ -110,7 +115,7 @@ impl Wider {
             Self::PromptText => Some("disclosure.prompt_text"),
             Self::AgentMessages => Some("disclosure.agent_messages"),
             Self::PlanDocument => Some("disclosure.plan_document"),
-            Self::CommandOutput | Self::FileContents | Self::Environment => None,
+            Self::CommandOutput | Self::FileContents | Self::Environment | Self::Screen => None,
         }
     }
 
@@ -130,6 +135,10 @@ impl Wider {
             Self::CommandOutput => "What commands printed, which is the pane's scrollback.",
             Self::FileContents => "The contents of files, rather than their paths.",
             Self::Environment => "The environment variables a pane or a Thread runs under.",
+            Self::Screen => {
+                "A pane's screen as you saw it, without the scrollback, for one read within five \
+                 minutes of you attaching that pane from its menu."
+            }
         }
     }
 
@@ -138,6 +147,8 @@ impl Wider {
         if Self::NOT_BUILT.contains(self) {
             // Not "off". See `NOT_BUILT`.
             "not built"
+        } else if *self == Self::Screen {
+            "per attach"
         } else if disclosure.allows(*self) {
             "on"
         } else {
@@ -219,6 +230,20 @@ impl Disclosure {
             "widenings": widenings,
         })
     }
+}
+
+/// A screen the person attached, as `read-screen` serves it: what they saw and when.
+pub fn screen_row(
+    screen: &crate::ctl::screen::Screen,
+    attached_at: chrono::DateTime<chrono::Utc>,
+) -> Value {
+    json!({
+        "lines": screen.lines,
+        "cols": screen.cols,
+        "rows": screen.rows,
+        "alternate": screen.alternate,
+        "attached_at": attached_at.to_rfc3339(),
+    })
 }
 
 /// What the floor is, in the words a reader outside is given.

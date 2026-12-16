@@ -1497,6 +1497,10 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
+  "pane.attachScreen": "Let an agent read this screen once",
+  "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
+  "pane.attachScreen.done":
+    "The next tervin ctl read-screen for this pane gets this screen once if it runs within five minutes.",
   "explorer.copyPath": "Copy path",
   /* The row menu. Replaced two buttons that sat in the row and spent about 130px of a
      column that floors at 180. */
@@ -2207,6 +2211,8 @@ export const STRINGS = {
   "settings.checks.hint":
     "Run in this order in a Task's worktree each time its agent finishes, to the first that does not pass. Rules reads each command first, and one that needs approval waits for you.",
   "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
+  "settings.roleForm.instructions":
+    "Composed into the launch prompt you consent to; the Ledger's sealed prompt is the record of what ran.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":
@@ -2945,6 +2951,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noPaneToSelect",
   "app.notice.noPaneForBlocks",
   "app.notice.noBlockBoundaries",
+  "pane.attachScreen.noTerminal",
+  "pane.attachScreen.done",
   // The two losses the window reports about itself. Each names what is missing from a
   // timeline, and the clause naming it is the whole sentence's reason for existing.
   "thread.held.overCap",

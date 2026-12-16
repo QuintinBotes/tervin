@@ -26,7 +26,7 @@ import * as api from "../lib/api";
 import { keymapFor } from "../lib/keymap";
 import type { PaneNode } from "../lib/panes";
 import { useWorkspace } from "../lib/store";
-import { paneObservability } from "./TerminalPane";
+import { paneGrid, paneObservability } from "./TerminalPane";
 
 let spawned = 0;
 
@@ -113,6 +113,75 @@ function layout(a: string, b: string) {
 }
 
 describe("the pane's menu", () => {
+  const readScreen = { name: "Let an agent read this screen once" };
+
+  it("the_menu_attaches_the_screen_from_the_right_clicked_pane_for_one_read", async () => {
+    const { view, a } = await twoPanes();
+    vi.spyOn(api, "ctlStatus").mockResolvedValue({ enabled: true, listening: true, socket: "/x" });
+    const attach = vi.spyOn(api, "ctlAttachScreen").mockResolvedValue(undefined);
+    const { cols, rows } = paneGrid(a)!;
+
+    const menu = within(menuOn(view.container, a));
+    expect(menu.queryByRole("menuitem", readScreen)).toBeNull();
+    const row = await menu.findByRole("menuitem", readScreen);
+    expect(attach).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(row);
+    });
+
+    expect(attach).toHaveBeenCalledExactlyOnceWith("backend_1", {
+      lines: expect.any(Array),
+      cols,
+      rows,
+      alternate: false,
+    });
+    expect(useWorkspace.getState().notices).toContainEqual(
+      expect.stringMatching(/tervin ctl read-screen.*once.*five minutes/),
+    );
+  });
+
+  it("a_second_right_click_hides_screen_reading_when_external_control_is_off", async () => {
+    const { view, a } = await twoPanes();
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValueOnce({ enabled: true, listening: true, socket: "/x" })
+      .mockResolvedValue({ enabled: false, listening: false, socket: null });
+    await within(menuOn(view.container, a)).findByRole("menuitem", readScreen);
+
+    const menu = within(menuOn(view.container, a));
+    expect(menu.queryByRole("menuitem", readScreen)).toBeNull();
+    await act(async () => {});
+
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(menu.queryByRole("menuitem", readScreen)).toBeNull();
+  });
+
+  it("a_menu_opened_at_the_bottom_edge_keeps_its_last_row_on_screen", async () => {
+    const { view, a } = await twoPanes();
+    vi.spyOn(api, "ctlStatus").mockResolvedValue({ enabled: true, listening: true, socket: "/x" });
+    const surface = view.container.querySelector(`[data-pane="${a}"] .terminal-surface`)!;
+    fireEvent.contextMenu(surface, { clientX: 20, clientY: window.innerHeight - 4 });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    await within(menu).findByRole("menuitem", readScreen);
+    const rows = within(menu).getAllByRole("menuitem").length;
+    // Each row is a 32px control, and the menu carries 8px of padding.
+    expect(parseFloat(menu.style.top) + rows * 32 + 8).toBeLessThanOrEqual(window.innerHeight);
+  });
+
+  it("the_menu_shows_why_the_host_refused_the_screen", async () => {
+    const { view, a } = await twoPanes();
+    const message = "This pane is reading a password.";
+    vi.spyOn(api, "ctlStatus").mockResolvedValue({ enabled: true, listening: true, socket: "/x" });
+    vi.spyOn(api, "ctlAttachScreen").mockRejectedValue({ message });
+
+    const row = await within(menuOn(view.container, a)).findByRole("menuitem", readScreen);
+    await act(async () => {
+      fireEvent.click(row);
+    });
+
+    expect(useWorkspace.getState().notices).toContain(message);
+  });
+
   it("the_pane_menu_offers_split_zoom_move_and_close_each_with_its_chord", async () => {
     const { view, a } = await twoPanes();
     const keymap = keymapFor({});

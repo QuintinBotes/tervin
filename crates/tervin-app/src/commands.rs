@@ -10659,6 +10659,52 @@ pub async fn ctl_set(
     .await
 }
 
+/// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`
+/// (spec 040 T028). The screen is what the window draws for that pane; the host keeps it for
+/// one read within five minutes.
+#[tauri::command]
+pub fn ctl_attach_screen(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    screen: crate::ctl::screen::Screen,
+) -> Result<()> {
+    attach_screen(&state, &pane_id, screen)
+}
+
+/// [`ctl_attach_screen`]'s checks and its keeping, without a window, for the tests.
+pub fn attach_screen(
+    state: &Arc<AppState>,
+    pane_id: &str,
+    screen: crate::ctl::screen::Screen,
+) -> Result<()> {
+    // Nothing could read it, and kept it would be served the moment the switch went on.
+    if !crate::ctl::is_enabled(&state.store) {
+        return Err(CommandError::new(
+            "ctl",
+            "External control is off, so there is nothing an agent could read the screen \
+             through. Turn it on under Settings, in Bridge, then attach the pane again.",
+        ));
+    }
+    if state.is_secure_input(&PaneId::from_external(pane_id)) {
+        return Err(CommandError::new(
+            "ctl",
+            "This pane is reading input it does not echo (a password prompt), so its screen \
+             was not attached. Attach it again once the prompt is answered.",
+        ));
+    }
+    if let Some(why) = crate::ctl::screen::unfit(&screen) {
+        return Err(CommandError::new("ctl", why));
+    }
+    if !state.ctl_pane_rows().iter().any(|p| p.id == pane_id) {
+        return Err(CommandError::new(
+            "ctl",
+            format!("No pane {pane_id} in this window, so nothing was attached."),
+        ));
+    }
+    state.screens.attach(pane_id, screen);
+    Ok(())
+}
+
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.
 ///
 /// Read from application state rather than from the settings table, and the difference

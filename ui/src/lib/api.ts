@@ -16,6 +16,7 @@
 
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Screen } from "../terminal/screen";
 // The board's transition table lives in `lib/board.ts`, which mirrors
 // `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
 // that already imports `api` does not import the same union from two modules, and so
@@ -5967,12 +5968,8 @@ export interface Role {
   glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
   /**
-   * What the Role would be told at launch.
-   *
-   * **Stored and composed into nothing in this build**, which is ruling R14: the launch
-   * prompt says "Role path: unavailable (roles are stored in the board database)" and
-   * `LaunchRole` does not carry this field. The editor that writes it says so beside the
-   * box, because a field that silently changes nothing is fake parity.
+   * What the Role is told at launch: the launch prompt ends with it verbatim, so the
+   * preview the person consents to shows it and the Ledger seals it.
    */
   instructions: string;
   /** Read by the launch preview's pattern sentence; nothing proposes or launches a handoff from them. */
@@ -6473,6 +6470,13 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
  * an error with the setting still off.
  */
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
+
+/**
+ * The person's permission covers only the screen they attached, for one
+ * `tervin ctl read-screen` of this pane within five minutes.
+ */
+export const ctlAttachScreen = (paneId: string, screen: Screen) =>
+  invoke<void>("ctl_attach_screen", { paneId, screen });
 
 /**
  * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.

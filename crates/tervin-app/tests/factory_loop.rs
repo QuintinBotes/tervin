@@ -132,6 +132,19 @@ impl World {
         (self.board.task_gates(&self.task.id).unwrap(), asked)
     }
 
+    /// What Tervin answers when the agent on `thread` says its task `subject` is complete.
+    fn complete(&self, thread: &ThreadId, subject: &str) -> Result<Option<String>, String> {
+        use agent_runtime::runtime::HostHooks;
+        let checks = gates::Completion {
+            board: self.board.clone(),
+            recorder: self.recorder.clone(),
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(checks.task_completed(thread, subject))
+    }
+
     /// What the Ledger holds of the Task, oldest first.
     fn runs(&self) -> Vec<SealedRun> {
         let mut runs = self
@@ -393,4 +406,66 @@ fn a_project_saves_only_its_own_checks_and_only_whole_ones() {
     // The shell runs these itself, so there is no program to say anything about.
     assert_eq!(save(&key, "test", "cd ui && x").unwrap()[0].note, None);
     assert_eq!(save(&key, "test", "CI=1 x").unwrap()[0].note, None);
+}
+
+#[test]
+fn a_task_cannot_be_marked_complete_until_each_of_its_checks_has_passed() {
+    let world = World::with(&["touch one", "sh two.sh"]);
+    world.script("two.sh", "exit 3");
+    let thread = world.task.thread_id.clone().unwrap();
+    let refused = |subject| world.complete(&thread, subject).unwrap().unwrap();
+
+    let before = refused("write the retry");
+    assert!(
+        before.contains("no result for this Task's check \"touch one\""),
+        "{before}"
+    );
+    world.run(once());
+    let failed = refused("write the retry");
+    assert!(failed.contains("\"sh two.sh\" did not pass"), "{failed}");
+    assert!(failed.contains("exit 3"), "{failed}");
+    assert!(
+        failed.contains("sh two.sh"),
+        "the agent is told what to run: {failed}"
+    );
+
+    world.script("two.sh", "exit 0");
+    world.run(once());
+    assert_eq!(world.complete(&thread, "write the retry"), Ok(None));
+
+    // Each refusal is in the audit log as Tervin's, with the reason the agent was given.
+    assert!(world.recorder.settle(std::time::Duration::from_secs(5)));
+    let rows: Vec<_> = world
+        .recorder
+        .rows()
+        .store
+        .recent_audit(100)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.action == "complete: write the retry" && row.phase == "decided")
+        .collect();
+    let said: Vec<_> = rows
+        .iter()
+        .map(|row| (row.decision.as_deref(), row.detail.clone()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (Some("denied"), Some(failed.clone())),
+            (Some("denied"), Some(before.clone()))
+        ]
+    );
+    assert!(rows
+        .iter()
+        .all(|row| row.thread_id.as_deref() == Some(thread.as_str())));
+}
+
+#[test]
+fn a_completion_off_the_board_or_in_a_project_without_checks_is_never_refused() {
+    let world = World::with(&[]);
+    let thread = world.task.thread_id.clone().unwrap();
+    assert_eq!(world.complete(&thread, "anything"), Ok(None));
+
+    let gated = World::with(&["touch one"]);
+    assert_eq!(gated.complete(&ThreadId::new(), "anything"), Ok(None));
 }

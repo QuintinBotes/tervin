@@ -450,9 +450,11 @@ refuse it (the tier no longer offered, the daemon behind the pinned socket anoth
 gone, the checkout resolving elsewhere) but never composes another. The preview carries
 `Located` itself and its own note, preserving an unproven installation as distinct from an
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
-Task body or implicit file attachments. Role rows currently have no role-file path, which the
-preview says explicitly; choosing a role records metadata without pretending its instructions
-were delivered. The notes path is `.tervin/memory/<project>.md`. Approved notes
+Task body or implicit file attachments. The prompt names the Role as a JSON string, or `Role:
+none`, and ends with the Role's instructions verbatim, so the preview shows them before consent,
+the Run seals them, and every host receives them as the first turn's text, never as a flag or a
+shell word. A Role whose name, text, tile or colour changed since the preview, or that is gone,
+stops the launch. The notes path is `.tervin/memory/<project>.md`. Approved notes
 about the project are rendered into the worktree there before the agent starts, the preview lists
 the file among what the launch writes, and the prompt's line says how many notes it holds, or that
 there are none. No note's text is in the prompt. Notes that changed since the preview stop the
@@ -3126,7 +3128,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|try-command|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -3210,11 +3212,15 @@ rows, gate decisions, refusals, and diffs Tervin had already computed. What it d
 contents. Every payload is projected onto its fields by a `match` rather than serialised, so a
 variant added to `EventPayload` fails to compile until somebody decides what of it may leave.
 
-Widening is a setting rather than a patch, and the table has two kinds of row. Three entries, prompt
+Widening is a setting rather than a patch, and the table has three kinds of row. Three entries, prompt
 text, agent messages and the body of a plan document, have a stored key and are off. The other three
 have no code path at all and report themselves as **not built** rather than as off, because
 CLAUDE.md refuses all three outright and a switch that appeared to enable one would claim a
-capability the product has declined. `tervin ctl disclosure` prints the whole table, which is what
+capability the product has declined. The seventh, a pane's screen, is **per attach**: no setting
+turns it on, and `read-screen` serves it only after the person attaches that pane from its menu, one
+read each time (spec 040 T028). It is the screen the person saw, never the scrollback, and unlike
+the reads above it is rated and audited and a rule can deny it, because what leaves is contents.
+`tervin ctl disclosure` prints the whole table, which is what
 lets a script tell "there was none" from "you are not shown that".
 
 The manual and the completions are *emitted* by the binary rather than shipped as files, because an
