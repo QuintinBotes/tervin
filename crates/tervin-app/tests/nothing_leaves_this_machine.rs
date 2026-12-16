@@ -313,10 +313,13 @@ const OUTBOUND: &[Site] = &[
         reaches: "nowhere: local stdio child; opens no connection; reads the code graph \
                   Proofmesh built. It is the person's own `proofmesh`, started as `mcp` \
                   (and, to learn which repository a project is, as `repo list`) when \
-                  something in Tervin asks it a question. That it opens no connection is \
+                  something in Tervin asks it a question. `verification.rs` starts it as \
+                  `verification approve` and `run` on a person's press after the binding \
+                  is drawn; the run is the agent's recipe, the project's code on this \
+                  machine, whose network Proofmesh does not stop without a container. That it opens no connection is \
                   its documentation's word and what `lsof` showed of one running, not \
                   something this sweep can see.",
-        carries: "over a pipe: the name of one of seven read tools, and paths, lines and \
+        carries: "over a pipe: the name of one of eight read tools, and paths, lines and \
                   symbol names in the project. Its environment is cleared down to `PATH` \
                   and `PROOFMESH_DATA_DIR`.",
     },

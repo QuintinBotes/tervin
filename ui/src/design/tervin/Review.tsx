@@ -14,6 +14,7 @@ import { useId, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import type { useChanges } from "@/surfaces/review/useChanges";
@@ -258,6 +259,12 @@ export function ChangeSetDetail({
             </p>
           )}
           {!file.binary && unplacedDeletions(file.deletions, file.hunks)}
+          {/* Every deletion line is Proofmesh's, so how stale its snapshot is goes with them (#343). */}
+          {!file.binary && file.deletions?.state === "deleted" && (
+            <div className="border-b px-3.5 py-2">
+              <ProofmeshFresh />
+            </div>
+          )}
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (

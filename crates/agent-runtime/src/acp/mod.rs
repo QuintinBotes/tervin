@@ -2678,6 +2678,7 @@ async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
             kind: "read".into(),
             status: "completed".into(),
             raw_input: json!({ "path": path.display().to_string() }),
+            tool_name: None,
         })
     };
     conn.shared.emit(events);

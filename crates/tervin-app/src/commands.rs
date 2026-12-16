@@ -2638,6 +2638,62 @@ pub async fn proofmesh_watch_start(
     .await
 }
 
+/// A verification recipe an agent prepared, as the person's Proofmesh holds it for the open
+/// project (#344). Runs nothing: `get_verification` reads it, and its binding is drawn for the
+/// person to read before the press that approves it.
+#[tauri::command]
+pub async fn proofmesh_recipe(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<crate::verification::Recipe> {
+    crate::verification::read(&state.proofmesh, &state.project_root(), &id)
+        .await
+        .map_err(|e| CommandError::new("proofmesh", e))
+}
+
+/// Approve and run the recipe `id`, on the person's press, where it is still the one drawn:
+/// `binding_hash` is the hash of the binding the window showed, compared and never used (#344).
+/// Each of the two commands is put to Rules as the person's own and is a Ledger row of theirs.
+#[tauri::command]
+pub async fn proofmesh_recipe_run(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    binding_hash: String,
+) -> Result<crate::verification::Ran> {
+    let project = state.project_root();
+    // Read again at the press: the window's copy is only what it was shown.
+    let current = crate::verification::read(&state.proofmesh, &project, &id)
+        .await
+        .map_err(|e| CommandError::new("proofmesh", e))?;
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::verification::approve_and_run(
+            &app.proofmesh,
+            &project,
+            &current,
+            &binding_hash,
+            // Rules is asked about the project the press was made in, or not at all.
+            |command| {
+                if app.project_root() != project {
+                    return Err(CommandError::new(
+                        "project_changed",
+                        "Another project is open now, so it was not approved or run.",
+                    ));
+                }
+                crate::work::permit(&app, command)
+            },
+            |run| {
+                app.store
+                    .append_run(run)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            },
+        )
+        .map_err(|e| CommandError::new("proofmesh", e))
+    })
+    .await
+}
+
 /// Stop the watch, on the person's press (#343).
 #[tauri::command]
 pub async fn proofmesh_watch_stop(

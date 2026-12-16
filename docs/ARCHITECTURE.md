@@ -2323,7 +2323,7 @@ keeps nothing. A run reuses the bounded walk's snapshot and does not follow a li
 
 `tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
 other direction from the section above and it is not general: the owner said yes to one named, local,
-stdio server and its read tools (#341), so the program's name and the seven tools are constants and
+stdio server and its read tools (#341), so the program's name and the eight tools are constants and
 there is no configuration to add a second of either. A tool off the list is refused before a process
 is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
 envelope, and `freshness`, because `strict` would have Proofmesh index the project.
@@ -2359,7 +2359,8 @@ retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview 
 
 **`proofmesh_watch.rs` keeps the snapshot fresh as a spec 041 sidecar, and says how stale it is**
 (#343). Every place a Proofmesh answer is drawn (Reach, the code map's Proofmesh source, the launch
-row) draws `proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
+row, Review's deletions, and the approval sheet's impact line once it is opened) draws
+`proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
 start nothing, and Tervin's own git for how many commits the snapshot is behind. Beside it, the
 `proofmesh watch <repository>` sidecar: Tervin names the program itself, so there is no
 `sidecars.toml` to consent to; it starts only on the person's press, for the project that is open
@@ -2396,8 +2397,26 @@ at its first line, or above the diff when no drawn hunk has it. Proofmesh's coor
 only when the sha256 of the diff's old side equals the `object_hash` of the file it read; otherwise
 the check says it read another version. A Thread's worktree is asked about as the repository Tervin
 cut it from. A claim an agent checks itself is read from a successful `verify_claim` call's
-structured answer by the Claude Code normaliser and drawn as the agent's check on that call, never
-from what the agent wrote.
+structured answer (`agent-runtime/src/mcp.rs`, `proofmesh_summary`) by the Claude Code, Codex and
+ACP normalisers alike, and drawn as the agent's check on that call, never from what the agent
+wrote. Only a call to Proofmesh's own server counts: `proofmesh`, the name Tervin offers a launch,
+or Claude Code's `plugin_proofmesh_proofmesh`. An ACP agent names no tool in the protocol, so its
+name is read from `_meta.claudeCode.toolName` or the call's title.
+
+**And a recipe the agent prepared** (#344, part 3). Proofmesh's `prepare_verification` pins a
+command, a snapshot and their limits under a `vr_` id, and runs it only after a person's `proofmesh
+verification approve` and `run`. The normalisers read the id from the answer as they read a verdict;
+`tervin-app/src/verification.rs` reads the binding from the person's own Proofmesh
+(`get_verification`, the eighth read tool), never from the agent, and the Thread draws it under the
+call. Approve and run is one press made with that binding on screen: it names the binding's hash,
+the host reads the recipe again and refuses one whose hash differs or that is no longer `prepared`,
+and then runs the two commands, each put to Rules as the person's own (`work::permit`, as a pull
+request's press is, and refused once another project is open) and each a Ledger row of the
+person's; a row that cannot be written stops before the run. A recipe allowing longer than the hour
+Tervin waits is refused before approval. The recipe is the agent's choice and runs
+the project's code on this machine; without `--container` Proofmesh limits its time and output but
+not its network or files, which the recipe says before the press, and which is why only a person's
+press reaches it.
 
 ## The ledger is a table nothing may change
 
@@ -2411,12 +2430,13 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are seven
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are eight
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
-ending or being refused, and a notes file written by a person's press.
+ending or being refused, a notes file written by a person's press, and a Proofmesh verification
+recipe approved and run by a person's press.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 79 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 73 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 81 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 75 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-79 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 79 are below: 78 controls and, as in §1's `.catch` count, one comment
+81 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 81 are below: 80 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -388,6 +388,8 @@ settles it, and nobody has done that hover.
 | `SavedCommands` · Save | name or template is empty | as above | present |
 | `ProofmeshFresh` · Keep it fresh | no watch can start here (the host gave no command), or a start or stop is in flight | the note beside the button is the host's sentence saying why no watch can start; in flight, only the dim, for one request. One expression | added by `feat-proofmesh-fresh` (#343) |
 | `LaunchModal` · Code graph (Proofmesh) | Proofmesh is not offered for this launch: a container, `proofmesh` missing or not knowing the project, an agent that takes no server, or `mcp.json` already naming one `proofmesh` | the row's own note, drawn beneath the switch, says which. One expression | added by `feat-proofmesh-views` (#339) |
+| `VerificationRecipe` · Read the recipe | the recipe is being read | the label reads "Reading the recipe from your Proofmesh…" for as long as it is. One expression | added by `feat-proofmesh-agents` (#344) |
+| `VerificationRecipe` · Approve and run | a read, or the approval and run, is in flight | the label reads "Approving and running…" for as long as it is. One expression | added by `feat-proofmesh-agents` (#344) |
 | `LaunchModal` · Launch agent, Cancel | the latest preview is pending or refused, or a launch attempt is in flight | the button draws the host refusal or pending sentence beside the disabled control and joins it with `aria-describedby`; Cancel says the attempt is still returning | Task 12: two expressions; the model, cost and isolation absences remain visible without hover |
 | `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | the button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
 | `ConnectionsPanel` · every row, `Row.disabled` | a connection is opening | §4 | recorded |
