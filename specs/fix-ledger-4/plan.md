@@ -39,3 +39,27 @@ row a Run's gate points at), the ledger's seal (a new actor word) and the IPC su
 - What made #307's round-2 P1s stand: a missed claim named the person (now: unresolved), and a
   socket origin published after its Block (fixed by fix-ledger-3, item 1) or the millisecond
   rounding in `fits` (fixed, full precision).
+
+## Review round 1 (review-round1.md), and what was done
+
+One review of the built diff (owner's rule). NO-GO for #306 item 3 and #307, GO for #297.
+
+1. P1.1 A Block started before the approved write claims it (introduced for approvals): promotion
+   in `write_in_order` restamps the dispatch at the write. Test:
+   `a_command_started_before_the_write_is_not_the_dispatch_however_early_its_gate`.
+2. P1.2 Queue order is gate order, not write order (introduced for approvals): promotion moves the
+   dispatch to the back. Test: `dispatches_are_claimed_in_the_order_they_were_written_not_gated`.
+   Its second half, `ctl/ask.rs`'s approved socket delivery writing outside `in_order`, is
+   pre-existing and not changed.
+3. P1.3 A write that runs as a different command leaves a claimable dispatch (pre-existing for
+   every allow; approvals now take the same path, which is what #306 asks for): not changed.
+4. P1.4 The 33rd parked request evicts a still-held one (introduced): parked entries are dropped
+   only once the engine no longer holds the request and a minute has passed
+   (`RulesEngine::is_pending`). Test:
+   `a_request_still_held_keeps_its_parked_dispatch_however_many_follow_it`.
+5. P1.5 A NUL in a dispatcher's name loses the Run (pre-existing, newly reachable): `named`
+   replaces it. Test: `a_name_carrying_a_nul_is_still_one_a_row_can_hold`.
+6. P2.1 `unconfirmed` ends a step runner's wait (pre-existing, UI): not changed.
+7. P2.2 The unresolved actor's sentence named only the person or the agent (introduced): neutral
+   wording in the Ledger, Runs and the Thread button.
+8. P3: the architecture paragraph updated; the ctl reply's added `origin: null` left as is.
