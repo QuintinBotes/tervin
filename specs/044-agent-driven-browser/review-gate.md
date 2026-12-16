@@ -56,4 +56,19 @@ ended, and at those bounds. Project switch does not end one yet (with T013, when
 
 ## Verdict and what was done
 
-Recorded after the review.
+One read-only Codex review (gpt-6.3-astra, reasoning high) of the diff at `5f19b51a`: **NO-GO**, six
+P2s introduced by this change, all fixed in `96a9eced` with a test each.
+
+| Finding | What was done | Test |
+| --- | --- | --- |
+| P2: a Thread that ends leaves its session standing; only the window cleaned up | `drive::Previews::sweep`, run every 5 s from `lib.rs`, ends a session whose Thread is not running | `every_way_a_session_ends_is_recorded` |
+| P2: the idle and action bounds held only when the next action came | the sweep ends a session idle 30 minutes; the 500th action ends it | `every_way_a_session_ends_is_recorded` |
+| P2: a refused grant was recorded as allowed | the record is written inside `grant_on`, after the checks; one that cannot be written refuses the grant | `a_refused_grant_is_not_recorded_as_granted`, `a_grant_that_cannot_be_recorded_does_not_take_effect` |
+| P2: not every end was recorded | every end path calls the recorder; Stop is sent even if the record fails, and the failure is logged | `every_way_a_session_ends_is_recorded`, `stop_in_the_preview_ends_the_session_and_is_recorded` |
+| P2: two previews on one host drew the same sheet | a row carries the page it opened; the address keeps its scheme; a grant opens a new window on that page (D4) | `a_grant_opens_a_new_window_and_names_the_whole_address`, `agents.drive.dom.test.tsx` |
+| P2: the palette said a preview was open before it was | the preview says `ready` or why it failed; `preview_open` waits up to 30 s | `a_preview_that_cannot_open_says_why_to_whoever_opened_it`, `a_preview_that_cannot_put_its_walls_up_tells_the_window_why` |
+| P3: `act` held the registry while waiting; replies were not matched; a closed channel read as a timeout; ended sessions grew without bound | per-preview lock taken first; replies carry `seq`; disconnection is an error; 64 ends kept | `an_answer_is_taken_only_by_the_message_it_answers` |
+| P3: a list error was hidden when no preview was shown | the error is shown alone | `a_list_that_cannot_be_read_says_so_even_with_no_preview_shown` |
+
+Not changed: a project switch does not end a session (with T013, when one can act); `LOCAL_PEERPID`
+proves the parent, not which of its windows asked, which is all this step needs.
