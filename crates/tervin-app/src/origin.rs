@@ -117,11 +117,10 @@
 //! ## What a claim requires
 //!
 //! Every one of these has to hold, and any one of them failing leaves the Block
-//! [`Actor::Human`] and `Gate::Ungated` — the answer before this module existed, and the
-//! under-claiming direction:
+//! [`Actor::Human`] (or, in a pane opened for a Thread, `Actor::Unresolved`, #307) and
+//! `Gate::Ungated` — the under-claiming direction. A pane opened for a Thread is claimed like
+//! any pane: a managed agent's own Blocks never reach a claim.
 //!
-//!  - **The Block belongs to no Thread.** An agent's Block is already attributed, and an
-//!    origin must never be allowed to overwrite an answer that was read from a Thread.
 //!  - **A write was observed, and this is the pane it went to.** `block://finished` names
 //!    a pane by the id the host generated, which is the same id `writeToPane` writes to —
 //!    `backendPaneId` in `TerminalPane.tsx` is the one place both are known.
@@ -543,12 +542,8 @@ impl PendingOrigins {
     /// first's to the second's — two rows, each naming the other's trigger, and neither of
     /// them `human` enough to look wrong.
     pub fn claim(&self, block: &Block) -> Option<Claimed> {
-        // An agent's Block is attributed from its Thread and is never up for claiming. It
-        // is checked here as well as at the call site because this is the function that
-        // hands out a name, and a second reader would have to remember.
-        if block.thread_id.is_some() {
-            return None;
-        }
+        // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
+        // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
         let deadline = std::time::Instant::now() + SETTLES_WITHIN;
         loop {
@@ -1329,9 +1324,9 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_block_never_takes_an_unattended_dispatchs_name() {
-        // An answer read from a Thread is evidence; an origin is a join. The join must not
-        // be able to overwrite the evidence, whatever else lines up.
+    fn a_pane_opened_for_a_thread_is_claimed_like_any_pane() {
+        // #307: the Blocks with a Thread that reach a claim are a pane's; an agent's own go
+        // through `ledger::record_agent_block`, which claims nothing.
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
@@ -1344,14 +1339,14 @@ mod tests {
             at,
         );
 
-        let mut agents = block(&pane, "cargo fmt", "/tmp/project", at, 40);
-        agents.thread_id = Some(tervin_core::ThreadId::new());
+        let mut tagged = block(&pane, "cargo fmt", "/tmp/project", at, 40);
+        tagged.thread_id = Some(tervin_core::ThreadId::new());
 
-        assert_eq!(origins.claim(&agents), None);
         assert_eq!(
-            origins.waiting(),
-            1,
-            "the dispatch was spent on a block that was never up for claiming"
+            actor_claimed(&origins, &tagged),
+            Some(Actor::Trigger {
+                name: "Rust error".to_string()
+            })
         );
     }
 

@@ -69,6 +69,9 @@ pub enum Actor {
     /// the connecting process runs as this user. The ledger records what was claimed and
     /// frames it as a claim, which is what `ActionContext::external` does one layer up.
     External { tool: String },
+    /// A line run in a pane opened for a Thread that no dispatch claimed (#307): the person
+    /// at that prompt or the Thread's agent, and nothing recorded says which, so no one is named.
+    Unresolved,
     /// A kind this build cannot read (#304), never appended and never verified.
     ///
     /// Not [`Actor::External`]: that is a word this build knows, and a row read as it was
@@ -85,6 +88,7 @@ impl Actor {
             Self::Agent { .. } => "agent",
             Self::Trigger { .. } => "trigger",
             Self::External { .. } => "external",
+            Self::Unresolved => "unresolved",
             Self::Unreadable => "unreadable",
         }
     }
@@ -100,7 +104,7 @@ impl Actor {
             Self::Agent { runtime_id } => runtime_id,
             Self::Trigger { name } => name,
             Self::External { tool } => tool,
-            Self::Unreadable => "",
+            Self::Unresolved | Self::Unreadable => "",
         }
     }
 
@@ -121,6 +125,7 @@ impl Actor {
             "external" => Self::External {
                 tool: name.to_string(),
             },
+            "unresolved" => Self::Unresolved,
             _ => Self::Unreadable,
         }
     }
@@ -1349,6 +1354,15 @@ mod tests {
         // the user's own name in the one record the product asks to be believed about.
         let unknown = Actor::from_columns("scheduler", "nightly");
         assert_eq!(unknown, Actor::Unreadable);
+    }
+
+    #[test]
+    fn an_unresolved_actor_is_stored_and_read_back_as_itself_naming_nobody() {
+        // #307: a word of its own, so an older build reads it as unreadable, never as you.
+        let actor = Actor::from_columns(Actor::Unresolved.kind(), Actor::Unresolved.name());
+        assert_eq!(actor, Actor::Unresolved);
+        assert_eq!(Actor::Unresolved.name(), "");
+        assert_ne!(Actor::Unresolved.kind(), Actor::Human.kind());
     }
 
     #[test]

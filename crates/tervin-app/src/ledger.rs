@@ -117,45 +117,42 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 /// Three answers and an order, and the order is what makes each of them evidence rather
 /// than a guess.
 ///
-/// **A Block carrying a `thread_id` was run by an agent**, and the runtime's own id names
-/// which one — read from the stored Thread rather than guessed, because one arbiter
-/// serves every adapter and a hardcoded name would attribute a Gemini session's command
-/// to Claude Code. A Thread that cannot be read back still names an agent: the id is a
-/// worse label than the runtime's name and a far better one than `human`, which would put
-/// an agent's command in the user's own name. This is asked first because it is the only
-/// answer the Block itself carries, and nothing else may overrule it.
+/// **A claimed dispatch names its dispatcher**: a trigger, a tool over the control socket,
+/// or a `.tervin/` step, matched to the Block by [`PendingOrigins::claim`] in the pane its
+/// bytes were seen going to, narrowly, once, and inside a window. A command the rules merely
+/// *allowed* is not one of them: an unsent dispatch is never claimed. What the match will and
+/// will not rule out is that module's header.
 ///
-/// **A Block with no Thread may still be nobody's.** A trigger fires from a line of
-/// output and a control-socket verb arrives from another process, and both dispatch a
-/// command line into a pane with the user elsewhere. Neither leaves anything on the
-/// Block, so the dispatch is matched to it by [`PendingOrigins::claim`] — in the pane its
-/// bytes were seen going to, narrowly, once, and inside a window. A command the rules
-/// merely *allowed* is not one of them: the third answer below is what an unsent dispatch
-/// gets, because that Block is somebody typing. What the match will and will not rule out
-/// is that module's header.
+/// **A pane's Block nothing claimed is [`Actor::Human`]**, which is what a command typed at a
+/// prompt in this window is, and what a `.tervin/` step is too: a decision, not the place the
+/// other answers ran out. A step's origin names `Actor::Human` as well, for its gate. The
+/// person pressing Run had every line of the sequence in front of them, so the person who
+/// gave that consent is who is asking for step three. Every route into `lib/steprunner.ts`
+/// is that press except `lib/triggers.ts`, which names its trigger, and
+/// `every_sequence_a_person_did_not_start_names_who_did` keeps a fifth from arriving
+/// unnoticed. docs/ARCHITECTURE.md carries the argument.
 ///
-/// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
-/// this window actually is — and what a `.tervin/` workflow or notebook step is too,
-/// which is a decision rather than the place the other two answers ran out. A step does
-/// leave an origin, for its gate, and that origin names `Actor::Human` as well: it reaches
-/// this answer by the same route as a Block nothing claimed, which is the point. A step is
-/// the one thing in `ui/src` that presses Return, and it may do that because the person
-/// pressing Run had every line of the sequence in front of them: the consent was given
-/// earlier and over all of it, so the person who gave it is who is asking for step three.
-/// Every route into `lib/steprunner.ts` is that press except `lib/triggers.ts`, which is
-/// the one that names its trigger, and
-/// `every_sequence_a_person_did_not_start_names_who_did` is what keeps a fifth from
-/// arriving unnoticed. docs/ARCHITECTURE.md carries the argument, including the fifth
-/// `Actor` arm that was considered and declined.
+/// **Unless the pane was opened for a Thread** (#307). A line there nothing claimed was
+/// typed by the person at that prompt or by the Thread's agent, and nothing recorded says
+/// which, so it is [`Actor::Unresolved`]: naming either would be a guess, and a wrong name
+/// is worse than none. The Thread stays on the Run as the pane's tag.
 ///
 /// `dispatched_by` is the claim [`record_block`] has already taken, rather than one taken
 /// here: a claim is spent when it is made and it settles the gate as well as the name, so
 /// taking it in the function that answers only half of it would leave the other half with
 /// nothing to read.
-fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor {
-    let Some(thread_id) = block.thread_id.as_ref() else {
-        return dispatched_by.unwrap_or(Actor::Human);
-    };
+fn actor_of(block: &Block, dispatched_by: Option<Actor>) -> Actor {
+    match (dispatched_by, &block.thread_id) {
+        (Some(actor), _) => actor,
+        (None, Some(_)) => Actor::Unresolved,
+        (None, None) => Actor::Human,
+    }
+}
+
+/// The agent a managed session's Block was run by, named by the runtime's own id, read from
+/// the stored Thread rather than guessed, because one arbiter serves every adapter. A Thread
+/// that cannot be read back still names an agent, by its id.
+fn agent_of(store: &Store, thread_id: &tervin_core::ThreadId) -> Actor {
     let runtime_id = store
         .get_thread(thread_id)
         .ok()
@@ -248,7 +245,7 @@ fn record_claimed(
     ended_at: tervin_core::Timestamp,
 ) -> Result<RunId, block_engine::StoreError> {
     let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
-    let actor = actor_of(store, block, claimed.map(|c| c.actor));
+    let actor = actor_of(block, claimed.map(|c| c.actor));
     append_block_run(store, block, ended_at, actor, gate)
 }
 
@@ -276,7 +273,10 @@ pub fn record_agent_block(
         return Ok(None);
     };
     if update.finished_allowed {
-        let actor = actor_of(store, block, None);
+        let actor = block
+            .thread_id
+            .as_ref()
+            .map_or(Actor::Human, |thread_id| agent_of(store, thread_id));
         return append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some);
     }
     let (Some(call), Some(thread_id)) = (&update.finished_call, &block.thread_id) else {
@@ -293,7 +293,7 @@ pub fn record_agent_block(
     let actor = if update.finished_by_person {
         Actor::Human
     } else {
-        actor_of(store, block, None)
+        agent_of(store, thread_id)
     };
     // Checked in the append's own transaction: a replayed call is the same Block.
     let run = block_run(block, ended_at, actor, gate);
@@ -553,7 +553,8 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_command_names_the_runtime_that_ran_it_and_never_the_user() {
+    fn a_line_run_in_a_pane_opened_for_a_thread_names_nobody_it_cannot_show_ran_it() {
+        // #307: the person at that prompt or the Thread's agent, and nothing here says which.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let thread = tervin_core::thread::Thread::new(
@@ -568,12 +569,48 @@ mod tests {
         record_block(&store, &origins, &block).unwrap();
 
         let rows = store.recent_runs(1).unwrap();
+        assert_eq!(rows[0].run.actor, Actor::Unresolved);
+        assert_eq!(rows[0].run.thread_id.as_ref(), Some(&thread.id), "the pane's tag is kept");
         assert_eq!(
-            rows[0].run.actor,
-            Actor::Agent {
-                runtime_id: "gemini-acp".to_string()
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 }
+        );
+    }
+
+    #[test]
+    fn a_dispatch_into_a_pane_opened_for_a_thread_is_the_dispatchers() {
+        // #307: a trigger's command in a tagged pane, under its own name and gate.
+        let (store, _dir) = store();
+        let origins = PendingOrigins::default();
+        let decision = store
+            .append_audit(
+                None,
+                "tervin",
+                "cargo fmt",
+                "decided",
+                Some("allowed"),
+                Some("tervin"),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        let mut block = finished("cargo fmt", BlockStatus::Succeeded, Some(0));
+        block.thread_id = Some(tervin_core::ThreadId::new());
+        let at = block.started_at - chrono::Duration::milliseconds(5);
+        let id =
+            origins.gated_for_trigger("Rust error", "cargo fmt", &block.cwd, Some(&decision), at);
+        origins.written_to_a_pane(block.pane_id.as_str(), id);
+        record_block(&store, &origins, &block).unwrap();
+
+        let run = &store.recent_runs(1).unwrap()[0].run;
+        assert_eq!(
+            run.actor,
+            Actor::Trigger {
+                name: "Rust error".to_string()
             }
         );
+        assert_eq!(run.gate, Gate::EnforcedAllow);
     }
 
     #[test]

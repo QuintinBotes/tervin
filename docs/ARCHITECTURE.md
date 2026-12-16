@@ -2607,9 +2607,11 @@ be consumed and that table is append-only by contract, and because what it store
 sentence (`trigger “Rust error”`) a structured `Actor` could only be *parsed* back out of.
 
 **The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person typing it a
-moment later are the same string, so a claim requires all of: no Thread on the Block, the same
+moment later are the same string, so a claim requires all of: the same
 command line, the same directory, the pane the bytes went to, a start inside five seconds, and
-nothing having claimed it already. Any one failing leaves the row `human`.
+nothing having claimed it already. Any one failing leaves the row `human`, or `unresolved` in a pane
+opened for a Thread (#307): a line there was typed by the person or by the Thread's agent, and
+nothing recorded says which, so it names neither. A managed agent's own Blocks never reach a claim.
 `a_person_running_the_same_command_after_a_trigger_did_is_still_the_person` and
 `a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user` are the
 two halves.

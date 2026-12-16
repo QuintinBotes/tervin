@@ -1842,6 +1842,8 @@ export type LedgerActor =
   | { kind: "agent"; runtime_id: string }
   | { kind: "trigger"; name: string }
   | { kind: "external"; tool: string }
+  /** A pane opened for a Thread, where the person or the agent typed it (#307). Names nobody. */
+  | { kind: "unresolved" }
   /** A kind this build cannot read (#304). Never drawn as a known actor. */
   | { kind: "unreadable" };
 
