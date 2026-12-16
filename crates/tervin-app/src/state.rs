@@ -3705,7 +3705,7 @@ impl TervinArbiter {
         // Passing a refusal on does not prove the runtime stopped the call (#651).
         let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
-            let (ground, action) = (ground.clone(), action.clone());
+            let (ground, action, call) = (ground.clone(), action.clone(), call.clone());
             // Counted from now, so a quit waits for the row this report decides.
             let promised = self.recorder.promise();
             tokio::spawn(async move {
@@ -3714,6 +3714,8 @@ impl TervinArbiter {
                     let audit = |word, detail: &str| {
                         rows.audit(AuditRecord {
                             detail: Some(detail.to_string()),
+                            // So the call's own result is read against it (#303).
+                            call_id: call.clone(),
                             ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(word))
                         });
                     };

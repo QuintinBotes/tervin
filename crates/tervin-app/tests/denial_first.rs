@@ -33,6 +33,8 @@ const ASKED: &str = "rm -rf build/";
 const REFUSED: &str = "make deploy";
 /// Neither.
 const ALLOWED: &str = "ls -la";
+/// The host's id for each call the hook asks about.
+const CALL: &str = "toolu_1";
 
 /// Well short of SQLite's five-second busy timeout, so an answer inside it did not wait for
 /// one, and well past anything a loaded machine does to a lock and a socket write.
@@ -239,6 +241,7 @@ fn ask_the_hook(gate: &HookGate, command: &str) -> (serde_json::Value, UnixStrea
         "tool_name": "Bash",
         "tool_input": { "command": command },
         "cwd": "/tmp",
+        "tool_use_id": CALL,
     });
     writeln!(stream, "{call}").unwrap();
     let mut reply = String::new();
@@ -282,6 +285,11 @@ mod denial_first {
         );
         let runs = ws.state.store.recent_runs(10).unwrap();
         assert!(runs.is_empty(), "sealed as enforced: {runs:?}");
+        // So a call that ran after all is recorded as one Tervin saw, not one it refused.
+        assert_eq!(
+            ws.state.store.gate_of_call(&ws.thread, CALL).unwrap(),
+            Some(block_engine::run::Gate::Observed)
+        );
     }
 
     #[test]
