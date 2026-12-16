@@ -65,6 +65,7 @@ beforeEach(() => {
     activeThreadId: null,
     fleetView: "trace",
     fleetSelection: null,
+    pendingApprovals: [],
   });
 });
 afterEach(() => {
@@ -455,5 +456,158 @@ describe("Replay", () => {
     fireEvent.click(view.container.querySelector('[data-slot="timeline-live"]')!);
     expect(view.container.querySelectorAll('[data-slot="timeline-dot"]')).toHaveLength(5);
     expect(view.container.querySelector('[data-slot="timeline-live"]')!.textContent).toBe("Live");
+  });
+});
+
+describe("the alert row (spec 010 T036)", () => {
+  // A Thread working with nothing recorded since New Year's Day: stalled by any clock today.
+  const stalled = (id: string, title = id) =>
+    thread({ id, title, state: "executing", events: [event("thread.started", "2026-01-01T00:00:00Z")] });
+  const alerts = (view: ReturnType<typeof render>) => view.container.querySelector('[data-slot="graph-alerts"]');
+  const summary = (view: ReturnType<typeof render>) =>
+    view.container.querySelector<HTMLButtonElement>('[data-slot="graph-alerts"] > button')!;
+
+  it("the_alert_row_is_absent_with_no_flags_and_the_canvas_does_not_move", () => {
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
+    const view = render(<GraphSurface />);
+    expect(alerts(view)).toBeNull();
+    // Nothing holds its place: the head is followed by the legend row and then the canvas.
+    const order = [...view.getByTestId("graph-body").children].map((el) => el.getAttribute("data-slot"));
+    expect(order.slice(0, 3)).toEqual(["graph-head", "graph-legend", "graph-panel"]);
+  });
+
+  it("three_flags_read_three_nodes_need_a_look_and_open_on_a_press", () => {
+    useWorkspace.setState({ threads: { a: stalled("a"), b: stalled("b"), c: stalled("c") } });
+    const view = render(<GraphSurface />);
+    expect(summary(view).textContent).toBe("3 nodes need a look");
+    // Collapsed until pressed, and says so.
+    expect(summary(view).getAttribute("aria-expanded")).toBe("false");
+    expect(view.container.querySelectorAll('[data-slot="graph-alert"]')).toHaveLength(0);
+    fireEvent.click(summary(view));
+    expect(summary(view).getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.querySelectorAll('[data-slot="graph-alert"]')).toHaveLength(3);
+    // Each view counts what it draws.
+    fireEvent.click(view.getByTestId("dock-view").querySelectorAll<HTMLElement>("button")[1]!);
+    expect(summary(view).textContent).toBe("3 Threads need a look");
+  });
+
+  it("pressing_an_alert_selects_its_node", () => {
+    useWorkspace.setState({ threads: { a: stalled("a", "the stalled one") } });
+    const view = render(<GraphSurface />);
+    fireEvent.click(summary(view));
+    fireEvent.click(view.container.querySelector('[data-slot="graph-alert"]')!);
+    expect(useWorkspace.getState().fleetSelection).toBe("a");
+    const inspector = view.container.querySelector('[data-slot="graph-inspector"]')!;
+    expect(inspector.textContent).toContain("the stalled one has produced no output");
+  });
+
+  it("a_flag_is_a_glyph_and_a_sentence_and_only_a_deadline_is_destructive", () => {
+    const now = Date.now();
+    useWorkspace.setState({
+      threads: {
+        a: stalled("a", "the stalled one"),
+        b: thread({ id: "b", state: "waiting_for_permission", events: [event("thread.started", new Date(now).toISOString())] }),
+      },
+      pendingApprovals: [
+        {
+          id: "req_b",
+          action: "git push",
+          kind: "command",
+          cwd: "/proj",
+          host: "local",
+          thread_id: "b",
+          actor: "claude-code",
+          risk: { level: "high", reasons: [], enforceable: true },
+          reason: "pushes",
+          interceptable: true,
+          holds_until: new Date(now + 60_000).toISOString(),
+          created_at: new Date(now).toISOString(),
+          available_scopes: [],
+        } as unknown as api.ApprovalRequest,
+      ],
+    });
+    const view = render(<GraphSurface />);
+    fireEvent.click(summary(view));
+    const items = [...view.container.querySelectorAll<HTMLElement>('[data-slot="graph-alert"]')];
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      // A glyph that is a picture of the flag, and the sentence that says it.
+      expect(item.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
+      expect(item.textContent!.length).toBeGreaterThan(20);
+    }
+    const ink = (flag: string) => items.find((item) => item.getAttribute("data-flag") === flag)!.className;
+    expect(ink("deadline")).toContain("text-destructive");
+    expect(ink("stalled")).not.toContain("text-destructive");
+  });
+});
+
+describe("the legend, the view note and the filter (spec 010 T037)", () => {
+  it("flagged_only_is_a_toggle_that_says_on_or_off_in_its_label_and_dims_every_unflagged_node", () => {
+    useWorkspace.setState({
+      threads: {
+        a: thread({ id: "a", title: "stuck", state: "executing", events: [event("thread.started", "2026-01-01T00:00:00Z")] }),
+        b: thread({ id: "b", title: "finished", state: "completed" }),
+      },
+    });
+    const view = render(<GraphSurface />);
+    const toggle = () => view.container.querySelector<HTMLButtonElement>('[data-slot="graph-filter"]')!;
+    expect(toggle().textContent).toBe("Flagged only");
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expect(toggle().getAttribute("title")).toBe("Dim every node Tervin has not flagged");
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(toggle().textContent).toBe("Showing 1 flagged");
+    const group = (name: string) => view.getByRole("button", { name }).getAttribute("class")!;
+    expect(group("finished")).toContain("opacity-25");
+    expect(group("stuck")).not.toContain("opacity-25");
+    // The dim is the node's and not the inspector's, which stays readable on a dimmed node.
+    fireEvent.click(view.getByRole("button", { name: "finished" }));
+    expect(view.container.querySelector('[data-slot="graph-inspector"]')!.getAttribute("class")).not.toContain("opacity");
+    // Threads and Roles keep what waits on you.
+    fireEvent.click(view.getByTestId("dock-view").querySelectorAll<HTMLElement>("button")[1]!);
+    expect(toggle().getAttribute("title")).toBe("Dim every Thread that is not waiting on you");
+    expect(toggle().textContent).toBe("Showing waiting");
+  });
+
+  it("the_legend_draws_one_glyph_per_stored_role_with_its_name", async () => {
+    const stored = (id: string, name: string, glyph: string) => ({
+      role: { id, name, glyph, colour: "", project_root: "/proj", default_mode: "single_agent" },
+      usage: {},
+    });
+    ipc.mockImplementation(((command: string) =>
+      command === "role_list"
+        ? Promise.resolve([stored("r1", "Coder", "coder"), stored("r2", "Tester", "tester")])
+        : Promise.reject(new Error("no host in jsdom"))) as never);
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    await view.findByText("Tester");
+    const items = [...view.container.querySelectorAll('[data-slot="graph-legend-role"]')];
+    expect(items.map((item) => item.textContent)).toEqual(["Coder", "Tester"]);
+    expect(items.map((item) => item.querySelector("svg")!.getAttribute("data-role"))).toEqual(["coder", "tester"]);
+    expect(view.container.querySelector('[data-slot="graph-note"]')!.textContent).toBe(t("graph.note.trace"));
+    ipc.mockImplementation(() => Promise.reject(new Error("no host in jsdom")));
+  });
+
+  it("the_roles_inspector_filters_agents_by_that_role", async () => {
+    // Spec 010 T041: the Roles view's one way off the picture is the Agents surface, narrowed.
+    ipc.mockImplementation(((command: string) =>
+      command === "role_list"
+        ? Promise.resolve([
+            { role: { id: "r1", name: "Coder", glyph: "coder", colour: "", project_root: "/proj", default_mode: "single_agent" }, usage: {} },
+          ])
+        : Promise.reject(new Error("no host in jsdom"))) as never);
+    useWorkspace.setState({
+      fleetView: "roles",
+      agentsRoleFilter: null,
+      threads: { thr_one: thread({ role: { id: "r1", name: "Coder", glyph: "coder", colour: "" } }) },
+    });
+    const view = render(<GraphSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Coder: 1 agent" }));
+    const inspector = view.container.querySelector('[data-slot="graph-inspector"]')!;
+    expect(inspector.textContent).toContain("Coder · 1 agent");
+    fireEvent.click(view.getByRole("button", { name: t("graph.inspector.filter") }));
+    expect(useWorkspace.getState().surface).toBe("agents");
+    expect(useWorkspace.getState().agentsRoleFilter).toEqual({ id: "r1", name: "Coder" });
+    ipc.mockImplementation(() => Promise.reject(new Error("no host in jsdom")));
   });
 });

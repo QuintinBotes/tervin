@@ -124,11 +124,14 @@ describe("what the Graph surface draws", () => {
     const view = render(<GraphSurface />);
 
     expect(view.getByRole("heading", { level: 1 }).textContent).toBe("Graph");
-    // The view's head, the graph, then the track, in
-    // one box that fills the surface: no width is written on it, where the preview's is 360px.
+    // The view's head, its flag row (this Thread has said nothing since New Year's Day, so it
+    // is stalled), its legend row, the graph, then the track, in one box that fills the
+    // surface: no width is written on it, where the preview's is 360px.
     const body = view.getByTestId("graph-body");
     expect([...body.children].map((box) => box.getAttribute("data-slot") ?? box.getAttribute("data-testid"))).toEqual([
       "graph-head",
+      "graph-alerts",
+      "graph-legend",
       "graph-panel",
       "dock-track",
     ]);

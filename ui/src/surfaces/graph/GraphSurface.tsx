@@ -77,7 +77,9 @@ export function GraphSurface() {
             live={fleet.live}
             activity={fleet.activity}
             onLive={fleet.onLive}
-            stamp={fleet.stamp}
+            readout={fleet.readout}
+            stampTitle={fleet.stampTitle}
+            gap={fleet.gap}
             ticks={fleet.ticks}
             ends={fleet.ends}
           />

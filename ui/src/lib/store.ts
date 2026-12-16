@@ -2253,6 +2253,11 @@ interface WorkspaceState {
   fleetView: FleetView;
   fleetSelection: string | null;
   /**
+   * The Role the Agents surface is narrowed to (spec 010 T041). The Graph's Roles inspector
+   * sets it while Agents is unmounted. Not persisted, so a fresh launch shows every Thread.
+   */
+  agentsRoleFilter: { id: string; name: string } | null;
+  /**
    * The Thread a Replay is playing, or null (spec 017 US4). A new object per press, so a second
    * Replay of the same Thread starts the playhead from zero again. The track draws this Thread
    * alone until the playhead is on the present, which ends it.
@@ -3404,6 +3409,8 @@ interface WorkspaceActions {
   setFleetView: (view: FleetView) => void;
   /** Open the inspector on a node, or shut it with null. */
   setFleetSelection: (id: string | null) => void;
+  /** Agents can clear the filter with null without a trip back to the Graph. */
+  setAgentsRoleFilter: (filter: { id: string; name: string } | null) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -5518,6 +5525,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   codeMapGeneration: 0,
   fleetView: "trace",
   fleetSelection: null,
+  agentsRoleFilter: null,
   fleetReplay: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
@@ -5734,6 +5742,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
   setFleetSelection: (fleetSelection) => set({ fleetSelection }),
+  setAgentsRoleFilter: (agentsRoleFilter) => set({ agentsRoleFilter }),
 
   toggleInspector: () => {
     const state = get();

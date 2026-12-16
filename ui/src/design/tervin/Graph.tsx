@@ -41,6 +41,7 @@ import {
   type FitTransform,
   type GraphClusterInput,
   type GraphEdgeInput,
+  type GraphEdgeKind,
   type GraphNodeInput,
   type GraphView,
   type LaidNode,
@@ -91,6 +92,21 @@ export const SVG_NODE_CEILING = 200;
 const STATE_ROOM = 16;
 
 const STATE_WORD = { running: "Running", waiting: "Waiting" } as const;
+
+/**
+ * Each observed kind of edge by its dash (spec 010 T027). The theme has no cyan, amber or violet
+ * (T067), so the pattern and the word in the line's title are what tell a call from a gate.
+ * `handoff` keeps the 8 and 6 the flow loop's 28-unit offset was cut for, the only kind that is
+ * ever live; the rest only need to differ from it and from each other.
+ */
+const EDGE_DASH: Record<GraphEdgeKind, string> = {
+  handoff: "[stroke-dasharray:8_6]",
+  calls: "[stroke-dasharray:12_4]",
+  gate: "[stroke-dasharray:4_5]",
+  blocked: "[stroke-dasharray:2_4]",
+  spawn: "[stroke-dasharray:10_3_2_3]",
+  join: "[stroke-dasharray:1_5]",
+};
 
 /**
  * One wheel step out and in, and how far from the fit the zoom may go (spec 010 FR-009, the
@@ -364,41 +380,38 @@ export function Graph({
               </g>
             ))}
             {laid.edges.map((edge) => (
-              <g key={`${edge.from}->${edge.to}`}>
-                <path
-                  data-slot="graph-edge"
-                  // `data-live` and not a class: the flow loop and the running stroke are
-                  // both keyed on it, and it is the one selector a loop may be read from.
-                  data-live={edge.live ? "" : undefined}
-                  className={cn(
-                    "fill-none stroke-muted-foreground stroke-2 opacity-60 [stroke-dasharray:4_5] [stroke-linecap:round]",
-                    "data-[live]:stroke-primary data-[live]:opacity-100 data-[live]:[stroke-dasharray:8_6] data-[live]:animate-[edge-flow_1.2s_linear_infinite]",
-                  )}
-                  d={edge.d}
-                  markerEnd={`url(#${edge.live ? "graph-arrow-live" : "graph-arrow"})`}
-                >
-                  {/* A map has dozens of edges, so its words are the line's title, not text on it. */}
-                  {code && <title>{edge.label}</title>}
-                </path>
-                {!code && (
-                  <text
-                    data-slot="graph-edge-label"
-                    className="fill-muted-foreground text-xs"
-                    x={edge.labelX}
-                    y={edge.labelY}
-                    textAnchor="middle"
-                  >
-                    {edge.label}
-                  </text>
+              <path
+                key={`${edge.from}->${edge.to}`}
+                data-slot="graph-edge"
+                data-kind={edge.kind}
+                // `data-live` and not a class: the flow loop and the running stroke are
+                // both keyed on it, and it is the one selector a loop may be read from.
+                data-live={edge.live ? "" : undefined}
+                className={cn(
+                  "fill-none stroke-muted-foreground stroke-2 opacity-60 [stroke-linecap:round]",
+                  edge.kind ? EDGE_DASH[edge.kind] : "[stroke-dasharray:4_5] data-[live]:[stroke-dasharray:8_6]",
+                  "data-[live]:stroke-primary data-[live]:opacity-100 data-[live]:animate-[edge-flow_1.2s_linear_infinite]",
                 )}
-              </g>
+                d={edge.d}
+                markerEnd={`url(#${edge.live ? "graph-arrow-live" : "graph-arrow"})`}
+              >
+                {/* The word is the line's title and never text on it (D:1233): a word on a
+                    line is a pill over the next node's caption once there are more than a few. */}
+                <title>{edge.label}</title>
+              </path>
             ))}
             {laid.nodes.map((node) => (
               <g
                 key={node.id}
                 data-slot="graph-node"
                 data-state={node.state}
-                className={cn("group outline-none", !preview && !node.inert && "cursor-pointer")}
+                data-flag={node.flag}
+                className={cn(
+                  "group outline-none",
+                  !preview && !node.inert && "cursor-pointer",
+                  // The view's filter: faint, and still a control, so a dimmed node can be read.
+                  node.dim && "opacity-25",
+                )}
                 {...(!preview && !node.inert && {
                   role: "button",
                   tabIndex: 0,
@@ -423,6 +436,20 @@ export function Graph({
                     grow={5}
                     data-slot="graph-node-selected"
                     className="fill-none stroke-foreground [stroke-width:1.5]"
+                  />
+                )}
+                {/* A flag is a dotted ring and the alert row's sentence, never a hue of its own
+                    (T067): in the ink, and destructive only for a deadline, whose request is
+                    about to be answered without anyone (spec 010 T036). */}
+                {node.flag && (
+                  <NodeShape
+                    node={node}
+                    grow={9}
+                    data-slot="graph-node-flag"
+                    className={cn(
+                      "fill-none [stroke-width:1.5] [stroke-dasharray:2_3]",
+                      node.flag === "deadline" ? "stroke-destructive" : "stroke-foreground",
+                    )}
                   />
                 )}
                 {/* A running node rings in the primary colour and glows, because it is

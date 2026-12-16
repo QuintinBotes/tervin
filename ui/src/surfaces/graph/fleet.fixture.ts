@@ -140,3 +140,39 @@ export function syntheticFleet(n: number): ThreadView[] {
     });
   });
 }
+
+/** A stored Role (`role_list`), as the Roles view folds Threads under it (spec 010 T039). */
+export function role(over: Partial<api.Role> = {}): api.Role {
+  return {
+    id: "role_coder",
+    project_root: "/proj",
+    name: "Coder",
+    colour: "",
+    glyph: "coder",
+    default_mode: "single_agent",
+    instructions: "",
+    handoff_rules: [],
+    subagent_policy: "",
+    ...over,
+  } as api.Role;
+}
+
+/** A request held for a person (`rules_pending`), naming the Thread that asked. */
+export function approval(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
+  return {
+    id: "req_one",
+    action: "git push",
+    kind: "command",
+    cwd: "/proj",
+    host: "local",
+    thread_id: "thr_one",
+    actor: "claude-code",
+    risk: { level: "high", reasons: [], enforceable: true },
+    reason: "pushes to a remote",
+    interceptable: true,
+    holds_until: null,
+    created_at: AT,
+    available_scopes: [],
+    ...over,
+  } as unknown as api.ApprovalRequest;
+}

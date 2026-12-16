@@ -11,8 +11,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatDuration, formatElapsed } from "../../lib/time";
 import type { ThreadView } from "../../lib/store";
-import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
-import { event, sealedRun, spec, syntheticFleet, task, thread } from "./fleet.fixture";
+import { STALL_AFTER_MS, deriveFleet, inspectorRows, type FleetInput } from "./fleet";
+import { approval, event, role, sealedRun, spec, syntheticFleet, task, thread } from "./fleet.fixture";
 
 const NONE: FleetInput = {
   threads: [],
@@ -23,6 +23,8 @@ const NONE: FleetInput = {
   costs: {},
   now: Date.parse("2026-01-01T00:00:00Z"),
   cut: null,
+  roles: [],
+  approvals: [],
 };
 
 /** A tool call as both adapters write it: `tool.requested`, and `tool.completed` when it ends. */
@@ -282,8 +284,9 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
       expect(fleet.edges, view).toEqual([]);
       // Boxed together in Trace, where a box is a Task; the Threads view's is a Spec, which
       // this Task has none of, and Roles draws none.
+      // Roles folds by stored Role (T039), and these two Threads were launched under none.
       expect(fleet.nodes.map((node) => node.cluster), view).toEqual(
-        view === "trace" ? ["task_one", "task_one"] : [undefined, undefined],
+        view === "trace" ? ["task_one", "task_one"] : view === "roles" ? [] : [undefined, undefined],
       );
     }
   });
@@ -308,7 +311,7 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
         events: [event("thread.started"), event("thread.failed", "2026-01-01T00:02:00Z")],
       }),
     ];
-    for (const view of ["trace", "threads", "roles"] as const) {
+    for (const view of ["trace", "threads"] as const) {
       const fleet = deriveFleet({ ...NONE, view, threads, cut });
       expect(fleet.nodes.filter((node) => node.state === "running"), view).toEqual([]);
       expect(fleet.edges.filter((edge) => edge.live), view).toEqual([]);
@@ -648,5 +651,342 @@ describe("scale (spec 010 T048)", () => {
     expect(trace.nodes).toHaveLength(1000);
     expect(trace.edges).toHaveLength(500);
     expect(new Set(trace.nodes.map((node) => node.thread)).size).toBe(500);
+  });
+});
+
+/** A request for permission, as every adapter writes it: `permission.requested`. */
+function asked(id: string, ts = "2026-01-01T00:00:03Z", interceptable = true) {
+  return event("permission.requested", ts, {
+    request_id: id,
+    action: "git push",
+    risk: { level: "high", reasons: [], enforceable: interceptable },
+    interceptable,
+  });
+}
+/** The answer to one, naming it or not. */
+function answered(type: "permission.granted" | "permission.denied", id: string | null, ts = "2026-01-01T00:00:05Z") {
+  return event(type, ts, {
+    ...(id !== null && { request_id: id }),
+    action: "git push",
+    authority: "user",
+    ...(type === "permission.granted" ? { scope: "once" } : { reason: "not now" }),
+  });
+}
+const gatesOf = (fleet: ReturnType<typeof deriveFleet>) =>
+  fleet.nodes.filter((node) => node.kind === "gate" || node.kind === "you");
+
+describe("gates (spec 010 T025)", () => {
+  it("a_permission_request_is_a_gate_joined_to_the_agent_that_was_asked", () => {
+    const threads = [thread({ events: [event("thread.started"), asked("r1"), answered("permission.denied", "r1")] })];
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads });
+    expect(gatesOf(fleet)).toMatchObject([
+      { id: "thr_one:gate:r1", thread: "thr_one", kind: "gate", tag: "gate", caption: "refused" },
+    ]);
+    expect(fleet.edges).toEqual([{ from: "thr_one", to: "thr_one:gate:r1", label: "deferred", kind: "gate" }]);
+    // Trace alone draws what a Thread did.
+    expect(gatesOf(deriveFleet({ ...NONE, view: "threads", threads }))).toEqual([]);
+  });
+
+  it("no_line_joins_a_gate_to_a_tool_because_no_event_names_both", () => {
+    // `permission.requested` carries no `tool_use_id` (T007): the gate hangs off the agent.
+    const threads = [
+      thread({ events: [event("thread.started"), requested("t1", "git push"), asked("r1"), answered("permission.denied", "r1")] }),
+    ];
+    const edges = deriveFleet({ ...NONE, view: "trace", threads }).edges;
+    expect(edges.filter((edge) => edge.to === "thr_one:gate:r1").map((edge) => edge.from)).toEqual(["thr_one"]);
+    expect(edges.some((edge) => edge.from.includes(":tool:") && edge.to.includes(":gate:"))).toBe(false);
+  });
+
+  it("an_open_request_is_drawn_waiting_with_no_verdict_yet", () => {
+    const threads = [thread({ state: "waiting_for_permission", events: [event("thread.started"), asked("r1")] })];
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads });
+    // A state and a word, never a colour: the node says Waiting under its dashed ring (T066).
+    expect(gatesOf(fleet)).toMatchObject([{ kind: "you", tag: "Q", caption: "decision open", state: "waiting" }]);
+    expect(fleet.edges).toEqual([
+      { from: "thr_one", to: "thr_one:gate:r1", label: "no verdict yet", kind: "blocked" },
+    ]);
+    const node = gatesOf(fleet)[0]!;
+    expect(inspectorRows(threads[0]!, node, [], []).find((row) => row.label === "Verdict")).toEqual({
+      label: "Verdict",
+      value: "pending",
+      absent: true,
+    });
+    // A request this window holds and no event has drawn yet is the same open gate.
+    const held = deriveFleet({
+      ...NONE,
+      view: "trace",
+      threads: [thread({ state: "waiting_for_permission", events: [event("thread.started")] })],
+      approvals: [approval()],
+    });
+    expect(gatesOf(held)).toMatchObject([{ id: "thr_one:gate:req_one", kind: "you", state: "waiting" }]);
+  });
+
+  it("a_gate_says_refused_or_allowed_from_the_answer_that_carried_its_request_id", () => {
+    const threads = [
+      thread({
+        events: [
+          event("thread.started"),
+          asked("r1"),
+          asked("r2", "2026-01-01T00:00:04Z"),
+          answered("permission.granted", "r1"),
+          answered("permission.denied", "r2", "2026-01-01T00:00:06Z"),
+        ],
+      }),
+    ];
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads });
+    expect(gatesOf(fleet).map((node) => [node.id, node.caption])).toEqual([
+      ["thr_one:gate:r1", "allowed"],
+      ["thr_one:gate:r2", "refused"],
+    ]);
+    const rows = inspectorRows(threads[0]!, gatesOf(fleet)[1]!, [], []);
+    expect(rows.find((row) => row.label === "Verdict")?.value).toBe("refused");
+    expect(rows.find((row) => row.label === "Answered in")?.value).toBe("2.0s");
+  });
+
+  it("an_answer_with_no_request_id_closes_no_gate", () => {
+    const threads = [thread({ events: [event("thread.started"), asked("r1"), answered("permission.denied", null)] })];
+    const [gate] = gatesOf(deriveFleet({ ...NONE, view: "trace", threads }));
+    expect(gate!.caption).not.toBe("refused");
+    // Not waiting on you either: the Thread is working, so the record says only that no
+    // verdict was written down.
+    expect(gate).toMatchObject({ kind: "gate", caption: "no verdict recorded" });
+  });
+
+  it("a_request_tervin_could_only_watch_reads_observed", () => {
+    // FR-015: no gate word where Tervin could not intercept, whatever answer followed.
+    const threads = [
+      thread({ events: [event("thread.started"), asked("r1", undefined, false), answered("permission.granted", "r1")] }),
+    ];
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads });
+    const [gate] = gatesOf(fleet);
+    expect(gate).toMatchObject({ kind: "gate", caption: "observed" });
+    expect(inspectorRows(threads[0]!, gate!, [], []).find((row) => row.label === "Verdict")?.value).toBe("observed");
+  });
+});
+
+describe("a scrubbed graph (spec 010 T047)", () => {
+  it("a_tool_or_gate_that_had_not_happened_yet_is_absent_from_a_scrubbed_graph", () => {
+    const threads = [
+      thread({
+        events: [
+          event("thread.started"),
+          requested("t1", "cargo test", "2026-01-01T00:00:10Z"),
+          asked("r1", "2026-01-01T00:00:20Z"),
+          answered("permission.denied", "r1", "2026-01-01T00:00:40Z"),
+        ],
+      }),
+    ];
+    const at = (ts: string) => deriveFleet({ ...NONE, view: "trace", threads, cut: Date.parse(ts) });
+    expect(at("2026-01-01T00:00:05Z").nodes.map((node) => node.id)).toEqual(["thr_one"]);
+    expect(gatesOf(at("2026-01-01T00:00:15Z"))).toEqual([]);
+    // Asked by the playhead and not yet answered by it: open as of then, and not refused.
+    expect(gatesOf(at("2026-01-01T00:00:30Z")).map((node) => node.caption)).not.toContain("refused");
+    expect(gatesOf(at("2026-01-01T00:00:50Z")).map((node) => node.caption)).toEqual(["refused"]);
+    // A request held now is not on a graph of the past.
+    expect(
+      gatesOf(deriveFleet({ ...NONE, view: "trace", threads, approvals: [approval()], cut: Date.parse("2026-01-01T00:00:05Z") })),
+    ).toEqual([]);
+  });
+});
+
+describe("flags (spec 010 T033 to T035)", () => {
+  const start = Date.parse("2026-01-01T00:00:00Z");
+  const iso = (ms: number) => new Date(start + ms).toISOString();
+  const flagged = (fleet: ReturnType<typeof deriveFleet>) =>
+    fleet.nodes.filter((node) => node.flag).map((node) => [node.id, node.flag, node.alert]);
+
+  it("a_running_thread_silent_for_longer_than_the_bound_is_stalled_by_the_age_of_its_last_event_of_any_kind", () => {
+    const now = start + 4 * 60_000 + 2_000;
+    // The last event is a read, which is no milestone: any event counts as a sign of life.
+    const threads = [thread({ events: [event("thread.started"), event("file.read", iso(0))] })];
+    for (const view of ["trace", "threads"] as const) {
+      expect(flagged(deriveFleet({ ...NONE, view, threads, now })), view).toEqual([
+        ["thr_one", "stalled", "fix the flaky auth test has produced no output for 4m 02s. Nothing failed."],
+      ]);
+    }
+    // Inside the bound, nothing.
+    expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now: start + STALL_AFTER_MS }))).toEqual([]);
+    // Scrubbed, a flag would be about the present under a picture of the past.
+    expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now, cut: start }))).toEqual([]);
+  });
+
+  it("a_thread_streaming_messages_is_never_stalled", () => {
+    const now = start + 10 * 60_000;
+    const threads = [
+      thread({ events: [event("thread.started"), event("agent.message", iso(10 * 60_000 - 1_000), { text: "still going" })] }),
+    ];
+    expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now }))).toEqual([]);
+  });
+
+  it("a_finished_thread_is_never_stalled", () => {
+    const now = start + 60 * 60_000;
+    for (const state of ["completed", "failed", "waiting_for_permission"] as const) {
+      const threads = [thread({ state, events: [event("thread.started")] })];
+      expect(flagged(deriveFleet({ ...NONE, view: "threads", threads, now })), state).toEqual([]);
+    }
+  });
+
+  it("the_stall_sentence_blames_a_tool_only_while_one_is_open_and_no_request_is", () => {
+    const now = start + 5 * 60_000;
+    const alert = (events: ReturnType<typeof event>[]) =>
+      deriveFleet({ ...NONE, view: "trace", threads: [thread({ events })], now }).nodes.find((node) => node.id === "thr_one")!
+        .alert;
+    expect(alert([event("thread.started"), requested("t1", "sleep 999", iso(0))])).toBe(
+      "fix the flaky auth test has produced no output for 5m 00s. Nothing failed; it is waiting on a tool that is waiting on nothing.",
+    );
+    expect(alert([event("thread.started"), requested("t1", "sleep 999", iso(0)), asked("r1", iso(0))])).toBe(
+      "fix the flaky auth test has produced no output for 5m 00s. Nothing failed.",
+    );
+  });
+
+  it("a_tool_open_longer_than_the_bound_and_every_completed_one_is_the_bottleneck", () => {
+    const now = start + 10 * 60_000;
+    const threads = [
+      thread({
+        events: [
+          event("thread.started"),
+          requested("t1", "cargo build", iso(0)),
+          completed("t1", false, 60_000, iso(60_000)),
+          requested("t2", "cargo test", iso(4 * 60_000)),
+          // A sign of life, so the agent is not stalled and the tool is the one named.
+          event("agent.message", iso(10 * 60_000 - 1_000), { text: "waiting on the tests" }),
+        ],
+      }),
+    ];
+    expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now }))).toEqual([
+      ["thr_one:tool:t2", "bottleneck", "cargo has been open for 6m 00s, 6 times the longest call that finished."],
+    ]);
+    // Inside the bound it is only slow, whatever the others took.
+    expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now: start + 5 * 60_000 }))).toEqual([]);
+  });
+
+  it("the_ratio_is_named_only_when_a_completed_span_exists_to_divide_by", () => {
+    const now = start + 3 * 60_000;
+    const threads = [
+      thread({
+        events: [
+          event("thread.started"),
+          requested("t1", "cargo test", iso(0)),
+          event("agent.message", iso(3 * 60_000 - 1_000), { text: "." }),
+        ],
+      }),
+    ];
+    expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now }))).toEqual([
+      ["thr_one:tool:t1", "bottleneck", "cargo has been open for 3m 00s, and no call on this Thread has finished to compare it with."],
+    ]);
+  });
+
+  it("a_held_request_is_flagged_with_the_time_its_own_holds_until_leaves", () => {
+    const now = start + 1_000;
+    const threads = [thread({ state: "waiting_for_permission", events: [event("thread.started")] })];
+    const held = approval({ holds_until: iso(3_500) });
+    const [gate] = gatesOf(deriveFleet({ ...NONE, view: "trace", threads, approvals: [held], now }));
+    expect(gate).toMatchObject({ flag: "deadline" });
+    expect(gate!.alert).toContain("3.5 seconds");
+    const rows = inspectorRows(threads[0]!, gate!, [], [], [held], now);
+    expect(rows.find((row) => row.label === "Deadline")?.value).toBe("held about 3.5 seconds");
+  });
+
+  it("the_deadline_figure_is_read_from_the_request_and_never_written_as_a_literal", () => {
+    const threads = [thread({ state: "waiting_for_permission", events: [event("thread.started")] })];
+    const alertFor = (holdMs: number) =>
+      gatesOf(deriveFleet({ ...NONE, view: "trace", threads, approvals: [approval({ holds_until: iso(holdMs) })], now: start }))[0]!
+        .alert;
+    expect(alertFor(7_000)).toContain("7 seconds");
+    expect(alertFor(60_000)).toContain("60 seconds");
+    const source = readFileSync(new URL("./fleet.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/3\.5|HOLD_BUDGET/);
+  });
+
+  it("a_request_with_no_holds_until_waits_indefinitely_and_is_not_flagged", () => {
+    const threads = [thread({ state: "waiting_for_permission", events: [event("thread.started")] })];
+    const open = approval({ holds_until: null });
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads, approvals: [open] });
+    expect(flagged(fleet)).toEqual([]);
+    const rows = inspectorRows(threads[0]!, gatesOf(fleet)[0]!, [], [], [open], NONE.now);
+    expect(rows.find((row) => row.label === "Deadline")?.value).toBe("waits for your answer");
+  });
+});
+
+describe("the Roles view (spec 010 T039, T040, T058)", () => {
+  const coder = role();
+  const tester = role({ id: "role_tester", name: "Tester", glyph: "tester" });
+  const as = (r: ReturnType<typeof role>) => ({ id: r.id, name: r.name, glyph: r.glyph, colour: r.colour });
+
+  it("the_roles_view_is_one_circle_per_stored_role", () => {
+    const threads = [thread({ role: as(coder) }), thread({ id: "thr_two", runtimeId: "codex", role: as(coder) })];
+    const fleet = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder, tester] });
+    expect(fleet.nodes).toMatchObject([
+      { id: "role:role_coder", role: "Coder", glyph: "coder", caption: "2 agents", tag: "CC+" },
+      // A stored Role nobody has launched as is still a role, with none behind it.
+      { id: "role:role_tester", role: "Tester", glyph: "tester", caption: "0 agents", tag: "none", state: "idle" },
+    ]);
+    expect(fleet.clusters).toEqual([]);
+  });
+
+  it("a_thread_with_no_role_is_in_no_node", () => {
+    // R5: no stand-in bucket. A Role deleted since the launch is not a stored Role either.
+    const gone = role({ id: "role_gone", name: "Gone" });
+    const threads = [thread(), thread({ id: "thr_two", role: as(gone) }), thread({ id: "thr_three", role: as(coder) })];
+    const fleet = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder] });
+    expect(fleet.nodes.map((node) => [node.id, node.caption])).toEqual([["role:role_coder", "1 agent"]]);
+  });
+
+  it("a_role_says_waiting_while_any_of_its_threads_waits_on_you", () => {
+    const threads = [
+      thread({ role: as(coder) }),
+      thread({ id: "thr_two", state: "waiting_for_permission", role: as(coder) }),
+    ];
+    const [node] = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder] }).nodes;
+    expect(node).toMatchObject({
+      state: "waiting",
+      caption: "2 agents · 1 waiting",
+      flag: "waiting",
+      alert: "Coder has a decision open. Work behind this role does not move until you answer.",
+    });
+    // Scrubbed, nothing is ringed: the fold is a moment in the past too.
+    const scrubbed = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder], cut: NONE.now });
+    expect(scrubbed.nodes.map((n) => n.state)).toEqual(["idle"]);
+    expect(scrubbed.nodes[0]!.flag).toBeUndefined();
+  });
+
+  it("no_line_joins_two_roles_until_a_handoff_names_both_threads", () => {
+    const threads = [
+      thread({ role: as(coder) }),
+      thread({ id: "thr_two", role: as(tester), events: [event("thread.started")] }),
+    ];
+    expect(deriveFleet({ ...NONE, view: "roles", threads, roles: [coder, tester] }).edges).toEqual([]);
+  });
+
+  it("two_roles_are_joined_by_the_number_of_handoffs_recorded_between_their_threads", () => {
+    const threads = [
+      thread({ state: "completed", role: as(coder) }),
+      thread({ id: "thr_two", state: "completed", role: as(tester), events: [receipt("thr_one")] }),
+      thread({ id: "thr_three", state: "completed", role: as(tester), events: [receipt("thr_one")] }),
+      // Within one role, and from a Thread under no role: neither is a line between two roles.
+      thread({ id: "thr_four", state: "completed", role: as(coder), events: [receipt("thr_one")] }),
+      thread({ id: "thr_five", state: "completed", events: [receipt("thr_two")] }),
+    ];
+    const fleet = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder, tester] });
+    expect(fleet.edges).toEqual([
+      { from: "role:role_coder", to: "role:role_tester", label: "2 handoffs", kind: "handoff", live: false },
+    ]);
+  });
+
+  it("a_role_meter_says_how_many_of_its_threads_reported", () => {
+    const now = Date.parse("2026-01-01T00:01:00Z");
+    const threads = [
+      thread({ role: as(coder) }),
+      thread({ id: "thr_two", role: as(coder) }),
+      thread({ id: "thr_three", role: as(coder) }),
+    ];
+    const costs = {
+      thr_one: [{ delta: 3_000, at: now - 12_000 }],
+      thr_two: [{ delta: 900, at: now - 30_000 }],
+    };
+    const [node] = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder, tester], costs, now }).nodes;
+    expect(node!.meter).toBe("3,900 tok last turn, 2 of 3 reporting");
+    const [none] = deriveFleet({ ...NONE, view: "roles", threads, roles: [coder], now }).nodes;
+    expect(none!.meter).toBe("no tokens reported");
   });
 });
