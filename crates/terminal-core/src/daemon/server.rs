@@ -685,17 +685,13 @@ impl Supervisor {
                 // as ended: `Exited` is already on its way to every subscriber and is
                 // the end of every claim the pane made.
                 self.secure_input.lock().remove(&pane_id);
-                // Reaping frees the pty, the child handle and the threads behind
-                // them; `exits` keeps what a client reattaching later actually
-                // needs, which is the status. Before `Exited` is sent, so an attach by
-                // anyone who has heard it finds the pane finished and is owed no
-                // boundary (#503).
-                self.registry.reap();
+                // This pane's own session first, so an attach by anyone who has heard
+                // `Exited` finds the pane finished and is owed no boundary (#503). Only
+                // its own: dropping another can wait on that pane's child.
+                self.registry.reap_pane(&pane_id);
                 // The fact of the exit outlives the session, but the output does
                 // not: a replay of a finished pane would hold 256 KiB per remembered
                 // exit, which is a quarter of a gigabyte for a daemon at its cap.
-                // After the reap, so an attach that still found the session finds its
-                // output too.
                 self.backlogs.lock().remove(&pane_id);
                 for client in self.subscribers(&pane_id) {
                     client.send_control(&ControlMessage::Exited {
@@ -703,6 +699,10 @@ impl Supervisor {
                         exit_code,
                     });
                 }
+                // Reaping frees the pty, the child handle and the threads behind
+                // them; `exits` keeps what a client reattaching later actually
+                // needs, which is the status.
+                self.registry.reap();
             }
         }
     }
