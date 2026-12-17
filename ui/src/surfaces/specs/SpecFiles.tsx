@@ -271,6 +271,30 @@ function SpecRow({
  * Nothing here edits, approves or answers, because the file is spec-kit's and Tervin writes
  * nothing under `specs/`.
  */
+/** Spec 023: each hop drawn only where a link exists, the tag the last hop's state. */
+function TracePanel({ trace }: { trace: api.TraceRow[] }) {
+  return (
+    <div data-testid="spec-trace" className="flex min-w-0 flex-col gap-2">
+      <div className={`${LABEL} ${LINE_INSET}`}>Traceability</div>
+      {trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY}</p>}
+      {trace.map((row) => {
+        const drawn = traceLine(row);
+        return (
+          <div key={row.requirement_id} data-testid="trace-row" className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}>
+            <Badge variant="outline" className={drawn.met ? "text-success" : "text-muted-foreground"}>
+              {drawn.tag}
+            </Badge>
+            <div className="flex min-w-0 flex-col">
+              <span className="font-mono text-xs whitespace-pre-wrap select-text">{drawn.line}</span>
+              <span className={NOTE}>{drawn.sub}</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
   return (
     <div data-testid="feature-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
@@ -294,6 +318,8 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
           ))}
         </div>
       )}
+      {/* Spec 023 T014: FR lines are the requirements; a feature with none draws no panel. */}
+      {detail.trace.length > 0 && <TracePanel trace={detail.trace} />}
       {detail.tasks_md && <TasksMd specs={specs} file={detail.tasks_md} />}
       {detail.read_problem !== null && (
         <span className={`${LINE_INSET} ${NOTE}`}>{detail.read_problem}</span>
@@ -427,25 +453,7 @@ function SpecDetailPanel({
         </div>
       )}
 
-      {/* Spec 023: each hop drawn only where a link exists, the tag the last hop's state. */}
-      <div data-testid="spec-trace" className="flex min-w-0 flex-col gap-2">
-        <div className={`${LABEL} ${LINE_INSET}`}>Traceability</div>
-        {detail.trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY}</p>}
-        {detail.trace.map((row) => {
-          const drawn = traceLine(row);
-          return (
-            <div key={row.requirement_id} data-testid="trace-row" className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}>
-              <Badge variant="outline" className={drawn.met ? "text-success" : "text-muted-foreground"}>
-                {drawn.tag}
-              </Badge>
-              <div className="flex min-w-0 flex-col">
-                <span className="font-mono text-xs whitespace-pre-wrap select-text">{drawn.line}</span>
-                <span className={NOTE}>{drawn.sub}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <TracePanel trace={detail.trace} />
 
       {detail.questions.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">

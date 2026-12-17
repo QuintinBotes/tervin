@@ -197,6 +197,24 @@ describe("a spec-kit feature in the list", () => {
     ]);
   });
 
+  it("draws_its_fr_lines_in_the_traceability_panel_and_no_panel_without_one", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        trace: [{
+          requirement_id: "FR-001", text: "It MUST retry.", criterion_ids: [], task_keys: [],
+          test_keys: [], tag: "Open", sub: "no criterion names FR-001",
+        }],
+      }),
+    );
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    const panel = container.querySelector('[data-testid="feature-detail"] [data-testid="spec-trace"]')!;
+    expect(panel.textContent).toContain("FR-001 It MUST retry.  ->  no criterion  ->  no Task  ->  not written");
+  });
+
   it("imports_its_tasks_and_says_what_was_filed_and_what_was_not", async () => {
     const read = vi.spyOn(api, "specRead").mockResolvedValue(
       detail({
