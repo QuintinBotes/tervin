@@ -2216,3 +2216,49 @@ reads and clears them once a second. A frame is late when its gap is over twice 
 of the first second of drawing; a gap over a second is the output pausing and starts a new
 run. With nothing drawn the card says "Idle, nothing to measure." No number is recorded here
 yet: jsdom cannot paint, so the count is read in the real window (016 T078), not by a test.
+
+## Project search at 50,000 passages (spec 014)
+
+Spec 014's search reads a project's text into `knowledge.sqlite3` and answers by words (FTS5,
+`bm25`), and, with an embedder chosen, by the cosine of 384-float vectors scanned in Rust and
+fused with the words' ranks. The bench states the budget: the palette asks after each 150 ms pause
+in typing, so a query over **50 ms** is one a person waits on, before the embedder's own round
+trip. Measured on 17 December 2026.
+
+### How it was measured
+
+`crates/file-index/benches/knowledge.rs`:
+
+```sh
+cargo bench -p file-index --bench knowledge
+```
+
+A tree of 5,000 files in 50 folders, each 400 lines of five words drawn from sixteen, written to a
+temporary directory: 50,000 forty-line passages. The first index of the whole tree is timed once,
+since that is what a first reindex does. Each passage is then given a 384-float vector from a
+seeded generator, the size `bge-small-en` and `all-MiniLM-L6-v2` make, and the query is
+another. Criterion, 20 samples each. Release profile, Rust 1.100.1, bundled SQLite, Apple M5 Max,
+64 GB, macOS 27.2.1, with a load average of 11 from other builds on the machine.
+
+### The readings
+
+| | reading |
+|---|---|
+| a first index, from disk | 50,000 passages from 5,000 files in 1.3 s: 38,000 passages a second |
+| `fts`, "walrus parser", 20 passages | 51 ms (49–53) |
+| the cosine scan, 20 nearest | 94 ms (92–97) |
+| `fused`: both, then reciprocal rank fusion | 238 ms (213–265) |
+
+**The cosine scan misses the budget**, by about twice, and so does the fused answer. The words'
+query sits at it, because two words drawn from sixteen match nearly every passage, which is the
+worst case `bm25` has. As T013 says, no native extension is added here: `sqlite-vec`, or a scan
+that does not decode every row's blob, is task T042 in `specs/014-knowledge-memory/tasks.md`.
+A project of a few thousand passages is under the budget by the same arithmetic, linear in rows.
+
+### What none of this covers
+
+- **The embedder.** Its round trip for the query is added to every fused search and was not
+  measured; a local model answers in tens of milliseconds, a remote one in whatever its network
+  takes.
+- **An idle machine.** The load average was 11, so the readings are an upper estimate.
+- **The window.** The time from a keystroke to rows on screen was not taken.

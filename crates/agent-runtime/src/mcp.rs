@@ -226,7 +226,7 @@ impl McpServer {
 }
 
 /// `localhost` or a loopback address, by the whole name a parsed URL reports.
-fn is_loopback(host: &str) -> bool {
+pub(crate) fn is_loopback(host: &str) -> bool {
     use std::net::IpAddr;
     let name = host.strip_suffix('.').unwrap_or(host);
     name.eq_ignore_ascii_case("localhost")

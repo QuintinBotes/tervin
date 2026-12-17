@@ -173,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Sixteen rows, ten of which reach something. Two of them are the ones spec 19.5's survey
+/// Seventeen rows, eleven of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -210,7 +210,25 @@ struct Site {
 ///
 /// The fifteenth is #176's HTTP MCP configuration. Tervin checks the URL with `reqwest`
 /// and the ACP agent makes the connection.
+///
+/// The seventeenth is spec 014's embedder, the one route that sends a project's file text:
+/// only to the embedder a person chose for that project, and to one off this machine only
+/// after they saw the folders it would be sent.
 const OUTBOUND: &[Site] = &[
+    Site {
+        path: "crates/agent-runtime/src/local/embeddings.rs",
+        constructs: &["reqwest"],
+        reaches: "the embedder the person chose for one project in Diagnostics, Project \
+                  search, on `POST /v1/embeddings`: a model on this machine (a loopback \
+                  address), or a remote one, which is sent nothing until the person has seen \
+                  the project's folders listed and said yes, and nothing again once a folder \
+                  they did not see appears. On a reindex, the one the startup walk begins \
+                  among them, and on a search from the window; never on a timer.",
+        carries: "the model id and the text of the passages of that project's files that \
+                  have no vector yet (never a Thread's transcript), or the words of one \
+                  search; and the key from the variable the person named, where they named \
+                  one. No path, no project name, no environment.",
+    },
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
         constructs: &["reqwest"],
@@ -800,9 +818,25 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 17] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    const NUMERAL: [&str; 18] = [
+        "Zero",
+        "One",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        "Six",
+        "Seven",
+        "Eight",
+        "Nine",
+        "Ten",
+        "Eleven",
+        "Twelve",
+        "Thirteen",
+        "Fourteen",
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
