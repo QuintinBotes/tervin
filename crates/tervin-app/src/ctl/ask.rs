@@ -509,14 +509,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             return not_sent(why);
         }
         let at = tervin_core::now();
-        let dispatch = deps.origins.dispatched_by_external(
-            &d.tool,
-            text,
-            &d.cwd,
-            &d.pane_id,
-            Some(&recorded),
-            at,
-        );
+        let dispatch = deps.dispatched(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
         let wrote = (deps.pane_write)(&d.pane_id, &bytes);
         let withdrawn = match wrote {
             Ok(()) => {
@@ -657,6 +650,7 @@ mod tests {
             open_tab: Arc::new(|_| {}),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            nonces: super::super::Nonces::default(),
             deny: Arc::new(|_, _| json!({ "result": "unknown" })),
             resolved: Arc::new(|_, _| {}),
             asks: Arc::new(Asks::new(

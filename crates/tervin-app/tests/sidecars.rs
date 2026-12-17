@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tervin_app::ctl;
 use tervin_app::sidecar::{self, SidecarRow, Started};
 use tervin_app::state::AppState;
@@ -145,13 +145,11 @@ impl Drop for Project {
 }
 
 /// A connected caller: one stream, one JSON object per line each way.
-#[allow(dead_code)] // the socket tests follow in T010
 struct Client {
     write: UnixStream,
     read: BufReader<UnixStream>,
 }
 
-#[allow(dead_code)]
 impl Client {
     fn connect_to(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).expect("could not connect");
@@ -723,5 +721,220 @@ fn a_change_consented_to_while_it_runs_still_stops_the_run_started_for_the_old_b
     );
     project.consent();
     until("the old run to stop", || !alive(pid));
+    project.reap();
+}
+
+impl Project {
+    /// A real `/bin/sh` on a real PTY, registered as `pty_spawn` registers one, and what it
+    /// has printed so far.
+    fn open_shell(&self) -> (String, Arc<Mutex<String>>) {
+        let pane_id = tervin_core::PaneId::new();
+        let cwd = self.root().display().to_string();
+        let builder = block_engine::BlockBuilder::new(
+            pane_id.clone(),
+            tervin_core::SessionId::new(),
+            cwd.clone(),
+            self.state.spill_dir.clone(),
+        );
+        self.state.open_pane(
+            pane_id.clone(),
+            tervin_app::state::PaneState {
+                builder,
+                thread_id: None,
+                title: None,
+                exited: false,
+                supervisor_lost: None,
+                window: "main".to_string(),
+            },
+        );
+        let output = Arc::new(Mutex::new(String::new()));
+        let sink = Arc::clone(&output);
+        let mut config =
+            terminal_core::PtyConfig::command(pane_id.clone(), "/bin/sh", Vec::new(), Some(cwd));
+        config.cols = 200;
+        config.rows = 50;
+        self.state
+            .terminals
+            .spawn(
+                config,
+                Arc::new(move |event| {
+                    if let terminal_core::PtyEvent::Chunk(chunk) = event {
+                        sink.lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push_str(&String::from_utf8_lossy(&chunk.bytes));
+                    }
+                }),
+            )
+            .expect("could not spawn /bin/sh on a pty");
+        (pane_id.as_str().to_string(), output)
+    }
+
+    /// The nonce and socket `speaks.sh` was handed, once it has written them.
+    fn handed(&self) -> (String, PathBuf) {
+        until("the sidecar to hand over its nonce", || {
+            !self.read("handed").is_empty()
+        });
+        let handed = self.read("handed");
+        let mut lines = handed.lines();
+        let nonce = lines.next().expect("a nonce").to_string();
+        let socket = PathBuf::from(lines.next().expect("a socket path"));
+        (nonce, socket)
+    }
+
+    fn speaking(&self) -> (String, Client) {
+        self.control_on();
+        self.allow_bin();
+        self.consent();
+        self.start("speaks").expect("started");
+        let (nonce, socket) = self.handed();
+        assert_eq!(nonce.len(), 64, "32 bytes, as hex");
+        assert_eq!(socket, ctl::socket_path());
+        (nonce, Client::connect_to(&socket))
+    }
+}
+
+const SPEAKS_TOML: &str = "[[sidecar]]\nname = \"speaks\"\ncommand = \"bin/speaks.sh\"\n";
+
+#[test]
+fn a_request_with_a_live_nonce_is_recorded_as_that_sidecar() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+
+    // A `tool` it also sends is not who it is: the nonce is.
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane, "text": "echo from-the-sidecar",
+        "submit": true, "tool": "someone-else", "nonce": nonce,
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    until("the command to reach the pane", || {
+        output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains("from-the-sidecar")
+    });
+    let audit = project.audit_actions();
+    assert!(
+        audit
+            .iter()
+            .any(|(actor, action, _)| actor == "sidecar “speaks”"
+                && action == "echo from-the-sidecar"),
+        "{audit:?}"
+    );
+    assert!(!audit
+        .iter()
+        .any(|(actor, _, _)| actor.contains("someone-else")));
+    project.reap();
+}
+
+#[test]
+fn a_request_naming_a_sidecar_without_its_nonce_is_recorded_as_self_reported() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, _output) = project.open_shell();
+    let (_nonce, mut client) = project.speaking();
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane, "text": "echo claimed", "tool": "speaks",
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    let audit = project.audit_actions();
+    assert!(
+        audit
+            .iter()
+            .any(|(actor, action, _)| actor == "external tool “speaks”" && action == "echo claimed"),
+        "{audit:?}"
+    );
+    assert!(!audit
+        .iter()
+        .any(|(actor, action, _)| actor == "sidecar “speaks”" && action == "echo claimed"));
+    project.reap();
+}
+
+#[test]
+fn a_nonce_stops_working_when_its_sidecar_exits() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+    sidecar::stop(&project.state, "speaks");
+    until("it to stop", || !project.row("speaks").running);
+    until("its process to be gone", || {
+        project.state.sidecars.who(&nonce).is_none()
+    });
+
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane, "text": "echo after-the-exit", "nonce": nonce,
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("nonce"),
+        "{reply}"
+    );
+    std::thread::sleep(GRACE);
+    assert!(!output
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains("after-the-exit"));
+    assert!(!project
+        .audit_actions()
+        .iter()
+        .any(|(_, action, _)| action.contains("after-the-exit")));
+    project.reap();
+}
+
+#[test]
+fn a_sidecars_submitted_command_that_is_denied_never_reaches_the_pane() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+    let mut rule = rules_engine::PolicyRule::new(
+        "No deploys",
+        rules_engine::Pattern::Prefix {
+            prefix: "deploy.sh".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    rule.reason = "No deploys from a sidecar.".to_string();
+    project.state.rules.add_rule(rule);
+
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane, "text": "deploy.sh prod", "submit": true,
+        "nonce": nonce,
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    std::thread::sleep(GRACE);
+    assert!(!output
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains("deploy.sh"));
+    let denied: Vec<_> = project
+        .audit_actions()
+        .into_iter()
+        .filter(|(_, action, verdict)| {
+            action == "deploy.sh prod" && verdict.as_deref() == Some("denied")
+        })
+        .collect();
+    assert_eq!(denied.len(), 1, "{denied:?}");
+    assert!(project
+        .audit_actions()
+        .iter()
+        .any(|(actor, action, _)| actor == "sidecar “speaks”" && action == "deploy.sh prod"));
+    project.reap();
+}
+
+#[test]
+fn a_sidecar_asking_for_withheld_fields_is_told_by_disclosure() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    let theirs = client.call(json!({ "verb": "disclosure", "nonce": nonce }));
+    let anyone = client.call(json!({ "verb": "disclosure" }));
+    assert_eq!(theirs["ok"], json!(true), "{theirs}");
+    assert_eq!(theirs, anyone, "a sidecar is told what any caller is told");
     project.reap();
 }

@@ -394,7 +394,32 @@ pub struct CtlDeps {
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
     /// The screens the person attached, each waiting for one `read-screen`.
     pub screens: Arc<screen::Screens>,
+    /// Which sidecar a request's nonce names, and the one this request was found to be from.
+    pub nonces: Nonces,
 }
+
+/// The sidecar nonces the socket honours (spec 041), and whose a request carried.
+///
+/// A request with a `nonce` Tervin handed a running sidecar acts as `sidecar “<name>”`, with the
+/// name Tervin gave the nonce, whatever `tool` it also sent. One with a `nonce` that is not live is
+/// refused whole, never downgraded to a self-report. One with none is as it always was.
+#[derive(Clone, Default)]
+pub struct Nonces {
+    lookup: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    sidecar: Option<String>,
+}
+
+impl Nonces {
+    pub fn new(lookup: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>) -> Self {
+        Self {
+            lookup: Some(lookup),
+            sidecar: None,
+        }
+    }
+}
+
+/// The refusal for a nonce no running sidecar holds.
+pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a sidecar that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
 
 impl CtlDeps {
     /// The production wiring: every closure closes over the one real `AppState`.
@@ -462,6 +487,54 @@ impl CtlDeps {
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
             screens: Arc::clone(&state.screens),
+            nonces: {
+                let sidecars = Arc::clone(state);
+                Nonces::new(Arc::new(move |nonce| sidecars.sidecars.who(nonce)))
+            },
+        }
+    }
+
+    /// Who a request is put to the rules as: the sidecar its nonce names, or `tool`'s self-report.
+    pub(crate) fn context(&self, tool: &str, cwd: impl Into<String>) -> ActionContext {
+        let mut ctx = ActionContext::external(tool, cwd);
+        if let Some(name) = &self.nonces.sidecar {
+            ctx.actor = crate::sidecar::actor(name);
+        }
+        ctx
+    }
+
+    /// File a dispatch to a pane under the sidecar its nonce names, or under `tool`.
+    pub(crate) fn dispatched(
+        &self,
+        tool: &str,
+        command: &str,
+        cwd: &str,
+        pane_id: &str,
+        decision: Option<&str>,
+        at: tervin_core::Timestamp,
+    ) -> u64 {
+        match &self.nonces.sidecar {
+            Some(name) => self
+                .origins
+                .dispatched_by_sidecar(name, command, cwd, pane_id, decision, at),
+            None => self
+                .origins
+                .dispatched_by_external(tool, command, cwd, pane_id, decision, at),
+        }
+    }
+
+    /// These deps, for one request whose line carried `nonce`; an error when it is not live.
+    fn for_nonce(&self, nonce: Option<&str>) -> Result<Self, Value> {
+        let Some(nonce) = nonce else {
+            return Ok(self.clone());
+        };
+        match self.nonces.lookup.as_ref().and_then(|who| who(nonce)) {
+            Some(name) => {
+                let mut deps = self.clone();
+                deps.nonces.sidecar = Some(name);
+                Ok(deps)
+            }
+            None => Err(error(DEAD_NONCE)),
         }
     }
 
@@ -921,19 +994,29 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             continue;
         }
 
-        let response = match serde_json::from_str::<Request>(text) {
-            // A stream rather than an answer, so it keeps the connection (#559).
-            Ok(Request::Watch) => {
-                return watch::serve(&mut reader, &mut write, &deps.blocks.events).await;
-            }
-            Ok(request) => {
-                let deps = deps.clone();
-                // The handlers read SQLite and write to a pty, both blocking; off the
-                // accept loop's worker so a slow disk cannot back up the listener.
-                tokio::task::spawn_blocking(move || handle(request, &deps))
-                    .await
-                    .unwrap_or_else(|_| error("The request could not be handled."))
-            }
+        // The nonce is read off the line before the verb, so every verb takes it (spec 041).
+        let parsed = serde_json::from_str::<Value>(text).and_then(|mut line| {
+            let nonce = line
+                .as_object_mut()
+                .and_then(|fields| fields.remove("nonce"));
+            serde_json::from_value::<Request>(line).map(|request| (request, nonce))
+        });
+        let response = match parsed {
+            Ok((_, Some(nonce))) if !nonce.is_string() => error("`nonce` is a string."),
+            Ok((request, nonce)) => match deps.for_nonce(nonce.as_ref().and_then(Value::as_str)) {
+                Err(refused) => refused,
+                // A stream rather than an answer, so it keeps the connection (#559).
+                Ok(_) if matches!(request, Request::Watch) => {
+                    return watch::serve(&mut reader, &mut write, &deps.blocks.events).await;
+                }
+                Ok(deps) => {
+                    // The handlers read SQLite and write to a pty, both blocking; off the
+                    // accept loop's worker so a slow disk cannot back up the listener.
+                    tokio::task::spawn_blocking(move || handle(request, &deps))
+                        .await
+                        .unwrap_or_else(|_| error("The request could not be handled."))
+                }
+            },
             // Unreadable input is refused by name, never guessed at.
             Err(e) => error(format!("This is not a request Tervin can read: {e}.")),
         };
@@ -1100,7 +1183,7 @@ fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -
     if let Some(refusal) = answer_refusal(outcome) {
         return error(refusal);
     }
-    let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    let ctx = deps.context(tool, (deps.project_root)().display().to_string());
     let mut reply = (deps.deny)(request_id, &ctx.actor);
     if reply["result"] == "denied" {
         let tool = tool.trim();
@@ -1517,7 +1600,7 @@ pub(crate) fn audit_pair(
 /// Who a submitted line is put to the rules as, standing where it would run: one place, so
 /// `try-command` answers under the context `send-text --submit` is decided under.
 fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) -> ActionContext {
-    let mut ctx = ActionContext::external(tool, cwd);
+    let mut ctx = deps.context(tool, cwd);
     // A project's allow speaks only on this machine (#101); a remote pane is not on it.
     ctx.host = host.to_string();
     if host == "local" {
@@ -1701,14 +1784,8 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 // Expected before the write, so the Block it starts is this submit's and not a
                 // later one's of the same line.
                 let ticket = deps.blocks.expect(pane_id, text, at);
-                let dispatch = deps.origins.dispatched_by_external(
-                    tool,
-                    text,
-                    &pane.cwd,
-                    pane_id,
-                    recorded.as_deref(),
-                    at,
-                );
+                let dispatch =
+                    deps.dispatched(tool, text, &pane.cwd, pane_id, recorded.as_deref(), at);
                 let wrote = (deps.pane_write)(pane_id, &bytes);
                 let withdrawn = match wrote {
                     Ok(()) => {
@@ -1819,7 +1896,7 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
 /// a different transport, and a second validation would be the same rule written
 /// twice — which is how the two would come to disagree.
 pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
-    let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    let ctx = deps.context(tool, (deps.project_root)().display().to_string());
     let validated = match cwd {
         None => None,
         Some(cwd) => {
@@ -2553,6 +2630,7 @@ mod tests {
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            nonces: Nonces::default(),
             deny: Arc::new(move |id, actor| {
                 seen.lock()
                     .unwrap()
