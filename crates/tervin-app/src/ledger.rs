@@ -351,6 +351,8 @@ fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate
         // ledger that nothing recorded, which is the one thing a trace may not do.
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     }
 }
 
@@ -406,6 +408,8 @@ pub fn record_refusal(
         // at the gate.
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     };
     Ok(store.append_run(&run)?.run.id)
 }

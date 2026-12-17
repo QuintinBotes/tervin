@@ -94,6 +94,8 @@ impl Fixture {
             cost_json: Some(" { \"tokens\" : 7 } \n".into()),
             task_id: Some(TaskId::from_external("task_selected")),
             spec_hash: Some("spec-selected".into()),
+            role_id: None,
+            role_name: None,
         };
         let selected = store.append_run(&run).unwrap();
         run.id = RunId::new();
@@ -383,4 +385,18 @@ fn markdown_marks_a_thread_action_observed_when_rules_could_not_stop_it() {
     assert!(markdown.contains("Thread event 2: observed. Enforceable: false."));
     assert!(markdown.contains("Thread event 3: observed. Enforceable: false."));
     assert!(!markdown.contains(f.other_event.id.as_str()));
+}
+
+#[test]
+fn a_trace_of_an_older_row_says_no_role_was_recorded() {
+    // Every row written before spec 005, and every row with no Role behind it.
+    let f = Fixture::new();
+    let trace = read_run_trace(&f.store, &f.selected.run.id).unwrap();
+    assert!(trace.run.run.role_name.is_none());
+    let markdown = render_run_trace_markdown(&trace).unwrap();
+    assert!(
+        markdown.contains("No Role was recorded on this Run."),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("A Role was recorded at launch"));
 }

@@ -10,6 +10,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (1, "v1.sqlite3"),
     (2, "v2.sqlite3"),
     (3, "v3.sqlite3"),
+    (4, "v4.sqlite3"),
     (0, "v0.sqlite3"),
 ];
 

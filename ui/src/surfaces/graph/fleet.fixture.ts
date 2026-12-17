@@ -89,7 +89,7 @@ export function sealedRun(over: Partial<api.SealedRun> = {}): api.SealedRun {
     block_id: null,
     cost_json: null,
     task_id: null,
-    spec_hash: null,
+    spec_hash: null, role_id: null, role_name: null,
     seq: 1,
     prev_hash: "",
     hash: "",

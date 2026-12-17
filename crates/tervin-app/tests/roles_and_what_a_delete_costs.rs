@@ -756,6 +756,20 @@ fn a_role_with_no_name_is_refused_and_a_name_is_trimmed_before_the_key_sees_it()
     )
     .expect_err("a name longer than a label");
     assert_eq!(too_long.code, "role_name_too_long");
+
+    // Spec 005: a launch seals the name into the Ledger, which refuses a NUL, so a name
+    // holding one is refused here rather than at a launch whose preview was offered.
+    let nul = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            name: "te\u{0}ster".to_string(),
+            ..draft("unused")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a name the Ledger cannot seal");
+    assert_eq!(nul.code, "role_name_unrecordable");
 }
 
 #[test]
