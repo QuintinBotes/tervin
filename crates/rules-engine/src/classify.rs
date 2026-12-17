@@ -4638,6 +4638,9 @@ pub enum ControlEffect {
     /// Changes what is drawn or the line being edited, and runs nothing: a focus, a name, a
     /// notice, an arrow or Tab at a prompt.
     Shows,
+    /// Clicks, waits or reads in a preview the person granted to the asking Thread, on the
+    /// site it was granted on (spec 044 D11): what the page does with it is the page's.
+    Browses,
     /// Stops or suspends what is running and starts nothing, which is how an agent stops a
     /// command it started: Ctrl-C, Ctrl-Z.
     Stops,
@@ -4646,6 +4649,10 @@ pub enum ControlEffect {
     /// Runs whatever is at the pane's prompt, or confirms what its program asks: Return.
     /// Tervin does not serve that line, so it cannot rate what runs.
     Runs,
+    /// Types text into a preview's page, or opens an address the agent chose there (spec 044
+    /// D3, D11). The page hears each key before any Submit, and an address carries its words to
+    /// whoever serves it, so this always asks.
+    Sends,
     /// Ends the input the pane's program reads, which at an empty prompt ends its shell:
     /// Ctrl-D.
     Ends,
@@ -4738,6 +4745,11 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
                     RiskLevel::Low,
                     "changes what is drawn or the line being edited, and runs nothing",
                 ),
+                ControlEffect::Browses => (
+                    RiskLevel::Low,
+                    "clicks, waits or reads in a preview the person let this Thread drive, on \
+                     the site they granted",
+                ),
                 ControlEffect::Stops => (
                     RiskLevel::Moderate,
                     "stops or suspends what is running in the pane, and starts nothing",
@@ -4750,6 +4762,11 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
                     RiskLevel::High,
                     "presses Return, which runs whatever is at the pane's prompt or answers \
                      what its program asks, and Tervin cannot read that line",
+                ),
+                ControlEffect::Sends => (
+                    RiskLevel::High,
+                    "types the agent's own words into a preview's page, or sends it to an \
+                     address the agent chose, and the page hears every key before any Submit",
                 ),
                 ControlEffect::Ends => (
                     RiskLevel::High,
@@ -4814,6 +4831,33 @@ mod subject_tests {
             );
             assert!(rated.reasons[0].starts_with("`send-key`"), "{rated:?}");
         }
+    }
+
+    #[test]
+    fn a_click_wait_or_read_in_a_granted_preview_is_allowed_and_typing_or_an_address_asks() {
+        // Spec 044 D11: inside a session the person granted, a click, a wait and a read are
+        // the page's own business; text the agent types and an address it chose carry its words
+        // out, so they ask. Outside a session nothing reaches the rules: `ctl` refuses it first.
+        let rate = |effect| {
+            classify_subject(
+                &Subject::Control {
+                    kind: "browser-act",
+                    effect,
+                },
+                &ground(),
+            )
+        };
+        let browses = rate(ControlEffect::Browses);
+        assert_eq!(browses.level, RiskLevel::Low, "{browses:?}");
+        assert!(!browses.requires_confirmation());
+        assert!(
+            browses.reasons[0].starts_with("`browser-act`"),
+            "{browses:?}"
+        );
+        let sends = rate(ControlEffect::Sends);
+        assert_eq!(sends.level, RiskLevel::High, "{sends:?}");
+        assert!(sends.requires_confirmation());
+        assert!(sends.reasons[0].contains("page"), "{sends:?}");
     }
 
     fn file<'a>(access: Option<&'a str>, path: Option<&'a str>) -> RiskAssessment {
@@ -8934,6 +8978,8 @@ mod tests {
             "notify",
             "set-status",
             "launch-task",
+            // Rated again by the socket as a browser action, inside a session only (spec 044).
+            "browser-act",
             // Rated again by the socket, after the person's attach.
             "read-screen",
             // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.

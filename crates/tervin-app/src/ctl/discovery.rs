@@ -132,6 +132,14 @@ const LIMITS: &[(&str, &str)] = &[
          not a Thread's status and changes nothing the person decides.",
     ),
     (
+        "browser-act",
+        "Only from a Thread Tervin launched, by its token, and only in the one preview the \
+         person let that Thread use, on the site it was opened on. Typing and an address you \
+         give are put to the person every time; a password or one-time-code field is the \
+         person's to type in. Replies say what Tervin dispatched, never what the page did, and \
+         what the page wrote comes back labelled as the page's.",
+    ),
+    (
         "launch-task",
         "Only where a rule the person wrote with match: control allows launch-task <task>, \
          in the open project; never put to the person. The launch is the Launch dialog's with \

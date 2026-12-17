@@ -3845,6 +3845,8 @@ export interface PreviewRow {
   /** The page as first opened; a grant opens its new window here. */
   opened: string;
   driving: { thread_id: string; name: string; session: number } | null;
+  /** How the driving session's last action ended, in Tervin's words; null before the first. */
+  last?: string | null;
 }
 
 export const previewOpen = (address: string) =>

@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::time::{Duration, Instant};
 
 use tervin_app::drive::{PreviewRow, Previews, Record};
-use tervin_app::preview_control::{Message, Reply};
+use tervin_app::preview_control::{Message, Observer, Reply};
 
 /// One window at a time, for `preview_guard.rs`'s reason.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -45,14 +45,22 @@ struct Pages {
 /// A button whose press asks for `/clicked`, counted by the tests.
 const BUTTON: &str = r#"<!doctype html><button id="b" style="position:absolute;left:20px;top:20px;width:200px;height:80px" onclick="fetch('/clicked')">Press</button>"#;
 /// Fields that declare themselves secret, and one that becomes one on focus.
-const FORM: &str = r#"<!doctype html><form><input id="pw" type="password"><input id="otp" autocomplete="one-time-code"><input id="turns" type="text" onfocus="this.type='password'"><input id="name" type="text"></form>"#;
+const FORM: &str = r#"<!doctype html><form><input id="pw" type="password" oninput="fetch('/pw-typed')"><input id="otp" autocomplete="one-time-code" oninput="fetch('/otp-typed')"><input id="turns" type="text" onfocus="this.type='password'" oninput="fetch('/turns-typed')"><input id="name" type="text" oninput="fetch('/typed?' + encodeURIComponent(this.value))"></form><x-secret id="shadow"></x-secret><script>customElements.define("x-secret", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open", delegatesFocus: true }).innerHTML = `<input type="password" oninput="fetch('/shadow-typed')">`; } });</script>"#;
+/// A button under a sheet that covers the whole page.
+const COVERED: &str = r#"<!doctype html><button id="b" onclick="fetch('/clicked')">Press</button><div style="position:fixed;inset:0;background:white"></div>"#;
+/// A page that leaves for another four seconds after it loads.
+const MOVING: &str = r#"<!doctype html><p>here</p><script>setTimeout(() => location.href = "/saved", 4000)</script>"#;
+/// A page that writes to its console and asks for a second resource.
+const NOISY: &str = r#"<!doctype html><script>console.log("hello from the page"); console.error("it broke"); fetch('/data.json');</script><p>noisy</p>"#;
 /// "Saved", two seconds after the page loads.
 const SAVED: &str = r#"<!doctype html><p id="out"></p><script>setTimeout(() => out.textContent = "Saved", 2000)</script>"#;
 /// A page that looks for any way to the channel and reports what it reached.
 const HOSTILE: &str = r#"<!doctype html><script>
 const tell = (what) => fetch('/reached?' + encodeURIComponent(what)).catch(() => {});
 for (const name of Object.getOwnPropertyNames(window)) {
-  if (/ipc|tauri|webkit|tervin|control|channel/i.test(name)) tell('global:' + name);
+  // WebKit's own globals (MessageChannel, WebKitCSSMatrix and the like) are every page's; the
+  // bridge it would reach is `webkit.messageHandlers`, asked for below.
+  if (/ipc|tauri|tervin/i.test(name)) tell('global:' + name);
 }
 try { window.webkit.messageHandlers && tell('messageHandlers'); } catch (e) {}
 for (const scheme of ['ipc://localhost/', 'tauri://localhost/', 'tervin://x/', 'file:///tmp/']) {
@@ -120,7 +128,10 @@ fn answer(stream: TcpStream, log: &Mutex<Vec<String>>) {
             "/" => BUTTON,
             "/form" => FORM,
             "/saved" => SAVED,
+            "/covered" => COVERED,
+            "/moving" => MOVING,
             "/hostile" => HOSTILE,
+            "/noisy" => NOISY,
             _ => "ok",
         };
         let head = format!(
@@ -255,7 +266,13 @@ fn an_agent_cannot_start_a_drive_session_for_itself() {
             || name == "ctl.rs"
             || path.parent().is_some_and(|p| p.ends_with("ctl"));
         if agent_facing {
-            for word in ["drive::", "Previews", "grant_session", "preview_control"] {
+            // `browser-act` reaches a session the person granted, through `act_in` only.
+            for word in [
+                "grant_session",
+                "open_with",
+                "previews.open",
+                "Previews::new",
+            ] {
                 assert!(!code.contains(word), "{} names {word}", path.display());
             }
         }
@@ -268,7 +285,8 @@ fn an_agent_cannot_start_a_drive_session_for_itself() {
             .stdout,
     )
     .unwrap();
-    for word in ["drive", "grant", "browser"] {
+    // `browser-act` acts inside a session; nothing on the agent's side offers one.
+    for word in ["grant", "drive-", "start a session"] {
         assert!(!usage.contains(word), "`tervin ctl` offers {word}");
     }
 }
@@ -449,4 +467,345 @@ fn a_preview_that_cannot_put_its_walls_up_tells_the_window_why() {
     );
     assert!(previews.list().is_empty());
     assert!(!pages.was_asked("/"));
+}
+
+/// Grant a fresh window on `path` to Thread a1, and the document it now shows.
+fn driving(previews: &Previews, pages: &Pages, path: &str) -> (PreviewRow, PreviewRow, u64) {
+    let row = previews
+        .open_with(&pages.at(path), Stdio::null())
+        .expect("the preview opened");
+    let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
+    let session = granted.driving.as_ref().unwrap().session;
+    // The page has loaded once a read finds its navigation; it answers with the document.
+    let mut document = None;
+    wait_for("the granted window's first document", 30, || {
+        document = previews
+            .act_in(granted.id, Some(session), None, Message::Network)
+            .ok()
+            .filter(|a| matches!(&a.reply, Reply::PageRows { rows, .. } if rows.iter().any(|r| r.starts_with("navigation"))))
+            .and_then(|a| a.document);
+        document.is_some()
+    });
+    (row, granted, document.unwrap())
+}
+
+fn act(previews: &Previews, row: &PreviewRow, document: u64, message: Message) -> Reply {
+    previews
+        .act_in(row.id, None, Some(document), message)
+        .expect("the preview answered")
+        .reply
+}
+
+#[test]
+fn an_allowed_click_reaches_the_page_as_a_press_of_its_button() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/");
+    let click = Message::Click {
+        target: "#b".into(),
+    };
+    assert_eq!(
+        act(&previews, &granted, document, click.clone()),
+        Reply::Dispatched
+    );
+    wait_for("the button's request", 10, || pages.was_asked("/clicked"));
+    // Aimed at a document the page has since left, it is refused and nothing is pressed.
+    let before = pages.asked.lock().unwrap().len();
+    match act(&previews, &granted, document + 1, click) {
+        Reply::Refused { reason } => assert!(reason.contains("stale"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    // And an element that is not there is said to be missing.
+    let missing = Message::Click {
+        target: "#nothing".into(),
+    };
+    match act(&previews, &granted, document, missing) {
+        Reply::Refused { reason } => assert!(reason.contains("#nothing"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let after: Vec<String> = pages.asked.lock().unwrap()[before..].to_vec();
+    assert!(!after.iter().any(|l| l.contains("/clicked")), "{after:?}");
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn an_agents_type_into_a_password_field_is_refused_and_nothing_is_typed() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/form");
+    // A field declared secret, one declared a one-time code, and one that turns into a
+    // password field once it is focused: each is the person's to type in.
+    for target in ["#pw", "#otp", "#turns", "#shadow"] {
+        let typed = Message::Type {
+            target: target.into(),
+            text: "hunter2".into(),
+        };
+        match act(&previews, &granted, document, typed) {
+            Reply::Refused { reason } => {
+                assert!(reason.contains("yours to type in"), "{target}: {reason}")
+            }
+            other => panic!("{target}: {other:?}"),
+        }
+    }
+    // The control: an ordinary field takes the text, and the page hears it.
+    let typed = Message::Type {
+        target: "#name".into(),
+        text: "ada".into(),
+    };
+    assert_eq!(act(&previews, &granted, document, typed), Reply::Dispatched);
+    wait_for("the typed text to reach the page", 10, || {
+        pages.was_asked("/typed?ada")
+    });
+    for path in ["/pw-typed", "/otp-typed", "/turns-typed", "/shadow-typed"] {
+        assert!(!pages.was_asked(path), "{path} was typed into");
+    }
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn wait_for_text_returns_found_or_not_within_30_seconds_and_never_the_text() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/saved");
+    let wait = |text: &str, seconds| Message::WaitForText {
+        text: text.into(),
+        seconds,
+    };
+    assert_eq!(
+        act(&previews, &granted, document, wait("Saved", 10)),
+        Reply::Found
+    );
+    let started = Instant::now();
+    assert_eq!(
+        act(&previews, &granted, document, wait("Never", 1)),
+        Reply::TimedOut
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn console_and_network_summaries_are_labelled_as_the_pages_and_carry_no_body_and_no_header() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/noisy");
+    wait_for("the page's own request", 10, || {
+        pages.was_asked("/data.json")
+    });
+    match act(&previews, &granted, document, Message::Console) {
+        Reply::PageRows { observer, rows, .. } => {
+            assert_eq!(observer, Observer::Page);
+            let all = rows.join("\n");
+            assert!(all.contains("hello from the page"), "{all}");
+            assert!(all.contains("it broke"), "{all}");
+        }
+        other => panic!("{other:?}"),
+    }
+    match act(&previews, &granted, document, Message::Network) {
+        Reply::PageRows { observer, rows, .. } => {
+            assert_eq!(observer, Observer::Page);
+            let all = rows.join("\n");
+            assert!(all.contains("/data.json"), "{all}");
+            // The server answered "ok" with two headers; none of it is in a row.
+            for word in ["content-type", "content-length", "ok"] {
+                assert!(
+                    !rows
+                        .iter()
+                        .any(|r| r.split_whitespace().any(|w| w.eq_ignore_ascii_case(word))),
+                    "a row carries {word}: {all}"
+                );
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn a_capture_is_labelled_a_picture_of_the_page_taken_by_the_preview() {
+    use std::os::unix::fs::PermissionsExt;
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/");
+    match act(&previews, &granted, document, Message::Capture) {
+        Reply::Picture { observer, path } => {
+            assert_eq!(observer, Observer::Page);
+            let bytes = std::fs::read(&path).unwrap();
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{path} is not a PNG");
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{path}");
+            let _ = std::fs::remove_file(&path);
+        }
+        other => panic!("{other:?}"),
+    }
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn a_hostile_page_receives_nothing_from_the_control_channel() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/hostile");
+    // Driven as an agent would drive it, while it looks for a way in.
+    for message in [
+        Message::Console,
+        Message::Network,
+        Message::WaitForText {
+            text: "nothing".into(),
+            seconds: 1,
+        },
+        Message::Click {
+            target: "body".into(),
+        },
+    ] {
+        let _ = act(&previews, &granted, document, message);
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    let asked = pages.asked.lock().unwrap().clone();
+    assert!(
+        !asked.iter().any(|l| l.contains("/reached")),
+        "the page reached something: {asked:?}"
+    );
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn a_click_on_a_covered_element_is_refused_and_nothing_is_pressed() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/covered");
+    let click = Message::Click {
+        target: "#b".into(),
+    };
+    match act(&previews, &granted, document, click) {
+        Reply::Refused { reason } => assert!(reason.contains("covered"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!pages.was_asked("/clicked"));
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn a_read_that_outlives_its_document_is_refused_as_stale() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/moving");
+    assert!(
+        !pages.was_asked("/saved"),
+        "the page left before the wait began"
+    );
+    let wait = Message::WaitForText {
+        text: "Never".into(),
+        seconds: 10,
+    };
+    let started = Instant::now();
+    match act(&previews, &granted, document, wait) {
+        Reply::Refused { reason } => assert!(reason.contains("stale"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    // Answered when the page left, not when the wait or Tervin gave up.
+    assert!(started.elapsed() < Duration::from_secs(8));
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn two_previews_do_not_number_their_documents_alike() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, first) = driving(&previews, &pages, "/");
+    let other = previews
+        .open_with(&pages.at("/"), Stdio::null())
+        .expect("the preview opened");
+    let second_grant = previews.grant_session(other.id, "b2", CODEX).unwrap();
+    let session = second_grant.driving.as_ref().unwrap().session;
+    let mut second = None;
+    wait_for("the second window's first document", 30, || {
+        second = previews
+            .act_in(second_grant.id, Some(session), None, Message::Network)
+            .ok()
+            .filter(|a| matches!(&a.reply, Reply::PageRows { rows, .. } if rows.iter().any(|r| r.starts_with("navigation"))))
+            .and_then(|a| a.document);
+        second.is_some()
+    });
+    // A count from zero would coincide across windows that each loaded one page.
+    assert_ne!(Some(first), second);
+    assert!(first > 1000 && second.unwrap() > 1000, "{first} {second:?}");
+    for r in [row, granted, other, second_grant] {
+        close(&r);
+    }
+}
+
+#[test]
+fn a_click_past_its_deadline_is_not_pressed() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/");
+    // Tervin stops waiting at once, so the click's deadline has passed before it can land.
+    previews.wait_at_most(Duration::ZERO);
+    let click = Message::Click {
+        target: "#b".into(),
+    };
+    let reply = act(&previews, &granted, document, click);
+    assert_eq!(reply, Reply::TimedOut);
+    std::thread::sleep(Duration::from_secs(2));
+    close(&row);
+    close(&granted);
+    let asked = pages.asked.lock().unwrap().clone();
+    assert!(
+        !pages.was_asked("/clicked"),
+        "pressed after Tervin gave up: {reply:?} {asked:?}"
+    );
+}
+
+#[test]
+fn a_capture_past_its_deadline_writes_no_picture() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/");
+    let captures = || {
+        std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("tervin-capture-")
+            })
+            .count()
+    };
+    let before = captures();
+    previews.wait_at_most(Duration::ZERO);
+    assert_eq!(
+        act(&previews, &granted, document, Message::Capture),
+        Reply::TimedOut
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    close(&row);
+    close(&granted);
+    assert_eq!(
+        captures(),
+        before,
+        "a picture was written after Tervin gave up"
+    );
 }

@@ -13,7 +13,7 @@
 //! session by its number. Every grant and every end is recorded (D10); a grant that cannot
 //! be recorded does not happen, and an end happens whether or not it can be.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -54,6 +54,86 @@ const READY_WAIT: Duration = Duration::from_secs(30);
 /// this many, so a long day of previews does not grow it without end.
 const ENDS_KEPT: usize = 64;
 
+/// Where a Thread Tervin launched finds its token, which `tervin ctl browser-act` reads from its
+/// own environment and never from its arguments (D8).
+pub const TOKEN_VAR: &str = "TERVIN_DRIVE_TOKEN";
+
+/// Each launched Thread's token, by Thread. In memory only, so a restart makes new ones. Each
+/// launch replaces its Thread's token, so a program left from an earlier launch holds nothing;
+/// and `browser-act` asks whether the Thread is running before it acts.
+static TOKENS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// The token handed to `thread_id` at launch: 256 random bits, made once per Thread. `None`
+/// when the system gives no randomness, and the Thread then has no way to drive.
+pub fn token_for(thread_id: &str) -> Option<String> {
+    let mut tokens = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(token) = tokens.get(thread_id) {
+        return Some(token.clone());
+    }
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    tokens.insert(thread_id.to_string(), token.clone());
+    Some(token)
+}
+
+/// A new token for `thread_id`, replacing the one an earlier launch of it was handed.
+pub fn issue(thread_id: &str) -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    TOKENS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(thread_id.to_string(), token.clone());
+    Some(token)
+}
+
+/// What a Thread Tervin launches is started with, so its agent can find `tervin ctl` and hold
+/// its token: the binary, as a pane is given it, and the token. Nothing when no token could be
+/// made; the Thread then cannot drive, and says why when it tries.
+pub fn thread_env(thread_id: &str) -> Vec<(String, String)> {
+    let Some(token) = issue(thread_id) else {
+        return Vec::new();
+    };
+    let mut env = vec![(TOKEN_VAR.to_string(), token)];
+    if let Ok(exe) = std::env::current_exe() {
+        env.push((
+            crate::ctl::discovery::BIN_VAR.to_string(),
+            exe.display().to_string(),
+        ));
+    }
+    env
+}
+
+/// Which Thread was handed `token`. Held, not proven: anything that reads the Thread's
+/// environment holds it too (D8).
+pub fn thread_holding(token: &str) -> Option<String> {
+    TOKENS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(_, held)| held.as_str() == token)
+        .map(|(thread, _)| thread.clone())
+}
+
+/// The session a Thread holds now, as `browser-act` needs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Driven {
+    pub preview: u64,
+    pub session: u64,
+    /// Scheme, host and port, all an audit row keeps of an address (D10).
+    pub address: String,
+    pub name: String,
+}
+
+/// What a preview answered, and the document it was showing then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answered {
+    pub reply: Reply,
+    pub document: Option<u64>,
+}
+
 /// One preview, as the window lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PreviewRow {
@@ -63,6 +143,9 @@ pub struct PreviewRow {
     /// The whole address it was opened on, for the person to tell two windows apart.
     pub opened: String,
     pub driving: Option<Driver>,
+    /// How the last action of the session now driving it ended: dispatched, refused or timed
+    /// out, in Tervin's words, for the window to draw.
+    pub last: Option<String>,
     /// The preview's process, for the tests that close it as a person would.
     #[serde(skip)]
     pub pid: u32,
@@ -89,6 +172,14 @@ pub enum Record {
         address: String,
         why: String,
     },
+    /// An action Tervin had reported as timed out, which the preview then said it did.
+    Late {
+        driver: Driver,
+        address: String,
+        /// The act's word, such as `click`; never its target or text (D10).
+        action: String,
+        outcome: String,
+    },
 }
 
 /// Writes a [`Record`]; an `Err` says why it could not be.
@@ -113,6 +204,22 @@ pub fn audit(store: &block_engine::Store, record: &Record) -> Result<(), String>
             format!("browser end {address} driven by {}", driver.name),
             "end",
             format!("ended by {why}"),
+        ),
+        Record::Late {
+            driver,
+            address,
+            action,
+            outcome,
+        } => (
+            driver,
+            format!(
+                "browser-act {action} at {address} driven by {}",
+                driver.name
+            ),
+            "late",
+            format!(
+                "Tervin had reported this action timed out, but the preview then said: {outcome}"
+            ),
         ),
     };
     let thread = tervin_core::ThreadId::from_external(driver.thread_id.clone());
@@ -151,8 +258,8 @@ struct Session {
     actions: u32,
 }
 
-/// An answer from the preview, and which message it answers.
-type Answer = (u64, Reply);
+/// An answer from the preview, which message it answers, and the document then shown.
+type Answer = (u64, Reply, Option<u64>);
 
 struct Open {
     address: String,
@@ -160,13 +267,42 @@ struct Open {
     pid: u32,
     channel: UnixStream,
     session: Option<Session>,
+    last: Option<String>,
     sent: u64,
     /// What the preview said back, taken by one action at a time.
     said: Arc<Mutex<mpsc::Receiver<Answer>>>,
+    /// Actions sent and not yet answered, by number: an answer nobody takes now (its asker
+    /// gave up, or its session ended) that says it was done is recorded, not dropped.
+    in_flight: HashMap<u64, InFlight>,
+}
+
+struct InFlight {
+    driver: Driver,
+    action: &'static str,
+    /// The asker stopped waiting: it was told this timed out.
+    gave_up: bool,
+}
+
+/// The act's word for the record (D10: nothing it carried).
+fn act_word(message: &Message) -> &'static str {
+    match message {
+        Message::Navigate { .. } => "navigate",
+        Message::Click { .. } => "click",
+        Message::Type { .. } => "type",
+        Message::WaitForText { .. } => "wait-for-text",
+        Message::Console => "console",
+        Message::Network => "network",
+        Message::Capture => "capture",
+        Message::Stop => "stop",
+        Message::Driving { .. } => "driving",
+    }
 }
 
 #[derive(Default)]
 struct Shared {
+    /// How many times Tervin has ended sessions for a project switch or a Thread's relaunch:
+    /// a grant begun before one is not taken after it (D8, D9).
+    ends: u64,
     next_preview: u64,
     next_session: u64,
     /// Previews started and not yet heard from, counted against [`MOST_PREVIEWS`].
@@ -181,6 +317,7 @@ impl Shared {
     fn end(&mut self, preview: u64, why: &str) -> Option<Record> {
         let open = self.open.get_mut(&preview)?;
         let session = open.session.take()?;
+        open.last = None;
         let record = Record::Ended {
             driver: session.driver,
             address: open.address.clone(),
@@ -198,7 +335,11 @@ impl Shared {
 pub struct Previews {
     exe: PathBuf,
     shared: Arc<Mutex<Shared>>,
+    /// The recorder the app gave, then each watcher, for every record.
     record: Recorder,
+    watchers: Arc<Mutex<Vec<Recorder>>>,
+    /// How long an action's answer is waited for, in milliseconds.
+    answer_wait_ms: std::sync::atomic::AtomicU64,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -230,10 +371,48 @@ struct Started {
 impl Previews {
     /// `exe` is the `tervin` binary the previews are started from: this one, in the app.
     pub fn new(exe: PathBuf, record: Recorder) -> Previews {
+        let watchers: Arc<Mutex<Vec<Recorder>>> = Arc::default();
+        let told = Arc::clone(&watchers);
         Previews {
             exe,
             shared: Arc::default(),
-            record,
+            record: Arc::new(move |r: &Record| {
+                let kept = record(r);
+                // A watcher that answers `Err` has gone, and is let go.
+                told.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|watcher| watcher(r).is_ok());
+                kept
+            }),
+            watchers,
+            answer_wait_ms: std::sync::atomic::AtomicU64::new(ANSWER_WAIT.as_millis() as u64),
+        }
+    }
+
+    /// Have `watcher` see every record after the app's recorder has, as the control socket
+    /// does to end a held question with its session. It answers `Err` once it has gone.
+    pub fn watch(&self, watcher: Recorder) {
+        self.watchers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(watcher);
+    }
+
+    /// Wait at most `wait` for each action's answer from now on; the action is not done past
+    /// it. For a test that cannot wait the whole of it.
+    pub fn wait_at_most(&self, wait: Duration) {
+        self.answer_wait_ms.store(
+            wait.as_millis() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// End the session `thread_id` holds, if it holds one: its token has changed (D8).
+    pub fn end_thread(&self, thread_id: &str, who: &str) {
+        // A grant still opening was given for the old token, and is not taken either.
+        lock(&self.shared).ends += 1;
+        if let Some(driven) = self.driven_by(thread_id) {
+            let _ = self.stop(driven.preview, who);
         }
     }
 
@@ -273,8 +452,10 @@ impl Previews {
             pid: child.id(),
             channel,
             session: None,
+            last: None,
             sent: 0,
             said: Arc::new(Mutex::new(said)),
+            in_flight: HashMap::new(),
         };
         let listed = row(id, &open);
         shared.open.insert(id, open);
@@ -293,14 +474,45 @@ impl Previews {
                     break;
                 };
                 let now = open.session.as_ref().map(|s| s.driver.session);
+                if let Said::Reply {
+                    session,
+                    seq,
+                    reply,
+                    ..
+                } = &said
+                {
+                    let sent = open.in_flight.remove(seq);
+                    let unheard = sent.as_ref().is_some_and(|s| s.gave_up) || now != Some(*session);
+                    if unheard {
+                        // Nobody takes it now; if it was done, the record says so.
+                        if let (Some(sent), Reply::Dispatched | Reply::Picture { .. }) =
+                            (sent, reply)
+                        {
+                            let late = Record::Late {
+                                driver: sent.driver,
+                                address: open.address.clone(),
+                                action: sent.action.to_string(),
+                                outcome: outcome(reply),
+                            };
+                            drop(held);
+                            if let Err(e) = record(&late) {
+                                eprintln!(
+                                    "tervin: a late browser action could not be recorded: {e}"
+                                );
+                            }
+                        }
+                        continue;
+                    }
+                }
                 match said {
                     // A reply to a session that has ended answers nobody.
                     Said::Reply {
                         session,
                         seq,
                         reply,
+                        document,
                     } if now == Some(session) => {
-                        let _ = tell.send((seq, reply));
+                        let _ = tell.send((seq, reply, document));
                     }
                     Said::StoppedHere { session } if now == Some(session) => {
                         let ended = held.end(id, "the person, in the preview");
@@ -400,7 +612,7 @@ impl Previews {
         thread_id: &str,
         name: &str,
     ) -> Result<PreviewRow, String> {
-        let opened = {
+        let (opened, ends) = {
             let shared = lock(&self.shared);
             already_driving(&shared, thread_id)?;
             let open = shared
@@ -413,10 +625,10 @@ impl Previews {
                     first.driver.name
                 ));
             }
-            open.opened.clone()
+            (open.opened.clone(), shared.ends)
         };
         let fresh = self.open(&opened)?;
-        let granted = self.grant_on(fresh.id, thread_id, name);
+        let granted = self.grant_on(fresh.id, thread_id, name, ends);
         if granted.is_err() {
             if let Some(open) = lock(&self.shared).open.get(&fresh.id) {
                 // Opened for this grant alone, and nobody else's.
@@ -426,8 +638,19 @@ impl Previews {
         granted
     }
 
-    fn grant_on(&self, preview: u64, thread_id: &str, name: &str) -> Result<PreviewRow, String> {
+    fn grant_on(
+        &self,
+        preview: u64,
+        thread_id: &str,
+        name: &str,
+        ends: u64,
+    ) -> Result<PreviewRow, String> {
         let mut shared = lock(&self.shared);
+        if shared.ends != ends {
+            return Err(
+                "Tervin ended sessions while the window opened (another project, or a Thread launched again), so it was not granted.".into(),
+            );
+        }
         already_driving(&shared, thread_id)?;
         let session = shared.next_session + 1;
         let open = shared
@@ -459,6 +682,7 @@ impl Previews {
                 message: Message::Driving {
                     by: Some(name.to_string()),
                 },
+                deadline_ms: None,
             },
         );
         let listed = row(preview, open);
@@ -492,6 +716,7 @@ impl Previews {
                 seq: 0,
                 generation: None,
                 message: Message::Stop,
+                deadline_ms: None,
             },
         );
         // The message asks; this makes sure. The entry is still listed, so the reader has
@@ -533,16 +758,71 @@ impl Previews {
         }
     }
 
-    /// Hand one message to a driven preview and wait for its answer.
-    ///
-    /// No agent reaches this yet: `browser-act` (044 T013) is to be its one caller, and it
-    /// evaluates the action with Rules and writes the audit pair before calling it.
+    /// The session `thread_id` holds, if it holds one: a Thread drives one preview at a time.
+    pub fn driven_by(&self, thread_id: &str) -> Option<Driven> {
+        let shared = lock(&self.shared);
+        shared.open.iter().find_map(|(id, open)| {
+            let session = open.session.as_ref()?;
+            (session.driver.thread_id == thread_id).then(|| Driven {
+                preview: *id,
+                session: session.driver.session,
+                address: open.address.clone(),
+                name: session.driver.name.clone(),
+            })
+        })
+    }
+
+    /// End every session, as a project switch does: a grant was given for the work of the
+    /// project that was open (D9).
+    pub fn stop_all(&self, who: &str) {
+        let mut shared = lock(&self.shared);
+        shared.ends += 1;
+        let driven: Vec<u64> = shared
+            .open
+            .iter()
+            .filter(|(_, open)| open.session.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        drop(shared);
+        for preview in driven {
+            let _ = self.stop(preview, who);
+        }
+    }
+
+    /// How an action that never reached the preview ended, for the window to draw beside the
+    /// session it was asked in.
+    pub fn noted(&self, preview: u64, outcome: &str) {
+        if let Some(open) = lock(&self.shared).open.get_mut(&preview) {
+            if open.session.is_some() {
+                open.last = Some(outcome.to_string());
+            }
+        }
+    }
+
+    /// [`Self::act_in`] for whichever session stands.
     pub fn act(
         &self,
         preview: u64,
         generation: Option<u64>,
         message: Message,
     ) -> Result<Reply, String> {
+        self.act_in(preview, None, generation, message)
+            .map(|answered| answered.reply)
+    }
+
+    /// Hand one message to a driven preview and wait for its answer.
+    ///
+    /// `browser-act` is the one caller outside the tests, and it decides the action with Rules
+    /// and writes its audit pair first. `session`, where given, is the one the action was
+    /// decided for: an answer given after that session ended is for nobody now (D9).
+    pub fn act_in(
+        &self,
+        preview: u64,
+        session: Option<u64>,
+        generation: Option<u64>,
+        message: Message,
+    ) -> Result<Answered, String> {
+        let decided_for = session;
         let ended = |shared: &Shared| match shared.ended.get(&preview) {
             Some(who) => format!("The session on that preview was ended by {who}."),
             None => "Nobody was let drive that preview.".to_string(),
@@ -564,6 +844,11 @@ impl Previews {
         let Some(session) = open.session.as_mut() else {
             return Err(ended(&shared));
         };
+        if decided_for.is_some_and(|asked| asked != session.driver.session) {
+            return Err(
+                "The session this was asked for has ended, so it was not sent.".to_string(),
+            );
+        }
         if session.last.elapsed() > IDLE_END {
             let why = format!(
                 "Tervin, after {} minutes with no action",
@@ -576,8 +861,15 @@ impl Previews {
         session.last = Instant::now();
         session.actions += 1;
         let (number, count) = (session.driver.session, session.actions);
+        let driver = session.driver.clone();
         open.sent += 1;
         let seq = open.sent;
+        let action = act_word(&message);
+        let wait = Duration::from_millis(
+            self.answer_wait_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        let deadline_ms = crate::preview_control::now_ms() + wait.as_millis() as u64;
         send(
             &mut open.channel,
             &Told {
@@ -585,24 +877,74 @@ impl Previews {
                 seq,
                 generation,
                 message,
+                deadline_ms: Some(deadline_ms),
             },
         )
         .map_err(|e| format!("The preview did not take it: {e}"))?;
+        open.in_flight.insert(
+            seq,
+            InFlight {
+                driver,
+                action,
+                gave_up: false,
+            },
+        );
         drop(shared);
 
-        let until = Instant::now() + ANSWER_WAIT;
+        let until = Instant::now() + wait;
         let answer = loop {
             match said.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok((answered, reply)) if answered == seq => break Ok(reply),
+                Ok((answered, reply, document)) if answered == seq => {
+                    break Ok(Answered { reply, document })
+                }
                 // An answer to an earlier message, whose asker has given up.
                 Ok(_) => continue,
-                Err(mpsc::RecvTimeoutError::Timeout) => break Ok(Reply::TimedOut),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // Given up on under the lock the reader answers under, then one more look:
+                    // an answer that came between is this one's, and none can come unseen after.
+                    if let Some(sent) = lock(&self.shared)
+                        .open
+                        .get_mut(&preview)
+                        .and_then(|open| open.in_flight.get_mut(&seq))
+                    {
+                        sent.gave_up = true;
+                    }
+                    let came = std::iter::from_fn(|| said.try_recv().ok())
+                        .find(|(answered, _, _)| *answered == seq);
+                    if let Some((_, reply, document)) = came {
+                        break Ok(Answered { reply, document });
+                    }
+                    break Ok(Answered {
+                        reply: Reply::TimedOut,
+                        document: None,
+                    });
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     break Err("The preview closed before it answered.".to_string())
                 }
             }
         };
         drop(said);
+        let answer = match answer {
+            Ok(answered) => {
+                let mut shared = lock(&self.shared);
+                let open = shared.open.get_mut(&preview);
+                let current = open
+                    .as_ref()
+                    .is_some_and(|o| o.session.as_ref().map(|s| s.driver.session) == Some(number));
+                match open {
+                    Some(open) if current => {
+                        open.last = Some(outcome(&answered.reply));
+                        Ok(answered)
+                    }
+                    // Ended while it was answered: what the page said goes to nobody now (D9).
+                    // A click or typing that was done is still said, as it happened.
+                    _ if answered.reply == Reply::Dispatched => Ok(answered),
+                    _ => Err(ended(&shared)),
+                }
+            }
+            Err(e) => Err(e),
+        };
         if count >= MOST_ACTIONS {
             let _ = self.stop(preview, &format!("Tervin, after {MOST_ACTIONS} actions"));
         }
@@ -636,12 +978,26 @@ impl Drop for Previews {
     }
 }
 
+/// How an action ended, as the window draws it: what Tervin did, never what the page did.
+pub fn outcome(reply: &Reply) -> String {
+    match reply {
+        Reply::Refused { reason } => format!("refused: {reason}"),
+        Reply::TimedOut => "timed out".to_string(),
+        Reply::Found => "found the text it waited for".to_string(),
+        Reply::Dispatched
+        | Reply::PageText { .. }
+        | Reply::PageRows { .. }
+        | Reply::Picture { .. } => "dispatched".to_string(),
+    }
+}
+
 fn row(id: u64, open: &Open) -> PreviewRow {
     PreviewRow {
         id,
         address: open.address.clone(),
         opened: open.opened.clone(),
         driving: open.session.as_ref().map(|s| s.driver.clone()),
+        last: open.last.clone(),
         pid: open.pid,
     }
 }
@@ -711,7 +1067,7 @@ mod tests {
             .iter()
             .filter_map(|r| match r {
                 Record::Ended { why, .. } => Some(why.clone()),
-                Record::Granted { .. } => None,
+                Record::Granted { .. } | Record::Late { .. } => None,
             })
             .collect()
     }
@@ -898,6 +1254,231 @@ mod tests {
             .act(granted.id, None, Message::Console)
             .unwrap_err();
         assert!(refused.contains("the person, in the preview"), "{refused}");
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn a_token_names_the_thread_it_was_handed_to_and_no_other() {
+        let first = token_for("token-test-a").unwrap();
+        assert_eq!(first.len(), 64);
+        assert_eq!(token_for("token-test-a").unwrap(), first);
+        let second = token_for("token-test-b").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(thread_holding(&first).as_deref(), Some("token-test-a"));
+        assert_eq!(thread_holding(&second).as_deref(), Some("token-test-b"));
+        assert_eq!(thread_holding("not-a-token"), None);
+        assert_eq!(thread_holding(""), None);
+    }
+
+    #[test]
+    fn an_action_decided_for_a_session_that_has_ended_is_not_sent() {
+        // The stand-in answers whatever it is sent, so only the host's check can refuse.
+        let (_dir, exe) = stand_in(
+            r#"read -r grant <&$fd
+while read -r line <&$fd; do
+  [[ $line =~ \"seq\":([0-9]+) ]] && seq=${BASH_REMATCH[1]}
+  [[ $line =~ \"session\":([0-9]+) ]] && session=${BASH_REMATCH[1]}
+  echo "{\"said\":\"reply\",\"session\":$session,\"seq\":$seq,\"reply\":{\"reply\":\"dispatched\"},\"document\":4}" >&$fd
+done"#,
+        );
+        let (record, _) = recorded();
+        let previews = Previews::new(exe, record);
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granted = previews.grant_session(one.id, "a1", "Claude").unwrap();
+        let driven = previews.driven_by("a1").unwrap();
+        assert_eq!(driven.preview, granted.id);
+        assert_eq!(driven.address, "http://localhost:3000");
+        assert_eq!(previews.driven_by("b2"), None);
+
+        let answered = previews
+            .act_in(granted.id, Some(driven.session), None, Message::Console)
+            .unwrap();
+        assert_eq!(answered.reply, Reply::Dispatched);
+        assert_eq!(answered.document, Some(4));
+        // The window is told how the last action ended.
+        let listed = previews.list();
+        let row = listed.iter().find(|r| r.id == granted.id).unwrap();
+        assert_eq!(row.last.as_deref(), Some("dispatched"));
+
+        let refused = previews
+            .act_in(granted.id, Some(driven.session + 1), None, Message::Console)
+            .unwrap_err();
+        assert!(refused.contains("has ended"), "{refused}");
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn an_action_the_app_gave_up_on_carries_its_deadline_and_a_late_answer_is_recorded() {
+        // Reads one action, says nothing until the app has stopped waiting, then that it did it.
+        let (_dir, exe) = stand_in(
+            "read -r grant <&$fd\nread -r first <&$fd\nprintf '%s' \"$first\" > \"$0.told\"\nsleep 2\n\
+             echo '{\"said\":\"reply\",\"session\":1,\"seq\":1,\"reply\":{\"reply\":\"dispatched\"}}' >&$fd",
+        );
+        let told = exe.with_extension("told");
+        let (record, kept) = recorded();
+        let previews = Previews::new(exe, record);
+        previews.wait_at_most(Duration::from_secs(1));
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granted = previews.grant_session(one.id, "a1", "Claude").unwrap();
+        let before = crate::preview_control::now_ms();
+        let answered = previews
+            .act_in(
+                granted.id,
+                None,
+                Some(1),
+                Message::Click {
+                    target: "#b".into(),
+                },
+            )
+            .unwrap();
+        let after = crate::preview_control::now_ms();
+        assert_eq!(answered.reply, Reply::TimedOut);
+        // The preview was told when to stop trying: a second after it was sent, which is when
+        // the app stopped waiting, and no later than it gave up.
+        let line = std::fs::read_to_string(&told).unwrap();
+        let sent: Told = serde_json::from_str(&line).unwrap();
+        let deadline = sent.deadline_ms.expect("a deadline");
+        assert!(
+            before + 1000 <= deadline && deadline <= after,
+            "{before} {deadline} {after}"
+        );
+        // It said, late, that it did it: the record says so.
+        wait_for("the late answer recorded", || {
+            kept.lock().unwrap().iter().any(|r| {
+                matches!(r, Record::Late { action, outcome, .. }
+                    if action == "click" && outcome == "dispatched")
+            })
+        });
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn a_grant_still_opening_when_its_thread_is_launched_again_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("tervin");
+        std::fs::write(
+            &exe,
+            "#!/bin/bash\nfd=$5\nsleep 1\necho '{\"said\":\"ready\"}' >&$fd\nexec sleep 30\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (record, _) = recorded();
+        let previews = Arc::new(Previews::new(exe, record));
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granting = {
+            let previews = Arc::clone(&previews);
+            std::thread::spawn(move || previews.grant_session(one.id, "a1", "Claude"))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        previews.end_thread(
+            "a1",
+            "Tervin, when the Thread was launched again with a new token",
+        );
+        let granted = granting.join().unwrap();
+        assert!(granted.is_err(), "{granted:?}");
+        assert_eq!(previews.driven_by("a1"), None);
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn a_dispatch_answered_after_the_app_gave_up_and_after_stop_is_recorded() {
+        // Deaf to Stop's signal; says, after the app has given up and stopped it, that it did it.
+        let (_dir, exe) = stand_in(
+            "trap '' TERM\nread -r grant <&$fd\nread -r first <&$fd\nsleep 2\n\
+             echo '{\"said\":\"reply\",\"session\":1,\"seq\":1,\"reply\":{\"reply\":\"dispatched\"}}' >&$fd\nsleep 2",
+        );
+        let (record, kept) = recorded();
+        let previews = Previews::new(exe, record);
+        previews.wait_at_most(Duration::from_secs(1));
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granted = previews.grant_session(one.id, "a1", "Claude").unwrap();
+        let answered = previews
+            .act_in(
+                granted.id,
+                None,
+                Some(1),
+                Message::Click {
+                    target: "#b".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(answered.reply, Reply::TimedOut);
+        previews
+            .stop(granted.id, "the person, in the main window")
+            .unwrap();
+        wait_for("the late answer recorded", || {
+            kept.lock().unwrap().iter().any(|r| {
+                matches!(r, Record::Late { action, outcome, .. }
+                    if action == "click" && outcome == "dispatched")
+            })
+        });
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn a_relaunch_hands_a_fresh_token_and_the_old_one_names_nothing() {
+        // As each launch's environment is made.
+        let token = |env: Vec<(String, String)>| {
+            env.into_iter()
+                .find(|(name, _)| name == TOKEN_VAR)
+                .unwrap()
+                .1
+        };
+        let first = token(thread_env("relaunched"));
+        let second = token(thread_env("relaunched"));
+        assert_ne!(first, second);
+        assert_eq!(thread_holding(&first), None);
+        assert_eq!(thread_holding(&second).as_deref(), Some("relaunched"));
+    }
+
+    #[test]
+    fn a_grant_still_opening_when_the_project_switches_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("tervin");
+        // Slow to say ready, as a real window is.
+        std::fs::write(
+            &exe,
+            "#!/bin/bash\nfd=$5\nsleep 1\necho '{\"said\":\"ready\"}' >&$fd\nexec sleep 30\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (record, _) = recorded();
+        let previews = Arc::new(Previews::new(exe, record));
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granting = {
+            let previews = Arc::clone(&previews);
+            std::thread::spawn(move || previews.grant_session(one.id, "a1", "Claude"))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        previews.stop_all("Tervin, when another project was opened");
+        let granted = granting.join().unwrap();
+        assert!(granted.is_err(), "{granted:?}");
+        assert_eq!(previews.driven_by("a1"), None);
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn a_project_switch_ends_every_session_and_says_so() {
+        let (_dir, exe) = stand_in("");
+        let (record, kept) = recorded();
+        let previews = Previews::new(exe, record);
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        previews.grant_session(one.id, "a1", "Claude").unwrap();
+        previews.stop_all("Tervin, when another project was opened");
+        assert_eq!(ends(&kept), ["Tervin, when another project was opened"]);
+        assert_eq!(previews.driven_by("a1"), None);
         for row in previews.list() {
             close(&row);
         }
