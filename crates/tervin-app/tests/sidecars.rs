@@ -50,6 +50,8 @@ const FORKS: &str = "#!/bin/sh\nsleep 30 &\necho $! > \"$(dirname \"$0\")/child\
 const SPEAKS: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$(dirname \"$0\")/handed.tmp\"\nmv \"$(dirname \"$0\")/handed.tmp\" \"$(dirname \"$0\")/handed\"\nexec sleep 30\n";
 /// Hands over its nonce as `speaks.sh` does, to a file of its own, so two can speak at once.
 const ECHOES: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$(dirname \"$0\")/echoed.tmp\"\nmv \"$(dirname \"$0\")/echoed.tmp\" \"$(dirname \"$0\")/echoed\"\nexec sleep 30\n";
+/// Waits for `bin/go`, records its pid, then exits 1: a failure the test decides the moment of.
+const WAITS: &str = "#!/bin/sh\nwhile [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\necho $$ >> \"$(dirname \"$0\")/failed\"\nexit 1\n";
 /// Prints more than a log ring holds, then waits.
 const CHATTY: &str = "#!/bin/sh\ni=0\nwhile [ $i -lt 3000 ]; do echo \"line $i of what the chatty sidecar says\"; i=$((i+1)); done\necho 'last words' >&2\nexec sleep 30\n";
 
@@ -77,6 +79,7 @@ impl Project {
             ("speaks.sh", SPEAKS),
             ("chatty.sh", CHATTY),
             ("echoes.sh", ECHOES),
+            ("waits.sh", WAITS),
         ] {
             let path = bin.join(name);
             std::fs::write(&path, body).expect("could not write a script");
@@ -1325,4 +1328,81 @@ fn says_when(line: &str) -> bool {
     };
     let b = clock.as_bytes();
     b.len() == 5 && b[2] == b':' && [0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit())
+}
+
+// Review round 2 (specs/feat-sidecars/review-round2.md): the three P1s.
+
+#[test]
+fn turning_external_control_off_just_before_the_spawn_starts_nothing() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ONE);
+    project.control_on();
+    project.allow_bin();
+    project.consent();
+    // The moment between every check a press makes and the spawn itself.
+    let state = Arc::clone(&project.state);
+    project
+        .state
+        .sidecars
+        .set_before_spawn(Arc::new(move || {
+            let deps = ctl::CtlDeps::for_state(&state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+            ctl::apply(&state, deps, false).expect("could not turn control off");
+        }));
+    let _ = project.start("marker");
+    until("the start to end", || !project.row("marker").running && project.row("marker").stopped.is_some());
+    std::thread::sleep(GRACE);
+    assert!(project.read("started").is_empty(), "it was spawned");
+    let why = project.row("marker").stopped.unwrap_or_default();
+    assert!(why.contains("external control"), "{why}");
+    project.reap();
+}
+
+#[test]
+fn a_restart_runs_only_the_program_and_directory_it_was_checked_for() {
+    let _lock = one_at_a_time();
+    let project = Project::with(
+        "[[sidecar]]\nname = \"waits\"\ncommand = \"../bin/waits.sh\"\ncwd = \"current\"\nrestart = \"on_failure\"\n",
+    )
+    .quick();
+    for dir in ["a", "b"] {
+        std::fs::create_dir_all(project.root().join(dir)).expect("dir");
+    }
+    std::os::unix::fs::symlink("a", project.root().join("current")).expect("link");
+    project.control_on();
+    project.allow_bin();
+    project.consent();
+    project.start("waits").expect("started");
+    until("it to run", || project.row("waits").running);
+    // The directory it runs in moves; the program it runs is the same file.
+    std::os::unix::fs::symlink("b", project.root().join("next")).expect("link");
+    std::fs::rename(project.root().join("next"), project.root().join("current")).expect("relink");
+    std::fs::write(project.root().join("bin/go"), "").expect("go");
+    until("it to stop", || project.row("waits").stopped.is_some());
+    let why = project.row("waits").stopped.unwrap_or_default();
+    assert!(why.contains("working directory"), "{why}");
+    // Stopped by the periodic check or at the restart, whichever came first; never run again.
+    assert!(project.pids("failed").len() <= 1, "it was restarted");
+    project.reap();
+}
+
+#[test]
+fn a_file_named_after_an_equals_sign_in_a_flag_is_bound_and_its_change_stops_it() {
+    let _lock = one_at_a_time();
+    let project = Project::with(
+        "[[sidecar]]\nname = \"marker\"\ncommand = \"bin/marker.sh\"\nargs = [\"--require=./setup.sh\"]\n",
+    )
+    .quick();
+    std::fs::write(project.root().join("setup.sh"), "echo one\n").expect("setup");
+    project.control_on();
+    project.allow_bin();
+    project.consent();
+    let files: Vec<String> = project.row("marker").files.iter().map(|f| f.path.clone()).collect();
+    assert!(files.contains(&"setup.sh".to_string()), "{files:?}");
+    project.start("marker").expect("started");
+    until("it to run", || project.row("marker").running);
+    std::fs::write(project.root().join("setup.sh"), "echo two\n").expect("change");
+    until("it to stop", || project.row("marker").stopped.is_some());
+    let why = project.row("marker").stopped.unwrap_or_default();
+    assert!(why.contains("setup.sh"), "{why}");
+    project.reap();
 }

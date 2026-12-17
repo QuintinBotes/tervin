@@ -220,9 +220,18 @@ pub struct Sidecars {
     tell: Mutex<Option<Tell>>,
     /// Two socket workers must not send an older snapshot after a newer one.
     publishing: Mutex<()>,
+    /// Run just before the last check a spawn makes, for a test.
+    #[allow(clippy::type_complexity)]
+    before_spawn: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl Sidecars {
+    /// Something to do just before the last check a spawn makes, for a test.
+    #[doc(hidden)]
+    pub fn set_before_spawn(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *self.before_spawn.lock() = Some(hook);
+    }
+
     /// Shorter waits, for a test.
     #[doc(hidden)]
     pub fn set_timing(&self, first: Duration, check: Duration) {
@@ -458,7 +467,13 @@ fn launch(root: &Path, declared: &Sidecar, probe: bool) -> Result<Launch, String
     }
     let program = program(&declared.command, &cwd, probe)?;
     let mut named = vec![program.clone()];
-    named.extend(declared.args.iter().map(|arg| cwd.join(arg)));
+    for arg in &declared.args {
+        named.push(cwd.join(arg));
+        // `--require=./setup.cjs` names a file as surely as `./setup.cjs` does.
+        if let Some((_, value)) = arg.strip_prefix('-').and_then(|a| a.split_once('=')) {
+            named.push(cwd.join(value));
+        }
+    }
     let mut files = Vec::new();
     for path in named {
         let Ok(path) = std::fs::canonicalize(&path) else {
@@ -587,10 +602,24 @@ fn program(command: &str, cwd: &Path, probe: bool) -> Result<PathBuf, String> {
     } else {
         tervin_core::binaries::locate_without_probe(command)
     };
-    located
+    let found = located
         .path()
         .map(Path::to_path_buf)
-        .ok_or_else(|| missing(&located, command))
+        .ok_or_else(|| missing(&located, command))?;
+    named_absolutely(found, command)
+}
+
+/// A program found through a relative PATH entry is a different file in each directory it is run
+/// from, so what was hashed would not be what runs.
+fn named_absolutely(found: PathBuf, command: &str) -> Result<PathBuf, String> {
+    if found.is_absolute() {
+        Ok(found)
+    } else {
+        Err(format!(
+            "{command} was found through a relative PATH entry ({}), so Tervin cannot say which file would run; it was not started.",
+            found.display()
+        ))
+    }
 }
 
 /// Why a program was not found: "could not check" whenever absence was not established.
@@ -930,7 +959,7 @@ fn supervise(state: &Arc<AppState>, shared: Arc<Shared>, launch: Launch, row: St
 
 /// Whether it may go on running: the launch it was allowed for, read again now. Compared with
 /// what it was started for, never only with whether some consent stands now.
-fn still(state: &AppState, shared: &Shared) -> Result<(), String> {
+fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), String> {
     if canonical(&state.project_root()) != shared.root {
         return Err("Stopped because the project closed.".into());
     }
@@ -953,13 +982,13 @@ fn still(state: &AppState, shared: &Shared) -> Result<(), String> {
             "Stopped because external control was turned off. {CONTROL_OFF}"
         ));
     }
-    let now = launch(&shared.root, &shared.declared, false).map(|l| l.files);
-    match now {
-        Ok(files) => match changed_file(&files, &shared.files) {
-            Some(why) => Err(format!("Stopped because {why}.")),
-            None => Ok(()),
-        },
-        Err(why) => Err(format!("Stopped: {why}")),
+    let now = self::launch(&shared.root, &shared.declared, false).map_err(|why| format!("Stopped: {why}"))?;
+    if now.program != launch.program || now.cwd != launch.cwd {
+        return Err("Stopped because its program or working directory is not the one it was started with. Start it again to run what is there now.".into());
+    }
+    match changed_file(&now.files, &shared.files) {
+        Some(why) => Err(format!("Stopped because {why}.")),
+        None => Ok(()),
     }
 }
 
@@ -1104,7 +1133,7 @@ fn keep(
         }
         wait = (wait * 2).min(RESTART_CEILING);
         // A restart asks again and holds nothing: nobody pressed anything.
-        if let Err(why) = still(state, shared) {
+        if let Err(why) = still(state, shared, launch) {
             end(shared, &why);
             return;
         }
@@ -1189,10 +1218,21 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         .stderr(Stdio::piped())
         .process_group(0);
     let run = shared.run.fetch_add(1, Ordering::SeqCst) + 1;
+    let hook = state.sidecars.before_spawn.lock().clone();
+    if let Some(hook) = hook {
+        hook();
+    }
     let mut child = {
         // A stop that came first spawns nothing; one that comes after finds the group.
         let mut group = shared.group.lock();
         if shared.stop.load(Ordering::SeqCst) {
+            return Ended::NotStarted;
+        }
+        // The commit point: everything a start depends on, read again with nothing left between
+        // it and the spawn. A switch turned off a moment ago is seen here, not two seconds later.
+        if let Err(why) = still(state, shared, launch) {
+            shared.stop.store(true, Ordering::SeqCst);
+            set(shared, Life::Stopped(why));
             return Ended::NotStarted;
         }
         match command.spawn() {
@@ -1248,7 +1288,7 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
             }
         } else if checked.elapsed() > every {
             checked = Instant::now();
-            if let Err(why) = still(state, shared) {
+            if let Err(why) = still(state, shared, launch) {
                 end(shared, &why);
             }
         }
@@ -1817,6 +1857,13 @@ pub fn answer_form(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_program_found_through_a_relative_path_entry_is_refused() {
+        let found = super::named_absolutely(PathBuf::from("node_modules/.bin/tool"), "tool");
+        assert!(found.unwrap_err().contains("relative PATH entry"));
+        assert!(super::named_absolutely(PathBuf::from("/usr/bin/tool"), "tool").is_ok());
+    }
+
     use super::*;
 
     #[test]
