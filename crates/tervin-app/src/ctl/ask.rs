@@ -470,6 +470,9 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
     let unfit = || {
+        if let Some(why) = deps.nonces.retired() {
+            return Some(why);
+        }
         let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
             return Some(format!("pane {} is no longer open", d.pane_id));
         };
@@ -482,7 +485,12 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     };
     let text = match &d.what {
         What::Line { text } => text,
-        What::Act(act) => return deliver_act(deps, id, d, act, not_sent),
+        What::Act(act) => {
+            if let Some(why) = deps.nonces.retired() {
+                return not_sent(why);
+            }
+            return deliver_act(deps, id, d, act, not_sent);
+        }
     };
     if let Some(why) = unfit() {
         return not_sent(why);

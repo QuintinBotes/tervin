@@ -171,6 +171,9 @@ struct Shared {
     /// against these, never only against whether some consent stands now.
     digest: String,
     files: Vec<BoundFile>,
+    /// When the consent this start rode on was given. Consent withdrawn and given again is a new
+    /// answer, and a press made under the old one does not carry over to it.
+    consent_at: Option<String>,
     stop: AtomicBool,
     /// The process group running now, or 0, held while it is spawned, signalled and reaped.
     group: Mutex<i32>,
@@ -182,8 +185,19 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(read: &Listing, declared: &Sidecar, files: &[BoundFile], life: Life) -> Arc<Self> {
+    fn new(
+        state: &AppState,
+        read: &Listing,
+        declared: &Sidecar,
+        files: &[BoundFile],
+        life: Life,
+    ) -> Arc<Self> {
+        let consent_at = match crate::state::read_consent(&state.store, &read.root, &read.digest) {
+            Consent::Given { at } => Some(at),
+            _ => None,
+        };
         Arc::new(Self {
+            consent_at,
             name: declared.name.clone(),
             root: read.root.clone(),
             declared: declared.clone(),
@@ -725,7 +739,7 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
     let refuse = |why: String| {
         replace(
             state,
-            Shared::new(&read, &declared, &launch.files, Life::Stopped(why.clone())),
+            Shared::new(state, &read, &declared, &launch.files, Life::Stopped(why.clone())),
         );
         Err(why)
     };
@@ -779,14 +793,14 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
             let Some(row) = audit(state, name, &line, "allowed", &reason) else {
                 return refuse(crate::recorder::NOT_RECORDED.to_string());
             };
-            let shared = Shared::new(&read, &declared, &launch.files, Life::Starting);
+            let shared = Shared::new(state, &read, &declared, &launch.files, Life::Starting);
             replace(state, Arc::clone(&shared));
             supervise(state, shared, launch, row);
             Ok(Started::Running)
         }
         Decision::Deny { reason, .. } => {
             audit(state, name, &line, "denied", &reason);
-            let shared = Shared::new(&read, &declared, &launch.files, Life::Starting);
+            let shared = Shared::new(state, &read, &declared, &launch.files, Life::Starting);
             seal(
                 state,
                 &shared,
@@ -807,6 +821,7 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
             };
             let request_id = request.id.as_str().to_string();
             let shared = Shared::new(
+                state,
                 &read,
                 &declared,
                 &launch.files,
@@ -971,7 +986,10 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
         );
     }
     match crate::state::read_consent(&state.store, &read.root, &read.digest) {
-        Consent::Given { .. } => {}
+        Consent::Given { at } if Some(&at) == shared.consent_at.as_ref() => {}
+        Consent::Given { .. } => {
+            return Err("Stopped because consent to .tervin/ was withdrawn and given again since Start was pressed. Start it again.".into())
+        }
         Consent::Stale { .. } => {
             return Err("Stopped because .tervin/ changed since you consented to it. Read it again to start it.".into())
         }

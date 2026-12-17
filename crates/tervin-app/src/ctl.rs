@@ -428,6 +428,15 @@ impl Nonces {
         }
     }
 
+    /// Why a request a sidecar made can no longer be acted on: the launch whose nonce it carried
+    /// has ended, so an approval given afterwards is not an approval of anything running.
+    pub(crate) fn retired(&self) -> Option<String> {
+        let (name, nonce) = self.sidecar.as_ref()?;
+        let live = self.lookup.as_ref().and_then(|who| who(nonce));
+        (live.as_deref() != Some(name.as_str()))
+            .then(|| format!("sidecar “{name}”, which asked, is no longer running"))
+    }
+
     fn answer(&self, verb: &str, fields: &Map<String, Value>) -> Value {
         match (&self.sidecar, &self.request) {
             (Some((name, nonce)), Some(request)) => {

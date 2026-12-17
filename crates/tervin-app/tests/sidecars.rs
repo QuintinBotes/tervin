@@ -1406,3 +1406,89 @@ fn a_file_named_after_an_equals_sign_in_a_flag_is_bound_and_its_change_stops_it(
     assert!(why.contains("setup.sh"), "{why}");
     project.reap();
 }
+
+// Review round 2: the P2s.
+
+#[test]
+fn a_held_launch_does_not_start_on_consent_withdrawn_and_given_again() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ONE);
+    project.control_on();
+    project.consent();
+    project.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Ask about markers",
+        rules_engine::Pattern::Prefix {
+            prefix: "bin/marker.sh".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    ));
+    let Ok(Started::Held { request_id }) = project.start("marker") else {
+        panic!("held for the person");
+    };
+    tervin_app::state::withdraw_consent(
+        &project.state.store,
+        &tervin_app::state::consent_key(&project.root()),
+    )
+    .expect("withdrawn");
+    std::thread::sleep(Duration::from_millis(20));
+    project.consent();
+    tervin_app::commands::resolve_request(
+        &project.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    until("the row to say why", || project.row("marker").stopped.is_some());
+    std::thread::sleep(GRACE);
+    assert!(project.read("started").is_empty(), "it started");
+    let why = project.row("marker").stopped.unwrap_or_default();
+    assert!(why.contains("given again"), "{why}");
+    project.reap();
+}
+
+#[test]
+fn a_held_request_from_a_sidecar_that_has_exited_is_not_sent_when_approved() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+    project.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Ask about readiness",
+        rules_engine::Pattern::Prefix {
+            prefix: "echo ready".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    ));
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane, "text": "echo ready-after-exit", "submit": true,
+        "nonce": nonce,
+    }));
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    let id = reply["request_id"].as_str().expect("a request id").to_string();
+    sidecar::stop(&project.state, "speaks");
+    until("its nonce to die", || project.state.sidecars.who(&nonce).is_none());
+    tervin_app::commands::resolve_request(
+        &project.state,
+        &id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    std::thread::sleep(GRACE);
+    assert!(
+        !output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains("ready-after-exit"),
+        "an approval given after the sidecar exited sent its line"
+    );
+    let status = client.call(json!({ "verb": "request-status", "request_id": id }));
+    assert!(
+        status.to_string().contains("no longer running"),
+        "{status}"
+    );
+    project.reap();
+}
