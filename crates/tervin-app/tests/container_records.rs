@@ -91,6 +91,7 @@ impl Fixture {
             worktrees: &self.worktrees,
             serial: &self.serial,
             containers: &self.containers,
+            orbit: self.dir.path().join("orbit"),
         }
     }
     fn reaper(&self) -> Reaper {

@@ -6,10 +6,10 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Ten moments, and no others
+//! ## Eleven moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the ten moments
+//! chain cannot survive a mutation. This module owns the first two of the eleven moments
 //! where an outcome becomes known, and the other eight are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
@@ -52,8 +52,12 @@
 //!     path (Slack's host alone: its path is the secret). A variable that is not set sent
 //!     nothing and has no row. A notification posted to Slack is not a moment here: its
 //!     record is the board's `notifications` table.
+//! 11. **An Orbit run or resume child ends** (`orbit.rs`, spec 018). One row per child a
+//!     person's press started, as the actor `External { tool: "orbit" }`, with the gate
+//!     Rules gave the press: Orbit's workers ran outside Tervin's hooks. A child whose end
+//!     a closed window missed is `Unobserved` at the next start.
 //!
-//! Nothing else writes here; an eleventh moment moves this list in the same commit. In
+//! Nothing else writes here; a twelfth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

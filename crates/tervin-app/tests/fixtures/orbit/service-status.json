@@ -1,0 +1,17 @@
+# orbit 0.4.1, recorded 2026-12-17 from the real binary in a scratch repository: orbit service status --json --repo <repo>; exit 1
+{
+  "label": "dev.orbit.controller.3b45fc58245a",
+  "platform": "darwin",
+  "definitionPath": "/Users/person/Library/LaunchAgents/dev.orbit.controller.3b45fc58245a.plist",
+  "installed": false,
+  "loaded": false,
+  "detail": "not loaded",
+  "launcher": {
+    "path": "/Users/person/.orbit/bin/orbit",
+    "exists": false,
+    "node": null,
+    "entry": null,
+    "bundleExists": false
+  },
+  "controllers": []
+}

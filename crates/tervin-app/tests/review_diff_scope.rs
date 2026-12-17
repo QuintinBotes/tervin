@@ -56,7 +56,7 @@ fn a_project_inside_a_repository_is_diffed_alone() {
     };
     let git = GitService::new();
     for mode in [DiffMode::WorkingTree, DiffMode::Unstaged] {
-        let paths: BTreeSet<String> = review_diff(&git, &project, mode, None)
+        let paths: BTreeSet<String> = review_diff(&git, &project, mode.clone(), None)
             .expect("a diff")
             .into_iter()
             .map(|file| file.path)

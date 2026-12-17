@@ -49,6 +49,7 @@ pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
 pub mod open_files;
+pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
 pub mod peer;
@@ -1100,6 +1101,7 @@ pub fn run() -> anyhow::Result<()> {
     let banner_state = Arc::clone(&state);
     let menu_bar_state = Arc::clone(&state);
     let task_state = Arc::clone(&state);
+    let orbit_state = Arc::clone(&state);
     let supervisor_state = Arc::clone(&state);
     let link_state = Arc::clone(&state);
     let services_state = Arc::clone(&state);
@@ -1221,6 +1223,10 @@ pub fn run() -> anyhow::Result<()> {
                 // there is nothing left to tell.
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
+
+            // Every project opened from now on is reconciled too (`open_project`).
+            let _ = work::ORBIT_APP.set(handle.clone());
+            work::orbit_opened(&orbit_state);
 
             // Ask in one workspace only. Stop or expiry withdraws the same sheet
             // even if the person has since moved to another window.
@@ -1435,6 +1441,15 @@ pub fn run() -> anyhow::Result<()> {
             work::run_trace,
             work::run_trace_markdown,
             work::run_trace_statement,
+            work::orbit_doctor,
+            work::orbit_init,
+            work::orbit_preview,
+            work::orbit_launch,
+            work::orbit_resume,
+            work::orbit_refresh,
+            work::orbit_runs,
+            work::orbit_report,
+            work::orbit_verify,
             work::pr_compose,
             work::pr_status,
             work::pr_create,
