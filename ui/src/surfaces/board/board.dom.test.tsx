@@ -203,6 +203,19 @@ describe("a card's checks", () => {
     expect(screen.queryByLabelText("Note")).toBeNull();
   });
 
+  it("read_the_board_again_when_an_agent_is_launched_from_outside_it", async () => {
+    // `tervin ctl launch-task` (spec 040 T020) launches with no dialog to reread the board.
+    const heard = new Map<string, () => void>();
+    vi.spyOn(api, "on").mockImplementation(async (name, hear) => {
+      heard.set(name, hear as () => void);
+      return () => {};
+    });
+    await open([checked("in_progress")]);
+    const reads = vi.mocked(api.taskList).mock.calls.length;
+    await act(async () => heard.get("thread://launched")!());
+    expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 1);
+  });
+
   it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
     const heard = new Map<string, () => void>();
     vi.spyOn(api, "on").mockImplementation(async (name, hear) => {
@@ -257,6 +270,16 @@ describe("the card", () => {
     done.waits_on = said;
     await open([waiting, done]);
     expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
+  it("an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move", async () => {
+    const filed = card("a", "ready_for_agent");
+    filed.issue = { number: 9, url: "https://github.com/o/r/issues/9", closed: true };
+    // Nothing moves it: the host never does (`speckit_issues.rs`), and the card draws the words.
+    await open([filed, card("b", "backlog")]);
+    expect(screen.getAllByTestId("board-card-issue").map((el) => el.textContent)).toEqual([
+      "#9 closed on GitHub",
+    ]);
   });
 
   it("says_criteria_met_as_a_count_only_where_somebody_wrote_criteria", async () => {

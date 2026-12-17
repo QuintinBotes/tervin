@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
+import { RoleTile } from "@/design/tervin/roles";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 
@@ -70,7 +71,13 @@ export function NewTask({ onClose, onFiled }: { onClose: () => void; onFiled: ()
       setSpecs,
     );
     listed(
-      api.roleList().then((found) => found.map(({ role }) => ({ id: role.id, label: role.name }))),
+      api.roleList().then((found) =>
+        found.map(({ role }) => ({
+          id: role.id,
+          label: role.name,
+          icon: role.glyph ? <RoleTile role={role.glyph} colour={role.colour} /> : undefined,
+        })),
+      ),
       setRoles,
     );
     return () => {

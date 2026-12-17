@@ -99,6 +99,8 @@ export interface BoardCardView {
   tokens: string | null;
   /** What it waits on, in the host's words, or null where it may start. */
   waitsOn: string | null;
+  /** "#9 closed on GitHub": its issue as GitHub was last read, or null where it has none. */
+  issue: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
   /**
@@ -562,14 +564,15 @@ export function useBoard(): BoardView {
     void read();
   }, [read, project, switches]);
 
-  // Checks and Orbit can move a card while nobody is touching the Board.
+
+  // The changes nobody on this board makes: a check ended, or wants a person; an agent was
+  // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read
+  // again; Orbit moved a card by its own report.
   useEffect(() => {
-    const checks = api.on("board://checks", () => void read());
-    const orbit = api.on("board://orbit", () => void read());
-    return () => {
-      void checks.then((stop) => stop());
-      void orbit.then((stop) => stop());
-    };
+    const listening = ["board://checks", "thread://launched", "board://orbit"].map((name) =>
+      api.on(name, () => void read()),
+    );
+    return () => listening.forEach((stop) => void stop.then((done) => done()));
   }, [read]);
 
   /**
@@ -925,6 +928,9 @@ export function useBoard(): BoardView {
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
+      issue: entry.issue
+        ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
+        : null,
       port: task.port === null ? null : `Port ${task.port}`,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),

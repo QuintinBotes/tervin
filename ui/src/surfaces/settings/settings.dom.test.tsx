@@ -119,14 +119,15 @@ describe("settings, one page", () => {
 
     // Groups: the old Advanced's nine and the two the old Appearance and Policy filed,
     // each under the section whose question it answers now, and the two sections the v3
-    // build wrote since (spec 009's Model providers, spec 008's Isolation defaults).
+    // build wrote since (spec 009's Model providers, spec 008's Isolation defaults, spec
+    // 015's Integrations).
     const filed: Record<string, string[]> = {
       appearance: ["terminals"],
       approvals: ["triggers"],
       notifications: [],
       readouts: [],
       agentTools: ["agents", "agentSkills", "providers", "isolation", "bridge"],
-      advanced: ["roles", "boardRules", "checks", "keys", "shell", "hosts", "sidecars", "ledger", "macos", "about"],
+      advanced: ["integrations", "roles", "boardRules", "checks", "keys", "shell", "hosts", "sidecars", "ledger", "macos", "about"],
     };
     for (const [section, groups] of Object.entries(filed)) {
       const under = [

@@ -1833,6 +1833,9 @@ pub mod notify {
         pub thread_end: bool,
         /// A program in a pane asking to notify you (OSC 9, 99 or 777). See [`program`].
         pub program: bool,
+        /// The Slack column of the matrix (spec 015). The four fields above are the desktop
+        /// column, kept flat so a row a build before the matrix wrote reads unchanged.
+        pub slack: SlackCells,
     }
 
     impl Default for NotificationPrefs {
@@ -1842,8 +1845,29 @@ pub mod notify {
                 approval: true,
                 thread_end: true,
                 program: false,
+                slack: SlackCells::default(),
             }
         }
+    }
+
+    /// Which events are posted to Slack. Every cell defaults to off, through
+    /// `#[serde(default)]` as well, because each is a send off this machine and nobody has
+    /// asked for one until they switch it on. A program's text has no cell: it stays on this
+    /// Mac (owner, 2026-12-10). Email has no column: not built (owner, 2026-12-10).
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    pub struct SlackCells {
+        pub approval: bool,
+        /// A Thread that ended Failed.
+        pub run_failed: bool,
+        /// Tervin Rules refused a command (`enforced_deny`), and never an observed refusal.
+        pub gate_refused: bool,
+        /// A Thread that ended Completed, Interrupted or Disconnected.
+        pub thread_end: bool,
+        pub long_command: bool,
+        /// Whether a post carries the command text. Off unless switched on (owner,
+        /// 2026-12-10).
+        pub include_command: bool,
     }
 
     /// What macOS said when Tervin asked to be allowed to post.
@@ -4308,6 +4332,51 @@ pub mod scripting {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ------------------------------------------------- spec 015: the notification matrix
+
+    #[test]
+    fn four_stored_booleans_migrate_into_the_desktop_column() {
+        // The row a build before the matrix wrote: the desktop column, and no other.
+        let stored = r#"{"longCommand":false,"approval":true,"threadEnd":false,"program":true}"#;
+        let prefs: notify::NotificationPrefs = serde_json::from_str(stored).expect("the old row");
+        assert!(!prefs.long_command && prefs.approval && !prefs.thread_end && prefs.program);
+        assert_eq!(prefs.slack, notify::SlackCells::default());
+    }
+
+    #[test]
+    fn a_missing_cell_reads_off() {
+        let prefs: notify::NotificationPrefs =
+            serde_json::from_str(r#"{"slack":{"approval":true}}"#).expect("a partial row");
+        assert!(prefs.slack.approval);
+        let notify::SlackCells {
+            approval: _,
+            run_failed,
+            gate_refused,
+            thread_end,
+            long_command,
+            include_command,
+        } = prefs.slack;
+        assert!(!(run_failed || gate_refused || thread_end || long_command || include_command));
+        assert_eq!(
+            notify::SlackCells::default(),
+            serde_json::from_str("{}").expect("an empty column"),
+            "a Slack cell nobody switched on is off"
+        );
+    }
+
+    #[test]
+    fn the_matrix_round_trips_through_notification_settings_save() {
+        let mut prefs = notify::NotificationPrefs::default();
+        prefs.slack.gate_refused = true;
+        prefs.slack.include_command = true;
+        let json = serde_json::to_value(prefs).expect("serialised");
+        assert_eq!(json["slack"]["gateRefused"], true);
+        assert_eq!(json["slack"]["includeCommand"], true);
+        assert_eq!(json["slack"]["runFailed"], false);
+        let back: notify::NotificationPrefs = serde_json::from_value(json).expect("read back");
+        assert_eq!(back, prefs);
+    }
 
     #[test]
     fn the_rows_this_build_shows_are_the_rows_for_the_platform_it_was_built_for() {

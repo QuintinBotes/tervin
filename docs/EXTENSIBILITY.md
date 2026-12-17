@@ -53,6 +53,10 @@ already arrives from outside the binary along five routes:
   self-reported name. `set-status` (spec 040 T017) promises that a pane's header line from
   outside is drawn under the tool's name and changes no Thread. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
   on the person's attach from that pane's menu, one read each time, never the scrollback.
+  `launch-task` (spec 040 T020) promises that an agent is started from outside only where a rule
+  the person wrote allows exactly that request (`match: control`), never by default policy and
+  never by putting it to the person, through the one launch path the Launch dialog uses, with
+  the Run naming the external tool. `split-pane` is not built (spec 051 Q7).
 - **Sidecars** (spec 041): a program a project's `.tervin/sidecars.toml` names, which Tervin
   starts only on the person's press, after they consented to the digest of the directory's
   bytes and to the SHA-256 of every file in the repository the command line names, after

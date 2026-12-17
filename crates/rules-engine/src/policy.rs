@@ -98,6 +98,10 @@ pub enum Pattern {
     /// Nothing by its text: the rule is the classifier's own checks ([`PolicyRule::checks`]),
     /// listed so that a person can switch them off. Only a built-in rule has it.
     Classified,
+    /// One request over Tervin's control socket, byte for byte (spec 040 Part C). It never
+    /// matches a command line, and it is the only kind that can allow a control request: a rule
+    /// written for a shell utility spelled like a verb is not the person allowing the socket.
+    Control { request: String },
 }
 
 impl Pattern {
@@ -108,6 +112,7 @@ impl Pattern {
             Self::Prefix { prefix } => prefix,
             Self::Program { program } => program,
             Self::Regex { pattern } => pattern,
+            Self::Control { request } => request,
             Self::Classified => "",
         }
     }
@@ -137,7 +142,7 @@ impl Pattern {
             Self::Regex { pattern } => regex::Regex::new(pattern)
                 .map(|re| re.is_match(command))
                 .unwrap_or(false),
-            Self::Classified => false,
+            Self::Classified | Self::Control { .. } => false,
         }
     }
 
@@ -343,6 +348,24 @@ impl PolicyRule {
             || self.source == RuleSource::BuiltIn
                 && self.id == "built_in.force_push"
                 && crate::git::forces_a_push(action)
+    }
+
+    /// [`Self::holds_back`], for a request that is a control request or a command line. A deny
+    /// or ask of a command kind holds a control request back too, since it can only hold more.
+    fn holds_back_in(&self, action: &str, control: bool) -> bool {
+        match &self.pattern {
+            Pattern::Control { request } => control && request == action,
+            _ => self.holds_back(action),
+        }
+    }
+
+    /// Whether this allow rule answers for `action`: a control request only by a
+    /// [`Pattern::Control`] rule of exactly its bytes, a command line only by the other kinds.
+    fn allows(&self, action: &str, control: bool) -> bool {
+        match &self.pattern {
+            Pattern::Control { request } => control && request == action,
+            pattern => !control && covers_everything_that_runs(pattern, action),
+        }
     }
 
     pub fn new(name: impl Into<String>, pattern: Pattern, effect: Effect) -> Self {
@@ -872,8 +895,10 @@ pub struct RulesEngine {
     vouch: RwLock<Option<Vouch>>,
 }
 
-/// See [`RulesEngine::vouch_with`].
-pub type Vouch = std::sync::Arc<dyn Fn(&PolicyRule, &ActionContext) -> bool + Send + Sync>;
+/// See [`RulesEngine::vouch_with`]. The slice holds every rule of the allow's project, and of
+/// any other project an allow of this decision is from, as the decision read them.
+pub type Vouch =
+    std::sync::Arc<dyn Fn(&PolicyRule, &[PolicyRule], &ActionContext) -> bool + Send + Sync>;
 
 impl Default for RulesEngine {
     fn default() -> Self {
@@ -895,7 +920,8 @@ impl RulesEngine {
 
     /// Say how a project's allow rule ([`PolicyRule::within`]) is vouched for at the moment it
     /// would decide: asked for each one that matches, after the set is read and with no lock of
-    /// this engine's held.
+    /// this engine's held, and handed that project's rules as this decision read them, so an
+    /// approval is held to the set the decision was made against.
     pub fn vouch_with(&self, vouch: Vouch) {
         *self.vouch.write() = Some(vouch);
     }
@@ -977,6 +1003,7 @@ impl RulesEngine {
         self.decide(
             action,
             kind,
+            false,
             ctx,
             answering,
             rate,
@@ -1000,9 +1027,34 @@ impl RulesEngine {
         self.decide(
             action,
             ActionKind::Command,
+            false,
             ctx,
             answering,
             rate,
+            None::<fn(&mut ApprovalRequest)>,
+        )
+    }
+
+    /// [`Self::preview`] for a request rated from its subject: the same body, with nothing held.
+    ///
+    /// For a caller that acts only on a rule the person wrote and never puts the request to
+    /// anyone (`launch-task`, spec 040 T029): a held request would sit in the pending set,
+    /// where the window or `list-approvals` could draw it, for a request already refused.
+    pub fn preview_subject(
+        &self,
+        action: &str,
+        kind: ActionKind,
+        subject: &crate::classify::Subject<'_>,
+        ctx: &ActionContext,
+    ) -> Preview {
+        let control = matches!(subject, crate::classify::Subject::Control { .. });
+        self.decide(
+            action,
+            kind,
+            control,
+            ctx,
+            tervin_core::Answering::Policy,
+            |_: &[&'static str]| crate::classify::classify_subject(subject, &ctx.ground),
             None::<fn(&mut ApprovalRequest)>,
         )
     }
@@ -1031,16 +1083,30 @@ impl RulesEngine {
             Some(subject) => crate::classify::classify_subject(subject, &ctx.ground),
             None => crate::classify::classify_without(action, &ctx.cwd, off),
         };
-        self.decide(action, kind, ctx, answering, rate, Some(before_held))
-            .decision
+        let control = matches!(subject, Some(crate::classify::Subject::Control { .. }));
+        self.decide(
+            action,
+            kind,
+            control,
+            ctx,
+            answering,
+            rate,
+            Some(before_held),
+        )
+        .decision
     }
 
     /// The one body every entry point shares; `rate` is step 5, leaving out the checks it is
     /// given. `before_held` is `None` for a preview, which holds nothing.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "`control`, whether the request came over the control socket, is said by no other argument"
+    )]
     fn decide(
         &self,
         action: &str,
         kind: ActionKind,
+        control: bool,
         ctx: &ActionContext,
         answering: tervin_core::Answering,
         rate: impl Fn(&[&'static str]) -> tervin_core::RiskAssessment,
@@ -1091,7 +1157,7 @@ impl RulesEngine {
         if let Some(rule) = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::Deny && speaks(r))
-            .find(|r| r.holds_back(action))
+            .find(|r| r.holds_back_in(action, control))
         {
             return decided(Decision::Deny {
                 reason: rule.reason.clone(),
@@ -1128,7 +1194,7 @@ impl RulesEngine {
         let forced_prompt = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::RequireApproval && speaks(r))
-            .find(|r| r.holds_back(action))
+            .find(|r| r.holds_back_in(action, control))
             .cloned();
         // The checks a person switched off with the built-in rule they belong to.
         let off: Vec<&'static str> = rules
@@ -1143,7 +1209,14 @@ impl RulesEngine {
         let allowing: Vec<PolicyRule> = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::Allow && speaks(r))
-            .filter(|r| covers_everything_that_runs(&r.pattern, action))
+            .filter(|r| r.allows(action, control))
+            .cloned()
+            .collect();
+        // The projects of those allows, whole, as this decision read them: a vouch that read the
+        // set again after the guard could find a deny this decision never met.
+        let projects: Vec<PolicyRule> = rules
+            .iter()
+            .filter(|r| r.within.is_some() && allowing.iter().any(|a| a.within == r.within))
             .cloned()
             .collect();
         // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
@@ -1181,7 +1254,8 @@ impl RulesEngine {
             let critical =
                 !allowing.is_empty() && rate(&[]).level == tervin_core::RiskLevel::Critical;
             if let Some(rule) = allowing.iter().find(|r| {
-                r.within.is_none() || !critical && vouch.as_ref().is_some_and(|vouch| vouch(r, ctx))
+                r.within.is_none()
+                    || !critical && vouch.as_ref().is_some_and(|vouch| vouch(r, &projects, ctx))
             }) {
                 if critical {
                     overridden = Some(rule.name.clone());
@@ -1427,27 +1501,6 @@ impl RulesEngine {
     /// somebody answered it first.
     pub fn withdraw(&self, request_id: &RequestId) -> bool {
         self.pending.write().remove(request_id).is_some()
-    }
-
-    /// What a rule the person wrote says about `action` on its own, in the order
-    /// [`Self::evaluate`] reads them: a deny rule that holds it back, then a rule that asks,
-    /// then an allow rule that covers it, each with its reason. `None` where no enabled rule
-    /// speaks.
-    ///
-    /// For a caller that must learn this without putting a request in the pending set, where
-    /// a window or `list-approvals` could see it before it was taken back out.
-    pub fn rule_for(&self, action: &str) -> Option<(Effect, String)> {
-        let rules = self.rules.read();
-        let of = |effect| {
-            rules
-                .iter()
-                .filter(move |r| r.enabled && r.effect == effect)
-        };
-        of(Effect::Deny)
-            .find(|r| r.holds_back(action))
-            .or_else(|| of(Effect::RequireApproval).find(|r| r.holds_back(action)))
-            .or_else(|| of(Effect::Allow).find(|r| covers_everything_that_runs(&r.pattern, action)))
-            .map(|r| (r.effect, r.reason.clone()))
     }
 
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
@@ -1741,34 +1794,129 @@ pub fn default_rules() -> Vec<PolicyRule> {
 
 #[cfg(test)]
 mod tests {
+    const LAUNCH: &str = "launch-task task_1";
+
+    fn launch(engine: &RulesEngine, action: &str) -> Preview {
+        engine.preview_subject(
+            action,
+            ActionKind::ToolCall,
+            &crate::classify::Subject::Control {
+                kind: "launch-task",
+                effect: crate::classify::ControlEffect::Starts,
+            },
+            &ActionContext::external("agent", "/Users/dev/proj"),
+        )
+    }
+
+    fn control(request: &str, effect: Effect) -> PolicyRule {
+        PolicyRule::new(
+            format!("control {request}"),
+            Pattern::Control {
+                request: request.to_string(),
+            },
+            effect,
+        )
+    }
+
     #[test]
-    fn rule_for_answers_deny_before_ask_before_allow_and_puts_nothing_in_the_pending_set() {
+    fn a_command_allow_rule_does_not_allow_a_control_request() {
         let engine = RulesEngine::new();
-        assert!(engine.rule_for("close-pane").is_none());
-        let rule = |name: &str, effect| {
-            PolicyRule::new(
-                name,
-                Pattern::Exact {
-                    command: "close-pane".to_string(),
-                },
-                effect,
-            )
-        };
-        engine.add_rule(rule("allow", Effect::Allow));
-        assert_eq!(
-            engine.rule_for("close-pane").map(|r| r.0),
-            Some(Effect::Allow)
+        for pattern in [
+            Pattern::Exact {
+                command: LAUNCH.to_string(),
+            },
+            Pattern::Prefix {
+                prefix: "launch-task".to_string(),
+            },
+            Pattern::Program {
+                program: "launch-task".to_string(),
+            },
+            Pattern::Regex {
+                pattern: "^launch-task".to_string(),
+            },
+        ] {
+            engine.add_rule(PolicyRule::new("shell", pattern, Effect::Allow));
+        }
+        assert!(
+            matches!(
+                launch(&engine, LAUNCH).decision,
+                Decision::RequireApproval { .. }
+            ),
+            "a rule written for a command allowed a socket request"
         );
-        engine.add_rule(rule("ask", Effect::RequireApproval));
-        assert_eq!(
-            engine.rule_for("close-pane").map(|r| r.0),
-            Some(Effect::RequireApproval)
+        // The same request held for a person, as the window verbs are, is not allowed either.
+        let held = engine.evaluate_waiting(
+            LAUNCH,
+            ActionKind::ToolCall,
+            Some(&crate::classify::Subject::Control {
+                kind: "launch-task",
+                effect: crate::classify::ControlEffect::Starts,
+            }),
+            &ActionContext::external("agent", "/Users/dev/proj"),
+            tervin_core::Answering::Policy,
+            |_| {},
         );
-        engine.add_rule(rule("deny", Effect::Deny));
-        assert_eq!(
-            engine.rule_for("close-pane").map(|r| r.0),
-            Some(Effect::Deny)
+        assert!(matches!(held, Decision::RequireApproval { .. }), "{held:?}");
+    }
+
+    #[test]
+    fn a_control_rule_allows_only_its_request_byte_for_byte() {
+        let engine = RulesEngine::new();
+        engine.add_rule(control(LAUNCH, Effect::Allow));
+        let allowed = launch(&engine, LAUNCH);
+        assert!(
+            matches!(allowed.decision, Decision::Allow { .. }),
+            "{:?}",
+            allowed.decision
         );
+        assert_eq!(allowed.rule.as_deref(), Some("control launch-task task_1"));
+        for other in [
+            "launch-task task_2",
+            "launch-task task_1 ",
+            "launch-task  task_1",
+            "launch-task\u{a0}task_1",
+            "Launch-task task_1",
+        ] {
+            assert!(
+                !matches!(launch(&engine, other).decision, Decision::Allow { .. }),
+                "{other:?} was allowed by a rule for {LAUNCH:?}"
+            );
+        }
+        // A control deny is held to its bytes as well, and wins over the allow.
+        engine.add_rule(control(LAUNCH, Effect::Deny));
+        assert!(matches!(
+            launch(&engine, LAUNCH).decision,
+            Decision::Deny { .. }
+        ));
+    }
+
+    #[test]
+    fn a_control_rule_never_matches_a_command_line() {
+        let engine = RulesEngine::new();
+        engine.add_rule(control("ls", Effect::Deny));
+        engine.add_rule(control("rm -rf /tmp/x", Effect::Allow));
+        assert!(matches!(
+            engine.evaluate("ls", ActionKind::Command, &ctx()),
+            Decision::Allow { .. }
+        ));
+        let rm = engine.preview("rm -rf /tmp/x", &ctx(), tervin_core::Answering::Policy);
+        assert_eq!(rm.rule, None, "{rm:?}");
+        assert!(!matches!(
+            rm.decision,
+            Decision::Allow {
+                matched_rule: Some(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_preview_of_a_subject_holds_nothing_in_the_pending_set() {
+        let engine = RulesEngine::new();
+        assert!(matches!(
+            launch(&engine, LAUNCH).decision,
+            Decision::RequireApproval { .. }
+        ));
         assert!(engine.pending_requests().is_empty());
     }
 
@@ -3925,7 +4073,7 @@ mod tests {
         assert_eq!(decide(""), "deny");
 
         let e = engine();
-        e.vouch_with(std::sync::Arc::new(|_, _| true));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| true));
         e.add_rule(within(
             PolicyRule::new(
                 "rm build",
@@ -3996,13 +4144,13 @@ mod tests {
                 .rule,
             None
         );
-        e.vouch_with(std::sync::Arc::new(|_, _| false));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| false));
         assert_eq!(
             e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
                 .rule,
             None
         );
-        e.vouch_with(std::sync::Arc::new(|_, _| true));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| true));
         assert_eq!(
             e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
                 .rule
@@ -4032,7 +4180,7 @@ mod tests {
             project.path(),
             Effect::Allow,
         ));
-        e.vouch_with(std::sync::Arc::new(|_, _| panic!("asked the vouch")));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| panic!("asked the vouch")));
         let held = require(e.evaluate("rm -rf /", ActionKind::Command, &here));
         assert!(!held.reason.contains("“Mine”"), "{}", held.reason);
         // An allow of the person's own is still named, with no vouch to ask.

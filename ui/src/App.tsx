@@ -930,6 +930,10 @@ export default function App() {
         // The host has written the file's values into the rows; read them as at launch.
         if (p.file === "settings" && p.applied) void store().loadAppearance();
       }),
+      // Spec 015: a Slack post the person switched on, and what came of it.
+      api.on<api.Delivery>("notification://delivery", (d) => {
+        useWorkspace.setState({ failedDelivery: d.ok ? null : d });
+      }),
       api.on<{ paneId: string; title: string; body: string }>("pane://notification", (p) => {
         // Always shown in Tervin's own notice rail, under Tervin's own words so the
         // program's text never reads as Tervin's. A macOS banner is the host's decision,

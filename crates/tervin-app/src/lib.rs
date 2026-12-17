@@ -29,6 +29,7 @@ pub mod cli;
 pub mod code_map;
 pub mod commands;
 pub mod config_watch;
+pub mod connect;
 pub mod connection_profiles;
 pub mod containers;
 pub mod crash;
@@ -42,6 +43,7 @@ pub mod host_plugins;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
+pub mod issues;
 pub mod knowledge;
 pub mod ledger;
 pub mod macos;
@@ -1151,6 +1153,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(Arc::clone(&state))
         .setup(move |app| {
             let handle = app.handle().clone();
+            connect::attach(handle.clone());
 
             // First, and the reason it is first is in `window::build_main`: the window is
             // built here rather than by Tauri's own startup so that a navigation handler
@@ -1253,6 +1256,7 @@ pub fn run() -> anyhow::Result<()> {
                 ctl::approval_resolved_emitter(handle.clone()),
             )
             .windowed(ctl::window_emitter(handle.clone(), Arc::clone(&ctl_state)))
+            .launching(ctl::task_launcher(handle.clone(), Arc::clone(&ctl_state)))
             .telling(ctl::requests_emitter(
                 handle.clone(),
                 ctl_state.store.clone(),
@@ -1487,6 +1491,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_gates_run,
             work::speckit_import,
             work::speckit_save_ticks,
+            work::speckit_issues,
+            work::speckit_issues_create,
             work::task_create,
             work::task_update,
             work::task_token_limit,
@@ -1501,6 +1507,10 @@ pub fn run() -> anyhow::Result<()> {
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,
+            connect::integration_list,
+            connect::integration_save,
+            connect::integration_test,
+            connect::notification_list,
             knowledge::memory_append,
             knowledge::memory_decide,
             knowledge::memory_promote,

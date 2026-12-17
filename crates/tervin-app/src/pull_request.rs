@@ -34,7 +34,7 @@ use crate::work::{pr_destination, project_key, task_row, PrDestination};
 
 /// The longest one read may take. A person is looking at the row it fills, and a `gh` that has
 /// not answered by then is waiting on a network that is not there.
-const READ: Duration = Duration::from_secs(30);
+pub(crate) const READ: Duration = Duration::from_secs(30);
 
 /// The longest a create or a merge may take before Tervin stops waiting. Longer than a read,
 /// because stopping one leaves nobody knowing whether GitHub took it.
@@ -42,7 +42,7 @@ const WRITE: Duration = Duration::from_secs(120);
 
 /// The most one answer may weigh. A hundred review threads with their hunks are a few hundred
 /// kilobytes.
-const MAX_ANSWER: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_ANSWER: u64 = 4 * 1024 * 1024;
 
 /// The most one failed job's log may weigh while its tail is found.
 const MAX_LOG: u64 = 32 * 1024 * 1024;
@@ -70,13 +70,13 @@ pub struct Gh {
     search: OsString,
 }
 
-struct Ran {
+pub(crate) struct Ran {
     code: Option<i32>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
-enum Unrun {
+pub(crate) enum Unrun {
     NotStarted(String),
     TimedOut,
 }
@@ -107,7 +107,7 @@ impl Gh {
         })
     }
 
-    async fn run(
+    pub(crate) async fn run(
         &self,
         args: &[String],
         stdin: &[u8],
@@ -169,7 +169,11 @@ impl Gh {
     }
 
     /// Run a read and hand back its output, or the sentence saying why there is none.
-    async fn read(&self, args: &[String], most: u64) -> std::result::Result<Vec<u8>, String> {
+    pub(crate) async fn read(
+        &self,
+        args: &[String],
+        most: u64,
+    ) -> std::result::Result<Vec<u8>, String> {
         match self.run(args, b"", READ, most).await {
             Ok(ran) if ran.stdout.len() as u64 > most => {
                 Err("gh printed more than Tervin reads.".into())
@@ -181,7 +185,10 @@ impl Gh {
         }
     }
 
-    async fn json<T: DeserializeOwned>(&self, args: &[String]) -> std::result::Result<T, String> {
+    pub(crate) async fn json<T: DeserializeOwned>(
+        &self,
+        args: &[String],
+    ) -> std::result::Result<T, String> {
         let out = self.read(args, MAX_ANSWER).await?;
         serde_json::from_slice(&out)
             .map_err(|e| format!("gh's answer was not in the shape Tervin reads: {e}"))
@@ -197,7 +204,7 @@ async fn held(pipe: impl tokio::io::AsyncRead + Unpin, most: u64) -> Vec<u8> {
 }
 
 /// Text from `gh` with its control characters out, line breaks and tabs kept.
-fn plain(bytes: &[u8]) -> String {
+pub(crate) fn plain(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
         .chars()
         .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
@@ -205,7 +212,7 @@ fn plain(bytes: &[u8]) -> String {
 }
 
 /// What `gh` said when it refused, in its own words.
-fn refusal(ran: &Ran) -> String {
+pub(crate) fn refusal(ran: &Ran) -> String {
     let all = plain(&ran.stderr);
     let words: String = all.trim().chars().take(MAX_WORDS).collect();
     match ran.code {
@@ -217,12 +224,12 @@ fn refusal(ran: &Ran) -> String {
     }
 }
 
-fn args(words: &[&str]) -> Vec<String> {
+pub(crate) fn args(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| (*w).to_string()).collect()
 }
 
 /// A command as a shell would be given it, for Rules to read and a person to see.
-fn line(args: &[String]) -> String {
+pub(crate) fn line(args: &[String]) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:@=,+".contains(c);
     std::iter::once("gh".to_string())
         .chain(args.iter().map(|word| {
@@ -1078,8 +1085,7 @@ impl PullRequests {
         blocking(move || permit(&command)).await
     }
 
-    /// Run a write once, record it, and answer with what it printed. The second value is a
-    /// Ledger row that could not be written, which is not a reason to say the write failed.
+    /// Run a write once, record it, and answer with what it printed.
     async fn write(
         &self,
         command: &[String],
@@ -1091,61 +1097,17 @@ impl PullRequests {
         let gh = self
             .gh()
             .map_err(|why| CommandError::new("gh_not_found", why))?;
-        let started_at = chrono::Utc::now();
-        let ran = gh.run(command, stdin, WRITE, MAX_ANSWER).await;
-        let (outcome, exit_code) = match &ran {
-            Err(Unrun::NotStarted(why)) => {
-                return Err(CommandError::new(
-                    "gh",
-                    format!("gh could not be started, so nothing was sent: {why}"),
-                ))
-            }
-            Err(Unrun::TimedOut) => (Outcome::Unobserved, None),
-            Ok(ran) if ran.code == Some(0) => (Outcome::Ok, Some(0)),
-            // Only a missing sign-in says nothing was sent. Any other end can follow a request
-            // GitHub took, whose answer was lost on the way back.
-            Ok(ran) if ran.code == Some(UNSIGNED) => (Outcome::Failed, ran.code),
-            Ok(ran) => (Outcome::Unobserved, ran.code),
-        };
-        let run = Run {
-            id: RunId::new(),
-            parent_id: None,
-            actor: Actor::Human,
+        recorded_write(
+            gh,
+            &self.store,
+            &self.root,
+            command,
+            stdin,
             intent,
-            cwd: "/".into(),
-            repo_root: Some(project_key(&self.root)),
-            worktree: None,
-            branch: Some(branch.to_string()),
-            started_at,
-            ended_at: chrono::Utc::now(),
-            exit_code,
-            outcome,
+            Some(branch),
             gate,
-            thread_id: None,
-            block_id: None,
-            cost_json: None,
-            // Not the Task: its newest Run is what a draft's trace and Review's runtime are
-            // read from, and neither is about a press in Review.
-            task_id: None,
-            spec_hash: None,
-            role_id: None,
-            role_name: None,
-        };
-        let store = self.store.clone();
-        let unrecorded = blocking(move || Ok(store.append_run(&run).err().map(|e| e.to_string())))
-            .await?
-            .map(|e| format!("The Ledger row could not be written: {e}"));
-        match ran {
-            Ok(ran) if ran.code == Some(0) => Ok((ran.stdout, unrecorded)),
-            Ok(ran) => Err(CommandError::new("gh", refusal(&ran))),
-            Err(_) => Err(CommandError::new(
-                "gh",
-                format!(
-                    "gh did not finish in {} s and was stopped, so Tervin does not know whether GitHub took it. Refresh reads what GitHub has.",
-                    WRITE.as_secs()
-                ),
-            )),
-        }
+        )
+        .await
     }
 
     /// Open the pull request the person was shown, once.
@@ -1264,6 +1226,80 @@ impl PullRequests {
     }
 }
 
+/// Run a write once, record it as the person's Run, and answer with what it printed. The second
+/// value is a Ledger row that could not be written, which is not a reason to say the write
+/// failed.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a pull request and an issue each hand in what their own host holds"
+)]
+pub(crate) async fn recorded_write(
+    gh: &Gh,
+    store: &Arc<block_engine::Store>,
+    root: &std::path::Path,
+    command: &[String],
+    stdin: &[u8],
+    intent: String,
+    branch: Option<&str>,
+    gate: Gate,
+) -> Result<(Vec<u8>, Option<String>)> {
+    let started_at = chrono::Utc::now();
+    let ran = gh.run(command, stdin, WRITE, MAX_ANSWER).await;
+    let (outcome, exit_code) = match &ran {
+        Err(Unrun::NotStarted(why)) => {
+            return Err(CommandError::new(
+                "gh",
+                format!("gh could not be started, so nothing was sent: {why}"),
+            ))
+        }
+        Err(Unrun::TimedOut) => (Outcome::Unobserved, None),
+        Ok(ran) if ran.code == Some(0) => (Outcome::Ok, Some(0)),
+        // Only a missing sign-in says nothing was sent. Any other end can follow a request
+        // GitHub took, whose answer was lost on the way back.
+        Ok(ran) if ran.code == Some(UNSIGNED) => (Outcome::Failed, ran.code),
+        Ok(ran) => (Outcome::Unobserved, ran.code),
+    };
+    let run = Run {
+        id: RunId::new(),
+        parent_id: None,
+        actor: Actor::Human,
+        intent,
+        cwd: "/".into(),
+        repo_root: Some(project_key(root)),
+        worktree: None,
+        branch: branch.map(str::to_string),
+        started_at,
+        ended_at: chrono::Utc::now(),
+        exit_code,
+        outcome,
+        gate,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        // Not the Task: its newest Run is what a draft's trace and Review's runtime are
+        // read from, and neither is about a press in Review.
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    };
+    let store = store.clone();
+    let unrecorded = blocking(move || Ok(store.append_run(&run).err().map(|e| e.to_string())))
+        .await?
+        .map(|e| format!("The Ledger row could not be written: {e}"));
+    match ran {
+        Ok(ran) if ran.code == Some(0) => Ok((ran.stdout, unrecorded)),
+        Ok(ran) => Err(CommandError::new("gh", refusal(&ran))),
+        Err(_) => Err(CommandError::new(
+            "gh",
+            format!(
+                "gh did not finish in {} s and was stopped, so Tervin does not know whether GitHub took it. Refresh reads what GitHub has.",
+                WRITE.as_secs()
+            ),
+        )),
+    }
+}
+
 fn or_problem<T: Default>(read: std::result::Result<T, String>) -> (T, Option<String>) {
     match read {
         Ok(value) => (value, None),
@@ -1272,7 +1308,7 @@ fn or_problem<T: Default>(read: std::result::Result<T, String>) -> (T, Option<St
 }
 
 /// Whether `repo` is an `owner/name` GitHub could hold. It becomes part of an argument.
-fn is_repository(repo: &str) -> bool {
+pub(crate) fn is_repository(repo: &str) -> bool {
     let word = |w: &str| {
         !w.is_empty()
             && !w.starts_with('-')

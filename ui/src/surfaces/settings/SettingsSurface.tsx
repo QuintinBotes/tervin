@@ -46,10 +46,12 @@ import { SidecarsSection } from "./sidecars";
 import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
 import { ChecksSection } from "./checks";
+import { IntegrationsPanel } from "./integrations";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
@@ -84,6 +86,8 @@ function GroupBody({ id }: { id: string }) {
   // Save is pressed, so a form opened in one project would land in the next (#402).
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   switch (id) {
+    case "integrations":
+      return <IntegrationsPanel />;
     case "roles":
       return <RolesSection key={projectRoot} />;
     case "boardRules":
@@ -528,7 +532,7 @@ function AgentTools() {
   );
 }
 
-function SectionBody({ id }: { id: SettingsSectionId }) {
+function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpenIntegrations: () => void }) {
   const s = useWorkspace();
   const [rulesChanged, setRulesChanged] = useState(0);
   switch (id) {
@@ -561,7 +565,12 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
         </>
       );
     case "notifications":
-      return <MacosSection only="notifications" onOpenAppearance={showAppearance} />;
+      return (
+        <>
+          <MacosSection only="notifications" onOpenAppearance={showAppearance} />
+          <NotificationMatrix onOpenIntegrations={onOpenIntegrations} />
+        </>
+      );
     case "readouts":
       return <ReadoutRows />;
     case "agentTools":
@@ -635,7 +644,7 @@ function Groups({
       <GroupBody id={group.id} />
     </GroupRow>
   ));
-  // Advanced's seven groups sit behind one row: the design draws two rows there.
+  // Advanced's groups sit behind one row: the design draws two rows there.
   if (id !== "advanced") return rows;
   return (
     <Fold
@@ -650,14 +659,29 @@ function Groups({
 
 export function SettingsSurface() {
   const [open, setOpen] = useState<string | null>(null);
+  const notifications = useNotificationSettings();
+  function showIntegrations() {
+    const target = document.querySelector<HTMLElement>('[data-testid="settings-nav-integrations"]');
+    const fold = target?.closest("details");
+    if (fold) fold.open = true;
+    setOpen("integrations");
+    // After the group opens: opening it can move the row before the next paint.
+    requestAnimationFrame(() => {
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block: "start" });
+    });
+  }
+
   return (
-    <SettingsPage>
-      {SETTINGS_SECTIONS.map((section) => (
-        <SettingsSection key={section.id} id={section.id} title={section.name} line={section.line}>
-          <SectionBody id={section.id} />
-          <Groups id={section.id} open={open} setOpen={setOpen} />
-        </SettingsSection>
-      ))}
-    </SettingsPage>
+    <NotificationContext value={notifications}>
+      <SettingsPage>
+        {SETTINGS_SECTIONS.map((section) => (
+          <SettingsSection key={section.id} id={section.id} title={section.name} line={section.line}>
+            <SectionBody id={section.id} onOpenIntegrations={showIntegrations} />
+            <Groups id={section.id} open={open} setOpen={setOpen} />
+          </SettingsSection>
+        ))}
+      </SettingsPage>
+    </NotificationContext>
   );
 }

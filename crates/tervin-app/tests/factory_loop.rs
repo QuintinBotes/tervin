@@ -469,3 +469,235 @@ fn a_completion_off_the_board_or_in_a_project_without_checks_is_never_refused() 
     let gated = World::with(&["touch one"]);
     assert_eq!(gated.complete(&ThreadId::new(), "anything"), Ok(None));
 }
+
+fn git(root: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().into()
+}
+
+/// SC-001 and SC-002 in one walk, every step through the code the window calls: a spec-kit
+/// feature's `tasks.md` imported, its Task launched on an ACP peer over a real pipe in its own
+/// worktree, the peer's commit checked by the project's check, and Approve squashing it onto
+/// the branch the project is on. Each step but the verdict is a Ledger row naming its Task.
+#[test]
+fn a_feature_reaches_a_merged_branch_without_leaving_tervin_on_a_fake_host_and_fake_gates() {
+    use agent_runtime::runtime::AgentRuntime;
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return;
+    };
+    let executor = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    for (name, text) in [
+        ("specs/001-demo/spec.md", "# Feature Specification: Demo\n"),
+        (
+            "specs/001-demo/tasks.md",
+            "# Tasks\n\n## Phase 1: Setup\n\n- [ ] T001 Write feature.txt\n",
+        ),
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["config", "user.name", "Fixture"]);
+    git(&root, &["config", "user.email", "fixture@localhost"]);
+    git(&root, &["config", "commit.gpgsign", "false"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "the feature"]);
+    let root = root.canonicalize().unwrap();
+    let key = root.display().to_string();
+    let board = Arc::new(Store::open(&dir.path().join("board.sqlite3")).unwrap());
+    let ledger = Arc::new(block_engine::Store::open_in_memory().unwrap());
+    let git_service = git_service::GitService::new();
+
+    // Import: one Task, waiting for an agent.
+    let imported = tervin_app::speckit::import(&board, &root, &key, "001-demo").unwrap();
+    assert_eq!(imported.created, 1);
+    let task = work::list_tasks(&board, &key, &Default::default()).unwrap()[0]
+        .task
+        .clone();
+    assert_eq!(task.status, TaskStatus::ReadyForAgent);
+
+    // Launch, on a peer that commits the line's work when it is prompted.
+    let agent = dir.path().join("agent.py");
+    std::fs::write(
+        &agent,
+        r#"import sys,json,os,subprocess
+for line in sys.stdin:
+ r=json.loads(line)
+ method=r.get('method')
+ if method=='initialize': result={'protocolVersion':1,'agentCapabilities':{}}
+ elif method=='session/new': result={'sessionId':'fixture'}
+ elif method=='session/prompt':
+  open('feature.txt','w').write('done\n')
+  subprocess.run(['git','add','feature.txt'],check=True)
+  subprocess.run(['git','-c','user.name=Agent','-c','user.email=agent@localhost','-c','commit.gpgsign=false','commit','-qm','T001'],check=True)
+  open(sys.argv[1],'w').write('committed')
+  result={'stopReason':'end_turn'}
+ else: result={}
+ if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
+"#,
+    )
+    .unwrap();
+    let marker = dir.path().join("committed");
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "fixture",
+        "Fixture",
+        python.display().to_string(),
+        vec![agent.display().to_string(), marker.display().to_string()],
+    );
+    let profile: agent_runtime::profile::AgentProfile = serde_json::from_value(serde_json::json!({
+        "id":"fixture", "name":"Fixture", "runtime_id":"fixture", "binary":python, "model":"fixture"
+    }))
+    .unwrap();
+    let options =
+        std::collections::HashMap::from([("fixture".to_string(), runtime.launch_options())]);
+    let preview = work::preview_launch(
+        &board,
+        &git_service,
+        &root,
+        &dir.path().join("trees"),
+        &[profile],
+        &options,
+        &work::LaunchDraft {
+            task_id: task.id.to_string(),
+            profile_id: Some("fixture".into()),
+            ..Default::default()
+        },
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(
+        preview.view.launch_unmet.is_none(),
+        "{:?}",
+        preview.view.launch_unmet
+    );
+    let attempt = work::attempt_launch(
+        &board,
+        &ledger,
+        &git_service,
+        &preview,
+        &options["fixture"],
+        &Default::default(),
+        |config| {
+            executor.block_on(runtime.launch(config)).map_err(|e| {
+                tervin_app::commands::CommandError {
+                    code: "launch".into(),
+                    message: e.to_string(),
+                }
+            })
+        },
+    )
+    .unwrap();
+    let task = attempt.task;
+    assert_eq!(task.status, TaskStatus::InProgress);
+    let session: Arc<dyn agent_runtime::runtime::AgentSession> = attempt.launched.session.into();
+    let _events = attempt.launched.events;
+    // The launch sends the Task's title as the first prompt.
+    let waited = std::time::Instant::now();
+    while !marker.exists() {
+        assert!(waited.elapsed().as_secs() < 20, "the peer did not commit");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    // The project's check, on the Task's worktree, after the Thread's work.
+    board
+        .save_project_gates(
+            &key,
+            &[],
+            &[ProjectGate {
+                name: "feature".into(),
+                command: "test -f feature.txt".into(),
+            }],
+        )
+        .unwrap();
+    let rules = Arc::new(RulesEngine::new());
+    rules.add_rule(PolicyRule::new(
+        "test",
+        Pattern::Prefix {
+            prefix: "test".into(),
+        },
+        Effect::Allow,
+    ));
+    let host = Host {
+        board: board.clone(),
+        recorder: Arc::new(Recorder::new(ledger.clone()).unwrap()),
+        rules,
+        holds: Arc::new(Holds::default()),
+        changed: Box::new(|| {}),
+        asked: Box::new(|_| panic!("nothing here needs a person")),
+    };
+    gates::run(&host, &task.id).unwrap();
+    let checked = board.task_gates(&task.id).unwrap();
+    assert_eq!(checked.len(), 1);
+    assert_eq!(checked[0].result, GateResult::Pass, "{}", checked[0].said);
+
+    // Review, and Approve, which squashes the branch onto main.
+    executor.block_on(session.shutdown_and_wait()).unwrap();
+    let task = work::move_task(&board, &key, &task.id, TaskStatus::InReview, None)
+        .unwrap()
+        .task;
+    let threads = parking_lot::RwLock::new(std::collections::HashMap::new());
+    let worktrees = parking_lot::RwLock::new(std::collections::HashMap::from([(
+        task.thread_id.clone().unwrap(),
+        attempt.worktree.clone(),
+    )]));
+    let serial = tokio::sync::Mutex::new(());
+    let containers = tervin_app::containers::Reaper::new(
+        dir.path().join("records"),
+        board.clone(),
+        git_service.clone(),
+    );
+    let verdict_host = work::VerdictHost {
+        board: board.clone(),
+        git: git_service.clone(),
+        root: root.clone(),
+        threads: &threads,
+        worktrees: &worktrees,
+        serial: &serial,
+        containers: &containers,
+        orbit: dir.path().join("orbit"),
+    };
+    let done = executor
+        .block_on(work::give_verdict(
+            verdict_host,
+            &task.id,
+            None,
+            tervin_core::Verdict::Approve,
+            None,
+        ))
+        .unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    assert_eq!(
+        std::fs::read_to_string(root.join("feature.txt")).unwrap(),
+        "done\n"
+    );
+    assert!(git(&root, &["log", "--format=%s", "-1"]).contains("T001"));
+
+    // The launch and the check are each a Run naming the Task; the verdict is not one.
+    let runs = ledger.list_runs(Some(&task.id), None, 100, None).unwrap();
+    let gate_runs = runs
+        .iter()
+        .filter(|r| matches!(r.run.actor, Actor::Trigger { .. }))
+        .count();
+    assert_eq!(gate_runs, 1, "{runs:?}");
+    assert!(
+        runs.len() >= 2,
+        "a Run for the launch and one for the check: {runs:?}"
+    );
+    assert_eq!(board.verdicts(&task.id).unwrap().len(), 1);
+}

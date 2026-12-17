@@ -758,6 +758,30 @@ fn declared_capability_sets() -> Vec<(String, tervin_core::Capabilities)> {
     sets
 }
 
+/// Spec 015: every connector is walked the way a runtime is. Before a test has answered, a
+/// connector claims `Partial` with a note saying what is unproven, never `Supported`, and the
+/// note is the sentence a row draws until then.
+#[test]
+fn every_connector_the_app_registers_declares_partial_with_a_note_until_observed() {
+    let connectors = tervin_connect::registry();
+    assert!(!connectors.is_empty(), "no connector was walked");
+    for connector in connectors {
+        match tervin_connect::declared(connector, None) {
+            tervin_core::CapabilityLevel::Partial { note } => {
+                assert!(
+                    note.contains("Not tested") && note.contains(connector.hosts[0]),
+                    "{}'s note does not say what is unproven and where: {note:?}",
+                    connector.id
+                );
+            }
+            other => panic!(
+                "{} declared {other:?} before any test answered",
+                connector.id
+            ),
+        }
+    }
+}
+
 /// The runtime ids that must be in the walk for it to mean anything.
 ///
 /// One per adapter family: the direct Claude Code integration, Codex, an ACP agent,

@@ -4917,6 +4917,7 @@ dependencies = [
  "tauri-plugin-wdio-webdriver",
  "tempfile",
  "terminal-core",
+ "tervin-connect",
  "tervin-core",
  "tervin-work",
  "thiserror 2.0.21",
@@ -4927,6 +4928,18 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "wry",
+]
+
+[[package]]
+name = "tervin-connect"
+version = "2.2.0"
+dependencies = [
+ "chrono",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tervin-core",
+ "tokio",
 ]
 
 [[package]]

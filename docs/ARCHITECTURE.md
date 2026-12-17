@@ -52,7 +52,7 @@ load-bearing and what the alternatives cost.
 
 ## The shape
 
-Eleven Rust crates and one React app. The dependency direction is strictly one-way: no crate below
+Twelve Rust crates and one React app. The dependency direction is strictly one-way: no crate below
 `tervin-app` knows about the UI, and no crate knows which agent is running except the adapter for
 it.
 
@@ -66,6 +66,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
+  ├── tervin-connect      connectors to outside services: GitHub, Slack, their tests and observations
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
@@ -74,6 +75,24 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
 `tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
+
+## Connectors reach outside only from a press, and say what they observed
+
+`crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
+GitHub through a token and Slack through an incoming webhook. It depends on `tervin-core` alone.
+`lib.rs` holds the one list, `registry()`, and the rule every row is drawn by: a connector is
+`Partial` with its note until a test answered, and `Supported` only while an answer that
+succeeded is held. `github.rs` is one `GET /repos/{owner}/{repo}`; `slack.rs` is one post of
+`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `http.rs` is the one
+client both send through, which follows no redirect and uses no proxy, so a request goes to the
+host its row named. A secret is a variable's name: its value is read through the login shell
+(`binaries::login_env_var`) for one request and dropped, and no type holding one derives
+`Debug`, `Clone` or `Serialize`.
+
+What it observed is stored in the board's `integrations` and `notifications` tables
+(`tervin-work`), neither of which has a column that can hold a secret. `tervin-app/src/connect.rs`
+is the IPC side: a test press writes one Ledger row, the person's and `ungated`, naming the
+host and the path and never the token.
 
 ## The event vocabulary is the product
 
@@ -534,10 +553,11 @@ the caller's to mint and reusing one is a defect rather than a retry. The narrow
 what the unique indexes on `specs.slug` and `roles.name` always said, which `INSERT OR REPLACE`
 had been overriding by deleting whichever row a new one collided with.
 
-Five tables of section 8.3 are absent, and the absence is the point. `notifications`,
-`identity` and `integrations` have no reader, and a table with no reader looks like a feature that
-exists; `knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text
-is a file of its own. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+Three tables of section 8.3 are absent, and the absence is the point. `identity` has no reader,
+since team sign-in is not built, and a table with no reader looks like a feature that exists;
+`knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text is a
+file of its own. `integrations` and `notifications` arrived with spec 015 at schema 12: what each
+connector's last test observed, and every notification sent off this machine. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -737,7 +757,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 12 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -974,11 +994,23 @@ never its allows. Its denies and asks are in force when it is read; its allows o
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as
 `project_rules::vouches`) says so at that moment: a local host, no nested `.git` between the
-place and the root, and the file on disk still holding the rule under the approved digest. Read
+place and the root, the approved digest being that of the file on disk, and that file's rules being
+exactly the project's rules the decision read, which the engine hands the hook: another Tervin can
+approve a revision this one has not read, and an allow it keeps is not approved as part of a set
+missing that revision's denies. Read
 at launch, at `reload_project_triggers`' moments and by `rules_project`, one at a time; a root's
 set is replaced under `edit_rules` after a `project_rules_loaded` audit row, and a read that
 finds other bytes deletes the approval first, with its audit row in the same transaction
 (`Store::record_settings_as`).
+
+A request over the control socket is rated as a `Subject::Control`, and `decide` is told so: it
+takes an allow for it only from a `Pattern::Control` rule (`match: control` in the file) whose
+`request` equals the action text byte for byte, and never from a rule of a command kind, which a
+person writes about a shell line; a `Control` rule matches no command line. A `send-text --submit`
+is a command line and is decided as one. Denies and asks of
+every kind still hold a control request back. `RulesEngine::preview_subject` runs the same body
+holding nothing, for a verb only a rule decides (`tervin ctl launch-task`, a close that would end
+something): nothing reaches the pending set, so no window can draw what was already refused.
 
 ### Git is read as an allowlist
 
@@ -2036,6 +2068,32 @@ the board differ the panel says both and merges neither. The one write is a pers
 ticks a line only while it is still the line that was imported, and is refused if the file changed
 under it.
 
+A Thread launched on an imported Task carries `SPECIFY_FEATURE_DIRECTORY`, naming the feature's
+directory absolutely in the checkout the agent runs in, and `SPECIFY_FEATURE_NO_PERSIST=1`, so
+spec-kit's scripts resolve that feature for this Thread without writing `.specify/feature.json`,
+which every Thread in the checkout would share. Absolute, because spec-kit joins a relative one to
+whatever root it resolves, which a project below the repository's root or a profile's
+`SPECIFY_INIT_DIR` moves. Neither is set where that directory is not a directory in the launch
+checkout, for a container launch, or where the profile names the feature itself.
+
+**An imported Task may be filed as a GitHub issue**, in `tervin-app/src/issues.rs` (spec 001
+US3). It composes each issue from the Task's line in `tasks.md`: the title `[NNN] T###: text`, the line
+verbatim, its phase, its story and that story's Independent Test, `Blocked by #n` for each dependency
+whose issue number is known, and a `speckit:` trailer naming the line. An issue already on GitHub is a
+Task's when its title opens `[NNN] T###:`, so spec-kit's own run, which keys on the T-id alone, still
+skips Tervin's issues and a second feature's `T001` is not taken for the first's; where two features
+share a number, the issue's trailer says which directory it is, and one issue is never two Tasks'.
+Opening the sheet asks the person's `gh`, as `pull_request.rs` does, for the repository's name as
+GitHub gives it now (an `origin` may name it by an old owner, which GitHub follows), its issues and
+its labels, and records each issue found on the board's `task_issues` table (step 11), which is what
+a card's "closed on GitHub" is drawn from; nothing moves the card for it. A recorded issue on another
+repository, or retitled to name other work, is not the Task's. A repository with 10,000 issues or more
+is not read in part: nothing is offered. The sheet shows every issue in full, and Create issues sends
+what it showed or nothing: the host reads GitHub again, writing nothing from that read, and refuses a
+draft that differs. Each `gh issue create` passes Rules as the person's own command while the same
+project is open, is their Run, and is recorded only where `gh` answers with an address on the
+repository shown. A label the repository lacks is left off and named, rather than created.
+
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
 repository, because a clone that could name its checks could run commands here. They run in order in
@@ -2538,7 +2596,7 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are ten
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are eleven
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
@@ -2547,7 +2605,8 @@ answering (as `external tool "mcp"`, whoever the client was), a Board launch's c
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
-agent (spec 028), and the end of an Orbit run or resume child (spec 018). A refused, failed,
+agent (spec 028), a connector test a person pressed (spec 015), and the end of an Orbit run or
+resume child (spec 018). A refused, failed,
 possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
@@ -3313,11 +3372,16 @@ The six pane and tab verbs (#557) hand a `WindowAct` to the window as `ctl://win
 and no tab id, because the host knows tabs only from the places the window reports
 (`AppState::ctl_tab_of`). A close is rated `Discards` where `AppState::ctl_occupied` finds nothing
 running and `Ends` otherwise. An `Ends` close is decided by a rule the person wrote or not at all:
-`RulesEngine::rule_for` reads the rules without evaluating, so nothing enters the pending set; with
-no allow rule the close is refused there, and with one the `WindowAct` carries `ending: true`. A
-`close-tab` carries the panes it checked, and the window checks both again when the event arrives,
-since a command can start or a pane join the tab in between. `send-key` asks `rule_for` about each
-key of a sequence the same way, so a rule about one key is not lost inside a longer action. `notify` (#558) is a seventh `WindowAct`, and its production door is
+`RulesEngine::preview_subject` decides it holding nothing, at the first look and again in `acted`,
+so nothing enters the pending set; with no allow rule the close is refused there, and with one the
+`WindowAct` carries `ending: true`. A busy `close-tab` is asked about once per pane of the tab, each
+where that pane stands, since it ends what runs in all of them. A `close-tab` carries the panes it
+checked, and the window checks both again when the event arrives, since a command can start or a
+pane join the tab in between. `send-key` asks `preview_subject` about each key of a sequence the
+same way, at the pane's place once its project's rules are met, so a rule about one key is not lost
+inside a longer action. An act allowed at once is checked again after its audit rows, as a held one
+is on approval (`acting::unfit`): the pane still open and able to take it, and for keys in the same
+directory on the same host. `notify` (#558) is a seventh `WindowAct`, and its production door is
 `commands::raise_program_notice`, the function a program's OSC 9, 99 or 777 reaches, so there is one
 path and one set of switches for both.
 

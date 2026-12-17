@@ -109,6 +109,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "bridge", name: "Bridge", line: t("settings.section.bridge") },
   ],
   advanced: [
+    { id: "integrations", name: t("settings.nav.integrations"), line: t("settings.nav.integrations.line") },
     // A Role is board vocabulary, and no section on this page is about the board.
     { id: "roles", name: "Roles", line: t("settings.section.roles") },
     // Spec 012, US6: board vocabulary too, beside the Roles for the same reason.
@@ -133,9 +134,9 @@ export function groupsOf(id: SettingsSectionId): SettingsGroup[] {
 /**
  * A rule's pattern as somebody would type it.
  *
- * The four arms of the engine's `Pattern` (`crates/rules-engine/src/policy.rs`): the whole
- * command, a prefix (drawn with the `*` the design writes), a program by name, and a
- * regular expression between slashes. A built-in rule over the classifier's own checks has no
+ * The engine's `Pattern` (`crates/rules-engine/src/policy.rs`): the whole command, a prefix
+ * (drawn with the `*` the design writes), a program by name, a regular expression between
+ * slashes, and a request over the control socket, which no command line matches. A built-in rule over the classifier's own checks has no
  * pattern to draw. One this build does not know is drawn as the engine sent it.
  */
 export function rulePattern(pattern: Record<string, unknown>): string {
@@ -149,6 +150,10 @@ export function rulePattern(pattern: Record<string, unknown>): string {
       return text("program") !== null ? `${text("program")} (any use)` : JSON.stringify(pattern);
     case "regex":
       return text("pattern") !== null ? `/${text("pattern")}/` : JSON.stringify(pattern);
+    case "control":
+      return text("request") !== null
+        ? `${text("request")} (over the control socket)`
+        : JSON.stringify(pattern);
     case "classified":
       return "";
     default:
@@ -320,7 +325,7 @@ export function isNotification(row: api.MacosRow): boolean {
  * `macos.rs` calls the id stable across releases and the label not, so a reworded row
  * must not silently lose its control.
  */
-export function notifyKey(rowId: string): keyof api.NotificationPrefs | null {
+export function notifyKey(rowId: string): Exclude<keyof api.NotificationPrefs, "slack"> | null {
   switch (rowId) {
     case "notify_long_command":
       return "longCommand";
@@ -753,7 +758,7 @@ const TIER_WORDS: Record<api.Isolation, string> = {
 };
 
 /** HH:MM of an RFC 3339 time, as the observation's own words name it. */
-function clock(at: string): string {
+export function clock(at: string): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 

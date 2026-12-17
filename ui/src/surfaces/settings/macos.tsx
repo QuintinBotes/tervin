@@ -11,6 +11,7 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { Badge } from "@/components/ui/badge";
 import { Group, SettingsButton, SwitchRow } from "./controls";
+import { useNotificationSettings } from "./notifications";
 import { isNotification, notifyKey, type MacosRows } from "./useSettings";
 
 /**
@@ -94,7 +95,8 @@ export function MacosSection({
    * and guessing a notification switch off would draw three controls in the position
    * that means "you turned these off" when nobody has.
    */
-  const [notifications, setNotifications] = useState<api.NotificationSettings | null>(null);
+  // Shared with the Slack column, because both save the one stored row whole.
+  const { notifications, save } = useNotificationSettings(only === "notifications");
 
   useEffect(() => {
     void api
@@ -105,24 +107,15 @@ export function MacosSection({
       .settingsGet(TOUCH_ID_KEY)
       .then((stored) => setTouchId(stored === "true"))
       .catch(() => setTouchId(false));
-    // A failed read leaves the switches undrawn rather than drawn at a guess. The rows
-    // themselves still list what Tervin posts, which is the part that is true either way.
-    void api.notificationSettings().then(setNotifications, () => setNotifications(null));
   }, []);
 
-  async function setNotifyTo(key: keyof api.NotificationPrefs, on: boolean) {
+  async function setNotifyTo(key: NonNullable<ReturnType<typeof notifyKey>>, on: boolean) {
     if (!notifications) return;
-    const wanted = { ...notifications.prefs, [key]: on };
     // Optimistic, then replaced by what the host says it stored, never by what was
-    // sent. The two differ if a write half-succeeds, and the switch has to show the
-    // state that will actually be consulted the next time something wants to interrupt.
-    setNotifications({ ...notifications, prefs: wanted });
-    try {
-      setNotifications(await api.notificationSettingsSave(wanted));
-    } catch (e) {
-      setNotifications(notifications);
-      s.pushNotice(describeError(e));
-    }
+    // sent: `save` does both. The two differ if a write half-succeeds, and the switch has
+    // to show the state that will actually be consulted the next time something wants to
+    // interrupt.
+    await save((prefs) => ({ ...prefs, [key]: on }));
   }
 
   async function setTouchIdTo(on: boolean) {
