@@ -169,7 +169,11 @@ impl Gh {
     }
 
     /// Run a read and hand back its output, or the sentence saying why there is none.
-    async fn read(&self, args: &[String], most: u64) -> std::result::Result<Vec<u8>, String> {
+    pub(crate) async fn read(
+        &self,
+        args: &[String],
+        most: u64,
+    ) -> std::result::Result<Vec<u8>, String> {
         match self.run(args, b"", READ, most).await {
             Ok(ran) if ran.stdout.len() as u64 > most => {
                 Err("gh printed more than Tervin reads.".into())

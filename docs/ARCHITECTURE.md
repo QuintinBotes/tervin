@@ -1990,15 +1990,20 @@ checkout, for a container launch, or where the profile names the feature itself.
 **An imported Task may be filed as a GitHub issue**, in `tervin-app/src/issues.rs` (spec 001
 US3). It composes each issue from the Task's line in `tasks.md`: the title `[NNN] T###: text`, the line
 verbatim, its phase, its story and that story's Independent Test, `Blocked by #n` for each dependency
-whose issue number is known, and a `speckit:` trailer naming the line. An issue already on GitHub is
-that Task's when its title carries both the feature's number and the T-id, so spec-kit's own run, which
-keys on the T-id alone, still skips Tervin's issues and a second feature's `T001` is not taken for the
-first's. Opening the sheet reads the repository's issues and labels through the person's `gh`, as
-`pull_request.rs` does, and records each issue found on the board's `task_issues` table (step 11),
-which is what a card's "closed on GitHub" is drawn from; nothing moves the card for it. The sheet shows
-every issue in full, and Create issues sends what it showed or nothing: the host reads GitHub again and
-refuses a draft that differs. Each `gh issue create` passes Rules as the person's own command and is
-their Run. A label the repository lacks is left off and named, rather than created.
+whose issue number is known, and a `speckit:` trailer naming the line. An issue already on GitHub is a
+Task's when its title opens `[NNN] T###:`, so spec-kit's own run, which keys on the T-id alone, still
+skips Tervin's issues and a second feature's `T001` is not taken for the first's; where two features
+share a number, the issue's trailer says which directory it is, and one issue is never two Tasks'.
+Opening the sheet asks the person's `gh`, as `pull_request.rs` does, for the repository's name as
+GitHub gives it now (an `origin` may name it by an old owner, which GitHub follows), its issues and
+its labels, and records each issue found on the board's `task_issues` table (step 11), which is what
+a card's "closed on GitHub" is drawn from; nothing moves the card for it. A recorded issue on another
+repository, or retitled to name other work, is not the Task's. A repository with 10,000 issues or more
+is not read in part: nothing is offered. The sheet shows every issue in full, and Create issues sends
+what it showed or nothing: the host reads GitHub again, writing nothing from that read, and refuses a
+draft that differs. Each `gh issue create` passes Rules as the person's own command while the same
+project is open, is their Run, and is recorded only where `gh` answers with an address on the
+repository shown. A label the repository lacks is left off and named, rather than created.
 
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the

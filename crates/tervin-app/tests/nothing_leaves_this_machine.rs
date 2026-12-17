@@ -332,7 +332,8 @@ const OUTBOUND: &[Site] = &[
                   focus with one chosen, on Refresh, and on ticking a failed check. Create \
                   and Merge run on their own press, and only the window reaches them. \
                   `issues.rs` uses the same `gh` for a spec-kit feature's issue sheet: it \
-                  reads the repository's issues and labels when the sheet is opened, and \
+                  reads the repository's name, issues and labels, and the body of an issue \
+                  titled for one of the feature's Tasks, when the sheet is opened, and \
                   Create issues runs one `gh issue create` per issue the sheet showed, on its \
                   own press. Nothing at startup and nothing on a timer.",
         carries: "on a read, the repository's name, the Task's branch name and a pull \

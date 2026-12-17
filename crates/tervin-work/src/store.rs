@@ -38,7 +38,7 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Ten since spec 038's `roles.skills`, and it is its own number rather than a continuation of
+/// Eleven since spec 001's `task_issues`, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.

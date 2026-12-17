@@ -6549,10 +6549,11 @@ export interface IssuesCreated {
 
 /**
  * Read, through the person's `gh`, which of a feature's Tasks are GitHub issues and in what
- * state, and compose an issue for each of the rest. Sends nothing.
+ * state, and compose an issue for each of the rest. Sends nothing. `expectedProject` is
+ * checked as `taskCreate` checks it, before GitHub is asked.
  */
-export const speckitIssues = (specId: string) =>
-  invoke<IssuesView>("speckit_issues", { specId });
+export const speckitIssues = (expectedProject: string, specId: string) =>
+  invoke<IssuesView>("speckit_issues", { expectedProject, specId });
 
 /**
  * File the issues the sheet showed, through `gh`, each put to Tervin Rules as the person's own

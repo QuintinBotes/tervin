@@ -43,6 +43,8 @@ struct Fixture {
     store: Arc<block_engine::Store>,
     asked: Arc<Mutex<Vec<String>>>,
     denied: Arc<Mutex<bool>>,
+    /// The project the window has open, which a test may switch.
+    open: Arc<Mutex<Option<PathBuf>>>,
 }
 
 impl Fixture {
@@ -96,8 +98,11 @@ impl Fixture {
             store: Arc::new(block_engine::Store::open_in_memory().unwrap()),
             asked: Arc::default(),
             denied: Arc::default(),
+            open: Arc::default(),
         };
         f.answer("issue-list", "[]");
+        f.answer("repo-view", r#"{"nameWithOwner":"owner/repo"}"#);
+        f.answer("issue-view", r#"{"body":""}"#);
         f.answer(
             "label-list",
             r#"[{"name":"speckit"},{"name":"001-demo"},{"name":"US1"}]"#,
@@ -121,7 +126,9 @@ impl Fixture {
 
     fn issues(&self) -> Issues {
         let (asked, denied) = (self.asked.clone(), self.denied.clone());
+        let (open, root) = (self.open.clone(), self.root());
         Issues {
+            open_project: Arc::new(move || open.lock().unwrap().clone().unwrap_or(root.clone())),
             gh: tervin_app::pull_request::Gh::of(&Located::OnPath(self.dir.path().join("gh"))),
             board: self.board.clone(),
             store: self.store.clone(),
@@ -141,7 +148,7 @@ impl Fixture {
     }
 
     async fn view(&self) -> IssuesView {
-        self.issues().view("001-demo").await.unwrap()
+        self.issues().view(&self.key(), "001-demo").await.unwrap()
     }
 
     fn shown(view: &IssuesView) -> IssuesShown {
@@ -425,4 +432,162 @@ fn filing_issues_is_reached_only_from_the_window() {
         ],
         "issues are filed by a person's press in the Specs view, and nowhere else"
     );
+}
+
+fn listed(issues: &[(u32, &str, &str)]) -> String {
+    let rows: Vec<String> = issues
+        .iter()
+        .map(|(n, title, state)| {
+            format!(
+                r#"{{"number":{n},"title":{title:?},"state":"{state}","url":"https://github.com/owner/repo/issues/{n}"}}"#
+            )
+        })
+        .collect();
+    format!("[{}]", rows.join(","))
+}
+
+fn drafted(view: &IssuesView) -> Vec<&str> {
+    view.drafts.iter().map(|d| d.t_id.as_str()).collect()
+}
+
+#[tokio::test]
+async fn a_renamed_repository_is_shown_and_sent_under_the_name_github_gives_it() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer("repo-view", r#"{"nameWithOwner":"new-org/project"}"#);
+    let view = f.view().await;
+    assert_eq!(view.repo.as_deref(), Some("new-org/project"));
+    let made = f
+        .issues()
+        .create(&f.key(), "001-demo", &Fixture::shown(&view))
+        .await
+        .unwrap();
+    let created = f.created();
+    assert_eq!(
+        arg_after(&created[0].0, "--repo"),
+        ["github.com/new-org/project"]
+    );
+    // The stand-in answers with an address on owner/repo, which is not where it was sent.
+    assert!(made.created.is_empty());
+    assert!(made.problem.unwrap().contains("new-org/project"));
+    assert_eq!(
+        created.len(),
+        1,
+        "a send that landed elsewhere stops the rest"
+    );
+}
+
+#[tokio::test]
+async fn an_issue_recorded_on_another_repository_or_retitled_is_not_this_tasks() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer(
+        "issue-list",
+        &listed(&[(9, "[001] T012: Parse the line", "OPEN")]),
+    );
+    let first = f.view().await;
+    let t012 = tervin_work::TaskId::from_external(first.linked[0].task_id.clone());
+    // Another repository's #9 is another issue.
+    f.answer("repo-view", r#"{"nameWithOwner":"other/repo"}"#);
+    f.answer("issue-list", &listed(&[]));
+    let elsewhere = f.view().await;
+    assert_eq!(drafted(&elsewhere), ["T001", "T012", "T014"]);
+    assert!(!elsewhere.drafts[2].body.contains("Blocked by #9"));
+    // Back home, #9 retitled to name other work.
+    f.answer("repo-view", r#"{"nameWithOwner":"owner/repo"}"#);
+    f.answer(
+        "issue-list",
+        &listed(&[(9, "[002] T099: Unrelated", "OPEN")]),
+    );
+    let retitled = f.view().await;
+    assert_eq!(drafted(&retitled), ["T001", "T012", "T014"]);
+    assert_eq!(
+        f.board.issue(&t012).unwrap().unwrap().number,
+        9,
+        "nothing overwrote it"
+    );
+}
+
+#[tokio::test]
+async fn a_send_refused_as_moved_leaves_the_board_as_it_was() {
+    let Some(f) = Fixture::new() else { return };
+    let view = f.view().await;
+    f.answer(
+        "issue-list",
+        &listed(&[(9, "[001] T012: Parse the line", "OPEN")]),
+    );
+    let refused = f
+        .issues()
+        .create(&f.key(), "001-demo", &Fixture::shown(&view))
+        .await;
+    assert_eq!(refused.unwrap_err().code, "issues_moved");
+    let t012 = tervin_work::TaskId::from_external(view.drafts[1].task_id.clone());
+    assert_eq!(f.board.issue(&t012).unwrap(), None);
+}
+
+#[tokio::test]
+async fn one_issue_is_never_two_tasks_and_a_trailer_naming_another_feature_is_not_this_ones() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer(
+        "issue-list",
+        &listed(&[(9, "[001] T014: Replace what T012 did", "OPEN")]),
+    );
+    let view = f.view().await;
+    assert_eq!(drafted(&view), ["T001", "T012"]);
+    assert_eq!(view.linked.len(), 1);
+    assert_eq!(view.linked[0].t_id, "T014");
+
+    let Some(f) = Fixture::new() else { return };
+    f.answer("issue-list", &listed(&[(9, "[001] T012: Parse", "OPEN")]));
+    f.answer(
+        "issue-view",
+        r#"{"body":"- [ ] T012 x\n\nspeckit: specs/001-other/tasks.md#T012"}"#,
+    );
+    assert_eq!(drafted(&f.view().await), ["T001", "T012", "T014"]);
+}
+
+#[tokio::test]
+async fn a_repository_with_more_issues_than_tervin_reads_offers_nothing_to_send() {
+    let Some(f) = Fixture::new() else { return };
+    let many: Vec<(u32, String)> = (1..=10_000).map(|n| (n, format!("Issue {n}"))).collect();
+    let rows: Vec<(u32, &str, &str)> = many.iter().map(|(n, t)| (*n, t.as_str(), "OPEN")).collect();
+    f.answer("issue-list", &listed(&rows));
+    let view = f.view().await;
+    assert!(view.drafts.is_empty());
+    assert!(view.problem.unwrap().contains("10000 issues or more"));
+}
+
+#[tokio::test]
+async fn a_read_for_another_project_is_refused_before_github_is_asked() {
+    let Some(f) = Fixture::new() else { return };
+    let refused = f.issues().view("/another/project", "001-demo").await;
+    assert!(refused.is_err());
+    assert!(!f.dir.path().join("calls/0.args").exists(), "gh was run");
+}
+
+#[tokio::test]
+async fn a_switch_of_the_open_project_mid_send_sends_nothing_more() {
+    let Some(f) = Fixture::new() else { return };
+    let view = f.view().await;
+    *f.open.lock().unwrap() = Some(PathBuf::from("/another/project"));
+    let made = f
+        .issues()
+        .create(&f.key(), "001-demo", &Fixture::shown(&view))
+        .await
+        .unwrap();
+    assert!(made.created.is_empty());
+    assert!(made.problem.unwrap().contains("open project changed"));
+    assert!(f.created().is_empty());
+    assert!(
+        f.asked.lock().unwrap().is_empty(),
+        "Rules was not asked about it"
+    );
+}
+
+#[tokio::test]
+async fn a_repository_with_no_labels_leaves_every_label_off() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer("label-list", "");
+    let view = f.view().await;
+    assert_eq!(view.problem, None);
+    assert_eq!(view.labels_left_off, ["speckit", "001-demo", "US1"]);
+    assert_eq!(view.drafts.len(), 3);
 }

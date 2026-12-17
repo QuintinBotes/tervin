@@ -39,13 +39,13 @@ export function IssuesSheet({
   useEffect(() => {
     let current = true;
     void api
-      .speckitIssues(specId)
+      .speckitIssues(projectRoot, specId)
       .then((read) => current && setView(read))
       .catch((e: unknown) => current && setProblem(describeError(e)));
     return () => {
       current = false;
     };
-  }, [specId]);
+  }, [projectRoot, specId]);
 
   const repo = view?.repo ?? null;
   const drafts = view?.drafts ?? [];
@@ -80,9 +80,11 @@ export function IssuesSheet({
         <DialogHeader>
           <DialogTitle>File as GitHub issues</DialogTitle>
           <DialogDescription>
-            {repo === null
+            {view === null && problem === null
               ? "Reading GitHub through gh."
-              : `Each issue below is sent to github.com/${repo} through your gh, as written here.`}
+              : repo === null
+                ? "Nothing here can be sent."
+                : `Each issue below is sent to github.com/${repo} through your gh, as written here.`}
           </DialogDescription>
         </DialogHeader>
         {why !== null && <p className={NOTE}>{why}</p>}

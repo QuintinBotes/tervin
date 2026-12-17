@@ -1454,6 +1454,7 @@ pub async fn speckit_save_ticks(
 /// the exact command to Rules as the person's own.
 async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
     let app = state.clone();
+    let open = state.clone();
     let gh = blocking(|| Ok(Gh::find())).await?;
     Ok(crate::issues::Issues {
         gh,
@@ -1462,6 +1463,7 @@ async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
         git: state.git.clone(),
         root: state.project_root(),
         permit: Arc::new(move |command| permit(&app, command)),
+        open_project: Arc::new(move || open.project_root()),
     })
 }
 
@@ -1472,13 +1474,18 @@ fn speckit_feature(spec_id: &str) -> Result<String> {
 
 /// Read, through `gh`, which of a spec-kit feature's Tasks are already GitHub issues and in what
 /// state, record that on the board, and compose an issue for each of the rest. Sends nothing.
+/// `expected_project` is checked as [`task_create`] checks it, before GitHub is asked.
 #[tauri::command]
 pub async fn speckit_issues(
     state: State<'_, Arc<AppState>>,
+    expected_project: String,
     spec_id: String,
 ) -> Result<crate::issues::IssuesView> {
     let feature = speckit_feature(&spec_id)?;
-    issues(&state).await?.view(&feature).await
+    issues(&state)
+        .await?
+        .view(&expected_project, &feature)
+        .await
 }
 
 /// File the issues the person was shown, through `gh`, and record each one's number on its
@@ -6624,12 +6631,13 @@ pub fn attempt_launch<T>(
             .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
         // Not into a container, whose agent sees the checkout at another path; and not where
-        // the profile names the feature itself, which is the person's own choice.
+        // the profile names a feature itself (`SPECIFY_FEATURE` or either of ours), which is the
+        // person's own choice and would otherwise be a second feature for spec-kit to report.
         if plan.is_none()
             && !config
                 .env
                 .iter()
-                .any(|(name, _)| name.starts_with("SPECIFY_FEATURE_"))
+                .any(|(name, _)| name.starts_with("SPECIFY_FEATURE"))
         {
             config.env.extend(crate::speckit::launch_env(
                 board,

@@ -41,7 +41,7 @@ pub fn compose(
     story: Option<&Story>,
     blocked_by: &[u64],
 ) -> Composed {
-    let mut body = vec![line.line.trim().to_string()];
+    let mut body = vec![line.line.clone()];
     let mut about = Vec::new();
     if let Some(phase) = &line.phase {
         about.push(format!("Phase: {phase}"));
@@ -88,14 +88,13 @@ pub fn trailer(body: &str) -> Option<(String, String)> {
         .then(|| (feature.to_string(), t_id.to_string()))
 }
 
-/// Whether an issue titled so is this feature's Task `t_id`. Both the bracketed number and the
-/// T-id as a whole word must be there: spec-kit's own run keys on the T-id alone, and would
-/// take a second feature's `T001` for the first's.
+/// Whether an issue titled so is this feature's Task `t_id`: its title opens `[NNN] T###:`, as
+/// [`compose`] writes it. The bracketed number keeps a second feature's `T001` from being taken
+/// for the first's, which spec-kit's own run, keying on the T-id alone, would do; and the whole
+/// opening, rather than the T-id anywhere, keeps `[001] T014: Replace what T012 did` from being
+/// T012's.
 pub fn is_the_issue_of(title: &str, feature: &str, t_id: &str) -> bool {
-    title.contains(&format!("[{}]", number(feature)))
-        && title
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .any(|word| word == t_id)
+    title.starts_with(&format!("[{}] {t_id}:", number(feature)))
 }
 
 /// The number a feature's directory starts with.
@@ -110,9 +109,9 @@ fn is_t_id(word: &str) -> bool {
 
 // ------------------------------------------------------------------------ the host
 
-/// How many of a repository's issues one read lists. An issue past it is not seen, so a Task
-/// filed before it could be filed again; the sheet says how many were read.
-const LISTED: usize = 1000;
+/// The most issues one read lists. A repository with as many is refused rather than read in
+/// part, because an issue past the end could be one of these Tasks' and be filed again.
+const LISTED: usize = 10_000;
 
 /// One issue the sheet shows and a press sends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +177,17 @@ struct Label {
     name: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Seen {
+    name_with_owner: String,
+}
+
+#[derive(Deserialize)]
+struct Body {
+    body: String,
+}
+
 const MOVED: &str = "The issues are no longer as they were shown. Read them again before sending.";
 
 /// One send or read at a time, so a read that began before a send cannot record the board as
@@ -193,6 +203,9 @@ pub struct Issues {
     pub git: git_service::GitService,
     pub root: PathBuf,
     pub permit: Permit,
+    /// The project the window has open now. Rules reads the open project's own rules, so a
+    /// send that outlived a switch would be judged by another project's.
+    pub open_project: Arc<dyn Fn() -> PathBuf + Send + Sync>,
 }
 
 impl Issues {
@@ -231,24 +244,38 @@ impl Issues {
 
     /// Read what GitHub holds of a feature's Tasks, note it on the board, and compose an issue
     /// for every Task that has none. A `gh` that did not answer is `problem`, never an error.
-    pub async fn view(&self, feature: &str) -> Result<IssuesView> {
+    /// `expected` is the project the window was drawn for, as `task_create` takes it.
+    pub async fn view(&self, expected: &str, feature: &str) -> Result<IssuesView> {
         let _one = ONE.lock().await;
-        self.read(feature).await
+        self.expected(expected).await?;
+        self.read(feature, true).await
     }
 
-    async fn read(&self, feature: &str) -> Result<IssuesView> {
+    async fn expected(&self, expected: &str) -> Result<()> {
+        let (root, expected) = (self.root.clone(), expected.to_string());
+        blocking(move || expected_project(&root, &expected).map(drop)).await
+    }
+
+    /// Whether `url` is an issue on `repo`, which GitHub names in either case.
+    fn on(url: &str, repo: &str) -> bool {
+        url.get(..19 + repo.len() + 8).is_some_and(|at| {
+            at.eq_ignore_ascii_case(&format!("https://github.com/{repo}/issues/"))
+        })
+    }
+
+    /// What GitHub holds, and the drafts for the rest. Only with `persist` is anything found
+    /// written to the board: a send reads again first, and a read whose send is then refused
+    /// must leave the board as it was.
+    async fn read(&self, feature: &str, persist: bool) -> Result<IssuesView> {
         let (feature, sources) = self.sources(feature).await?;
         let mut view = IssuesView::default();
-        let repo = match self.repo().await? {
+        let origin = match self.repo().await? {
             Ok(repo) => repo,
             Err(absent) => {
                 view.absent = Some(absent);
                 return Ok(view);
             }
         };
-        view.repo = Some(repo.clone());
-        let at = format!("github.com/{repo}");
-        let limit = LISTED.to_string();
         let gh = match self.gh() {
             Ok(gh) => gh,
             Err(problem) => {
@@ -256,6 +283,34 @@ impl Issues {
                 return Ok(view);
             }
         };
+        // The repository as GitHub names it now. `origin` may name it by an old owner or name,
+        // which GitHub follows, and the sheet must say where the issues will land.
+        let repo = match gh
+            .json::<Seen>(&args(&[
+                "repo",
+                "view",
+                &format!("github.com/{origin}"),
+                "--json",
+                "nameWithOwner",
+            ]))
+            .await
+        {
+            Ok(seen) if is_repository(&seen.name_with_owner) => seen.name_with_owner,
+            Ok(seen) => {
+                view.problem = Some(format!(
+                    "GitHub names the repository `{}`, which Tervin cannot send to.",
+                    seen.name_with_owner
+                ));
+                return Ok(view);
+            }
+            Err(problem) => {
+                view.problem = Some(problem);
+                return Ok(view);
+            }
+        };
+        view.repo = Some(repo.clone());
+        let at = format!("github.com/{repo}");
+        let limit = LISTED.to_string();
         let list = args(&[
             "issue",
             "list",
@@ -273,8 +328,14 @@ impl Issues {
         ]);
         let (listed, labels) = tokio::join!(
             gh.json::<Vec<Listed>>(&list),
-            gh.json::<Vec<Label>>(&label_list),
+            gh.read(&label_list, crate::pull_request::MAX_ANSWER),
         );
+        // `gh` prints nothing at all for a repository with no labels.
+        let labels = labels.and_then(|out| match String::from_utf8_lossy(&out).trim() {
+            "" => Ok(Vec::new()),
+            text => serde_json::from_str::<Vec<Label>>(text)
+                .map_err(|e| format!("gh's answer was not in the shape Tervin reads: {e}")),
+        });
         let (listed, labels) = match (listed, labels) {
             (Ok(listed), Ok(labels)) => (listed, labels),
             (Err(problem), _) | (_, Err(problem)) => {
@@ -283,39 +344,91 @@ impl Issues {
             }
         };
         view.issues_read = listed.len();
+        if listed.len() >= LISTED {
+            view.problem = Some(format!(
+                "{repo} has {LISTED} issues or more, past what Tervin reads, so it cannot tell which of these Tasks are filed already. Nothing is offered to send."
+            ));
+            return Ok(view);
+        }
         let mut known: Vec<(String, u32)> = Vec::new();
+        let mut claimed: Vec<u32> = Vec::new();
         let mut unfiled = Vec::new();
         for source in sources {
             let task_id = source.task.task_id.as_str().to_string();
+            let t_id = source.task.t_id.clone();
             let (board, id) = (self.board.clone(), source.task.task_id.clone());
             let recorded = blocking(move || {
                 board
                     .issue(&id)
                     .map_err(|e| CommandError::new("board_unreadable", e))
             })
-            .await?;
-            let found = match &recorded {
-                Some(issue) => listed.iter().find(|l| l.number == issue.number),
-                None => listed
-                    .iter()
-                    .find(|l| is_the_issue_of(&l.title, &feature, &source.task.t_id)),
+            .await?
+            // One recorded on another repository says nothing about this one.
+            .filter(|issue| Self::on(&issue.url, &repo));
+            let mine = |l: &&Listed| {
+                is_the_issue_of(&l.title, &feature, &t_id) && !claimed.contains(&l.number)
             };
-            let issue = match (found, recorded) {
-                (Some(l), _) => Some(TaskIssue {
-                    number: l.number,
-                    url: l.url.clone(),
-                    closed: l.state != "OPEN",
-                }),
-                // Filed, and past what this read listed: kept as the board last knew it.
-                (None, recorded) => recorded,
-            };
+            let mut issue = None;
+            if let Some(recorded) = recorded {
+                match listed.iter().find(|l| l.number == recorded.number) {
+                    Some(l) if mine(&l) => issue = Some(l),
+                    // Gone from the listing: kept as the board last knew it.
+                    None => {
+                        claimed.push(recorded.number);
+                        known.push((t_id.clone(), recorded.number));
+                        view.linked.push(Linked {
+                            task_id,
+                            t_id,
+                            issue: recorded,
+                        });
+                        continue;
+                    }
+                    // Retitled so it no longer names this Task.
+                    Some(_) => {}
+                }
+            }
+            if issue.is_none() {
+                for l in listed.iter().filter(mine) {
+                    // Two features may share a number; the trailer names the directory.
+                    let body = gh
+                        .json::<Body>(&args(&[
+                            "issue",
+                            "view",
+                            &l.number.to_string(),
+                            "--repo",
+                            &at,
+                            "--json",
+                            "body",
+                        ]))
+                        .await;
+                    match body.map(|b| trailer(&b.body)) {
+                        Ok(Some((f, t))) if f != feature || t != t_id => continue,
+                        Ok(_) => {
+                            issue = Some(l);
+                            break;
+                        }
+                        Err(problem) => {
+                            view.problem = Some(problem);
+                            return Ok(view);
+                        }
+                    }
+                }
+            }
             match issue {
-                Some(issue) => {
-                    self.note(&task_id, &issue).await?;
-                    known.push((source.task.t_id.clone(), issue.number));
+                Some(l) => {
+                    let issue = TaskIssue {
+                        number: l.number,
+                        url: l.url.clone(),
+                        closed: l.state != "OPEN",
+                    };
+                    if persist {
+                        self.note(&task_id, &issue).await?;
+                    }
+                    claimed.push(issue.number);
+                    known.push((t_id.clone(), issue.number));
                     view.linked.push(Linked {
                         task_id,
-                        t_id: source.task.t_id.clone(),
+                        t_id,
                         issue,
                     });
                 }
@@ -366,9 +479,8 @@ impl Issues {
         shown: &IssuesShown,
     ) -> Result<IssuesCreated> {
         let _one = ONE.lock().await;
-        let (root, expected_root) = (self.root.clone(), expected.to_string());
-        blocking(move || expected_project(&root, &expected_root)).await?;
-        let now = self.read(feature).await?;
+        self.expected(expected).await?;
+        let now = self.read(feature, false).await?;
         if let Some(why) = now.absent.or(now.problem) {
             return Err(CommandError::new("gh", why));
         }
@@ -386,6 +498,14 @@ impl Issues {
                 command.extend(args(&["--label", label]));
             }
             command.extend(args(&["--body-file", "-"]));
+            if crate::work::project_key(&(self.open_project)())
+                != crate::work::project_key(&self.root)
+            {
+                return Ok(IssuesCreated {
+                    created,
+                    problem: Some("The open project changed, so nothing more was sent.".into()),
+                });
+            }
             let permit = self.permit.clone();
             let said = line(&command);
             let stopped = |e: CommandError| IssuesCreated {
@@ -418,14 +538,18 @@ impl Issues {
                 .rev()
                 .map(str::trim)
                 .find(|l| l.starts_with("https://github.com/"));
-            let Some((url, number)) = url.and_then(|url| {
-                let number = url.rsplit_once("/issues/")?.1.parse().ok()?;
-                Some((url.to_string(), number))
-            }) else {
+            let Some((url, number)) =
+                url.filter(|url| Self::on(url, &shown.repo))
+                    .and_then(|url| {
+                        let number = url.rsplit_once("/issues/")?.1.parse().ok()?;
+                        Some((url.to_string(), number))
+                    })
+            else {
                 return Ok(stopped(CommandError::new(
                     "gh",
                     format!(
-                        "gh printed no issue address Tervin could read, so {} is not recorded: {}",
+                        "gh printed no issue address on {} Tervin could read, so {} is not recorded: {}",
+                        shown.repo,
                         draft.t_id,
                         printed.trim()
                     ),
@@ -538,6 +662,12 @@ mod tests {
         assert!(!is_the_issue_of("T012: Parse", "001-demo", "T012"));
         assert!(!is_the_issue_of("[001] T0123: Parse", "001-demo", "T012"));
         assert!(!is_the_issue_of("[001] T013: Parse", "001-demo", "T012"));
+        // A T-id named in another Task's title is not this Task's issue.
+        assert!(!is_the_issue_of(
+            "[001] T014: Replace what T012 did",
+            "001-demo",
+            "T012"
+        ));
     }
 
     #[test]

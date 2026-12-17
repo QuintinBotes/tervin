@@ -4446,3 +4446,47 @@ fn no_feature_json_exists_after_the_thread_ends() {
     assert!(!cwd.join(".specify/feature.json").exists());
     assert!(!f.root().join(".specify/feature.json").exists());
 }
+
+#[test]
+fn a_profile_that_names_a_feature_itself_is_not_given_a_second() {
+    for name in ["SPECIFY_FEATURE", "SPECIFY_FEATURE_DIRECTORY"] {
+        let f = Fixture::new();
+        let draft = feature_fixture(&f, false);
+        let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+            "id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh",
+            "model":"fixture-model","env":{name:"002-other"}
+        }))
+        .unwrap();
+        let options = HashMap::from([("fixture".into(), fixture_options())]);
+        let preview = preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.root(),
+            &f.root().join("trees"),
+            &[profile],
+            &options,
+            &draft,
+            &Default::default(),
+        )
+        .unwrap();
+        let mut seen = Vec::new();
+        attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git_service::GitService::new(),
+            &preview,
+            &fixture_options(),
+            &Default::default(),
+            |config| {
+                seen = config.env.clone();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            specify(&seen),
+            [(name.to_string(), "002-other".to_string())],
+            "{name}"
+        );
+    }
+}

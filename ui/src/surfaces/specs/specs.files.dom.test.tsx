@@ -283,7 +283,7 @@ describe("a spec-kit feature in the list", () => {
     await act(async () => {
       fireEvent.click(container.querySelector('[data-testid="feature-issues"]')!);
     });
-    expect(read).toHaveBeenCalledWith("speckit:002-payments");
+    expect(read).toHaveBeenCalledWith("/proj", "speckit:002-payments");
     expect(send).not.toHaveBeenCalled();
     const sheet = await screen.findByTestId("issues-sheet");
     expect(sheet.textContent).toContain("github.com/owner/repo");
