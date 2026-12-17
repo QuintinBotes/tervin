@@ -12358,6 +12358,18 @@ fn workspace_view(
                             .collect();
                         (None, Vec::new(), None)
                     }
+                    // Each sidecar's whole command line, as Tervin Rules will read it: consent
+                    // to `.tervin/` is consent to the program and its arguments (spec 041).
+                    block_engine::Document::Sidecars(rows) => (
+                        None,
+                        rows.iter()
+                            .map(|r| WorkspaceCommand {
+                                name: Some(r.name.clone()),
+                                command: r.command_line(),
+                            })
+                            .collect(),
+                        None,
+                    ),
                 };
                 WorkspaceEntry {
                     path: relative(&e.path),

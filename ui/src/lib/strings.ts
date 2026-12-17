@@ -311,6 +311,7 @@ export const STRINGS = {
   "workspace.member.savedCommands": "Saved commands",
   "workspace.member.layout": "Launch configuration",
   "workspace.member.triggers": "Triggers",
+  "workspace.member.sidecars": "Sidecars",
   "workspace.entry.panes": " · {n, plural, one {# pane} other {# panes}}",
 
   "workspace.tag.notRunning": "not running",
@@ -355,6 +356,8 @@ export const STRINGS = {
   "workspace.reach.layout":
     "Opened from here only, by Review: it lists every pane's directory and command, and drops anything the file names to run, before anything opens, and nothing opens until you press Open there. Reading it needs this directory enabled. Connections → Launch configurations offers only the ones stored on this machine.",
   "workspace.layout.review": "Review",
+  "workspace.reach.sidecars":
+    "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
   "workspace.reach.triggers":
     "These are matching this project's output now. Enabling covers only the two actions that leave the pane: running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, like one you typed.",
 
@@ -3033,6 +3036,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "workspace.reach.savedCommands",
   "workspace.reach.layout",
   "workspace.reach.triggers",
+  "workspace.reach.sidecars",
   "workspace.stale",
   "workspace.stale.matching",
   "workspace.unattended.rules",

@@ -744,6 +744,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project triggers | — | not stable | `block-engine/src/workspace_dir.rs` trigger reader tests |
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
+| Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
 
 ## Blocks
 
@@ -1816,6 +1817,14 @@ one appears. The scan is a tripwire rather than a capability boundary, because i
 spellings; its positive half is the stronger one: every open in `workspace_dir.rs` goes through
 `open_read_only`, whose flags are fixed read-only and non-blocking, and an opening call or a flag
 set anywhere else in the shipped file fails the test (spec 051, T039).
+
+`.tervin/sidecars.toml`, `Member::Sidecars` (spec 041), is read by `block-engine/src/sidecar_file.rs`
+into rows of `name`, `command`, `args`, `cwd` and `restart`, inside the listing and the shared digest
+like `triggers.toml`, so consent to `.tervin/` is consent to each sidecar's whole command line and a
+pull that changes a byte makes it stale. The file is unusable whole when a row is: a repeated name, a
+`cwd` that is not lexically inside the project, an unknown `restart`, or a control or direction
+character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
+`tervin-app`'s.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link

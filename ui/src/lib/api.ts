@@ -3901,7 +3901,8 @@ export type WorkspaceMember =
   | "notebook"
   | "saved_commands"
   | "layout"
-  | "triggers";
+  | "triggers"
+  | "sidecars";
 
 /** One command line a file would run, with the name its author gave it. */
 export interface WorkspaceCommand {

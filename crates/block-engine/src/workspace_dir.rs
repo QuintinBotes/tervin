@@ -14,6 +14,7 @@
 //!   commands.toml        single commands with holes in them     saved.rs
 //!   layouts/*.json       named pane arrangements                ui/src/lib/layouts.ts
 //!   triggers.toml        patterns over output, and what they do trigger.rs
+//!   sidecars.toml        programs to keep running               sidecar_file.rs
 //! ```
 //!
 //! ## Reading is not running, and that has to be structural
@@ -142,6 +143,9 @@ pub enum Member {
     /// [`dockerfile`] and never part of [`discover`]'s listing: it holds no command
     /// Tervin runs, and its consent is recorded against its own digest.
     Dockerfile,
+    /// `.tervin/sidecars.toml`, programs to keep running (spec 041). In the listing and the
+    /// shared digest: a sidecar is a command line, and consent to `.tervin/` covers it.
+    Sidecars,
     /// `.tervin/policy.yaml`, rules for Tervin Rules. Read by [`policy`] and never part of
     /// [`discover`]'s listing: what it may put in force is decided above this crate, by the
     /// rule's effect and the person's approval of these bytes.
@@ -159,6 +163,7 @@ impl Member {
             Self::Triggers => "triggers.toml",
             Self::Dockerfile => "Dockerfile",
             Self::Policy => "policy.yaml",
+            Self::Sidecars => "sidecars.toml",
         }
     }
 }
@@ -227,6 +232,7 @@ impl Workspace {
                 // number that included something that is not one. It is listed in full
                 // beside them instead.
                 Document::Triggers(ts) => ts.iter().filter(|t| t.run.is_some()).count(),
+                Document::Sidecars(rows) => rows.len(),
             })
             .sum()
     }
@@ -284,6 +290,8 @@ pub enum Document {
     Notebook(Notebook),
     /// Patterns over output, and what a match asks for. See [`FileTrigger`].
     Triggers(Vec<FileTrigger>),
+    /// Programs to keep running. See [`crate::sidecar_file`].
+    Sidecars(Vec<crate::sidecar_file::Sidecar>),
 }
 
 /// A trigger as `.tervin/triggers.toml` writes it.
@@ -606,11 +614,11 @@ fn discover_after(project_root: &Path, moment: &mut dyn FnMut(Moment)) -> Worksp
         }
     }
 
-    // The two members that are a single file rather than a directory. Both fold into
+    // The members that are a single file rather than a directory. Each folds into
     // the fingerprint like everything else, so a project that has never had a
     // `triggers.toml` keeps the digest it already had and an answer already recorded
     // against it stays in force — and the moment one arrives, the answer goes stale.
-    for member in [Member::SavedCommands, Member::Triggers] {
+    for member in [Member::SavedCommands, Member::Triggers, Member::Sidecars] {
         let path = out.root.join(member.location());
         if path.is_file() {
             absorb(
@@ -916,6 +924,11 @@ fn read_member(
         // `discover` never asks for one: a Dockerfile is not a listed document, and
         // [`dockerfile`] reads it. Said as a problem rather than a panic so a caller
         // that does ask is told, and nothing is listed.
+        Member::Sidecars => {
+            let rows = crate::sidecar_file::parse(&text)
+                .map_err(|detail| trouble(Trouble::Malformed { detail }))?;
+            (stem, Document::Sidecars(rows))
+        }
         Member::Dockerfile | Member::Policy => {
             return Err(trouble(Trouble::Malformed {
                 detail: format!("{} is not a listed document", member.location()),
@@ -1856,6 +1869,37 @@ highlight = true
     }
 
     #[test]
+    fn sidecars_toml_is_a_member_and_its_bytes_are_in_the_digest() {
+        let project = Project::new();
+        project.write(".tervin/commands.toml", "");
+        let before = discover(project.root()).digest;
+        project.write(
+            ".tervin/sidecars.toml",
+            "[[sidecar]]\nname = \"indexer\"\ncommand = \"bin/index\"\nargs = [\"--watch\"]\n",
+        );
+        let found = discover(project.root());
+        let entry = found.of(Member::Sidecars).next().expect("sidecars.toml is listed");
+        let Document::Sidecars(rows) = &entry.document else {
+            panic!("read as sidecars: {:?}", entry.document);
+        };
+        assert_eq!(rows[0].command_line(), "bin/index --watch");
+        assert_eq!(found.command_count(), 1, "a sidecar is a command line");
+        assert_ne!(found.digest, before, "a sidecars.toml arriving changes the digest");
+
+        project.write(
+            ".tervin/sidecars.toml",
+            "[[sidecar]]\nname = \"indexer\"\ncommand = \"bin/index\"\nargs = [\"--all\"]\n",
+        );
+        assert_ne!(discover(project.root()).digest, found.digest);
+
+        // Unusable, and still in the digest by its sentence, like every other member.
+        project.write(".tervin/sidecars.toml", "[[sidecar]]\nname = \"a\"\n");
+        let broken = discover(project.root());
+        assert_eq!(broken.of(Member::Sidecars).count(), 0);
+        assert!(broken.problems.iter().any(|p| p.member == Member::Sidecars));
+    }
+
+    #[test]
     fn editing_a_triggers_file_changes_the_digest_consent_was_recorded_against() {
         // The claim the whole gate rests on: an answer given to a trigger that ran
         // `cargo check` must not stay in force after a pull rewrote it.
@@ -2392,6 +2436,9 @@ highlight = true
             // `specs/NNN-*/` arrives with the same clone (spec 001), and its reader makes
             // the same claim: it is handed text and hands back values.
             ("speckit.rs", include_str!("speckit.rs")),
+            // `.tervin/sidecars.toml` names programs to keep running (spec 041); its reader
+            // returns them, and `tervin-app`'s `sidecar.rs` is what starts one.
+            ("sidecar_file.rs", include_str!("sidecar_file.rs")),
         ];
         let forbidden = [
             "fs::write",
