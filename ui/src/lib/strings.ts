@@ -2254,9 +2254,9 @@ export const STRINGS = {
   "settings.externalControl.hint":
     "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab, list held permission requests and refuse one) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is put to you here if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on; the choice below decides which of those programs it answers.",
   "settings.ctlMode.spawned.why":
-    "Tervin answers a program only if its parent chain, as it is when it asks, passes the process Tervin started in one of its panes. This is a narrowing, not a boundary: a program already running as you can type into a pane or change what a pane's shell reads at startup. A program that detached from a pane, one a debugger attached to, and one started in a pane that opened a moment ago are not answered; nor are new tab and run workflow sent from outside a pane.",
+    "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
   "settings.ctlMode.sameUser.why":
-    "Tervin answers every program you run, as it did before this choice existed: scripts, tools and agents started anywhere on this Mac, new tab and run workflow included.",
+    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
