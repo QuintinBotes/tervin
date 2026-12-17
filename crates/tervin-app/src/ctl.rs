@@ -3474,7 +3474,9 @@ mod tests {
         // Vouched for at the first look and not at the second: the approval withdrawn between.
         let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         deps.rules.vouch_with(Arc::new(move |_, _, _| {
-            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 0
+            asked
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                .is_multiple_of(2)
         }));
         let p = row_at("p", &a);
         deps.panes = Arc::new(move || vec![p.clone()]);
