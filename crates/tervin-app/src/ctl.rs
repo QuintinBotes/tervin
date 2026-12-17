@@ -1116,6 +1116,24 @@ pub(crate) fn descends(
     verb: &str,
     peer: &dyn Fn() -> Result<u32, String>,
 ) -> Result<String, String> {
+    descent(deps, peer).inspect_err(|refusal| {
+        if let Some((name, _)) = deps.nonces.sidecar.as_ref() {
+            // A verb Tervin knows, or none: the line's own words are not stored unread.
+            let known = crate::cli::CTL.verbs.iter().any(|v| v.verb == verb);
+            let action = if known { verb } else { "a request" };
+            audit(
+                deps,
+                &crate::sidecar::actor(name),
+                action,
+                "denied",
+                refusal,
+            );
+        }
+    })
+}
+
+/// [`descends`] without the record, for a watch judged again at each event.
+fn descent(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<String, String> {
     use crate::peer::Origin;
     let origin = sidecar_origin(deps);
     let Some((name, _)) = deps.nonces.sidecar.as_ref() else {
@@ -1152,8 +1170,6 @@ pub(crate) fn descends(
              ({reason}). {WIDEN}"
         ),
     };
-    let actor = crate::sidecar::actor(name);
-    audit(deps, &actor, verb, "denied", &refusal);
     Err(refusal)
 }
 
@@ -1372,13 +1388,18 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
             // admitted only because it was wide ends when the mode is narrowed; one a sidecar's
-            // nonce admitted ends, at its next event, once that launch has.
+            // nonce admitted ends, at its next event, once that launch has or once it is no
+            // longer admitted under the mode as it is then.
             Ok(Request::Watch) => {
                 let judging = deps.clone();
                 // The fd stays this connection's for as long as the watch is served.
                 let still: Arc<dyn Fn() -> bool + Send + Sync> = if judging.nonces.sidecar.is_some()
                 {
-                    Arc::new(move || judging.nonces.retired().is_none())
+                    // The mode is read again too: one narrowed since asks for descent.
+                    Arc::new(move || {
+                        judging.nonces.retired().is_none()
+                            && descent(&judging, &|| crate::peer::peer_pid(fd)).is_ok()
+                    })
                 } else {
                     Arc::new(move || admit(&judging, &|| crate::peer::peer_pid(fd)).is_ok())
                 };

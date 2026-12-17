@@ -1626,6 +1626,18 @@ fn a_program_outside_the_sidecars_tree_holding_its_live_nonce_is_refused_and_rec
         refused.detail
     );
 
+    // The refusal's row names a verb Tervin knows, never the line's own words (review round 4).
+    let long = "x".repeat(4096);
+    let reply = client.call(json!({ "verb": long, "nonce": nonce }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let rows = project
+        .state
+        .store
+        .recent_audit(50)
+        .expect("could not read the audit table");
+    assert!(!rows.iter().any(|r| r.action == long), "the line's verb was stored");
+    assert!(rows.iter().any(|r| r.action == "a request"), "no row for the refusal");
+
     // A nonce that is not live is refused before any walk, never read as a self-report.
     let dead = client.call(json!({ "verb": "list-panes", "nonce": "0".repeat(64) }));
     assert!(
@@ -1718,5 +1730,30 @@ fn an_unreadable_acting_request_with_a_live_nonce_is_recorded_as_the_sidecar() {
     let actors: Vec<&str> = rows.iter().map(|r| r.actor.as_str()).collect();
     assert!(actors.contains(&"sidecar “speaks”"), "{actors:?}");
     assert!(!actors.iter().any(|a| a.contains("other")), "{actors:?}");
+    project.reap();
+}
+
+// Review round 4: a watch a nonce opened under the wide mode is judged again under the mode as it
+// is at each event, as a watch from anywhere else is.
+#[test]
+fn a_watch_a_nonce_opened_under_the_wide_mode_ends_when_the_mode_is_narrowed() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    // The test process holds the nonce but is no child of the sidecar.
+    let (nonce, mut client) = project.speaking();
+    let ack = client.call(json!({ "verb": "watch", "nonce": nonce }));
+    assert_eq!(ack["ok"], json!(true), "{ack}");
+    spawned_mode(&project);
+    project
+        .state
+        .blocks
+        .events
+        .pane_exited("pane-gone", Some(0));
+    let mut next = String::new();
+    client
+        .read
+        .read_line(&mut next)
+        .expect("the watch said nothing");
+    assert!(next.contains("\"ok\":false"), "an event reached it: {next}");
     project.reap();
 }
