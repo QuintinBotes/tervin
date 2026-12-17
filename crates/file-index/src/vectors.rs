@@ -34,14 +34,15 @@ impl Knowledge {
     }
 
     /// Keep each chunk's vector from `model`, replacing one another model made. A chunk
-    /// that went while its text was being embedded is passed over.
-    pub fn store_vectors(&self, model: &str, vectors: &[(i64, Vec<f32>)]) -> Result<()> {
+    /// that went, or whose id now holds other text, while its text was being embedded is
+    /// passed over: an id is reused once its row is gone.
+    pub fn store_vectors(&self, model: &str, vectors: &[(i64, String, Vec<f32>)]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        for (chunk, vector) in vectors {
+        for (chunk, text, vector) in vectors {
             tx.execute(
                 "INSERT OR REPLACE INTO vectors (chunk_id, model, vector)
-                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM chunks WHERE id = ?1)",
-                params![chunk, model, encode(vector)],
+                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM chunks WHERE id = ?1 AND text = ?4)",
+                params![chunk, model, encode(vector), text],
             )?;
         }
         tx.commit()?;
@@ -129,6 +130,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_vector_for_text_its_id_no_longer_holds_is_not_kept() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let root = dir.path().canonicalize().expect("a path").join("proj");
+        std::fs::create_dir(&root).expect("a project");
+        std::fs::write(root.join("a.txt"), "old\n").expect("a file");
+        let mut k = Knowledge::open(&dir.path().join("k.sqlite3")).expect("a file");
+        let walked = crate::FileIndex::new().rebuild(&root);
+        k.index("/proj", &walked, &[], || true).expect("a run");
+        let asked = k.unembedded("/proj", "m", 10).expect("unembedded");
+        // While the embedder reads it, the file changes and its passage takes the same id.
+        std::fs::write(root.join("a.txt"), "new text\n").expect("changed");
+        let walked = crate::FileIndex::new().rebuild(&root);
+        k.index("/proj", &walked, &[], || true).expect("a run");
+        let now = k.unembedded("/proj", "m", 10).expect("unembedded");
+        assert_eq!(
+            now[0].0, asked[0].0,
+            "the id was not reused, so this proves nothing"
+        );
+        k.store_vectors("m", &[(asked[0].0, asked[0].1.clone(), vec![1.0])])
+            .expect("stored");
+        assert_eq!(k.vector_count("/proj", "m").unwrap(), 0);
+    }
+
+    #[test]
     fn a_vector_survives_its_blob() {
         let v = vec![0.5, -1.25, 3.0e-7];
         assert_eq!(decode(&encode(&v)), v);
@@ -155,17 +180,15 @@ mod tests {
 
         let todo = k.unembedded("/proj", "m", 10).expect("unembedded");
         assert_eq!(todo.len(), 2);
-        let made: Vec<(i64, Vec<f32>)> = todo
+        let made: Vec<(i64, String, Vec<f32>)> = todo
             .iter()
             .map(|(id, text)| {
-                (
-                    *id,
-                    if text.starts_with("east") {
-                        vec![1.0, 0.0]
-                    } else {
-                        vec![0.0, 1.0]
-                    },
-                )
+                let v = if text.starts_with("east") {
+                    vec![1.0, 0.0]
+                } else {
+                    vec![0.0, 1.0]
+                };
+                (*id, text.clone(), v)
             })
             .collect();
         k.store_vectors("m", &made).expect("stored");

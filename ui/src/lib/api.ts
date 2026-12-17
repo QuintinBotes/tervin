@@ -6324,11 +6324,15 @@ export interface KnowledgeFound {
   passages: KnowledgePassage[];
 }
 
-/** Mirrors `tervin_app::knowledge::KnowledgeSettings`: one project's whole choice. */
+/**
+ * Mirrors `tervin_app::knowledge::KnowledgeSettings`: one change to a project's search. A field
+ * left out is left as it is, so a press made on a stale form changes only what it pressed;
+ * `embedder: null` stops using one.
+ */
 export interface KnowledgeSettings {
-  on: boolean;
-  transcripts: boolean;
-  embedder: KnowledgeEmbedder | null;
+  on?: boolean;
+  transcripts?: boolean;
+  embedder?: KnowledgeEmbedder | null;
 }
 
 export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
@@ -6336,7 +6340,7 @@ export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status")
 export const knowledgeReindex = () => invoke<void>("knowledge_reindex");
 /** Reads the index, and asks the chosen embedder about the query; refused for a project not switched on. */
 export const knowledgeSearch = (query: string) => invoke<KnowledgeFound>("knowledge_search", { query });
-/** Saved whole. Off forgets what was read. Refused if `project` is no longer the open one. */
+/** Off forgets what was read. Refused if `project` is no longer the open one. */
 export const knowledgeSettingsSave = (project: string, settings: KnowledgeSettings) =>
   invoke<void>("knowledge_settings_save", { project, settings });
 

@@ -6499,7 +6499,16 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     let _verdict = lock.verdicts.lock().await;
     let id = tervin_core::ThreadId::from(thread_id);
     // Through the snapshots, so a packet prepared from this Thread goes with it.
-    blocking(move || Ok(state.handoff_snapshots.forget_thread(&state.store, &id)?)).await
+    blocking(move || {
+        let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
+        crate::knowledge::forget_transcript(
+            &state.indexing_text,
+            &tervin_core::paths::knowledge_db(),
+            Some(id.as_str()),
+        );
+        Ok(forgotten)
+    })
+    .await
 }
 
 /// Forget every Thread. Returns how many events were removed.
@@ -6510,7 +6519,16 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let state = state.inner().clone();
     let lock = state.clone();
     let _verdict = lock.verdicts.lock().await;
-    blocking(move || Ok(state.handoff_snapshots.forget_all(&state.store)?)).await
+    blocking(move || {
+        let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
+        crate::knowledge::forget_transcript(
+            &state.indexing_text,
+            &tervin_core::paths::knowledge_db(),
+            None,
+        );
+        Ok(forgotten)
+    })
+    .await
 }
 
 /// The Threads this project has run, most recently touched first.

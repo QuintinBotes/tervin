@@ -222,8 +222,8 @@ const OUTBOUND: &[Site] = &[
                   search, on `POST /v1/embeddings`: a model on this machine (a loopback \
                   address), or a remote one, which is sent nothing until the person has seen \
                   the project's folders listed and said yes, and nothing again once a folder \
-                  they did not see appears. Never at startup or on a timer: on a reindex, \
-                  and on a search.",
+                  they did not see appears. On a reindex, the one the startup walk begins \
+                  among them, and on a search from the window; never on a timer.",
         carries: "the model id and the text of the passages of that project's files that \
                   have no vector yet (never a Thread's transcript), or the words of one \
                   search; and the key from the variable the person named, where they named \

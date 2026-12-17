@@ -1481,6 +1481,11 @@ pub fn one_command_line(answer: &str) -> Result<String> {
 /// origin the person configured: to another, it would carry the conversation, and a key in the
 /// URL or its `Referer`, to a host they never named (#611).
 fn endpoint_client() -> reqwest::Client {
+    endpoint_client_from(reqwest::Client::builder)
+}
+
+/// [`endpoint_client`] starting from `builder`, which may set more than it does.
+fn endpoint_client_from(builder: impl Fn() -> reqwest::ClientBuilder) -> reqwest::Client {
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         let same = attempt
             .previous()
@@ -1494,11 +1499,11 @@ fn endpoint_client() -> reqwest::Client {
     });
     // A client that follows nothing in its place, never one that follows anywhere. Should
     // both fail, `Client::default` fails the same way, as the `Client::new` before this did.
-    reqwest::Client::builder()
+    builder()
         .redirect(policy)
         .build()
         .or_else(|_| {
-            reqwest::Client::builder()
+            builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
         })

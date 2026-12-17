@@ -1058,9 +1058,9 @@ fn every_knowledge_capability_absent_says_why() {
     let project = root.display().to_string();
     let save = |embedder: Option<Embedder>| {
         let chosen = KnowledgeSettings {
-            on: true,
-            transcripts: false,
-            embedder,
+            on: Some(true),
+            transcripts: None,
+            embedder: Some(embedder),
         };
         save_settings(&settings, &indexing, &db, &project, &chosen).unwrap();
     };

@@ -43,10 +43,9 @@ export function useTextSearch() {
 
   const held = read !== null && "value" in read ? read.value : null;
 
-  /** The project's choice is saved whole, so each press sends what it holds with its one change. */
-  function save(change: Partial<api.KnowledgeSettings>) {
-    const now = { on: held?.on ?? false, transcripts: held?.transcripts ?? false, embedder: held?.embedder ?? null };
-    return press(api.knowledgeSettingsSave(held?.project ?? "", { ...now, ...change }));
+  /** Each press sends its one change and nothing it last read, which may be stale by then. */
+  function save(change: api.KnowledgeSettings) {
+    return press(api.knowledgeSettingsSave(held?.project ?? "", change));
   }
 
   async function press(change: Promise<unknown>) {
@@ -71,7 +70,12 @@ export function useTextSearch() {
       if (!on) setFound(null);
       return save({ on });
     },
-    transcriptsTo: (transcripts: boolean) => save({ transcripts }),
+    transcriptsTo: (transcripts: boolean) => {
+      // What was found was found under the old choice; a search still in flight is dropped.
+      asked.current += 1;
+      setFound(null);
+      return save({ transcripts });
+    },
     chooseEmbedder: (embedder: api.KnowledgeEmbedder | null) => save({ embedder }),
     reindex: () => press(api.knowledgeReindex()),
     search: async (query: string) => {

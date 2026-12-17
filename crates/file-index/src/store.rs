@@ -160,7 +160,9 @@ impl Knowledge {
         Ok(Self { conn })
     }
 
-    /// Open the file to search it, or `None` where there is none. Never writes.
+    /// Open the file to search it, or `None` where there is none, or none this build can
+    /// read without bringing it forward first. Never writes: an older file waits for the
+    /// window's next reindex, which brings it forward.
     pub fn open_to_read(path: &Path) -> Result<Option<Self>> {
         if !path.exists() {
             return Ok(None);
@@ -168,7 +170,29 @@ impl Knowledge {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         refuse_another_version(&conn)?;
+        let found: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if found < SCHEMA_VERSION {
+            return Ok(None);
+        }
         Ok(Some(Self { conn }))
+    }
+
+    /// Run `read` in one read transaction, so what it reads in two statements is one moment.
+    pub fn read_together<T>(&self, read: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        let out = read(self)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Forget one Thread's transcript, or every Thread's with `None`, in every project, as
+    /// the Thread is forgotten.
+    pub fn forget_thread(&mut self, thread_id: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM files WHERE thread_id = coalesce(?1, thread_id)",
+            params![thread_id],
+        )?;
+        Ok(())
     }
 
     /// Bring one project's rows to what `walked` found, and its transcripts to `transcripts`,
@@ -589,9 +613,17 @@ mod tests {
             ("docs/a.md", None)
         );
         assert_eq!(k.folders("/proj").expect("folders"), ["docs"]);
-        k.store_vectors("m", &[(1, vec![1.0, 0.0])])
+        k.store_vectors("m", &[(1, "walrus".into(), vec![1.0, 0.0])])
             .expect("a vector");
         drop(k);
+        // A reader is never handed a file it would have to bring forward first.
+        let older = dir.path().join("older.sqlite3");
+        Connection::open(&older)
+            .and_then(|conn| conn.execute_batch(VERSION_ONE))
+            .expect("a version 1 file");
+        assert!(Knowledge::open_to_read(&older)
+            .expect("no refusal")
+            .is_none());
         // And opening it again changes nothing.
         let k = Knowledge::open(&path).expect("reopened");
         assert_eq!(k.vector_count("/proj", "m").expect("a count"), 1);

@@ -325,6 +325,18 @@ describe("the project's text in the palette (spec 014)", () => {
     expect(written).not.toHaveBeenCalled();
   });
 
+  it("an_answer_a_command_asks_for_is_never_searched", async () => {
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "fts", reason: null, passages: [] });
+    const view = await mountApp();
+    open(view, "open preview");
+    const input = view.getByTestId("palette-input");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.getAttribute("placeholder")).toBe("3000");
+    fireEvent.change(input, { target: { value: "http://localhost:3000/?token=private-value" } });
+    await new Promise((done) => setTimeout(done, 200));
+    expect(search.mock.calls.map(([query]) => query)).not.toContain("http://localhost:3000/?token=private-value");
+  });
+
   it("a_short_query_asks_the_index_nothing", async () => {
     const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "fts", reason: null, passages: [] });
     const view = await mountApp();

@@ -85,8 +85,10 @@ fn search(c: &mut Criterion) {
         if todo.is_empty() {
             break;
         }
-        let made: Vec<(i64, Vec<f32>)> =
-            todo.iter().map(|(id, _)| (*id, vector(&mut rng))).collect();
+        let made: Vec<(i64, String, Vec<f32>)> = todo
+            .into_iter()
+            .map(|(id, text)| (id, text, vector(&mut rng)))
+            .collect();
         k.store_vectors("m", &made).expect("stored");
     }
     let query = vector(&mut rng);

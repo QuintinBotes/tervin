@@ -53,6 +53,8 @@ pub fn address(input: &str) -> Result<Address, String> {
 /// One embedder: its address (with `/v1`), the model asked for, and the key named for it.
 pub struct Embeddings {
     base_url: String,
+    /// What an error names: a path or query can hold a key.
+    origin: String,
     model: String,
     key: Option<String>,
     client: reqwest::Client,
@@ -62,9 +64,12 @@ impl Embeddings {
     pub fn new(address: &Address, model: &str, key: Option<String>) -> Self {
         Self {
             base_url: address.url.clone(),
+            origin: address.origin.clone(),
             model: model.to_string(),
             key: key.filter(|k| !k.trim().is_empty()),
-            client: super::endpoint_client(),
+            // No proxy from the environment: an `HTTP_PROXY` would carry the text, and the
+            // key, through a host the person never chose, even to one on this machine.
+            client: super::endpoint_client_from(|| reqwest::Client::builder().no_proxy()),
         }
     }
 
@@ -80,28 +85,29 @@ impl Embeddings {
         if let Some(key) = &self.key {
             request = request.bearer_auth(key);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|e| super::describe_transport_error(&e, &url))?;
+        // Every error names the origin, and the transport's own words lose the URL, so a key
+        // in the address's path is never kept in a message.
+        let origin = &self.origin;
+        let failed = |e: reqwest::Error| super::describe_transport_error(&e.without_url(), origin);
+        let response = request.send().await.map_err(failed)?;
         let status = response.status();
         if !status.is_success() {
-            return Err(format!("{url} answered {status}."));
+            return Err(format!("{origin} answered {status}."));
         }
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(piece) = stream.next().await {
-            let piece = piece.map_err(|e| super::describe_transport_error(&e, &url))?;
+            let piece = piece.map_err(failed)?;
             if body.len() + piece.len() > MOST_ANSWER_BYTES {
-                return Err(format!("{url} answered with more than Tervin reads."));
+                return Err(format!("{origin} answered with more than Tervin reads."));
             }
             body.extend_from_slice(&piece);
         }
         let answer: Value = serde_json::from_slice(&body)
-            .map_err(|_| format!("{url} did not answer with JSON."))?;
+            .map_err(|_| format!("{origin} did not answer with JSON."))?;
         vectors_of(&answer, texts.len()).ok_or_else(|| {
             format!(
-                "{url} did not answer with one embedding for each of the {} passages.",
+                "{origin} did not answer with one embedding for each of the {} passages.",
                 texts.len()
             )
         })
@@ -167,6 +173,22 @@ mod tests {
         );
         assert!(address("file:///etc/passwd").is_err());
         assert!(address("not a url").is_err());
+    }
+
+    #[tokio::test]
+    async fn an_error_names_the_origin_and_never_the_path_a_key_may_be_in() {
+        // A port taken and let go: nothing answers there.
+        let gone = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let at = address(&format!("http://{gone}/secret-key-014/v1")).unwrap();
+        let said = Embeddings::new(&at, "m", None)
+            .embed(&["text".into()])
+            .await
+            .unwrap_err();
+        assert!(!said.contains("secret-key-014"), "{said}");
+        assert!(said.contains(&at.origin), "{said}");
     }
 
     #[test]

@@ -21,6 +21,7 @@ let change: () => Promise<api.NoteChange>;
 let calls: [string, Record<string, unknown>][];
 let searchStatus: api.KnowledgeStatus;
 let passages: api.KnowledgePassage[];
+let mode: api.KnowledgeFound["mode"];
 beforeEach(() => {
   notes = [];
   calls = [];
@@ -31,6 +32,7 @@ beforeEach(() => {
     vectors: { level: "unsupported", reason: "No passage has a vector." },
   };
   passages = [];
+  mode = "fts";
   change = () => Promise.resolve({ note: note({}), written: ".tervin/memory/proj.md", problem: null });
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: Record<string, unknown>) => {
@@ -42,7 +44,7 @@ beforeEach(() => {
       if (command === "knowledge_status") return Promise.resolve(searchStatus);
       if (command.startsWith("knowledge_")) {
         calls.push([command, args]);
-        return Promise.resolve(command === "knowledge_search" ? { mode: "fts", reason: null, passages } : null);
+        return Promise.resolve(command === "knowledge_search" ? { mode, reason: null, passages } : null);
       }
       if (command.startsWith("memory_")) {
         calls.push([command, args]);
@@ -179,7 +181,7 @@ describe("Project search", () => {
     searchStatus = { ...searchStatus, on: true };
     await act(async () => { fireEvent.click(within(card).getByRole("switch")); });
     expect(calls).toEqual([["knowledge_settings_save", {
-      project: "/proj", settings: { on: true, transcripts: false, embedder: null },
+      project: "/proj", settings: { on: true },
     }]]);
     await waitFor(() => expect(within(card).getByTestId("search-switch-word").textContent).toBe("On"));
   });
@@ -221,7 +223,7 @@ describe("Transcripts and the embedder", () => {
     expect(card.textContent).toContain("tervin mcp never serves a transcript");
     await act(async () => { fireEvent.click(toggle); });
     expect(calls).toEqual([["knowledge_settings_save", {
-      project: "/proj", settings: { on: true, transcripts: true, embedder: null },
+      project: "/proj", settings: { transcripts: true },
     }]]);
   });
 
@@ -240,7 +242,6 @@ describe("Transcripts and the embedder", () => {
     expect(calls).toEqual([["knowledge_settings_save", {
       project: "/proj",
       settings: {
-        on: true, transcripts: false,
         embedder: { url: "http://127.0.0.1:1234/v1", model: "nomic-embed", key_var: null, remote: false, folders: [] },
       },
     }]]);
@@ -281,7 +282,6 @@ describe("Transcripts and the embedder", () => {
     expect(calls).toEqual([["knowledge_settings_save", {
       project: "/proj",
       settings: {
-        on: true, transcripts: false,
         embedder: {
           url: "https://embed.example.com/v1", model: "e5", key_var: "EMBED_KEY", remote: true,
           folders: [".", "docs", "src"],
@@ -301,10 +301,25 @@ describe("Transcripts and the embedder", () => {
       answered: { model: "nomic-embed", host: "http://127.0.0.1:1234", at: "2026-12-10T09:00:00Z", error: null },
     };
     passages = [{ path: "docs/fox.md", start_line: 3, end_line: 9, text: "The fox.", fts_rank: 1, vec_rank: 2, score: 0.03 }];
+    mode = "fused";
     const card = await openSearch();
     expect((await within(card).findByTestId("search-embedder")).textContent).toMatch(/nomic-embed at http:\/\/127\.0\.0\.1:1234, answered .+/);
     fireEvent.change(within(card).getByLabelText("Words to find in this project"), { target: { value: "fox" } });
     await press(card, "Search");
-    expect((await within(card).findByTestId("search-mode")).textContent).toContain("By words");
+    expect((await within(card).findByTestId("search-mode")).textContent).toBe("By words and meaning, fused.");
+  });
+
+  it("turning_transcripts_off_clears_what_was_found_under_them", async () => {
+    on();
+    searchStatus = { ...searchStatus, transcripts: true };
+    passages = [{ path: "Fix it (thread thr_1)", start_line: 1, end_line: 1, text: "aardvark", thread_id: "thr_1" }];
+    const card = await openSearch();
+    fireEvent.change(within(card).getByLabelText("Words to find in this project"), { target: { value: "aardvark" } });
+    await press(card, "Search");
+    await within(card).findByTestId("search-results");
+    await act(async () => {
+      fireEvent.click(within(card).getByRole("switch", { name: "Read /proj's agent Threads into this search" }));
+    });
+    expect(within(card).queryByTestId("search-results")).toBeNull();
   });
 });
