@@ -157,6 +157,8 @@ export interface SpecsView {
   busy: boolean;
   /** Why the last approval did nothing, in the host's own words. */
   refusal: string | null;
+  /** The project's Roles, which a proposed row may name; empty until `roleList` answers. */
+  roles: api.Role[];
   select: (id: string) => void;
   edit: (text: string) => void;
   save: () => void;
@@ -248,6 +250,7 @@ export function useSpecs(): SpecsView {
    * is one window's memory, and the host's own record is what refuses the second filing.
    */
   const [filed, setFiled] = useState<ReadonlySet<string>>(() => new Set());
+  const [roles, setRoles] = useState<api.Role[]>([]);
 
   // Like the Board, reset during render so no frame offers the previous project's
   // document for editing. The switch counter moves before the host is asked; the root
@@ -265,6 +268,7 @@ export function useSpecs(): SpecsView {
     setBusy(false);
     setRefusal(null);
     setFiled(new Set());
+    setRoles([]);
   }
 
   // A project switch is a new question, not a poll of a file somebody is editing.
@@ -285,6 +289,13 @@ export function useSpecs(): SpecsView {
         setProblem(describeError(e));
         setLoaded(true);
       });
+    // A row with no Roles to offer still files, as a card with none.
+    void api
+      .roleList()
+      .then((found) => {
+        if (live && currentProject()) setRoles(found.map(({ role }) => role));
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -453,7 +464,11 @@ export function useSpecs(): SpecsView {
               : "in Backlog until this Spec is approved";
           pushNotice(
             filed.replayed
-              ? "This plan was already filed. Its Tasks are on the Board."
+              ? // A replay applies no Role (the host's answer is the cards as they stand), and
+                // only this window knows it sent any.
+                plan.tasks.some((task) => task.roleId)
+                ? "This plan was already filed. Its Tasks are on the Board. The Roles chosen on these rows were not applied; change Roles on the Board."
+                : "This plan was already filed. Its Tasks are on the Board."
               : filed.created.length === 1
                 ? `One Task filed under this Spec, ${where}.`
                 : `${filed.created.length} Tasks filed under this Spec, ${where}.`,
@@ -568,6 +583,7 @@ export function useSpecs(): SpecsView {
     draft,
     busy,
     refusal,
+    roles,
     select,
     edit,
     save,

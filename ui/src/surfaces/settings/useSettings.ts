@@ -429,14 +429,17 @@ export const ROLE_LEVELS: { id: api.PermissionLevel; label: string; why: string 
 export const ROLE_TOOL_KINDS: api.ToolKind[] = ["read", "edit", "shell", "web", "mcp", "subagent"];
 
 /**
- * Under the switches. Spec 012 deferred the check that would hold a Role to these (plan.md
- * D17), so the group says so rather than reading as a gate: CLAUDE.md, never present an
- * observation as a gate.
+ * Under the switches. Spec 012 T019 checks a call against these only where the agent asks
+ * Tervin, so the group says where rather than reading as a gate everywhere: CLAUDE.md, never
+ * present an observation as a gate. TodoWrite and ExitPlanMode stay refused (#721):
+ * ExitPlanMode would take a Claude Code launched in plan mode out of it.
  */
 export const ROLE_TOOLS_NOTE =
-  "Not enforced yet. Tervin keeps these with the Role and does not check an agent's calls " +
-  "against them in this build, so a Role without edit can still edit wherever Tervin Rules " +
-  "and the agent's own settings allow it.";
+  "Checked where the agent asks Tervin before acting: a call outside these is refused before " +
+  "Tervin Rules are read. What an agent does without asking is not checked, and that differs " +
+  "by agent: the launch preview says how its agent holds them. With any kind off, a call " +
+  "Tervin cannot sort into one of these is refused too, Claude Code's TodoWrite and " +
+  "ExitPlanMode among them.";
 
 /** A status as a board rule's sentence names it. */
 const RULE_STATUS: Record<api.TaskStatus, string> = {
@@ -465,13 +468,12 @@ export function boardRuleLine(rule: Pick<api.BoardRule, "when_status" | "move_to
 /** Beside the `read` switch, which is held on: the host refuses a Role without it. */
 export const ROLE_READ_HELD =
   "Always on. ACP agents and Codex read files without asking Tervin, so turning read off " +
-  "could not be held even once a Role's tools are enforced.";
+  "could not be held.";
 
 /** Under Subagent policy: the text is kept, and the `subagent` switch is the one answer. */
 export const ROLE_SUBAGENT_NOTE =
   "Kept as you wrote it and read by nothing. The subagent switch under Tools is what decides " +
-  "whether this Role's Thread may start one once Tervin enforces a Role's tools, which it " +
-  "does not yet.";
+  "whether this Role's Thread may start one, where the agent asks Tervin first.";
 
 export const EMPTY_ROLE_FORM: RoleForm = {
   editing: null,

@@ -681,6 +681,7 @@ impl PermissionArbiter for Allowlist {
         } else {
             ArbiterDecision::Deny {
                 reason: "Not one of this test's commands.".into(),
+                role: None,
             }
         }
     }

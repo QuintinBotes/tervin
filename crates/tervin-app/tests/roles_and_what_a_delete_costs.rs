@@ -940,3 +940,28 @@ fn a_draft_without_skills_is_refused_and_erases_nothing() {
     wire.as_object_mut().expect("an object").remove("skills");
     assert!(serde_json::from_value::<RoleDraft>(wire).is_err());
 }
+
+#[test]
+fn a_listed_role_quotes_back_each_handoff_rule_the_coordinator_cannot_read() {
+    // Spec 012 T014: the Roles editor shows the words `coordinator::parse_rule` keeps for a
+    // line it cannot read, from the host, so the editor has no grammar of its own.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let saved = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            handoff_rules: vec![
+                "to Reviewer when tests pass".to_string(),
+                "  hand it over  ".to_string(),
+            ],
+            ..draft("Coder")
+        },
+        tervin_core::now(),
+    )
+    .expect("a Role with two rules");
+    let listed = work::list_roles(&f.board, &project).expect("a listing");
+    for view in [&saved, &listed[0]] {
+        assert_eq!(view.unreadable_rules, ["hand it over"]);
+    }
+}

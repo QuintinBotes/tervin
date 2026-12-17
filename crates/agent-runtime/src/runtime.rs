@@ -397,6 +397,11 @@ pub struct LaunchConfig {
     /// reads it to refuse a launch that has no arbiter in front of it (#100).
     #[serde(default)]
     pub permission_level: tervin_core::PermissionLevel,
+    /// The tool kinds of the Role this Thread is launched with; `None` for a launch with no
+    /// Role. An adapter reads it where its host has a coarser hold than a call-by-call
+    /// answer (spec 012 T023: Codex's sandbox).
+    #[serde(default)]
+    pub role_tools: Option<std::collections::BTreeSet<tervin_core::ToolKind>>,
     /// Whether the Task this Thread is launched for has a token limit, which an adapter that
     /// can hold one only through a gate refuses to launch without one (#111).
     #[serde(default)]
@@ -419,6 +424,23 @@ pub fn apply_env(command: &mut tokio::process::Command, env: &[(String, String)]
 }
 
 impl LaunchConfig {
+    /// Whether this Thread's Role holds fewer than all six kinds, which a host that asks
+    /// Tervin nothing cannot hold.
+    pub fn role_is_narrowed(&self) -> bool {
+        self.role_tools
+            .as_ref()
+            .is_some_and(|tools| tools.len() < tervin_core::ToolKind::ALL.len())
+    }
+
+    /// Whether this Thread's Role holds neither `edit` nor `shell`: a host whose hold is a
+    /// sandbox, not an answer per call, keeps such a Thread where it can write nothing.
+    pub fn role_writes_nothing(&self) -> bool {
+        self.role_tools.as_ref().is_some_and(|tools| {
+            !tools.contains(&tervin_core::ToolKind::Edit)
+                && !tools.contains(&tervin_core::ToolKind::Shell)
+        })
+    }
+
     pub fn new(thread_id: ThreadId, cwd: impl Into<String>) -> Self {
         Self {
             thread_id,
@@ -439,6 +461,7 @@ impl LaunchConfig {
             isolation: tervin_core::Isolation::Worktree,
             container: None,
             permission_level: tervin_core::PermissionLevel::AsRules,
+            role_tools: None,
             token_limited: false,
         }
     }
@@ -780,6 +803,9 @@ pub enum ArbiterDecision {
     Allow,
     Deny {
         reason: String,
+        /// The name of the Role whose tool set refused the call (spec 012).
+        /// `None` for Tervin Rules, a person, or anything else.
+        role: Option<String>,
     },
     /// A human was asked, and had not answered by the time the caller's
     /// [`ArbiterRequest::wait`] ran out.
@@ -1078,6 +1104,20 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     (!reason.is_empty()).then_some(reason)
 }
 
+/// The kind of action a host's request to the arbiter is, by the name that host hands it
+/// (spec 012 T018); `None` is a call Tervin cannot classify. Each host's words are kept beside
+/// its adapter: Claude Code's tool names, ACP's permission kinds and routes, and Codex's
+/// app-server, which asks only about commands. Muse is not registered (T024).
+pub fn tool_kind(runtime_id: &str, tool_name: &str) -> Option<tervin_core::ToolKind> {
+    match runtime_id {
+        crate::claude::RUNTIME_ID => crate::claude::tool_kind(tool_name),
+        "codex" => (tool_name == "shell").then_some(tervin_core::ToolKind::Shell),
+        crate::muse::RUNTIME_ID => None,
+        // Every other runtime that asks Tervin is an ACP agent.
+        _ => crate::acp::tool_kind(tool_name),
+    }
+}
+
 /// A strict Role is never launched where nothing would hold the Thread to it.
 pub(crate) fn no_gate_for_the_role(runtime: &str, why: &str) -> RuntimeError {
     RuntimeError::Unsupported {
@@ -1298,6 +1338,32 @@ pub trait AgentSession: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_host_is_classified_by_its_own_words() {
+        use tervin_core::ToolKind::*;
+        for (runtime, name, kind) in [
+            (crate::claude::RUNTIME_ID, "Write", Some(Edit)),
+            (crate::claude::RUNTIME_ID, "mcp__x__y", Some(Mcp)),
+            (crate::claude::RUNTIME_ID, "edit", None),
+            ("codex", "shell", Some(Shell)),
+            ("codex", "Write", None),
+            ("gemini", "execute", Some(Shell)),
+            ("gemini", "read", Some(Read)),
+            ("gemini", "search", Some(Read)),
+            ("gemini", "edit", Some(Edit)),
+            ("gemini", "delete", Some(Edit)),
+            ("gemini", "move", Some(Edit)),
+            ("gemini", "fs/write_text_file", Some(Edit)),
+            ("gemini", "fetch", Some(Web)),
+            ("gemini", "think", None),
+            ("gemini", "other", None),
+            ("gemini", "Write", None),
+            (crate::muse::RUNTIME_ID, "shell", None),
+        ] {
+            assert_eq!(tool_kind(runtime, name), kind, "{runtime} {name}");
+        }
+    }
+
     use super::*;
 
     fn efforts(values: &[&str]) -> Vec<LaunchChoice> {

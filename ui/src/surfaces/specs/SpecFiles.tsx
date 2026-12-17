@@ -29,13 +29,15 @@
  * says which of the two happened.
  */
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import type * as api from "../../lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty } from "@/design/tervin/Empty";
+import { Picker } from "@/design/tervin/Picker";
+import { RoleTile } from "@/design/tervin/roles";
 import { SPEC_STATUS_WORD, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 /** The inset a line under a row starts at, to line up with the row's own text. */
@@ -374,6 +376,14 @@ function SpecDetailPanel({
     detail.summary.approved_hash !== null &&
     detail.summary.hash !== null &&
     detail.summary.approved_hash !== detail.summary.hash;
+  /** The Role chosen on each proposed row, by its index; a new plan starts with none. */
+  const [chosen, setChosen] = useState<Record<number, string>>({});
+  const planId = proposed?.id ?? null;
+  useEffect(() => setChosen({}), [planId]);
+  const withRoles = (plan: ProposedPlan): ProposedPlan => ({
+    ...plan,
+    tasks: plan.tasks.map((task, i) => (chosen[i] ? { ...task, roleId: chosen[i] } : task)),
+  });
 
   return (
     <div data-testid="spec-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
@@ -505,6 +515,49 @@ function SpecDetailPanel({
           there is not, which is ruling R10 read the way round it is usually read: what
           fills an absence is named, and nothing is drawn as a control that does nothing. */}
       {proposed !== null && proposed.tasks.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className={`${LABEL} ${LINE_INSET}`}>proposed tasks</div>
+          {proposed.tasks.map((task, i) => {
+            const role = specs.roles.find((entry) => entry.id === chosen[i]) ?? null;
+            return (
+              <div
+                key={i}
+                data-testid="spec-proposed-row"
+                className={`flex min-w-0 items-center gap-2 ${LINE_INSET}`}
+              >
+                {role?.glyph && <RoleTile role={role.glyph} colour={role.colour} />}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-sm [overflow-wrap:anywhere]">{task.title}</span>
+                  {/* A step carries no criteria (`plan.proposed` has none to give). */}
+                  <span className={NOTE}>
+                    {role ? `${role.name} · no criteria yet` : "role is set on the card · no criteria yet"}
+                  </span>
+                </div>
+                {specs.roles.length > 0 && !specs.planWasFiled(proposed) && (
+                  <div className="w-44 flex-none">
+                    <Picker
+                      label={`Role for "${task.title}"`}
+                      placeholder="No Role"
+                      value={chosen[i] ?? ""}
+                      groups={[
+                        {
+                          label: "Roles",
+                          rows: [
+                            { id: "", label: "No Role" },
+                            ...specs.roles.map((entry) => ({ id: entry.id, label: entry.name })),
+                          ],
+                        },
+                      ]}
+                      onChange={(id) => setChosen((current) => ({ ...current, [i]: id }))}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {proposed !== null && proposed.tasks.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <Guarded
             variant="outline"
@@ -513,7 +566,7 @@ function SpecDetailPanel({
                 ? "This plan has already been filed. Its Tasks are on the Board, and approving it again would file nothing."
                 : null
             }
-            onClick={() => specs.fileProposedTasks(proposed)}
+            onClick={() => specs.fileProposedTasks(withRoles(proposed))}
             title={
               specs.planWasFiled(proposed)
                 ? undefined
@@ -525,9 +578,7 @@ function SpecDetailPanel({
               ? "Plan filed"
               : specs.busy
                 ? "Filing"
-                : proposed.tasks.length === 1
-                  ? "File the 1 proposed Task"
-                  : `File the ${proposed.tasks.length} proposed Tasks`}
+                : "Approve task list"}
           </Guarded>
         </div>
       )}

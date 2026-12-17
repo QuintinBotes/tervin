@@ -41,6 +41,7 @@ function view(over: Partial<api.Role> = {}, usage: api.RoleUsage = { live: 0, ar
       ...over,
     } as api.Role,
     usage,
+    unreadable_rules: [],
   } satisfies api.RoleView;
 }
 
@@ -212,6 +213,27 @@ describe("creating and editing a Role", () => {
     expect(sent.handoffRules).toEqual(["hand to Reviewer"]);
   });
 
+  it("an_unreadable_handoff_rule_is_quoted_back_on_the_rule", async () => {
+    // Spec 012 T014: the host's words for a line `coordinator::parse_rule` cannot read, the
+    // ones the launch preview's sentence ends with, drawn under the rules while the line
+    // is still in the box.
+    vi.mocked(api.roleList).mockResolvedValue([
+      {
+        ...view({ handoff_rules: ["to Reviewer when tests pass", "hand it over"] }),
+        unreadable_rules: ["hand it over"],
+      },
+    ]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    expect(rendered.getByTestId("role-handoff-unreadable").textContent).toBe(
+      "1 rule not understood: 'hand it over'",
+    );
+    fireEvent.change(rendered.getByTestId("role-handoff"), {
+      target: { value: "to Reviewer when tests pass" },
+    });
+    expect(rendered.queryByTestId("role-handoff-unreadable")).toBeNull();
+  });
+
   it("a_save_refused_as_changed_keeps_what_was_typed_and_reads_the_list_again", async () => {
     // #292: another window changed a field this edit changed too.
     vi.mocked(api.roleList).mockResolvedValue([view()]);
@@ -322,7 +344,7 @@ describe("what the instructions box admits about itself", () => {
   });
 });
 
-describe("a Role's tools, stored and not enforced yet", () => {
+describe("a Role's tools, and where they are held", () => {
   it("a_roles_tools_are_switches_that_say_on_or_off_in_a_word_and_read_says_why_it_is_held", async () => {
     // Spec 012, US3: a switch per kind, its state in a word as well as its position, and
     // `read` held on with the host's reason beside it rather than a silent disabled control.
@@ -348,18 +370,25 @@ describe("a Role's tools, stored and not enforced yet", () => {
     expect(vi.mocked(api.roleSave).mock.calls[0]![0].tools).toEqual(["read", "edit", "shell"]);
   });
 
-  it("the_tools_say_they_are_not_enforced_yet_and_the_subagent_note_stops_promising_a_phase", async () => {
-    // The check that would hold a Role to its tools was deferred (spec 012, plan.md D17), so
-    // the switches are stored and shown and must not read as a gate.
+  it("the_tools_say_where_they_are_held_and_the_subagent_note_names_the_switch", async () => {
+    // Spec 012 T019: a call is checked against the set where the host asks Tervin, and only
+    // there, so the note says that and points at the preview rather than reading as a gate
+    // everywhere (CLAUDE.md, never present an observation as a gate).
     const rendered = await rolesSection();
     fireEvent.click(newRole(rendered));
     const note = rendered.getByTestId("role-tools-note").textContent ?? "";
-    expect(note).toContain("Not enforced yet");
-    expect(note).toContain("a Role without edit can still edit");
+    expect(note).not.toContain("Not enforced yet");
+    expect(note).toContain("where the agent asks Tervin");
+    expect(note).toContain("the launch preview says how");
+    // #721: allowing them would let ExitPlanMode take Claude Code out of plan mode, so they
+    // stay refused under a narrower set, and the editor says so.
+    expect(note).toContain("With any kind off, a call Tervin cannot sort into one of these is refused too, Claude Code's TodoWrite and ExitPlanMode among them");
     const subagent = rendered.getByTestId("role-subagent-note").textContent ?? "";
-    expect(subagent).not.toContain("read by the same phase");
     expect(subagent).toContain("read by nothing");
-    expect(subagent).toContain("which it does not yet");
+    expect(subagent).not.toContain("which it does not yet");
+    expect(subagent).toContain("The subagent switch under Tools");
+    const read = rendered.getByTestId("role-tool-read").textContent ?? "";
+    expect(read).not.toContain("once a Role's tools are enforced");
   });
 });
 
