@@ -63,6 +63,7 @@ pub mod recorder;
 pub mod review_git;
 pub mod route_cli;
 pub mod settings_file;
+pub mod sidecar;
 mod sleepy_mode;
 pub mod speckit;
 pub mod state;
@@ -1517,6 +1518,7 @@ pub fn run() -> anyhow::Result<()> {
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
             link_state.proofmesh_watch.stop_all();
+            link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.

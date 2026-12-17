@@ -215,7 +215,10 @@ command = "watcher"
         )
         .expect_err("a repeated name");
         assert!(why.contains("twin"), "{why}");
-        assert!(why.contains("sidecar 1") && why.contains("sidecar 3"), "{why}");
+        assert!(
+            why.contains("sidecar 1") && why.contains("sidecar 3"),
+            "{why}"
+        );
     }
 
     #[test]

@@ -985,6 +985,8 @@ pub struct AppState {
     pub proofmesh: crate::proofmesh::Proofmesh,
     /// `proofmesh watch` for the open project, once the person starts it (#343).
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
+    /// The open project's sidecars (spec 041).
+    pub sidecars: crate::sidecar::Sidecars,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1420,6 +1422,7 @@ impl AppState {
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
+            sidecars: crate::sidecar::Sidecars::default(),
             store,
             work,
             launches: crate::work::Launches::default(),

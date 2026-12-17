@@ -1,0 +1,1308 @@
+//! Sidecars: programs a project's `.tervin/sidecars.toml` asks Tervin to keep running (spec 041).
+//!
+//! `block-engine`'s `sidecar_file.rs` reads the file and starts nothing. This module is the only
+//! place a declared sidecar becomes a process, and it does so only on a person's press, and only
+//! when three things hold at that moment and keep holding while it runs:
+//!
+//! 1. consent is `Given` for the digest of the `.tervin/` read the declaration came from (SC-001);
+//! 2. external control is on, because a sidecar speaks over the control socket (owner, T023);
+//! 3. Tervin Rules allowed its command line as the actor `sidecar “<name>”`. A hold is put to the
+//!    person on the approval sheet, once only, since a person pressed Start and is present.
+//!
+//! The process is spawned from the values parsed from the read that was consented to, never from a
+//! second read, so a rewrite between the check and the spawn cannot change what starts. While it
+//! runs, the same checks run again every [`CHECK_EVERY`]: a `git pull` that changes a byte under
+//! `.tervin/`, a withdrawn consent, the switch turned off or another project opened stops it and
+//! says which. A restart after a failure asks Rules again, holding nothing: nobody pressed anything.
+//!
+//! **The repository's own files.** A `command`, or an argument, that names a file inside the
+//! project is a program whose bytes `.tervin/`'s digest does not cover. Each such file is hashed
+//! and listed on the row before Start is pressed; the press carries back the hashes it was shown,
+//! and a file whose bytes differ is refused before the spawn, before each restart, and stops a
+//! running sidecar within [`CHECK_EVERY`]. What is not bound: files the program reads after it
+//! starts, and a rewrite in the instant between the last hash and the `exec`.
+//!
+//! **Identity.** Each launch is handed a fresh 32-byte nonce in `TERVIN_SIDECAR_TOKEN` and the
+//! socket path in `TERVIN_CTL_SOCKET`. A request carrying a live nonce came from the process Tervin
+//! started or from one it gave the nonce to, and nothing more is claimed. The nonce lives in memory
+//! only and is forgotten the moment its process is seen to exit.
+//!
+//! The process-group lifecycle (spawn, SIGTERM then SIGKILL to the group, reaping under one lock)
+//! is `proofmesh_watch.rs`'s, which spec 041's first sidecar already ships.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use block_engine::sidecar_file::{Restart, Sidecar};
+use parking_lot::Mutex;
+use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::state::{AppState, Consent, HeldAnswer};
+
+/// The first wait before a restart: a crash on start is usually a missing file, and an immediate
+/// retry repeats it (FR-004).
+const RESTART_FIRST: Duration = Duration::from_secs(1);
+/// The longest wait: a person watching will not wait longer to see a second attempt (FR-004).
+const RESTART_CEILING: Duration = Duration::from_secs(60);
+/// Five failed starts inside ten minutes stop it: five separates a flaky start from a broken one,
+/// and ten minutes is long enough that a slow dependency has come up (FR-004).
+const FAILURE_LIMIT: usize = 5;
+const FAILURE_WINDOW: Duration = Duration::from_secs(600);
+/// What is kept of what it prints, per sidecar: about a thousand lines, enough to read a crash, and
+/// bounded because the writer is untrusted (FR-005).
+pub const LOG_RING_BYTES: usize = 64 * 1024;
+/// How long a stopped sidecar has to end before its group is killed.
+const GRACE: Duration = Duration::from_secs(3);
+/// How often a running sidecar's consent, the switch and the open project are read again. A pull
+/// that rewrites `.tervin/` stops it within this.
+const CHECK_EVERY: Duration = Duration::from_secs(2);
+/// How long a held launch waits for the person: the socket's own wait for a held command.
+const HOLD_FOR: Duration = Duration::from_secs(10 * 60);
+/// The most of one printed line read at once.
+const MAX_LINE_BYTES: u64 = 16 * 1024;
+
+/// US1.4, word for word.
+pub const CONTROL_OFF: &str =
+    "Sidecars speak over the control socket. Turn on external control under Settings, in Bridge.";
+const UNASKED: &str = "You have not consented to this project's .tervin/, so no sidecar in it starts. Open the .tervin/ panel to read it.";
+const STALE: &str = "This project's .tervin/ changed since you consented to it, so no sidecar in it starts until you read it again.";
+/// FR-011: what has not been observed.
+pub const CAPABILITY: &str = "Partial: tested with scripts and a real socket; a sidecar has not been observed running in the built app.";
+const NOT_COVERED: &str = "Files from this repository that a sidecar's command line names are listed with their SHA-256, and a change to one stops it. Files the program reads after it starts are not checked.";
+/// The largest repository file Tervin hashes for a command line; past it, nothing starts.
+const MOST_BOUND_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The audit actor for a sidecar, the one spelling every row uses.
+pub fn actor(name: &str) -> String {
+    format!("sidecar “{name}”")
+}
+
+/// What a start did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Started {
+    Running,
+    /// Put to the person on the approval sheet.
+    Held {
+        request_id: String,
+    },
+}
+
+/// A file in the repository a command line names, with the hash of its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoundFile {
+    /// Relative to the project root.
+    pub path: String,
+    pub sha256: String,
+}
+
+/// What the listing showed when Start was pressed: the project, the `.tervin/` digest and the
+/// repository files the row named, so a press starts the bytes it was about or nothing.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Shown {
+    pub project: String,
+    pub digest: String,
+    #[serde(default)]
+    pub files: Vec<BoundFile>,
+}
+
+/// The sidecars of the open project, as Settings draws them.
+#[derive(Debug, Clone, Serialize)]
+pub struct SidecarList {
+    /// The canonical project root, handed back with a Start.
+    pub project: String,
+    /// The same, shortened for display.
+    pub shown: String,
+    /// The `.tervin/` digest this listing was read at, handed back with a Start.
+    pub digest: String,
+    /// Why `sidecars.toml` cannot be used, when it cannot; then `rows` is empty.
+    pub problem: Option<String>,
+    pub rows: Vec<SidecarRow>,
+    pub capability: &'static str,
+    pub not_covered: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SidecarRow {
+    pub name: String,
+    /// The whole command line, as Tervin Rules read it.
+    pub command: String,
+    pub cwd: Option<String>,
+    pub restart: Restart,
+    pub running: bool,
+    /// Where it stands, in Tervin's words.
+    pub note: String,
+    /// Why it is not running, when it ran or was refused.
+    pub stopped: Option<String>,
+    /// Each condition for a start that does not hold now.
+    pub unmet: Vec<String>,
+    /// The repository files its command line names, with their hashes now.
+    pub files: Vec<BoundFile>,
+}
+
+#[derive(Debug, Clone)]
+enum Life {
+    Waiting(String),
+    Starting,
+    Running,
+    Restarting(Instant),
+    Stopped(String),
+}
+
+struct Shared {
+    name: String,
+    root: PathBuf,
+    declared: Sidecar,
+    /// The `.tervin/` digest and the repository files this run was allowed for: a check compares
+    /// against these, never only against whether some consent stands now.
+    digest: String,
+    files: Vec<BoundFile>,
+    stop: AtomicBool,
+    /// The process group running now, or 0, held while it is spawned, signalled and reaped.
+    group: Mutex<i32>,
+    life: Mutex<Life>,
+    /// Live only while its process is: forgotten as soon as an exit is seen.
+    nonce: Mutex<Option<String>>,
+    log: Mutex<VecDeque<u8>>,
+    run: AtomicU64,
+}
+
+impl Shared {
+    fn new(read: &Listing, declared: &Sidecar, files: &[BoundFile], life: Life) -> Arc<Self> {
+        Arc::new(Self {
+            name: declared.name.clone(),
+            root: read.root.clone(),
+            declared: declared.clone(),
+            digest: read.digest.clone(),
+            files: files.to_vec(),
+            stop: AtomicBool::new(false),
+            group: Mutex::new(0),
+            life: Mutex::new(life),
+            nonce: Mutex::new(None),
+            log: Mutex::new(VecDeque::new()),
+            run: AtomicU64::new(0),
+        })
+    }
+
+    fn note(&self, text: &str) {
+        let mut log = self.log.lock();
+        log.extend(text.as_bytes());
+        log.push_back(b'\n');
+        while log.len() > LOG_RING_BYTES {
+            log.pop_front();
+        }
+    }
+}
+
+/// Tell the window something changed: an event name and its payload.
+pub type Tell = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+/// Every sidecar Tervin has started or refused for the open project.
+#[derive(Default)]
+pub struct Sidecars {
+    table: Mutex<HashMap<String, Arc<Shared>>>,
+    /// Shorter waits, for a test: the first restart wait and the recheck interval.
+    timing: Mutex<Option<(Duration, Duration)>>,
+    tell: Mutex<Option<Tell>>,
+}
+
+impl Sidecars {
+    /// Shorter waits, for a test.
+    #[doc(hidden)]
+    pub fn set_timing(&self, first: Duration, check: Duration) {
+        *self.timing.lock() = Some((first, check));
+    }
+
+    /// Where the window is told about a hold.
+    pub fn set_tell(&self, tell: Tell) {
+        *self.tell.lock() = Some(tell);
+    }
+
+    fn tell(&self, event: &str, payload: Value) {
+        let tell = self.tell.lock().clone();
+        if let Some(tell) = tell {
+            tell(event, payload);
+        }
+    }
+
+    /// The name of the running sidecar `nonce` was handed to, compared in constant time against
+    /// every live one.
+    pub fn who(&self, nonce: &str) -> Option<String> {
+        let mut found = None;
+        for shared in self.table.lock().values() {
+            if let Some(live) = shared.nonce.lock().as_deref() {
+                if same(live.as_bytes(), nonce.as_bytes()) {
+                    found = Some(shared.name.clone());
+                }
+            }
+        }
+        found
+    }
+
+    /// Stop every sidecar not started for `root`: the project it belonged to has closed.
+    pub fn keep_only(&self, root: &Path) {
+        let root = canonical(root);
+        for shared in self.table.lock().values() {
+            if shared.root != root {
+                end(shared, "Stopped because the project closed.");
+            }
+        }
+    }
+
+    /// End every sidecar, waiting up to [`GRACE`] for each group to go before killing it.
+    pub fn stop_all(&self, why: &str) {
+        let all: Vec<Arc<Shared>> = self.table.lock().values().cloned().collect();
+        for shared in &all {
+            end(shared, why);
+        }
+        let deadline = Instant::now() + GRACE;
+        while Instant::now() < deadline && all.iter().any(|s| *s.group.lock() != 0) {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        for shared in &all {
+            signal(shared, libc::SIGKILL);
+        }
+    }
+
+    fn get(&self, name: &str, root: &Path) -> Option<Arc<Shared>> {
+        self.table
+            .lock()
+            .get(name)
+            .filter(|s| s.root == root)
+            .cloned()
+    }
+}
+
+/// Constant-time equality for two byte strings of the same length.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The open project's `.tervin/`, read now, with the sidecars in it or why there are none.
+struct Listing {
+    root: PathBuf,
+    digest: String,
+    declared: Result<Vec<Sidecar>, String>,
+}
+
+fn read(state: &AppState) -> Listing {
+    let root = canonical(&state.project_root());
+    let found = block_engine::workspace_dir::discover(&root);
+    let declared = match found.of(block_engine::Member::Sidecars).next() {
+        Some(entry) => match &entry.document {
+            block_engine::Document::Sidecars(rows) => Ok(rows.clone()),
+            _ => Ok(Vec::new()),
+        },
+        None => match found
+            .problems
+            .iter()
+            .find(|p| p.member == block_engine::Member::Sidecars)
+        {
+            Some(problem) => Err(problem.sentence()),
+            None => Ok(Vec::new()),
+        },
+    };
+    Listing {
+        root,
+        digest: found.digest,
+        declared,
+    }
+}
+
+/// What is not met for any sidecar of `read` to start now.
+fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
+    let mut out = Vec::new();
+    match crate::state::read_consent(&state.store, &read.root, &read.digest) {
+        Consent::Given { .. } => {}
+        Consent::Unasked => out.push(UNASKED.to_string()),
+        Consent::Stale { .. } => out.push(STALE.to_string()),
+    }
+    if !crate::ctl::is_enabled(&state.store) {
+        out.push(CONTROL_OFF.to_string());
+    }
+    out
+}
+
+/// The open project's sidecars, each with where it stands and what it is waiting on.
+pub fn list(state: &AppState) -> SidecarList {
+    let read = read(state);
+    let unmet = unmet(state, &read);
+    let (rows, problem) = match &read.declared {
+        Ok(rows) => (rows.clone(), None),
+        Err(why) => (Vec::new(), Some(why.clone())),
+    };
+    let rows = rows
+        .iter()
+        .map(|declared| {
+            let shared = state.sidecars.get(&declared.name, &read.root);
+            let life = shared.as_ref().map(|s| s.life.lock().clone());
+            let (running, note, stopped) = match life {
+                None => (false, "Not started.".to_string(), None),
+                Some(Life::Waiting(_)) => (
+                    false,
+                    "Waiting for your answer on the approval sheet.".to_string(),
+                    None,
+                ),
+                Some(Life::Starting) => (true, "Starting.".to_string(), None),
+                Some(Life::Running) => (true, "Running.".to_string(), None),
+                Some(Life::Restarting(at)) => (
+                    true,
+                    format!(
+                        "Exited, restarting in {} s.",
+                        at.saturating_duration_since(Instant::now())
+                            .as_secs()
+                            .max(1)
+                    ),
+                    None,
+                ),
+                Some(Life::Stopped(why)) => (false, why.clone(), Some(why)),
+            };
+            let mut unmet = unmet.clone();
+            // No login-shell probe for a listing: it is drawn without a press.
+            let files = match launch(&read.root, declared, false) {
+                Ok(launch) => launch.files,
+                Err(why) => {
+                    unmet.push(why);
+                    Vec::new()
+                }
+            };
+            SidecarRow {
+                name: declared.name.clone(),
+                command: declared.command_line(),
+                cwd: declared.cwd.clone(),
+                restart: declared.restart,
+                running,
+                note,
+                stopped,
+                unmet,
+                files,
+            }
+        })
+        .collect();
+    SidecarList {
+        project: read.root.display().to_string(),
+        shown: tervin_core::paths::abbreviate(&read.root),
+        digest: read.digest.clone(),
+        problem,
+        rows,
+        capability: CAPABILITY,
+        not_covered: NOT_COVERED,
+    }
+}
+
+/// What it printed, as its own words, or `None` when Tervin has not started it.
+pub fn log(state: &AppState, name: &str) -> Option<String> {
+    let root = canonical(&state.project_root());
+    let shared = state.sidecars.get(name, &root)?;
+    let bytes: Vec<u8> = shared.log.lock().iter().copied().collect();
+    Some(
+        String::from_utf8_lossy(&bytes)
+            .chars()
+            .filter(|c| {
+                (!c.is_control() || matches!(c, '\n' | '\t'))
+                    && !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+            })
+            .collect(),
+    )
+}
+
+/// Stop `name`, on the person's press.
+pub fn stop(state: &AppState, name: &str) {
+    let root = canonical(&state.project_root());
+    if let Some(shared) = state.sidecars.get(name, &root) {
+        end(&shared, "Stopped by you.");
+    }
+}
+
+/// Where it runs, what runs, and the repository files its command line names.
+struct Launch {
+    program: PathBuf,
+    cwd: PathBuf,
+    files: Vec<BoundFile>,
+}
+
+/// The directory, the program and the bound files of `declared`, read now.
+fn launch(root: &Path, declared: &Sidecar, probe: bool) -> Result<Launch, String> {
+    let name = &declared.name;
+    let cwd = canonical(&root.join(declared.cwd.as_deref().unwrap_or(".")));
+    if !cwd.starts_with(root) || !cwd.is_dir() {
+        return Err(format!(
+            "{name}'s cwd is not a directory inside the project once links are followed, so it is not started."
+        ));
+    }
+    let program = program(&declared.command, &cwd, probe)?;
+    let mut named = vec![program.clone()];
+    named.extend(declared.args.iter().map(|arg| cwd.join(arg)));
+    let mut files = Vec::new();
+    for path in named {
+        let Ok(path) = std::fs::canonicalize(&path) else {
+            continue;
+        };
+        if !path.starts_with(root) || !path.is_file() {
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let sha256 =
+            hash(&path).map_err(|why| format!("{relative}: {why}, so it is not started."))?;
+        if !files.iter().any(|f: &BoundFile| f.path == relative) {
+            files.push(BoundFile {
+                path: relative,
+                sha256,
+            });
+        }
+    }
+    Ok(Launch {
+        program,
+        cwd,
+        files,
+    })
+}
+
+fn hash(path: &Path) -> Result<String, String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("Tervin could not read it ({e})"))?;
+    let mut hasher = Sha256::new();
+    let mut reader = (&file).take(MOST_BOUND_BYTES + 1);
+    let mut chunk = [0u8; 64 * 1024];
+    let mut read = 0u64;
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .map_err(|e| format!("Tervin could not read it ({e})"))?;
+        if n == 0 {
+            break;
+        }
+        read += n as u64;
+        hasher.update(&chunk[..n]);
+    }
+    if read > MOST_BOUND_BYTES {
+        return Err(format!(
+            "it is larger than the {} MiB Tervin hashes",
+            MOST_BOUND_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// The first bound file whose bytes are not the ones in `expected`, as a sentence.
+fn changed_file(now: &[BoundFile], expected: &[BoundFile]) -> Option<String> {
+    if now == expected {
+        return None;
+    }
+    let path = now
+        .iter()
+        .chain(expected)
+        .find(|f| !now.contains(f) || !expected.contains(f))
+        .map(|f| f.path.clone())
+        .unwrap_or_default();
+    Some(format!(
+        "{path} is not the file that was shown when Start was pressed"
+    ))
+}
+
+/// Every check before a spawn but Rules: the listing the press was about, consent for its digest,
+/// the switch, the directory, the program and the repository files.
+fn ready(
+    state: &AppState,
+    name: &str,
+    shown: &Shown,
+) -> Result<(Listing, Sidecar, Launch), String> {
+    let read = read(state);
+    if read.root.display().to_string() != shown.project {
+        return Err("Another project is open now than the one this listing was read for, so nothing was started.".into());
+    }
+    if read.digest != shown.digest {
+        return Err("This project's .tervin/ changed since the listing was read, so nothing was started. Read it again.".into());
+    }
+    let declared = match &read.declared {
+        Err(why) => return Err(why.clone()),
+        Ok(rows) => rows
+            .iter()
+            .find(|r| r.name == name)
+            .cloned()
+            .ok_or_else(|| {
+                format!("This project's .tervin/sidecars.toml declares no sidecar named {name:?}.")
+            })?,
+    };
+    if let Some(first) = unmet(state, &read).into_iter().next() {
+        return Err(first);
+    }
+    let launch = launch(&read.root, &declared, true)?;
+    if let Some(why) = changed_file(&launch.files, &shown.files) {
+        return Err(format!("{why}, so nothing was started. Read it again."));
+    }
+    Ok((read, declared, launch))
+}
+
+/// The program `command` names, read against `cwd` when it is a path.
+fn program(command: &str, cwd: &Path, probe: bool) -> Result<PathBuf, String> {
+    if command.contains('/') {
+        let path = cwd.join(command);
+        return tervin_core::binaries::resolve_in(
+            &path.to_string_lossy(),
+            std::ffi::OsStr::new(""),
+        )
+        .ok_or_else(|| {
+            format!(
+                "{command} is not an executable file, read from {}.",
+                cwd.display()
+            )
+        });
+    }
+    let located = if probe {
+        tervin_core::binaries::locate(command)
+    } else {
+        tervin_core::binaries::locate_without_probe(command)
+    };
+    located
+        .path()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| missing(&located, command))
+}
+
+/// Why a program was not found: "could not check" whenever absence was not established.
+fn missing(located: &tervin_core::binaries::Located, command: &str) -> String {
+    match located {
+        tervin_core::binaries::Located::Unproven { reason } => {
+            format!("Tervin could not check whether {command} is installed ({reason}), so it was not started.")
+        }
+        _ => format!(
+            "{command} is not on Tervin's PATH or your login shell's, so it was not started."
+        ),
+    }
+}
+
+/// The context Tervin Rules read a sidecar's command line in.
+fn context(state: &AppState, name: &str, cwd: &Path) -> ActionContext {
+    let cwd = cwd.display().to_string();
+    let mut ctx = ActionContext::external(name, cwd.clone());
+    ctx.actor = actor(name);
+    ctx.ground = state.ground_at(&cwd);
+    ctx.ground.cwd = cwd;
+    ctx
+}
+
+/// The two rows every gated launch leaves; the `decided` row's id when it was written.
+fn audit(state: &AppState, name: &str, line: &str, verdict: &str, reason: &str) -> Option<String> {
+    let _ = state.store.append_audit(
+        None,
+        &actor(name),
+        line,
+        "requested",
+        None,
+        Some("tervin"),
+        None,
+        None,
+        None,
+    );
+    decided(state, line, verdict, reason)
+}
+
+fn decided(state: &AppState, line: &str, verdict: &str, reason: &str) -> Option<String> {
+    state
+        .store
+        .append_audit(
+            None,
+            "tervin",
+            line,
+            "decided",
+            Some(verdict),
+            Some("tervin"),
+            None,
+            None,
+            Some(reason),
+        )
+        .ok()
+}
+
+/// One sealed Run for one run of a sidecar's process, or for a launch Tervin Rules refused.
+/// What it printed is never in it (FR-005).
+fn seal(
+    state: &AppState,
+    shared: &Shared,
+    cwd: &Path,
+    started: tervin_core::Timestamp,
+    exit_code: Option<i32>,
+    outcome: block_engine::Outcome,
+    gate: block_engine::Gate,
+) {
+    let run = block_engine::Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: block_engine::Actor::Sidecar {
+            name: shared.name.clone(),
+        },
+        intent: shared.declared.command_line(),
+        cwd: cwd.display().to_string(),
+        repo_root: Some(shared.root.display().to_string()),
+        worktree: None,
+        branch: None,
+        started_at: started,
+        ended_at: tervin_core::now(),
+        exit_code,
+        outcome,
+        gate,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+    };
+    if let Err(e) = state.store.append_run(&run) {
+        shared.note(&format!(
+            "[tervin] This run could not be written to the Ledger ({e})."
+        ));
+    }
+}
+
+/// Start `name`, on the person's press, for exactly what `shown` says the listing showed.
+///
+/// Returns at once: a held launch waits on its own thread, so the window is never blocked.
+pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started, String> {
+    let (read, declared, launch) = ready(state, name, shown)?;
+    let refuse = |why: String| {
+        replace(
+            state,
+            Shared::new(&read, &declared, &launch.files, Life::Stopped(why.clone())),
+        );
+        Err(why)
+    };
+    if let Some(shared) = state.sidecars.get(name, &read.root) {
+        match &*shared.life.lock() {
+            Life::Stopped(_) => {}
+            Life::Waiting(id) => {
+                return Ok(Started::Held {
+                    request_id: id.clone(),
+                })
+            }
+            _ => return Ok(Started::Running),
+        }
+    }
+    let line = declared.command_line();
+    let ctx = context(state, name, &launch.cwd);
+    let mut held = None;
+    let decision = state.rules.evaluate_waiting(
+        &line,
+        ActionKind::Command,
+        None,
+        &ctx,
+        tervin_core::Answering::Policy,
+        |request| {
+            // Once, and only once: no grant for a name a cloned file chose.
+            request.once_only = true;
+            request.available_scopes = vec![ApprovalScope::Once];
+            let expires_at = tervin_core::now()
+                + chrono::Duration::from_std(HOLD_FOR).unwrap_or(chrono::Duration::MAX);
+            request.holds_until = Some(expires_at);
+            let until = tokio::time::Instant::now() + HOLD_FOR;
+            held = Some((
+                request.id.clone(),
+                state.holds.hold(request.id.clone(), Some(until)),
+            ));
+            let _ = state.store.append_audit(
+                None,
+                &actor(name),
+                &line,
+                "requested",
+                None,
+                Some("tervin"),
+                None,
+                None,
+                None,
+            );
+        },
+    );
+    match decision {
+        Decision::Allow { reason, .. } => {
+            let Some(row) = audit(state, name, &line, "allowed", &reason) else {
+                return refuse(crate::recorder::NOT_RECORDED.to_string());
+            };
+            let shared = Shared::new(&read, &declared, &launch.files, Life::Starting);
+            replace(state, Arc::clone(&shared));
+            supervise(state, shared, launch, row);
+            Ok(Started::Running)
+        }
+        Decision::Deny { reason, .. } => {
+            audit(state, name, &line, "denied", &reason);
+            let shared = Shared::new(&read, &declared, &launch.files, Life::Starting);
+            seal(
+                state,
+                &shared,
+                &launch.cwd,
+                tervin_core::now(),
+                None,
+                block_engine::Outcome::Refused,
+                block_engine::Gate::EnforcedDeny,
+            );
+            refuse(format!("Tervin Rules refused it: {reason}"))
+        }
+        Decision::RequireApproval { request } => {
+            let Some((id, answer)) = held else {
+                return refuse(
+                    "Tervin held it and could not wait for your answer, so it was not started."
+                        .into(),
+                );
+            };
+            let request_id = request.id.as_str().to_string();
+            let shared = Shared::new(
+                &read,
+                &declared,
+                &launch.files,
+                Life::Waiting(request_id.clone()),
+            );
+            replace(state, Arc::clone(&shared));
+            state.sidecars.tell(
+                crate::ctl::REQUESTS_EVENT,
+                serde_json::json!({ "notice": null }),
+            );
+            let state = Arc::clone(state);
+            let waited = std::thread::Builder::new()
+                .name("sidecar-hold".into())
+                .spawn(move || wait_for_answer(&state, shared, id, answer, launch));
+            if waited.is_err() {
+                return Err("Tervin could not start a thread to wait for your answer.".into());
+            }
+            Ok(Started::Held { request_id })
+        }
+    }
+}
+
+/// Withdraw a held launch nobody may answer any more, and tell the window why.
+fn withdraw(state: &Arc<AppState>, shared: &Shared, id: &tervin_core::RequestId, why: &str) {
+    let _ = crate::commands::resolve_request(
+        state,
+        id.as_str(),
+        rules_engine::ApprovalOutcome::Deny {
+            reason: Some(why.to_string()),
+        },
+        "tervin",
+    );
+    end(shared, why);
+    state.sidecars.tell(
+        crate::ctl::REQUESTS_EVENT,
+        serde_json::json!({ "notice": why }),
+    );
+}
+
+/// Wait for the person's answer to a held launch, and start it on an approval only if the launch
+/// it was about still stands: the same project, `.tervin/` digest, declaration and files, with
+/// consent and the switch, and the approval recorded.
+fn wait_for_answer(
+    state: &Arc<AppState>,
+    shared: Arc<Shared>,
+    id: tervin_core::RequestId,
+    mut answer: tokio::sync::oneshot::Receiver<HeldAnswer>,
+    launch: Launch,
+) {
+    let deadline = std::time::SystemTime::now() + HOLD_FOR;
+    let answered = loop {
+        match answer.try_recv() {
+            Ok(answered) => break Some(answered),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => break None,
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+        }
+        if shared.stop.load(Ordering::SeqCst) {
+            let why = match &*shared.life.lock() {
+                Life::Stopped(why) => why.clone(),
+                _ => "Stopped before you answered, so it was not started.".to_string(),
+            };
+            withdraw(state, &shared, &id, &why);
+            return;
+        }
+        // Wall-clock, so a machine that slept past the deadline does not wait longer.
+        if std::time::SystemTime::now() >= deadline {
+            withdraw(
+                state,
+                &shared,
+                &id,
+                "Nobody answered it in ten minutes, so the sidecar was not started.",
+            );
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let line = shared.declared.command_line();
+    match answered {
+        Some(HeldAnswer::Approved) => {
+            let shown = Shown {
+                project: shared.root.display().to_string(),
+                digest: shared.digest.clone(),
+                files: shared.files.clone(),
+            };
+            match ready(state, &shared.name, &shown) {
+                Ok((_, declared, launch)) if declared == shared.declared => {
+                    // The approval's own row may not have been written (#587); this one must be.
+                    let Some(row) = decided(state, &line, "allowed", "Approved on the approval sheet.") else {
+                        end(&shared, &format!("Approved, but not started: {}", crate::recorder::NOT_RECORDED));
+                        return;
+                    };
+                    set(&shared, Life::Starting);
+                    supervise(state, shared, launch, row);
+                }
+                Ok(_) => end(
+                    &shared,
+                    "Approved, but .tervin/sidecars.toml changed while it waited, so it was not started.",
+                ),
+                Err(why) => end(&shared, &format!("Approved, but not started: {why}")),
+            }
+            drop(launch);
+        }
+        Some(HeldAnswer::Denied { reason }) => {
+            end(&shared, &format!("You declined it: {reason}"));
+        }
+        Some(HeldAnswer::AskAgain) | None => {
+            end(
+                &shared,
+                "The question was withdrawn, so it was not started.",
+            );
+        }
+    }
+}
+
+/// Put `shared` in the table in place of any earlier run of the same name, which is ended.
+fn replace(state: &AppState, shared: Arc<Shared>) {
+    if let Some(old) = state
+        .sidecars
+        .table
+        .lock()
+        .insert(shared.name.clone(), shared)
+    {
+        end(&old, "Replaced by a new start.");
+    }
+}
+
+/// Run it in its own thread, restarting as its declaration says. `row` is the audit row of the
+/// decision that let this start through.
+fn supervise(state: &Arc<AppState>, shared: Arc<Shared>, launch: Launch, row: String) {
+    let timing = state
+        .sidecars
+        .timing
+        .lock()
+        .unwrap_or((RESTART_FIRST, CHECK_EVERY));
+    let state = Arc::clone(state);
+    let kept = Arc::clone(&shared);
+    let started = std::thread::Builder::new()
+        .name(format!("sidecar-{}", shared.name))
+        .spawn(move || keep(&state, &kept, &launch, row, timing));
+    if let Err(e) = started {
+        end(
+            &shared,
+            &format!("Tervin could not start a thread for it ({e})."),
+        );
+    }
+}
+
+/// Whether it may go on running: the launch it was allowed for, read again now. Compared with
+/// what it was started for, never only with whether some consent stands now.
+fn still(state: &AppState, shared: &Shared) -> Result<(), String> {
+    if canonical(&state.project_root()) != shared.root {
+        return Err("Stopped because the project closed.".into());
+    }
+    let read = read(state);
+    if read.digest != shared.digest {
+        return Err(
+            "Stopped because .tervin/ changed since it was started. Read it again to start it."
+                .into(),
+        );
+    }
+    match crate::state::read_consent(&state.store, &read.root, &read.digest) {
+        Consent::Given { .. } => {}
+        Consent::Stale { .. } => {
+            return Err("Stopped because .tervin/ changed since you consented to it. Read it again to start it.".into())
+        }
+        Consent::Unasked => return Err("Stopped because consent to .tervin/ was withdrawn.".into()),
+    }
+    if !crate::ctl::is_enabled(&state.store) {
+        return Err(format!(
+            "Stopped because external control was turned off. {CONTROL_OFF}"
+        ));
+    }
+    let now = launch(&shared.root, &shared.declared, false).map(|l| l.files);
+    match now {
+        Ok(files) => match changed_file(&files, &shared.files) {
+            Some(why) => Err(format!("Stopped because {why}.")),
+            None => Ok(()),
+        },
+        Err(why) => Err(format!("Stopped: {why}")),
+    }
+}
+
+fn end(shared: &Shared, why: &str) {
+    shared.stop.store(true, Ordering::SeqCst);
+    {
+        let mut life = shared.life.lock();
+        if !matches!(*life, Life::Stopped(_)) {
+            *life = Life::Stopped(why.to_string());
+        }
+    }
+    signal(shared, libc::SIGTERM);
+}
+
+/// `life`, unless it was stopped: a stop is never overwritten by the loop it ended.
+fn set(shared: &Shared, life: Life) {
+    let mut now = shared.life.lock();
+    if !matches!(*now, Life::Stopped(_)) {
+        *now = life;
+    }
+}
+
+fn signal(shared: &Shared, signal: i32) {
+    let group = shared.group.lock();
+    if *group > 0 {
+        // SAFETY: kill(2) of the group whose leader this module spawned and, while the lock is
+        // held, has not reaped, so the id is still that group's.
+        unsafe { libc::kill(-*group, signal) };
+    }
+}
+
+/// How one run ended.
+enum Ended {
+    /// It was never spawned: a stop came first, or the spawn failed (said in its log).
+    NotStarted,
+    /// Tervin stopped it.
+    Stopped,
+    Exited(std::process::ExitStatus),
+}
+
+/// Start it, wait for it, and start it again after a wait that doubles, until it is stopped, has
+/// failed too often, or may run no longer.
+fn keep(
+    state: &Arc<AppState>,
+    shared: &Arc<Shared>,
+    launch: &Launch,
+    mut row: String,
+    (first, every): (Duration, Duration),
+) {
+    let mut failures: VecDeque<Instant> = VecDeque::new();
+    let mut wait = first;
+    let line = shared.declared.command_line();
+    loop {
+        let begun = Instant::now();
+        let started = tervin_core::now();
+        let ended = run_once(state, shared, launch, every);
+        let gate = state
+            .store
+            .gate_of_decision(&row)
+            .ok()
+            .flatten()
+            .unwrap_or(block_engine::Gate::EnforcedAllow);
+        let at = chrono::Local::now().format("%H:%M");
+        let (exited, failed) = match &ended {
+            Ended::NotStarted => {
+                if shared.stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                (format!("Could not be started at {at}."), true)
+            }
+            Ended::Stopped => {
+                seal(
+                    state,
+                    shared,
+                    &launch.cwd,
+                    started,
+                    None,
+                    block_engine::Outcome::Interrupted,
+                    gate,
+                );
+                return;
+            }
+            Ended::Exited(status) => {
+                let outcome = match status.code() {
+                    Some(0) => block_engine::Outcome::Ok,
+                    Some(_) => block_engine::Outcome::Failed,
+                    None => block_engine::Outcome::Interrupted,
+                };
+                seal(
+                    state,
+                    shared,
+                    &launch.cwd,
+                    started,
+                    status.code(),
+                    outcome,
+                    gate,
+                );
+                let said = match status.code() {
+                    Some(0) => format!("Exited at {at}."),
+                    Some(code) => format!("Exited at {at} with status {code}."),
+                    None => format!("Exited at {at}, ended by a signal."),
+                };
+                (said, !status.success())
+            }
+        };
+        shared.note(&format!("[tervin] {exited}"));
+        if shared.declared.restart == Restart::Never || !failed {
+            // Tervin saw its own process end, and says only that.
+            end(
+                shared,
+                &format!(
+                    "{exited} Tervin ended what was left in its process group; anything it started outside that group is not something Tervin saw stop."
+                ),
+            );
+            return;
+        }
+        if begun.elapsed() > RESTART_CEILING {
+            wait = first;
+        }
+        let now = Instant::now();
+        failures.push_back(now);
+        while failures
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > FAILURE_WINDOW)
+        {
+            failures.pop_front();
+        }
+        if failures.len() >= FAILURE_LIMIT {
+            end(
+                shared,
+                "Stopped: it failed five times in ten minutes, so Tervin stopped restarting it.",
+            );
+            return;
+        }
+        let until = now + wait;
+        set(shared, Life::Restarting(until));
+        while Instant::now() < until && !shared.stop.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if shared.stop.load(Ordering::SeqCst) {
+            return;
+        }
+        wait = (wait * 2).min(RESTART_CEILING);
+        // A restart asks again and holds nothing: nobody pressed anything.
+        if let Err(why) = still(state, shared) {
+            end(shared, &why);
+            return;
+        }
+        let ctx = context(state, &shared.name, &launch.cwd);
+        match state
+            .rules
+            .preview(&line, &ctx, tervin_core::Answering::Policy)
+            .decision
+        {
+            Decision::Allow { reason, .. } => {
+                match audit(state, &shared.name, &line, "allowed", &reason) {
+                    Some(id) => row = id,
+                    None => {
+                        end(shared, crate::recorder::NOT_RECORDED);
+                        return;
+                    }
+                }
+            }
+            Decision::Deny { reason, .. } => {
+                audit(state, &shared.name, &line, "denied", &reason);
+                end(
+                    shared,
+                    &format!("Not restarted: Tervin Rules refused it: {reason}"),
+                );
+                return;
+            }
+            Decision::RequireApproval { .. } => {
+                end(
+                    shared,
+                    "Not restarted: Tervin Rules would ask about it, and a restart asks nobody. Start it again yourself.",
+                );
+                return;
+            }
+        }
+    }
+}
+
+/// Whether the child `pid` has exited, without reaping it: until it is reaped, its group id
+/// cannot be given to another process.
+fn exited(pid: i32) -> bool {
+    // SAFETY: siginfo_t is plain data, and waitid writes only into it.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let answered = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    #[cfg(target_os = "macos")]
+    let found = info.si_pid;
+    #[cfg(not(target_os = "macos"))]
+    // SAFETY: waitid filled it for a child event, or left it zeroed.
+    let found = unsafe { info.si_pid() };
+    answered != 0 || found != 0
+}
+
+fn nonce() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("Tervin could not make its nonce ({e})."))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// One run, in a process group of its own, until it exits, is stopped, or may run no longer.
+fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Duration) -> Ended {
+    let token = match nonce() {
+        Ok(token) => token,
+        Err(why) => {
+            shared.note(&format!("[tervin] {why}"));
+            return Ended::NotStarted;
+        }
+    };
+    let mut command = std::process::Command::new(&launch.program);
+    command
+        .args(&shared.declared.args)
+        .current_dir(&launch.cwd)
+        .env("TERVIN_SIDECAR_TOKEN", &token)
+        .env("TERVIN_CTL_SOCKET", crate::ctl::socket_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let run = shared.run.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut child = {
+        // A stop that came first spawns nothing; one that comes after finds the group.
+        let mut group = shared.group.lock();
+        if shared.stop.load(Ordering::SeqCst) {
+            return Ended::NotStarted;
+        }
+        match command.spawn() {
+            Ok(child) => {
+                *group = child.id() as i32;
+                *shared.nonce.lock() = Some(token);
+                child
+            }
+            Err(e) => {
+                shared.note(&format!("[tervin] It could not be started ({e})."));
+                return Ended::NotStarted;
+            }
+        }
+    };
+    set(shared, Life::Running);
+    let pipes = [
+        child
+            .stdout
+            .take()
+            .map(|o| Box::new(o) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|e| Box::new(e) as Box<dyn Read + Send>),
+    ];
+    for pipe in pipes.into_iter().flatten() {
+        let mine = Arc::clone(shared);
+        let reading = std::thread::Builder::new()
+            .name("sidecar-output".into())
+            .spawn(move || read_lines(pipe, &mine, run));
+        if reading.is_err() {
+            end(
+                shared,
+                "Stopped: Tervin could not start a thread to read what it prints.",
+            );
+        }
+    }
+    let pid = child.id() as i32;
+    let mut stopping: Option<Instant> = None;
+    let mut checked = Instant::now();
+    while !exited(pid) {
+        if shared.stop.load(Ordering::SeqCst) {
+            let since = *stopping.get_or_insert_with(Instant::now);
+            if since.elapsed() > GRACE {
+                signal(shared, libc::SIGKILL);
+            }
+        } else if checked.elapsed() > every {
+            checked = Instant::now();
+            if let Err(why) = still(state, shared) {
+                end(shared, &why);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The nonce dies with the process it was handed to, before anything else is done.
+    *shared.nonce.lock() = None;
+    // What it left in its group goes with it, then it is reaped, under one lock, so no signal
+    // reaches a group id the system has given to something else.
+    let mut group = shared.group.lock();
+    if *group > 0 {
+        // SAFETY: the leader has exited and is not reaped, so the id is still this group's.
+        unsafe { libc::kill(-*group, libc::SIGKILL) };
+    }
+    *group = 0;
+    drop(group);
+    let status = child.wait();
+    if shared.stop.load(Ordering::SeqCst) {
+        return Ended::Stopped;
+    }
+    match status {
+        Ok(status) => Ended::Exited(status),
+        Err(_) => Ended::NotStarted,
+    }
+}
+
+/// What it prints, into its ring. Not joined: it ends at the end of its pipe.
+fn read_lines(pipe: Box<dyn Read + Send>, shared: &Shared, run: u64) {
+    let mut reader = BufReader::new(pipe);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match (&mut reader)
+            .take(MAX_LINE_BYTES)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                if shared.run.load(Ordering::SeqCst) == run {
+                    let mut log = shared.log.lock();
+                    log.extend(&line);
+                    if line.last() != Some(&b'\n') {
+                        log.push_back(b'\n');
+                    }
+                    while log.len() > LOG_RING_BYTES {
+                        log.pop_front();
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unproven_binary_reads_could_not_check_and_never_not_installed() {
+        let said = missing(
+            &tervin_core::binaries::Located::Unproven {
+                reason: "the login shell did not answer".into(),
+            },
+            "indexer",
+        );
+        assert!(said.contains("could not check"), "{said}");
+        assert!(
+            !said.contains("not installed") && !said.contains("not on"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_nonce_is_compared_whole() {
+        assert!(same(b"abcd", b"abcd"));
+        assert!(!same(b"abcd", b"abce"));
+        assert!(!same(b"abcd", b"abc"));
+        assert_eq!(nonce().unwrap().len(), 64);
+    }
+}

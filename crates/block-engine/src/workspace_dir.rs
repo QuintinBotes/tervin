@@ -1878,13 +1878,19 @@ highlight = true
             "[[sidecar]]\nname = \"indexer\"\ncommand = \"bin/index\"\nargs = [\"--watch\"]\n",
         );
         let found = discover(project.root());
-        let entry = found.of(Member::Sidecars).next().expect("sidecars.toml is listed");
+        let entry = found
+            .of(Member::Sidecars)
+            .next()
+            .expect("sidecars.toml is listed");
         let Document::Sidecars(rows) = &entry.document else {
             panic!("read as sidecars: {:?}", entry.document);
         };
         assert_eq!(rows[0].command_line(), "bin/index --watch");
         assert_eq!(found.command_count(), 1, "a sidecar is a command line");
-        assert_ne!(found.digest, before, "a sidecars.toml arriving changes the digest");
+        assert_ne!(
+            found.digest, before,
+            "a sidecars.toml arriving changes the digest"
+        );
 
         project.write(
             ".tervin/sidecars.toml",

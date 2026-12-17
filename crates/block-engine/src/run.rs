@@ -1392,7 +1392,10 @@ mod tests {
             "human" | "agent" | "trigger" | "external" | "unresolved" => "known",
             _ => "unreadable",
         };
-        assert_eq!(older(Actor::Sidecar { name: "a".into() }.kind()), "unreadable");
+        assert_eq!(
+            older(Actor::Sidecar { name: "a".into() }.kind()),
+            "unreadable"
+        );
     }
 
     #[test]

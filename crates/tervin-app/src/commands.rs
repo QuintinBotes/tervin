@@ -11154,6 +11154,8 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     *state.project_root.lock() = path.to_path_buf();
     // A watch belongs to the project it was started for (#343).
     state.proofmesh_watch.keep_only(path);
+    // And so do sidecars (spec 041).
+    state.sidecars.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store

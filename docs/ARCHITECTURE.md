@@ -1826,6 +1826,17 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
 
+`tervin-app/src/sidecar.rs` is the only place a declared sidecar becomes a process, on a person's
+press in Settings and only when consent is `Given` for the digest the declaration was read at,
+external control is on, and Tervin Rules allowed its command line as `sidecar “<name>”` (a hold is
+put on the approval sheet, once only). Files inside the project that the command line names are
+hashed and shown, and Start carries the hashes back, so a press starts the bytes it was about. While
+it runs the same checks are read again every two seconds against what it was started for; a change
+stops it and says which. It runs in a process group of its own with a fresh 32-byte nonce in
+`TERVIN_SIDECAR_TOKEN`, keeps 64 KiB of what it prints, restarts on failure from 1 s doubling to
+60 s, stops after five failures in ten minutes, and seals one Run per run as `Actor::Sidecar`. A
+restart asks Rules with `preview` and holds nothing. Project close and quit end every group.
+
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
 and size checks as every other member and returns its bytes' SHA-256 and nothing else: no
