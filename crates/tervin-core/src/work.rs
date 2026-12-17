@@ -239,6 +239,18 @@ impl ToolKind {
         ToolKind::Mcp,
         ToolKind::Subagent,
     ];
+
+    /// The word a person reads and the board stores: the serde name.
+    pub fn word(self) -> &'static str {
+        match self {
+            ToolKind::Read => "read",
+            ToolKind::Edit => "edit",
+            ToolKind::Shell => "shell",
+            ToolKind::Web => "web",
+            ToolKind::Mcp => "mcp",
+            ToolKind::Subagent => "subagent",
+        }
+    }
 }
 
 /// Which of the design's five glyphs a Role is drawn with.
@@ -294,6 +306,10 @@ pub struct ThreadRole {
     /// The level the launch fixed. A Thread stored before levels ran as the rules say.
     #[serde(default)]
     pub permission: PermissionLevel,
+    /// The tool kinds the launch fixed, which a resume holds it to again (spec 012). `None`
+    /// for a Thread stored before Tervin kept them, which is not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<std::collections::BTreeSet<ToolKind>>,
 }
 
 #[cfg(test)]
@@ -367,6 +383,7 @@ mod tests {
             glyph: None,
             colour: "#4ADE80".into(),
             permission: PermissionLevel::Plan,
+            tools: None,
         };
         let wire = serde_json::to_value(&role).unwrap();
         assert_eq!(

@@ -398,6 +398,7 @@ impl MuseNormalizer {
                 request_id: None,
                 action: action.clone(),
                 authority: DecisionAuthority::ProviderNative,
+                role: None,
                 reason: Some(format!("Refused by {whose}, not by Tervin.")),
             },
             _ => return vec![self.unclassified("approval/resolved", message)],

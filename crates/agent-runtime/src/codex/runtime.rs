@@ -434,7 +434,8 @@ impl AgentRuntime for CodexRuntime {
             // `codex_shutdown_reaps_the_active_turn_and_stops_its_writes_before_returning`.
             observed_termination: tervin_core::CapabilityLevel::Supported,
             permission_level: tervin_core::CapabilityLevel::partial(
-                "Under a Role that asks or only plans, Codex runs in its read-only sandbox and \
+                "Under a Role that asks or only plans, or holds neither edit nor shell, Codex \
+                 runs in its read-only sandbox and \
                  asks Tervin before it leaves it, so it cannot edit files with its own patch \
                  tool. Tools from your own MCP servers run outside that sandbox and are not \
                  held.",
@@ -532,6 +533,17 @@ async fn start(
             super::app_server::Opened::Session(launched) => return Ok(launched),
             super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
         }
+    }
+    // `exec` asks Tervin nothing, chosen or fallen back to, so nothing would hold the Role.
+    if config.role_is_narrowed() && config.permission_level == tervin_core::PermissionLevel::AsRules
+    {
+        return Err(RuntimeError::Unsupported {
+            runtime: "Codex".into(),
+            feature: "a Role that holds fewer than all six kinds of tool here: this Thread would \
+                      run on `codex exec`, which asks Tervin nothing, so nothing would hold the \
+                      Role. Run Codex as an app-server, or launch it under another Role."
+                .into(),
+        });
     }
     if config.permission_level != tervin_core::PermissionLevel::AsRules {
         return Err(crate::runtime::no_gate_for_the_role(
@@ -1095,6 +1107,7 @@ impl AgentSession for CodexHandle {
             // Tervin registers no hook on Codex (the follow-up spec's, after 029's review).
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
+            skills: Vec::new(),
             // No modes: `codex exec` has no plan mode to switch into, so offering a
             // picker would be offering something that cannot work.
             modes: Vec::new(),

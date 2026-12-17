@@ -77,6 +77,21 @@ use tokio::sync::{mpsc, oneshot};
 /// The most the answers to an agent's messages may hold, from reading one until its answer is
 /// written (#516). Past it the next message is not read: an agent that asks without reading what
 /// it is answered waits for its own pipe, rather than Tervin holding replies without end.
+/// The kind of action an ACP request to the arbiter is (spec 012 T018): `execute` for any
+/// request carrying a command and for the terminals the agent asks Tervin to run, otherwise
+/// `session/request_permission`'s own `kind`, and `fs/write_text_file` for a write Tervin makes.
+/// `think`, `other`, `switch_mode` and any other word are `None`.
+pub fn tool_kind(name: &str) -> Option<tervin_core::ToolKind> {
+    use tervin_core::ToolKind::*;
+    match name {
+        "execute" => Some(Shell),
+        "read" | "search" => Some(Read),
+        "edit" | "delete" | "move" | protocol::client_method::FS_WRITE_TEXT_FILE => Some(Edit),
+        "fetch" => Some(Web),
+        _ => None,
+    }
+}
+
 const MAX_HELD_BYTES: usize = 64 * 1024 * 1024;
 
 /// Upper bound on a single JSON-RPC line, so a malformed stream cannot grow the
@@ -1049,6 +1064,21 @@ impl Shared {
         });
     }
 
+    /// For writes and commands the agent hears the same reason the timeline keeps.
+    fn declined(&self, action: &str, reason: &str, role: Option<String>) -> String {
+        let message = if role.is_some() {
+            format!("Tervin declined: {reason}")
+        } else {
+            format!("Tervin Rules declined: {reason}")
+        };
+        let events = self
+            .normalizer
+            .lock()
+            .decided(action, false, &message, role);
+        self.emit(events);
+        message
+    }
+
     /// Nobody answered Tervin Rules. Said as itself and never as a decision event: the
     /// arbiter's audit and ledger rows already call it unanswered, and a
     /// `permission.denied` here would record a refusal nobody gave.
@@ -1382,6 +1412,7 @@ impl Conn {
             }
             None => ArbiterDecision::Deny {
                 reason: "No Tervin Rules arbiter is configured for this session.".into(),
+                role: None,
             },
         }
     }
@@ -2073,7 +2104,31 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         return;
     };
 
-    let command = request.raw_input.get("command").and_then(Value::as_str);
+    // A command in any form is a command whatever the request's `kind` says (#719): an argv
+    // is joined as `terminal/create` joins one, and one Tervin cannot read is not guessed at.
+    let joined;
+    let command = match request.raw_input.get("command") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(line)) => Some(line.as_str()),
+        Some(Value::Array(argv)) if !argv.is_empty() && argv.iter().all(Value::is_string) => {
+            joined = shell_words::join(argv.iter().filter_map(Value::as_str));
+            Some(joined.as_str())
+        }
+        Some(_) => {
+            conn.respond_error(
+                &id,
+                ERR_INVALID_PARAMS,
+                "Tervin cannot read this request's command, so it cannot classify it. Nothing \
+                 was run.",
+            )
+            .await;
+            return;
+        }
+    };
+    let mut input = request.raw_input.clone();
+    if let Some(line) = command {
+        input["command"] = Value::from(line);
+    }
     let files = match (command, request.kind.as_str()) {
         (None, "edit" | "delete" | "move") => request.files.as_slice(),
         _ => &[],
@@ -2144,8 +2199,15 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     //
     // With no once-only allow option a yes could only be sent as `cancelled` and recorded as
     // approved, so nobody is asked; a deny rule still answers, and is recorded (#500).
+    // Two options under one id say neither answer: the peer may read the id as the other
+    // option, a refusal as an allowance included. Decided here, before anyone is asked or
+    // an allowance recorded, so only a refusal answers it, sent as `cancelled` below.
+    let ids_shared = {
+        let mut seen = std::collections::HashSet::new();
+        request.options.iter().any(|o| !seen.insert(o.id.as_str()))
+    };
     let answering = match command {
-        _ if !request.options.iter().any(|o| o.is_allow_once()) => {
+        _ if ids_shared || !request.options.iter().any(|o| o.is_allow_once()) => {
             tervin_core::Answering::RefuseOnly
         }
         Some(line) if request.kind == "execute" && reads_as_a_command(line) => {
@@ -2161,7 +2223,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     let decision = conn
         .decide(
             tool,
-            &request.raw_input,
+            &input,
             files,
             &conn.shared.cwd,
             answering,
@@ -2183,23 +2245,24 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             None
         }
     };
-    let (allow, reason) = match &decision {
-        ArbiterDecision::Allow => (true, Some("Allowed by Tervin Rules".to_string())),
-        ArbiterDecision::Deny { reason } => (false, Some(reason.clone())),
-        ArbiterDecision::Unanswered { .. } => (false, None),
+    let (allow, reason, role) = match decision {
+        ArbiterDecision::Allow => (true, Some("Allowed by Tervin Rules".to_string()), None),
+        ArbiterDecision::Deny { reason, role } => (false, Some(reason), role),
+        ArbiterDecision::Unanswered { .. } => (false, None, None),
     };
 
     // Only the once-only option the decision calls for, matched exactly. A standing
     // grant or rejection is the user's to give, not an adapter's to infer from one
     // decision, and an option with no kind, or one this build does not know, says
     // nothing a decision can be matched to.
-    let option = request.options.iter().find(|o| {
+    let matched = request.options.iter().find(|o| {
         if allow {
             o.is_allow_once()
         } else {
             o.is_reject_once()
         }
     });
+    let option = matched.filter(|_| !ids_shared);
 
     // With what the note says if nobody answered: on delivery, and on a failed write.
     let (written, (sent, not_sent)) = match option {
@@ -2209,7 +2272,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
                     .shared
                     .normalizer
                     .lock()
-                    .decided(&action, allow, reason);
+                    .decided(&action, allow, reason, role);
                 conn.shared.emit(events);
             }
             let written = conn
@@ -2231,22 +2294,22 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             // is the only honest answer: the opposite would invert the decision, and a
             // standing option would widen it.
             let kind = if allow { "allow" } else { "reject" };
+            let offered = if ids_shared {
+                "offered an option under an id another option shares".to_string()
+            } else {
+                format!("offered no once-only {kind} option")
+            };
             if let Some(reason) = &reason {
                 let events = conn.shared.normalizer.lock().decided(
                     &action,
                     false,
-                    &format!(
-                        "{reason}. The agent offered no once-only {kind} option, so the \
-                         request was cancelled."
-                    ),
+                    &format!("{reason}. The agent {offered}, so the request was cancelled."),
+                    role,
                 );
                 conn.shared.emit(events);
                 conn.shared.note(
                     Severity::Warning,
-                    format!(
-                        "The agent asked about `{action}` but offered no once-only {kind} \
-                         option; the request was cancelled."
-                    ),
+                    format!("The agent asked about `{action}` but {offered}; the request was cancelled."),
                 );
             }
             let written = conn
@@ -2907,17 +2970,10 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
     // this route wrote the file instead: the same decision read two ways. Nor is it a
     // refusal, so it is noted rather than recorded as a denial.
     let action = format!("write {display}");
-    let refused = match &decision {
+    let refused = match decision {
         ArbiterDecision::Allow => None,
-        ArbiterDecision::Deny { reason } => {
-            let message = format!("Tervin Rules declined: {reason}");
-            let events = conn
-                .shared
-                .normalizer
-                .lock()
-                .decided(&action, false, &message);
-            conn.shared.emit(events);
-            Some(message)
+        ArbiterDecision::Deny { reason, role } => {
+            Some(conn.shared.declined(&action, &reason, role))
         }
         ArbiterDecision::Unanswered { reason } => {
             conn.shared.note_unanswered(&action, "Tervin wrote nothing");
@@ -2958,7 +3014,12 @@ async fn write_approved(
 
     let display = path.display().to_string();
     let mut n = shared.normalizer.lock();
-    let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
+    let mut events = n.decided(
+        &format!("write {display}"),
+        true,
+        "Allowed by Tervin Rules",
+        None,
+    );
     events.extend(n.file_written(&display, asked_about.is_some()));
     drop(n);
     shared.emit(events);
@@ -3060,17 +3121,10 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             None,
         )
         .await;
-    let refused = match &decision {
+    let refused = match decision {
         ArbiterDecision::Allow => None,
-        ArbiterDecision::Deny { reason } => {
-            let message = format!("Tervin Rules declined: {reason}");
-            let events = conn
-                .shared
-                .normalizer
-                .lock()
-                .decided(&display, false, &message);
-            conn.shared.emit(events);
-            Some(message)
+        ArbiterDecision::Deny { reason, role } => {
+            Some(conn.shared.declined(&display, &reason, role))
         }
         // As in `handle_write`: nobody answering starts nothing, and refuses nothing.
         ArbiterDecision::Unanswered { reason } => {
@@ -3083,11 +3137,11 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
         conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
-    let events = conn
-        .shared
-        .normalizer
-        .lock()
-        .decided(&display, true, "Allowed by Tervin Rules");
+    let events =
+        conn.shared
+            .normalizer
+            .lock()
+            .decided(&display, true, "Allowed by Tervin Rules", None);
     conn.shared.emit(events);
 
     let stopping = conn.shared.stopping.read().await;

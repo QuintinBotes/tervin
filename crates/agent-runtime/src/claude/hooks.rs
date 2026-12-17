@@ -459,13 +459,13 @@ pub trait HookHandler: Send + Sync {
     async fn observe(&self, _payload: &Value) {}
 }
 
-/// Notified of every decision, so a caller can record it.
-pub type DecisionObserver = Box<dyn Fn(&HookRequest, &HookDecision) + Send + Sync>;
+/// The Role belongs on the timeline and need not cross the hook's wire.
+pub type DecisionObserver = Box<dyn Fn(&HookRequest, &HookDecision, Option<&str>) + Send + Sync>;
 
 /// Notified of every event Tervin observes without answering, with its whole input.
 pub type EventObserver = Box<dyn Fn(&Value) + Send + Sync>;
 
-/// A handler backed by Tervin Rules.
+/// A handler backed by Tervin's permission arbiter.
 pub struct ArbiterHandler {
     arbiter: Arc<dyn PermissionArbiter>,
     thread_id: ThreadId,
@@ -546,12 +546,17 @@ impl HookHandler for ArbiterHandler {
         };
         let decision = self.arbiter.decide_reporting(asked, delivered).await;
 
-        let decision = match decision {
-            ArbiterDecision::Deny { reason } => HookDecision::Deny {
-                reason: format!("Denied by Tervin Rules: {reason}"),
-            },
+        let (decision, role) = match decision {
+            ArbiterDecision::Deny { reason, role } => {
+                let reason = if role.is_some() {
+                    format!("Denied by Tervin: {reason}")
+                } else {
+                    format!("Denied by Tervin Rules: {reason}")
+                };
+                (HookDecision::Deny { reason }, role)
+            }
             // Never `allow`: see the module docs. Tervin can only tighten.
-            ArbiterDecision::Allow => HookDecision::NoObjection,
+            ArbiterDecision::Allow => (HookDecision::NoObjection, None),
             // Held for a person, and [`HOLD_BUDGET`] ran out before one answered.
             //
             // **Denied, not deferred, and the direction is the whole decision here.**
@@ -567,15 +572,18 @@ impl HookHandler for ArbiterHandler {
             // says which of the two it was.
             // The arbiter's reason says whether the request still waits: an answer that took
             // it too late to reach this call left nothing to answer again (#501).
-            ArbiterDecision::Unanswered { reason } => HookDecision::Deny {
-                reason: format!(
-                    "Held by Tervin Rules for a person and not answered in time: {reason}"
-                ),
-            },
+            ArbiterDecision::Unanswered { reason } => (
+                HookDecision::Deny {
+                    reason: format!(
+                        "Held by Tervin Rules for a person and not answered in time: {reason}"
+                    ),
+                },
+                None,
+            ),
         };
 
         if let Some(observer) = &self.observer {
-            observer(request, &decision);
+            observer(request, &decision, role.as_deref());
         }
         decision
     }
@@ -593,7 +601,7 @@ impl HookHandler for ArbiterHandler {
             Err(reason) => HookDecision::ProtocolError { reason },
         };
         if let Some(observer) = &self.observer {
-            observer(request, &decision);
+            observer(request, &decision, None);
         }
         decision
     }
@@ -1850,6 +1858,7 @@ mod tests {
             if request.tool_name == self.deny_tool {
                 ArbiterDecision::Deny {
                     reason: "the rules say no".into(),
+                    role: None,
                 }
             } else {
                 ArbiterDecision::Allow
@@ -1864,6 +1873,37 @@ mod tests {
             }),
             thread_id.clone(),
         ))
+    }
+
+    #[tokio::test]
+    async fn a_role_refusal_is_worded_as_tervins_and_never_as_tervin_rules() {
+        struct Reviewer;
+
+        #[async_trait::async_trait]
+        impl PermissionArbiter for Reviewer {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Deny {
+                    reason: "Outside the Reviewer role's tools.".into(),
+                    role: Some("Reviewer".into()),
+                }
+            }
+        }
+
+        let observed = Arc::new(parking_lot::Mutex::new(None));
+        let kept = observed.clone();
+        let handler = ArbiterHandler::new(Arc::new(Reviewer), ThreadId::new()).observed_by(
+            Box::new(move |_, _, role| {
+                *kept.lock() = role.map(str::to_string);
+            }),
+        );
+        let reply = handler.decide(&request("Edit", json!({}))).await;
+        let HookDecision::Deny { reason } = &reply else {
+            panic!("expected a refusal, got {reply:?}");
+        };
+        assert!(reason.starts_with("Denied by Tervin: "), "{reason}");
+        assert!(!reason.contains("Tervin Rules"), "{reason}");
+        assert_eq!(reply.render("PreToolUse"), Some((2, Some(reason.clone()))));
+        assert_eq!(observed.lock().as_deref(), Some("Reviewer"));
     }
 
     /// The handler that actually ships, driven through the real client and socket.
@@ -2364,6 +2404,7 @@ mod tests {
             self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             ArbiterDecision::Deny {
                 reason: "refuses everything.".into(),
+                role: None,
             }
         }
     }
@@ -2510,7 +2551,8 @@ mod tests {
         let handler = Arc::new(
             ArbiterHandler::new(Arc::new(RefusesEverything::default()), thread_id.clone())
                 .answering_for_tasks(checks.clone())
-                .observed_by(Box::new(move |_, decision| {
+                .observed_by(Box::new(move |_, decision, role| {
+                    assert!(role.is_none());
                     kept.lock().push(decision.clone())
                 })),
         );

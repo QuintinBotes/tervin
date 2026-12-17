@@ -275,7 +275,10 @@ export function useLedger() {
   };
   const result = checked === null ? null : checked.result === "intact" ? {
     testId: "ledger-intact", className: "meta tone-green",
-    text: checked.checked === 0 ? t("ledger.intact.empty") : t("ledger.intact.walked", { n: checked.checked }),
+    text: checked.checked === 0 ? t("ledger.intact.empty") : [
+      t("ledger.intact.walked", { n: checked.checked }),
+      ...(checked.head ? [t("ledger.intact.head", { seq: checked.head.seq, hash: checked.head.hash.slice(0, 7) })] : []),
+    ].join(" "),
   } : checked.result === "end_mismatch" ? {
     testId: "ledger-end-mismatch", className: "meta tone-amber",
     text: checked.checked === 0 ? t("ledger.endMismatch.empty", { detail: checked.detail })
@@ -324,6 +327,7 @@ export function useLedger() {
       return {
         id: run.id, who: { ...who, className: `truncate ${who.tone}` },
         intent: run.intent,
+        seal: { short: run.hash.slice(0, 7), why: t("ledger.row.seal", { seq: run.seq, hash: run.hash }) },
         intentWhy: `${run.intent}\nin ${run.cwd}${run.worktree ? ", its own copy of the repo" : ""}`,
         onSelect: typeable ? () => fill(run) : undefined,
         does: typeable ? t("ledger.row.does") : undefined,

@@ -365,9 +365,10 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
         role: {
           id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
           default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
-          tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+          tools: ["read"], permission: "as_rules", skills: [], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
+        unreadable_rules: [],
       },
     ]);
     const view = await open([card("a", "backlog", { role_id: "role_7f" })]);
@@ -1159,8 +1160,9 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], writes: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null },
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [],
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
+    tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
     vi.mocked(api.taskList).mockResolvedValue([moved]);
@@ -1187,8 +1189,9 @@ it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => 
     isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
     mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null },
+    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [],
     pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+    tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
   let answer!: (task: api.Task) => void;
   const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -1241,8 +1244,9 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],writes:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null },
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [],
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
+    tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
     vi.mocked(api.taskList).mockResolvedValue([moved]);
@@ -1449,5 +1453,49 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     await act(async () => {});
     expect(shared(view.container, "a")).toBeNull();
     expect(shared(view.container, "b")).toBeNull();
+  });
+});
+
+describe("a click on a card's body (spec 016 C7)", () => {
+  const held = { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state: "executing" as const, events: [], capabilities: null, permissions: null, info: null };
+
+  it("a_card_body_click_with_a_thread_opens_it_in_the_terminal", async () => {
+    useWorkspace.setState({ surface: "board", activeThreadId: null, threadsColumnOpen: false, threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" })]);
+    fireEvent.click(screen.getByTestId("board-card-a").querySelector("[data-card-body] span")!);
+    expect(useWorkspace.getState()).toMatchObject({ surface: "terminal", activeThreadId: "thr" });
+  });
+
+  it("a_card_with_no_thread_is_selected_in_place", async () => {
+    useWorkspace.setState({ surface: "board", activeThreadId: null });
+    await open([card("a", "backlog")]);
+    const body = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
+    fireEvent.click(body.querySelector("span")!);
+    expect(useWorkspace.getState().surface).toBe("board");
+    expect(document.activeElement).toBe(body);
+  });
+
+  it("a_drag_or_the_menu_does_not_count_as_a_click", async () => {
+    vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress", { thread_id: "thr" }));
+    useWorkspace.setState({ surface: "board", activeThreadId: null, threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" })]);
+    dragBoxes();
+    const body = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
+    boardPointer("pointerdown", 150, body);
+    boardPointer("pointermove", 50);
+    boardPointer("pointerup", 50);
+    // The browser's click after a drag lands on the card it started on.
+    fireEvent.click(body);
+    expect(useWorkspace.getState().surface).toBe("board");
+    fireEvent.click(within(body).getByRole("button", { name: "Task actions" }));
+    expect(useWorkspace.getState().surface).toBe("board");
+  });
+
+  it("the_card_title_says_which_of_the_two_a_click_does", async () => {
+    useWorkspace.setState({ threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" }), card("b", "backlog")]);
+    const title = (id: string) => screen.getByTestId(`board-card-${id}`).querySelector("[data-card-body]")!.getAttribute("title");
+    expect(title("a")).toBe("Click to open its Thread in the Terminal.");
+    expect(title("b")).toBe("No agent is on this Task here; a click selects it.");
   });
 });

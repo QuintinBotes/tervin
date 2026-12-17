@@ -928,6 +928,40 @@ The same pass also lists the MCP configuration a project and its runtimes alread
 `.mcp.json`, Claude Code's, Codex's, Gemini CLI's — which is a different thing from the
 servers Tervin supplies, below.
 
+## Skills
+
+An Agent Skill is a folder holding a `SKILL.md` (the format at agentskills.io). Hosts load them
+from directories each documents, and Tervin never loads, runs, copies or links one: it lists them.
+Settings → Agent tools → Skills shows every folder found in the directories below, the frontmatter
+as written, how many files sit under `scripts/` (none is run), and the hosts documented to read
+the directory it was found in. A folder that could not be read whole is named with the reason.
+
+| Host | Your directories | The project's |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` | `.claude/skills` |
+| Codex | `~/.agents/skills` | `.agents/skills` |
+| Gemini CLI | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
+| Copilot CLI | `~/.copilot/skills`, `~/.agents/skills` | `.github/skills`, `.claude/skills`, `.agents/skills` |
+
+Each row cites the vendor page it was read from, on 2026-11-19 (`agent_runtime::skills::HOST_SKILL_DIRS`,
+`specs/038-agent-skills/research.md`). A host with no row, Muse and the generic agents among them,
+is said to be one Tervin has not confirmed, and no skill is claimed for it. Found in a directory a
+host reads is not loaded: the `skills` capability is Partial for that reason. A Thread's Skills
+line, read on a press, marks a skill Claude Code's own session report named as reported by the
+host, by name only, since the report names no folder.
+
+**A Role names skills** (Settings → Advanced → Roles), from your own directories only. At launch
+each name is written into the prompt, as one `Skills:` line, only when one of your own skills of
+that name is in a directory the launched host is documented to read and no project folder of that
+name could be loaded in its place. Every other name is listed in the launch sheet with the reason,
+a launch anyway records it in the Run, and a container launch or a profile that sets `HOME`,
+`CLAUDE_CONFIG_DIR` or `CODEX_HOME` resolves none. A skill changed, removed or shadowed by the
+launch checkout after the preview refuses the launch as a stale preview.
+
+**A project's skills arrive with `git clone`** and are listed as the project's. Consent to their
+bytes is not built, so Tervin offers none on a Role and names none in a prompt. A host may still
+load one from the project directory whatever Tervin does.
+
 ## MCP
 
 Tervin's config directory holds `mcp.json`, which uses the same `mcpServers` format every MCP client uses, so

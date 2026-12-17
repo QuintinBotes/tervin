@@ -252,15 +252,18 @@ a board schema step that has not been taken, so the module has no store and no c
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
-and shown and **not enforced**: the arbiter check that would refuse a call outside the set was
-deferred at 012's review cap, so nothing reads it to decide anything, and every surface that
-draws a Role's tools says they are not enforced yet. A seventh word is a board schema step of
+and shown, and **held where the agent asks Tervin**: the arbiter refuses a call outside the set
+before Tervin Rules are read (`state.rs`, `RoleHold`), Claude Code is also passed the lacked
+built-in tools as `--disallowed-tools`, and Codex is kept in its read-only sandbox for a Role with
+neither `edit` nor `shell`. What an agent does without asking is not checked, and the launch
+preview's tool line says how each agent holds the set. A seventh word is a board schema step of
 its own, so an older build meets it only in a file stamped above its own. Because a window
 keeps its board handle and the stamp is checked when it opens, every Role read and write, and
 the board-rule cascade, reads the stamp again first in its own transaction and refuses a file a
 later build has migrated since. The column is in the batch with no step yet, for `board_rules`'
 reason: a file an earlier build stamped 5 reads every Role as holding all six, and its first
-Role save adds the column with that default.
+Role save adds the column with that default. A Role also names skills (`roles.skills`, step 10),
+checked at save against Tervin's name rule and never against disk.
 
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
@@ -715,7 +718,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -1357,11 +1360,21 @@ lies or resolves inside the project, which is read as the project's. A `name` is
 Tervin's own, narrower than the specification's, because a name is what a launch would write into
 a prompt line.
 
-**Nothing calls it yet, and the capability says so.** The command that would list skills in
-Settings, the Role column that would name them and the consent to a project's bytes were each
-taken out at spec 038's review cap (`specs/038-agent-skills/plan.md`, "Review rounds"), so every
-runtime's `skills` capability is `Unsupported`, its reason naming the directories the table cites
-for that host.
+**Settings lists it, and the capability says no more than that.** `skills_list` hands the
+window discovery's answer, frontmatter included and no file's body, for the Skills group under
+Agent tools, which draws each folder's directory and the hosts documented to read it. So a host
+the table cites is `Partial`, its note naming those directories, and every other host is
+`Unsupported`: found where a host looks is not loaded. A user's link that resolves into the
+project lists the project's bytes and is labelled the project's. Consent to a project's bytes is
+not built (spec 038 T028), so a project's skill is offered nowhere.
+
+A Role names skills (`roles.skills`), and a launch writes one `Skills:` line naming only those
+that resolve: one of the user's own skills in a directory the launched host is documented to
+read, with no project folder of that name from the project up to the repository's top, and
+neither a container nor a profile that moves the host's home. The preview keeps each resolved
+folder's digest off the wire, and the launch resolves again before its claim and again in the
+checkout just before the agent starts; a difference is a stale preview. Unresolved names go to
+the Run's intent as `unresolved_skills`, which #254 withholds from MCP and `ctl` readers.
 
 ### A model endpoint is named by what answered, not by the port it was found on
 
@@ -3055,8 +3068,29 @@ words and the address, never the page's own title. Observed on
 2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
 undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
 defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
-it (`wry-0.55.1/src/wkwebview/mod.rs:553`). No command of the main window opens a preview yet, so
-the IPC surface is unchanged; it is typed at a prompt.
+it (`wry-0.55.1/src/wkwebview/mod.rs:553`).
+
+**A preview the window opens has a channel, and one typed at a prompt has none** (spec 044, step A
+of its tasks). The palette's Open preview calls `preview_open`, which `tervin-app/src/drive.rs` answers
+by starting `tervin preview open <address> --control-fd <n>` as the app's child, with one end of a
+`UnixStream::pair` it inherits by number: no path and no port, so no other process can find it, and
+every other descriptor the child could inherit is closed before exec. The preview takes the
+descriptor only if it is a socket whose other end was made by its parent (`LOCAL_PEERPID`), so a
+number typed at a prompt opens no window. The page still has no route to the host: the channel is
+read on a thread of the preview's own and posted to its loop, and the view registers no handler.
+What crosses it is a closed list of JSON lines, `tervin-app/src/preview_control.rs`; an unknown kind
+is refused and logged. A session is granted only by `drive_grant`, the person's press in the main
+window, to one running Thread, and it opens a new window on the preview's page, so nothing the person
+did in the first is handed over (`drive_list`, `drive_stop`); no `ctl` verb, MCP tool or other command
+makes or extends one, which `tests/preview_drive.rs` holds by reading the source. The preview says it
+is ready, or why it could not open, before `preview_open` answers. Every grant and every end is
+recorded as an audit pair, and a grant that cannot be recorded is not taken. A sweep every five
+seconds ends a session whose Thread has stopped running or that has sat idle for thirty minutes.
+While one stands, the preview draws a bar of Tervin's own above the page, views of the window's and
+outside the web view's frame, naming the Thread and carrying Stop; Stop, there or in the main window,
+ends the session and closes the window. In this step a session can be granted, listed and stopped,
+and nothing an agent can call acts through it: `browser-act` (044 T013) is to be its one caller,
+behind Rules and the audit pair.
 
 **Traffic is held by three walls, because each misses something** (spec 044's security design,
 watched in its `spikes.md`). `preview_guard.rs` is a proxy on loopback that carries a page to its own

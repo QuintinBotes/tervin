@@ -439,7 +439,17 @@ pub fn discover(project_root: &Path, home: &Path) -> Discovered {
                 field(&mut project, what.as_bytes());
             }
             match each {
-                Ok(skill) => out.skills.push(skill),
+                Ok(mut skill) => {
+                    // Ownership and readership are two facts: a user directory inside the
+                    // project is the project's and still the one its hosts document (B-2).
+                    skill.read_by = readers(scope, dir, &skill.name);
+                    if skill.scope == Scope::User
+                        && root.as_ref().is_some_and(|root| reaches_into(&skill, root))
+                    {
+                        skill.scope = Scope::Project;
+                    }
+                    out.skills.push(skill)
+                }
                 Err(problem) => out.problems.push(problem),
             }
         }
@@ -470,11 +480,10 @@ pub fn loadability(skill: &Skill, runtime_id: &str) -> Loadability {
 /// What a runtime declares about skills, from the table alone (spec 038, FR-006).
 ///
 /// Every adapter's `skills` comes from here, so the capability panel and the table cannot
-/// disagree. **`Unsupported` for every runtime in this build**: nothing in the window lists a
-/// skill (the Settings list, part B of spec 038's review gate, was taken out at the review
-/// cap), so Tervin cannot say which skills any host loads. Where the table cites a host's
-/// directories the reason names them, so the person can look there instead. `Partial` waits on
-/// a listing a person can see; `Supported` on Tervin reading a host's own report.
+/// disagree. **`Partial` where the table cites the host**: Settings lists the skills found in
+/// the directories its rows name, which is "found where this host is documented to look", not
+/// "loaded". A host with no row claims none. `Supported` waits on a host's own report of a
+/// skill it used, which no adapter reads.
 pub fn capability(runtime_id: &str) -> tervin_core::CapabilityLevel {
     let dirs: Vec<String> = HOST_SKILL_DIRS
         .iter()
@@ -490,9 +499,9 @@ pub fn capability(runtime_id: &str) -> tervin_core::CapabilityLevel {
              host's own documentation names the directories it reads.",
         )
     } else {
-        tervin_core::CapabilityLevel::unsupported(format!(
-            "Tervin lists no skills yet. This host is documented to read skills from {}; look \
-             there, or ask the host which it loaded.",
+        tervin_core::CapabilityLevel::partial(format!(
+            "Settings, Agent tools, Skills lists what is in {}, the directories this host is \
+             documented to read. Found there, not reported loaded: ask the host which it used.",
             dirs.join(", ")
         ))
     }
@@ -600,11 +609,15 @@ fn read_skills_dir(
         }
     };
     let mut state = DirState::Read;
-    let mut names: Vec<_> = entries
-        .flatten()
-        .map(|entry| entry.file_name())
-        .take(MAX_ENTRIES_PER_DIR + 1)
-        .collect();
+    // An entry the iteration could not read has no name to report, so the directory is read in
+    // part rather than whole (038 revisit review, B-3).
+    let mut names = Vec::new();
+    for entry in entries.take(MAX_ENTRIES_PER_DIR + 1) {
+        match entry {
+            Ok(entry) => names.push(entry.file_name()),
+            Err(_) => state = DirState::Partial,
+        }
+    }
     if names.len() > MAX_ENTRIES_PER_DIR {
         names.truncate(MAX_ENTRIES_PER_DIR);
         state = DirState::Partial;
@@ -625,8 +638,19 @@ fn read_skills_dir(
         if follow && name.to_string_lossy().starts_with('.') {
             continue;
         }
-        let Ok(meta) = std::fs::symlink_metadata(&folder) else {
-            continue;
+        let meta = match std::fs::symlink_metadata(&folder) {
+            Ok(meta) => meta,
+            Err(e) => {
+                if out.len() == MAX_SKILLS_PER_DIR {
+                    state = DirState::Partial;
+                    break;
+                }
+                out.push(Err(problem(format!(
+                    "could not be looked at: {}",
+                    e.kind()
+                ))));
+                continue;
+            }
         };
         let is_dir = if meta.file_type().is_symlink() {
             if !follow {
@@ -752,12 +776,7 @@ fn read_skill(
         ));
     }
     Ok(Skill {
-        read_by: HOST_SKILL_DIRS
-            .iter()
-            .filter(|row| row.scope == scope && row.dir == dir)
-            .filter(|row| !(row.runtime_id == "claude-code" && claude_code_skips(&name)))
-            .map(|row| row.runtime_id)
-            .collect(),
+        read_by: readers(scope, dir, &name),
         name,
         description,
         folder: folder.to_path_buf(),
@@ -771,6 +790,24 @@ fn read_skill(
         frontmatter: block.to_string(),
         digest: hex(&digest.finalize()),
     })
+}
+
+/// The runtimes whose rows cover `dir` under `scope`, the directory's documented readers.
+fn readers(scope: Scope, dir: &str, name: &str) -> Vec<&'static str> {
+    HOST_SKILL_DIRS
+        .iter()
+        .filter(|row| row.scope == scope && row.dir == dir)
+        .filter(|row| !(row.runtime_id == "claude-code" && claude_code_skips(name)))
+        .map(|row| row.runtime_id)
+        .collect()
+}
+
+/// Whether the folder, or any file read in it, resolves inside the project: a user's own link
+/// into a clone lists the clone's bytes, which are never the user's (038 revisit review, B-1).
+pub fn reaches_into(skill: &Skill, root: &Path) -> bool {
+    std::iter::once(skill.folder.clone())
+        .chain(skill.files.iter().map(|f| skill.folder.join(&f.path)))
+        .any(|at| std::fs::canonicalize(at).is_ok_and(|at| at.starts_with(root)))
 }
 
 /// Every file under `root`, relative, `/`-separated and sorted, within the bounds.

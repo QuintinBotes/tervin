@@ -156,6 +156,7 @@ import {
   markRendererAttempt,
   type RendererMode,
 } from "../lib/renderer";
+import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
@@ -4993,6 +4994,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (selection?.anchorNode && column?.contains(selection.anchorNode)) selection.removeAllRanges();
     });
     const anchorRenderSub = term.onRender(anchorToBottom);
+    const frameSub = term.onRender(frameDrawn);
     const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
     const anchorResizeSub = term.onResize(anchorToBottom);
 
@@ -6084,6 +6086,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       bufferSub.dispose();
       altScreenSub.dispose();
       anchorRenderSub.dispose();
+      frameSub.dispose();
       exclusiveSelectionSub.dispose();
       anchorBufferSub.dispose();
       anchorResizeSub.dispose();

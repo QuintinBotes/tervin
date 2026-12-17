@@ -1176,6 +1176,7 @@ impl AgentSession for LocalSession {
             hook_runs: Vec::new(),
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
+            skills: Vec::new(),
             modes: Vec::<SessionMode>::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),

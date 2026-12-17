@@ -465,6 +465,77 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
 }
 
 #[tokio::test]
+async fn a_resumed_task_thread_keeps_the_tools_it_was_launched_with() {
+    // Spec 012: the set the launch fixed is held again on a resume, from the Thread's own
+    // record, and not read from the board's Role as it is now.
+    let Some(mut world) = World::start() else {
+        return;
+    };
+    let (id, placement) = world.launched().await;
+    let draft = serde_json::from_value(serde_json::json!({ "title": "Review it" })).unwrap();
+    let root = world.state.project_root().canonicalize().unwrap();
+    let card =
+        tervin_app::work::create_task(&world.state.work, &root.display().to_string(), &draft)
+            .unwrap();
+    let task = world.state.work.task(&card.task.id).unwrap().unwrap();
+    world
+        .state
+        .work
+        .claim_task_launch(&task, &[], None, &id, None)
+        .expect("the claim");
+    let worktree = placement.worktree().unwrap();
+    world
+        .state
+        .work
+        .finish_task_launch(
+            &task.id,
+            &id,
+            &worktree.branch,
+            &worktree.path.display().to_string(),
+            None,
+            tervin_core::Isolation::Worktree,
+        )
+        .expect("the launch's finish");
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().task_id = Some(task.id.clone());
+        t.role = Some(tervin_core::ThreadRole {
+            id: tervin_core::RoleId::from_external("role_rev".to_string()),
+            name: "Reviewer".into(),
+            glyph: None,
+            colour: "#7C5CFF".into(),
+            permission: tervin_core::PermissionLevel::AsRules,
+            tools: Some([tervin_core::ToolKind::Read].into_iter().collect()),
+        });
+    });
+    world.restart();
+
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    let arbiter = world.state.arbiter().expect("no arbiter");
+    let input = serde_json::json!({ "path": "/tmp/x", "bytes": 1 });
+    let decision = arbiter
+        .decide(agent_runtime::runtime::ArbiterRequest {
+            thread_id: &id,
+            runtime_id: "fixture-acp",
+            tool_name: "fs/write_text_file",
+            input: &input,
+            files: &[],
+            cwd: "/tmp",
+            wait: None,
+            answering: tervin_core::Answering::Policy,
+            call_id: None,
+        })
+        .await;
+    assert!(
+        matches!(
+            &decision,
+            agent_runtime::runtime::ArbiterDecision::Deny { role: Some(role), .. } if role == "Reviewer"
+        ),
+        "{decision:?}"
+    );
+    resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_thread_whose_profile_now_runs_as_someone_else_is_not_resumed() {
     let Some(mut world) = World::start() else {
         return;

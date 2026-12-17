@@ -4412,6 +4412,7 @@ pub fn resolve_request(
     //
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
+    let mut touch_id = false;
     if let Some(request) = pending_request(state, &id) {
         // An answer a once-only request does not take is refused before anyone is asked
         // for a fingerprint: confirming an answer that cannot be put through would ask
@@ -4422,8 +4423,9 @@ pub fn resolve_request(
                 return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
             }
         }
-        if let Some(refusal) = confirm_high_risk(state, &request, &outcome) {
-            return refusal;
+        match confirm_high_risk(state, &request, &outcome) {
+            Ok(confirmed) => touch_id = confirmed,
+            Err(refusal) => return refusal,
         }
     }
 
@@ -4451,6 +4453,7 @@ pub fn resolve_request(
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
                 risk: serde_json::to_string(&request.risk).ok(),
+                detail: touch_id.then(|| TOUCH_ID_CONFIRMED.to_string()),
                 call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
@@ -4583,7 +4586,7 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let recorded = state.recorder.start(move |rows| rows.audit(row));
+            let recorded = state.recorder.start(move |rows| rows.record(row).is_ok());
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
@@ -4593,15 +4596,21 @@ pub fn resolve_request(
                     reason: reason.clone(),
                 },
             );
-            // Delivered already, so whether its row was written changes nothing here.
-            let _ = recorded.wait();
+            // Delivered already, so whether its row was written changes nothing here but
+            // what the window may say about it: "recorded in the audit" only when it was.
+            let recorded = recorded.wait() == Some(true);
             state.blocks.events.approval_answered(
                 request_id,
                 "denied",
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("denied", None, None)
+            return serde_json::json!({
+                "result": "denied",
+                "command": null,
+                "origin": null,
+                "recorded": recorded,
+            });
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The request is gone, answered with an edit; whatever the edit raises is its own.
@@ -4666,10 +4675,14 @@ pub const ONCE_ONLY: &str = "once_only";
 /// forever.
 pub const UNAVAILABLE: &str = "unavailable";
 
+/// The approved `decided` row's detail when the sensor confirmed it (spec 016 E9). An
+/// approved row carries no other detail; `api.ts` holds the same sentence, read only there.
+pub const TOUCH_ID_CONFIRMED: &str = "Confirmed with Touch ID before it was put through.";
+
 /// Ask for a fingerprint where the user has asked to be asked, and refuse the resolution
-/// if one does not arrive.
+/// if one does not arrive. `Ok(true)` is a confirmed fingerprint, `Ok(false)` nothing asked.
 ///
-/// `None` means carry on and `Some(answer)` means stop — and stopping is deliberately the
+/// `Ok` means carry on and `Err(answer)` means stop — and stopping is deliberately the
 /// *only* thing this can do besides nothing. It cannot approve, it cannot deny, and it
 /// cannot record: a security check that could resolve a request in its own right would be
 /// the second decision path that [`resolve_request`] exists to prevent.
@@ -4686,25 +4699,25 @@ fn confirm_high_risk(
     state: &Arc<AppState>,
     request: &ApprovalRequest,
     outcome: &ApprovalOutcome,
-) -> Option<serde_json::Value> {
+) -> std::result::Result<bool, serde_json::Value> {
     use crate::macos::touch_id::{self, Gate, Verdict};
 
     // `touch_id::gate` never asks for a denial, and reading the setting to find that out
     // could hold one up behind whoever has the database.
     if matches!(outcome, ApprovalOutcome::Deny { .. }) {
-        return None;
+        return Ok(false);
     }
 
     match touch_id::gate(&touch_id_requirement(state), request, outcome) {
-        Gate::Proceed => None,
-        Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
+        Gate::Proceed => Ok(false),
+        Gate::Refuse(why) => Err(not_confirmed(UNAVAILABLE, why)),
         Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
-            Verdict::Confirmed => None,
-            Verdict::Refused(why) => Some(not_confirmed(
+            Verdict::Confirmed => Ok(true),
+            Verdict::Refused(why) => Err(not_confirmed(
                 UNCONFIRMED,
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
-            Verdict::Unavailable(why) => Some(not_confirmed(
+            Verdict::Unavailable(why) => Err(not_confirmed(
                 UNAVAILABLE,
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
@@ -5279,6 +5292,46 @@ pub async fn event_raw_payload(
 ) -> Result<Option<String>> {
     let store = state.store.clone();
     blocking(move || store.raw_payload(&pointer).map_err(CommandError::from)).await
+}
+
+/// Every skill folder found in the directories the host table names (spec 038, part B).
+///
+/// What crosses is discovery's answer: names, descriptions, folders, file paths and sizes, the
+/// frontmatter as written, digests. No file's contents beyond the frontmatter.
+#[derive(Debug, Serialize)]
+pub struct SkillsView {
+    pub discovered: agent_runtime::skills::Discovered,
+    /// The table, with its citations, so a row can say which host reads its directory.
+    pub hosts: &'static [agent_runtime::skills::HostDir],
+    /// The project this was read from, abbreviated for a sentence.
+    pub project_root: String,
+    /// The same project as the window's environment keys it, so a list read for the project
+    /// the window has since left is never drawn as this one's.
+    pub project_key: String,
+}
+
+/// Discovery for one project and home. A pure read; the command only supplies the two.
+pub fn skills_view(root: &Path, home: &Path) -> SkillsView {
+    SkillsView {
+        discovered: agent_runtime::skills::discover(root, home),
+        hosts: agent_runtime::skills::HOST_SKILL_DIRS,
+        project_root: tervin_core::paths::abbreviate(root),
+        project_key: crate::work::project_key(root),
+    }
+}
+
+/// The skills on this machine and in the open project, with the hosts documented to read
+/// each. Writes, runs and sends nothing.
+#[tauri::command]
+pub async fn skills_list(state: State<'_, Arc<AppState>>) -> Result<SkillsView> {
+    let root = state.project_root();
+    blocking(move || {
+        // A filesystem walk, so off the UI thread, with the fallback `project_instructions`
+        // uses: an unknown home is a root with no skill directories in it.
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        Ok(skills_view(&root, &home))
+    })
+    .await
 }
 
 /// What other tools have already written into this project.
@@ -7378,9 +7431,9 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     } = prepared;
     let held = hold.is_some();
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
-    if let Some((level, task)) = hold {
+    if let Some((level, task, role)) = hold {
         state
-            .hold_to(id, level, task)
+            .hold_to(id, level, task, role)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
     }
     if let Some(worktree) = placement.worktree() {
@@ -7439,7 +7492,19 @@ async fn resumed_as_launched(
                 .into(),
         );
     }
-    let Some(want) = want else { return Ok(()) };
+    // A Codex Thread held read-only by its Role ran read-only whatever its record asked for,
+    // and the adapter refuses anything wider, so the hold is the mode it is resumed in.
+    let held_read_only = thread.agent.runtime_id == "codex"
+        && thread.role.as_ref().is_some_and(|role| {
+            role.permission != tervin_core::PermissionLevel::AsRules
+                || role.tools.as_ref().is_some_and(|tools| {
+                    !tools.contains(&tervin_core::ToolKind::Edit)
+                        && !tools.contains(&tervin_core::ToolKind::Shell)
+                })
+        });
+    let Some(want) = want.filter(|_| !held_read_only) else {
+        return Ok(());
+    };
     if now.as_deref() == Some(want.as_str()) {
         return Ok(());
     }
@@ -7458,7 +7523,11 @@ struct PreparedResume {
     placement: ThreadPlacement,
     config: LaunchConfig,
     resume_id: String,
-    hold: Option<(tervin_core::PermissionLevel, tervin_core::TaskId)>,
+    hold: Option<(
+        tervin_core::PermissionLevel,
+        tervin_core::TaskId,
+        Option<crate::state::RoleHold>,
+    )>,
 }
 
 /// Every check a resume makes before anything starts, each refusal a sentence a person can
@@ -7590,7 +7659,16 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
                         .into(),
                 ));
             }
-            Some((level, task.id))
+            // The tools the launch fixed, held again; a Thread stored before Tervin kept them
+            // is not checked (spec 012).
+            let role = thread.role.as_ref().and_then(|r| {
+                Some(crate::state::RoleHold {
+                    id: r.id.as_str().to_string(),
+                    name: r.name.clone(),
+                    tools: r.tools.clone()?,
+                })
+            });
+            Some((level, task.id, role))
         }
     };
 
@@ -7603,8 +7681,10 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.env = profile.resolved_env();
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
-    if let Some((level, task)) = &hold {
+    if let Some((level, task, role)) = &hold {
         config.permission_level = *level;
+        // Codex's sandbox is chosen from these, so a resume is held as the launch was.
+        config.role_tools = role.as_ref().map(|role| role.tools.clone());
         config.token_limited = state
             .work
             .token_use(task)
@@ -7884,6 +7964,92 @@ fn session_for(state: &AppState, thread_id: &str) -> Result<Arc<dyn agent_runtim
         .get(&id)
         .map(|t| t.session.clone())
         .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))
+}
+
+/// Spec 034 FR-006, `browser_open` there: the person opens a preview from the palette, as
+/// this app's child with a channel to it (044 T008). Nothing an agent can call reaches this.
+/// Answers once the window is up, or with why it could not be.
+#[tauri::command]
+pub async fn preview_open(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<crate::drive::PreviewRow> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        state
+            .previews
+            .open(&address)
+            .map_err(|e| CommandError::new("preview", e))
+    })
+    .await
+}
+
+/// The previews this app opened, and who is driving each.
+#[tauri::command]
+pub fn drive_list(state: State<'_, Arc<AppState>>) -> Vec<crate::drive::PreviewRow> {
+    state.previews.list()
+}
+
+/// Whether a Thread is one this Tervin launched and is running now: the one test of who may
+/// be granted a session and whose session stands (D8).
+fn thread_is_running(state: &AppState, thread_id: &str) -> bool {
+    let id = ThreadId::from_external(thread_id.to_string());
+    state
+        .threads
+        .read()
+        .get(&id)
+        .is_some_and(|thread| thread.session.is_running())
+}
+
+/// End the sessions whose Thread has stopped or that have sat idle (D9). Called on a timer
+/// the app starts, so it does not wait for the window to look.
+pub fn drive_sweep(state: &AppState) {
+    state.previews.sweep(
+        |thread| thread_is_running(state, thread),
+        crate::drive::IDLE_END,
+    );
+}
+
+/// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
+/// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
+/// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
+/// records it before it takes effect, and refuses it if it cannot (D10).
+#[tauri::command]
+pub async fn drive_grant(
+    state: State<'_, Arc<AppState>>,
+    preview_id: u64,
+    thread_id: String,
+) -> Result<crate::drive::PreviewRow> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let running = thread_is_running(&state, &thread_id);
+        // A Thread this Tervin launched and is running: its name is Tervin's to give.
+        let name = state
+            .threads
+            .read()
+            .get(&ThreadId::from_external(thread_id.clone()))
+            .filter(|_| running)
+            .map(|thread| {
+                let short: String = thread_id.chars().take(8).collect();
+                format!("{} · Thread {short}", thread.identity.display_name)
+            })
+            .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
+        state
+            .previews
+            .grant_session(preview_id, &thread_id, &name)
+            .map_err(|e| CommandError::new("drive", e))
+    })
+    .await
+}
+
+/// The person's Stop in the main window: the session ends and the preview closes (D9).
+/// `drive.rs` records the end, and never holds Stop back for want of the row.
+#[tauri::command]
+pub fn drive_stop(state: State<'_, Arc<AppState>>, preview_id: u64) -> Result<()> {
+    state
+        .previews
+        .stop(preview_id, "the person, in the main window")
+        .map_err(|e| CommandError::new("drive", e))
 }
 
 #[derive(Debug, Serialize)]
@@ -8835,6 +9001,14 @@ pub struct ShellEnvironment {
     /// answers is "which build am I running", which somebody who compiled this tree
     /// themselves has no other way to ask.
     pub version: String,
+}
+
+/// Whether the daemon answers now (spec 016 E7). Read-only, on a connection of its own:
+/// [`crate::state::probe_daemon`]. A window that owns its own PTYs answers `no_daemon`.
+#[tauri::command]
+pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::state::DaemonStatus> {
+    let shared = state.inner().clone();
+    blocking(move || Ok(shared.terminals.daemon_status())).await
 }
 
 #[tauri::command]
@@ -16033,7 +16207,131 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Codex app-server session as it resumes under a hold: read-only, and refusing wider.
+    struct HeldCodex;
+
+    #[async_trait::async_trait]
+    impl agent_runtime::AgentSession for HeldCodex {
+        async fn send_input(
+            &self,
+            _: String,
+            _: Vec<agent_runtime::Attachment>,
+        ) -> std::result::Result<agent_runtime::runtime::Sent, agent_runtime::RuntimeError>
+        {
+            Err(agent_runtime::RuntimeError::SessionEnded)
+        }
+        async fn interrupt(&self) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            Ok(())
+        }
+        async fn set_permission_mode(
+            &self,
+            mode: &str,
+        ) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            Err(agent_runtime::RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: format!("{mode}: a wider sandbox on this Thread"),
+            })
+        }
+        fn session_metadata(&self) -> agent_runtime::SessionMetadata {
+            agent_runtime::SessionMetadata {
+                permission_mode: Some("read-only".into()),
+                ..Default::default()
+            }
+        }
+        fn permissions(&self) -> agent_runtime::runtime::PermissionState {
+            agent_runtime::runtime::PermissionState {
+                mode: "read-only".into(),
+                tervin_can_intercept: true,
+                explanation: String::new(),
+                denials: Vec::new(),
+            }
+        }
+        fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> tervin_core::Capabilities {
+            tervin_core::Capabilities::unknown(tervin_core::Tier::Structured)
+        }
+        fn is_running(&self) -> bool {
+            true
+        }
+        async fn shutdown(&self) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_codex_thread_held_read_only_resumes_read_only_though_it_asked_for_workspace_write() {
+        // Build review P2: launched under a Role with neither edit nor shell, the record keeps
+        // the profile's `workspace-write`; restoring it on resume was refused by the hold and
+        // the resumed session stopped. The hold is what it ran in, so nothing is restored.
+        let held = |tools: &[tervin_core::ToolKind], level| {
+            let mut thread = launched_thread(
+                tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+                ThreadId::new(),
+                "/w".into(),
+                "t".into(),
+                Some(tervin_core::ThreadRole {
+                    id: tervin_core::RoleId::new(),
+                    name: "Reviewer".into(),
+                    glyph: None,
+                    colour: "#000000".into(),
+                    permission: level,
+                    tools: Some(tools.iter().copied().collect()),
+                }),
+            );
+            thread.launch = Some(tervin_core::thread::LaunchRecord {
+                profile_id: "codex".into(),
+                identity: String::new(),
+                model: None,
+                effort: None,
+                permission_mode: Some("workspace-write".into()),
+                project: None,
+                repo: None,
+                commit: None,
+                tier: Default::default(),
+                task_id: None,
+                port: None,
+            });
+            thread
+        };
+        use tervin_core::{PermissionLevel, ToolKind::*};
+        for thread in [
+            held(&[Read], PermissionLevel::AsRules),
+            held(&tervin_core::ToolKind::ALL, PermissionLevel::Plan),
+        ] {
+            assert_eq!(resumed_as_launched(&thread, &HeldCodex).await, Ok(()));
+        }
+        // A Thread that could write is still put back in the mode it ran in.
+        let open = held(&[Read, Shell], PermissionLevel::AsRules);
+        assert!(resumed_as_launched(&open, &HeldCodex).await.is_err());
+    }
     use std::cell::RefCell;
+
+    #[test]
+    fn the_skills_view_carries_no_file_body() {
+        // Spec 038, part B: names, sizes, the frontmatter and a digest cross to the window; no
+        // `SKILL.md` body, script or reference does.
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".claude/skills/pdf");
+        std::fs::create_dir_all(folder.join("scripts")).unwrap();
+        std::fs::write(
+            folder.join("SKILL.md"),
+            "---\nname: pdf\ndescription: Reads PDFs.\n---\nBODY-MARKER-7f3a\n",
+        )
+        .unwrap();
+        std::fs::write(folder.join("scripts/run.sh"), "echo SCRIPT-MARKER-91c2\n").unwrap();
+        let view = skills_view(project.path(), home.path());
+        assert_eq!(view.discovered.skills.len(), 1, "{:?}", view.discovered);
+        let wire = serde_json::to_string(&view).unwrap();
+        assert!(wire.contains("Reads PDFs."), "{wire}");
+        assert!(wire.contains("scripts/run.sh"), "{wire}");
+        assert!(!wire.contains("BODY-MARKER-7f3a"), "{wire}");
+        assert!(!wire.contains("SCRIPT-MARKER-91c2"), "{wire}");
+        assert_eq!(view.project_key, crate::work::project_key(project.path()));
+    }
 
     #[test]
     fn every_answer_that_takes_a_request_is_told_to_the_other_windows() {

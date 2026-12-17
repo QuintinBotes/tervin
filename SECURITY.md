@@ -143,9 +143,9 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Fifteen, as of this writing, and the test above fails when a sixteenth appears. Ten reach
+Sixteen, as of this writing, and the test above fails when a seventeenth appears. Ten reach
 something, two of them only ever on this machine. One passes a checked URL to an agent and
-one starts a local program that opens no connection. The last three rows hold git network
+one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
@@ -165,6 +165,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
+| `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
@@ -1086,7 +1087,8 @@ nobody listed, is invisible to it. *Closed by* nothing cheap: a sandboxed run wi
 denied, asserting the product still works.
 - **The code that reads a cloned repository's YAML is not memory-safe Rust.** `serde_norway`'s
 transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached by every
-`.tervin/workflows/*.yaml` in a project you open. The bounds above limit how much is fed in, not
+`.tervin/workflows/*.yaml` in a project you open, and by the frontmatter of every `SKILL.md` in a
+skill directory, the project's included, when Settings or a launch lists skills (spec 038). The bounds above limit how much is fed in, not
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`

@@ -12,7 +12,7 @@
  * panel must not conclude Tervin is gating actions when it is only observing.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Eye, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1113,6 +1113,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           <HookRuns
             runs={thread.info?.metadata?.hook_runs ?? []}
             events={thread.info?.metadata?.tervin_hook_events ?? []}
+          />
+          <ThreadSkills
+            key={thread.id}
+            runtimeId={thread.runtimeId}
+            reported={thread.info?.metadata?.skills ?? []}
+            cwd={thread.info?.metadata?.cwd ?? null}
           />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
@@ -2392,11 +2398,12 @@ function describeCarried(bundle: api.ContextBundle): string | null {
  * when the two come apart.
  *
  * `unattributed` has no phrase over there, because it exists for a line that matched
- * neither — so this one is written here alone, and says the absence rather than picking
+ * none — so this one is written here alone, and says the absence rather than picking
  * a gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
   tervin_rules: t("thread.refusedBy.rules"),
+  role: t("thread.refusedBy.role"),
   runtime: t("thread.refusedBy.runtime"),
   unattributed: t("thread.refusedBy.unattributed"),
 };
@@ -2508,7 +2515,9 @@ function PreparedBriefing({
 
       {refusals.length > 0 && (
         <div className="flex min-w-0 flex-col gap-0.5" data-testid="briefing-refusals">
-          <div className={META}>{t("thread.briefing.refusals", { n: refusals.length })}</div>
+          <div className={META}>
+            {t(refusals.some((r) => r.by === "role") ? "thread.briefing.refusalsRefused" : "thread.briefing.refusals", { n: refusals.length })}
+          </div>
           {shown.map((refusal, i) => (
             // The index, because the same action can be refused twice and two rows with
             // one key is one row drawn. The list is fixed for the life of a prepared
@@ -3013,6 +3022,86 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
     else out.push({ run, count: 1 });
   }
   return out;
+}
+
+/**
+ * The skills found where this Thread's host is documented to look, and how Tervin knows each
+ * (spec 038, T016). Read on a press: a walk of the skill directories is not worth doing for
+ * every Thread drawn. "Reported" is the host's own session report, which names a skill and no
+ * folder, so two folders of one name are said to be two.
+ */
+function ThreadSkills({
+  runtimeId,
+  reported,
+  cwd,
+}: {
+  runtimeId: string;
+  reported: string[];
+  cwd: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<api.SkillsView | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const toggle = () => {
+    setOpen(!open);
+    if (open || view) return;
+    setUnread(null);
+    api.skillsList().then(setView, (e) => setUnread(describeError(e)));
+  };
+  const body = (): ReactNode => {
+    if (unread !== null) return t("thread.skills.unread", { reason: unread });
+    if (view === null) return t("thread.skills.reading");
+    if (!view.hosts.some((h) => h.runtime_id === runtimeId)) return t("thread.skills.unconfirmed");
+    // The list is read in the open project; a Thread elsewhere (a worktree from its base) has
+    // other project folders, so only the user's own are matched to it.
+    const key = view.project_key;
+    const inProject = cwd === null || cwd === key || cwd.startsWith(key.endsWith("/") ? key : `${key}/`);
+    const byName = new Map<string, api.Skill[]>();
+    const elsewhere = new Set<string>();
+    for (const skill of view.discovered.skills) {
+      if (!inProject && skill.scope === "project") continue;
+      if (skill.read_by.includes(runtimeId)) byName.set(skill.name, [...(byName.get(skill.name) ?? []), skill]);
+      else elsewhere.add(skill.name);
+    }
+    const rows: [string, string][] = [...byName].map(([name, found]) => {
+      const dirs = [...new Set(found.map((s) => (s.scope === "user" ? `~/${s.dir}` : s.dir)))].join(", ");
+      const said = !reported.includes(name)
+        ? t("thread.skills.found", { dirs })
+        : found.length > 1
+          ? t("thread.skills.reportedMany", { n: found.length })
+          : t("thread.skills.reported", { dirs });
+      return [name, said];
+    });
+    for (const name of reported) if (!byName.has(name)) rows.push([name, t("thread.skills.reportedOnly")]);
+    for (const name of elsewhere) if (!byName.has(name) && !reported.includes(name)) rows.push([name, t("thread.skills.elsewhere")]);
+    const outside = inProject ? null : (
+      <div key="outside">{t("thread.skills.outside", { project: view.project_root })}</div>
+    );
+    if (rows.length === 0) return [outside, t("thread.skills.none")];
+    return [
+      outside,
+      ...rows.map(([name, said]) => (
+        <div key={name} data-testid="thread-skill" className="flex min-w-0 gap-2">
+          <span className="font-mono">{name}</span>
+          <span className="min-w-0">{said}</span>
+        </div>
+      )),
+    ];
+  };
+  return (
+    <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")} data-testid="thread-skills">
+      <button
+        type="button"
+        data-testid="thread-skills-toggle"
+        aria-expanded={open}
+        className="self-start underline-offset-2 hover:underline"
+        onClick={toggle}
+      >
+        {t("thread.skills.toggle")}
+      </button>
+      {open && body()}
+    </div>
+  );
 }
 
 function HookRuns({
