@@ -133,9 +133,9 @@ export function groupsOf(id: SettingsSectionId): SettingsGroup[] {
 /**
  * A rule's pattern as somebody would type it.
  *
- * The four arms of the engine's `Pattern` (`crates/rules-engine/src/policy.rs`): the whole
- * command, a prefix (drawn with the `*` the design writes), a program by name, and a
- * regular expression between slashes. A built-in rule over the classifier's own checks has no
+ * The engine's `Pattern` (`crates/rules-engine/src/policy.rs`): the whole command, a prefix
+ * (drawn with the `*` the design writes), a program by name, a regular expression between
+ * slashes, and a request over the control socket, which no command line matches. A built-in rule over the classifier's own checks has no
  * pattern to draw. One this build does not know is drawn as the engine sent it.
  */
 export function rulePattern(pattern: Record<string, unknown>): string {
@@ -149,6 +149,10 @@ export function rulePattern(pattern: Record<string, unknown>): string {
       return text("program") !== null ? `${text("program")} (any use)` : JSON.stringify(pattern);
     case "regex":
       return text("pattern") !== null ? `/${text("pattern")}/` : JSON.stringify(pattern);
+    case "control":
+      return text("request") !== null
+        ? `${text("request")} (over the control socket)`
+        : JSON.stringify(pattern);
     case "classified":
       return "";
     default:

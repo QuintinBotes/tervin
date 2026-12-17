@@ -203,6 +203,19 @@ describe("a card's checks", () => {
     expect(screen.queryByLabelText("Note")).toBeNull();
   });
 
+  it("read_the_board_again_when_an_agent_is_launched_from_outside_it", async () => {
+    // `tervin ctl launch-task` (spec 040 T020) launches with no dialog to reread the board.
+    const heard = new Map<string, () => void>();
+    vi.spyOn(api, "on").mockImplementation(async (name, hear) => {
+      heard.set(name, hear as () => void);
+      return () => {};
+    });
+    await open([checked("in_progress")]);
+    const reads = vi.mocked(api.taskList).mock.calls.length;
+    await act(async () => heard.get("thread://launched")!());
+    expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 1);
+  });
+
   it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
     const heard = new Map<string, () => void>();
     vi.spyOn(api, "on").mockImplementation(async (name, hear) => {

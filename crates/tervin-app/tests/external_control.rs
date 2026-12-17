@@ -3757,16 +3757,30 @@ fn a_close_a_rule_allows_is_handed_to_the_window_with_something_running() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
     let (pane_id, _output) = ws.open_shell();
-    let rule = rules_engine::PolicyRule::new(
-        "Agents may close panes",
+    // Written for a command line, so it is not the person allowing the socket (spec 040 Part C).
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "A shell utility called close-pane",
         rules_engine::Pattern::Exact {
             command: "close-pane".to_string(),
         },
         rules_engine::Effect::Allow,
-    );
-    ws.state.rules.add_rule(rule);
+    ));
     let (mut client, record) = ws.serve_windowed();
+    let refused = on_pane(&mut client, "close-pane", &pane_id);
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert!(
+        handed(&record).is_empty(),
+        "a command's rule closed a busy pane"
+    );
+    assert!(ws.state.rules.pending_requests().is_empty());
 
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Agents may close panes",
+        rules_engine::Pattern::Control {
+            request: "close-pane".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    ));
     let reply = on_pane(&mut client, "close-pane", &pane_id);
     assert_eq!(reply["ok"], json!(true), "{reply}");
     // Told to the window, so it closes what runs there rather than refusing on sight of it.
@@ -4607,4 +4621,226 @@ fn a_denied_set_status_does_not_happen_and_says_why() {
         rows_for(&ws, "set-status hello"),
         vec![external("requested"), by_tervin("denied")]
     );
+}
+
+// ------------------------------------------------------------ launch-task (spec 040 T020)
+
+type Launches = Arc<Mutex<Vec<(std::path::PathBuf, String, String)>>>;
+
+impl Workspace {
+    /// Served with a launcher that records what it was asked and answers `answer`: no agent runs.
+    fn serve_launching(&self, answer: ctl::Launched) -> (Client, Launches) {
+        let asked: Launches = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&asked);
+        let deps = self.deps().launching(Arc::new(move |root, task, tool| {
+            seen.lock().unwrap_or_else(|e| e.into_inner()).push((
+                root.to_path_buf(),
+                task.to_string(),
+                tool.to_string(),
+            ));
+            answer.clone()
+        }));
+        ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
+        (Client::connect(), asked)
+    }
+
+    fn rule(&self, name: &str, pattern: rules_engine::Pattern, effect: rules_engine::Effect) {
+        self.state
+            .rules
+            .add_rule(rules_engine::PolicyRule::new(name, pattern, effect));
+    }
+}
+
+const TASK: &str = "task_0123456789abcdef";
+
+fn launch_rule() -> rules_engine::Pattern {
+    rules_engine::Pattern::Control {
+        request: format!("launch-task {TASK}"),
+    }
+}
+
+fn launch_task(client: &mut Client, task_id: &str) -> Value {
+    client.call(json!({ "verb": "launch-task", "task_id": task_id, "tool": "agent-x" }))
+}
+
+fn launched(asked: &Launches) -> Vec<(std::path::PathBuf, String, String)> {
+    asked.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[test]
+fn a_launch_task_without_a_rule_starts_nothing_and_holds_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (mut client, asked) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+
+    let reply = launch_task(&mut client, TASK);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let error = reply["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("match: control") && error.contains(&format!("launch-task {TASK}")),
+        "{reply}"
+    );
+    assert!(launched(&asked).is_empty(), "launched with no rule");
+    assert!(
+        ws.state.rules.pending_requests().is_empty(),
+        "a launch was put where the window could draw it"
+    );
+    assert_eq!(
+        rows_for(&ws, &format!("launch-task {TASK}")),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn a_command_rule_spelled_like_the_request_does_not_launch() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "A shell utility",
+        rules_engine::Pattern::Exact {
+            command: format!("launch-task {TASK}"),
+        },
+        rules_engine::Effect::Allow,
+    );
+    ws.rule(
+        "Any use of it",
+        rules_engine::Pattern::Program {
+            program: "launch-task".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let (mut client, asked) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+
+    let reply = launch_task(&mut client, TASK);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        launched(&asked).is_empty(),
+        "a command's rule launched an agent"
+    );
+}
+
+#[test]
+fn a_denied_launch_task_starts_nothing_and_says_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule("Allowed", launch_rule(), rules_engine::Effect::Allow);
+    ws.rule(
+        "No launches from outside",
+        rules_engine::Pattern::Program {
+            program: "launch-task".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let (mut client, asked) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+
+    let reply = launch_task(&mut client, TASK);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("No launches from outside"),
+        "{reply}"
+    );
+    assert!(launched(&asked).is_empty(), "a denied launch started");
+    assert_eq!(
+        rows_for(&ws, &format!("launch-task {TASK}")),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn an_allowed_launch_task_launches_through_the_launcher_as_the_external_actor() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule("Allowed", launch_rule(), rules_engine::Effect::Allow);
+    let (mut client, asked) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+
+    let reply = launch_task(&mut client, TASK);
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(reply["thread_id"], json!("thr_x"), "{reply}");
+    // In the project whose rules were read, resolved once so a link moved later cannot point
+    // the launch at another project, for this task, as the tool that asked.
+    assert_eq!(
+        launched(&asked),
+        vec![(
+            ws.state.project_root().canonicalize().unwrap(),
+            TASK.to_string(),
+            "agent-x".to_string()
+        )]
+    );
+    assert_eq!(
+        rows_for(&ws, &format!("launch-task {TASK}")),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+    // Another task is not covered by this task's rule.
+    let other = launch_task(&mut client, "task_other");
+    assert_eq!(other["ok"], json!(false), "{other}");
+    assert_eq!(launched(&asked).len(), 1);
+}
+
+#[test]
+fn a_launch_task_naming_a_malformed_id_is_refused_and_recorded() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "Allowed",
+        rules_engine::Pattern::Control {
+            request: "launch-task ../x".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let (mut client, asked) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+
+    for bad in ["../x", "", "task 1", &"t".repeat(65)] {
+        let reply = launch_task(&mut client, bad);
+        assert_eq!(reply["ok"], json!(false), "{bad:?}: {reply}");
+    }
+    assert!(launched(&asked).is_empty());
+    assert_eq!(
+        rows_for(&ws, "launch-task ../x"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn an_allowed_launch_that_failed_says_whether_an_agent_may_be_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule("Allowed", launch_rule(), rules_engine::Effect::Allow);
+    let action = format!("launch-task {TASK}");
+
+    let (mut client, _asked) =
+        ws.serve_launching(ctl::Launched::NotStarted("stale_preview".into()));
+    let reply = launch_task(&mut client, TASK);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let error = reply["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("stale_preview") && error.contains("Nothing was started"),
+        "{reply}"
+    );
+    assert_eq!(
+        rows_for(&ws, &action),
+        vec![
+            external("requested"),
+            by_tervin("allowed"),
+            external("requested"),
+            by_tervin("denied")
+        ]
+    );
+
+    ctl::apply(&ws.state, ws.deps(), false).expect("could not stop ctl.sock");
+    let (mut client, _asked) =
+        ws.serve_launching(ctl::Launched::Unsure("launch_persistence".into()));
+    let reply = launch_task(&mut client, TASK);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("may be running"),
+        "{reply}"
+    );
+    // Not recorded as refused: the agent may be running.
+    assert_eq!(rows_for(&ws, &action).last(), Some(&by_tervin("allowed")));
 }

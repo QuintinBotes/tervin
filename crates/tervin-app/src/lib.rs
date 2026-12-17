@@ -1244,6 +1244,7 @@ pub fn run() -> anyhow::Result<()> {
                 ctl::approval_resolved_emitter(handle.clone()),
             )
             .windowed(ctl::window_emitter(handle.clone(), Arc::clone(&ctl_state)))
+            .launching(ctl::task_launcher(handle.clone(), Arc::clone(&ctl_state)))
             .telling(ctl::requests_emitter(
                 handle.clone(),
                 ctl_state.store.clone(),

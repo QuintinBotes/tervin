@@ -1366,11 +1366,11 @@ impl AppState {
         for rule in stored_rules(&store, &mut notices) {
             rules.add_rule(rule);
         }
-        // A project's allow decides only while its file on disk still holds it and the
-        // person's approval is of those bytes, asked at the moment it would decide (#101).
+        // A project's allow decides only while its file on disk is the set the decision read
+        // and the person's approval is of those bytes, asked at the moment it would decide (#101).
         let vouch_store = store.clone();
-        rules.vouch_with(Arc::new(move |rule, ctx| {
-            crate::project_rules::vouches(&vouch_store, rule, ctx)
+        rules.vouch_with(Arc::new(move |rule, read, ctx| {
+            crate::project_rules::vouches(&vouch_store, rule, read, ctx)
         }));
 
         // Retention, applied at startup.
