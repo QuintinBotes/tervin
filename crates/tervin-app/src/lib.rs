@@ -43,6 +43,7 @@ pub mod host_plugins;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
+pub mod issues;
 pub mod knowledge;
 pub mod ledger;
 pub mod macos;
@@ -1471,6 +1472,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_gates_run,
             work::speckit_import,
             work::speckit_save_ticks,
+            work::speckit_issues,
+            work::speckit_issues_create,
             work::task_create,
             work::task_update,
             work::task_token_limit,

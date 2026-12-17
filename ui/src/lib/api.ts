@@ -6641,6 +6641,15 @@ export interface TaskCard {
   gates?: TaskGate[];
   /** Whether Tervin is running them now. */
   gates_running?: boolean;
+  /** The GitHub issue it was filed as, as GitHub was last read. */
+  issue?: TaskIssue | null;
+}
+
+/** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
+export interface TaskIssue {
+  number: number;
+  url: string;
+  closed: boolean;
 }
 
 /**
@@ -6764,6 +6773,55 @@ export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", {
  */
 export const speckitImport = (expectedProject: string, specId: string) =>
   invoke<SpeckitImported>("speckit_import", { expectedProject, specId });
+
+/** One issue the sheet shows and Create issues sends, exactly as shown. */
+export interface IssueDraft {
+  task_id: string;
+  t_id: string;
+  title: string;
+  body: string;
+  labels: string[];
+}
+
+/** What GitHub holds of a feature's Tasks, and the issues the rest would be filed as. */
+export interface IssuesView {
+  /** `owner/name` on github.com; null with `absent` saying why. */
+  repo: string | null;
+  absent: string | null;
+  /** Why `gh` could not read GitHub. Nothing is offered to send. */
+  problem: string | null;
+  drafts: IssueDraft[];
+  linked: { task_id: string; t_id: string; issue: TaskIssue }[];
+  /** Tasks whose line changed since the import, a sentence each. They are not filed. */
+  held_back: string[];
+  /** Labels the repository does not have, which are left off. */
+  labels_left_off: string[];
+  issues_read: number;
+}
+
+export interface IssuesCreated {
+  created: { task_id: string; t_id: string; issue: TaskIssue }[];
+  /** What stopped it, after the issues in `created`. */
+  problem: string | null;
+}
+
+/**
+ * Read, through the person's `gh`, which of a feature's Tasks are GitHub issues and in what
+ * state, and compose an issue for each of the rest. Sends nothing. `expectedProject` is
+ * checked as `taskCreate` checks it, before GitHub is asked.
+ */
+export const speckitIssues = (expectedProject: string, specId: string) =>
+  invoke<IssuesView>("speckit_issues", { expectedProject, specId });
+
+/**
+ * File the issues the sheet showed, through `gh`, each put to Tervin Rules as the person's own
+ * command. Refused, with nothing sent, where the host would now send anything else.
+ */
+export const speckitIssuesCreate = (
+  expectedProject: string,
+  specId: string,
+  shown: { repo: string; drafts: IssueDraft[] },
+) => invoke<IssuesCreated>("speckit_issues_create", { expectedProject, specId, shown });
 
 /** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
 export const speckitSaveTicks = (expectedProject: string, specId: string) =>

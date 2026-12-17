@@ -1447,6 +1447,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
+  "surfaces/specs/IssuesSheet.tsx": {
+    sites: false,
+    because:
+      "A sheet over one feature's issues. With nothing to file it says how many are already filed and offers no Create; that line is the whole answer, not an empty list.",
+  },
   "surfaces/specs/SpecFiles.tsx": { sites: true },
   "surfaces/specs/SpecsSurface.tsx": { sites: true },
   "components/ProjectInstructions.tsx": { sites: true },

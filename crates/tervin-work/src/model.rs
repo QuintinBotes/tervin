@@ -548,6 +548,15 @@ pub struct TaskPullRequest {
     pub state: PullRequestState,
 }
 
+/// The GitHub issue a spec-kit Task was filed as (spec 001 US3), and its state when GitHub was
+/// last read. A card draws it and nothing moves the card for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskIssue {
+    pub number: u32,
+    pub url: String,
+    pub closed: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PullRequestState {

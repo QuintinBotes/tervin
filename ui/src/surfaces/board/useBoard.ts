@@ -98,6 +98,8 @@ export interface BoardCardView {
   tokens: string | null;
   /** What it waits on, in the host's words, or null where it may start. */
   waitsOn: string | null;
+  /** "#9 closed on GitHub": its issue as GitHub was last read, or null where it has none. */
+  issue: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
   /**
@@ -884,6 +886,9 @@ export function useBoard(): BoardView {
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
+      issue: entry.issue
+        ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
+        : null,
       port: task.port === null ? null : `Port ${task.port}`,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),

@@ -6,7 +6,7 @@ of the built diff is `review-round1.md`; its findings and what was done with eac
 
 ## What the gate covers
 
-(a) **Board schema step 11** adds two tables, `integrations (kind, variable, last_test_at,
+(a) **Board schema step 12** (11 when reviewed, renumbered at the merge with spec 001) adds two tables, `integrations (kind, variable, last_test_at,
 last_test_words, last_test_ok)` and `notifications (id, event, channel, destination_host,
 posted_at, outcome, ok, thread_id, task_id)`. No column holds a secret: `variable` is a
 name (capitals, digits, `_`, at most 128; a pasted token has lower-case letters and is

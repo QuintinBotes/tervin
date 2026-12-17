@@ -66,10 +66,12 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 5: User Story 3 - Issues linked both ways (Priority: P2)
 
-- [ ] T014 [P] [US3] Failing unit tests in a new `crates/tervin-app/src/issues.rs`: `the_title_is_nnn_t_id_and_the_description`, `the_body_holds_the_line_verbatim_the_phase_the_story_and_its_test`, `blocked_by_is_written_only_for_a_dependency_with_a_known_number`, `the_trailer_is_read_back_by_the_parser`, `dedupe_needs_both_the_feature_number_and_the_t_id`, `a_second_features_t001_is_not_skipped`, `labels_are_speckit_the_feature_and_the_story`. Then the pure composition; named in `docs/ARCHITECTURE.md`.
-  - DEFERRED: pure composition whose only caller is T015, which is blocked on spec 015; built now it would be code no route reaches, and the `issue_number` column it would fill was left out of the reviewed design for the same reason.
-- [ ] T015 [US3] [BLOCKED: spec 015 T011] Failing tests against 015's loopback fixture, then "Create issues" sending one issue per Task with none through `tervin-connect`'s `create_issue`, behind a sheet naming `remote_web_url`'s destination and every body before anything is sent; `issue_number` recorded. `tervin-connect` does not exist.
-- [ ] T016 [US3] [BLOCKED: spec 015 T014] `an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move`, from 015's poll.
+- [x] T014 [P] [US3] Failing unit tests in a new `crates/tervin-app/src/issues.rs`: `the_title_is_nnn_t_id_and_the_description`, `the_body_holds_the_line_verbatim_the_phase_the_story_and_its_test`, `blocked_by_is_written_only_for_a_dependency_with_a_known_number`, `the_trailer_is_read_back_by_the_parser`, `dedupe_needs_both_the_feature_number_and_the_t_id`, `a_second_features_t001_is_not_skipped`, `labels_are_speckit_the_feature_and_the_story`. Then the pure composition; named in `docs/ARCHITECTURE.md`.
+  - Done 2026-12-17 (`feat-001-008`): `crates/tervin-app/src/issues.rs` with the seven tests named here, watched failing against stubs. Named in `docs/ARCHITECTURE.md`. Its caller is T015.
+- [x] T015 [US3] [was BLOCKED: spec 015 T011; T040 moved GitHub to `gh`] Failing tests against 015's loopback fixture, then "Create issues" sending one issue per Task with none through `tervin-connect`'s `create_issue`, behind a sheet naming `remote_web_url`'s destination and every body before anything is sent; `issue_number` recorded. `tervin-connect` does not exist.
+  - Done 2026-12-17 (`feat-001-008`) through the person's `gh`, as T040 decided: `speckit_issues` reads the repository's issues and labels and composes the rest, `speckit_issues_create` sends what the sheet showed (refused, sending nothing, where the host would now send anything else), one `gh issue create` per issue, each through Rules and recorded as the person's Run. The number is on the board's `task_issues` table (schema step 11), not a column on `tasks`. Tests in `crates/tervin-app/tests/speckit_issues.rs` against a recording `gh`, and `the_issue_sheet_names_the_destination_and_every_body_and_sends_what_it_showed` in `specs.files.dom.test.tsx`. A label the repository lacks is left off and named in the sheet rather than created.
+- [x] T016 [US3] [was BLOCKED: spec 015 T014] `an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move`, from 015's poll.
+  - Done 2026-12-17 (`feat-001-008`), from the sheet's read rather than a poll (nothing runs on a timer): the test of that name in `speckit_issues.rs` and in `board.dom.test.tsx`. The card draws "#9 closed on GitHub" and nothing moves it.
 - [ ] T017 [US3] [BLOCKED: spec 013 T033] Launchpad's "Make a Task" files through US6's `task_file` with the issue number recorded; nothing is sent on that path.
   - BLOCKED as written. Also needs T031, DEFERRED.
 
@@ -83,14 +85,15 @@ caller is a `[UI: after 048 phase N]` task commits with it.
   - Done 2026-12-10 (`feat-factory`): the fifth moment. The actor is `Trigger`, named for the check, because nothing here is a tool reporting on itself; a check Rules or a person refused is a Run that says so.
 - [x] T020 [US4] Failing test in `crates/tervin-app/tests/factory_loop.rs`: `send_back_from_a_failed_gate_composes_a_context_bundle_from_its_findings`, and, for a Task whose Thread is gone, `the_note_is_written_and_the_card_returns_to_ready_for_agent`. Then Send back from a stopped gate through spec 028's `ContextBundle`.
   - Done 2026-12-10 (`feat-factory`) as a note a person reads and changes, sent through the Send back a verdict already has, rather than spec 028's `ContextBundle`: that bundle opens a new Thread, and Send back goes to the one whose work it was, or is kept for the next launch.
-- [ ] T021 [US4] Failing test `a_feature_reaches_a_merged_branch_without_leaving_tervin_on_a_fake_host_and_fake_gates` in `crates/tervin-app/tests/factory_loop.rs` (SC-001, SC-002): the ACP fixture peer over a real pipe, the card walking Backlog to done through `in_progress` and `in_review`, Approve squashing as `task_verdict` does today, and one Ledger row per step with its observer. When spec 013's queue lands, the same test goes through it.
-  - DEFERRED: the whole walk in one test. Its parts are in `speckit.rs` and `factory_loop.rs` under `crates/tervin-app/tests/`.
+- [x] T021 [US4] Failing test `a_feature_reaches_a_merged_branch_without_leaving_tervin_on_a_fake_host_and_fake_gates` in `crates/tervin-app/tests/factory_loop.rs` (SC-001, SC-002): the ACP fixture peer over a real pipe, the card walking Backlog to done through `in_progress` and `in_review`, Approve squashing as `task_verdict` does today, and one Ledger row per step with its observer. When spec 013's queue lands, the same test goes through it.
+  - Done 2026-12-17 (`feat-001-008`): the walk in one test, every step through the functions the window calls: `speckit::import`, `preview_launch` and `attempt_launch` on a Python ACP peer over a real pipe that commits the line's work, `gates::run`, then `give_verdict` Approve squashing onto `main`. It asserts the Task's Runs (the launch's and the check's, the check's actor `Trigger`) and one verdict row. It passed on first run against the built code; its first failure was the test's own second prompt to a peer the launch had already prompted. Not covered: the move to In review is the test's, as a person's drag is, and 013's queue does not exist.
 - [x] T022 [US4] [UI: after 048 phase 4] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_gate_row_draws_the_tools_result_as_the_tools_beside_what_tervin_observed`, `a_stopped_card_names_the_gate_and_offers_send_back`, `card_meta_draws_each_element_only_when_measured`. Then the gate rows on 048's card.
   - Done 2026-12-10 (`feat-factory`).
 - [x] T023 [US4] [UI: after 048 phase 6] Failing test `the_gate_list_is_ordered_and_each_row_says_whether_its_tool_was_found` in `ui/src/surfaces/settings/settings.dom.test.tsx`; the per-project gate list in Settings, Advanced.
   - Done 2026-12-10 (`feat-factory`): Settings, Advanced, Checks.
 - [ ] T024 [US4] [BLOCKED: spec 002] The route sentence before the launch. 002 is unbuilt.
-- [ ] T025 [US4] [BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
+- [x] T025 [US4] [was BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
+  - Done by spec 008, found 2026-12-17: a Task's launch runs in a container where the preview's Plan says so and its probe allows it (`67d6e5dd`, 008 T019, T020, T032), recorded on the Task (`a_container_launch_is_recorded_on_the_task_as_a_container_launch` in `crates/tervin-work/src/store.rs`; `a_container_launch_is_refused_with_the_probes_sentence_when_the_probe_says_no` and `a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch` in `tests/task_launch.rs`). Nothing in this spec adds to it; a Claude profile is still not offered a container (008 T027).
 - [ ] T026 [US4] [BLOCKED: spec 013 T015] Approve hands the branch to 013's merge queue, and the PR is 013 US5's.
 - [ ] T027 [US4] [BLOCKED: specs 018, 019, 020, 021, 022] Each tool's own gate kind (Orbit, Warden, review-voice, Unknot, circuit breaker) with its own result shape; until each lands, a tool is a `tool` gate whose exit and first line are all Tervin reads, and its row says "reported".
 
@@ -98,8 +101,9 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 7: User Story 5 - Spec-kit commands on every host (Priority: P2)
 
-- [ ] T028 [US5] Failing tests in `crates/tervin-app/tests/task_launch.rs`: `a_thread_launched_on_a_features_task_carries_specify_feature_directory_and_no_persist`, `a_task_from_tervin_specs_carries_neither`, `no_feature_json_exists_after_the_thread_ends`. Then the two variables in `LaunchConfig.env` from `task_launch` in `work.rs` (FR-009); Tervin never runs `specify workflow run`.
+- [x] T028 [US5] Failing tests in `crates/tervin-app/tests/task_launch.rs`: `a_thread_launched_on_a_features_task_carries_specify_feature_directory_and_no_persist`, `a_task_from_tervin_specs_carries_neither`, `no_feature_json_exists_after_the_thread_ends`. Then the two variables in `LaunchConfig.env` from `task_launch` in `work.rs` (FR-009); Tervin never runs `specify workflow run`.
   - DEFERRED: taken out after review round 2 (B5: the checkout Tervin would check and the root spec-kit resolves `SPECIFY_FEATURE_DIRECTORY` against can differ, for a project below the repository root or a profile setting `SPECIFY_INIT_DIR`). `LaunchConfig.env` is unchanged.
+  - Done 2026-12-17 (`feat-001-008`), with B5 closed by naming the directory absolutely: spec-kit uses an absolute `SPECIFY_FEATURE_DIRECTORY` as it is (`.specify/scripts/bash/common.sh`, "Normalize relative paths"), so the root it resolves no longer matters. `crate::speckit::launch_env`, set in `attempt_launch` only where `specs/<feature>` is a directory with no link on the way in the launch checkout (round 1's P2), not for a container launch and not where the profile sets a `SPECIFY_FEATURE_*` itself. The three tests named here plus `a_feature_directory_that_is_a_link_in_the_launch_checkout_carries_neither`, in `tests/task_launch.rs`; `no_feature_json_exists_after_the_thread_ends` runs spec-kit's own `check-prerequisites.sh` with a `SPECIFY_INIT_DIR` pointing elsewhere.
 - [ ] T029 [US5] [BLOCKED: spec 003] A Muse Thread with `--trust-workspace` passed only after the workspace's `.agents/`, `.muse/hooks.json` and `AGENTS.md` bytes were consented. No Muse adapter exists.
 - [ ] T030 [US5] [BLOCKED: spec 004 US3] The spec-kit skills per host in Settings' inventory, each as that host reports it. 004 has a spec only.
 
@@ -127,11 +131,13 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 - [ ] T035 [BLOCKED: spec 032] The open question row's answer lands in 032's decision record. Until then a resolution is the `## Clarifications` bullet a person writes.
 - [ ] T036 [BLOCKED: spec 019 and 023 US1] Traceability's test hop (`R -> C -> Task -> test`) and its tags "Met", "Open", "Observed passing".
-- [ ] T037 [BLOCKED: spec 005 T018] The Role select in the New task sheet draws 005's `RoleTile`; until then the Role's name.
-  - BLOCKED as written. Also needs T032, DEFERRED.
-- [ ] T038 [BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.
-- [ ] T039 Use the loop on this repository (FR-013): import this tree's own `specs/` once T009 lands, and record what was imported and what was not in `specs/001-factory-pipeline/seen.md`.
+- [x] T037 [was BLOCKED: spec 005 T018] The Role select in the New task sheet draws 005's `RoleTile`; until then the Role's name.
+  - Done 2026-12-17 (`feat-001-008`): each Role row in the New task sheet's Role select draws its `RoleTile` before its name, and a Role with no glyph draws its name alone (`the_role_select_draws_each_roles_tile_beside_its_name` in `newtask.dom.test.tsx`).
+- [x] T038 [was BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.
+  - Done by spec 012 T010 (`718dba81`), found 2026-12-17: the Specs view draws a Role per proposed row and files each with its `roleId`. This spec adds nothing to it.
+- [x] T039 Use the loop on this repository (FR-013): import this tree's own `specs/` once T009 lands, and record what was imported and what was not in `specs/001-factory-pipeline/seen.md`.
   - DEFERRED: needs T009; nothing imports. The parser's reading of this tree is held by T005's test.
+  - Done 2026-12-17 (`feat-001-008`): every feature of this tree imported once through `speckit::import` into a board in memory, and a second import filed nothing; `seen.md` records what was filed, what was not and why. The launch, checks and Approve on this repository are a live run and were not done.
 
 ---
 
