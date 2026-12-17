@@ -926,3 +926,26 @@ describe("The Ledger surface", () => {
   });
 
 });
+
+describe("what the check names (spec 016 E9)", () => {
+  it("an_intact_check_names_the_head_hash_and_says_the_tail_cannot_be_proven_present", async () => {
+    vi.spyOn(api, "ledgerVerify").mockResolvedValue({
+      result: "intact", checked: 3, head: { seq: 3, hash: "3f9a2c1" + "0".repeat(57) },
+    });
+    const container = await show([row()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="ledger-check"]')!);
+    });
+    const said = await waitFor(() => container.querySelector('[data-testid="ledger-intact"]')!.textContent);
+    expect(said).toContain("row 3");
+    expect(said).toContain("3f9a2c1");
+    expect(said).toMatch(/cut from the end together with the ledger's record of its end could not be told/);
+  });
+
+  it("each_entry_draws_the_first_seven_of_its_hash", async () => {
+    const container = await show([row({ id: "one", seq: 1, hash: "b7e01d4" + "f".repeat(57) })]);
+    const seal = rows(container)[0]!.querySelector('[data-slot="seal"]')!;
+    expect(seal.textContent).toBe("b7e01d4");
+    expect(seal.getAttribute("title")).toContain("b7e01d4" + "f".repeat(57));
+  });
+});

@@ -565,11 +565,13 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
         }
         "tervin_verify_ledger" => {
             let said = match store.verify_ledger() {
-                Ok(block_engine::run::Verification::Intact { checked }) => format!(
-                    "Intact. {checked} row(s) checked; every seal agrees with the row \
+                Ok(block_engine::run::Verification::Intact { checked, head }) => format!(
+                    "Intact. {checked} row(s) checked{}; every seal agrees with the row \
                      before it, and the last row is the end the ledger recorded. \
                      Tamper-evident, not signed: \
-                     anything that can write Tervin's database can also recompute the chain."
+                     anything that can write Tervin's database can also recompute the chain.",
+                    head.map(|head| format!(", up to row {} with seal {}", head.seq, head.hash))
+                        .unwrap_or_default()
                 ),
                 Ok(block_engine::run::Verification::Broken {
                     checked,

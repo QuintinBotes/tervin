@@ -1959,7 +1959,11 @@ export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdo
  * hundreds of problems and bury the only one anybody can act on.
  */
 export type LedgerVerification =
-  | { result: "intact"; checked: number }
+  /**
+   * `head` is the last row walked, null for an empty ledger. Since #155 it is also the end
+   * the ledger recorded; rows cut together with that record still cannot be told apart.
+   */
+  | { result: "intact"; checked: number; head?: { seq: number; hash: string } | null }
   | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string }
   /**
    * A row whose seal cannot decide, which is not a row that failed its seal.
@@ -2899,6 +2903,8 @@ export const rulesResolve = (requestId: string, outcome: Record<string, unknown>
     command: string | null;
     origin?: number | null;
     notice?: string | null;
+    /** On a denial: whether its audit row was written (spec 016 E9). */
+    recorded?: boolean;
   }>("rules_resolve", {
     requestId,
     outcome,
@@ -2975,6 +2981,18 @@ export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
 
 /** A Stop pressed in the menu bar extra has settled, `{ threadId }`, success or failure. */
 export const THREAD_STOPPED_EVENT = "menu://thread-stopped";
+
+/**
+ * The approved `decided` row's detail when a fingerprint confirmed it: the host's
+ * `commands::TOUCH_ID_CONFIRMED`, word for word. Read only on an approved row Tervin decided.
+ */
+export const TOUCH_ID_CONFIRMED = "Confirmed with Touch ID before it was put through.";
+
+/** Whether a fingerprint confirmed this decision, as its row records it. */
+export function touchIdConfirmed(row: AuditRecord): boolean {
+  return row.phase === "decided" && row.decision === "approved" && row.authority === "tervin"
+    && row.detail === TOUCH_ID_CONFIRMED;
+}
 
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
@@ -3542,6 +3560,22 @@ export const driveStop = (previewId: number) =>
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");
+
+/** One pane the daemon owns, from `daemon_status`. */
+export interface DaemonPane {
+  pane_id: string;
+  alive: boolean;
+}
+
+/**
+ * Whether the daemon answers now: `reachable` only after a pane list came back, on a
+ * connection of the probe's own. `no_daemon` is a window that owns its own PTYs.
+ */
+export type DaemonStatus =
+  | { kind: "no_daemon"; reason: string }
+  | { kind: "daemon"; socket: string; reachable: boolean; panes: DaemonPane[]; error: string | null };
+
+export const daemonStatus = () => invoke<DaemonStatus>("daemon_status");
 
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });

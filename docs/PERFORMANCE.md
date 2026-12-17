@@ -1874,9 +1874,10 @@ finished rows leave the live grid**, so only the running Block is in it. `term.c
 the only call in xterm's public surface that removes scrollback, and it is what the
 prototype uses.
 
-Three files are the whole of it and nothing in the shipped tree imports them:
-`ui/src/terminal/wellc.ts` reads the buffer, `ui/src/terminal/WellColumn.tsx` draws the
-column, and `ui/src/terminal/wellc-probe.ts` is the instrument. The six scenarios are the
+Three files were the whole of it: `ui/src/terminal/wellc.ts` reads the buffer,
+`ui/src/terminal/WellColumn.tsx` drew the column, and `ui/src/terminal/wellc-probe.ts` was the
+instrument. The last two were deleted with spec 049 (`16c465d2`); `wellc.ts` stayed, as the
+reader the command cards take their rows through. The numbers below are kept as measured. The six scenarios are the
 second `describe` in `tests/e2e/well.e2e.ts`, beside form A's, so the two forms were read on
 one machine, on one commit, in one run.
 
@@ -2205,3 +2206,13 @@ looks like. A board a person has filled by hand holds far fewer than 10,000 of e
   measured; the lock is held for the read's duration above, no longer.
 - **An idle machine.** Both runs were on a loaded one, so the medians are an upper estimate of
   what this read costs alone, and nothing here says by how much.
+
+## Frames, as Diagnostics counts them (spec 016)
+
+Diagnostics' Renderer card says how many frames the terminal drew in the last second and how
+many were late. Every pane's `term.onRender` asks for one animation frame, and that frame's
+timestamp goes to `ui/src/lib/framesample.ts`, which keeps its counts outside React; the card
+reads and clears them once a second. A frame is late when its gap is over twice the mean gap
+of the first second of drawing; a gap over a second is the output pausing and starts a new
+run. With nothing drawn the card says "Idle, nothing to measure." No number is recorded here
+yet: jsdom cannot paint, so the count is read in the real window (016 T078), not by a test.

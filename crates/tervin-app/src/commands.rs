@@ -4412,6 +4412,7 @@ pub fn resolve_request(
     //
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
+    let mut touch_id = false;
     if let Some(request) = pending_request(state, &id) {
         // An answer a once-only request does not take is refused before anyone is asked
         // for a fingerprint: confirming an answer that cannot be put through would ask
@@ -4422,8 +4423,9 @@ pub fn resolve_request(
                 return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
             }
         }
-        if let Some(refusal) = confirm_high_risk(state, &request, &outcome) {
-            return refusal;
+        match confirm_high_risk(state, &request, &outcome) {
+            Ok(confirmed) => touch_id = confirmed,
+            Err(refusal) => return refusal,
         }
     }
 
@@ -4451,6 +4453,7 @@ pub fn resolve_request(
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
                 risk: serde_json::to_string(&request.risk).ok(),
+                detail: touch_id.then(|| TOUCH_ID_CONFIRMED.to_string()),
                 call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
@@ -4583,7 +4586,7 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let recorded = state.recorder.start(move |rows| rows.audit(row));
+            let recorded = state.recorder.start(move |rows| rows.record(row).is_ok());
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
@@ -4593,15 +4596,21 @@ pub fn resolve_request(
                     reason: reason.clone(),
                 },
             );
-            // Delivered already, so whether its row was written changes nothing here.
-            let _ = recorded.wait();
+            // Delivered already, so whether its row was written changes nothing here but
+            // what the window may say about it: "recorded in the audit" only when it was.
+            let recorded = recorded.wait() == Some(true);
             state.blocks.events.approval_answered(
                 request_id,
                 "denied",
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("denied", None, None)
+            return serde_json::json!({
+                "result": "denied",
+                "command": null,
+                "origin": null,
+                "recorded": recorded,
+            });
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The request is gone, answered with an edit; whatever the edit raises is its own.
@@ -4666,10 +4675,14 @@ pub const ONCE_ONLY: &str = "once_only";
 /// forever.
 pub const UNAVAILABLE: &str = "unavailable";
 
+/// The approved `decided` row's detail when the sensor confirmed it (spec 016 E9). An
+/// approved row carries no other detail; `api.ts` holds the same sentence, read only there.
+pub const TOUCH_ID_CONFIRMED: &str = "Confirmed with Touch ID before it was put through.";
+
 /// Ask for a fingerprint where the user has asked to be asked, and refuse the resolution
-/// if one does not arrive.
+/// if one does not arrive. `Ok(true)` is a confirmed fingerprint, `Ok(false)` nothing asked.
 ///
-/// `None` means carry on and `Some(answer)` means stop — and stopping is deliberately the
+/// `Ok` means carry on and `Err(answer)` means stop — and stopping is deliberately the
 /// *only* thing this can do besides nothing. It cannot approve, it cannot deny, and it
 /// cannot record: a security check that could resolve a request in its own right would be
 /// the second decision path that [`resolve_request`] exists to prevent.
@@ -4686,25 +4699,25 @@ fn confirm_high_risk(
     state: &Arc<AppState>,
     request: &ApprovalRequest,
     outcome: &ApprovalOutcome,
-) -> Option<serde_json::Value> {
+) -> std::result::Result<bool, serde_json::Value> {
     use crate::macos::touch_id::{self, Gate, Verdict};
 
     // `touch_id::gate` never asks for a denial, and reading the setting to find that out
     // could hold one up behind whoever has the database.
     if matches!(outcome, ApprovalOutcome::Deny { .. }) {
-        return None;
+        return Ok(false);
     }
 
     match touch_id::gate(&touch_id_requirement(state), request, outcome) {
-        Gate::Proceed => None,
-        Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
+        Gate::Proceed => Ok(false),
+        Gate::Refuse(why) => Err(not_confirmed(UNAVAILABLE, why)),
         Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
-            Verdict::Confirmed => None,
-            Verdict::Refused(why) => Some(not_confirmed(
+            Verdict::Confirmed => Ok(true),
+            Verdict::Refused(why) => Err(not_confirmed(
                 UNCONFIRMED,
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
-            Verdict::Unavailable(why) => Some(not_confirmed(
+            Verdict::Unavailable(why) => Err(not_confirmed(
                 UNAVAILABLE,
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
@@ -8921,6 +8934,14 @@ pub struct ShellEnvironment {
     /// answers is "which build am I running", which somebody who compiled this tree
     /// themselves has no other way to ask.
     pub version: String,
+}
+
+/// Whether the daemon answers now (spec 016 E7). Read-only, on a connection of its own:
+/// [`crate::state::probe_daemon`]. A window that owns its own PTYs answers `no_daemon`.
+#[tauri::command]
+pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::state::DaemonStatus> {
+    let shared = state.inner().clone();
+    blocking(move || Ok(shared.terminals.daemon_status())).await
 }
 
 #[tauri::command]

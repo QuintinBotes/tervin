@@ -13,6 +13,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
@@ -372,5 +374,35 @@ describe("the project's policy file", () => {
     const whose = await view.findByTestId("settings-rule-project:policy.yaml#1@/p-whose");
     expect(whose.textContent).toBe("Project p");
     expect(within(view.getByTestId("settings-rule-project:policy.yaml#1@/p")).queryAllByRole("button")).toEqual([]);
+  });
+});
+
+describe("the audit log (spec 016 E9)", () => {
+  const decided = (over: Partial<api.AuditRecord>): api.AuditRecord => ({
+    id: "a1", ts: "2026-12-17T10:00:00Z", thread_id: "t1", actor: "user", action: "sudo ls",
+    phase: "decided", decision: "approved", authority: "tervin", scope: "once", risk: null, detail: null,
+    ...over,
+  });
+
+  it("the_window_reads_the_sentence_the_host_writes", () => {
+    const root = [".", ".."].map((up) => resolve(process.cwd(), up)).find((dir) => {
+      try { return readFileSync(resolve(dir, "crates/tervin-app/src/commands.rs")).length > 0; } catch { return false; }
+    })!;
+    const host = readFileSync(resolve(root, "crates/tervin-app/src/commands.rs"), "utf8");
+    expect(host).toContain(`pub const TOUCH_ID_CONFIRMED: &str = "${api.TOUCH_ID_CONFIRMED}";`);
+  });
+
+  it("touch_id_is_named_only_where_the_decided_row_records_it", async () => {
+    vi.mocked(api.auditRecent).mockResolvedValue([
+      decided({ id: "confirmed", detail: api.TOUCH_ID_CONFIRMED }),
+      decided({ id: "plain" }),
+      // A denial whose reason happens to read the same: no fingerprint was asked for it.
+      decided({ id: "denied", decision: "denied", scope: null, detail: api.TOUCH_ID_CONFIRMED }),
+    ]);
+    const view = await open();
+    await waitFor(() => expect(view.getAllByText("sudo ls")).toHaveLength(3));
+    const marks = view.getAllByTestId("audit-touch-id");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.textContent).toBe("Touch ID");
   });
 });

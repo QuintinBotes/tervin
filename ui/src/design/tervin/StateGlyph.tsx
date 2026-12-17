@@ -57,6 +57,8 @@ const STATES = {
   connected: { icon: Check, word: "glyph.connected", tone: "good" },
   ownedHere: { icon: Square, word: "glyph.ownedHere", tone: "quiet" },
   lost: { icon: Unplug, word: "glyph.lost", tone: "bad" },
+  // The daemon did not answer a pane list just now: Diagnostics' own question failed.
+  unreachable: { icon: Unplug, word: "glyph.unreachable", tone: "bad" },
 } as const satisfies Record<string, Drawn>;
 
 /** A named state, or a process's exit status, which carries its own number. */
