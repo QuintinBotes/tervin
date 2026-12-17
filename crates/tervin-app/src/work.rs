@@ -490,13 +490,7 @@ pub struct SpecSummary {
 }
 
 /// One acceptance criterion, as the checklist item the file holds.
-#[derive(Debug, Clone, Serialize)]
-pub struct SpecCriterion {
-    pub text: String,
-    pub met: bool,
-    /// The test the item named, where it named one.
-    pub test_name: Option<String>,
-}
+pub use tervin_core::work::SpecCriterion;
 
 /// One open question, joined to the resolution the board holds for it.
 ///
@@ -3405,15 +3399,7 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         // was parsed and hashed have to be one document.
         text: snapshot.text.clone().unwrap_or_default(),
         requirements: parsed.requirements.clone(),
-        criteria: parsed
-            .criteria
-            .iter()
-            .map(|c| SpecCriterion {
-                text: c.text.clone(),
-                met: c.met,
-                test_name: c.test_name.clone(),
-            })
-            .collect(),
+        criteria: parsed.criteria.clone(),
         questions,
         constraints: parsed.constraints.clone(),
         decisions: parsed.decisions.clone(),

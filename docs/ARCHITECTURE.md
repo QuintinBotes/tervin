@@ -193,7 +193,9 @@ goes.
 
 `tervin-core/src/work.rs` is the vocabulary phase 3's work model compiles against: `SpecId`,
 `TaskId` and `RoleId`, prefixed ids in the shape `ids.rs` already uses; `SpecStatus`;
-`ExecutionMode`; `Isolation`; `GateKind`; `Verdict`. `TaskId` is the plain name because phase 3
+`ExecutionMode`; `Isolation`; `GateKind`; `Verdict`; and `SpecCriterion` and `Requirement`, a
+Spec file's criterion and requirement lines with the ids spec 023's `C1:` and `R1:` give them, here
+because `tervin-work` builds the traceability rows from them and reads no other crate. `TaskId` is the plain name because phase 3
 retired the terminal surface that noun used to belong to; the progress row a background walk or
 a retention prune leaves in the window kept the name `BackgroundTaskId` in `ids.rs`, and it is a
 different thing before it is a different word, durable and moved through a legal-transition

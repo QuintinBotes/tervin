@@ -312,6 +312,30 @@ pub struct ThreadRole {
     pub tools: Option<std::collections::BTreeSet<ToolKind>>,
 }
 
+/// One acceptance criterion as a Spec's file writes it (spec 023).
+///
+/// Here rather than in `block-engine`, because `tervin-work` builds the traceability rows from
+/// it and depends on this crate alone. `id` and `req_refs` are read from the optional `C1:`
+/// prefix and `(for: R1)` parenthetical; an unmarked line leaves them empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecCriterion {
+    pub id: Option<String>,
+    pub text: String,
+    pub met: bool,
+    /// The test the item named, where it named one.
+    pub test_name: Option<String>,
+    /// The requirement ids its `(for: ...)` names, upper-cased.
+    #[serde(default)]
+    pub req_refs: Vec<String>,
+}
+
+/// One requirement line of a Spec, with the id an `R1:` prefix gave it (spec 023).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Requirement {
+    pub id: Option<String>,
+    pub text: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -60,7 +60,7 @@ pub use notebook::Notebook;
 pub use query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
 pub use run::{verify, Actor, Gate, Outcome, Run, SealedRun, Verification, GENESIS};
 pub use saved::{Parameter, SavedCommand};
-pub use spec_file::{Criterion, Frontmatter, ParsedSpec, Question};
+pub use spec_file::{Frontmatter, ParsedSpec, Question, Requirement, SpecCriterion};
 pub use store::{
     AuditRecord, FileAttribution, PromptFilter, PromptHit, RecordedSetting, Store, StoreError,
     UnclassifiedRuntime,

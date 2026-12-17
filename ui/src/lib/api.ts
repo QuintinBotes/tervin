@@ -5893,6 +5893,10 @@ export interface SpecCriterion {
   met: boolean;
   /** The test the item named, where it named one. */
   test_name: string | null;
+  /** The `C1:` the line opens with, where it carries one (spec 023). */
+  id?: string | null;
+  /** The requirement ids its `(for: ...)` names (spec 023). */
+  req_refs?: string[];
 }
 
 /** One open question, joined to the resolution the board holds for it. */

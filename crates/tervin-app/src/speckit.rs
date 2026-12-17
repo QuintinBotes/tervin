@@ -145,6 +145,7 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
                 text: format!("{}: {}", line.id, line.text),
                 met: false,
                 test_name: None,
+                ..SpecCriterion::default()
             })
             .collect(),
         questions: feature
