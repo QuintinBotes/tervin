@@ -234,6 +234,10 @@ pub struct Sidecars {
     tell: Mutex<Option<Tell>>,
     /// Two socket workers must not send an older snapshot after a newer one.
     publishing: Mutex<()>,
+    /// Entries a new start replaced while their group was still ending: quit must reach them too.
+    retiring: Mutex<Vec<Arc<Shared>>>,
+    /// Set when quit begins; nothing starts after it.
+    quitting: AtomicBool,
     /// Run just before the last check a spawn makes, for a test.
     #[allow(clippy::type_complexity)]
     before_spawn: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -296,7 +300,9 @@ impl Sidecars {
 
     /// End every sidecar, waiting up to [`GRACE`] for each group to go before killing it.
     pub fn stop_all(&self, why: &str) {
-        let all: Vec<Arc<Shared>> = self.table.lock().values().cloned().collect();
+        self.quitting.store(true, Ordering::SeqCst);
+        let mut all: Vec<Arc<Shared>> = self.table.lock().values().cloned().collect();
+        all.extend(self.retiring.lock().iter().cloned());
         for shared in &all {
             end(shared, why);
         }
@@ -373,6 +379,9 @@ fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
 }
 
 /// The open project's sidecars, each with where it stands and what it is waiting on.
+/// A held start, on its row: where to answer it.
+const WAITING: &str = "Waiting for your answer on the approval sheet.";
+
 pub fn list(state: &AppState) -> SidecarList {
     let read = read(state);
     let unmet = unmet(state, &read);
@@ -387,11 +396,7 @@ pub fn list(state: &AppState) -> SidecarList {
             let life = shared.as_ref().map(|s| s.life.lock().clone());
             let (running, note, stopped) = match life {
                 None => (false, "Not started.".to_string(), None),
-                Some(Life::Waiting(_)) => (
-                    false,
-                    "Waiting for your answer on the approval sheet.".to_string(),
-                    None,
-                ),
+                Some(Life::Waiting(_)) => (false, WAITING.to_string(), None),
                 Some(Life::Starting) => (true, "Starting.".to_string(), None),
                 Some(Life::Running) => (true, "Running.".to_string(), None),
                 Some(Life::Restarting(at)) => (
@@ -407,6 +412,10 @@ pub fn list(state: &AppState) -> SidecarList {
                 Some(Life::Stopped(why)) => (false, why.clone(), Some(why)),
             };
             let mut unmet = unmet.clone();
+            // Held on the sheet: a second Start would only ask the same question again.
+            if let Some(Life::Waiting(_)) = shared.as_ref().map(|s| s.life.lock().clone()) {
+                unmet.push(WAITING.to_string());
+            }
             // No login-shell probe for a listing: it is drawn without a press.
             let files = match launch(&read.root, declared, false) {
                 Ok(launch) => launch.files,
@@ -735,6 +744,9 @@ fn seal(
 ///
 /// Returns at once: a held launch waits on its own thread, so the window is never blocked.
 pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started, String> {
+    if state.sidecars.quitting.load(Ordering::SeqCst) {
+        return Err("Tervin is quitting, so nothing was started.".into());
+    }
     let (read, declared, launch) = ready(state, name, shown)?;
     let refuse = |why: String| {
         replace(
@@ -951,6 +963,10 @@ fn replace(state: &AppState, shared: Arc<Shared>) {
         .insert(shared.name.clone(), shared);
     if let Some(old) = old {
         end(&old, "Replaced by a new start.");
+        let mut retiring = state.sidecars.retiring.lock();
+        retiring.retain(|r| *r.group.lock() != 0);
+        retiring.push(Arc::clone(&old));
+        drop(retiring);
         if old.session.lock().group.is_some() {
             state.sidecars.publish(|| state.project_root());
         }
@@ -1214,7 +1230,11 @@ fn exited(pid: i32) -> bool {
     #[cfg(not(target_os = "macos"))]
     // SAFETY: waitid filled it for a child event, or left it zeroed.
     let found = unsafe { info.si_pid() };
-    answered != 0 || found != 0
+    if answered != 0 {
+        // Interrupted is not exited: ask again on the next turn of the loop.
+        return std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR);
+    }
+    found != 0
 }
 
 fn nonce() -> Result<String, String> {

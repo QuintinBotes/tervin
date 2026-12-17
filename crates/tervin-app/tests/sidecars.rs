@@ -1500,3 +1500,45 @@ fn a_held_request_from_a_sidecar_that_has_exited_is_not_sent_when_approved() {
     assert!(status.to_string().contains("no longer running"), "{status}");
     project.reap();
 }
+
+#[test]
+fn once_tervin_is_quitting_no_sidecar_starts() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ONE);
+    project.control_on();
+    project.allow_bin();
+    project.consent();
+    project
+        .state
+        .sidecars
+        .stop_all("Stopped because Tervin quit.");
+    let refused = project.start("marker").expect_err("started while quitting");
+    assert!(refused.contains("quitting"), "{refused}");
+    std::thread::sleep(GRACE);
+    assert!(project.read("started").is_empty());
+}
+
+#[test]
+fn a_held_start_is_not_offered_again_and_says_where_to_answer() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ONE);
+    project.control_on();
+    project.consent();
+    project.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Ask about markers",
+        rules_engine::Pattern::Prefix {
+            prefix: "bin/marker.sh".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    ));
+    let Ok(Started::Held { .. }) = project.start("marker") else {
+        panic!("held for the person");
+    };
+    let row = project.row("marker");
+    assert!(
+        row.unmet.iter().any(|u| u.contains("approval sheet")),
+        "{:?}",
+        row.unmet
+    );
+    project.reap();
+}
