@@ -24,8 +24,8 @@ use crate::board_rules::{
 use crate::model::{
     mint_id, note_text, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MemoryNote,
     MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, Role, RoleGlyph, Spec,
-    SpecQuestion, Task, TaskGate, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord,
-    MOST_PROPOSED,
+    SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts,
+    VerdictRecord, MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -38,7 +38,7 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Ten since spec 038's `roles.skills`, and it is its own number rather than a continuation of
+/// Eleven since spec 001's `task_issues`, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
@@ -55,7 +55,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 /// What one numbered step does.
 ///
@@ -247,6 +247,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (8, Upgrade::Shaped(roles_and_limits_step)),
     (9, Upgrade::Shaped(memory_notes_step)),
     (10, Upgrade::Shaped(roles_skills_step)),
+    (11, Upgrade::Shaped(task_issues_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -384,6 +385,22 @@ fn memory_notes_step(conn: &Connection) -> Result<()> {
 /// Spec 038 lets a Role name skills. Every Role written before it named none.
 fn roles_skills_step(conn: &Connection) -> Result<()> {
     add_column_if_missing(conn, "roles", "skills", "TEXT NOT NULL DEFAULT '[]'")
+}
+
+/// Spec 001 US3: the GitHub issue a spec-kit Task was filed as. A table of its own, because
+/// most Tasks have none.
+fn task_issues_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS task_issues (
+            task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+            number  INTEGER NOT NULL,
+            url     TEXT NOT NULL,
+            closed  INTEGER NOT NULL
+        );
+        "#,
+    )?;
+    Ok(())
 }
 
 /// Add `column` to `table` unless it is already there.
@@ -1210,6 +1227,7 @@ impl Store {
         )?;
         Self::factory_tables(&tx)?;
         memory_notes_step(&tx)?;
+        task_issues_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -3591,6 +3609,37 @@ impl Store {
         };
         tx.commit()?;
         Ok(())
+    }
+
+    /// Record the issue a Task was filed as, and its state as GitHub last reported it.
+    pub fn note_issue(&self, task_id: &TaskId, issue: &TaskIssue) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO task_issues (task_id, number, url, closed) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(task_id) DO UPDATE SET number = ?2, url = ?3, closed = ?4",
+            params![task_id.as_str(), issue.number, issue.url, issue.closed],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The issue a Task was filed as.
+    pub fn issue(&self, task_id: &TaskId) -> Result<Option<TaskIssue>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT number, url, closed FROM task_issues WHERE task_id = ?1",
+                [task_id.as_str()],
+                |row| {
+                    Ok(TaskIssue {
+                        number: row.get(0)?,
+                        url: row.get(1)?,
+                        closed: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     /// The pull request GitHub last reported for a Task's branch.
@@ -7897,6 +7946,32 @@ mod tests {
         }
         store.note_pull_request(&task.id, None).expect("noted");
         assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_board_file_before_the_issues_step_upgrades_and_a_noted_issue_reads_back() {
+        let (dir, store) = store();
+        let task = a_task("T-ISSUE", TaskStatus::Ready);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch("DROP TABLE task_issues; PRAGMA user_version = 10;")
+            .expect("the shape schema 10 wrote");
+        drop(earlier);
+
+        let store = Store::open(&path).expect("the upgrade");
+        assert_eq!(store.issue(&task.id).expect("a read"), None);
+        for closed in [false, true] {
+            let seen = TaskIssue {
+                number: 41,
+                url: "https://github.com/o/r/issues/41".into(),
+                closed,
+            };
+            store.note_issue(&task.id, &seen).expect("noted");
+            assert_eq!(store.issue(&task.id).expect("a read"), Some(seen));
+        }
     }
 
     #[test]

@@ -4306,6 +4306,191 @@ fn a_draft_that_clears_the_role_launches_under_none_over_the_tasks_own() {
     assert_eq!(f.board.task(&task_id).unwrap().unwrap().role_id, None);
 }
 
+/// A fixture project holding one spec-kit feature, committed, and its imported Task's draft.
+fn feature_fixture(f: &Fixture, link: bool) -> LaunchDraft {
+    let root = f.root();
+    std::fs::create_dir_all(root.join("specs/001-demo")).unwrap();
+    std::fs::write(
+        root.join("specs/001-demo/spec.md"),
+        "# Feature Specification: Demo\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("specs/001-demo/tasks.md"),
+        "# Tasks\n\n## Phase 1: Setup\n\n- [ ] T001 Write it\n",
+    )
+    .unwrap();
+    // spec-kit's own resolver, as this repository carries it.
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.specify/scripts/bash");
+    std::fs::create_dir_all(root.join(".specify/scripts/bash")).unwrap();
+    for name in ["common.sh", "check-prerequisites.sh"] {
+        std::fs::copy(
+            scripts.join(name),
+            root.join(".specify/scripts/bash").join(name),
+        )
+        .unwrap();
+    }
+    f.git(&["add", "-A"]);
+    f.git(&["commit", "-m", "a feature"]);
+    let key = root.display().to_string();
+    tervin_app::speckit::import(&f.board, &root, &key, "001-demo").unwrap();
+    if link {
+        // The launch checkout is cut from HEAD, so the link has to be committed to reach it.
+        let outside = tempfile::tempdir().unwrap().keep();
+        std::fs::remove_dir_all(root.join("specs/001-demo")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("specs/001-demo")).unwrap();
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-m", "a link"]);
+    }
+    let task = tervin_app::work::list_tasks(&f.board, &key, &Default::default())
+        .unwrap()
+        .into_iter()
+        .find(|card| card.task.title.contains("T001"))
+        .unwrap()
+        .task;
+    LaunchDraft {
+        task_id: task.id.to_string(),
+        profile_id: Some("fixture".into()),
+        model: Some("fixture-model".into()),
+        ..Default::default()
+    }
+}
+
+/// The environment a launch of `draft` hands its agent.
+fn launched_env(f: &Fixture, draft: &LaunchDraft) -> (PathBuf, Vec<(String, String)>) {
+    let preview = f.preview(draft);
+    let mut seen = None;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        &fixture_options(),
+        &Default::default(),
+        |config| {
+            seen = Some((PathBuf::from(&config.cwd), config.env.clone()));
+            Ok(())
+        },
+    )
+    .unwrap();
+    seen.unwrap()
+}
+
+fn specify(env: &[(String, String)]) -> Vec<(String, String)> {
+    env.iter()
+        .filter(|(name, _)| name.starts_with("SPECIFY_"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_thread_launched_on_a_features_task_carries_specify_feature_directory_and_no_persist() {
+    let f = Fixture::new();
+    let draft = feature_fixture(&f, false);
+    let (cwd, env) = launched_env(&f, &draft);
+    // Absolute, and in the checkout the agent runs in: spec-kit takes an absolute value as
+    // it is, whatever it resolves its own root to.
+    assert_eq!(
+        specify(&env),
+        [
+            (
+                "SPECIFY_FEATURE_DIRECTORY".to_string(),
+                cwd.join("specs/001-demo").display().to_string()
+            ),
+            ("SPECIFY_FEATURE_NO_PERSIST".to_string(), "1".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_task_from_tervin_specs_carries_neither() {
+    let f = Fixture::new();
+    let (_, env) = launched_env(&f, &f.draft());
+    assert!(specify(&env).is_empty(), "{env:?}");
+}
+
+#[test]
+fn a_feature_directory_that_is_a_link_in_the_launch_checkout_carries_neither() {
+    let f = Fixture::new();
+    let draft = feature_fixture(&f, true);
+    let (_, env) = launched_env(&f, &draft);
+    assert!(specify(&env).is_empty(), "{env:?}");
+}
+
+#[test]
+fn no_feature_json_exists_after_the_thread_ends() {
+    let f = Fixture::new();
+    let draft = feature_fixture(&f, false);
+    let (cwd, env) = launched_env(&f, &draft);
+    // The one spec-kit script Tervin's plan names, run as an agent would run it.
+    let out = Command::new("bash")
+        .current_dir(&cwd)
+        .arg(".specify/scripts/bash/check-prerequisites.sh")
+        .arg("--paths-only")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("SPECIFY_INIT_DIR", f.root())
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        said.contains(&cwd.join("specs/001-demo").display().to_string()),
+        "a profile's SPECIFY_INIT_DIR does not move the feature: {said}"
+    );
+    assert!(!cwd.join(".specify/feature.json").exists());
+    assert!(!f.root().join(".specify/feature.json").exists());
+}
+
+#[test]
+fn a_profile_that_names_a_feature_itself_is_not_given_a_second() {
+    for name in ["SPECIFY_FEATURE", "SPECIFY_FEATURE_DIRECTORY"] {
+        let f = Fixture::new();
+        let draft = feature_fixture(&f, false);
+        let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+            "id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh",
+            "model":"fixture-model","env":{name:"002-other"}
+        }))
+        .unwrap();
+        let options = HashMap::from([("fixture".into(), fixture_options())]);
+        let preview = preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.root(),
+            &f.root().join("trees"),
+            &[profile],
+            &options,
+            &draft,
+            &Default::default(),
+        )
+        .unwrap();
+        let mut seen = Vec::new();
+        attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git_service::GitService::new(),
+            &preview,
+            &fixture_options(),
+            &Default::default(),
+            |config| {
+                seen = config.env.clone();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            specify(&seen),
+            [(name.to_string(), "002-other".to_string())],
+            "{name}"
+        );
+    }
+}
+
 /// Spec 040 T020: a launch asked over the control socket is the same launch, and the Run it
 /// writes names the tool that asked, never the person.
 #[test]

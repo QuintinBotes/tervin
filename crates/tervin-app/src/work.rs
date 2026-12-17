@@ -90,6 +90,9 @@
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
 //! that file's lines for the Tasks that are done.
+//! [`speckit_issues`] and [`speckit_issues_create`] read that file the same way and take no
+//! other path; what they reach is GitHub, through the person's own `gh` in the open project,
+//! under `crate::issues`' rules: each create passes Rules as the person's command.
 //! [`project_gates_list`], [`project_gates_save`] and [`task_gates_run`] take no path: a check
 //! runs where its Task's row says the launch cut a worktree, under `crate::gates`' rules.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
@@ -606,6 +609,8 @@ pub struct TaskCard {
     pub gates: Vec<tervin_work::TaskGate>,
     /// Whether this process is running them now.
     pub gates_running: bool,
+    /// The GitHub issue it was filed as, as GitHub was last read.
+    pub issue: Option<tervin_work::TaskIssue>,
 }
 
 /// Which cards a listing is asking for.
@@ -1446,6 +1451,60 @@ pub async fn speckit_save_ticks(
         crate::speckit::save_ticks(&board, &root, &expected_project, &feature)
     })
     .await
+}
+
+/// Everything an issue command touches. `permit` runs once per issue, on the press, and puts
+/// the exact command to Rules as the person's own.
+async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
+    let app = state.clone();
+    let open = state.clone();
+    let gh = blocking(|| Ok(Gh::find())).await?;
+    Ok(crate::issues::Issues {
+        gh,
+        board: state.work.clone(),
+        store: state.store.clone(),
+        git: state.git.clone(),
+        root: state.project_root(),
+        permit: Arc::new(move |command| permit(&app, command)),
+        open_project: Arc::new(move || open.project_root()),
+    })
+}
+
+fn speckit_feature(spec_id: &str) -> Result<String> {
+    crate::speckit::feature_of(spec_id)
+        .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))
+}
+
+/// Read, through `gh`, which of a spec-kit feature's Tasks are already GitHub issues and in what
+/// state, record that on the board, and compose an issue for each of the rest. Sends nothing.
+/// `expected_project` is checked as [`task_create`] checks it, before GitHub is asked.
+#[tauri::command]
+pub async fn speckit_issues(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+) -> Result<crate::issues::IssuesView> {
+    let feature = speckit_feature(&spec_id)?;
+    issues(&state)
+        .await?
+        .view(&expected_project, &feature)
+        .await
+}
+
+/// File the issues the person was shown, through `gh`, and record each one's number on its
+/// Task. `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn speckit_issues_create(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+    shown: crate::issues::IssuesShown,
+) -> Result<crate::issues::IssuesCreated> {
+    let feature = speckit_feature(&spec_id)?;
+    issues(&state)
+        .await?
+        .create(&expected_project, &feature, &shown)
+        .await
 }
 
 /// Write a Spec's file back, and send it for review again.
@@ -3832,7 +3891,11 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let gates = board
         .task_gates(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let issue = board
+        .issue(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(TaskCard {
+        issue,
         gates_running: crate::gates::is_running(&task.id),
         task,
         criteria,
@@ -6594,6 +6657,21 @@ pub fn attempt_launch<T>(
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
+        // Not into a container, whose agent sees the checkout at another path; and not where
+        // the profile names a feature itself (`SPECIFY_FEATURE` or either of ours), which is the
+        // person's own choice and would otherwise be a second feature for spec-kit to report.
+        if plan.is_none()
+            && !config
+                .env
+                .iter()
+                .any(|(name, _)| name.starts_with("SPECIFY_FEATURE"))
+        {
+            config.env.extend(crate::speckit::launch_env(
+                board,
+                &prepared.task,
+                &worktree.cwd,
+            )?);
+        }
         config.binary = view
             .profiles
             .iter()
@@ -7980,9 +8058,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            41,
+            43,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             two spec-kit commands, the three check commands, the eight board Task \
+             four spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, three Run read \
              commands, insights_series, pr_compose and four pull request commands"

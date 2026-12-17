@@ -20,7 +20,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { installBrowserGaps, resetWorkspace } from "../../app.harness";
 import * as api from "../../lib/api";
 import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
@@ -241,6 +241,60 @@ describe("a spec-kit feature in the list", () => {
     });
     expect(save).toHaveBeenCalledWith("/proj", "speckit:002-payments");
     expect(notices.at(-1)).toBe("Ticked 1 line in tasks.md.");
+  });
+
+  it("the_issue_sheet_names_the_destination_and_every_body_and_sends_what_it_showed", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        tasks_md: { lines: 2, unreadable: 0, imported: 2, differences: [], to_tick: 0 },
+      }),
+    );
+    const drafts = [
+      {
+        task_id: "t1",
+        t_id: "T001",
+        title: "[002] T001: Retry the charge",
+        body: "- [ ] T001 Retry the charge\n\nspeckit: specs/002-payments/tasks.md#T001",
+        labels: ["speckit"],
+      },
+    ];
+    const read = vi.spyOn(api, "speckitIssues").mockResolvedValue({
+      repo: "owner/repo",
+      absent: null,
+      problem: null,
+      drafts,
+      linked: [
+        { task_id: "t2", t_id: "T002", issue: { number: 9, url: "u", closed: true } },
+      ],
+      held_back: [],
+      labels_left_off: ["002-payments"],
+      issues_read: 12,
+    });
+    const send = vi
+      .spyOn(api, "speckitIssuesCreate")
+      .mockResolvedValue({ created: [{ task_id: "t1", t_id: "T001", issue: { number: 10, url: "u", closed: false } }], problem: null });
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="feature-issues"]')!);
+    });
+    expect(read).toHaveBeenCalledWith("/proj", "speckit:002-payments");
+    expect(send).not.toHaveBeenCalled();
+    const sheet = await screen.findByTestId("issues-sheet");
+    expect(sheet.textContent).toContain("github.com/owner/repo");
+    expect(sheet.textContent).toContain("speckit: specs/002-payments/tasks.md#T001");
+    expect(sheet.textContent).toContain("1 already filed, of 12 issues read on GitHub.");
+    expect(sheet.textContent).toContain("left off: 002-payments");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create 1 issue on owner/repo" }));
+    });
+    expect(send).toHaveBeenCalledWith("/proj", "speckit:002-payments", { repo: "owner/repo", drafts });
+    expect(notices).toEqual(["Filed 1 issue on owner/repo."]);
   });
 
   it("imports_for_the_project_of_the_list_it_was_chosen_from", async () => {

@@ -38,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { Empty } from "@/design/tervin/Empty";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
+import { IssuesSheet } from "./IssuesSheet";
 import { SPEC_STATUS_WORD, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 /** The inset a line under a row starts at, to line up with the row's own text. */
@@ -314,6 +315,10 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
 
 /** A feature's `tasks.md`: what it describes, the import, and where it and the board differ. */
 function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
+  const [issues, setIssues] = useState(false);
+  const id = specs.detail?.summary.id ?? null;
+  // The project of the list it was chosen from, as the import sends.
+  const project = specs.specs.find((row) => row.id === id)?.project_root ?? null;
   return (
     <div data-testid="feature-tasks" className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}>
       <div className={LABEL}>tasks.md</div>
@@ -344,7 +349,21 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
             Tick what is done in tasks.md
           </Button>
         )}
+        {file.imported > 0 && id !== null && project !== null && (
+          <Button
+            variant="outline"
+            disabled={specs.busy}
+            data-testid="feature-issues"
+            onClick={() => setIssues(true)}
+            title="Reads GitHub through your gh and shows every issue it would file before anything is sent."
+          >
+            File as GitHub issues…
+          </Button>
+        )}
       </div>
+      {issues && id !== null && project !== null && (
+        <IssuesSheet projectRoot={project} specId={id} onClose={() => setIssues(false)} />
+      )}
     </div>
   );
 }

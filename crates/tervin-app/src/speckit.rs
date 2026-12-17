@@ -13,7 +13,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use block_engine::speckit::{
-    feature_key, parse_spec, parse_tasks, SpeckitSpec, TaskLine, TasksFile,
+    feature_key, parse_spec, parse_tasks, SpeckitSpec, Story, TaskLine, TasksFile,
 };
 use block_engine::workspace_dir::MAX_MEMBERS;
 use serde::Serialize;
@@ -201,6 +201,87 @@ pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Resu
         not_imported: file.unreadable.len(),
         replayed: imported.created.is_empty() && imported.already > 0,
     })
+}
+
+/// The two variables a Thread launched on a feature's Task carries (FR-009), or none.
+///
+/// The directory is named absolutely, in the checkout the agent runs in, and only where it is
+/// a directory there and no link on the way: spec-kit takes an absolute value as it is, so
+/// whatever it resolves its own root to (a project below the repository's root, a profile's
+/// `SPECIFY_INIT_DIR`) it is this directory, and `NO_PERSIST` keeps it from being written into
+/// `.specify/feature.json`, which every Thread in that checkout would then share.
+pub(crate) fn launch_env(
+    board: &Board,
+    task: &tervin_work::Task,
+    cwd: &Path,
+) -> Result<Vec<(String, String)>> {
+    let feature = board
+        .speckit_tasks(&task.project_root)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .find(|held| held.task_id == task.id)
+        .and_then(|held| feature_key(&held.feature).map(|key| key.dir));
+    let Some(feature) = feature else {
+        return Ok(Vec::new());
+    };
+    let dir = cwd.join("specs").join(&feature);
+    if CheckedDir::open(cwd, &dir).is_err() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![
+        (
+            "SPECIFY_FEATURE_DIRECTORY".to_string(),
+            dir.display().to_string(),
+        ),
+        ("SPECIFY_FEATURE_NO_PERSIST".to_string(), "1".to_string()),
+    ])
+}
+
+/// A Task the board holds of a feature, with what its issue is composed from.
+pub(crate) struct IssueSource {
+    pub task: SpeckitTask,
+    /// Its line as the file has it now, or `None` where the file no longer holds the line that
+    /// was imported: the issue would describe other work than the card.
+    pub line: Option<TaskLine>,
+    pub story: Option<Story>,
+    /// Every T-id it waits on, by its own tail or by an earlier phase.
+    pub depends_on: Vec<String>,
+}
+
+/// The feature's directory name as the directory spells it, and every Task the board holds of
+/// it in the file's order.
+pub(crate) fn issue_sources(
+    board: &Board,
+    root: &Path,
+    feature: &str,
+) -> Result<(String, Vec<IssueSource>)> {
+    let project = project_key(root);
+    let feature = Feature::named(&project, feature)?;
+    let file = parse_tasks(&feature.tasks_text()?);
+    let mut held = feature.held(board)?;
+    let place = |t_id: &str| file.tasks.iter().position(|line| line.t_id == t_id);
+    held.sort_by_key(|task| place(&task.t_id).unwrap_or(usize::MAX));
+    let sources = held
+        .into_iter()
+        .map(|task| {
+            let line = file
+                .tasks
+                .iter()
+                .find(|line| line.t_id == task.t_id && unticked(&line.line) == unticked(&task.line))
+                .cloned();
+            IssueSource {
+                story: line
+                    .as_ref()
+                    .and_then(|line| line.story)
+                    .and_then(|n| feature.spec.story(n))
+                    .cloned(),
+                depends_on: file.dependencies(&task.t_id),
+                line,
+                task,
+            }
+        })
+        .collect();
+    Ok((feature.name, sources))
 }
 
 /// Where the file and the board differ, line by line. Nothing is merged: a person reads the

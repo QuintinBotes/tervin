@@ -349,12 +349,17 @@ const OUTBOUND: &[Site] = &[
                   a Task in Review whose `origin` is on github.com, when the window regains \
                   focus with one chosen, on Refresh, and on ticking a failed check. Create \
                   and Merge run on their own press, and only the window reaches them. \
-                  Nothing at startup and nothing on a timer.",
+                  `issues.rs` uses the same `gh` for a spec-kit feature's issue sheet: it \
+                  reads the repository's name, issues and labels, and the body of an issue \
+                  titled for one of the feature's Tasks, when the sheet is opened, and \
+                  Create issues runs one `gh issue create` per issue the sheet showed, on its \
+                  own press. Nothing at startup and nothing on a timer.",
         carries: "on a read, the repository's name, the Task's branch name and a pull \
                   request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \
-                  approved commit. `gh` adds its own token, which Tervin never reads. \
-                  Nothing is pushed.",
+                  approved commit. On Create issues, each issue's title, labels and body \
+                  as the sheet showed them. `gh` adds its own token, which Tervin never \
+                  reads. Nothing is pushed.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
