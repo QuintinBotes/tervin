@@ -1307,13 +1307,21 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
 Any CLI speaks it. Claude Code, Codex and a shell script you wrote this afternoon reach
-the same verbs and get the same answers; no runtime has a path of its own, and nothing
-here asks who is calling except to write the self-reported name into the audit row.
+the same verbs and get the same answers; no runtime has a path of its own, and the name a
+caller gives is written into the audit row as its own claim.
+
+By default the socket answers only a program started in one of Tervin's panes: on each request
+Tervin walks the caller's parent chain to the process it started in a pane, and refuses anything
+else in words naming Settings → Bridge, where *Any program running as you* widens it. A script run
+from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
+was judged. It is a narrowing, not a boundary: a program already running as you can type into a
+pane or change what a pane's shell reads at startup, and a connection two programs share is judged
+by whichever used it last.
 
 ```sh
 tervin ctl list-panes
@@ -1565,6 +1573,17 @@ there does.
 ```sh
 $ tervin ctl notify "tests passed"
 {"ok":true,"done":true,"detail":"Handed notify for pane … to the window."}
+```
+
+`set-status` puts one line on a pane's header, beside the pane's name, drawn as `reported by
+external tool “<name>”: <text>` so it is never read as Tervin's own; a narrow pane cuts the text,
+never the name. The pane is `TERVIN_PANE` unless
+`--pane` names another; the text is cleaned as a notice's is and cut at 80 characters, and `""`
+takes it away. It raises no notice and changes no Thread. It is audited as `set-status <text>`,
+and a rule can deny it.
+
+```sh
+$ tervin ctl set-status "building"
 ```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs

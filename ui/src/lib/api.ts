@@ -6606,7 +6606,18 @@ export interface CtlStatus {
    */
   listening: boolean;
   socket: string | null;
+  /**
+   * Who the surface answers, read back from the stored `ctl.mode` row (spec 040 Part A):
+   * only programs started in a Tervin pane, or any program running as you.
+   */
+  mode: CtlMode;
 }
+
+/** The two access modes; anything the host cannot read is `spawned`, the narrow one. */
+export type CtlMode = "spawned" | "same-user";
+
+/** The settings row the access mode is written to, through `settingsSet`. */
+export const CTL_MODE_KEY = "ctl.mode";
 
 /** External control as the host knows it: the switch, and whether a socket is bound. */
 export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
@@ -6654,7 +6665,8 @@ export interface CtlWindowAct {
     | "rename-tab"
     | "group-tab"
     | "collapse-group"
-    | "expand-group";
+    | "expand-group"
+    | "set-status";
   paneId: string;
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */

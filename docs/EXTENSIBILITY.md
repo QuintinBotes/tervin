@@ -50,7 +50,8 @@ already arrives from outside the binary along four routes:
   ending something Tervin saw running, or could not see into, is refused unless a rule the
   person wrote allows it. `notify` (#558) promises one path with a program's OSC 777: the
   person's notification switches decide it, and its title is Tervin's frame around the tool's
-  self-reported name. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
+  self-reported name. `set-status` (spec 040 T017) promises that a pane's header line from
+  outside is drawn under the tool's name and changes no Thread. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
   on the person's attach from that pane's menu, one read each time, never the scrollback.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read

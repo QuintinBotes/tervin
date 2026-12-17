@@ -72,6 +72,13 @@
 //! is a self-report, and [`ActionContext::external`] frames it so it can never read
 //! as the user or an agent in the audit table.
 //!
+//! Which of those callers is answered is the access mode, [`Mode`], read on every line before
+//! it is parsed: by default only a program whose parent chain passes the process Tervin started
+//! in one of its panes ([`crate::peer`]), and under `same-user` any of them. [`admit`] says how
+//! each caller was judged, and that sentence is the `detail` of every `requested` row an acting
+//! verb writes. It is a narrowing, not a boundary: a program running as the user can type into a
+//! pane, and a connection two processes share is judged by whichever used it last.
+//!
 //! ## The picker rule, one layer down
 //!
 //! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x15, the text, then 0x0D): a payload carrying
@@ -103,6 +110,7 @@
 //! `tauri::AppHandle`, so `tests/external_control.rs` serves a real socket without a
 //! webview anywhere in the process.
 
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -262,7 +270,14 @@ pub enum WindowAct {
     /// A notice on the pane (#558): the actor as its title, the text, already cleaned, as its
     /// body, raised through the path a program's OSC 777 takes.
     Notify(String),
+    /// A line on the pane's header, already cleaned and capped, drawn as the actor reported it;
+    /// empty takes it away (spec 040 T017).
+    SetStatus(String),
 }
+
+/// Most characters a `set-status` line keeps: a header holds a name, a directory and a branch
+/// beside it, and a status longer than this would push those off a pane of ordinary width.
+pub const MOST_STATUS_CHARS: usize = 80;
 
 impl WindowAct {
     /// The verb as `tervin ctl` spells it, which is also the event's `verb`.
@@ -278,6 +293,7 @@ impl WindowAct {
             Self::CollapseGroup => crate::cli::VERB_COLLAPSE_GROUP,
             Self::ExpandGroup => crate::cli::VERB_EXPAND_GROUP,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
+            Self::SetStatus(_) => crate::cli::VERB_SET_STATUS,
         }
     }
 }
@@ -312,7 +328,8 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
         let name = match act {
             WindowAct::RenamePane(name)
             | WindowAct::RenameTab(name)
-            | WindowAct::GroupTab(name) => Some(name.as_str()),
+            | WindowAct::GroupTab(name)
+            | WindowAct::SetStatus(name) => Some(name.as_str()),
             _ => None,
         };
         let (ending, panes) = match act {
@@ -394,7 +411,16 @@ pub struct CtlDeps {
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
     /// The screens the person attached, each waiting for one `read-screen`.
     pub screens: Arc<screen::Screens>,
+    /// Every live pane's child as recorded at spawn: what [`admit`] walks a caller's parent
+    /// chain to. See [`crate::state::Terminals::pane_children`].
+    pub pane_children: PaneChildren,
+    /// How the caller of the request being handled was judged, written into the `requested`
+    /// audit row: set on each request's own copy of these deps, `None` before one is judged.
+    pub origin: Option<String>,
 }
+
+/// Every live pane's child, or why they could not be listed.
+pub type PaneChildren = Arc<dyn Fn() -> Result<Vec<crate::peer::PaneChild>, String> + Send + Sync>;
 
 impl CtlDeps {
     /// The production wiring: every closure closes over the one real `AppState`.
@@ -412,6 +438,7 @@ impl CtlDeps {
         let occupied = Arc::clone(state);
         let tabs = Arc::clone(state);
         let grounds = Arc::clone(state);
+        let children = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -462,6 +489,8 @@ impl CtlDeps {
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
             screens: Arc::clone(&state.screens),
+            pane_children: Arc::new(move || children.terminals.pane_children()),
+            origin: None,
         }
     }
 
@@ -649,6 +678,12 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    SetStatus {
+        pane_id: String,
+        text: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
     SendKey {
         pane_id: String,
         keys: Vec<String>,
@@ -809,6 +844,8 @@ pub struct CtlStatus {
     pub listening: bool,
     /// The socket path, exactly when `listening`.
     pub socket: Option<String>,
+    /// Who the surface answers, read back from the stored row: `spawned` or `same-user`.
+    pub mode: &'static str,
 }
 
 /// The status as the running process knows it.
@@ -822,6 +859,88 @@ pub fn status(state: &Arc<AppState>) -> CtlStatus {
         enabled: is_enabled(&state.store),
         listening: socket.is_some(),
         socket,
+        mode: Mode::read(&state.store).word(),
+    }
+}
+
+/// Who the control surface answers (spec 040 Part A; the owner's decision of 2026-11-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Only a program whose parent chain passes the process Tervin started in one of its panes.
+    Spawned,
+    /// Any program running as this user, which is what the socket's file modes already prove.
+    SameUser,
+}
+
+impl Mode {
+    /// The stored choice. Anything but `same-user`, an absent row and a failed read included,
+    /// is the narrow mode: a check that widened because the database could not be read would
+    /// be failing in the direction that costs something.
+    pub fn read(store: &Store) -> Self {
+        match store.kv_get(crate::state::ACCESS_MODE_KEY) {
+            Ok(Some(word)) if word == Mode::SameUser.word() => Mode::SameUser,
+            _ => Mode::Spawned,
+        }
+    }
+
+    /// The word the row, `CtlStatus` and `disclosure` spell it with.
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Spawned => "spawned",
+            Mode::SameUser => "same-user",
+        }
+    }
+}
+
+/// Where the person widens the mode, as every refusal by it names.
+pub(crate) const WIDEN: &str =
+    "To let any program running as you use it, choose Any program running as \
+                     you under External control in Settings, Bridge.";
+
+/// Judge a caller under the mode in force: the origin its audit rows carry, or the refusal.
+///
+/// `peer` names the caller's process each time it is asked, and fails once it cannot. Every
+/// sentence says what the walk read and no more: "not traced" is not "outside", because a
+/// program that detached from a pane reads the same.
+pub(crate) fn admit(
+    deps: &CtlDeps,
+    peer: &dyn Fn() -> Result<u32, String>,
+) -> Result<String, String> {
+    use crate::peer::Origin;
+    let origin = crate::peer::judge(
+        peer,
+        &terminal_core::process::read_lineage,
+        &*deps.pane_children,
+    );
+    let widened = "answered because the access mode admits any program running as you";
+    match (Mode::read(&deps.store), origin) {
+        (_, Origin::Descended { pane_id }) => Ok(format!(
+            "origin: the caller's process descends, as its parent chain stood when the request \
+             was read, from pane {pane_id}'s process"
+        )),
+        (Mode::SameUser, Origin::NotTraced { .. }) => {
+            Ok(format!("origin: not traced to a pane; {widened}"))
+        }
+        (Mode::SameUser, Origin::CouldNotEstablish { reason }) => {
+            Ok(format!("origin: could not establish ({reason}); {widened}"))
+        }
+        (Mode::Spawned, Origin::NotTraced { unrecorded }) => {
+            let unread = match unrecorded {
+                0 => String::new(),
+                1 => ", or in the one pane whose process Tervin could not read".to_string(),
+                n => format!(", or in one of the {n} panes whose process Tervin could not read"),
+            };
+            Err(format!(
+                "Tervin answers only programs started in one of its panes. This program's \
+                 parent chain, as it is now, reaches launchd without passing a pane whose \
+                 process Tervin recorded. A program that detached from a pane reads the same, as \
+                 does one started in a pane that opened a moment ago{unread}. {WIDEN}"
+            ))
+        }
+        (Mode::Spawned, Origin::CouldNotEstablish { reason }) => Err(format!(
+            "Tervin could not establish whether this program was started in one of its panes \
+             ({reason}), so it answered nothing. {WIDEN}"
+        )),
     }
 }
 
@@ -867,7 +986,8 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
         state.store.kv_set(CTL_KEY, "off").map_err(|e| {
             anyhow::anyhow!(
                 "The socket is stopped, but the setting could not be written: {e}. External \
-                 control still reads as on, so the two AppleScript verbs still answer until \
+                 control still reads as on, so the two AppleScript verbs still answer the programs \
+                 the access mode admits until \
                  this is switched off again."
             )
         })?;
@@ -921,21 +1041,71 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             continue;
         }
 
+        // Before the line is parsed, so a refused caller reaches no verb, a read included. The
+        // walk reads the process table, and a daemon-held pane's list crosses a socket, so it
+        // is off the server's one worker. No audit row for a refusal: nothing was read, and a
+        // row per refused line would let any program running as the user fill the table.
+        let fd = reader.get_ref().as_ref().as_raw_fd();
+        let judging = deps.clone();
+        let admitted =
+            tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
+                .await
+                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()));
+        let origin = match admitted {
+            Ok(admitted) => admitted,
+            Err(refusal) => {
+                if respond(&mut write, &error(refusal)).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+        };
+
         let response = match serde_json::from_str::<Request>(text) {
-            // A stream rather than an answer, so it keeps the connection (#559).
+            // A stream rather than an answer, so it keeps the connection (#559). One the mode
+            // admitted only because it was wide ends when the mode is narrowed.
             Ok(Request::Watch) => {
-                return watch::serve(&mut reader, &mut write, &deps.blocks.events).await;
+                let judging = deps.clone();
+                // The fd stays this connection's for as long as the watch is served.
+                let still =
+                    Arc::new(move || admit(&judging, &|| crate::peer::peer_pid(fd)).is_ok());
+                return watch::serve(&mut reader, &mut write, &deps.blocks.events, still).await;
             }
             Ok(request) => {
-                let deps = deps.clone();
+                let mut deps = deps.clone();
+                deps.origin = Some(origin);
                 // The handlers read SQLite and write to a pty, both blocking; off the
                 // accept loop's worker so a slow disk cannot back up the listener.
                 tokio::task::spawn_blocking(move || handle(request, &deps))
                     .await
                     .unwrap_or_else(|_| error("The request could not be handled."))
             }
-            // Unreadable input is refused by name, never guessed at.
-            Err(e) => error(format!("This is not a request Tervin can read: {e}.")),
+            // Unreadable input is refused by name, never guessed at. An acting verb whose
+            // arguments did not parse is still a request to act, so it is recorded as refused.
+            Err(e) => {
+                let why = format!("This is not a request Tervin can read: {e}.");
+                let named = serde_json::from_str::<Value>(text).ok();
+                let field = |key: &str| {
+                    named
+                        .as_ref()
+                        .and_then(|v| v[key].as_str())
+                        .map(str::to_string)
+                };
+                match field("verb").filter(|verb| crate::cli::ctl_acting().contains(&verb.as_str()))
+                {
+                    Some(verb) => {
+                        let mut deps = deps.clone();
+                        deps.origin = Some(origin);
+                        let tool = field("tool").unwrap_or_default();
+                        tokio::task::spawn_blocking(move || {
+                            refused_unread(&deps, &tool, &verb, why)
+                        })
+                        .await
+                        .unwrap_or_else(|_| error("The request could not be handled."))
+                    }
+                    None => error(why),
+                }
+            }
         };
 
         if respond(&mut write, &response).await.is_err() {
@@ -999,6 +1169,9 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
             let mut reply = disclosure.report();
             reply["ok"] = json!(true);
+            // Who this surface answers and what it can be asked to do (FR-009).
+            reply["access_mode"] = json!(Mode::read(&deps.store).word());
+            reply["acting_verbs"] = json!(crate::cli::ctl_acting());
             reply
         }
         Request::ListApprovals => {
@@ -1064,9 +1237,23 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             text,
             tool,
         } => match clean(&text) {
-            text if text.is_empty() => error("`notify` needs some text to show."),
+            text if text.is_empty() => refused_unread(
+                deps,
+                &clean(tool.as_deref().unwrap_or("")),
+                crate::cli::VERB_NOTIFY,
+                "`notify` needs some text to show.".to_string(),
+            ),
             text => window_verb(deps, &pane_id, WindowAct::Notify(text), tool),
         },
+        // Cleaned as a notice is and cut by characters, never mid-character.
+        Request::SetStatus {
+            pane_id,
+            text,
+            tool,
+        } => {
+            let text: String = clean(&text).chars().take(MOST_STATUS_CHARS).collect();
+            window_verb(deps, &pane_id, WindowAct::SetStatus(text), tool)
+        }
         Request::Answer {
             request_id,
             outcome,
@@ -1094,13 +1281,33 @@ fn clean(text: &str) -> String {
 
 /// Refuse one held request, or say why nothing was read.
 ///
-/// No audit row of this verb's own: `resolve_request` writes the `decided` row for a denial,
-/// and a refused outcome or an `unknown` id decided nothing.
+/// A `requested` row of this verb's own, with the caller's origin; `resolve_request` writes the
+/// `decided` row for a denial. A refused outcome is recorded as refused.
 fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -> Value {
+    let action = format!("{} {request_id}", crate::cli::VERB_ANSWER);
     if let Some(refusal) = answer_refusal(outcome) {
-        return error(refusal);
+        return refused_unread(deps, tool, &action, refusal.to_string());
     }
     let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    // The `decided` row is `resolve_request`'s; this one says who asked and how they were
+    // judged, which that row has no column for.
+    if deps
+        .store
+        .append_audit(
+            None,
+            &ctx.actor,
+            &action,
+            "requested",
+            None,
+            Some("tervin"),
+            None,
+            None,
+            deps.origin.as_deref(),
+        )
+        .is_err()
+    {
+        return error(crate::recorder::NOT_RECORDED);
+    }
     let mut reply = (deps.deny)(request_id, &ctx.actor);
     if reply["result"] == "denied" {
         let tool = tool.trim();
@@ -1488,17 +1695,21 @@ pub(crate) fn audit_pair(
     verdict: &str,
     reason: &str,
 ) -> Option<String> {
-    let _ = deps.store.append_audit(
-        None,
-        actor,
-        action,
-        "requested",
-        None,
-        Some("tervin"),
-        None,
-        None,
-        None,
-    );
+    // The `requested` row is the one that names the actor and how it was judged, so a pair
+    // without it is not written and the act is not done.
+    deps.store
+        .append_audit(
+            None,
+            actor,
+            action,
+            "requested",
+            None,
+            Some("tervin"),
+            None,
+            None,
+            deps.origin.as_deref(),
+        )
+        .ok()?;
     deps.store
         .append_audit(
             None,
@@ -1512,6 +1723,15 @@ pub(crate) fn audit_pair(
             Some(reason),
         )
         .ok()
+}
+
+/// Refuse an acting request before anything is evaluated, and record that it was asked: every
+/// acting request an admitted caller makes leaves its two rows (SC-002), the one naming no pane
+/// Tervin has included, so the origin of each is on record.
+pub(crate) fn refused_unread(deps: &CtlDeps, tool: &str, action: &str, why: String) -> Value {
+    let actor = ActionContext::external(tool, (deps.project_root)().display().to_string()).actor;
+    audit(deps, &actor, action, "denied", &why);
+    error(why)
 }
 
 /// Who a submitted line is put to the rules as, standing where it would run: one place, so
@@ -1619,7 +1839,12 @@ fn refusal(deps: &CtlDeps, pane_id: Option<&str>, text: &str, submit: bool) -> O
 
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
+        return refused_unread(
+            deps,
+            tool,
+            text,
+            format!("No pane {pane_id} in this window."),
+        );
     };
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
@@ -2027,10 +2252,12 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 )))
             }
         },
-        Some(crate::cli::VERB_NOTIFY) => match notify_request(&rest[1..]) {
-            Ok(request) => request,
-            Err(problem) => return Some(refused(&problem)),
-        },
+        Some(verb @ (crate::cli::VERB_NOTIFY | crate::cli::VERB_SET_STATUS)) => {
+            match pane_text_request(verb, &rest[1..]) {
+                Ok(request) => request,
+                Err(problem) => return Some(refused(&problem)),
+            }
+        }
         Some(crate::cli::VERB_SEND_KEY) => match send_key_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -2254,10 +2481,10 @@ fn send_key_request(rest: &[String]) -> Result<Value, String> {
     }))
 }
 
-/// What `ctl notify`'s remaining words ask for. The pane defaults to `TERVIN_PANE`, which every
+/// What `ctl notify`'s or `ctl set-status`'s remaining words ask for. The pane defaults to `TERVIN_PANE`, which every
 /// pane Tervin spawns carries, so an agent's notice lands on its own pane; it is the caller's
 /// claim either way, as the tool's name is.
-fn notify_request(rest: &[String]) -> Result<Value, String> {
+fn pane_text_request(verb: &str, rest: &[String]) -> Result<Value, String> {
     let (pane, text) = match rest {
         [flag, pane, text] if flag == crate::cli::PANE_FLAG => (pane.clone(), text),
         [text] if !text.starts_with("--") => match std::env::var("TERVIN_PANE") {
@@ -2265,7 +2492,7 @@ fn notify_request(rest: &[String]) -> Result<Value, String> {
             _ => {
                 return Err(format!(
                     "`{}` needs {} <pane-id> outside a Tervin pane",
-                    crate::cli::VERB_NOTIFY,
+                    verb,
                     crate::cli::PANE_FLAG
                 ))
             }
@@ -2273,13 +2500,13 @@ fn notify_request(rest: &[String]) -> Result<Value, String> {
         _ => {
             return Err(format!(
                 "`{}` takes [{} <pane-id>] and one text; quote it if it has spaces",
-                crate::cli::VERB_NOTIFY,
+                verb,
                 crate::cli::PANE_FLAG
             ))
         }
     };
     Ok(json!({
-        "verb": crate::cli::VERB_NOTIFY,
+        "verb": verb,
         "pane_id": pane,
         "text": text,
         "tool": CLI_TOOL,
@@ -2574,6 +2801,8 @@ mod tests {
                 ..Default::default()
             }),
             screens: Arc::default(),
+            pane_children: Arc::new(|| Ok(Vec::new())),
+            origin: None,
         };
         (deps, calls)
     }
