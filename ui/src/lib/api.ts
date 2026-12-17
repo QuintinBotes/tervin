@@ -6757,6 +6757,8 @@ export interface LaunchProfile {
   note: string | null;
   conversational: boolean;
   lifecycle_unmet: string | null;
+  /** The profile's configured permission mode, which sets the runtime's own sandbox. */
+  permission_mode: string | null;
 }
 
 export interface LaunchRole {

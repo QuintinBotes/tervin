@@ -111,7 +111,7 @@ function termsSentence(preview: api.LaunchPreview, draft: api.LaunchDraft): stri
   const role = chosenRole(preview, draft);
   const tier = preview.isolation_options.find((entry) => entry.value === preview.isolation)?.label ?? preview.isolation;
   const held = role ? `${role.name} now runs ${levelWord(role.permission) ?? "as the rules say"}, in ${tier}` : `no Role, in ${tier}`;
-  return `The permission level or isolation changed after this preview was drawn: ${held}. Read them again before launching.`;
+  return `The permission level, permission mode, mounts or isolation changed after this preview was drawn: ${held}. Read them again before launching.`;
 }
 
 function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[] {
@@ -178,8 +178,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         if (mine !== generation.current) return;
         if (shown.current?.key === key && shown.current.prompt !== answer.prompt) setPromptChanged(true);
         if (shown.current?.key === key && shown.current.tools !== answer.tools.line) setToolsChanged(true);
+        // The worktree's id is new on every preview, so it is taken out of what is compared.
+        const thread = answer.worktree.split("/").pop() || "\u0000";
         const terms = JSON.stringify([answer.profile_id, answer.role_id, chosenRole(answer, draft)?.permission ?? null,
-          answer.isolation, answer.permission_note, answer.limit_note]);
+          answer.profiles.find((entry) => entry.id === answer.profile_id)?.permission_mode ?? null,
+          answer.isolation, answer.permission_note, answer.limit_note, answer.mounts, answer.isolation_detail]).replaceAll(thread, "");
         if (shown.current?.key === key && shown.current.terms !== terms) setTermsChanged(true);
         shown.current = { key, prompt: answer.prompt, tools: answer.tools.line, terms };
         setPreview(answer);
@@ -213,7 +216,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     setProblem(null);
     setPromptChanged(false);
     setToolsChanged(false);
-    setTermsChanged(false);
+    // Not cleared by an edit: the picker's face never showed the new level, so only reading it does.
     setDraft((before) => ({ ...before, ...patch }));
   };
   const close = () => { if (!submitting.current) onClose(); };
@@ -385,6 +388,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           {profile.runtime_id}
           {(profile.located?.kind === "on_path" || profile.located?.kind === "on_login_path") && ` · ${profile.located.value}`}
           {profile.note && ` · ${profile.note}`}
+          {profile.permission_mode && ` · permission mode ${profile.permission_mode}`}
         </p>}
         {/* The coordinator's sentence and its warnings, under the runtime line (D:433's
             style): read here, chosen nowhere. No route line is drawn yet (spec 002). */}

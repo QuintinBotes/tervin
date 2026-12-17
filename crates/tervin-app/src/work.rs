@@ -5058,6 +5058,9 @@ pub struct LaunchProfile {
     pub note: Option<String>,
     pub conversational: bool,
     pub lifecycle_unmet: Option<String>,
+    /// The configured mode, which sets the runtime's own sandbox: a refresh that changes it
+    /// holds Launch (#720).
+    pub permission_mode: Option<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct LaunchRole {
@@ -5633,6 +5636,7 @@ pub fn preview_launch(
                 note,
                 conversational,
                 lifecycle_unmet,
+                permission_mode: p.permission_mode.clone(),
             }
         })
         .collect();
