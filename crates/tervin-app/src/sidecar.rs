@@ -225,6 +225,9 @@ impl Shared {
 /// Tell the window something changed: an event name and its payload.
 pub type Tell = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
+/// Something a test runs at a chosen moment.
+pub type Hook = Arc<dyn Fn() + Send + Sync>;
+
 /// Every sidecar Tervin has started or refused for the open project.
 #[derive(Default)]
 pub struct Sidecars {
@@ -239,14 +242,13 @@ pub struct Sidecars {
     /// Set when quit begins; nothing starts after it.
     quitting: AtomicBool,
     /// Run just before the last check a spawn makes, for a test.
-    #[allow(clippy::type_complexity)]
-    before_spawn: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    before_spawn: Mutex<Option<Hook>>,
 }
 
 impl Sidecars {
     /// Something to do just before the last check a spawn makes, for a test.
     #[doc(hidden)]
-    pub fn set_before_spawn(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+    pub fn set_before_spawn(&self, hook: Hook) {
         *self.before_spawn.lock() = Some(hook);
     }
 
