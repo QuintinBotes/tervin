@@ -190,7 +190,7 @@ pub enum Severity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionAuthority {
-    /// Tervin Rules gated the action before it could run.
+    /// Tervin answered the request, including refusals under a Role's tools.
     Tervin,
     /// The agent runtime's own permission system decided; Tervin observed it.
     ProviderNative,
@@ -569,6 +569,9 @@ pub enum EventPayload {
         request_id: Option<RequestId>,
         action: String,
         authority: DecisionAuthority,
+        /// The Role whose tools refused the call. Older events name no Role.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
@@ -764,6 +767,17 @@ impl EventPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_permission_denial_reads_and_writes_without_a_role() {
+        let stored = r#"{"type":"permission.denied","action":"Edit","authority":"tervin"}"#;
+        let payload: EventPayload = serde_json::from_str(stored).unwrap();
+        let EventPayload::PermissionDenied { role, .. } = &payload else {
+            panic!("expected a refusal");
+        };
+        assert!(role.is_none());
+        assert_eq!(serde_json::to_string(&payload).unwrap(), stored);
+    }
 
     #[test]
     fn an_old_cost_event_reads_back_without_inventing_a_model_or_scope() {

@@ -6,11 +6,11 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Eight moments, and no others
+//! ## Nine moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the eight moments
-//! where an outcome becomes known, and the other six are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the nine moments
+//! where an outcome becomes known, and the other seven are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
@@ -41,8 +41,12 @@
 //!     (`verification.rs`, #344). One row for `proofmesh verification approve` and one for
 //!     `run`, each the person's and each put to Rules first; a command Rules refused started
 //!     nothing and has no row.
+//!  9. **A person's press hands a packet to an agent** (`deliver_handoff` in `commands.rs`,
+//!     spec 028 US3). One row once the adapter handed the bytes over, filed under the
+//!     receiving Thread and naming both Threads and the sha256 of the bytes sent. A send
+//!     refused, failed, possibly sent or only queued has no row, as it has no receipt.
 //!
-//! Nothing else writes here; a ninth moment moves this list in the same commit. In
+//! Nothing else writes here; a tenth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that
@@ -575,9 +579,8 @@ mod tests {
             Some(&thread.id),
             "the pane's tag is kept"
         );
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 1 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
     }
 
@@ -1255,9 +1258,8 @@ mod tests {
             }
         );
         assert_eq!(rows[1].run.gate, Gate::EnforcedAllow);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 5 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 5)
         );
     }
 }

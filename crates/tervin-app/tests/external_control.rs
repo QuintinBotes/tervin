@@ -1563,6 +1563,7 @@ fn the_read_surface_serves_what_a_thread_did_and_withholds_what_was_said_in_it()
             request_id: None,
             action: "rm -rf /".to_string(),
             authority: tervin_core::events::DecisionAuthority::Tervin,
+            role: None,
             reason: Some("Deletes outside the worktree.".to_string()),
         },
     );

@@ -106,6 +106,9 @@ function AuditRow({ row: r }: { row: api.AuditRecord }) {
       <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
         {r.action}
       </code>
+      {api.touchIdConfirmed(r) && (
+        <span className="flex-none" data-testid="audit-touch-id" title={r.detail ?? undefined}>Touch ID</span>
+      )}
     </div>
   );
 }

@@ -186,14 +186,21 @@ const EVENT_KEY_BY_CHORD_KEY: Record<string, string> = {
   pagedown: "PageDown",
 };
 
-/** The Thread composer, which is where a `composer` binding is pressed. */
-function composerInput(container: HTMLElement): Element {
-  const input = container.querySelector('[data-testid="thread-composer"]');
-  // Deliberately not `querySelector("textarea")`: the terminal surface is only
-  // hidden on the Agents surface, so xterm's own helper textarea is still the first
-  // one in the document and a composer claim would be made against a pane.
-  if (!input) throw new Error("the Agents surface rendered no composer to press into");
-  return input;
+/**
+ * The Thread composer, which is where a `composer` binding is pressed.
+ *
+ * Waited for, because the Agents surface is a lazy module: `mountApp` waits for a tab, not
+ * for it, and the first mount in a file pays for transforming it.
+ */
+async function composerInput(container: HTMLElement): Promise<Element> {
+  return waitFor(() => {
+    const input = container.querySelector('[data-testid="thread-composer"]');
+    // Deliberately not `querySelector("textarea")`: the terminal surface is only
+    // hidden on the Agents surface, so xterm's own helper textarea is still the first
+    // one in the document and a composer claim would be made against a pane.
+    if (!input) throw new Error("the Agents surface rendered no composer to press into");
+    return input;
+  });
 }
 
 /**
@@ -226,7 +233,7 @@ async function pressWhereItApplies(binding: KeyBinding): Promise<boolean> {
     binding.when === "terminal" || binding.when === "approval"
       ? paneInput(container)
       : binding.when === "composer"
-        ? composerInput(container)
+        ? await composerInput(container)
         : // Outside any pane and any input, which is what `global` means to `App`'s
           // context check — and what an overlay binding needs too, since `overlayOpen`
           // decides that one rather than the element the key came from.
@@ -669,7 +676,7 @@ describe("which bindings actually do something", () => {
     withBindings({ "composer.send": "mod+shift+enter" });
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();
-    const composer = composerInput(container);
+    const composer = await composerInput(container);
     // Startup already raised the sentence an absent backend produces, and `pushNotice`
     // ignores a message it is already showing — so with that one still on screen a
     // second failure could not move the count, and the assertion below would be
@@ -976,8 +983,9 @@ describe("the bar that names the bindings in force", () => {
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();
+    const composer = await composerInput(container);
     act(() => {
-      (composerInput(container) as HTMLElement).focus();
+      (composer as HTMLElement).focus();
     });
 
     const named = keyHints(container).map((hint) => hint.id);

@@ -52,6 +52,7 @@ import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
+import { SkillsSection } from "./skills";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
@@ -97,6 +98,8 @@ function GroupBody({ id }: { id: string }) {
       return <ShellSection />;
     case "agents":
       return <AgentsSection />;
+    case "agentSkills":
+      return <SkillsSection key={projectRoot} />;
     case "bridge":
       return <BridgeSection />;
     case "providers":

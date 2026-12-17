@@ -624,7 +624,7 @@ fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and
         }));
 
     match decision {
-        ArbiterDecision::Deny { reason } => {
+        ArbiterDecision::Deny { reason, .. } => {
             assert_eq!(reason, "Recursive deletes are run by hand here.")
         }
         other => panic!("the agent's request was not refused: {other:?}"),
@@ -969,7 +969,7 @@ fn a_thread_in_a_project_never_opened_meets_its_denies() {
             call_id: None,
         }));
     match decision {
-        ArbiterDecision::Deny { reason } => assert_eq!(reason, "dist is kept here."),
+        ArbiterDecision::Deny { reason, .. } => assert_eq!(reason, "dist is kept here."),
         other => panic!("the project's deny did not hold: {other:?}"),
     }
 }

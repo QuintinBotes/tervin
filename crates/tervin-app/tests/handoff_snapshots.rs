@@ -11,7 +11,7 @@ use block_engine::Store;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use tervin_app::commands::prepare_handoff;
+use tervin_app::commands::{prepare_handoff, prepare_handoff_with};
 use tervin_app::handoff_snapshots::{sha256_hex, HandoffSnapshots, Snapshot, MAX_SNAPSHOTS};
 use tervin_core::events::OutputStream;
 use tervin_core::thread::{AgentIdentity, Thread};
@@ -369,4 +369,64 @@ fn a_forget_racing_a_prepare_never_leaves_a_packet_of_a_forgotten_thread() {
             );
         }
     }
+}
+
+/// T007, US3 scenario 5: a Thread with its row and no events has nothing to hand over, and no
+/// packet is kept for it.
+#[test]
+fn an_empty_thread_has_no_packet() {
+    let (_dir, store) = store();
+    let thread = Thread::new(agent(), "/tmp", "a task");
+    store.upsert_thread(&thread).unwrap();
+    let snapshots = HandoffSnapshots::default();
+    let error = prepare_handoff(&store, &snapshots, &thread.id, &HashMap::new()).unwrap_err();
+    assert_eq!(error.code, "no_events");
+    assert!(snapshots.guard().is_empty());
+}
+
+/// Spec 028 US3: the person's ask and typed lines are the packet's, and an ask that is blank or
+/// over 400 characters is refused with nothing kept.
+#[test]
+fn a_supplied_ask_and_typed_lines_are_written_and_a_blank_ask_is_refused() {
+    let (_dir, store) = store();
+    let id = recorded(&store, "fix the parser");
+    let snapshots = HandoffSnapshots::default();
+    let names = HashMap::new();
+    let response = prepare_handoff_with(
+        &store,
+        &snapshots,
+        &id,
+        &names,
+        Some("Read the failing test first."),
+        &["I did not run the benches.".to_string(), "  ".to_string()],
+    )
+    .unwrap();
+    let ask = response.prompt.split("## Ask of next\n\n").nth(1).unwrap();
+    assert!(
+        ask.split("\n\n")
+            .next()
+            .unwrap()
+            .ends_with("\nRead the failing test first."),
+        "{ask}"
+    );
+    assert!(response
+        .prompt
+        .contains("## Left out\n\n- I did not run the benches.\n\n"));
+    assert_eq!(response.bundle.ask_of_next, "Read the failing test first.");
+    assert_eq!(response.bundle.left_out, vec!["I did not run the benches."]);
+
+    for ask in ["", "   \n", &"x".repeat(401)] {
+        let before = snapshots.guard().len();
+        let error =
+            prepare_handoff_with(&store, &snapshots, &id, &names, Some(ask), &[]).unwrap_err();
+        assert_eq!(error.code, "packet_blank_ask");
+        assert_eq!(error.message, "Write one instruction for the next agent.");
+        assert_eq!(
+            snapshots.guard().len(),
+            before,
+            "a refused ask kept a packet"
+        );
+    }
+    // Four hundred is allowed.
+    prepare_handoff_with(&store, &snapshots, &id, &names, Some(&"x".repeat(400)), &[]).unwrap();
 }

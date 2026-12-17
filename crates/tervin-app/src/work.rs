@@ -717,6 +717,10 @@ pub struct RoleView {
     pub role: Role,
     /// How many Tasks held this Role when the listing was read.
     pub usage: RoleUsageView,
+    /// Each handoff rule line the coordinator cannot read, in the words it quotes back, so
+    /// the editor says what the launch preview says without a grammar of its own (spec 012
+    /// T014).
+    pub unreadable_rules: Vec<String>,
 }
 
 /// How many Tasks hold one Role, split by whether they are still on the board.
@@ -790,12 +794,14 @@ pub struct RoleDraft {
     pub subagent_policy: String,
     /// The kinds of action this Role's Thread may take, as the six words (spec 012, IPC B5).
     /// Words rather than `ToolKind`, so a word outside the six is refused by name rather
-    /// than as a payload that did not parse. Stored and shown, and not enforced: the check
-    /// that would hold them was deferred (spec 012, plan.md D17).
+    /// than as a payload that did not parse. Held where the agent asks Tervin (spec 012 T019).
     pub tools: Vec<String>,
     /// How much stricter than the rules this Role's Threads are held. Required, so a caller
     /// that forgot it is refused rather than loosening the Role.
     pub permission: PermissionLevel,
+    /// Required for the same reason as `tools`. An empty list clears the Role's skills,
+    /// while an omitted list says nothing about them.
+    pub skills: Vec<String>,
 }
 
 /// One Task a plan proposed.
@@ -4305,6 +4311,40 @@ fn checked_tools(words: &[String]) -> Result<BTreeSet<ToolKind>> {
     Ok(tools)
 }
 
+/// A Role naming more skills than a host's whole catalogue budget holds is a list nobody
+/// chose by hand. Codex keeps its list to 8,000 characters and a listing is about 100 tokens.
+pub const MAX_ROLE_SKILLS: usize = 32;
+
+fn checked_skills(names: &[String]) -> Result<Vec<String>> {
+    let mut seen = HashSet::new();
+    for name in names {
+        if let Some(rule) = agent_runtime::skills::name_rule(name) {
+            return Err(CommandError::new(
+                "role_skills_refused",
+                format!(
+                    "The skill name {name:?} {rule}. Tervin's name rule is narrower than \
+                     the Agent Skills specification."
+                ),
+            ));
+        }
+        if !seen.insert(name) {
+            return Err(CommandError::new(
+                "role_skills_refused",
+                format!("This Role names the skill {name:?} twice."),
+            ));
+        }
+        if seen.len() > MAX_ROLE_SKILLS {
+            return Err(CommandError::new(
+                "role_skills_refused",
+                format!(
+                    "Adding {name:?} would take this Role over its limit of {MAX_ROLE_SKILLS} skills."
+                ),
+            ));
+        }
+    }
+    Ok(names.to_vec())
+}
+
 /// The glyph a save may write, or the refusal.
 ///
 /// **A new Role must name one of the five, and a Role that has one never loses it.** The
@@ -4371,6 +4411,7 @@ pub fn list_roles(board: &Board, project: &str) -> Result<Vec<RoleView>> {
             .tasks_using_role(&role.id)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
         out.push(RoleView {
+            unreadable_rules: unreadable_rules(&role),
             role,
             usage: usage.into(),
         });
@@ -4425,6 +4466,7 @@ pub fn save_role(
     };
     let glyph = checked_glyph(draft.glyph, existing.as_ref())?;
     let tools = checked_tools(&draft.tools)?;
+    let skills = checked_skills(&draft.skills)?;
 
     let role = Role {
         id: existing
@@ -4447,6 +4489,7 @@ pub fn save_role(
         subagent_policy: draft.subagent_policy.clone(),
         tools,
         permission: draft.permission,
+        skills,
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };
@@ -4474,9 +4517,22 @@ pub fn save_role(
         .tasks_using_role(&role.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(RoleView {
+        unreadable_rules: unreadable_rules(&role),
         role,
         usage: usage.into(),
     })
+}
+
+/// The rule lines [`tervin_work::coordinator::parse_rule`] cannot read, as it quotes them.
+fn unreadable_rules(role: &Role) -> Vec<String> {
+    role.handoff_rules
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| match tervin_work::coordinator::parse_rule(line) {
+            tervin_work::coordinator::HandoffRule::Unreadable { text } => Some(text),
+            tervin_work::coordinator::HandoffRule::To { .. } => None,
+        })
+        .collect()
 }
 
 /// Delete one of this project's Roles, and answer with what that cost.
@@ -5041,6 +5097,9 @@ pub struct LaunchProfile {
     pub note: Option<String>,
     pub conversational: bool,
     pub lifecycle_unmet: Option<String>,
+    /// The configured mode, which sets the runtime's own sandbox: a refresh that changes it
+    /// holds Launch (#720).
+    pub permission_mode: Option<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct LaunchRole {
@@ -5105,6 +5164,9 @@ pub struct LaunchIsolation {
     pub config_locations: Vec<PathBuf>,
     /// This project's saved defaults as `isolation.toml` was read for this preview (T037).
     pub defaults: crate::isolation_defaults::Saved,
+    /// Where the user's skills are read from for a Role that names some (spec 038). `None`
+    /// reads none, so every name is unresolved: a test, or a machine with no home.
+    pub skills_home: Option<PathBuf>,
 }
 
 impl Default for LaunchIsolation {
@@ -5124,6 +5186,7 @@ impl Default for LaunchIsolation {
             records: agent_runtime::isolation::records_dir(),
             config_locations: config_locations(&[]),
             defaults: Default::default(),
+            skills_home: None,
         }
     }
 }
@@ -5136,6 +5199,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     let mut docker = state.isolation.read().clone();
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
+    docker.skills_home = dirs::home_dir();
     docker
 }
 
@@ -5199,7 +5263,343 @@ pub struct LaunchPreview {
     /// The pattern this launch runs under, as the coordinator reads the launched Role's
     /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
     pub pattern: tervin_work::coordinator::CoordinationPlan,
+    /// The launched Role's tools and how this runtime holds them (spec 012 T021): drawn
+    /// beside the pattern, and part of what a refresh must not change unread.
+    pub tools: ToolLine,
     pub proofmesh: ProofmeshRow,
+    /// Each skill the launched Role names, in its order, and whether the prompt names it.
+    pub skills: Vec<LaunchSkill>,
+}
+
+/// One skill a launched Role names, and what became of it (spec 038, part D).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LaunchSkill {
+    pub name: String,
+    /// Named in the prompt: one of the user's own skills in a directory this host is
+    /// documented to read, with no project folder of that name the host could load instead.
+    pub resolved: bool,
+    /// Why it is not, in a sentence.
+    pub reason: Option<String>,
+}
+
+/// What resolving a Role's skills read: the answer drawn, and each resolved name's folder and
+/// digest, kept off the wire so a folder replaced after the preview is a stale preview.
+type SkillsSeen = (Vec<LaunchSkill>, Vec<String>);
+
+/// Variables that move where a host reads the user's skills from, so that a profile setting
+/// one makes the home Tervin read the wrong one to vouch for.
+const MOVES_SKILLS_HOME: &[&str] = &["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+
+/// The variable that moves the host's home in the environment the agent will get: `env` is the
+/// profile's resolved environment, an empty value a removal, and a variable it does not name
+/// is inherited from `ambient` (diff review 4: a pass-through secret moves it too).
+fn moved_home_var(
+    env: &[(String, String)],
+    ambient: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<&'static str> {
+    MOVES_SKILLS_HOME.iter().copied().find(|var| {
+        match env.iter().rev().find(|(name, _)| name == var) {
+            Some((_, value)) => !value.is_empty(),
+            // HOME as inherited is the home Tervin read.
+            None => *var != "HOME" && ambient(var).is_some_and(|value| !value.is_empty()),
+        }
+    })
+}
+
+/// Resolve the skills a Role names for one host, from discovery under `home` and `project`.
+///
+/// A name resolves only to the user's own skill in a directory the host is documented to read.
+/// Any folder of that name in a project directory the host reads, from `project` up to `top`,
+/// leaves it unresolved, because a host may prefer the project's (Gemini CLI does) and a
+/// project's skills are not named until consent to their bytes is built (review D-2). A
+/// container or a profile that moves the host's home leaves every name unresolved, because the
+/// host would not read the home Tervin read (review D-3).
+fn resolve_skills(
+    names: &[String],
+    runtime_id: &str,
+    home: Option<&Path>,
+    project: &Path,
+    top: &Path,
+    contained: bool,
+    env: &[(String, String)],
+) -> SkillsSeen {
+    use agent_runtime::skills::{discover, reaches_into, Scope, HOST_SKILL_DIRS};
+    if names.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let rows: Vec<_> = HOST_SKILL_DIRS
+        .iter()
+        .filter(|row| row.runtime_id == runtime_id)
+        .collect();
+    let host = rows.first().map_or(runtime_id, |row| row.host);
+    let blanket = if rows.is_empty() {
+        Some(format!(
+            "Tervin has not confirmed where {runtime_id} loads skills from."
+        ))
+    } else if contained {
+        Some(
+            "A container launch does not see your home directory, so Tervin cannot say the \
+             host will find it."
+                .to_string(),
+        )
+    } else if let Some(var) = moved_home_var(env, |var: &str| std::env::var_os(var)) {
+        Some(format!(
+            "This profile sets {var}, so {host} may read skills from somewhere other than the \
+             directories Tervin read."
+        ))
+    } else if home.is_none() {
+        Some("Tervin could not find your home directory, so it read none of your skills.".into())
+    } else {
+        None
+    };
+    let found = match (&blanket, home) {
+        (None, Some(home)) => Some(discover(project, home)),
+        _ => None,
+    };
+    let project_dirs: Vec<&str> = rows
+        .iter()
+        .filter(|row| row.scope == Scope::Project)
+        .map(|row| row.dir)
+        .collect();
+    let mut digests = Vec::new();
+    let said = names
+        .iter()
+        .map(|name| {
+            let unresolved = |reason: String| LaunchSkill {
+                name: name.clone(),
+                resolved: false,
+                reason: Some(reason),
+            };
+            let (Some(found), None) = (&found, &blanket) else {
+                return unresolved(blanket.clone().unwrap_or_default());
+            };
+            // Only what this host reads (diff review 5), and a `SKILL.md` loose in such a
+            // directory under any name, since the host loads it under the name it declares
+            // (diff review 1).
+            let in_project = found.skills.iter().any(|s| {
+                s.scope == Scope::Project && s.name == *name && s.read_by.contains(&runtime_id)
+            }) || found.problems.iter().any(|p| {
+                p.scope == Scope::Project
+                    && p.path.file_name() == Some(std::ffi::OsStr::new(name))
+                    && p.path
+                        .parent()
+                        .is_some_and(|at| project_dirs.iter().any(|dir| at.ends_with(dir)))
+            }) || project
+                .ancestors()
+                .take_while(|at| at.starts_with(top))
+                .any(|at| {
+                    project_dirs.iter().any(|dir| {
+                        [name.as_str(), "SKILL.md"].iter().any(|entry| {
+                            std::fs::symlink_metadata(at.join(dir).join(entry)).is_ok()
+                        })
+                    })
+                });
+            if in_project {
+                return unresolved(format!(
+                    "This project holds a skill folder named {name:?}, which {host} may load in \
+                     place of yours, and a project's skills are not named until consent to their \
+                     bytes is built."
+                ));
+            }
+            let mine: Vec<_> = found
+                .skills
+                .iter()
+                .filter(|s| s.scope == Scope::User && s.name == *name)
+                .collect();
+            let loadable: Vec<_> = mine
+                .iter()
+                .filter(|s| s.read_by.contains(&runtime_id))
+                .collect();
+            // Discovery judges against the opened project; a link into the clone above a nested
+            // one is the clone's file all the same (diff review 2).
+            if loadable.iter().any(|s| reaches_into(s, top)) {
+                return unresolved(format!(
+                    "Your {name:?} links into this repository, and a repository's files are \
+                     not named as yours."
+                ));
+            }
+            if loadable.is_empty() {
+                return unresolved(match mine.first() {
+                    Some(s) => format!(
+                        "Found in ~/{}, which is not a directory {host} reads.",
+                        s.dir
+                    ),
+                    None => format!("It was not found in a directory {host} reads."),
+                });
+            }
+            digests.extend(
+                loadable
+                    .iter()
+                    .map(|s| format!("{}:{}", s.folder.display(), s.digest)),
+            );
+            LaunchSkill {
+                name: name.clone(),
+                resolved: true,
+                reason: None,
+            }
+        })
+        .collect();
+    (said, digests)
+}
+
+/// A Role's tools on the launch preview: the set, the kinds it lacks, and one sentence the
+/// modal draws. No runtime's own note is quoted: each says more than holds under a Role
+/// (replan-us3.md, IPC B3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolLine {
+    pub kinds: Vec<tervin_core::ToolKind>,
+    pub lacks: Vec<tervin_core::ToolKind>,
+    pub line: String,
+}
+
+/// The tool line for `role` launched on `profile`.
+pub fn tool_line(
+    role: Option<&tervin_work::Role>,
+    profile: &agent_runtime::profile::AgentProfile,
+) -> ToolLine {
+    use agent_runtime::{claude, codex, muse};
+    use tervin_core::ToolKind;
+    let Some(role) = role else {
+        return ToolLine {
+            kinds: Vec::new(),
+            lacks: Vec::new(),
+            line: "No Role: nothing is checked against a tool set.".into(),
+        };
+    };
+    let kinds: Vec<ToolKind> = role.tools.iter().copied().collect();
+    let lacks: Vec<ToolKind> = ToolKind::ALL
+        .into_iter()
+        .filter(|k| !role.tools.contains(k))
+        .collect();
+    let name = &role.name;
+    let words = |set: &[ToolKind]| set.iter().map(|k| k.word()).collect::<Vec<_>>().join(", ");
+    let held = if kinds.is_empty() {
+        "no tools".to_string()
+    } else {
+        words(&kinds)
+    };
+    let mut line = format!("{name}: {held}.");
+    if lacks.is_empty() {
+        line.push_str(" This Role holds every kind; nothing is checked against it.");
+        return ToolLine { kinds, lacks, line };
+    }
+    line.push_str(&format!(" Not in the {name} role: {}. ", words(&lacks)));
+    // One fixed clause per path, never a runtime's own note: each of those says more than
+    // holds under a Role (replan-us3.md, B3).
+    let not_launched =
+        "If the app-server cannot start, the Thread is not launched under this Role.";
+    let runtime = profile.runtime_id.as_str();
+    let clause = match runtime {
+        claude::RUNTIME_ID => {
+            "Tervin passes --disallowed-tools for the built-in tools of each kind \
+            the Role lacks, and its PreToolUse hook refuses any call outside the Role, MCP tools \
+            included; a launch whose hook cannot be installed is refused. Below Claude Code \
+            2.1.295, or when Tervin could not read its version, a hook that fails does not block \
+            the call; Claude Code's own checks still apply. A refusal by the Role is recorded as \
+            enforced only where Claude Code is known to block it."
+                .to_string()
+        }
+        "codex" if profile.permission_mode.as_deref() == Some(codex::runtime::EXEC_MODE) => {
+            "This profile runs codex exec, which asks Tervin nothing, so it is not launched under \
+             this Role."
+                .to_string()
+        }
+        "codex"
+            if !role.tools.contains(&ToolKind::Edit) && !role.tools.contains(&ToolKind::Shell) =>
+        {
+            format!(
+                "Codex runs in its read-only sandbox for this Role, and Tervin refuses each \
+                 command it asks to run outside it. What the sandbox allows, and MCP tools \
+                 configured outside it, are not checked against the Role. {not_launched}"
+            )
+        }
+        "codex" => format!(
+            "Only commands Codex asks to run outside its sandbox reach the Role check, and Tervin \
+             refuses those outside the Role; file changes, network and wider grants it asks about \
+             are declined before it. What the sandbox allows, and MCP tools configured outside \
+             it, are not checked against the Role. {not_launched}"
+        ),
+        muse::RUNTIME_ID => "Tervin cannot classify Muse's tools yet, so each call it asks Tervin \
+            about is refused under this Role."
+            .to_string(),
+        _ => "Held for requests the agent sends to session/request_permission, for its file \
+            writes and for the terminal commands it asks Tervin to run; what it does itself \
+            without asking is not checked against the Role."
+            .to_string(),
+    };
+    line.push_str(&clause);
+    if runtime == claude::RUNTIME_ID {
+        for tool in allowed_tools(&profile.args) {
+            let base = tool.split('(').next().unwrap_or(&tool);
+            let kind = agent_runtime::runtime::tool_kind(runtime, base);
+            if kind.is_some_and(|k| role.tools.contains(&k)) {
+                continue;
+            }
+            let how = match kind {
+                Some(ToolKind::Mcp) => "Tervin's hook refuses it when Claude Code calls it.",
+                Some(_) => "Tervin also passes it as disallowed, and its hook refuses it.",
+                None => "Tervin cannot classify it, and its hook refuses it.",
+            };
+            line.push_str(&format!(
+                " This profile passes --allowed-tools {tool}, which the {name} role does not hold; {how}"
+            ));
+        }
+    }
+    ToolLine { kinds, lacks, line }
+}
+
+/// The tool names a Claude profile's `args` allow, in either spelling of the flag: each
+/// value up to the next flag, split on commas and spaces as Claude Code reads them.
+fn allowed_tools(args: &[String]) -> Vec<String> {
+    let mut tools = Vec::new();
+    let mut taking = false;
+    for arg in args {
+        // Only a flag's own `=`: a value such as `Bash(echo MODE=test)` carries one too.
+        let joined = arg
+            .strip_prefix("--allowed-tools=")
+            .or_else(|| arg.strip_prefix("--allowedTools="));
+        let value = if let Some(value) = joined {
+            taking = false;
+            value
+        } else if arg == "--allowed-tools" || arg == "--allowedTools" {
+            taking = true;
+            continue;
+        } else if arg.starts_with('-') {
+            taking = false;
+            continue;
+        } else if taking {
+            arg.as_str()
+        } else {
+            continue;
+        };
+        tools.extend(split_tools(value));
+    }
+    tools
+}
+
+/// Splits on commas and on spaces outside parentheses, so `Bash(git *)` stays whole.
+fn split_tools(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut word = String::new();
+    for c in value.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' | ' ' if depth == 0 => {
+                if !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+                continue;
+            }
+            _ => {}
+        }
+        word.push(c);
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
 }
 
 /// Proofmesh's row in the launch modal (#339). Never on unless the person turns it on, and
@@ -5231,6 +5631,8 @@ pub struct PreparedLaunch {
     review_note: Option<String>,
     /// The Role the preview resolved, as it read it; `None` where the launch has none.
     role: Option<Role>,
+    /// The Role's skills as the preview resolved them.
+    skills: SkillsSeen,
     repo: PathBuf,
     /// The ref `view.base_sha` was read from, so the launch can read it again.
     base_ref: String,
@@ -5453,6 +5855,7 @@ pub fn preview_launch(
                 note,
                 conversational,
                 lifecycle_unmet,
+                permission_mode: p.permission_mode.clone(),
             }
         })
         .collect();
@@ -5656,6 +6059,15 @@ pub fn preview_launch(
         .map(|s| format!(".tervin/specs/{}.md", s.slug));
     let notes_path = crate::knowledge::notes_path(root);
     let notes = crate::knowledge::approved(board, &task.project_root)?;
+    let skills = resolve_skills(
+        role.as_ref().map_or(&[][..], |role| &role.skills),
+        &profile.runtime_id,
+        docker.skills_home.as_deref(),
+        &project,
+        &repo,
+        plan.is_some(),
+        &profile.resolved_env(),
+    );
     let review_note = board
         .verdicts(&task.id)?
         .last()
@@ -5670,6 +6082,7 @@ pub fn preview_launch(
         task.port,
         review_note.as_deref(),
         role.as_ref(),
+        &skills.0,
     );
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
@@ -5727,9 +6140,9 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        pattern, proofmesh: ProofmeshRow::default(),
+        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 #[allow(
@@ -5745,6 +6158,7 @@ fn launch_prompt(
     port: Option<u16>,
     review_note: Option<&str>,
     role: Option<&Role>,
+    skills: &[LaunchSkill],
 ) -> String {
     // The accepted default is a whitelist, not the Task body or a Spec attachment.
     // The name as a JSON string, so no Role's name can read as `none` or as another line.
@@ -5760,6 +6174,17 @@ fn launch_prompt(
     if let Some(note) = review_note {
         prompt.push_str("\nReview note: ");
         prompt.push_str(note);
+    }
+    // Only names that resolved, each a JSON string: a name passed Tervin's rule at the Role's
+    // save and matched a folder that parsed, so it cannot be read as another line.
+    let named: Vec<&str> = skills
+        .iter()
+        .filter(|s| s.resolved)
+        .map(|s| s.name.as_str())
+        .collect();
+    if !named.is_empty() {
+        prompt.push_str("\nSkills: ");
+        prompt.push_str(&serde_json::Value::from(named).to_string());
     }
     // Last, so nothing after the person's text can be imitated by it.
     if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
@@ -5885,6 +6310,27 @@ pub fn attempt_launch<T>(
             "The approved notes about this project changed since the preview. Preview again.",
         ));
     }
+    let skills_now = |project: &Path, top: &Path| {
+        resolve_skills(
+            prepared.role.as_ref().map_or(&[][..], |role| &role.skills),
+            &prepared.profile.runtime_id,
+            docker.skills_home.as_deref(),
+            project,
+            top,
+            prepared.plan.is_some(),
+            &prepared.profile.resolved_env(),
+        )
+    };
+    if skills_now(
+        &prepared.repo.join(&prepared.project_subdir),
+        &prepared.repo,
+    ) != prepared.skills
+    {
+        return Err(CommandError::new(
+            "stale_preview",
+            "A skill this Role names changed since the preview. Preview again.",
+        ));
+    }
     let now = chrono::Utc::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
@@ -5892,6 +6338,16 @@ pub fn attempt_launch<T>(
         let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
         if let Some(detail) = &view.isolation_detail {
             row["isolation_detail"] = serde_json::json!(detail);
+        }
+        // Launched anyway: the names the prompt left out, which only the record keeps.
+        let unresolved: Vec<&str> = view
+            .skills
+            .iter()
+            .filter(|s| !s.resolved)
+            .map(|s| s.name.as_str())
+            .collect();
+        if !unresolved.is_empty() {
+            row["unresolved_skills"] = serde_json::json!(unresolved);
         }
         row.to_string()
     };
@@ -6068,6 +6524,7 @@ pub fn attempt_launch<T>(
             Some(port),
             prepared.review_note.as_deref(),
             prepared.role.as_ref(),
+            &prepared.skills.0,
         ));
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());
@@ -6079,6 +6536,7 @@ pub fn attempt_launch<T>(
             .as_ref()
             .map(|role| role.permission)
             .unwrap_or_default();
+        config.role_tools = prepared.role.as_ref().map(|role| role.tools.clone());
         config.token_limited = board
             .token_use(&prepared.task.id)
             .map_err(|e| CommandError::new("board_unreadable", e))?
@@ -6135,6 +6593,39 @@ pub fn attempt_launch<T>(
             });
             config = iso::wrap(config, plan);
         }
+        // The checkout is the base commit, not the tree the preview read, and the last read
+        // before the agent starts: a project folder of a named skill there, or a folder gone
+        // since, is refused here rather than named (review D-2, D-4).
+        // Only a name the prompt carries must still resolve; one the preview left out may
+        // resolve here and stays out (diff review 3).
+        let (here, digests) = skills_now(&worktree.cwd, &worktree.path);
+        let lost: Vec<String> = prepared
+            .skills
+            .0
+            .iter()
+            .filter(|shown| shown.resolved)
+            .filter_map(|shown| here.iter().find(|s| s.name == shown.name && !s.resolved))
+            .map(|s| format!("{}: {}", s.name, s.reason.as_deref().unwrap_or_default()))
+            .collect();
+        if !lost.is_empty() {
+            // The working tree the preview reads differs from the base, so a preview again
+            // shows the same: say what the base holds.
+            return Err(CommandError::new(
+                "stale_preview",
+                format!(
+                    "In the launch checkout, {} Nothing was started. Take the name off the \
+                     Role or launch from another base.",
+                    lost.join(" ")
+                ),
+            ));
+        }
+        if !prepared.skills.1.iter().all(|seen| digests.contains(seen)) {
+            return Err(CommandError::new(
+                "stale_preview",
+                "A skill this Role names changed since the preview. Nothing was started; \
+                 preview again.",
+            ));
+        }
         let launched = start(config)?;
         Ok((worktree, launched))
     })();
@@ -6178,6 +6669,7 @@ pub fn attempt_launch<T>(
                 glyph: role.glyph,
                 colour: role.colour.clone(),
                 permission: role.permission,
+                tools: Some(role.tools.clone()),
             });
             Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
@@ -6689,8 +7181,18 @@ pub async fn task_launch(
             &docker,
             |config| {
                 // Before the agent exists, so there is no action it can ask about unheld.
-                host.hold_to(&config.thread_id, config.permission_level, task_id.clone())
-                    .map_err(|e| CommandError::new("board_unreadable", e))?;
+                let role = prepared.role.as_ref().map(|role| crate::state::RoleHold {
+                    id: role.id.as_str().to_string(),
+                    name: role.name.clone(),
+                    tools: role.tools.clone(),
+                });
+                host.hold_to(
+                    &config.thread_id,
+                    config.permission_level,
+                    task_id.clone(),
+                    role,
+                )
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
                 let checkout = PathBuf::from(&prepared.view.worktree);
                 host.placing.write().insert(
                     config.thread_id.clone(),
@@ -6783,7 +7285,198 @@ pub async fn task_launch(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_home_moving_variable_passed_through_from_tervins_environment_moves_the_home() {
+        let ambient = |var: &str| (var == "CLAUDE_CONFIG_DIR").then(|| "/other".into());
+        let passed = [("CLAUDE_CONFIG_DIR".to_string(), "/other".to_string())];
+        assert_eq!(
+            super::moved_home_var(&passed, ambient),
+            Some("CLAUDE_CONFIG_DIR")
+        );
+        // The scrub's empty value is a removal.
+        let scrubbed = [("CLAUDE_CONFIG_DIR".to_string(), String::new())];
+        assert_eq!(super::moved_home_var(&scrubbed, ambient), None);
+        // Not named at all, it is inherited; HOME inherited is the home Tervin read.
+        let codex = |var: &str| matches!(var, "CODEX_HOME" | "HOME").then(|| "/other".into());
+        assert_eq!(super::moved_home_var(&[], codex), Some("CODEX_HOME"));
+        let home = |var: &str| (var == "HOME").then(|| "/home".into());
+        assert_eq!(super::moved_home_var(&[], home), None);
+    }
+
     use super::*;
+
+    fn tool_role(tools: &[tervin_core::ToolKind]) -> tervin_work::Role {
+        let now = chrono::Utc::now();
+        tervin_work::Role {
+            id: tervin_core::RoleId::new(),
+            project_root: String::new(),
+            name: "Reviewer".into(),
+            colour: "#7C5CFF".into(),
+            glyph: None,
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: String::new(),
+            handoff_rules: Vec::new(),
+            subagent_policy: String::new(),
+            tools: tools.iter().copied().collect(),
+            permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn tool_profile(
+        runtime: &str,
+        mode: Option<&str>,
+        args: &[&str],
+    ) -> agent_runtime::profile::AgentProfile {
+        let mut profile: agent_runtime::profile::AgentProfile =
+            serde_json::from_value(serde_json::json!({
+                "id": "p", "name": "P", "runtime_id": runtime, "binary": runtime,
+            }))
+            .unwrap();
+        profile.permission_mode = mode.map(String::from);
+        profile.args = args.iter().map(|a| a.to_string()).collect();
+        profile
+    }
+
+    #[test]
+    fn the_preview_names_the_roles_kinds_and_what_it_lacks_and_how_this_host_holds_them() {
+        use tervin_core::ToolKind::*;
+        let reviewer = tool_role(&[Read, Shell]);
+        let claude = tool_line(Some(&reviewer), &tool_profile("claude-code", None, &[]));
+        assert_eq!(claude.kinds, [Read, Shell]);
+        assert_eq!(claude.lacks, [Edit, Web, Mcp, Subagent]);
+        assert!(
+            claude.line.starts_with(
+                "Reviewer: read, shell. Not in the Reviewer role: edit, web, mcp, subagent. "
+            ),
+            "{}",
+            claude.line
+        );
+        assert!(
+            claude.line.contains("--disallowed-tools"),
+            "{}",
+            claude.line
+        );
+        assert!(
+            claude.line.contains("hook cannot be installed is refused"),
+            "{}",
+            claude.line
+        );
+        assert!(
+            claude.line.contains("could not read its version"),
+            "{}",
+            claude.line
+        );
+
+        let codex = tool_line(Some(&reviewer), &tool_profile("codex", None, &[]));
+        assert!(
+            codex.line.contains(
+                "Only commands Codex asks to run outside its sandbox reach the Role check"
+            ),
+            "{}",
+            codex.line
+        );
+        assert!(
+            codex.line.contains("not launched under this Role"),
+            "{}",
+            codex.line
+        );
+        let read_only = tool_line(Some(&tool_role(&[Read])), &tool_profile("codex", None, &[]));
+        assert!(
+            read_only.line.contains("read-only sandbox"),
+            "{}",
+            read_only.line
+        );
+        // Build review P2: the paths the Role does not reach are said on this branch too.
+        assert!(
+            read_only
+                .line
+                .contains("MCP tools configured outside it, are not checked"),
+            "{}",
+            read_only.line
+        );
+        let exec = tool_line(Some(&reviewer), &tool_profile("codex", Some("exec"), &[]));
+        assert!(
+            exec.line.contains(
+                "codex exec, which asks Tervin nothing, so it is not launched under this Role"
+            ),
+            "{}",
+            exec.line
+        );
+        let acp = tool_line(Some(&reviewer), &tool_profile("gemini", None, &[]));
+        assert!(
+            acp.line.contains("session/request_permission"),
+            "{}",
+            acp.line
+        );
+
+        let all = tool_line(
+            Some(&tool_role(&tervin_core::ToolKind::ALL)),
+            &tool_profile("claude-code", None, &[]),
+        );
+        assert!(all.lacks.is_empty());
+        assert!(
+            all.line
+                .ends_with("This Role holds every kind; nothing is checked against it."),
+            "{}",
+            all.line
+        );
+        let none = tool_line(None, &tool_profile("claude-code", None, &[]));
+        assert_eq!(none.line, "No Role: nothing is checked against a tool set.");
+    }
+
+    #[test]
+    fn no_runtimes_note_is_quoted_on_the_tool_line() {
+        use tervin_core::ToolKind::*;
+        let line = tool_line(
+            Some(&tool_role(&[Read, Shell])),
+            &tool_profile("codex", None, &[]),
+        )
+        .line;
+        assert!(
+            !line.contains(agent_runtime::codex::app_server::COMMAND_GATE),
+            "{line}"
+        );
+        assert!(!line.contains("to you"), "{line}");
+    }
+
+    #[test]
+    fn a_profile_asking_for_a_tool_the_role_refuses_is_named() {
+        use tervin_core::ToolKind::*;
+        let reviewer = tool_role(&[Read, Shell, Web, Subagent]);
+        let line = tool_line(
+            Some(&reviewer),
+            &tool_profile(
+                "claude-code",
+                None,
+                &[
+                    "--allowed-tools",
+                    "Edit,Bash(git *)",
+                    "--allowedTools=mcp__x__write",
+                ],
+            ),
+        )
+        .line;
+        assert!(line.contains("This profile passes --allowed-tools Edit, which the Reviewer role does not hold; Tervin also passes it as disallowed, and its hook refuses it."), "{line}");
+        assert!(line.contains("This profile passes --allowed-tools mcp__x__write, which the Reviewer role does not hold; Tervin's hook refuses it when Claude Code calls it."), "{line}");
+        assert!(!line.contains("Bash(git *), which"), "{line}");
+        // Build review P3: an `=` inside a value is not the flag's own `=`.
+        let line = tool_line(
+            Some(&reviewer),
+            &tool_profile(
+                "claude-code",
+                None,
+                &["--allowed-tools", "Bash(echo MODE=test)", "Edit"],
+            ),
+        )
+        .line;
+        assert!(
+            line.contains("passes --allowed-tools Edit, which"),
+            "{line}"
+        );
+    }
 
     #[cfg(unix)]
     #[test]

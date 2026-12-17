@@ -138,6 +138,8 @@ interface Refusal {
   reason: string | null;
   /** Who took the decision, which is the difference between a gate and a sighting. */
   authority: "tervin" | "tervin_policy" | "provider_native" | "unknown";
+  /** The Role whose tools refused it (spec 012), absent for a refusal by anything else. */
+  role?: string;
   at: string;
 }
 
@@ -146,6 +148,9 @@ interface Refusal {
  *
  * The three arms are not three spellings of one fact. `tervin` and `tervin_policy` are
  * Tervin Rules answering a runtime that was blocked waiting for the answer — a real gate.
+ * A refusal naming a Role was the Role's tools, decided before the rules were read, and is
+ * said as refused rather than stopped: on Claude's hook it is recorded before Tervin knows
+ * the answer was heard (spec 012, replan-us3.md).
  * `provider_native` is the runtime's own permission system, or one of the user's hooks,
  * deciding on its own; Tervin saw the decision and did not take it, and saying "stopped"
  * without saying by whom would be presenting an observation as a gate.
@@ -154,7 +159,8 @@ interface Refusal {
  * authority this build does not know is reported as unknown rather than folded into the
  * nearest one — "not known" is an answer, and a guess here would attribute a decision.
  */
-function gateWords(authority: Refusal["authority"]): string {
+function gateWords({ authority, role }: Refusal): string {
+  if (role !== undefined) return `the ${role} role's tools refused it`;
   switch (authority) {
     case "tervin":
       return "Tervin Rules stopped it";
@@ -292,6 +298,7 @@ export function SpecsSurface() {
       const payload = event.payload as {
         action?: string;
         authority?: string;
+        role?: string;
         reason?: string | null;
       };
       // An action with no name is not drawn. The row's whole subject is what was asked
@@ -318,6 +325,7 @@ export function SpecsSurface() {
           payload.authority === "provider_native"
             ? payload.authority
             : "unknown",
+        role: typeof payload.role === "string" ? payload.role : undefined,
         at: event.ts,
       });
     }
@@ -1464,10 +1472,12 @@ export function SpecsSurface() {
                   having reached the runtime, and `agent_runtime::handoff` puts every one of
                   these under "Refused actions" in the briefing. The Ledger is deliberately
                   not claimed: a refusal a person answered at the approval sheet writes an
-                  audit row and no ledger run. */}
+                  audit row and no ledger run. A Role's refusal on Claude's hook is recorded
+                  before Tervin knows it was heard, so with one here "was told" is not said. */}
               <span className="max-w-[76ch] px-3 text-xs text-muted-foreground [text-wrap:pretty]">
-                The agent was told, and a refusal travels in the briefing if this work
-                moves to another runtime.
+                {refusals.some((r) => r.role !== undefined)
+                  ? "A refusal travels in the briefing if this work moves to another runtime."
+                  : "The agent was told, and a refusal travels in the briefing if this work moves to another runtime."}
               </span>
               {refusals.map((refusal) => (
                 <div
@@ -1491,12 +1501,13 @@ export function SpecsSurface() {
                       <span
                         data-testid="plan-refusal-state"
                         className={
-                          refusal.authority === "tervin" || refusal.authority === "tervin_policy"
+                          refusal.role === undefined &&
+                          (refusal.authority === "tervin" || refusal.authority === "tervin_policy")
                             ? "text-success"
                             : "text-muted-foreground"
                         }
                       >
-                        stopped
+                        {refusal.role === undefined ? "stopped" : "refused"}
                       </span>
                       <span className="text-muted-foreground">
                         {new Date(refusal.at).toLocaleTimeString([], { hour12: false })}
@@ -1506,7 +1517,7 @@ export function SpecsSurface() {
                   <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                     <span>{refusal.asked}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{gateWords(refusal.authority)}</span>
+                    <span>{gateWords(refusal)}</span>
                   </div>
                   {/* The runtime's own words, where it gave any, rather than a sentence
                       Tervin wrote about them. Absent where the event carried none. */}

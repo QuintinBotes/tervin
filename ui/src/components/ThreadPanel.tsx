@@ -12,7 +12,7 @@
  * panel must not conclude Tervin is gating actions when it is only observing.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Eye, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1113,6 +1113,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           <HookRuns
             runs={thread.info?.metadata?.hook_runs ?? []}
             events={thread.info?.metadata?.tervin_hook_events ?? []}
+          />
+          <ThreadSkills
+            key={thread.id}
+            runtimeId={thread.runtimeId}
+            reported={thread.info?.metadata?.skills ?? []}
+            cwd={thread.info?.metadata?.cwd ?? null}
           />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
@@ -2392,11 +2398,12 @@ function describeCarried(bundle: api.ContextBundle): string | null {
  * when the two come apart.
  *
  * `unattributed` has no phrase over there, because it exists for a line that matched
- * neither — so this one is written here alone, and says the absence rather than picking
+ * none — so this one is written here alone, and says the absence rather than picking
  * a gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
   tervin_rules: t("thread.refusedBy.rules"),
+  role: t("thread.refusedBy.role"),
   runtime: t("thread.refusedBy.runtime"),
   unattributed: t("thread.refusedBy.unattributed"),
 };
@@ -2508,7 +2515,9 @@ function PreparedBriefing({
 
       {refusals.length > 0 && (
         <div className="flex min-w-0 flex-col gap-0.5" data-testid="briefing-refusals">
-          <div className={META}>{t("thread.briefing.refusals", { n: refusals.length })}</div>
+          <div className={META}>
+            {t(refusals.some((r) => r.by === "role") ? "thread.briefing.refusalsRefused" : "thread.briefing.refusals", { n: refusals.length })}
+          </div>
           {shown.map((refusal, i) => (
             // The index, because the same action can be refused twice and two rows with
             // one key is one row drawn. The list is fixed for the life of a prepared
@@ -2593,10 +2602,14 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
                 s.pushNotice(t("handoff.prepareSuperseded", { title: thread.title }));
                 return;
               }
+              const builtWith = { ask: handoff.bundle.ask_of_next ?? "", leftOut: "" };
               s.setHandoffWindow({
                 handoff,
                 from: { id: thread.id, title: thread.title },
                 text: handoff.prompt,
+                ...builtWith,
+                askOwn: false,
+                builtWith,
                 target: null,
                 sending: false,
                 problem: null,
@@ -2625,13 +2638,16 @@ const tokensOf = (text: string) => Math.ceil([...text].length / 4);
 /** The ceiling the host cuts a packet to, in estimated tokens. */
 const PACKET_CEILING_TOKENS = 2_000;
 
+const HANDOFF_FIELD =
+  "block w-full rounded-md border border-input bg-transparent px-2.5 py-2 font-mono text-xs text-foreground outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
 /**
  * The handoff window: the whole packet, the record beside it, and one press that sends it.
  *
  * The packet is named to the host by the id `thread_handoff` issued and nothing else; whether
- * it was edited is the host's measurement, and the receipt is the host's to write. This window
- * calls `threadHandoffSend` and no other command, so nothing is attached and no `@path` is
- * expanded: the box is every byte that goes.
+ * it was edited is the host's measurement, and the receipt is the host's to write. The ask
+ * and unfinished work must reach the box before the press because `threadHandoffSend` sends
+ * exactly its contents, with nothing attached and no `@path` expanded.
  *
  * A failed send keeps the text exactly as edited. Whether the button stays live is the host's
  * answer, not this window's guess: a packet that may have gone, or has expired, is used up and
@@ -2647,15 +2663,61 @@ function HandoffModal({
   returnFocusTo: HTMLElement | null;
 }) {
   const s = useWorkspace();
-  const { handoff, from, text, sending, problem } = win;
+  const { handoff, from, text, ask, askOwn, leftOut, builtWith, sending, problem } = win;
   const snapshot = handoff.snapshot_id;
+  const edited = text !== handoff.prompt;
+  const askBlank = !edited && ask.trim() === "";
+  const needsRebuild = !edited && (ask !== builtWith.ask || leftOut !== builtWith.leftOut);
 
   // Every write goes to the window it came from and no other: an answer that arrives after
   // this window was replaced by a newer packet must not touch the newer one.
-  const update = (change: Partial<HandoffWindow>) => {
-    const current = useWorkspace.getState().handoffWindow;
-    if (current?.handoff.snapshot_id === snapshot) s.setHandoffWindow({ ...current, ...change });
-  };
+  const update = useCallback(
+    (change: Partial<HandoffWindow>) => {
+      const { handoffWindow: current, setHandoffWindow } = useWorkspace.getState();
+      if (current?.handoff.snapshot_id === snapshot) setHandoffWindow({ ...current, ...change });
+    },
+    [snapshot],
+  );
+
+  useEffect(() => {
+    if (!open || sending || askBlank || !needsRebuild) return;
+    const handle = setTimeout(() => {
+      const lines = leftOut.split("\n").map((line) => line.trim()).filter(Boolean);
+      // An answer is this request's only while nothing moved since it left: the fields are
+      // still what it was asked with, no send began, the box is unedited, and no send has
+      // used the packet up. Anything else would put a packet on screen nobody asked for.
+      const stillAsked = () => {
+        const current = useWorkspace.getState().handoffWindow;
+        return (
+          current?.handoff.snapshot_id === snapshot &&
+          !current.sending &&
+          current.text === current.handoff.prompt &&
+          !current.problem?.packetGone &&
+          current.leftOut === leftOut &&
+          (!askOwn || current.ask === ask)
+        );
+      };
+      void api
+        // An ask nobody wrote is the host's to propose again from the Thread as it is now.
+        .threadHandoff(from.id, askOwn ? ask : undefined, lines)
+        .then((handoff) => {
+          if (!stillAsked()) return;
+          const built = askOwn ? ask : handoff.bundle.ask_of_next;
+          update({
+            handoff,
+            text: handoff.prompt,
+            ask: built,
+            builtWith: { ask: built, leftOut },
+            problem: null,
+          });
+        })
+        .catch((e: unknown) => {
+          if (stillAsked()) update({ problem: { message: describeError(e), packetGone: false } });
+        });
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [open, sending, askBlank, needsRebuild, from.id, ask, askOwn, leftOut, snapshot, update]);
+
   // Whether this is still the open window: false once it has been closed, or replaced by a
   // newer packet, including during the closing animation, when it is still drawn.
   const current = () =>
@@ -2725,13 +2787,17 @@ function HandoffModal({
     ? t("handoff.sending")
     : text.trim() === ""
       ? t("handoff.empty")
-      : problem?.packetGone
-        ? t("handoff.usedUp")
-        : chosenGone
-          ? t("handoff.destinationGone")
-          : destination === null
-            ? t("handoff.noDestination")
-            : null;
+      : askBlank
+        ? t("handoff.askBlank")
+        : needsRebuild
+          ? t("handoff.preparing")
+          : problem?.packetGone
+            ? t("handoff.usedUp")
+            : chosenGone
+              ? t("handoff.destinationGone")
+              : destination === null
+                ? t("handoff.noDestination")
+                : null;
 
   const send = () => {
     // A window dismissed or replaced sends nothing, even while it is still animating out.
@@ -2854,14 +2920,39 @@ function HandoffModal({
               </Select>
             </label>
           )}
+          <label className={cn(META, "flex flex-col gap-1")}>
+            {t("handoff.ask")}
+            <input
+              data-testid="handoff-ask"
+              className={HANDOFF_FIELD}
+              value={ask}
+              maxLength={400}
+              readOnly={sending || edited}
+              onChange={(e) => update({ ask: e.target.value, askOwn: true })}
+            />
+          </label>
+          <label className={cn(META, "flex flex-col gap-1")}>
+            {t("handoff.leftOut")}
+            <textarea
+              data-testid="handoff-left-out"
+              className={cn(HANDOFF_FIELD, "resize-y")}
+              rows={3}
+              value={leftOut}
+              readOnly={sending || edited}
+              onChange={(e) => update({ leftOut: e.target.value })}
+            />
+          </label>
+          {edited && <p className={META}>{t("handoff.lockedByEdit")}</p>}
           <textarea
             data-testid="handoff-text"
-            className="block w-full resize-y rounded-md border border-input bg-transparent px-2.5 py-2 font-mono text-xs text-foreground outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            className={cn(HANDOFF_FIELD, "resize-y")}
             aria-label={t("handoff.text")}
             spellCheck={false}
             rows={16}
             value={text}
-            readOnly={sending}
+            // Also while a change to the ask or the left-out lines is being built in: an edit
+            // then would keep the change out of the packet while the field still showed it.
+            readOnly={sending || needsRebuild}
             onChange={(e) => update({ text: e.target.value })}
           />
           <div className={META} data-testid="handoff-estimate">
@@ -2931,6 +3022,86 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
     else out.push({ run, count: 1 });
   }
   return out;
+}
+
+/**
+ * The skills found where this Thread's host is documented to look, and how Tervin knows each
+ * (spec 038, T016). Read on a press: a walk of the skill directories is not worth doing for
+ * every Thread drawn. "Reported" is the host's own session report, which names a skill and no
+ * folder, so two folders of one name are said to be two.
+ */
+function ThreadSkills({
+  runtimeId,
+  reported,
+  cwd,
+}: {
+  runtimeId: string;
+  reported: string[];
+  cwd: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<api.SkillsView | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const toggle = () => {
+    setOpen(!open);
+    if (open || view) return;
+    setUnread(null);
+    api.skillsList().then(setView, (e) => setUnread(describeError(e)));
+  };
+  const body = (): ReactNode => {
+    if (unread !== null) return t("thread.skills.unread", { reason: unread });
+    if (view === null) return t("thread.skills.reading");
+    if (!view.hosts.some((h) => h.runtime_id === runtimeId)) return t("thread.skills.unconfirmed");
+    // The list is read in the open project; a Thread elsewhere (a worktree from its base) has
+    // other project folders, so only the user's own are matched to it.
+    const key = view.project_key;
+    const inProject = cwd === null || cwd === key || cwd.startsWith(key.endsWith("/") ? key : `${key}/`);
+    const byName = new Map<string, api.Skill[]>();
+    const elsewhere = new Set<string>();
+    for (const skill of view.discovered.skills) {
+      if (!inProject && skill.scope === "project") continue;
+      if (skill.read_by.includes(runtimeId)) byName.set(skill.name, [...(byName.get(skill.name) ?? []), skill]);
+      else elsewhere.add(skill.name);
+    }
+    const rows: [string, string][] = [...byName].map(([name, found]) => {
+      const dirs = [...new Set(found.map((s) => (s.scope === "user" ? `~/${s.dir}` : s.dir)))].join(", ");
+      const said = !reported.includes(name)
+        ? t("thread.skills.found", { dirs })
+        : found.length > 1
+          ? t("thread.skills.reportedMany", { n: found.length })
+          : t("thread.skills.reported", { dirs });
+      return [name, said];
+    });
+    for (const name of reported) if (!byName.has(name)) rows.push([name, t("thread.skills.reportedOnly")]);
+    for (const name of elsewhere) if (!byName.has(name) && !reported.includes(name)) rows.push([name, t("thread.skills.elsewhere")]);
+    const outside = inProject ? null : (
+      <div key="outside">{t("thread.skills.outside", { project: view.project_root })}</div>
+    );
+    if (rows.length === 0) return [outside, t("thread.skills.none")];
+    return [
+      outside,
+      ...rows.map(([name, said]) => (
+        <div key={name} data-testid="thread-skill" className="flex min-w-0 gap-2">
+          <span className="font-mono">{name}</span>
+          <span className="min-w-0">{said}</span>
+        </div>
+      )),
+    ];
+  };
+  return (
+    <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")} data-testid="thread-skills">
+      <button
+        type="button"
+        data-testid="thread-skills-toggle"
+        aria-expanded={open}
+        className="self-start underline-offset-2 hover:underline"
+        onClick={toggle}
+      >
+        {t("thread.skills.toggle")}
+      </button>
+      {open && body()}
+    </div>
+  );
 }
 
 function HookRuns({

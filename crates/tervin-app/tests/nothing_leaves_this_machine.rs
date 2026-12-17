@@ -173,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Fifteen rows, ten of which reach something. Two of them are the ones spec 19.5's survey
+/// Sixteen rows, ten of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -404,6 +404,12 @@ const OUTBOUND: &[Site] = &[
         constructs: &["\"fetch\""],
         reaches: "nowhere. `fetch` here is an ACP tool kind an agent reported, matched to \
                   decide which state the Thread is drawn in.",
+        carries: "nothing.",
+    },    Site {
+        path: "crates/agent-runtime/src/acp/mod.rs",
+        constructs: &["\"fetch\""],
+        reaches: "nowhere. `fetch` here is an ACP tool kind an agent named in a permission \
+                  request, matched to the Role's Web kind to decide whether the Role allows it.",
         carries: "nothing.",
     },
 ];
@@ -794,9 +800,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 16] = [
+    const NUMERAL: [&str; 17] = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen",
+        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

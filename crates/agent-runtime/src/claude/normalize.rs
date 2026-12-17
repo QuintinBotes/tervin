@@ -61,6 +61,9 @@ pub struct Normalizer {
     pub slash_commands: Vec<String>,
     /// The plugins `init` names, which Claude Code lists in every session (research R13).
     pub plugins: Vec<String>,
+    /// The skills `init` names, as strings (spec 038 T014): what Claude Code found, not what it
+    /// used.
+    pub skills: Vec<String>,
     pub cost: CostSnapshot,
     /// Tokens of each message since the last `result`, by message id: the running total is
     /// only stated when a turn ends, and a turn can be long (#111). With whether a subagent
@@ -197,6 +200,7 @@ impl Normalizer {
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             plugins: Vec::new(),
+            skills: Vec::new(),
             cost: CostSnapshot::default(),
             unsettled: HashMap::new(),
             denials: Vec::new(),
@@ -411,6 +415,7 @@ impl Normalizer {
                     self.cwd = cwd.to_string();
                 }
                 self.tools = string_array(value.get("tools"));
+                self.skills = string_array(value.get("skills"));
                 self.plugins = value
                     .get("plugins")
                     .and_then(Value::as_array)
@@ -836,6 +841,7 @@ impl Normalizer {
                                 action,
                                 // The runtime enforced it, through a setting on the hook.
                                 authority: DecisionAuthority::ProviderNative,
+                                role: None,
                                 reason: Some(reason),
                             },
                         )
@@ -1000,6 +1006,7 @@ impl Normalizer {
                         // The user's own hook decided. Attributing this to Tervin
                         // would claim a decision Tervin did not make.
                         authority: DecisionAuthority::ProviderNative,
+                        role: None,
                         reason: Some(reason),
                     },
                 )
@@ -1678,6 +1685,7 @@ impl Normalizer {
                         request_id: None,
                         action: summary,
                         authority: DecisionAuthority::ProviderNative,
+                        role: None,
                         reason: Some(first_line(&content, 200)),
                     },
                 ));
@@ -1781,6 +1789,7 @@ impl Normalizer {
                         request_id: None,
                         action: format!("{tool}: {detail}"),
                         authority: DecisionAuthority::ProviderNative,
+                        role: None,
                         reason: Some(
                             "Refused by the agent runtime's own permission system.".to_string(),
                         ),
@@ -1980,7 +1989,13 @@ impl Normalizer {
     }
 
     /// A permission decision Tervin itself made, when the runtime asked.
-    pub fn tervin_decision(&mut self, tool: &str, allowed: bool, reason: &str) -> Vec<TervinEvent> {
+    pub fn tervin_decision(
+        &mut self,
+        tool: &str,
+        allowed: bool,
+        reason: &str,
+        role: Option<String>,
+    ) -> Vec<TervinEvent> {
         let mut out = Vec::new();
         if allowed {
             out.push(self.event(
@@ -1999,6 +2014,7 @@ impl Normalizer {
                     request_id: None,
                     action: tool.to_string(),
                     authority: DecisionAuthority::Tervin,
+                    role,
                     reason: Some(reason.to_string()),
                 },
             ));
@@ -4143,6 +4159,17 @@ mod tests {
     }
 
     #[test]
+    fn init_skills_are_read_into_the_session_metadata_as_names_the_host_reported() {
+        // Spec 038 T014: the names Claude Code says it found, as strings, namespaced ones
+        // included. A report of what it found, not of what it used.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("init"));
+        assert_eq!(n.skills.len(), 19, "{:?}", n.skills);
+        assert_eq!(n.skills[0], "deep-research");
+        assert!(n.skills.iter().any(|s| s == "plugin-authoring"));
+    }
+
+    #[test]
     fn init_plugins_are_read_into_the_session_metadata() {
         // Every 2.1.325 session names its built-ins here (research R13, R14). Read, and
         // nothing concluded from them: a plugin list is not evidence of an overrule.
@@ -4394,7 +4421,7 @@ mod tests {
     #[test]
     fn tervin_decisions_are_attributed_to_tervin() {
         let mut n = normalizer();
-        let events = n.tervin_decision("Bash", false, "Denied by Tervin Rules");
+        let events = n.tervin_decision("Bash", false, "Denied by Tervin Rules", None);
         match &events[0].payload {
             EventPayload::PermissionDenied { authority, .. } => {
                 assert_eq!(*authority, DecisionAuthority::Tervin)

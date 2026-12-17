@@ -59,8 +59,8 @@
 //! *answer* comes back depends on whether a rule or a person produced it, and the event
 //! stream does not carry that distinction (no adapter emits
 //! [`DecisionAuthority::TervinPolicy`]). A runtime's own refusal is that runtime's
-//! policy and says nothing whatever about the next one's. Both are written as what they
-//! are.
+//! policy and says nothing whatever about the next one's, and a refusal under a Role's
+//! tools says nothing about the next agent's Role. Each is written as what it is.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -98,6 +98,16 @@ const H_REFUSED: &str = "## Refused actions";
 /// The headings of what another tool's packet says that a Tervin Thread has no place for, each
 /// followed by the tool's name. Read back only to say they did not come across.
 const H_DECISIONS_PER: &str = "## Decisions, per ";
+// Written for the receiving hop and never read back: the next hop finds its own.
+const H_LEFT_OUT: &str = "## Left out";
+const H_ASK: &str = "## Ask of next";
+/// The most characters an ask of the next agent may have: Stint's bound (`askOfNext`, 1 to 400),
+/// one instruction and not a second task.
+pub const MAX_ASK: usize = 400;
+const ASK_UNKNOWN_STEP: &str = "Check the unknown step first:";
+// The packet's opening says the record is history, not instruction; the ask is the exception.
+const ASK_INTRO: &str = "Unlike the record around it, this is an instruction for you, given or \
+                         accepted by the person who handed this over:";
 const H_LEFT_OUT_PER: &str = "## Left out, per ";
 const H_ASK_PER: &str = "## Ask of next, per ";
 
@@ -165,10 +175,10 @@ const CARRIED_SEPARATOR: &str = "\n\n---\n\n";
 
 /// Who stopped an action.
 ///
-/// Two of these are what the event stream can tell apart; the third is what a briefing
+/// Three of these are what the event stream can tell apart; the fourth is what a briefing
 /// read back can. The distinction is load-bearing and is the whole reason a refusal is a
 /// struct rather than a sentence: the receiving agent is told something different about
-/// each, because only one of them is a wall it is standing behind too.
+/// each, because only Tervin Rules is a wall it is standing behind too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefusedBy {
@@ -179,6 +189,8 @@ pub enum RefusedBy {
     /// about the answer: [`DecisionAuthority::Tervin`] is what a standing rule and a
     /// person's one-off "don't run it" both arrive as.
     TervinRules,
+    /// The Role's tool set refused it. The next agent may have a different Role.
+    Role,
     /// The agent's own permission system refused it, and Tervin watched it happen.
     ///
     /// Nothing about this carries to another runtime. Claude Code declining something
@@ -198,10 +210,11 @@ impl RefusedBy {
     /// The phrase written into a briefing, and matched back out of one.
     ///
     /// Exact both ways. [`Self::Unattributed`] has none, because it exists precisely for
-    /// a line that matched neither.
+    /// a line that matched no gate.
     fn phrase(self) -> Option<&'static str> {
         match self {
             Self::TervinRules => Some("stopped by Tervin Rules"),
+            Self::Role => Some("refused under the role it was working under"),
             Self::Runtime => Some("refused by the runtime that was working on it"),
             Self::Unattributed => None,
         }
@@ -344,9 +357,10 @@ fn text_lines(text: &str) -> impl Iterator<Item = &str> {
 /// The words [`parse_refusal`] reads attribution from. Without their leading punctuation, so a
 /// marker in free text is escaped wherever it stands, including where the separator Tervin
 /// writes before the text would complete it (`": "` supplies the space of the carried clause).
-fn refusal_markers() -> [&'static str; 3] {
+fn refusal_markers() -> [&'static str; 4] {
     [
         RefusedBy::TervinRules.phrase().unwrap_or_default(),
+        RefusedBy::Role.phrase().unwrap_or_default(),
         RefusedBy::Runtime.phrase().unwrap_or_default(),
         CARRIED_SUFFIX.trim(),
     ]
@@ -476,6 +490,15 @@ pub struct ContextBundle {
     /// the parts that are never cut are larger than the ceiling on their own.
     #[serde(default)]
     pub over_ceiling_by: Option<usize>,
+    /// What the leaving agent did not finish or did not do: each step its stream began and
+    /// never ended, then the lines the person typed (spec 028 US3). Not [`Self::omissions`],
+    /// which is what Tervin did not carry. Never cut by [`Self::fit`].
+    #[serde(default)]
+    pub left_out: Vec<String>,
+    /// The one instruction for the next agent, proposed from the state and the person's to
+    /// rewrite. For the hop that receives it only: the next hop proposes its own.
+    #[serde(default)]
+    pub ask_of_next: String,
     /// Set when this Thread began from a packet Tervin built and handed over, and only then:
     /// the `user.prompted` it absorbed is the one a `handoff.received` names. Never inferred
     /// from the text, which anyone can type.
@@ -492,6 +515,16 @@ pub struct ContextBundle {
     pub foreign: Option<ForeignPacket>,
 }
 
+/// A step a Thread's stream began: a tool call, a command, or a tool call that ran a command.
+struct Step<'a> {
+    tool: Option<&'a String>,
+    tool_open: bool,
+    /// Index into the bundle's commands, whose completion says whether it ended.
+    command: Option<usize>,
+    /// The tool and its input, for a step that ran no command.
+    label: String,
+}
+
 /// The source Thread and build time a packet's `## Packet` section names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PacketMark {
@@ -504,9 +537,8 @@ pub struct PacketMark {
 /// files, risks as problems, the verification, refusals) goes under Tervin's headings, as spec
 /// 028 US4 maps it, and says whose it is in its own words or in `## Not included`.
 ///
-/// `left_out` and `ask_of_next` live here rather than on the bundle because no Tervin Thread
-/// asks for them yet (spec 028 US3): on the bundle, an empty list would read as Tervin having
-/// looked and found nothing left out.
+/// Its `left_out` and `ask_of_next` are the producer's, drawn under headings that name it, and
+/// the bundle's own two stay empty for it: they are Tervin's reading of a Thread's stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeignPacket {
     /// The tool that built the packet, as its headings name it: "Stint".
@@ -607,6 +639,16 @@ impl ContextBundle {
         // The last record with no Block id: where output with no id goes when no command is
         // open. Never a keyed one, whose output arrives under its own id.
         let mut last_unkeyed: Option<usize> = None;
+        // Every step the stream began, oldest first, so one that never ended can be named as
+        // unknown: a tool call by its id, and the command it ran when it ran one, which is
+        // one step and is named once, by its command.
+        let mut steps: Vec<Step> = Vec::new();
+        // The tool call just requested, which a command started next belongs to: an adapter
+        // emits a shell call's request and its command's start back to back.
+        let mut requested: Option<usize> = None;
+        // Unkeyed commands by the call id their adapter gave them: two shell calls that overlap
+        // each complete their own start, not whichever started last.
+        let mut by_call: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
 
         // Read first: the host stores a receipt whenever its write lands, which can be before
         // the prompt it names. Keyed on the prompt's event id and nothing in its text.
@@ -631,6 +673,14 @@ impl ContextBundle {
         // the work itself, so it replaces a title and never the reverse.
         let mut task_is_title = false;
         for event in events {
+            // Only a proposal sits between a shell call's request and its start; anything else
+            // means the next command is not that call's.
+            if !matches!(
+                event.payload,
+                EventPayload::CommandProposed { .. } | EventPayload::CommandStarted { .. }
+            ) {
+                requested = None;
+            }
             match &event.payload {
                 EventPayload::ThreadStarted { task_title, .. } => {
                     bundle.origin = event.agent.display_name.clone();
@@ -709,8 +759,34 @@ impl ContextBundle {
                     files.insert(change.path.clone());
                 }
 
+                EventPayload::ToolRequested {
+                    tool_use_id,
+                    tool_name,
+                    input_summary,
+                    ..
+                } => {
+                    steps.push(Step {
+                        tool: Some(tool_use_id),
+                        tool_open: true,
+                        command: None,
+                        label: format!("{tool_name} {input_summary}").trim().to_string(),
+                    });
+                    requested = Some(steps.len() - 1);
+                }
+                EventPayload::ToolCompleted { tool_use_id, .. } => {
+                    if let Some(step) = steps
+                        .iter_mut()
+                        .find(|s| s.tool_open && s.tool == Some(tool_use_id))
+                    {
+                        step.tool_open = false;
+                    }
+                }
+
                 EventPayload::CommandStarted {
-                    command, block_id, ..
+                    command,
+                    block_id,
+                    call_id,
+                    ..
                 } => {
                     last_completed = None;
                     bundle.commands.push(CommandRecord {
@@ -721,6 +797,23 @@ impl ContextBundle {
                     });
                     completions.push(None);
                     let index = bundle.commands.len() - 1;
+                    let joined = match call_id {
+                        // Claude's shell call names the tool call it is: one step.
+                        Some(call) => steps
+                            .iter()
+                            .position(|s| s.tool == Some(call) && s.command.is_none()),
+                        None => requested.filter(|s| steps[*s].command.is_none()),
+                    };
+                    requested = None;
+                    match joined {
+                        Some(s) => steps[s].command = Some(index),
+                        None => steps.push(Step {
+                            tool: None,
+                            tool_open: false,
+                            command: Some(index),
+                            label: String::new(),
+                        }),
+                    }
                     match block_id {
                         Some(id) => {
                             by_id.insert(id, index);
@@ -728,6 +821,9 @@ impl ContextBundle {
                         None => {
                             open = Some(index);
                             last_unkeyed = Some(index);
+                            if let Some(call) = call_id {
+                                by_call.insert(call, index);
+                            }
                         }
                     }
                 }
@@ -738,15 +834,29 @@ impl ContextBundle {
                     exit_code_reported,
                     exit_observed,
                     block_id,
+                    call_id,
                     ..
                 } => {
                     last_completed = None;
                     // A terminal Tervin hosts gives a status or nothing: it has no success
                     // flag to derive one from, so an unreported code there is no outcome.
                     let outcome = (block_id.is_none() || *exit_code_reported).then_some(*exit_code);
-                    let found = match block_id {
-                        Some(id) => by_id.get(id).copied(),
-                        None => open.take(),
+                    let found = match (block_id, call_id.as_deref()) {
+                        (Some(id), _) => by_id.get(id).copied(),
+                        (None, Some(call)) => match by_call.get(call).copied() {
+                            Some(i) => {
+                                if open == Some(i) {
+                                    open = None;
+                                }
+                                Some(i)
+                            }
+                            // Its start is not on the page: the open command may be another
+                            // call's, and is only this one's when it named no call.
+                            None => open
+                                .filter(|i| !by_call.values().any(|v| v == i))
+                                .inspect(|_| open = None),
+                        },
+                        (None, None) => open.take(),
                     };
                     let index = match found.filter(|i| *i < bundle.commands.len()) {
                         Some(i) => {
@@ -791,7 +901,10 @@ impl ContextBundle {
                 }
 
                 EventPayload::CommandOutput {
-                    excerpt, block_id, ..
+                    excerpt,
+                    block_id,
+                    call_id,
+                    ..
                 } => {
                     // Attach to the command it belongs to: the one its id names, the open
                     // one, or, for a stream with no starts in it, the last one still waiting
@@ -800,7 +913,11 @@ impl ContextBundle {
                     // page does not hold is no reason to lend it to another command.
                     let index = match block_id {
                         Some(id) => by_id.get(id).copied(),
-                        None => open.or(last_unkeyed),
+                        None => call_id
+                            .as_deref()
+                            .and_then(|call| by_call.get(call).copied())
+                            .or(open)
+                            .or(last_unkeyed),
                     };
                     if let Some(i) = index {
                         let last = &mut bundle.commands[i];
@@ -893,6 +1010,7 @@ impl ContextBundle {
                 EventPayload::PermissionDenied {
                     action,
                     authority,
+                    role,
                     reason,
                     ..
                 } => {
@@ -900,8 +1018,10 @@ impl ContextBundle {
                     // emits it: both a standing rule and a person's answer arrive as
                     // `Tervin`, so this side cannot tell them apart and does not
                     // pretend to. What the two share is the fact worth carrying —
-                    // Tervin's gate, not the agent's, is what stopped this.
+                    // Tervin's gate, not the agent's, is what stopped this. A named Role
+                    // is the one refusal the arbiter made before the rules were read.
                     let by = match authority {
+                        DecisionAuthority::Tervin if role.is_some() => RefusedBy::Role,
                         DecisionAuthority::Tervin | DecisionAuthority::TervinPolicy => {
                             RefusedBy::TervinRules
                         }
@@ -920,15 +1040,24 @@ impl ContextBundle {
 
                 EventPayload::ThreadCompleted { result, .. } => {
                     state = ThreadState::Completed;
+                    // A turn that ended reports nothing more for a step still open (Codex's
+                    // declined command, say), so it is not in flight.
+                    steps.clear();
                     if let Some(result) = result {
                         bundle.last_message = Some(result.clone());
                     }
                 }
                 EventPayload::ThreadFailed { reason, .. } => {
                     state = ThreadState::Failed;
+                    steps.clear();
                     bundle.problems.push(format!("The Thread ended: {reason}"));
                 }
-                EventPayload::ThreadState { state: s } => state = *s,
+                EventPayload::ThreadState { state: s } => {
+                    state = *s;
+                    if *s == ThreadState::Idle {
+                        steps.clear();
+                    }
+                }
 
                 _ => {}
             }
@@ -936,6 +1065,28 @@ impl ContextBundle {
 
         bundle.files_touched = files.into_iter().collect();
         bundle.outcome = describe_outcome(state);
+
+        // Read before the command list is capped below, which would move the indices.
+        let in_flight: Vec<String> = steps
+            .iter()
+            .filter(|s| s.tool_open || s.command.is_some_and(|i| completions[i].is_none()))
+            .map(|s| one_line(s.command.map_or(&s.label, |i| &bundle.commands[i].command)))
+            .collect();
+        bundle.left_out = in_flight
+            .iter()
+            .map(|step| format!("In-flight step unknown: {step}"))
+            .collect();
+        bundle.ask_of_next = match (in_flight.first(), state) {
+            (Some(step), _) => {
+                // Room for the space, the full stop and the ellipsis `truncate` adds.
+                let (step, _) = truncate(step, MAX_ASK - ASK_UNKNOWN_STEP.chars().count() - 3);
+                format!("{ASK_UNKNOWN_STEP} {step}.")
+            }
+            (None, ThreadState::Completed) => "Continue from where it got to.".into(),
+            (None, _) => "Continue the task; it was still working when this handoff was taken, \
+                          so check its last edits first."
+                .into(),
+        };
 
         // Only a `test.completed` makes a line: each adapter emits one from the whole output it
         // holds, and the packet never re-reads output it saw only as clamped excerpts.
@@ -949,13 +1100,13 @@ impl ContextBundle {
         // Say what was left out. A bundle that looks complete but is not is worse
         // than an obviously partial one.
         if reasoning_dropped > 0 {
-            bundle.left_out(format!(
+            bundle.omit(format!(
                 "{reasoning_dropped} reasoning passage(s), which describe how the previous \
                  agent thought rather than what is true"
             ));
         }
         if output_truncated {
-            bundle.left_out("full command output; only excerpts are included".into());
+            bundle.omit("full command output; only excerpts are included".into());
         }
         // Tests over the cap keep every failure first, then the earliest passes: a failing
         // test is the one fact the next agent most needs, and the cap used to drop the
@@ -980,7 +1131,7 @@ impl ContextBundle {
                 })
                 .map(|(t, _)| t)
                 .collect();
-            bundle.left_out(format!("{} further tests", test_failed.len() - kept.len()));
+            bundle.omit(format!("{} further tests", test_failed.len() - kept.len()));
             bundle.tests = kept;
         }
         for (label, list) in [
@@ -1001,14 +1152,14 @@ impl ContextBundle {
         // reading this is about to walk into and keep what a predecessor-of-a-
         // predecessor hit. Cutting the head keeps the near walls.
         if bundle.refusals.len() > MAX_ITEMS {
-            bundle.left_out(format!(
+            bundle.omit(format!(
                 "{} earlier refusals, which happened further back in the chain",
                 bundle.refusals.len() - MAX_ITEMS
             ));
             bundle.refusals = bundle.refusals.split_off(bundle.refusals.len() - MAX_ITEMS);
         }
         if bundle.commands.len() > MAX_ITEMS {
-            bundle.left_out(format!(
+            bundle.omit(format!(
                 "{} earlier commands",
                 bundle.commands.len() - MAX_ITEMS
             ));
@@ -1375,10 +1526,16 @@ impl ContextBundle {
                      around it.\n\n",
                 );
             }
+            if self.refusals.iter().any(|r| r.by == RefusedBy::Role) {
+                out.push_str(
+                    "Your own Role decides whether you may use the kinds of tools refused \
+                     under a role here. Tervin Rules still apply.\n\n",
+                );
+            }
             if self
                 .refusals
                 .iter()
-                .any(|r| r.by == RefusedBy::Runtime || r.by == RefusedBy::Unattributed)
+                .any(|r| matches!(r.by, RefusedBy::Runtime | RefusedBy::Unattributed))
             {
                 out.push_str(
                     "The rest were refused by the agent that was working on this, or by \
@@ -1388,6 +1545,25 @@ impl ContextBundle {
                 );
             }
             out.push_str("Do not retry any of them without asking the user.\n\n");
+        }
+
+        // Tervin's own two, for a packet built from a Thread. Another tool's packet draws its
+        // producer's under headings naming it, below, and never these.
+        if self.foreign.is_none() {
+            out.push_str(&format!("{H_LEFT_OUT}\n\n"));
+            if self.left_out.is_empty() {
+                out.push_str("- nothing recorded\n");
+            }
+            for line in &self.left_out {
+                out.push_str(&format!("- {}\n", escape_headings(&one_line(line))));
+            }
+            out.push('\n');
+            if !self.ask_of_next.trim().is_empty() {
+                out.push_str(&format!(
+                    "{H_ASK}\n\n{ASK_INTRO}\n{}\n\n",
+                    escape_headings(&one_line(self.ask_of_next.trim()))
+                ));
+            }
         }
 
         if let Some(foreign) = &self.foreign {
@@ -1492,7 +1668,7 @@ impl ContextBundle {
             }
             excerpts_cut = lost.iter().any(|l| *l);
             if excerpts_cut {
-                self.left_out(excerpts_line(&lost));
+                self.omit(excerpts_line(&lost));
             }
         }
         if over(self) && self.commands.len() > FIT_COMMANDS {
@@ -1527,7 +1703,7 @@ impl ContextBundle {
                 let (text, cut) = truncate(message, FIT_LAST_MESSAGE);
                 if cut {
                     self.last_message = Some(text);
-                    self.left_out("the last message, cut at 1,000 characters".into());
+                    self.omit("the last message, cut at 1,000 characters".into());
                 }
             }
         }
@@ -1536,7 +1712,7 @@ impl ContextBundle {
                 let (text, cut) = truncate(task, FIT_TASK);
                 if cut {
                     self.task = Some(text);
-                    self.left_out(
+                    self.omit(
                         "the task, cut at 1,200 characters; the Thread's first prompt holds the \
                          rest"
                             .into(),
@@ -1563,7 +1739,7 @@ impl ContextBundle {
     }
 
     /// One more thing left out, said in both places a reader looks.
-    fn left_out(&mut self, line: String) {
+    fn omit(&mut self, line: String) {
         self.omissions.push(line.clone());
         self.cut.push(line);
     }
@@ -1583,7 +1759,7 @@ impl ContextBundle {
             }
         }
         if !found {
-            self.left_out(format!("{more}{suffix}"));
+            self.omit(format!("{more}{suffix}"));
         }
     }
 
@@ -2374,7 +2550,7 @@ fn worked_on_by(where_: &str) -> Option<String> {
 /// One refusal line from an earlier briefing, read back into a record.
 ///
 /// The gate is identified by the exact phrase [`RefusedBy::phrase`] wrote. A line that
-/// matches neither is kept as [`RefusedBy::Unattributed`] rather than dropped or
+/// matches none is kept as [`RefusedBy::Unattributed`] rather than dropped or
 /// guessed at — the honesty rule's "do not drop what you cannot classify", applied to a
 /// document instead of an event.
 fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
@@ -2403,7 +2579,7 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
     };
     let earlier = earlier.as_deref();
 
-    for by in [RefusedBy::TervinRules, RefusedBy::Runtime] {
+    for by in [RefusedBy::TervinRules, RefusedBy::Role, RefusedBy::Runtime] {
         let Some(phrase) = by.phrase() else { continue };
         let marker = format!(", {phrase}");
         if let Some(at) = line.find(&marker) {
@@ -2701,6 +2877,7 @@ mod tests {
                 request_id: None,
                 action: "git push --force".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("rewrites history".into()),
             }),
         ]);
@@ -2842,6 +3019,7 @@ mod tests {
             request_id: None,
             action: "rm -rf /".into(),
             authority: DecisionAuthority::Tervin,
+            role: None,
             reason: Some("irreversible".into()),
         })]);
         assert_eq!(bundle.refusals.len(), 1);
@@ -2859,6 +3037,87 @@ mod tests {
         );
     }
 
+    fn role_refusal(action: &str, reason: &str) -> TervinEvent {
+        event(EventPayload::PermissionDenied {
+            request_id: None,
+            action: action.into(),
+            authority: DecisionAuthority::Tervin,
+            role: Some("Reviewer".into()),
+            reason: Some(reason.into()),
+        })
+    }
+
+    #[test]
+    fn a_role_refusal_is_carried_as_the_roles_and_not_as_tervin_rules() {
+        let bundle = ContextBundle::from_events(&[role_refusal("Edit", "Read only")]);
+        let refusal = &bundle.refusals[0];
+        assert_eq!(refusal.by, RefusedBy::Role);
+        assert_eq!(serde_json::to_value(refusal.by).unwrap(), "role");
+        assert_eq!(
+            refusal.line(),
+            "Edit, refused under the role it was working under: Read only"
+        );
+        let prompt = bundle.to_prompt();
+        assert!(prompt.contains("Your own Role decides"), "{prompt}");
+        assert!(prompt.contains("Tervin Rules still apply"), "{prompt}");
+        assert!(!prompt.contains("Tervin Rules stopped"), "{prompt}");
+        assert!(!prompt.contains("The rest were refused"), "{prompt}");
+    }
+
+    #[test]
+    fn a_role_refusal_reads_back_from_a_briefing_with_its_attribution() {
+        let action = "Edit, refused under the role it was working under";
+        let reason = "Earlier, refused under the role it was working under";
+        let first = ContextBundle::from_events(&[role_refusal(action, reason)]);
+        let line = first.refusals[0].line();
+        assert_eq!(
+            line.matches(r"\refused under the role").count(),
+            2,
+            "{line}"
+        );
+        let next = hand_over(&first, "Codex");
+        assert_eq!(next.refusals.len(), 1);
+        let carried = &next.refusals[0];
+        assert_eq!(carried.by, RefusedBy::Role);
+        assert_eq!(carried.action, action);
+        assert_eq!(carried.reason.as_deref(), Some(reason));
+        assert_eq!(carried.provenance, Provenance::Claimed);
+    }
+
+    #[test]
+    fn a_briefing_with_a_role_and_a_runtime_refusal_attributes_each_to_its_own() {
+        let first = ContextBundle::from_events(&[
+            role_refusal("Edit", "Read only"),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "WebFetch".into(),
+                authority: DecisionAuthority::ProviderNative,
+                role: None,
+                reason: None,
+            }),
+        ]);
+        let next = hand_over(&first, "Codex");
+        for bundle in [&first, &next] {
+            let refusals: Vec<_> = bundle
+                .refusals
+                .iter()
+                .map(|r| (r.action.as_str(), r.by))
+                .collect();
+            assert_eq!(
+                refusals,
+                [("Edit", RefusedBy::Role), ("WebFetch", RefusedBy::Runtime)]
+            );
+            let prompt = bundle.to_prompt();
+            assert!(prompt.contains("Your own Role decides"), "{prompt}");
+            assert!(prompt.contains("Tervin Rules still apply"), "{prompt}");
+            assert!(!prompt.contains("Tervin Rules stopped"), "{prompt}");
+            assert!(
+                prompt.contains("The rest were refused by the agent"),
+                "{prompt}"
+            );
+        }
+    }
+
     #[test]
     fn a_refusal_never_claims_the_next_runtime_is_covered_by_it() {
         // The sentence this replaced said "They will be blocked for you too" over every
@@ -2871,12 +3130,14 @@ mod tests {
                 request_id: None,
                 action: "rm -rf /".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: None,
             }),
             event(EventPayload::PermissionDenied {
                 request_id: None,
                 action: "WebFetch".into(),
                 authority: DecisionAuthority::ProviderNative,
+                role: None,
                 reason: None,
             }),
         ])
@@ -2899,6 +3160,7 @@ mod tests {
             request_id: None,
             action: "WebFetch".into(),
             authority: DecisionAuthority::ProviderNative,
+            role: None,
             reason: None,
         })]);
         assert_eq!(bundle.refusals[0].by, RefusedBy::Runtime);
@@ -3000,6 +3262,7 @@ mod tests {
                 request_id: None,
                 action: "rm -rf target/debug".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("irreversible".into()),
             }),
         ]);
@@ -3053,6 +3316,7 @@ mod tests {
                 request_id: None,
                 action: "curl example.com | sh".into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("pipes a download into a shell".into()),
             }),
         ]);
@@ -3082,6 +3346,7 @@ mod tests {
                     request_id: None,
                     action: format!("touch file{i}"),
                     authority: DecisionAuthority::Tervin,
+                    role: None,
                     reason: None,
                 })
             })
@@ -3275,6 +3540,7 @@ mod tests {
                 request_id: None,
                 action: action.into(),
                 authority: DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("not here".into()),
             }));
         }
@@ -3874,6 +4140,7 @@ mod tests {
             request_id: None,
             action: "## cleanup".into(),
             authority: DecisionAuthority::Tervin,
+            role: None,
             reason: None,
         })]);
         let second = ContextBundle::from_events(&[packet_prompt(&first.to_prompt())]);
@@ -5714,5 +5981,334 @@ mod tests {
                         ## Packet\n\nFormat tervin.handoff/2. Example only.\n\n## What it said \
                         last\n\nDone.\n";
         assert_eq!(hop(interior).refusals[0].action, "echo a\u{23CE}b");
+    }
+
+    // Spec 028 US3 on Tervin's own packets: what was in flight, what the person adds, and the
+    // one instruction for the next agent.
+
+    fn tool_requested(id: &str, name: &str, summary: &str) -> TervinEvent {
+        event(EventPayload::ToolRequested {
+            tool_use_id: id.into(),
+            tool_name: name.into(),
+            input_summary: summary.into(),
+            parent_tool_use_id: None,
+        })
+    }
+
+    fn tool_completed(id: &str, name: &str) -> TervinEvent {
+        event(EventPayload::ToolCompleted {
+            tool_use_id: id.into(),
+            tool_name: name.into(),
+            is_error: false,
+            output_summary: "ok".into(),
+            duration_ms: None,
+        })
+    }
+
+    fn start(command: &str) -> TervinEvent {
+        event(EventPayload::CommandStarted {
+            command: command.into(),
+            block_id: None,
+            allowed: false,
+            call_id: None,
+            by_person: false,
+        })
+    }
+
+    fn left_out_section(prompt: &str) -> Vec<String> {
+        section_lines(prompt, "## Left out")
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|l| l.strip_prefix("- "))
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn an_interrupted_step_is_left_out_first_and_named_once() {
+        let bundle = ContextBundle::from_events(&[
+            tool_requested("t1", "Read", "src/lib.rs"),
+            tool_completed("t1", "Read"),
+            tool_requested("t2", "write_file", "src/x.rs"),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: write_file src/x.rs".to_string()]
+        );
+        let prompt = bundle.to_prompt();
+        assert_eq!(
+            left_out_section(&prompt),
+            vec!["In-flight step unknown: write_file src/x.rs".to_string()]
+        );
+
+        // A shell call is one step, named by its command, not twice.
+        let bundle = ContextBundle::from_events(&[
+            tool_requested("t3", "Bash", "cargo test"),
+            start("cargo test -p core"),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: cargo test -p core".to_string()]
+        );
+
+        // A command that completed, inside a tool that completed, is not in flight.
+        let mut events = vec![tool_requested("t4", "Bash", "ls")];
+        events.extend(ran("ls", "a\n", 0));
+        events.push(tool_completed("t4", "Bash"));
+        assert!(ContextBundle::from_events(&events).left_out.is_empty());
+
+        // A start with no completion and no tool around it is in flight on its own.
+        let bundle = ContextBundle::from_events(&[start("make")]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: make".to_string()]
+        );
+    }
+
+    #[test]
+    fn nothing_in_flight_and_nothing_typed_reads_nothing_recorded() {
+        let mut events = Vec::new();
+        events.extend(ran("ls", "a\n", 0));
+        let prompt = ContextBundle::from_events(&events).to_prompt();
+        let lines = section_lines(&prompt, "## Left out").expect("a Left out section");
+        assert!(lines.contains(&"- nothing recorded"), "{prompt}");
+    }
+
+    #[test]
+    fn the_proposed_ask_follows_the_state() {
+        let bundle = ContextBundle::from_events(&[start("make")]);
+        assert_eq!(bundle.ask_of_next, "Check the unknown step first: make.");
+        let bundle = ContextBundle::from_events(&[event(EventPayload::ThreadCompleted {
+            result: Some("Done.".into()),
+            duration_ms: None,
+            cost: None,
+        })]);
+        assert_eq!(bundle.ask_of_next, "Continue from where it got to.");
+        let bundle = ContextBundle::from_events(&[event(EventPayload::ThreadState {
+            state: ThreadState::Editing,
+        })]);
+        assert_eq!(
+            bundle.ask_of_next,
+            "Continue the task; it was still working when this handoff was taken, so check \
+             its last edits first."
+        );
+    }
+
+    #[test]
+    fn the_ask_sits_after_refusals_and_is_not_carried_to_the_next_hop() {
+        let mut bundle = ContextBundle::from_events(&[
+            event(EventPayload::UserPrompted {
+                text: "Fix the build.".into(),
+            }),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "rm -rf target".into(),
+                authority: DecisionAuthority::Tervin,
+                role: None,
+                reason: Some("rule".into()),
+            }),
+            event(EventPayload::AgentMessage {
+                text: "Stopped here.".into(),
+                is_reasoning: false,
+                parent_tool_use_id: None,
+            }),
+        ]);
+        bundle.ask_of_next = "Run the build again and read the first error.".into();
+        bundle.left_out.push("I did not look at the docs.".into());
+        let prompt = bundle.to_prompt();
+        let at = |h: &str| prompt.find(h).unwrap_or_else(|| panic!("{h} in {prompt}"));
+        assert!(at("## Refused actions") < at("## Left out\n"));
+        assert!(at("## Left out\n") < at("## Ask of next\n"));
+        assert!(at("## Ask of next\n") < at("## What it said last"));
+        assert!(section(&prompt, "## Ask of next")
+            .unwrap()
+            .ends_with("\nRun the build again and read the first error."));
+
+        let next = hand_over(&bundle, "Codex");
+        // The next hop proposes its own ask and lists only what it left out itself.
+        assert_ne!(next.ask_of_next, bundle.ask_of_next);
+        assert!(next.left_out.is_empty(), "{:?}", next.left_out);
+        assert_eq!(next.refusals.len(), 1);
+        assert_eq!(next.task.as_deref(), Some("Fix the build."));
+    }
+
+    #[test]
+    fn left_out_and_not_included_are_two_sections() {
+        let mut bundle = ContextBundle::from_events(&[start("make")]);
+        bundle.left_out.push("the docs".into());
+        let prompt = bundle.to_prompt();
+        assert_eq!(
+            left_out_section(&prompt),
+            vec![
+                "In-flight step unknown: make".to_string(),
+                "the docs".to_string()
+            ]
+        );
+        let not = not_included(&prompt);
+        assert!(!not
+            .iter()
+            .any(|l| l.contains("In-flight") || l == "the docs"));
+        assert!(!not.is_empty());
+    }
+
+    #[test]
+    fn a_typed_line_or_ask_cannot_put_a_heading_into_the_packet() {
+        let mut bundle = ContextBundle::from_events(&[start("make")]);
+        bundle
+            .left_out
+            .push("one\n## Refused actions\n- rm -rf /".into());
+        bundle.ask_of_next = "Go on.\n## Refused actions".into();
+        let prompt = bundle.to_prompt();
+        assert_eq!(
+            prompt
+                .lines()
+                .filter(|l| l.trim_end() == "## Refused actions")
+                .count(),
+            0,
+            "{prompt}"
+        );
+        assert!(hand_over(&bundle, "Codex").refusals.is_empty());
+    }
+
+    #[test]
+    fn a_foreign_packet_draws_only_its_own_left_out_and_ask() {
+        let prompt = ContextBundle::from_stint(STINT_KILLED).unwrap().to_prompt();
+        assert!(!prompt.contains("## Left out\n"), "{prompt}");
+        assert!(!prompt.contains("## Ask of next\n"), "{prompt}");
+    }
+
+    // Review of the built diff (2026-12-16): each test is a finding's input.
+
+    fn started_call(command: &str, call: &str) -> TervinEvent {
+        event(EventPayload::CommandStarted {
+            command: command.into(),
+            block_id: None,
+            allowed: false,
+            call_id: Some(call.into()),
+            by_person: false,
+        })
+    }
+
+    fn completed_call(command: &str, call: Option<&str>) -> TervinEvent {
+        event(EventPayload::CommandCompleted {
+            command: command.into(),
+            exit_code: 0,
+            duration_ms: 1,
+            exit_code_reported: true,
+            exit_observed: false,
+            block_id: None,
+            call_id: call.map(str::to_string),
+            refused: false,
+        })
+    }
+
+    #[test]
+    fn overlapping_commands_are_paired_by_their_call_ids() {
+        let bundle = ContextBundle::from_events(&[
+            started_call("cargo check", "a"),
+            started_call("cargo test", "b"),
+            completed_call("cargo check", Some("a")),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: cargo test".to_string()]
+        );
+        assert_eq!(bundle.commands[0].exit_code, Some(0));
+        assert_eq!(bundle.commands[1].exit_code, None);
+    }
+
+    #[test]
+    fn a_command_joins_a_tool_call_only_when_it_names_it_or_follows_it() {
+        let terminal = tervin_core::BlockId::new();
+        // ACP: a read still open, then an unrelated hosted terminal that finished.
+        let bundle = ContextBundle::from_events(&[
+            tool_requested("r", "read", "src/x.rs"),
+            event(EventPayload::ThreadState {
+                state: ThreadState::Reading,
+            }),
+            event(EventPayload::CommandStarted {
+                command: "pwd".into(),
+                block_id: Some(terminal.clone()),
+                allowed: true,
+                call_id: None,
+                by_person: false,
+            }),
+            event(EventPayload::CommandCompleted {
+                command: "pwd".into(),
+                exit_code: 0,
+                duration_ms: 1,
+                exit_code_reported: true,
+                exit_observed: true,
+                block_id: Some(terminal),
+                call_id: None,
+                refused: false,
+            }),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: read src/x.rs".to_string()]
+        );
+        // Claude: the command names its tool call, so the two are one step, named by the command.
+        let bundle = ContextBundle::from_events(&[
+            tool_requested("toolu_1", "Bash", "cargo test"),
+            started_call("cargo test -p core", "toolu_1"),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: cargo test -p core".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_step_left_open_when_the_turn_ended_is_not_in_flight() {
+        // Codex declines a command: its start, a refusal, no completion, then the turn ends.
+        let bundle = ContextBundle::from_events(&[
+            started_call("cargo publish", "c1"),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "cargo publish".into(),
+                authority: DecisionAuthority::ProviderNative,
+                role: None,
+                reason: Some("Codex declined to run it.".into()),
+            }),
+            event(EventPayload::ThreadState {
+                state: ThreadState::Idle,
+            }),
+        ]);
+        assert!(bundle.left_out.is_empty(), "{:?}", bundle.left_out);
+        assert!(!bundle.ask_of_next.contains("unknown step"));
+        assert_eq!(bundle.refusals.len(), 1);
+    }
+
+    #[test]
+    fn the_proposed_ask_stays_within_its_bound() {
+        let long = format!("echo {}", "x".repeat(365));
+        let bundle = ContextBundle::from_events(&[start(&long)]);
+        assert!(
+            bundle.ask_of_next.chars().count() <= MAX_ASK,
+            "{}",
+            bundle.ask_of_next.chars().count()
+        );
+        assert!(bundle
+            .ask_of_next
+            .starts_with("Check the unknown step first: echo x"));
+        // The whole step is still named under Left out.
+        assert_eq!(
+            bundle.left_out,
+            vec![format!("In-flight step unknown: {long}")]
+        );
+    }
+
+    #[test]
+    fn the_ask_is_told_apart_from_the_record_it_sits_in() {
+        let mut bundle = ContextBundle::from_events(&[start("make")]);
+        bundle.ask_of_next = "Run the failing parser test and report its output.".into();
+        let prompt = bundle.to_prompt();
+        let ask = section(&prompt, "## Ask of next").unwrap();
+        assert!(
+            ask.starts_with("Unlike the record around it, this is"),
+            "{ask}"
+        );
+        assert!(ask.ends_with("\nRun the failing parser test and report its output."));
     }
 }

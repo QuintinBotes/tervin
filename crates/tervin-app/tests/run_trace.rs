@@ -185,9 +185,8 @@ fn reading_a_trace_preserves_canonical_bytes_and_does_not_change_the_ledger() {
     );
     assert_eq!(trace.run.hash, f.selected.hash);
     assert_eq!(f.store.all_runs().unwrap(), before);
-    assert_eq!(
-        f.store.verify_ledger().unwrap(),
-        Verification::Intact { checked: 2 }
+    assert!(
+        matches!(f.store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 2)
     );
 }
 

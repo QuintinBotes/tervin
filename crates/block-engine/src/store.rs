@@ -2246,7 +2246,7 @@ impl Store {
     ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
-        conn.execute(
+        let written = conn.execute(
             r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
@@ -2264,6 +2264,12 @@ impl Store {
                 call_id,
             ],
         )?;
+        // A trigger's `RAISE(IGNORE)` takes nothing and reports no error: not a row written.
+        if written != 1 {
+            return Err(StoreError::Invalid(
+                "SQLite took no audit row for this decision".to_string(),
+            ));
+        }
         Ok(id)
     }
 
@@ -3701,9 +3707,8 @@ mod ledger_tests {
         for intent in ["ls", "cargo test", "git push"] {
             store.append_run(&run(intent)).unwrap();
         }
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 3 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 3)
         );
     }
 
@@ -3753,9 +3758,8 @@ mod ledger_tests {
         store.append_run(&run("ls")).unwrap();
         store.prune_events(1).unwrap();
         assert_eq!(store.recent_runs(10).unwrap().len(), 1);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 1 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
     }
 
@@ -3845,11 +3849,8 @@ mod ledger_tests {
         stored.sort();
         submitted.sort();
         assert_eq!(stored, submitted);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact {
-                checked: 2 * APPENDS_EACH
-            }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 2 * APPENDS_EACH)
         );
     }
 
@@ -3985,18 +3986,16 @@ mod ledger_tests {
                 ],
             )
             .unwrap();
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 4 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 4)
         );
     }
 
     #[test]
     fn a_ledger_that_was_never_written_is_intact_and_records_no_end() {
         let (store, _dir) = store();
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 0 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 0)
         );
     }
 
@@ -4397,9 +4396,8 @@ mod ledger_tests {
         // Newest first.
         assert_eq!(back[1].run, full);
         assert_eq!(back[0].run, sparse);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 2 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 2)
         );
     }
 
@@ -4408,9 +4406,8 @@ mod ledger_tests {
         // A fresh profile, where nothing has run. An error here would teach somebody the
         // seal is unreliable before they had used the product at all.
         let (store, _dir) = store();
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 0 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 0)
         );
     }
 
@@ -4488,9 +4485,8 @@ mod ledger_tests {
         }
 
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 6 },
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 6),
             "a ledger written before these columns existed no longer verifies"
         );
 
@@ -4527,9 +4523,8 @@ mod ledger_tests {
         caused.task_id = Some(tervin_core::TaskId::from_external("task_seven"));
         caused.spec_hash = Some("a".repeat(64));
         store.append_run(&caused).unwrap();
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 7 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 7)
         );
     }
 
@@ -4550,9 +4545,8 @@ mod ledger_tests {
         let back = store.recent_runs(1).unwrap();
         assert_eq!(back[0].run, caused, "a field landed in the wrong column");
         assert_eq!(back[0].hash, sealed.hash);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 1 },
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1),
             "what was read back does not reseal to what was written"
         );
     }
@@ -4630,9 +4624,8 @@ mod ledger_tests {
         caused.task_id = Some(tervin_core::TaskId::from_external("task_x"));
         caused.spec_hash = Some("abc".to_string());
         let sealed = store.append_run(&caused).unwrap();
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 1 },
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1),
             "the row this test moves was not intact to begin with"
         );
 
@@ -4734,7 +4727,7 @@ mod ledger_tests {
         store.append_run(&last).unwrap();
         assert!(matches!(
             store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 1 }
+            Verification::Intact { checked: 1, .. }
         ));
     }
 
@@ -4956,9 +4949,8 @@ mod ledger_tests {
         }
         let store = Store::open(&path).unwrap();
         assert_run_filter_indexes(&store);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 6 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 6)
         );
     }
 
@@ -6873,6 +6865,7 @@ mod migration_tests {
             glyph: Some(tervin_core::RoleGlyph::Tester),
             colour: "#4ADE80".into(),
             permission: tervin_core::PermissionLevel::Ask,
+            tools: None,
         });
         store.upsert_thread(&launched).unwrap();
         store

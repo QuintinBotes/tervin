@@ -189,6 +189,12 @@ its own `tasks.md`:
   verification as Stint's daemon's and its rules as no gate of Tervin's; a pasted Stint rendering
   is a prompt. No caller until spec 025's route. The Orbit report (T043, blocked on 018's fixture)
   and the Fleet edge remain.
+- [x] 028 US3 on Tervin's own packets (`feat-handoff-packet`): **Left out** names each step begun
+  and never ended and the lines a person types, **Ask of next** is proposed and the person's to
+  rewrite, a blank one refused; a handoff that reached an agent is a Run (the ledger's ninth
+  moment) naming both Threads and the sha256 of the bytes sent, whose trace draws a `handoff` row.
+  The packet, its receipt and that Run are 028's; proposing or launching a handoff from a Spec is
+  still 012's (D21). `handoff.sent` and the packet digest stay superseded by the receipt.
 - [ ] 006, after three review rounds (`wave-4-006-rules-editing`, 2026-11-19), all NO-GO. Shipped:
   `ApprovalOutcome::AddRule` deleted (round 3 held it), the classifier's allow reason no longer
   calling a Moderate line "low risk", and the ctl refusal no longer recommending an allow rule. **No

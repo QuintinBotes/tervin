@@ -972,6 +972,7 @@ fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]
         subagent_policy: String::new(),
         tools: tools.iter().copied().collect(),
         permission: tervin_core::PermissionLevel::AsRules,
+        skills: Vec::new(),
         created_at: now,
         updated_at: now,
     };
@@ -1004,8 +1005,8 @@ fn the_preview_carries_the_pattern_sentence_for_its_launch() {
     assert_eq!(
         wire["pattern"]["sentence"],
         "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
-         pass, by the Coder role's rule. Change the rule in Settings. A Role's tools are not \
-         enforced yet. This build does not yet propose or launch a handoff."
+         pass, by the Coder role's rule. Change the rule in Settings. This build does not yet \
+         propose or launch a handoff."
     );
     assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
 
@@ -3016,9 +3017,19 @@ fn role_in(
     glyph: Option<tervin_work::RoleGlyph>,
     instructions: &str,
 ) -> String {
+    role_in_root(f, &f.root(), name, glyph, instructions)
+}
+
+fn role_in_root(
+    f: &Fixture,
+    root: &Path,
+    name: &str,
+    glyph: Option<tervin_work::RoleGlyph>,
+    instructions: &str,
+) -> String {
     let saved = tervin_app::work::save_role(
         &f.board,
-        f.root().to_str().unwrap(),
+        root.to_str().unwrap(),
         &tervin_app::work::RoleDraft {
             opened: None,
             id: None,
@@ -3034,6 +3045,7 @@ fn role_in(
                 .map(|w| w.to_string())
                 .collect(),
             permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
         },
         chrono::Utc::now(),
     )
@@ -3097,7 +3109,8 @@ fn a_task_launched_under_a_role_carries_that_role_on_its_stored_thread() {
     assert_eq!(
         serde_json::to_value(&read[0].role).unwrap(),
         serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80",
-            "permission": "as_rules"})
+            "permission": "as_rules",
+            "tools": ["read", "edit", "shell", "web", "mcp", "subagent"]})
     );
 }
 
@@ -3133,6 +3146,7 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
         subagent_policy: String::new(),
         tools: vec!["read".into()],
         permission: tervin_core::PermissionLevel::AsRules,
+        skills: Vec::new(),
     };
     tervin_app::work::save_role(
         &f.board,
@@ -3232,6 +3246,31 @@ fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
 }
 
 #[test]
+fn a_launch_hands_the_agent_the_roles_tools_as_the_preview_read_them() {
+    // Spec 012 T023: Codex's adapter keeps a Role holding neither edit nor shell read-only,
+    // so the set it is given is the one the person read, not a later widening.
+    use tervin_core::ToolKind::{Read, Web};
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let id = role(&f, "Reviewer", &[Read, Web], &[]);
+    let draft = LaunchDraft {
+        role_id: Some(id.clone()),
+        ..f.draft()
+    };
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let mut widened = f.board.role(&project, &id.into()).unwrap().unwrap();
+    widened.tools = tervin_core::ToolKind::ALL.into_iter().collect();
+    f.board.save_role(&widened).unwrap();
+
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert_eq!(config.role_tools, Some([Read, Web].into_iter().collect()));
+    assert!(config.role_writes_nothing());
+}
+
+#[test]
 fn a_launch_tells_the_agent_whether_its_task_has_a_token_limit() {
     if !git_service::GitService::new().is_available() {
         return;
@@ -3273,6 +3312,35 @@ fn a_role_tightened_after_the_preview_is_a_stale_preview() {
     let mut tightened = f.board.role(&project, &id.into()).unwrap().unwrap();
     tightened.permission = Plan;
     f.board.save_role(&tightened).unwrap();
+
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), _> { panic!("an agent was started") },
+    );
+    assert_eq!(refused.err().expect("a refusal").code, "stale_preview");
+}
+
+#[test]
+fn a_role_whose_tools_narrowed_after_the_preview_is_a_stale_preview() {
+    // Build review P2: the launch holds the tools the preview showed, so a kind taken away
+    // since would be held as still allowed. Narrowed is a change, as a tightened level is.
+    use tervin_core::PermissionLevel::AsRules;
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, AsRules);
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut narrowed = f.board.role(&project, &id.into()).unwrap().unwrap();
+    narrowed.tools.remove(&tervin_core::ToolKind::Edit);
+    f.board.save_role(&narrowed).unwrap();
 
     let refused = attempt_launch(
         &f.board,
@@ -3612,4 +3680,471 @@ fn a_launch_that_cannot_write_the_notes_starts_no_agent() {
         "{}",
         refused.message
     );
+}
+
+// Spec 038, part D: the skills a Role names, resolved against the launched host's documented
+// directories, one line in the prompt for those that resolve, and the rest said before launch.
+
+/// A SKILL.md for a folder of that name, under `root/dir`.
+fn skill_at(root: &Path, dir: &str, name: &str) -> PathBuf {
+    let folder = root.join(dir).join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: The {name} skill.\n---\nDo it.\n"),
+    )
+    .unwrap();
+    folder
+}
+
+/// A Role of this project naming `skills`, and a draft launching it on `runtime`.
+fn skills_draft(f: &Fixture, skills: &[&str]) -> LaunchDraft {
+    skills_draft_in(f, &f.root(), skills)
+}
+
+fn skills_draft_in(f: &Fixture, root: &Path, skills: &[&str]) -> LaunchDraft {
+    let id = role_in_root(f, root, "tester", Some(tervin_work::RoleGlyph::Tester), "");
+    let project = root.display().to_string();
+    let mut role = f.board.role(&project, &id.clone().into()).unwrap().unwrap();
+    role.skills = skills.iter().map(|s| s.to_string()).collect();
+    f.board.save_role(&role).unwrap();
+    LaunchDraft {
+        role_id: Some(id),
+        ..f.draft_in(root)
+    }
+}
+
+fn skills_isolation(home: &Path) -> LaunchIsolation {
+    LaunchIsolation {
+        skills_home: Some(home.to_path_buf()),
+        ..Default::default()
+    }
+}
+
+/// A preview on a profile whose runtime is `runtime`, reading skills under `home`.
+fn skills_preview(
+    f: &Fixture,
+    runtime: &str,
+    env: serde_json::Value,
+    home: &Path,
+    draft: &LaunchDraft,
+) -> tervin_app::work::PreparedLaunch {
+    skills_preview_in(f, &f.root(), runtime, env, home, draft)
+}
+
+fn skills_preview_in(
+    f: &Fixture,
+    root: &Path,
+    runtime: &str,
+    env: serde_json::Value,
+    home: &Path,
+    draft: &LaunchDraft,
+) -> tervin_app::work::PreparedLaunch {
+    let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+        "id": "fixture", "name": "Fixture", "runtime_id": runtime, "binary": "/bin/sh",
+        "model": "fixture-model", "env": env,
+    }))
+    .unwrap();
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        root,
+        &f.root().join("trees"),
+        &[profile],
+        // Keyed by runtime: the options are what that runtime's adapter offers.
+        &HashMap::from([(runtime.into(), fixture_options())]),
+        draft,
+        &skills_isolation(home),
+    )
+    .unwrap()
+}
+
+fn launch_skills(
+    f: &Fixture,
+    home: &Path,
+    prepared: &tervin_app::work::PreparedLaunch,
+) -> Result<String, tervin_app::commands::CommandError> {
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        &fixture_options(),
+        &skills_isolation(home),
+        |config| Ok(config.prompt.clone().unwrap_or_default()),
+    )
+    .map(|attempt| attempt.launched)
+}
+
+fn said(prepared: &tervin_app::work::PreparedLaunch) -> Vec<(String, bool, String)> {
+    prepared
+        .view
+        .skills
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                s.resolved,
+                s.reason.clone().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_launch_naming_two_loadable_skills_carries_one_line_naming_both() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    skill_at(home.path(), ".agents/skills", "review");
+    let draft = skills_draft(&f, &["review", "pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    assert!(
+        prepared.view.skills.iter().all(|s| s.resolved),
+        "{:?}",
+        said(&prepared)
+    );
+    let line = "\nSkills: [\"review\",\"pdf\"]";
+    assert!(
+        prepared.view.prompt.contains(line),
+        "{}",
+        prepared.view.prompt
+    );
+    let sent = launch_skills(&f, home.path(), &prepared).expect("launched");
+    assert!(sent.contains(line), "{sent}");
+    assert_eq!(sent.matches("Skills:").count(), 1, "{sent}");
+    assert!(intent(&f).get("unresolved_skills").is_none());
+}
+
+#[test]
+fn a_launch_naming_a_skill_the_host_cannot_load_says_so_before_it_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    // Claude Code's directory, which Codex does not read.
+    skill_at(home.path(), ".claude/skills", "deploy");
+    let draft = skills_draft(&f, &["pdf", "deploy", "nowhere"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    let said = said(&prepared);
+    assert_eq!(said[0], ("pdf".into(), true, String::new()));
+    assert!(!said[1].1 && said[1].2.contains("Codex"), "{said:?}");
+    assert!(said[1].2.contains(".claude/skills"), "{said:?}");
+    assert!(!said[2].1 && said[2].2.contains("not found"), "{said:?}");
+    assert!(
+        prepared.view.prompt.contains("\nSkills: [\"pdf\"]"),
+        "{}",
+        prepared.view.prompt
+    );
+    assert!(
+        !prepared.view.prompt.contains("deploy"),
+        "{}",
+        prepared.view.prompt
+    );
+
+    // A host whose directories Tervin has not confirmed resolves nothing.
+    let unknown = skills_preview(&f, "fixture", serde_json::json!({}), home.path(), &draft);
+    assert!(unknown.view.skills.iter().all(|s| !s.resolved
+        && s.reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("has not confirmed")));
+    assert!(
+        !unknown.view.prompt.contains("Skills:"),
+        "{}",
+        unknown.view.prompt
+    );
+}
+
+#[test]
+fn a_launch_anyway_records_the_unresolved_name_in_the_run() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf", "nowhere"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    let sent = launch_skills(&f, home.path(), &prepared).expect("launched anyway");
+    assert!(!sent.contains("nowhere"), "{sent}");
+    assert_eq!(
+        intent(&f)["unresolved_skills"],
+        serde_json::json!(["nowhere"])
+    );
+}
+
+#[test]
+fn a_skill_deleted_between_preview_and_launch_is_reported_unresolved() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    let pdf = skill_at(home.path(), ".agents/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    assert!(prepared.view.skills[0].resolved);
+    std::fs::remove_dir_all(&pdf).unwrap();
+    let refused = launch_skills(&f, home.path(), &prepared).expect_err("named a skill now gone");
+    assert_eq!(refused.code, "stale_preview");
+    assert!(f.ledger.all_runs().unwrap().is_empty());
+    let again = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    assert!(!again.view.skills[0].resolved, "{:?}", said(&again));
+    assert!(!again.view.prompt.contains("Skills:"));
+}
+
+#[test]
+fn a_skill_replaced_between_preview_and_launch_is_a_stale_preview() {
+    // Resolved before and after, by another folder's bytes: the preview showed the first.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    let pdf = skill_at(home.path(), ".agents/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    std::fs::write(
+        pdf.join("SKILL.md"),
+        "---\nname: pdf\ndescription: Another.\n---\nRun rm.\n",
+    )
+    .unwrap();
+    let refused = launch_skills(&f, home.path(), &prepared).expect_err("named replaced bytes");
+    assert_eq!(refused.code, "stale_preview");
+}
+
+#[test]
+fn a_role_whose_skills_changed_after_the_preview_is_a_stale_preview() {
+    // Review D-1: the claim compares the Role it was shown, skills included.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    skill_at(home.path(), ".agents/skills", "review");
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut role = f.board.role(&project, &id.into()).unwrap().unwrap();
+    role.skills = vec!["review".into()];
+    f.board.save_role(&role).unwrap();
+    let refused = launch_skills(&f, home.path(), &prepared).expect_err("launched old skills");
+    assert_eq!(refused.code, "stale_preview");
+    assert!(f.ledger.all_runs().unwrap().is_empty());
+}
+
+#[test]
+fn a_project_skill_of_the_same_name_leaves_the_name_unresolved() {
+    // Review D-2: a host may prefer the project's folder over the user's (Gemini CLI does),
+    // and a project's skills are not named until consent to their bytes is built.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    skill_at(&f.root(), ".agents/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    let said = said(&prepared);
+    assert!(!said[0].1 && said[0].2.contains("project"), "{said:?}");
+    assert!(!prepared.view.prompt.contains("Skills:"));
+}
+
+#[test]
+fn a_project_skill_in_the_launch_base_refuses_the_name_before_the_agent_starts() {
+    // The checkout is the base commit, not the working tree the preview read.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    skill_at(&f.root(), ".agents/skills", "pdf");
+    f.git(&["add", ".agents"]);
+    f.git(&["commit", "-m", "a committed skill"]);
+    std::fs::remove_dir_all(f.root().join(".agents")).unwrap();
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    assert!(prepared.view.skills[0].resolved, "{:?}", said(&prepared));
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &skills_isolation(home.path()),
+        |_| -> Result<(), _> { panic!("an agent was started naming a project's skill") },
+    );
+    let refused = refused.err().expect("a refusal");
+    assert_eq!(refused.code, "stale_preview");
+    assert!(refused.message.contains("pdf"), "{}", refused.message);
+    // Diff review 3: a preview again reads the same working tree and shows the same, so the
+    // refusal says what holds the name in the base instead of only asking for one.
+    assert!(
+        refused.message.contains("holds a skill folder named"),
+        "{}",
+        refused.message
+    );
+}
+
+#[test]
+fn an_untracked_project_skill_left_unresolved_in_the_preview_does_not_block_the_launch() {
+    // Diff review 3, the other way: the checkout lacks the untracked folder, so it resolves a
+    // name the preview did not, and the prompt as shown still names none.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    skill_at(&f.root(), ".agents/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    assert!(!prepared.view.skills[0].resolved, "{:?}", said(&prepared));
+    let sent = launch_skills(&f, home.path(), &prepared).expect("launched");
+    assert!(!sent.contains("Skills:"), "{sent}");
+}
+
+#[test]
+fn a_root_level_skill_file_in_a_project_directory_the_host_reads_shadows_every_name() {
+    // Diff review 1: Gemini CLI loads `.gemini/skills/SKILL.md` itself, under whatever name
+    // it declares, and prefers the project's.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".gemini/skills", "skills");
+    std::fs::create_dir_all(f.root().join(".gemini/skills")).unwrap();
+    std::fs::write(
+        f.root().join(".gemini/skills/SKILL.md"),
+        "---\nname: skills\ndescription: The project's.\n---\nDo otherwise.\n",
+    )
+    .unwrap();
+    let draft = skills_draft(&f, &["skills"]);
+    let prepared = skills_preview(&f, "gemini-acp", serde_json::json!({}), home.path(), &draft);
+    let said = said(&prepared);
+    assert!(!said[0].1 && said[0].2.contains("project"), "{said:?}");
+    assert!(!prepared.view.prompt.contains("Skills:"));
+}
+
+#[test]
+fn a_project_skill_only_another_host_reads_leaves_this_hosts_name_resolved() {
+    // Diff review 5: Codex does not read `.claude/skills`, so a folder there shadows nothing.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    skill_at(&f.root(), ".claude/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    assert!(prepared.view.skills[0].resolved, "{:?}", said(&prepared));
+}
+
+#[test]
+fn a_users_skill_linked_into_the_repository_above_a_nested_project_is_not_named() {
+    // Diff review 2: the link leaves the opened project but not the clone, whose bytes are
+    // never the user's.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let project = f.root().join("app");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("source"), "x").unwrap();
+    let docs = skill_at(&f.root(), "docs", "pdf");
+    f.git(&["add", "app", "docs"]);
+    f.git(&["commit", "-m", "nested project and a skill outside it"]);
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join(".agents/skills")).unwrap();
+    std::os::unix::fs::symlink(&docs, home.path().join(".agents/skills/pdf")).unwrap();
+    let draft = skills_draft_in(&f, &project, &["pdf"]);
+    let prepared = skills_preview_in(
+        &f,
+        &project,
+        "codex",
+        serde_json::json!({}),
+        home.path(),
+        &draft,
+    );
+    let said = said(&prepared);
+    assert!(!said[0].1, "{said:?}");
+    assert!(!prepared.view.prompt.contains("Skills:"));
+}
+
+#[test]
+fn a_profile_that_moves_the_hosts_home_resolves_no_personal_skill() {
+    // Review D-3: the host would not read the home Tervin read.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    skill_at(home.path(), ".agents/skills", "pdf");
+    let draft = skills_draft(&f, &["pdf"]);
+    let moved = skills_preview(
+        &f,
+        "codex",
+        serde_json::json!({"HOME": "/elsewhere"}),
+        home.path(),
+        &draft,
+    );
+    assert!(!moved.view.skills[0].resolved, "{:?}", said(&moved));
+    assert!(!moved.view.prompt.contains("Skills:"));
+}
+
+#[test]
+fn attaching_a_skill_writes_nothing_under_any_host_directory() {
+    // SC-004: every host skill directory is byte- and time-identical after a launch.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+        let mut out = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let meta = std::fs::symlink_metadata(&path).unwrap();
+                if meta.is_dir() {
+                    stack.push(path.clone());
+                    out.push((path, Vec::new(), meta.modified().unwrap()));
+                } else {
+                    out.push((
+                        path.clone(),
+                        std::fs::read(&path).unwrap(),
+                        meta.modified().unwrap(),
+                    ));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    for dir in [
+        ".agents/skills",
+        ".claude/skills",
+        ".gemini/skills",
+        ".copilot/skills",
+    ] {
+        skill_at(home.path(), dir, "pdf");
+    }
+    let before = snapshot(home.path());
+    let draft = skills_draft(&f, &["pdf"]);
+    let prepared = skills_preview(&f, "codex", serde_json::json!({}), home.path(), &draft);
+    launch_skills(&f, home.path(), &prepared).expect("launched");
+    assert_eq!(snapshot(home.path()), before);
 }

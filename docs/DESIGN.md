@@ -16,6 +16,9 @@ screen. A mockup says what a screen should look like and cannot say what shipped
 what shipped, and [`ui/src/design/design-doc.test.ts`](../ui/src/design/design-doc.test.ts) reads
 its numbers back out of `theme.css`, `tailwind.css`, `tervin/app.css`, `keymap.ts`, `App.tsx`,
 `tauri.conf.json` and the components. A number here that the code does not hold fails that file.
+This document was checked against the design pack at 853c15951dcb, the digest of `tervin-theme.css`
+and every `screens/*.html`; [`design-pack.test.ts`](../ui/src/design/design-pack.test.ts) fails when
+the pack moves and this line does not.
 
 ## What Tervin is
 

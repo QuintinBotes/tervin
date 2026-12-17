@@ -1016,6 +1016,65 @@ export interface McpAdoption {
   conflicts: boolean;
 }
 
+/** `agent_runtime::skills::Scope`: under the home, or under the project root. */
+export type SkillScope = "user" | "project";
+
+/** One row of `HOST_SKILL_DIRS`: a directory one host is documented to read, and where that was read. */
+export interface SkillHostDir {
+  runtime_id: string;
+  host: string;
+  scope: SkillScope;
+  dir: string;
+  source: string;
+  read: string;
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  folder: string;
+  scope: SkillScope;
+  dir: string;
+  /** The runtimes whose rows cover `dir`. */
+  read_by: string[];
+  files: { path: string; bytes: number }[];
+  /** Counted; Tervin runs none of them. */
+  script_count: number;
+  frontmatter: string;
+  digest: string;
+}
+
+export interface SkillProblem {
+  path: string;
+  scope: SkillScope;
+  reason: string;
+}
+
+/** `DirState`, flattened beside the directory: every state the host can send. */
+export type SkillSearched = { scope: SkillScope; dir: string } & (
+  | { state: "absent" }
+  | { state: "read" }
+  | { state: "partial" }
+  | { state: "unreadable"; detail: string }
+  | { state: "inside_project" }
+);
+
+export interface DiscoveredSkills {
+  skills: Skill[];
+  problems: SkillProblem[];
+  searched: SkillSearched[];
+  project_digest: string;
+  project_whole: boolean;
+}
+
+export interface SkillsView {
+  discovered: DiscoveredSkills;
+  hosts: SkillHostDir[];
+  project_root: string;
+  /** The project as `ShellEnvironment.project_key` names it. */
+  project_key: string;
+}
+
 export interface ProjectInstructions {
   discovered: DiscoveredInstructions;
   adoptable: McpAdoption[];
@@ -1093,6 +1152,8 @@ export interface SessionMetadata {
    * one waits on the owner. Absent from a host built before it was read.
    */
   plugins?: string[];
+  /** The skills the runtime says it found, by name (spec 038 T014): found, not used. */
+  skills?: string[];
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */
@@ -1961,7 +2022,11 @@ export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdo
  * hundreds of problems and bury the only one anybody can act on.
  */
 export type LedgerVerification =
-  | { result: "intact"; checked: number }
+  /**
+   * `head` is the last row walked, null for an empty ledger. Since #155 it is also the end
+   * the ledger recorded; rows cut together with that record still cannot be told apart.
+   */
+  | { result: "intact"; checked: number; head?: { seq: number; hash: string } | null }
   | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string }
   /**
    * A row whose seal cannot decide, which is not a row that failed its seal.
@@ -2990,6 +3055,8 @@ export const rulesResolve = (requestId: string, outcome: Record<string, unknown>
     command: string | null;
     origin?: number | null;
     notice?: string | null;
+    /** On a denial: whether its audit row was written (spec 016 E9). */
+    recorded?: boolean;
   }>("rules_resolve", {
     requestId,
     outcome,
@@ -3067,6 +3134,18 @@ export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
 /** A Stop pressed in the menu bar extra has settled, `{ threadId }`, success or failure. */
 export const THREAD_STOPPED_EVENT = "menu://thread-stopped";
 
+/**
+ * The approved `decided` row's detail when a fingerprint confirmed it: the host's
+ * `commands::TOUCH_ID_CONFIRMED`, word for word. Read only on an approved row Tervin decided.
+ */
+export const TOUCH_ID_CONFIRMED = "Confirmed with Touch ID before it was put through.";
+
+/** Whether a fingerprint confirmed this decision, as its row records it. */
+export function touchIdConfirmed(row: AuditRecord): boolean {
+  return row.phase === "decided" && row.decision === "approved" && row.authority === "tervin"
+    && row.detail === TOUCH_ID_CONFIRMED;
+}
+
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
 
@@ -3117,6 +3196,12 @@ export const agentsUnclassified = () =>
 export const eventRawPayload = (pointer: string) =>
   invoke<string | null>("event_raw_payload", { pointer });
 
+/**
+ * Every skill folder in the directories the host table names (spec 038). Read-only: the host
+ * writes, runs and sends nothing, and no file's contents past the frontmatter cross.
+ */
+export const skillsList = () => invoke<SkillsView>("skills_list");
+
 /** Instruction files and MCP config other tools already wrote into this project. */
 export const projectInstructions = () =>
   invoke<ProjectInstructions>("project_instructions");
@@ -3134,15 +3219,16 @@ export const agentsSaveProfiles = (
  * real permission gate — without Tervin knowing anything about it in advance.
  */
 /**
- * Who stopped an action, in the only three forms a bundle can honestly report.
+ * Who stopped an action, in the only four forms a bundle can honestly report.
  *
  * `tervin_rules` is Tervin's own gate, which is in front of whoever picks the work up
- * as well — one arbiter serves every adapter. `runtime` is the agent's own permission
+ * as well — one arbiter serves every adapter. `role` is the tool set of the Role the
+ * agent was working under, which can change on handoff. `runtime` is the agent's own permission
  * system, which says nothing at all about the next agent's. `unattributed` is a refusal
  * read back out of a briefing somebody edited: still a refusal, with no gate named, and
  * kept rather than guessed at.
  */
-export type RefusedBy = "tervin_rules" | "runtime" | "unattributed";
+export type RefusedBy = "tervin_rules" | "role" | "runtime" | "unattributed";
 
 /** One action that did not run, and what the next agent needs to know about why. */
 export interface Refusal {
@@ -3208,6 +3294,13 @@ export interface ContextBundle {
   carried_briefing: string | null;
   omissions: string[];
   /**
+   * What the leaving agent did not finish or did not do: each step its stream began and never
+   * ended, then the lines the person typed. Not `omissions`, which is what Tervin did not carry.
+   */
+  left_out: string[];
+  /** The one instruction for the next agent: proposed by the host, the person's to rewrite. */
+  ask_of_next: string;
+  /**
    * What of this Thread's recorded events was left out, in order, in the words of `## Not
    * included`; that section also says what no packet ever holds, which is not listed here.
    */
@@ -3245,8 +3338,12 @@ export interface HandoffResponse {
  * The point of a provider-neutral event stream: what Claude Code did can be handed to
  * an ACP agent or a local model without either knowing the other exists.
  */
-export const threadHandoff = (threadId: string) =>
-  invoke<HandoffResponse>("thread_handoff", { threadId });
+export const threadHandoff = (threadId: string, askOfNext?: string, leftOut?: string[]) =>
+  invoke<HandoffResponse>("thread_handoff", {
+    threadId,
+    askOfNext: askOfNext ?? null,
+    leftOut: leftOut ?? null,
+  });
 
 /** Who receives a handoff: a Thread started for it, or one already running. */
 export type HandoffTarget =
@@ -3599,9 +3696,45 @@ export const threadInfo = (threadId: string) =>
 export const threadEvents = (threadId: string, limit: number) =>
   invoke<TervinEvent[]>("thread_events", { threadId, limit });
 
+export interface PreviewRow {
+  id: number;
+  /** Scheme, host and port: what the grant may reach. */
+  address: string;
+  /** The page as first opened; a grant opens its new window here. */
+  opened: string;
+  driving: { thread_id: string; name: string; session: number } | null;
+}
+
+export const previewOpen = (address: string) =>
+  invoke<PreviewRow>("preview_open", { address });
+
+export const driveList = () => invoke<PreviewRow[]>("drive_list");
+
+export const driveGrant = (previewId: number, threadId: string) =>
+  invoke<PreviewRow>("drive_grant", { previewId, threadId });
+
+export const driveStop = (previewId: number) =>
+  invoke<void>("drive_stop", { previewId });
+
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");
+
+/** One pane the daemon owns, from `daemon_status`. */
+export interface DaemonPane {
+  pane_id: string;
+  alive: boolean;
+}
+
+/**
+ * Whether the daemon answers now: `reachable` only after a pane list came back, on a
+ * connection of the probe's own. `no_daemon` is a window that owns its own PTYs.
+ */
+export type DaemonStatus =
+  | { kind: "no_daemon"; reason: string }
+  | { kind: "daemon"; socket: string; reachable: boolean; panes: DaemonPane[]; error: string | null };
+
+export const daemonStatus = () => invoke<DaemonStatus>("daemon_status");
 
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });
@@ -6029,6 +6162,8 @@ export interface ThreadRole {
   colour: string;
   /** Absent on a Thread stored before levels, which ran as the rules say. */
   permission?: PermissionLevel;
+  /** The tools it was launched with, which a resume holds again; absent before spec 012 T019. */
+  tools?: ToolKind[];
 }
 
 /**
@@ -6072,13 +6207,15 @@ export interface Role {
    * The kinds of action this Role's Thread may take, `read` always among them; all six for a
    * Role written before Tervin kept them.
    *
-   * **Stored and shown, and not enforced.** The check that would refuse a call outside the
-   * set was deferred at spec 012's review cap (plan.md D17), so every surface that draws
-   * these says they are not enforced yet, and none implies a gate.
+   * **Held where the agent asks Tervin** (spec 012 T019): a call outside the set is refused
+   * before Tervin Rules; what an agent does without asking is not checked, and the launch
+   * preview's tool line says how each agent holds them.
    */
   tools: ToolKind[];
   /** Enforced by the host: a launch fixes it on the Thread. */
   permission: PermissionLevel;
+  /** Skill names in the order chosen, even if a folder has since moved. */
+  skills: string[];
   created_at: string;
   updated_at: string;
 }
@@ -6108,6 +6245,8 @@ export interface RoleUsage {
 export interface RoleView {
   role: Role;
   usage: RoleUsage;
+  /** Each handoff rule line the coordinator cannot read, in the words it quotes back. */
+  unreadable_rules: string[];
 }
 
 /** What the editor sends. The host owns the project, the creation time and the id. */
@@ -6134,9 +6273,11 @@ export interface RoleDraft {
   instructions: string;
   handoffRules: string[];
   subagentPolicy: string;
-  /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
+  /** The Role's tool kinds, `read` among them, held as `Role.tools` says. */
   tools: ToolKind[];
   permission: PermissionLevel;
+  /** Required because an empty list clears the Role's skill names. */
+  skills: string[];
 }
 
 /**
@@ -6833,6 +6974,8 @@ export interface LaunchProfile {
   note: string | null;
   conversational: boolean;
   lifecycle_unmet: string | null;
+  /** The profile's configured permission mode, which sets the runtime's own sandbox. */
+  permission_mode: string | null;
 }
 
 export interface LaunchRole {
@@ -6899,8 +7042,12 @@ export interface LaunchPreview {
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
+  /** The Role's tools and how this runtime holds them (spec 012 T021): one host-composed sentence. */
+  tools: { kinds: ToolKind[]; lacks: ToolKind[]; line: string };
   /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
   proofmesh: { available: boolean; note: string; adds: string | null };
+  /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
+  skills: { name: string; resolved: boolean; reason: string | null }[];
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

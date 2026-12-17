@@ -725,6 +725,9 @@ pub enum Verification {
     Intact {
         /// How many rows were checked. Zero is a real answer: an empty ledger is intact.
         checked: usize,
+        /// The last row walked, `None` for an empty ledger. It names where the check ended,
+        /// and proves nothing about rows cut from the tail along with the record of the end.
+        head: Option<ChainHead>,
     },
     /// The first row that does not agree, and nothing about the rows after it.
     ///
@@ -788,6 +791,13 @@ pub enum Verification {
         /// What disagrees, in one sentence.
         detail: String,
     },
+}
+
+/// The last row an intact check walked: its position and its seal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChainHead {
+    pub seq: i64,
+    pub hash: String,
 }
 
 /// The row a ledger recorded as its last, kept beside its rows (`runs_head`).
@@ -923,6 +933,10 @@ pub fn verify(rows: &[SealedRun]) -> Verification {
     }
     Verification::Intact {
         checked: rows.len(),
+        head: rows.last().map(|last| ChainHead {
+            seq: last.seq,
+            hash: last.hash.clone(),
+        }),
     }
 }
 
@@ -974,9 +988,44 @@ mod tests {
     }
 
     #[test]
+    fn an_intact_chain_names_the_last_row_it_walked() {
+        let sealed = chain(vec![run("ls"), run("cargo test")]);
+        let Verification::Intact { head, .. } = verify(&sealed) else {
+            panic!("an untouched chain verifies");
+        };
+        assert_eq!(
+            head,
+            Some(ChainHead {
+                seq: 2,
+                hash: sealed[1].hash.clone()
+            })
+        );
+    }
+
+    #[test]
+    fn an_empty_chain_is_intact_with_no_head() {
+        assert_eq!(
+            verify(&[]),
+            Verification::Intact {
+                checked: 0,
+                head: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_broken_chain_names_no_head() {
+        let mut sealed = chain(vec![run("ls"), run("git status")]);
+        sealed[1].run.intent = "git push".to_string();
+        let answer = serde_json::to_value(verify(&sealed)).expect("serialises");
+        assert_eq!(answer["result"], "broken");
+        assert!(answer.get("head").is_none());
+    }
+
+    #[test]
     fn an_untouched_ledger_verifies_and_says_how_many_rows_it_checked() {
         let sealed = chain(vec![run("ls"), run("cargo test"), run("git status")]);
-        assert_eq!(verify(&sealed), Verification::Intact { checked: 3 });
+        assert!(matches!(verify(&sealed), Verification::Intact { checked, .. } if checked == 3));
     }
 
     #[test]
@@ -984,7 +1033,7 @@ mod tests {
         // A fresh profile. "Nothing has run" is a true and verifiable statement, and an
         // error here would teach somebody that the seal is unreliable before they had
         // used the product at all.
-        assert_eq!(verify(&[]), Verification::Intact { checked: 0 });
+        assert!(matches!(verify(&[]), Verification::Intact { checked, .. } if checked == 0));
     }
 
     #[test]
@@ -1127,7 +1176,9 @@ mod tests {
                 let mut row = written.clone();
                 row.id = row.marked_id();
                 let mut sealed = chain(vec![row]);
-                assert_eq!(verify(&sealed), Verification::Intact { checked: 1 });
+                assert!(
+                    matches!(verify(&sealed), Verification::Intact { checked, .. } if checked == 1)
+                );
 
                 let id = sealed[0].run.id.clone();
                 sealed[0].run = edited.clone();

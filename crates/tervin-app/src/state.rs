@@ -592,6 +592,92 @@ pub enum Terminals {
     },
 }
 
+/// Whether the daemon answers now, for Diagnostics: `daemon_status`'s reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DaemonStatus {
+    /// This window owns its pseudo-terminals, and why.
+    NoDaemon { reason: String },
+    /// The daemon this window connected to at launch, asked again.
+    Daemon {
+        socket: String,
+        /// True only when a pane list came back within the patience.
+        reachable: bool,
+        /// Every pane the daemon owns, not only this window's.
+        panes: Vec<DaemonPane>,
+        error: Option<String>,
+    },
+}
+
+/// One pane in the daemon's list: no child, which Diagnostics does not draw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DaemonPane {
+    pub pane_id: String,
+    pub alive: bool,
+}
+
+/// How long the whole round trip may take, connect and handshake included.
+pub const DAEMON_PROBE_PATIENCE: Duration = Duration::from_secs(2);
+
+/// Ask the daemon on `socket` for its panes, on a connection of its own.
+///
+/// Its own connection because a list that outlasts the client's patience ends the
+/// connection it was asked on, and the window's panes are on the shared one. Sends a hello
+/// and a list and nothing else: it starts, stops, attaches to and closes nothing.
+pub fn probe_daemon(socket: &Path, patience: Duration) -> DaemonStatus {
+    // One question at a time: a probe past its patience is still waiting on its thread,
+    // and a second beside it would only stack another connection on a daemon not answering.
+    static ASKING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = socket.to_path_buf();
+    let asked = if ASKING.lock().contains(&path) {
+        Ok(None)
+    } else {
+        ASKING.lock().push(path.clone());
+        let done = path.clone();
+        std::thread::Builder::new()
+            .name("tervin-daemon-probe".to_string())
+            .spawn(move || {
+                let _ = tx.send(DaemonClient::connect(&path).and_then(|client| client.list()));
+                ASKING.lock().retain(|asking| asking != &path);
+            })
+            .map(Some)
+            .inspect_err(|_| ASKING.lock().retain(|asking| asking != &done))
+    };
+    let answer = match asked {
+        Ok(None) => Err("The daemon has not answered the last question yet.".to_string()),
+        Err(e) => Err(e.to_string()),
+        Ok(_) => match rx.recv_timeout(patience) {
+            Ok(answer) => answer.map_err(|e| e.to_string()),
+            Err(_) => Err(format!(
+                "The daemon did not answer within {} seconds.",
+                patience.as_secs()
+            )),
+        },
+    };
+    let socket = socket.display().to_string();
+    match answer {
+        Ok(panes) => DaemonStatus::Daemon {
+            socket,
+            reachable: true,
+            panes: panes
+                .into_iter()
+                .map(|pane| DaemonPane {
+                    pane_id: pane.pane_id.as_str().to_string(),
+                    alive: pane.alive,
+                })
+                .collect(),
+            error: None,
+        },
+        Err(error) => DaemonStatus::Daemon {
+            socket,
+            reachable: false,
+            panes: Vec::new(),
+            error: Some(error),
+        },
+    }
+}
+
 /// A daemon, the connection to it, and who to tell when that connection goes.
 ///
 /// The connection is behind a lock because it is replaceable. A supervisor that went
@@ -915,6 +1001,16 @@ impl Terminals {
     }
 
     /// Which supervisor is in force, as the Environment surface reports it.
+    /// Ask the daemon now, rather than report what answered at launch (spec 016 E7).
+    pub fn daemon_status(&self) -> DaemonStatus {
+        match self {
+            Self::InProcess { reason, .. } => DaemonStatus::NoDaemon {
+                reason: reason.clone(),
+            },
+            Self::Daemon(daemon) => probe_daemon(&daemon.socket, DAEMON_PROBE_PATIENCE),
+        }
+    }
+
     pub fn status(&self) -> SupervisorStatus {
         match self {
             Self::Daemon(daemon) => SupervisorStatus {
@@ -988,6 +1084,8 @@ pub struct AppState {
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
+    /// The previews the person opened from the window, and who is driving each (spec 044).
+    pub previews: crate::drive::Previews,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1427,6 +1525,16 @@ impl AppState {
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
+            // This binary, which answers `tervin preview` before it starts the app.
+            previews: crate::drive::Previews::new(
+                std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),
+                {
+                    let store = Arc::clone(&store);
+                    Arc::new(move |record: &crate::drive::Record| {
+                        crate::drive::audit(&store, record)
+                    })
+                },
+            ),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -1653,6 +1761,7 @@ impl AppState {
         thread_id: &ThreadId,
         level: tervin_core::PermissionLevel,
         task: tervin_core::TaskId,
+        role: Option<RoleHold>,
     ) -> Result<(), tervin_work::WorkError> {
         let _moving = self.token_limits.lock();
         let tokens = self.work.token_use(&task)?.unwrap_or_default();
@@ -1662,6 +1771,7 @@ impl AppState {
             level,
             task: Some(task),
             counted: 0,
+            role,
         };
         terms.threads.insert(thread_id.clone(), launched);
         Ok(())
@@ -3748,10 +3858,78 @@ struct LaunchTerms {
     unkept: HashMap<tervin_core::TaskId, u64>,
 }
 
+/// The Role a Thread was launched under, as the person previewed it: what the arbiter holds
+/// its calls to before Tervin Rules (spec 012 US3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleHold {
+    pub id: String,
+    pub name: String,
+    pub tools: std::collections::BTreeSet<tervin_core::ToolKind>,
+}
+
+impl RoleHold {
+    /// Why this Role refuses a call `runtime_id` names `tool_name`, or `None` where it holds
+    /// the call's kind. A Role holding all six checks nothing; under a narrower one a call
+    /// Tervin cannot classify is refused rather than guessed at (plan.md D3).
+    fn refuses(&self, runtime_id: &str, tool_name: &str) -> Option<RoleRefusal> {
+        if self.tools.len() == tervin_core::ToolKind::ALL.len() {
+            return None;
+        }
+        let held = self
+            .tools
+            .iter()
+            .map(|kind| kind.word())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (reason, detail) = match agent_runtime::runtime::tool_kind(runtime_id, tool_name) {
+            Some(kind) if self.tools.contains(&kind) => return None,
+            Some(kind) => (
+                format!(
+                    "Outside the {} role's tools ({}). Its tools are {held}.",
+                    self.name,
+                    kind.word()
+                ),
+                format!(
+                    "Outside the {} role's tools (role {}): {}.",
+                    self.name,
+                    self.id,
+                    kind.word()
+                ),
+            ),
+            None => {
+                let reason = format!(
+                    "Tervin cannot classify `{tool_name}` under the {} role's tools ({held}), so \
+                     it is refused.",
+                    self.name
+                );
+                let detail = format!("{reason} (role {})", self.id);
+                (reason, detail)
+            }
+        };
+        Some(RoleRefusal {
+            role: self.name.clone(),
+            reason,
+            detail,
+        })
+    }
+}
+
+/// A Role's refusal: what the agent is told, and what the audit row says.
+struct RoleRefusal {
+    role: String,
+    reason: String,
+    detail: String,
+}
+
+/// The audit `actor` of a refusal a Role's tools made, beside `tervin` for Rules'.
+const ROLE_TOOLS: &str = "role-tools";
+
 #[derive(Default)]
 struct Launched {
     /// Its Role's level, fixed at launch (#100).
     level: tervin_core::PermissionLevel,
+    /// Its Role's tools, fixed at launch; `None` for no Role, which is not checked.
+    role: Option<RoleHold>,
     /// The Task whose token limit it shares (#111).
     task: Option<tervin_core::TaskId>,
     /// How many of its session's tokens the Task already has.
@@ -4099,13 +4277,16 @@ impl TervinArbiter {
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
         // On its own, because counting takes this lock to write.
-        let level = self
+        let (level, role) = self
             .terms
             .read()
             .threads
             .get(thread_id)
-            .map(|launched| launched.level)
+            .map(|launched| (launched.level, launched.role.clone()))
             .unwrap_or_default();
+        // Before the publish guard and the rules, which are never asked: nothing they answer
+        // re-admits a kind the Role lacks.
+        let refused_by_role = role.and_then(|role| role.refuses(runtime_id, tool_name));
         let terms = rules_engine::Terms {
             level,
             limit: (self.limit)(thread_id),
@@ -4273,7 +4454,7 @@ impl TervinArbiter {
         };
         // Spec 026 FR-002: publish-guard reads what a publish or a commit would carry before the
         // rules do, so its refusal opens no sheet. A clean scan approves nothing.
-        let scanned = if crate::publish_guard::scans(&action) {
+        let scanned = if refused_by_role.is_none() && crate::publish_guard::scans(&action) {
             let (name, shown) = match command {
                 Some(command) => (
                     "Bash".to_string(),
@@ -4304,6 +4485,13 @@ impl TervinArbiter {
         };
         let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
         let decision = match scanned {
+            _ if refused_by_role.is_some() => Decision::Deny {
+                reason: refused_by_role
+                    .as_ref()
+                    .map(|r| r.reason.clone())
+                    .unwrap_or_default(),
+                matched_rule: None,
+            },
             Some(refused) => Decision::Deny {
                 reason: refused.reason,
                 matched_rule: None,
@@ -4326,9 +4514,11 @@ impl TervinArbiter {
                     // recording that panicked is answered rather than left hanging (#502).
                     Some(Err(why)) => ArbiterDecision::Deny {
                         reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                        role: None,
                     },
                     None => ArbiterDecision::Deny {
                         reason: crate::recorder::NOT_RECORDED.to_string(),
+                        role: None,
                     },
                 }
             }
@@ -4338,7 +4528,10 @@ impl TervinArbiter {
                     ..decided("denied")
                 };
                 // The report's first line, as spec 026 has it; the agent is told all of it.
-                if refused_by.is_some() {
+                if let Some(refused) = &refused_by_role {
+                    row.actor = ROLE_TOOLS.to_string();
+                    row.detail = Some(refused.detail.clone());
+                } else if refused_by.is_some() {
                     row.authority = refused_by;
                     row.detail = reason.lines().next().map(str::to_string);
                 }
@@ -4349,7 +4542,10 @@ impl TervinArbiter {
                     }
                     None => refuse(row, Gate::EnforcedDeny),
                 }
-                ArbiterDecision::Deny { reason }
+                ArbiterDecision::Deny {
+                    reason,
+                    role: refused_by_role.map(|refused| refused.role),
+                }
             }
             // The action needs a human, and the agent waits for one.
             //
@@ -4510,7 +4706,7 @@ impl TervinArbiter {
                         if let Some(delivered) = delivered {
                             refuse_once_delivered(delivered, Gate::EnforcedDeny);
                         }
-                        ArbiterDecision::Deny { reason }
+                        ArbiterDecision::Deny { reason, role: None }
                     }
                     // From the top, so a raised limit answers nothing the rules would ask.
                     Some(HeldAnswer::AskAgain) => {
@@ -5482,7 +5678,7 @@ mod tests {
             .await;
         answering.await.unwrap();
 
-        let ArbiterDecision::Deny { reason } = decision else {
+        let ArbiterDecision::Deny { reason, .. } = decision else {
             panic!("a person said no and the agent was not told: {decision:?}");
         };
         assert_eq!(reason, "Not on this machine.");
@@ -5987,7 +6183,7 @@ mod tests {
             ..ask(&thread, "execute", &input)
         };
         match arbiter.decide(asked).await {
-            ArbiterDecision::Deny { reason } => assert_eq!(reason, "stand-in found ███"),
+            ArbiterDecision::Deny { reason, .. } => assert_eq!(reason, "stand-in found ███"),
             other => panic!("{other:?}"),
         }
         assert_eq!(arbiter.rules.pending_count(), 0);

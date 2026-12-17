@@ -123,11 +123,10 @@ fn the_sealed_ledger_in_each_older_fixture_still_verifies() {
     for &(version, name) in FIXTURES {
         let (_dir, path) = copy_fixture(version, name);
         let store = open(&path);
-        assert_eq!(
-            store
+        assert!(
+            matches!(store
                 .verify_ledger()
-                .unwrap_or_else(|err| panic!("verify {name}: {err}")),
-            Verification::Intact { checked: 3 },
+                .unwrap_or_else(|err| panic!("verify {name}: {err}")), Verification::Intact { checked, .. } if checked == 3),
             "{name}"
         );
     }

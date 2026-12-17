@@ -503,12 +503,15 @@ pub struct Role {
     /// The kinds of action this Role's Thread may take (spec 012, US3). Every Role holds
     /// `read`, and a Role written before the column holds all six.
     ///
-    /// **Stored and shown, and not enforced.** The arbiter's check that would refuse a call
-    /// outside this set was deferred at spec 012's review cap (plan.md D17), so nothing in
-    /// this build reads it to decide anything, and every surface that draws it says so.
+    /// **Held where the agent asks Tervin** (spec 012 T019, `replan-us3.md`): the arbiter
+    /// refuses a call outside this set before Tervin Rules are read; what an agent does
+    /// without asking is not checked, and the launch preview's tool line says how.
     pub tools: BTreeSet<ToolKind>,
     /// How much stricter than the rules a Thread launched with this Role is held.
     pub permission: PermissionLevel,
+    /// Skill names in the order chosen, for the launch to read. A folder can move after
+    /// a save, so the Role keeps only names and saving never checks them against disk.
+    pub skills: Vec<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

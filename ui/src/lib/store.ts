@@ -3279,6 +3279,14 @@ export interface HandoffWindow {
   handoff: api.HandoffResponse;
   from: { id: string; title: string };
   text: string;
+  /** The ask as typed. The packet is built again with it, so the box holds what goes. */
+  ask: string;
+  /** Whether the person wrote the ask. One they did not is proposed again by the host. */
+  askOwn: boolean;
+  /** The person's own left-out lines as typed; the host puts the steps it found in flight first. */
+  leftOut: string;
+  /** What the packet on screen was built with: until the fields match it, the press waits. */
+  builtWith: { ask: string; leftOut: string };
   /** The destination chosen, as a select row id: `profile:<id>` or `thread:<id>`. */
   target: string | null;
   /**
@@ -3292,7 +3300,7 @@ export interface HandoffWindow {
    * window can still be closed, and the send's answer then arrives as a notice.
    */
   sending: boolean;
-  /** The host's answer to the last failed send, and whether it used the packet up. */
+  /** A failed rebuild leaves the packet intact, but a failed send can use it up. */
   problem: { message: string; packetGone: boolean } | null;
 }
 
@@ -4322,9 +4330,9 @@ interface WorkspaceActions {
   resolveApproval: (
     requestId: string,
     outcome: Record<string, unknown>,
-  ) => Promise<boolean>;
+  ) => Promise<ApprovalAnswer | false>;
   /** Refuse a request, and add a rule that refuses exactly its line from now on. */
-  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<ApprovalAnswer | false>;
   /**
    * Take in a decision this window did not make.
    *
@@ -8518,19 +8526,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // `result` goes through as the host wrote it: a word this build does not know is
       // still a word the waiter can name, and turning it into a guess here is how a
       // question ends up recorded as answered when nobody knows what the answer was.
-      set({
-        lastApprovalAnswer: {
-          requestId,
-          result: answered.result,
-          command: answered.command,
-          origin: answered.origin ?? null,
-        },
-      });
+      const answer: ApprovalAnswer = {
+        requestId,
+        result: answered.result,
+        command: answered.command,
+        origin: answered.origin ?? null,
+        ...(answered.recorded === undefined ? {} : { recorded: answered.recorded }),
+      };
+      set({ lastApprovalAnswer: answer });
       // Asked for rather than inferred by dropping the answered request here: what is
       // still pending is the rules engine's set, and an outcome can do more to it than
       // remove one row — a scope wider than `once` also leaves a grant behind.
       await get().refreshApprovals();
-      return true;
+      // This request's own answer: another resolved meanwhile has replaced the store's.
+      return answer;
     } catch (e) {
       // The request stays pending on a failure, which is the honest end state: nothing
       // was decided, so the gate is still up and the sheet is still asking.

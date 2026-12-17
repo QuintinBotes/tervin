@@ -929,6 +929,17 @@ const SITES: Site[] = [
       "by Tervin — this panel lists what is there and writes none of it, so the sentence " +
       "names the file most agents read instead of offering a control that would.",
   },
+  // Spec 038: a skill folder is put where a host reads it by whoever installs it, and Tervin
+  // writes none, so the sentence points at the directories listed under it.
+  {
+    file: "surfaces/settings/skills.tsx",
+    says: "No skill found.",
+    kind: "list",
+    routes: [{ path: "the skill directories listed under it" }],
+    because:
+      "A skill is installed by the person or a host into a directory that host reads; Tervin " +
+      "lists those directories and writes into none of them, so the route is the list of them.",
+  },
 
   {
     file: "components/PromptHistory.tsx",
@@ -1353,6 +1364,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
+  "surfaces/settings/skills.tsx": { sites: true },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
@@ -1387,6 +1399,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Reads the Agents surface's hook and draws nothing itself. With no Threads the panel " +
       "says 'No agent Threads yet.', the Agents surface's own words, and offers no route: " +
       "the panel is a view beside the Terminal, and Start agent is on the surface it mirrors.",
+  },
+  "surfaces/agents/Previews.tsx": {
+    sites: false,
+    because: "The group disappears when the last preview closes. Its sheet explains when Start is unavailable.",
   },
   // Board's two, above: the empty project and the read that failed. `useBoard.ts` decides
   // every other word on the surface, and these two stay literal in the markup because that
@@ -1810,6 +1826,8 @@ describe("an empty state names one action and the route to it", () => {
       // product does not have.
       "surfaces/specs/SpecFiles.tsx: No Specs in this project yet.",
       "components/ProjectInstructions.tsx: No instruction files here.",
+      // Spec 038: the same arrangement for skill folders, which Tervin lists and never writes.
+      "surfaces/settings/skills.tsx: No skill found.",
       // The audit log, on the surface that draws it. The rules engine writes the log and
       // Settings reads it, so there is nothing here a reader could press that would put a
       // row in it, and the sentence names the writer instead.

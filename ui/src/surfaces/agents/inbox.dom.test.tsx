@@ -29,6 +29,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { AgentsSurface } from "./AgentsSurface";
+import { ToastHost } from "../../shell/ToastHost";
 
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
   return {
@@ -486,4 +487,47 @@ describe("The queue of decisions waiting on you", () => {
       expect(row?.textContent ?? "").not.toContain(label);
     }
   });
+});
+
+describe("a refusal's toast (spec 016 A7)", () => {
+  for (const recorded of [true, false]) {
+    it(recorded ? "a_refusal_raises_the_audit_toast" : "a_refusal_the_audit_did_not_take_raises_no_toast", async () => {
+      vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "denied", command: null, recorded });
+      vi.spyOn(api, "rulesPending").mockResolvedValue([]);
+      useWorkspace.setState({ toasts: [], surface: "agents" });
+      const container = show([request()]);
+      const host = render(<ToastHost />).getByTestId("toast-host");
+      await act(async () => {
+        fireEvent.click(container.querySelector('[data-testid="approval-inbox-deny"]')!);
+      });
+      const said = host.textContent ?? "";
+      if (!recorded) {
+        expect(said).not.toContain("Refused");
+        return;
+      }
+      expect(said).toContain("Refused. Recorded in the audit.");
+      expect(said).not.toMatch(/ledger/i);
+      fireEvent.click(host.querySelector("button")!);
+      expect(useWorkspace.getState().surface).toBe("settings");
+    });
+  }
+});
+
+it("a_refusal_answered_while_another_is_resolved_still_raises_its_toast", async () => {
+  // A's refresh is held while B is answered, so the store's last answer is B's by then.
+  let refreshed!: () => void;
+  vi.spyOn(api, "rulesPending").mockImplementationOnce(() => new Promise((resolve) => { refreshed = () => resolve([]); }))
+    .mockResolvedValue([]);
+  vi.spyOn(api, "rulesResolve")
+    .mockResolvedValueOnce({ result: "denied", command: null, recorded: true })
+    .mockResolvedValueOnce({ result: "approved", command: "ls" });
+  useWorkspace.setState({ toasts: [] });
+  const container = show([request()]);
+  const host = render(<ToastHost />).getByTestId("toast-host");
+  await act(async () => {
+    fireEvent.click(container.querySelector('[data-testid="approval-inbox-deny"]')!);
+  });
+  await act(async () => { await useWorkspace.getState().resolveApproval("req-2", { outcome: "approve", scope: { scope: "once" } }); });
+  await act(async () => refreshed());
+  expect(host.textContent).toContain("Refused. Recorded in the audit.");
 });

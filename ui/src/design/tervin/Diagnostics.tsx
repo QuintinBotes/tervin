@@ -62,10 +62,18 @@ export function DiagnosticsFrame({ status, knowledge, search, children }: {
               <p className={SENTENCE}>{t("diagnostics.daemon.pending")}</p>
             ) : (
               <>
-                <StateGlyph state={status.daemon.state} />
+                {status.daemon.state && <StateGlyph state={status.daemon.state} />}
                 <p className={SENTENCE}>{status.daemon.sentence}</p>
+                {status.orphans && <p className={SENTENCE}>{status.orphans}</p>}
               </>
             )}
+          </StatusCard>
+
+          <StatusCard title={t("diagnostics.renderer")} testId="diagnostics-renderer">
+            <p className="m-0 font-mono text-xs">{status.renderer.name}</p>
+            {status.renderer.fellBack && <p className={SENTENCE}>{status.renderer.fellBack}</p>}
+            <p className={SENTENCE}>{status.renderer.frames}</p>
+            <p className={SENTENCE}>{status.renderer.panes}</p>
           </StatusCard>
 
           <StatusCard

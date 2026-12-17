@@ -7,15 +7,17 @@ import { LaunchModal } from "./LaunchModal";
 
 const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   preview_id: "preview-1", task_id: "task-a", task_title: "Implement parser", task_key: "TERV-1",
-  profiles: [{ id: "claude", name: "Claude", runtime_id: "claude-code", models: [{ value: "model-a", label: "Model A" }, { value: "model-b", label: "Model B" }], efforts: [], models_absent: null, default_model: "model-a", located: { kind: "on_path", value: "/bin/claude" }, note: null, conversational: false, lifecycle_unmet: null }],
+  profiles: [{ id: "claude", name: "Claude", runtime_id: "claude-code", models: [{ value: "model-a", label: "Model A" }, { value: "model-b", label: "Model B" }], efforts: [], models_absent: null, default_model: "model-a", located: { kind: "on_path", value: "/bin/claude" }, note: null, conversational: false, lifecycle_unmet: null, permission_mode: null }],
   roles: [{ id: "implementer", name: "Implementer", colour: "#888888", glyph: "coder", default_mode: "single_agent", permission: "as_rules" }],
   profile_id: "claude", model: "model-a", effort: null, role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], writes: [], cost_basis: "Prices are not available until phase 4.",
   isolation_options: [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: "Container isolation is phase 4." }, { value: "gvisor", label: "gVisor", unmet: "gVisor isolation is phase 4." }],
   isolation_detail: null,
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
-  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, ...over,
+  tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
+  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], ...over,
 });
+const reviewer = (permission: api.PermissionLevel): Partial<api.LaunchPreview> => ({ roles: [{ id: "reviewer", name: "Reviewer", colour: "#888888", glyph: "coder", default_mode: "single_agent", permission }], role_id: "reviewer" });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
 const flush = async (ms = 150) => { await act(async()=>{vi.advanceTimersByTime(ms);}); };
 const mount = () => render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
@@ -489,4 +491,156 @@ it("a_refresh_with_the_same_prompt_holds_nothing", async()=>{
   await act(async()=>{answered.resolve({} as api.IsolationStatus);}); await flush();
   expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByRole("button",{name:"Read the new prompt"})).toBeNull();
+});
+
+it("the_launch_lists_named_skills_and_each_unresolved_one_with_its_reason", async()=>{
+  // Spec 038, T021: what the Role names, which the prompt carries, and why the rest are left
+  // out, before the person launches anyway.
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({ skills: [
+    { name: "pdf", resolved: true, reason: null },
+    { name: "deploy", resolved: false, reason: "Found in ~/.claude/skills, which is not a directory Codex reads." },
+  ] })); mount(); await flush();
+  const list = screen.getByTestId("launch-skills");
+  expect(list.textContent).toContain("pdf");
+  expect(list.textContent).toContain("named in the prompt");
+  expect(list.textContent).toContain("deploy");
+  expect(list.textContent).toContain("Found in ~/.claude/skills, which is not a directory Codex reads.");
+  // Unresolved names do not stop the launch.
+  expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("a_role_naming_no_skill_draws_no_skills_row", async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(screen.queryByTestId("launch-skills")).toBeNull();
+});
+
+it("the_pattern_sentence_is_drawn_beneath_the_runtime_and_route_lines_and_nothing_is_chosen", async () => {
+  const sentence = "Maker-checker: Implementer on Claude, then Reviewer, whose Role holds no edit, when tests pass, by the Implementer role's rule. Change the rule in Settings.";
+  const warning = "rule 'to Fixer' is not followed: this build follows only the first rule that names a Role in this project";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ pattern: { kind: "maker_checker", sentence, warnings: [warning] } }));
+  mount(); await flush();
+  const line = screen.getByTestId("launch-pattern");
+  expect(line.textContent).toContain(sentence);
+  expect(line.textContent).toContain(warning);
+  // Beneath the runtime line (`claude-code · /bin/claude`), in its mono style.
+  const runtime = screen.getByText((_, node) => node?.tagName === "P" && (node.textContent ?? "").startsWith("claude-code"));
+  expect(runtime.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line.className).toContain("font-mono");
+  // A sentence to read, never a choice: nothing in it can be pressed or picked.
+  expect(line.querySelectorAll("button, input, select, [role=option], [role=switch]").length).toBe(0);
+});
+
+it("the_tool_line_lists_the_set_and_every_subtraction_with_its_source", async () => {
+  // Spec 012 T022: the host's one sentence, drawn under the pattern line in its style.
+  const line = "Reviewer: read, shell. Not in the Reviewer role: edit, web, mcp, subagent. Tervin passes --disallowed-tools for the built-in tools of each kind the Role lacks, and its PreToolUse hook refuses any call outside the Role, MCP tools included.";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ tools: { kinds: ["read", "shell"], lacks: ["edit", "web", "mcp", "subagent"], line } }));
+  mount(); await flush();
+  const tools = screen.getByTestId("launch-tools");
+  expect(tools.textContent).toBe(line);
+  expect(screen.getByTestId("launch-pattern").compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(tools.className).toContain("font-mono");
+  expect(tools.querySelectorAll("button, input, select, [role=option], [role=switch]").length).toBe(0);
+});
+
+it("a_refresh_that_changes_the_tools_holds_launch_until_they_are_read", async () => {
+  // A Role widened in another window between the opening preview and the refresh docker's
+  // answer asks for, with the prompt unchanged: the set Launch would hold is not the one read.
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview")
+    .mockResolvedValueOnce(preview({ tools: { kinds: ["read"], lacks: ["edit", "shell", "web", "mcp", "subagent"], line: "Reviewer: read." } }))
+    .mockResolvedValue(preview({ preview_id: "preview-2", tools: { kinds: ["read", "edit", "shell", "web", "mcp", "subagent"], lacks: [], line: "Reviewer: read, edit, shell, web, mcp, subagent." } }));
+  const launch = vi.spyOn(api, "taskLaunch").mockResolvedValue({} as api.Task);
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent)
+    .toBe("The Role's tools changed after this preview was drawn. Read them again before launching.");
+  fireEvent.click(screen.getByRole("button", { name: "Read the new tools" }));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-2" });
+});
+
+it("a_refresh_that_changes_only_the_permission_level_holds_launch_until_it_is_read", async () => {
+  // #720: the level widened in another window while docker's answer was outstanding; prompt
+  // and tool line unchanged, the permission note gone. Launch must not send the wider sandbox.
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview")
+    .mockResolvedValueOnce(preview({ ...reviewer("plan"), permission_note: "Codex runs read-only." }))
+    .mockResolvedValue(preview({ ...reviewer("as_rules"), preview_id: "preview-2" }));
+  const launch = vi.spyOn(api, "taskLaunch").mockResolvedValue({} as api.Task);
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent)
+    .toBe("The permission level, permission mode, mounts or isolation changed after this preview was drawn: Reviewer now runs as the rules say, in Worktree. Read them again before launching.");
+  fireEvent.click(screen.getByRole("button", { name: "Read the new restrictions" }));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-2" });
+});
+
+it("a_refresh_that_changes_the_isolation_holds_launch", async () => {
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview")
+    .mockResolvedValueOnce(preview({ isolation: "container" }))
+    .mockResolvedValue(preview({ preview_id: "preview-2" }));
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Read the new restrictions" })).toBeTruthy();
+});
+
+it("a_refresh_that_changes_only_the_level_with_the_same_notes_holds_launch", async () => {
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview").mockResolvedValueOnce(preview(reviewer("plan"))).mockResolvedValue(preview({ ...reviewer("ask"), preview_id: "preview-2" }));
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("a_refresh_that_changes_the_profiles_permission_mode_or_a_mount_holds_launch", async () => {
+  // Codex review of #720: a profile edited from read-only to workspace-write, or a mount
+  // made writable, under the same tier. The worktree's own id changes on every preview.
+  const profiles = (mode: string) => preview().profiles.map((entry) => ({ ...entry, permission_mode: mode }));
+  for (const [first, second] of [
+    [{ profiles: profiles("read-only") }, { profiles: profiles("workspace-write") }],
+    [{ worktree: "/w/t1", mounts: ["/w/t1", "/data:ro"] }, { worktree: "/w/t2", mounts: ["/w/t2", "/data:rw"] }],
+  ] as Partial<api.LaunchPreview>[][]) {
+    cleanup(); vi.restoreAllMocks();
+    const answered = deferred<api.IsolationStatus>();
+    vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+    vi.spyOn(api, "launchPreview").mockResolvedValueOnce(preview(first)).mockResolvedValue(preview({ ...second, preview_id: "preview-2" }));
+    mount(); await flush();
+    await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+    expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled, JSON.stringify(second)).toBe(true);
+  }
+});
+
+it("a_refresh_that_only_moves_the_worktree_holds_nothing", async () => {
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview").mockResolvedValueOnce(preview({ worktree: "/w/t1", mounts: ["/w/t1"] })).mockResolvedValue(preview({ worktree: "/w/t2", mounts: ["/w/t2"] }));
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("an_edit_before_the_new_restrictions_are_read_keeps_launch_held", async () => {
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview").mockResolvedValueOnce(preview(reviewer("plan"))).mockResolvedValue(preview({ ...reviewer("as_rules"), preview_id: "preview-2" }));
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  fireEvent.change(screen.getByLabelText("Branch"), { target: { value: "task/other" } }); await flush();
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Read the new restrictions" }));
+  expect(button.disabled).toBe(false);
 });
