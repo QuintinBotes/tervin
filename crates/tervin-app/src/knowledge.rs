@@ -732,7 +732,13 @@ pub fn search(
             passages: words,
         });
     }
-    let vector = match ask(settings, &project, &chosen, &[query.to_string()]) {
+    let vector = match ask(
+        settings,
+        &project,
+        &chosen,
+        &client_for(&chosen),
+        &[query.to_string()],
+    ) {
         Ok(mut vectors) => vectors.remove(0),
         Err(why) => return Ok(fts(why)),
     };
@@ -1049,21 +1055,29 @@ fn words_only(query: &str) -> bool {
     !query.chars().any(char::is_alphanumeric)
 }
 
+/// A client for the chosen embedder with its key read, once for every request it makes: a
+/// key only the login shell has costs a shell each time it is read.
+fn client_for(chosen: &Chosen) -> std::result::Result<Embeddings, String> {
+    key_of(chosen.embedder.key_var.as_deref())
+        .map(|key| Embeddings::new(&chosen.address, &chosen.embedder.model, key))
+}
+
 /// Send `texts` to the chosen embedder in one request, and keep what it said.
 fn ask(
     settings: &block_engine::Store,
     project: &str,
     chosen: &Chosen,
+    client: &std::result::Result<Embeddings, String>,
     texts: &[String],
 ) -> std::result::Result<Vec<Vec<f32>>, String> {
-    let said = key_of(chosen.embedder.key_var.as_deref()).and_then(|key| {
-        let client = Embeddings::new(&chosen.address, &chosen.embedder.model, key);
-        tokio::runtime::Builder::new_current_thread()
+    let said = match client {
+        Ok(client) => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|e| e.to_string())?
-            .block_on(client.embed(texts))
-    });
+            .map_err(|e| e.to_string())
+            .and_then(|runtime| runtime.block_on(client.embed(texts))),
+        Err(why) => Err(why.clone()),
+    };
     let answer = Answered {
         model: chosen.embedder.model.clone(),
         host: chosen.address.origin.clone(),
@@ -1113,6 +1127,7 @@ fn embed(
     current: &dyn Fn() -> bool,
 ) -> Option<String> {
     let first = embedder_of(settings, project)?;
+    let mut client = None;
     loop {
         // Asked again before every request, so a switch turned off or a choice changed
         // stops what is sent.
@@ -1131,7 +1146,8 @@ fn embed(
         };
         drop(k);
         let texts: Vec<String> = batch.iter().map(|(_, text)| text.clone()).collect();
-        let vectors = match ask(settings, project, &chosen, &texts) {
+        let client = client.get_or_insert_with(|| client_for(&chosen));
+        let vectors = match ask(settings, project, &chosen, client, &texts) {
             Ok(vectors) => vectors,
             Err(why) => return Some(why),
         };

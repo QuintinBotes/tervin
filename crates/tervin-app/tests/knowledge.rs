@@ -724,6 +724,25 @@ mod text {
             .all(|(name, _)| name != "authorization"));
     }
 
+    #[test]
+    fn a_named_key_variable_is_sent_as_a_bearer() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        // Names no other test reads, so setting one races nothing.
+        std::env::set_var("TERVIN_TEST_EMBEDDER_KEY_014", "k-014");
+        let keyed = Embedder {
+            key_var: Some("TERVIN_TEST_EMBEDDER_KEY_014".into()),
+            ..local(&server)
+        };
+        t.save(false, Some(keyed)).unwrap();
+        t.index().unwrap();
+        let requests = server.requests();
+        assert!(requests[0]
+            .headers
+            .iter()
+            .any(|(name, value)| name == "authorization" && value == "Bearer k-014"));
+    }
+
     /// A Thread of this project whose prompt holds `said`, and one Block it ran.
     fn a_thread(t: &Text, said: &str) -> tervin_core::ThreadId {
         use tervin_core::{AgentIdentity, EventPayload, TervinEvent, Tier};

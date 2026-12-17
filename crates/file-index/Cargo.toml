@@ -24,3 +24,7 @@ tempfile = "3"
 [[bench]]
 name = "fuzzy_match"
 harness = false
+
+[[bench]]
+name = "knowledge"
+harness = false
