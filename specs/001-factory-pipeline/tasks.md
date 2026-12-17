@@ -92,7 +92,8 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 - [x] T023 [US4] [UI: after 048 phase 6] Failing test `the_gate_list_is_ordered_and_each_row_says_whether_its_tool_was_found` in `ui/src/surfaces/settings/settings.dom.test.tsx`; the per-project gate list in Settings, Advanced.
   - Done 2026-12-10 (`feat-factory`): Settings, Advanced, Checks.
 - [ ] T024 [US4] [BLOCKED: spec 002] The route sentence before the launch. 002 is unbuilt.
-- [ ] T025 [US4] [BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
+- [x] T025 [US4] [was BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
+  - Done by spec 008, found 2026-12-17: a Task's launch runs in a container where the preview's Plan says so and its probe allows it (`67d6e5dd`, 008 T019, T020, T032), recorded on the Task (`a_container_launch_is_recorded_on_the_task_as_a_container_launch` in `crates/tervin-work/src/store.rs`; `a_container_launch_is_refused_with_the_probes_sentence_when_the_probe_says_no` and `a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch` in `tests/task_launch.rs`). Nothing in this spec adds to it; a Claude profile is still not offered a container (008 T027).
 - [ ] T026 [US4] [BLOCKED: spec 013 T015] Approve hands the branch to 013's merge queue, and the PR is 013 US5's.
 - [ ] T027 [US4] [BLOCKED: specs 018, 019, 020, 021, 022] Each tool's own gate kind (Orbit, Warden, review-voice, Unknot, circuit breaker) with its own result shape; until each lands, a tool is a `tool` gate whose exit and first line are all Tervin reads, and its row says "reported".
 
@@ -129,9 +130,10 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 - [ ] T035 [BLOCKED: spec 032] The open question row's answer lands in 032's decision record. Until then a resolution is the `## Clarifications` bullet a person writes.
 - [ ] T036 [BLOCKED: spec 019 and 023 US1] Traceability's test hop (`R -> C -> Task -> test`) and its tags "Met", "Open", "Observed passing".
-- [ ] T037 [BLOCKED: spec 005 T018] The Role select in the New task sheet draws 005's `RoleTile`; until then the Role's name.
-  - BLOCKED as written. Also needs T032, DEFERRED.
-- [ ] T038 [BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.
+- [x] T037 [was BLOCKED: spec 005 T018] The Role select in the New task sheet draws 005's `RoleTile`; until then the Role's name.
+  - Done 2026-12-17 (`feat-001-008`): each Role row in the New task sheet's Role select draws its `RoleTile` before its name, and a Role with no glyph draws its name alone (`the_role_select_draws_each_roles_tile_beside_its_name` in `newtask.dom.test.tsx`).
+- [x] T038 [was BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.
+  - Done by spec 012 T010 (`718dba81`), found 2026-12-17: the Specs view draws a Role per proposed row and files each with its `roleId`. This spec adds nothing to it.
 - [ ] T039 Use the loop on this repository (FR-013): import this tree's own `specs/` once T009 lands, and record what was imported and what was not in `specs/001-factory-pipeline/seen.md`.
   - DEFERRED: needs T009; nothing imports. The parser's reading of this tree is held by T005's test.
 
