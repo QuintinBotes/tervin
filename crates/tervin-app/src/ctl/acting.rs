@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
 use super::{
-    audit, audit_pair, error, refused_unread, CtlDeps, PaneRow, WindowAct, SECURE_INPUT_REFUSAL,
+    audit, audit_pair, error, refused_unread, submit_context, CtlDeps, PaneRow, WindowAct,
+    SECURE_INPUT_REFUSAL,
 };
 
 /// One key `send-key` knows, the bytes a terminal sends for it, and what it does.
@@ -217,9 +218,10 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
             format!("No pane {pane_id} in this window."),
         );
     };
-    let actor = deps.context(tool, pane.cwd.clone()).actor;
+    // Where the pane stands, its host included: a project's rule speaks only on this machine.
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
     let refuse = |why: String| {
-        audit(deps, &actor, &action, "denied", &at(&why, pane_id));
+        audit(deps, &ctx.actor, &action, "denied", &at(&why, pane_id));
         error(why)
     };
     if let Some(why) = not_in_a_tab(&pane, &act) {
@@ -251,19 +253,32 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         Some(Some(_)) => ControlEffect::Ends,
     };
     if let Some(Some(why)) = &busy {
-        match deps.rules.rule_for(&action).map(|(effect, _)| effect) {
+        // Asked without holding, placed and vouched as any decision is: a rule from another
+        // project does not decide it, and it is never put to the person.
+        let subject = Subject::Control {
+            kind: act.verb(),
+            effect: ControlEffect::Ends,
+        };
+        match deps
+            .rules
+            .preview_subject(&action, ActionKind::ToolCall, &subject, &ctx)
+            .decision
+        {
             // Said to the window, so it closes what runs rather than refusing on sight of it.
-            Some(Effect::Allow) => match &mut act {
+            Decision::Allow {
+                matched_rule: Some(_),
+                ..
+            } => match &mut act {
                 WindowAct::ClosePane { ending } | WindowAct::CloseTab { ending, .. } => {
                     *ending = true
                 }
                 _ => {}
             },
-            Some(Effect::Deny) => {}
+            Decision::Deny { reason, .. } => return refuse(reason),
             _ => {
                 return refuse(format!(
                     "Nothing was closed: {why}. Close it in Tervin, or write a rule that allows \
-                     `{action}`."
+                     `{action}` with `match: control` in the project's .tervin/policy.yaml."
                 ))
             }
         }
@@ -355,13 +370,110 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
                 ),
                 _ => continue,
             };
-            let actor = deps.context(tool, pane.cwd.clone()).actor;
+            let actor = submit_context(deps, tool, &pane.cwd, &pane.host).actor;
             audit(deps, &actor, &action, "denied", &at(&why, pane_id));
             return error(why);
         }
     }
     let said = format!("Sent to pane {pane_id}.");
     acted(deps, tool, &pane, &action, effect, act, &said)
+}
+
+/// Longest task id `launch-task` reads: a board id is a short prefix and 32 hex digits.
+const MOST_TASK_ID_BYTES: usize = 64;
+
+/// `launch-task` (spec 040 T020): start an agent on a task of the open project, only where a rule
+/// the person wrote allows exactly this request (T029).
+///
+/// Decided by [`rules_engine::RulesEngine::preview_subject`], which holds nothing: the request is
+/// never put to the person, so nothing reaches the pending set for a window to draw. Rated
+/// [`ControlEffect::Starts`], High, so the classifier never allows it, and launched only on an
+/// allow that names a rule, which no grant gives. The project the rules read, resolved once, is
+/// the one the launcher is handed, and the launch refuses if the window has opened another since.
+pub(super) fn launch_task(deps: &CtlDeps, task_id: &str, tool: &str) -> Value {
+    let verb = crate::cli::VERB_LAUNCH_TASK;
+    let well_formed = !task_id.is_empty()
+        && task_id.len() <= MOST_TASK_ID_BYTES
+        && task_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if !well_formed {
+        let shown: String = super::clean(task_id)
+            .chars()
+            .take(MOST_TASK_ID_BYTES)
+            .collect();
+        return refused_unread(
+            deps,
+            tool,
+            &format!("{verb} {shown}"),
+            format!(
+                "`{verb}` takes a task id as the board writes it: letters, digits, `_` and `-`, \
+                 at most {MOST_TASK_ID_BYTES} of them. Nothing was launched."
+            ),
+        );
+    }
+    let action = format!("{verb} {task_id}");
+    // Resolved once, here: the rules, the launcher and the launch's own check all read this
+    // directory, not a spelling a moved link could later resolve to another project.
+    let root = match (deps.project_root)().canonicalize() {
+        Ok(root) => root,
+        Err(e) => {
+            return refused_unread(
+                deps,
+                tool,
+                &action,
+                format!("The open project could not be resolved ({e}). Nothing was launched."),
+            )
+        }
+    };
+    let ctx = submit_context(deps, tool, &root.display().to_string(), "local");
+    let subject = Subject::Control {
+        kind: verb,
+        effect: ControlEffect::Starts,
+    };
+    let refuse = |why: String| {
+        audit(deps, &ctx.actor, &action, "denied", &why);
+        error(why)
+    };
+    let reason = match deps
+        .rules
+        .preview_subject(&action, ActionKind::ToolCall, &subject, &ctx)
+        .decision
+    {
+        Decision::Allow {
+            reason,
+            matched_rule: Some(_),
+        } => reason,
+        Decision::Deny { reason, .. } => return refuse(reason),
+        _ => {
+            return refuse(format!(
+                "`{verb}` starts an agent, and from outside Tervin only a rule the person wrote \
+                 allows that: `match: control` with `request: {action}` in the project's \
+                 .tervin/policy.yaml, approved in Settings. Nothing was launched."
+            ))
+        }
+    };
+    // Recorded before it is done, and not done unrecorded (#587).
+    if audit_pair(deps, &ctx.actor, &action, "allowed", &reason).is_none() {
+        return error(crate::recorder::NOT_RECORDED);
+    }
+    match (deps.launch_task)(&root, task_id, tool) {
+        super::Launched::Started(thread) => json!({
+            "ok": true,
+            "done": true,
+            "thread_id": thread,
+            "detail": format!("Launched task {task_id} as Thread {thread}."),
+        }),
+        super::Launched::NotStarted(code) => refuse(format!(
+            "Tervin Rules allowed it, but the task was not launched ({code}). Nothing was started."
+        )),
+        // Not recorded as refused: the agent may be running.
+        super::Launched::Unsure(code) => error(format!(
+            "Tervin Rules allowed it, and the launch reported a problem ({code}) after its agent \
+             may have started: it may be running, and Tervin may not have recorded all of it. \
+             Look in Tervin before asking again."
+        )),
+    }
 }
 
 /// Evaluate one acting verb and do it, refuse it, or put it to the person.
@@ -374,7 +486,7 @@ pub(super) fn acted(
     act: Act,
     said: &str,
 ) -> Value {
-    let ctx = deps.context(tool, pane.cwd.clone());
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
     if let Some(why) = blocked(deps, pane, &act) {
         audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
         return error(why);

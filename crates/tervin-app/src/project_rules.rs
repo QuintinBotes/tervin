@@ -53,6 +53,9 @@ struct Entry {
     program: Option<String>,
     #[serde(default)]
     pattern: Option<String>,
+    /// A request over the control socket, for `match: control` (spec 040 Part C).
+    #[serde(default)]
+    request: Option<String>,
     effect: Effect,
     #[serde(default)]
     reason: Option<String>,
@@ -65,13 +68,20 @@ impl Entry {
             "prefix" => (self.prefix.take(), |prefix| Pattern::Prefix { prefix }),
             "program" => (self.program.take(), |program| Pattern::Program { program }),
             "regex" => (self.pattern.take(), |pattern| Pattern::Regex { pattern }),
+            "control" => (self.request.take(), |request| Pattern::Control { request }),
             other => {
                 return Err(format!(
-                    "`match: {other}` is not one of exact, prefix, program or regex"
+                    "`match: {other}` is not one of exact, prefix, program, regex or control"
                 ))
             }
         };
-        let extra = [&self.command, &self.prefix, &self.program, &self.pattern];
+        let extra = [
+            &self.command,
+            &self.prefix,
+            &self.program,
+            &self.pattern,
+            &self.request,
+        ];
         if extra.iter().any(|v| v.is_some()) {
             return Err(format!("`match: {}` takes only its own key", self.kind));
         }
@@ -543,6 +553,32 @@ mod tests {
         assert!(parse(&format!("rules:\n{many}"), "/p").is_err());
         assert!(parse(
             "rules:\n  - name: x\n    match: classified\n    effect: deny\n",
+            "/p"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_control_rule_reads_its_request_and_takes_no_other_key() {
+        let rules = parse(
+            "rules:\n  - name: Launch\n    match: control\n    request: launch-task task_1\n    effect: allow\n",
+            "/p",
+        )
+        .unwrap();
+        assert_eq!(
+            rules[0].pattern,
+            Pattern::Control {
+                request: "launch-task task_1".to_string()
+            }
+        );
+        assert_eq!(rules[0].effect, Effect::Allow);
+        assert!(parse(
+            "rules:\n  - name: x\n    match: control\n    command: launch-task task_1\n    effect: allow\n",
+            "/p"
+        )
+        .is_err());
+        assert!(parse(
+            "rules:\n  - name: x\n    match: exact\n    command: ls\n    request: ls\n    effect: allow\n",
             "/p"
         )
         .is_err());

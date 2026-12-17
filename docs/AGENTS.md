@@ -1312,7 +1312,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-two verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-three verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1354,6 +1354,8 @@ tervin ctl group-tab --pane <pane-id> <name>
 tervin ctl collapse-group --pane <pane-id>
 tervin ctl expand-group --pane <pane-id>
 tervin ctl notify [--pane <pane-id>] <text>
+tervin ctl set-status [--pane <pane-id>] <text>
+tervin ctl launch-task <task>
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>
@@ -1513,7 +1515,22 @@ $ tervin ctl send-key --pane <pane-id> enter
 ```
 
 A rule you write decides first, as for a command: a deny rule for the program `send-key` refuses
-every key, and an allow rule for `send-key enter` lets that one through. A rule about one key holds
+every key, and an allow rule for `send-key enter` lets that one through. An allow for the socket
+is a rule of its own kind, written in the project's `.tervin/policy.yaml` and in force once you
+approve the file in Settings:
+
+```yaml
+rules:
+  - name: Agents may press Return
+    match: control
+    request: send-key enter
+    effect: allow
+```
+
+It allows exactly that request, byte for byte, and matches no command line; an allow written for a
+command line (`exact`, `prefix`, `program`, `regex`) allows no key, pane or tab verb and no launch
+(a line sent with `send-text --submit` is a command line, and is decided as one), so a shell utility
+that happens to share a verb's name is not a way in. A deny of any kind still refuses. A rule about one key holds
 inside a sequence: with `send-key ctrl-z` denied, `up ctrl-z` is refused whole. A held key is not
 sent once the shell has moved directory since it was asked. At a pane reading a password only a
 sequence of stopping keys is sent, since under ordinary terminal settings they interrupt the read
@@ -1532,7 +1549,7 @@ so a rule can deny one verb and leave the rest, and each leaves the two audit ro
 $ tervin ctl focus-pane --pane <pane-id>
 {"ok":true,"done":true,"detail":"Handed focus-pane for pane … to the window."}
 $ tervin ctl close-pane --pane <pane-id>
-tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane`.
+tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane` with `match: control` in the project's .tervin/policy.yaml.
 ```
 
 A focus or a rename runs nothing (Low) and is let through; a name has control characters and
@@ -1602,6 +1619,33 @@ and a rule can deny it.
 
 ```sh
 $ tervin ctl set-status "building"
+```
+
+`launch-task <task>` starts an agent on a task of the open project: the launch the Launch
+dialog composes for that task with every field at its default, through the same function, so every
+refusal a launch from the window meets is met here too, and the Run names the external tool as who
+launched it. One difference: the dialog looks at Docker again when it opens and the socket does
+not, so a container launch on a host Tervin has not yet looked at is refused rather than looked at
+first. By default it is refused and never put to you: from outside Tervin only a rule you
+wrote starts an agent. Allow one task's launch in the project's `.tervin/policy.yaml`, and approve
+the file in Settings:
+
+```yaml
+rules:
+  - name: The nightly agent may start the docs task
+    match: control
+    request: launch-task task_0123456789abcdef0123456789abcdef
+    effect: allow
+```
+
+The rule allows that request byte for byte and nothing else, and only in its project. A launch
+that fails after it was allowed says so with the failure's code, never its text; one whose agent
+may have started before the failure, or is still fetching after eight seconds, says that too and
+is not recorded as refused: look in Tervin before asking again.
+
+```sh
+$ tervin ctl launch-task task_0123456789abcdef0123456789abcdef
+{"ok":true,"done":true,"thread_id":"thr_…","detail":"Launched task … as Thread …."}
 ```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
