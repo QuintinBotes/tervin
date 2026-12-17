@@ -2130,6 +2130,7 @@ export const STRINGS = {
     "What the startup prune reaches, what a seal check can tell you, and where one trace can be copied.",
   "settings.section.agents":
     "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
+  "launch.skills.named": "named in the prompt; the host loads it, Tervin sends none of its files",
   "thread.skills.toggle": "Skills",
   "thread.skills.reading": "Reading the skill directories…",
   "thread.skills.unread": "The skill directories could not be read: {reason}",
@@ -2253,7 +2254,8 @@ export const STRINGS = {
     "Composed into the launch prompt you consent to; the Ledger's sealed prompt is the record of what ran.",
   "settings.roleForm.skillsProject":
     "A project's skills are not offered: consent to their bytes is not built.",
-  "settings.roleForm.skillsLaunch": "Named on this Role. Not written into a launch prompt yet.",
+  "settings.roleForm.skillsLaunch":
+    "A launch names each in its prompt where the host is documented to read it, and says why not where it is not.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

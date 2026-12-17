@@ -1058,7 +1058,8 @@ nobody listed, is invisible to it. *Closed by* nothing cheap: a sandboxed run wi
 denied, asserting the product still works.
 - **The code that reads a cloned repository's YAML is not memory-safe Rust.** `serde_norway`'s
 transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached by every
-`.tervin/workflows/*.yaml` in a project you open. The bounds above limit how much is fed in, not
+`.tervin/workflows/*.yaml` in a project you open, and by the frontmatter of every `SKILL.md` in a
+skill directory, the project's included, when Settings or a launch lists skills (spec 038). The bounds above limit how much is fed in, not
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`

@@ -20,6 +20,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (7, "v7.sqlite3"),
     (8, "v8.sqlite3"),
     (9, "v9.sqlite3"),
+    (10, "v10.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -92,6 +93,13 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             PermissionLevel::AsRules
         };
         assert_eq!(role.permission, level, "{name}");
+        // Step 10 reads every older Role as naming no skill.
+        let skills: &[&str] = if version >= 10 {
+            &["fixture-skill"]
+        } else {
+            &[]
+        };
+        assert_eq!(role.skills, skills, "{name}");
 
         let gate = store
             .gate("fixture-gate")

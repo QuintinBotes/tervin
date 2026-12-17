@@ -2113,8 +2113,9 @@ impl Store {
                 "The criteria changed after preview. Open a fresh launch preview.".into(),
             ));
         }
-        // The Role whose name and instructions the prompt carries, in the scope `Self::role`
-        // reads. A tightened level is a change; a loosened one launches at the level shown.
+        // The Role whose name, instructions and skills the prompt carries, in the scope
+        // `Self::role` reads. A tightened level is a change; a loosened one launches at the
+        // level shown.
         if let Some(shown) = role {
             let stored = tx
                 .query_row(
@@ -2131,7 +2132,14 @@ impl Store {
                     &stored.instructions,
                     stored.glyph,
                     &stored.colour,
-                ) != (&shown.name, &shown.instructions, shown.glyph, &shown.colour)
+                    &stored.skills,
+                ) != (
+                    &shown.name,
+                    &shown.instructions,
+                    shown.glyph,
+                    &shown.colour,
+                    &shown.skills,
+                )
             {
                 return Err(WorkError::RoleChanged);
             }

@@ -6880,6 +6880,8 @@ export interface LaunchPreview {
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
   /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
   proofmesh: { available: boolean; note: string; adds: string | null };
+  /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
+  skills: { name: string; resolved: boolean; reason: string | null }[];
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

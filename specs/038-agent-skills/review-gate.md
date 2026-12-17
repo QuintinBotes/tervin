@@ -405,3 +405,19 @@ skills the host *found*, not used, so it does not raise the capability to `Suppo
   draft erases a newer `instructions`, `tools` or colour today; the window always sends
   `opened`. Left as it is and reported.
 - **A-2**: answered by B-1.
+- **D-1 (P1)**, a Role's skills changed after the preview: the board's claim compares `skills`
+  with the rest of the Role (`a_role_whose_skills_changed_after_the_preview_is_a_stale_preview`).
+- **D-2 (P1)**, a personal name selecting a project's folder: any folder of that name in a project
+  directory the host reads, from the project to the repository's top, leaves the name unresolved;
+  the launch checks the checkout too, just before the agent starts
+  (`a_project_skill_of_the_same_name_leaves_the_name_unresolved`,
+  `a_project_skill_in_the_launch_base_refuses_the_name_before_the_agent_starts`).
+- **D-3 (P2)**, a launch with a different home: a container launch, or a profile setting `HOME`,
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, resolves no name
+  (`a_profile_that_moves_the_hosts_home_resolves_no_personal_skill`; the container arm is the
+  same branch, not driven by a test here).
+- **D-4 (P2)**, freshness: the preview keeps each resolved folder's digest privately and the
+  launch compares the whole resolution twice, before the claim and in the checkout as the last
+  step before `start` (`a_skill_replaced_between_preview_and_launch_is_a_stale_preview`). What is
+  left: a folder changed between that last read and the host's own read, which no check here can
+  close.

@@ -1365,6 +1365,14 @@ the table cites is `Partial`, its note naming those directories, and every other
 project lists the project's bytes and is labelled the project's. Consent to a project's bytes is
 not built (spec 038 T028), so a project's skill is offered nowhere.
 
+A Role names skills (`roles.skills`), and a launch writes one `Skills:` line naming only those
+that resolve: one of the user's own skills in a directory the launched host is documented to
+read, with no project folder of that name from the project up to the repository's top, and
+neither a container nor a profile that moves the host's home. The preview keeps each resolved
+folder's digest off the wire, and the launch resolves again before its claim and again in the
+checkout just before the agent starts; a difference is a stale preview. Unresolved names go to
+the Run's intent as `unresolved_skills`, which #254 withholds from MCP and `ctl` readers.
+
 ### A model endpoint is named by what answered, not by the port it was found on
 
 The probed list in `agent-runtime/src/local/mod.rs` is a set of loopback addresses local model

@@ -5144,6 +5144,9 @@ pub struct LaunchIsolation {
     pub config_locations: Vec<PathBuf>,
     /// This project's saved defaults as `isolation.toml` was read for this preview (T037).
     pub defaults: crate::isolation_defaults::Saved,
+    /// Where the user's skills are read from for a Role that names some (spec 038). `None`
+    /// reads none, so every name is unresolved: a test, or a machine with no home.
+    pub skills_home: Option<PathBuf>,
 }
 
 impl Default for LaunchIsolation {
@@ -5163,6 +5166,7 @@ impl Default for LaunchIsolation {
             records: agent_runtime::isolation::records_dir(),
             config_locations: config_locations(&[]),
             defaults: Default::default(),
+            skills_home: None,
         }
     }
 }
@@ -5175,6 +5179,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     let mut docker = state.isolation.read().clone();
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
+    docker.skills_home = dirs::home_dir();
     docker
 }
 
@@ -5239,6 +5244,150 @@ pub struct LaunchPreview {
     /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
     pub pattern: tervin_work::coordinator::CoordinationPlan,
     pub proofmesh: ProofmeshRow,
+    /// Each skill the launched Role names, in its order, and whether the prompt names it.
+    pub skills: Vec<LaunchSkill>,
+}
+
+/// One skill a launched Role names, and what became of it (spec 038, part D).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LaunchSkill {
+    pub name: String,
+    /// Named in the prompt: one of the user's own skills in a directory this host is
+    /// documented to read, with no project folder of that name the host could load instead.
+    pub resolved: bool,
+    /// Why it is not, in a sentence.
+    pub reason: Option<String>,
+}
+
+/// What resolving a Role's skills read: the answer drawn, and each resolved name's folder and
+/// digest, kept off the wire so a folder replaced after the preview is a stale preview.
+type SkillsSeen = (Vec<LaunchSkill>, Vec<String>);
+
+/// Variables that move where a host reads the user's skills from, so that a profile setting
+/// one makes the home Tervin read the wrong one to vouch for.
+const MOVES_SKILLS_HOME: &[&str] = &["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+
+/// Resolve the skills a Role names for one host, from discovery under `home` and `project`.
+///
+/// A name resolves only to the user's own skill in a directory the host is documented to read.
+/// Any folder of that name in a project directory the host reads, from `project` up to `top`,
+/// leaves it unresolved, because a host may prefer the project's (Gemini CLI does) and a
+/// project's skills are not named until consent to their bytes is built (review D-2). A
+/// container or a profile that moves the host's home leaves every name unresolved, because the
+/// host would not read the home Tervin read (review D-3).
+fn resolve_skills(
+    names: &[String],
+    runtime_id: &str,
+    home: Option<&Path>,
+    project: &Path,
+    top: &Path,
+    contained: bool,
+    env: &std::collections::BTreeMap<String, String>,
+) -> SkillsSeen {
+    use agent_runtime::skills::{discover, Scope, HOST_SKILL_DIRS};
+    if names.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let rows: Vec<_> = HOST_SKILL_DIRS
+        .iter()
+        .filter(|row| row.runtime_id == runtime_id)
+        .collect();
+    let host = rows.first().map_or(runtime_id, |row| row.host);
+    let blanket = if rows.is_empty() {
+        Some(format!(
+            "Tervin has not confirmed where {runtime_id} loads skills from."
+        ))
+    } else if contained {
+        Some(
+            "A container launch does not see your home directory, so Tervin cannot say the \
+             host will find it."
+                .to_string(),
+        )
+    } else if let Some(var) = MOVES_SKILLS_HOME.iter().find(|var| env.contains_key(**var)) {
+        Some(format!(
+            "This profile sets {var}, so {host} may read skills from somewhere other than the \
+             directories Tervin read."
+        ))
+    } else if home.is_none() {
+        Some("Tervin could not find your home directory, so it read none of your skills.".into())
+    } else {
+        None
+    };
+    let found = match (&blanket, home) {
+        (None, Some(home)) => Some(discover(project, home)),
+        _ => None,
+    };
+    let project_dirs: Vec<&str> = rows
+        .iter()
+        .filter(|row| row.scope == Scope::Project)
+        .map(|row| row.dir)
+        .collect();
+    let mut digests = Vec::new();
+    let said = names
+        .iter()
+        .map(|name| {
+            let unresolved = |reason: String| LaunchSkill {
+                name: name.clone(),
+                resolved: false,
+                reason: Some(reason),
+            };
+            let (Some(found), None) = (&found, &blanket) else {
+                return unresolved(blanket.clone().unwrap_or_default());
+            };
+            let in_project = found
+                .skills
+                .iter()
+                .any(|s| s.scope == Scope::Project && s.name == *name)
+                || found.problems.iter().any(|p| {
+                    p.scope == Scope::Project
+                        && p.path.file_name() == Some(std::ffi::OsStr::new(name))
+                })
+                || project
+                    .ancestors()
+                    .take_while(|at| at.starts_with(top))
+                    .any(|at| {
+                        project_dirs
+                            .iter()
+                            .any(|dir| std::fs::symlink_metadata(at.join(dir).join(name)).is_ok())
+                    });
+            if in_project {
+                return unresolved(format!(
+                    "This project holds a skill folder named {name:?}, which {host} may load in \
+                     place of yours, and a project's skills are not named until consent to their \
+                     bytes is built."
+                ));
+            }
+            let mine: Vec<_> = found
+                .skills
+                .iter()
+                .filter(|s| s.scope == Scope::User && s.name == *name)
+                .collect();
+            let loadable: Vec<_> = mine
+                .iter()
+                .filter(|s| s.read_by.contains(&runtime_id))
+                .collect();
+            if loadable.is_empty() {
+                return unresolved(match mine.first() {
+                    Some(s) => format!(
+                        "Found in ~/{}, which is not a directory {host} reads.",
+                        s.dir
+                    ),
+                    None => format!("It was not found in a directory {host} reads."),
+                });
+            }
+            digests.extend(
+                loadable
+                    .iter()
+                    .map(|s| format!("{}:{}", s.folder.display(), s.digest)),
+            );
+            LaunchSkill {
+                name: name.clone(),
+                resolved: true,
+                reason: None,
+            }
+        })
+        .collect();
+    (said, digests)
 }
 
 /// Proofmesh's row in the launch modal (#339). Never on unless the person turns it on, and
@@ -5270,6 +5419,8 @@ pub struct PreparedLaunch {
     review_note: Option<String>,
     /// The Role the preview resolved, as it read it; `None` where the launch has none.
     role: Option<Role>,
+    /// The Role's skills as the preview resolved them.
+    skills: SkillsSeen,
     repo: PathBuf,
     /// The ref `view.base_sha` was read from, so the launch can read it again.
     base_ref: String,
@@ -5695,6 +5846,15 @@ pub fn preview_launch(
         .map(|s| format!(".tervin/specs/{}.md", s.slug));
     let notes_path = crate::knowledge::notes_path(root);
     let notes = crate::knowledge::approved(board, &task.project_root)?;
+    let skills = resolve_skills(
+        role.as_ref().map_or(&[][..], |role| &role.skills),
+        &profile.runtime_id,
+        docker.skills_home.as_deref(),
+        &project,
+        &repo,
+        plan.is_some(),
+        &profile.env,
+    );
     let review_note = board
         .verdicts(&task.id)?
         .last()
@@ -5709,6 +5869,7 @@ pub fn preview_launch(
         task.port,
         review_note.as_deref(),
         role.as_ref(),
+        &skills.0,
     );
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
@@ -5766,9 +5927,9 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        pattern, proofmesh: ProofmeshRow::default(),
+        pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 #[allow(
@@ -5784,6 +5945,7 @@ fn launch_prompt(
     port: Option<u16>,
     review_note: Option<&str>,
     role: Option<&Role>,
+    skills: &[LaunchSkill],
 ) -> String {
     // The accepted default is a whitelist, not the Task body or a Spec attachment.
     // The name as a JSON string, so no Role's name can read as `none` or as another line.
@@ -5799,6 +5961,17 @@ fn launch_prompt(
     if let Some(note) = review_note {
         prompt.push_str("\nReview note: ");
         prompt.push_str(note);
+    }
+    // Only names that resolved, each a JSON string: a name passed Tervin's rule at the Role's
+    // save and matched a folder that parsed, so it cannot be read as another line.
+    let named: Vec<&str> = skills
+        .iter()
+        .filter(|s| s.resolved)
+        .map(|s| s.name.as_str())
+        .collect();
+    if !named.is_empty() {
+        prompt.push_str("\nSkills: ");
+        prompt.push_str(&serde_json::Value::from(named).to_string());
     }
     // Last, so nothing after the person's text can be imitated by it.
     if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
@@ -5924,6 +6097,27 @@ pub fn attempt_launch<T>(
             "The approved notes about this project changed since the preview. Preview again.",
         ));
     }
+    let skills_now = |project: &Path, top: &Path| {
+        resolve_skills(
+            prepared.role.as_ref().map_or(&[][..], |role| &role.skills),
+            &prepared.profile.runtime_id,
+            docker.skills_home.as_deref(),
+            project,
+            top,
+            prepared.plan.is_some(),
+            &prepared.profile.env,
+        )
+    };
+    if skills_now(
+        &prepared.repo.join(&prepared.project_subdir),
+        &prepared.repo,
+    ) != prepared.skills
+    {
+        return Err(CommandError::new(
+            "stale_preview",
+            "A skill this Role names changed since the preview. Preview again.",
+        ));
+    }
     let now = chrono::Utc::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
@@ -5931,6 +6125,16 @@ pub fn attempt_launch<T>(
         let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
         if let Some(detail) = &view.isolation_detail {
             row["isolation_detail"] = serde_json::json!(detail);
+        }
+        // Launched anyway: the names the prompt left out, which only the record keeps.
+        let unresolved: Vec<&str> = view
+            .skills
+            .iter()
+            .filter(|s| !s.resolved)
+            .map(|s| s.name.as_str())
+            .collect();
+        if !unresolved.is_empty() {
+            row["unresolved_skills"] = serde_json::json!(unresolved);
         }
         row.to_string()
     };
@@ -6107,6 +6311,7 @@ pub fn attempt_launch<T>(
             Some(port),
             prepared.review_note.as_deref(),
             prepared.role.as_ref(),
+            &prepared.skills.0,
         ));
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());
@@ -6173,6 +6378,25 @@ pub fn attempt_launch<T>(
                 record: path,
             });
             config = iso::wrap(config, plan);
+        }
+        // The checkout is the base commit, not the tree the preview read, and the last read
+        // before the agent starts: a project folder of a named skill there, or a folder gone
+        // since, is refused here rather than named (review D-2, D-4).
+        if skills_now(&worktree.cwd, &worktree.path) != prepared.skills {
+            return Err(CommandError::new(
+                "stale_preview",
+                format!(
+                    "The skills this Role names do not resolve in the launch checkout as the \
+                     preview showed ({}). Nothing was started; preview again.",
+                    prepared
+                        .skills
+                        .0
+                        .iter()
+                        .map(|s| s.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
         }
         let launched = start(config)?;
         Ok((worktree, launched))

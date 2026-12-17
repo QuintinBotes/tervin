@@ -65,3 +65,9 @@ version = 9
 file = "v9.sqlite3"
 commit = "f1b79668"
 reason = "v8.sqlite3 opened by integration-22's own Store (fix-gate-22 f1b79668, the first tree stamping 9: feat-knowledge's memory_notes step), then one note proposed and one proposed and approved through Store::propose_note and Store::decide_note; checkpointed, WAL as v8."
+
+[[fixture]]
+version = 10
+file = "v10.sqlite3"
+commit = "0c232d27"
+reason = "v9.sqlite3 opened by feat-skills' own Store (0c232d27, the first tree stamping 10: the roles.skills step), then the fixture Role saved naming one skill through Store::save_role; checkpointed, WAL as v9."
