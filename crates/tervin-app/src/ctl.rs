@@ -1029,6 +1029,17 @@ impl CtlServer {
         }
         // A stale socket from a crashed session would make `bind` fail.
         let _ = std::fs::remove_file(&socket);
+        // A held `browser-act` ends with its session, however that ends (044 D9). Weak, so a
+        // socket stopped and started again leaves only a watcher that does nothing.
+        let asks = Arc::downgrade(&deps.asks);
+        deps.previews.watch(Arc::new(move |record| {
+            if let (Some(asks), crate::drive::Record::Ended { driver, why, .. }) =
+                (asks.upgrade(), record)
+            {
+                asks.end_session(driver.session, why);
+            }
+            Ok(())
+        }));
 
         // One worker: this is a control surface for scripts, not a byte pump, and a
         // second thread would be capacity for a load that must never exist here.
@@ -3092,37 +3103,48 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
 /// never from its arguments, which other programs on this Mac can read (spec 044 D8).
 fn browser_act_request(rest: &[String]) -> Result<Value, String> {
     let verb = crate::cli::VERB_BROWSER_ACT;
+    let usage = || {
+        format!(
+            "`{verb}` takes navigate <address>, click <selector>, type <selector> <text>, \
+             wait-for-text <text>, console, network or capture, then its flags"
+        )
+    };
+    // The act's own words first, by count, so text that looks like a flag is text; then flags.
+    let taken = match rest.first().map(String::as_str) {
+        Some("navigate" | "click" | "wait-for-text") => 2,
+        Some("type") => 3,
+        Some("console" | "network" | "capture") => 1,
+        _ => return Err(usage()),
+    };
+    if rest.len() < taken {
+        return Err(usage());
+    }
+    let (words, flags) = rest.split_at(taken);
     let mut document: Option<u64> = None;
     let mut seconds: Option<u64> = None;
-    let mut operands: Vec<&str> = Vec::new();
-    let mut words = rest.iter();
-    while let Some(word) = words.next() {
-        let number = |flag: &str, value: Option<&String>| {
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        let number = |value: Option<&String>| {
             value
                 .and_then(|v| v.parse::<u64>().ok())
                 .ok_or_else(|| format!("{flag} takes a whole number"))
         };
-        match word.as_str() {
-            crate::cli::DOCUMENT_FLAG => {
-                document = Some(number(crate::cli::DOCUMENT_FLAG, words.next())?)
-            }
-            crate::cli::SECONDS_FLAG => {
-                seconds = Some(number(crate::cli::SECONDS_FLAG, words.next())?)
-            }
-            _ => operands.push(word),
+        match flag.as_str() {
+            crate::cli::DOCUMENT_FLAG => document = Some(number(flags.next())?),
+            crate::cli::SECONDS_FLAG => seconds = Some(number(flags.next())?),
+            _ => return Err(usage()),
         }
     }
-    let act = match operands.as_slice() {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let act = match words.as_slice() {
         ["navigate", to] => json!({ "kind": "navigate", "to": to }),
         ["click", target] => json!({ "kind": "click", "target": target }),
         ["type", target, text] => json!({ "kind": "type", "target": target, "text": text }),
-        ["wait-for-text", text] => json!({ "kind": "wait-for-text", "text": text, "seconds": seconds }),
-        [kind @ ("console" | "network" | "capture")] => json!({ "kind": kind }),
-        _ => {
-            return Err(format!(
-                "`{verb}` takes navigate <address>, click <selector>, type <selector> <text>, wait-for-text <text>, console, network or capture"
-            ))
+        ["wait-for-text", text] => {
+            json!({ "kind": "wait-for-text", "text": text, "seconds": seconds })
         }
+        [kind] => json!({ "kind": kind }),
+        _ => return Err(usage()),
     };
     let mut request = json!({
         "verb": verb,
@@ -3353,6 +3375,23 @@ fn call(request: &Value) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_act_reads_its_flags_only_after_the_acts_own_words() {
+        let words =
+            |w: &[&str]| browser_act_request(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        // Typed text and waited-for text that look like flags are text.
+        let typed = words(&["type", "#q", "--document", "--document", "7"]).unwrap();
+        assert_eq!(typed["act"]["text"], "--document", "{typed}");
+        assert_eq!(typed["document"], 7, "{typed}");
+        let waited = words(&["wait-for-text", "--seconds", "--seconds", "3"]).unwrap();
+        assert_eq!(waited["act"]["text"], "--seconds", "{waited}");
+        assert_eq!(waited["act"]["seconds"], 3, "{waited}");
+        // A flag goes after the act's words, and nothing else does.
+        assert!(words(&["--document", "7", "click", "#b"]).is_err());
+        assert!(words(&["click", "#b", "--document", "7", "extra"]).is_err());
+        assert!(words(&["console", "--document", "7"]).is_ok());
+    }
     use std::sync::Mutex;
 
     type Calls = Arc<Mutex<Vec<(String, String)>>>;

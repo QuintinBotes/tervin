@@ -753,3 +753,21 @@ fn two_previews_do_not_number_their_documents_alike() {
         close(&r);
     }
 }
+
+#[test]
+fn a_click_past_its_deadline_is_not_pressed() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/");
+    // Tervin stops waiting at once, so the click's deadline has passed before it can land.
+    previews.wait_at_most(Duration::ZERO);
+    let click = Message::Click {
+        target: "#b".into(),
+    };
+    let _ = act(&previews, &granted, document, click);
+    std::thread::sleep(Duration::from_secs(2));
+    close(&row);
+    close(&granted);
+    assert!(!pages.was_asked("/clicked"), "pressed after Tervin gave up");
+}

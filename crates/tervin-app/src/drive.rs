@@ -13,7 +13,7 @@
 //! session by its number. Every grant and every end is recorded (D10); a grant that cannot
 //! be recorded does not happen, and an end happens whether or not it can be.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -172,6 +172,12 @@ pub enum Record {
         address: String,
         why: String,
     },
+    /// An action Tervin had reported as timed out, which the preview then said it did.
+    Late {
+        driver: Driver,
+        address: String,
+        outcome: String,
+    },
 }
 
 /// Writes a [`Record`]; an `Err` says why it could not be.
@@ -196,6 +202,18 @@ pub fn audit(store: &block_engine::Store, record: &Record) -> Result<(), String>
             format!("browser end {address} driven by {}", driver.name),
             "end",
             format!("ended by {why}"),
+        ),
+        Record::Late {
+            driver,
+            address,
+            outcome,
+        } => (
+            driver,
+            format!("browser-act at {address} driven by {}", driver.name),
+            "late",
+            format!(
+                "Tervin had reported this action timed out, but the preview then said: {outcome}"
+            ),
         ),
     };
     let thread = tervin_core::ThreadId::from_external(driver.thread_id.clone());
@@ -247,6 +265,9 @@ struct Open {
     sent: u64,
     /// What the preview said back, taken by one action at a time.
     said: Arc<Mutex<mpsc::Receiver<Answer>>>,
+    /// Actions whose asker stopped waiting, by number, with who it was asked for: an answer to
+    /// one that says it was done is recorded, not dropped.
+    gave_up: HashMap<u64, Driver>,
 }
 
 #[derive(Default)]
@@ -286,7 +307,11 @@ impl Shared {
 pub struct Previews {
     exe: PathBuf,
     shared: Arc<Mutex<Shared>>,
+    /// The recorder the app gave, then each watcher, for every record.
     record: Recorder,
+    watchers: Arc<Mutex<Vec<Recorder>>>,
+    /// How long an action's answer is waited for, in milliseconds.
+    answer_wait_ms: std::sync::atomic::AtomicU64,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -318,10 +343,45 @@ struct Started {
 impl Previews {
     /// `exe` is the `tervin` binary the previews are started from: this one, in the app.
     pub fn new(exe: PathBuf, record: Recorder) -> Previews {
+        let watchers: Arc<Mutex<Vec<Recorder>>> = Arc::default();
+        let told = Arc::clone(&watchers);
         Previews {
             exe,
             shared: Arc::default(),
-            record,
+            record: Arc::new(move |r: &Record| {
+                let kept = record(r);
+                for watcher in told.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                    let _ = watcher(r);
+                }
+                kept
+            }),
+            watchers,
+            answer_wait_ms: std::sync::atomic::AtomicU64::new(ANSWER_WAIT.as_millis() as u64),
+        }
+    }
+
+    /// Have `watcher` see every record after the app's recorder has, as the control socket
+    /// does to end a held question with its session.
+    pub fn watch(&self, watcher: Recorder) {
+        self.watchers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(watcher);
+    }
+
+    /// Wait at most `wait` for each action's answer from now on; the action is not done past
+    /// it. For a test that cannot wait the whole of it.
+    pub fn wait_at_most(&self, wait: Duration) {
+        self.answer_wait_ms.store(
+            wait.as_millis() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// End the session `thread_id` holds, if it holds one: its token has changed (D8).
+    pub fn end_thread(&self, thread_id: &str, who: &str) {
+        if let Some(driven) = self.driven_by(thread_id) {
+            let _ = self.stop(driven.preview, who);
         }
     }
 
@@ -364,6 +424,7 @@ impl Previews {
             last: None,
             sent: 0,
             said: Arc::new(Mutex::new(said)),
+            gave_up: HashMap::new(),
         };
         let listed = row(id, &open);
         shared.open.insert(id, open);
@@ -382,6 +443,21 @@ impl Previews {
                     break;
                 };
                 let now = open.session.as_ref().map(|s| s.driver.session);
+                if let Said::Reply { seq, reply, .. } = &said {
+                    if let Some(driver) = open.gave_up.remove(seq) {
+                        // Nobody waits for it now; if it was done, the record says so.
+                        if *reply == Reply::Dispatched {
+                            let late = Record::Late {
+                                driver,
+                                address: open.address.clone(),
+                                outcome: outcome(reply),
+                            };
+                            drop(held);
+                            let _ = record(&late);
+                        }
+                        continue;
+                    }
+                }
                 match said {
                     // A reply to a session that has ended answers nobody.
                     Said::Reply {
@@ -560,6 +636,7 @@ impl Previews {
                 message: Message::Driving {
                     by: Some(name.to_string()),
                 },
+                deadline_ms: None,
             },
         );
         let listed = row(preview, open);
@@ -593,6 +670,7 @@ impl Previews {
                 seq: 0,
                 generation: None,
                 message: Message::Stop,
+                deadline_ms: None,
             },
         );
         // The message asks; this makes sure. The entry is still listed, so the reader has
@@ -737,8 +815,14 @@ impl Previews {
         session.last = Instant::now();
         session.actions += 1;
         let (number, count) = (session.driver.session, session.actions);
+        let driver = session.driver.clone();
         open.sent += 1;
         let seq = open.sent;
+        let wait = Duration::from_millis(
+            self.answer_wait_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        let deadline_ms = crate::preview_control::now_ms() + wait.as_millis() as u64;
         send(
             &mut open.channel,
             &Told {
@@ -746,12 +830,13 @@ impl Previews {
                 seq,
                 generation,
                 message,
+                deadline_ms: Some(deadline_ms),
             },
         )
         .map_err(|e| format!("The preview did not take it: {e}"))?;
         drop(shared);
 
-        let until = Instant::now() + ANSWER_WAIT;
+        let until = Instant::now() + wait;
         let answer = loop {
             match said.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok((answered, reply, document)) if answered == seq => {
@@ -760,10 +845,23 @@ impl Previews {
                 // An answer to an earlier message, whose asker has given up.
                 Ok(_) => continue,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // Given up on under the lock the reader answers under, then one more look:
+                    // an answer that came between is this one's, and none can come unseen after.
+                    if let Some(open) = lock(&self.shared).open.get_mut(&preview) {
+                        open.gave_up.insert(seq, driver.clone());
+                    }
+                    let came = std::iter::from_fn(|| said.try_recv().ok())
+                        .find(|(answered, _, _)| *answered == seq);
+                    if let Some((_, reply, document)) = came {
+                        if let Some(open) = lock(&self.shared).open.get_mut(&preview) {
+                            open.gave_up.remove(&seq);
+                        }
+                        break Ok(Answered { reply, document });
+                    }
                     break Ok(Answered {
                         reply: Reply::TimedOut,
                         document: None,
-                    })
+                    });
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     break Err("The preview closed before it answered.".to_string())
@@ -901,7 +999,7 @@ mod tests {
             .iter()
             .filter_map(|r| match r {
                 Record::Ended { why, .. } => Some(why.clone()),
-                Record::Granted { .. } => None,
+                Record::Granted { .. } | Record::Late { .. } => None,
             })
             .collect()
     }
@@ -1140,6 +1238,53 @@ done"#,
             .act_in(granted.id, Some(driven.session + 1), None, Message::Console)
             .unwrap_err();
         assert!(refused.contains("has ended"), "{refused}");
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn an_action_the_app_gave_up_on_carries_its_deadline_and_a_late_answer_is_recorded() {
+        // Reads one action, says nothing until the app has stopped waiting, then that it did it.
+        let (_dir, exe) = stand_in(
+            "read -r grant <&$fd\nread -r first <&$fd\nprintf '%s' \"$first\" > \"$0.told\"\nsleep 2\n\
+             echo '{\"said\":\"reply\",\"session\":1,\"seq\":1,\"reply\":{\"reply\":\"dispatched\"}}' >&$fd",
+        );
+        let told = exe.with_extension("told");
+        let (record, kept) = recorded();
+        let previews = Previews::new(exe, record);
+        previews.wait_at_most(Duration::from_secs(1));
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granted = previews.grant_session(one.id, "a1", "Claude").unwrap();
+        let sent_at = std::time::SystemTime::now();
+        let answered = previews
+            .act_in(
+                granted.id,
+                None,
+                Some(1),
+                Message::Click {
+                    target: "#b".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(answered.reply, Reply::TimedOut);
+        // The preview was told when to stop trying: no later than the app stops waiting.
+        let line = std::fs::read_to_string(&told).unwrap();
+        let sent: Told = serde_json::from_str(&line).unwrap();
+        let deadline = sent.deadline_ms.expect("a deadline");
+        let by = sent_at + Duration::from_secs(1);
+        let by_ms = by
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        assert!(deadline <= by_ms, "{deadline} > {by_ms}");
+        // It said, late, that it did it: the record says so.
+        wait_for("the late answer recorded", || {
+            kept.lock()
+                .unwrap()
+                .iter()
+                .any(|r| matches!(r, Record::Late { outcome, .. } if outcome == "dispatched"))
+        });
         for row in previews.list() {
             close(&row);
         }

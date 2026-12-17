@@ -90,6 +90,8 @@ struct Table {
 
 struct Ask {
     action: String,
+    /// The drive session a held `browser-act` was asked in, which ends it when it ends.
+    session: Option<u64>,
     state: State,
     expires_at: Timestamp,
     detail: Option<String>,
@@ -105,6 +107,8 @@ enum State {
     Denied,
     Expired,
     Withdrawn,
+    /// Its drive session ended before an answer.
+    Ended,
 }
 
 impl State {
@@ -115,6 +119,7 @@ impl State {
             State::Denied => "denied",
             State::Expired => "expired",
             State::Withdrawn => "withdrawn",
+            State::Ended => "ended",
         }
     }
 
@@ -154,7 +159,13 @@ impl Asks {
 
     /// Record a new waiting request, unless withdrawal has begun or [`MOST_WAITING`] already
     /// wait. Ended ones past [`KEPT_FOR`], and the oldest past [`MOST_KEPT`], are let go.
-    fn open(&self, id: &str, action: &str, expires_at: Timestamp) -> Result<(), &'static str> {
+    fn open(
+        &self,
+        id: &str,
+        action: &str,
+        session: Option<u64>,
+        expires_at: Timestamp,
+    ) -> Result<(), &'static str> {
         let mut table = self.table.lock();
         if table.closed {
             return Err(WITHDRAWN);
@@ -178,6 +189,7 @@ impl Asks {
             id.to_string(),
             Ask {
                 action: action.to_string(),
+                session,
                 state: State::Waiting,
                 expires_at,
                 detail: None,
@@ -231,6 +243,27 @@ impl Asks {
             }
         }
         any
+    }
+
+    /// End every request still waiting that was asked in drive session `session`, which `who`
+    /// has ended: the sheet is taken back, and the request says why (044 D9).
+    pub fn end_session(&self, session: u64, who: &str) {
+        let waiting: Vec<(String, String)> = self
+            .table
+            .lock()
+            .asks
+            .iter()
+            .filter(|(_, a)| a.state == State::Waiting && a.session == Some(session))
+            .map(|(id, a)| (id.clone(), a.action.clone()))
+            .collect();
+        let why = format!("The session it was asked in was ended by {who}. Nothing was sent.");
+        for (id, action) in waiting {
+            if self.settle(&id, State::Waiting, State::Ended, Some(why.clone()))
+                && !(self.withdraw)(&id, &why)
+            {
+                decided(&self.store, &action, "withdrawn", WITHDRAWN_LATE);
+            }
+        }
     }
 
     fn status(&self, id: &str) -> Option<Value> {
@@ -425,7 +458,14 @@ pub(super) fn put_to_person(
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return refuse(NO_WAITER);
     };
-    if let Err(why) = deps.asks.open(&id, &delivery.action, held.expires_at) {
+    let session = match &delivery.what {
+        What::Browse { session, .. } => Some(*session),
+        _ => None,
+    };
+    if let Err(why) = deps
+        .asks
+        .open(&id, &delivery.action, session, held.expires_at)
+    {
         return refuse(why);
     }
     (deps.notify)(News::Asked(request));
@@ -765,7 +805,7 @@ mod tests {
     #[test]
     fn an_approval_clears_the_whole_line_and_sends_the_line_as_shown() {
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -783,7 +823,7 @@ mod tests {
         // fit one Block are claimed in the order the shell ran them.
         let (deps, writes) = deps("/work/a", true);
         let deps = Arc::new(deps);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         let other = deps.origins.in_order();
         let approving = Arc::clone(&deps);
         let approval = std::thread::spawn(move || {
@@ -817,7 +857,7 @@ mod tests {
             rows
         });
         let deps = Arc::new(deps);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         let other = deps.origins.in_order();
         let approving = Arc::clone(&deps);
         let approval = std::thread::spawn(move || {
@@ -843,7 +883,7 @@ mod tests {
     #[test]
     fn an_approval_sends_nothing_once_the_pane_has_moved() {
         let (deps, writes) = deps("/work/b", true);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -864,7 +904,7 @@ mod tests {
     fn an_approval_sends_nothing_once_the_pane_has_moved_host() {
         // #653: the pane ssh's to a host that reports the same directory while it waits.
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         let held = Delivery {
             host: "build-box".to_string(),
             ..delivery("/work/a")
@@ -878,7 +918,9 @@ mod tests {
     #[test]
     fn a_held_return_is_not_sent_once_the_pane_has_moved_host() {
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        deps.asks
+            .open("r1", "send-key enter", None, later())
+            .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
             host: "build-box".to_string(),
@@ -898,7 +940,9 @@ mod tests {
     #[test]
     fn a_held_return_is_not_sent_once_the_shell_has_moved() {
         let (deps, writes) = deps("/work/b", true);
-        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        deps.asks
+            .open("r1", "send-key enter", None, later())
+            .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
             what: What::Act(super::super::acting::Act::Keys {
@@ -923,7 +967,9 @@ mod tests {
         let (mut deps, writes) = deps("/work/a", true);
         let (store, _dir) = crate::recorder::will_not_record();
         deps.store = Arc::new(store);
-        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        deps.asks
+            .open("r1", "send-key enter", None, later())
+            .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
             what: What::Act(super::super::acting::Act::Keys {
@@ -954,7 +1000,7 @@ mod tests {
     fn an_approval_after_the_wall_clock_deadline_runs_nothing() {
         let (deps, writes) = deps("/work/a", false);
         let past = tervin_core::now() - chrono::Duration::seconds(1);
-        deps.asks.open("r1", "pwd", past).unwrap();
+        deps.asks.open("r1", "pwd", None, past).unwrap();
         answered(
             &deps,
             "r1",
@@ -973,13 +1019,13 @@ mod tests {
     fn nothing_opens_once_withdrawal_has_begun() {
         let (deps, _) = deps("/work/a", true);
         assert!(!deps.asks.withdraw_all());
-        assert_eq!(deps.asks.open("r1", "pwd", later()), Err(WITHDRAWN));
+        assert_eq!(deps.asks.open("r1", "pwd", None, later()), Err(WITHDRAWN));
     }
 
     #[test]
     fn a_withdrawal_that_lost_to_an_approval_says_nothing_was_sent() {
         let (deps, writes) = deps("/work/a", false);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         assert!(deps.asks.withdraw_all());
         // The approval's waiter arrives after: it finds the request withdrawn.
         answered(
@@ -1002,7 +1048,7 @@ mod tests {
         let (deps, _) = deps("/work/a", true);
         for n in 0..MOST_KEPT + 50 {
             let id = format!("r{n}");
-            deps.asks.open(&id, "pwd", later()).unwrap();
+            deps.asks.open(&id, "pwd", None, later()).unwrap();
             deps.asks
                 .settle(&id, State::Waiting, State::Denied, Some("no".into()));
         }
@@ -1015,7 +1061,7 @@ mod tests {
         let (mut deps, writes) = deps("/work/a", true);
         let (store, _dir) = crate::recorder::will_not_record();
         deps.store = Arc::new(store);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -1045,7 +1091,7 @@ mod tests {
                 host: "local".to_string(),
             }]
         });
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",

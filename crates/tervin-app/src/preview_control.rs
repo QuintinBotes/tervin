@@ -44,6 +44,10 @@ pub struct Told {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<u64>,
     pub message: Message,
+    /// When the app stops waiting for the answer, in milliseconds since the epoch. Past it the
+    /// preview does not do a click or typing, so a "timed out" in the record means not done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_ms: Option<u64>,
 }
 
 /// The closed list (FR-002), and `driving`, which only the bar reads.
@@ -190,6 +194,21 @@ pub fn check(told: &Told, generation_now: u64) -> Result<(), Reply> {
     Ok(())
 }
 
+/// Milliseconds since the epoch, as a deadline is carried.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Whether an action carrying `deadline_ms` is too late to do now.
+pub fn past(deadline_ms: Option<u64>) -> bool {
+    deadline_ms.is_some_and(|deadline| now_ms() > deadline)
+}
+
+/// What the preview says of a click or typing it did not do because the app had stopped waiting.
+pub const TOO_LATE: &str = "Tervin had stopped waiting for it, so it was not done";
+
 /// The address an agent asked for, or the sentence that refuses it.
 pub fn destination(to: &str) -> Result<Url, Reply> {
     if to.len() > LONGEST_ADDRESS {
@@ -274,6 +293,7 @@ mod tests {
 
     fn action(message: Message) -> Told {
         Told {
+            deadline_ms: None,
             session: 1,
             seq: 1,
             generation: Some(3),
@@ -490,12 +510,14 @@ mod tests {
         assert!(reason.contains("stale"), "{reason}");
         // An action on an element with no document named is refused, not taken as current.
         let unaddressed = Told {
+            deadline_ms: None,
             generation: None,
             ..click
         };
         assert!(check(&unaddressed, 0).is_err());
         // What addresses no element needs no generation.
         let stop = Told {
+            deadline_ms: None,
             session: 1,
             seq: 2,
             generation: None,

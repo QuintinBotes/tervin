@@ -5156,8 +5156,9 @@ fn an_approval_after_the_session_ended_sends_nothing() {
     b.previews
         .stop(preview, "the person, in the main window")
         .unwrap();
+    // Stop ends the question with the session; an answer the window still sends does nothing.
     approve(&ws, &request_id);
-    let done = wait_for_state(&mut b.client, &request_id, "allowed");
+    let done = wait_for_state(&mut b.client, &request_id, "ended");
     assert_eq!(done["sent"], json!(false), "{done}");
     assert!(b.told().is_empty(), "{:?}", b.told());
 }
@@ -5351,4 +5352,76 @@ fn a_held_action_is_followed_by_its_token_under_the_default_access_mode() {
         "drive_token": token,
     }));
     assert_eq!(status["state"], json!("waiting"), "{status}");
+}
+
+#[test]
+fn a_held_action_ends_with_its_session_and_says_so() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_ends");
+    let type_ada = json!({ "kind": "type", "target": "#name", "text": "ada" });
+    // A project switch.
+    let held = b.act(type_ada.clone(), Some(1));
+    let first = held["request_id"].as_str().unwrap().to_string();
+    b.previews
+        .stop_all("Tervin, when another project was opened");
+    let status = wait_for_state(&mut b.client, &first, "ended");
+    assert!(
+        status["detail"]
+            .as_str()
+            .unwrap()
+            .contains("another project"),
+        "{status}"
+    );
+    assert!(pending(&ws, &first).is_none(), "the sheet still asks");
+    approve(&ws, &first);
+    assert!(b.told().is_empty(), "{:?}", b.told());
+
+    // The Thread launched again, with a new token.
+    let opened = b
+        .previews
+        .open_with("http://localhost:5173/app", std::process::Stdio::null())
+        .unwrap();
+    b.previews
+        .grant_session(opened.id, "thr_drive_ends", DRIVER)
+        .unwrap();
+    let held = b.act(type_ada, Some(1));
+    let second = held["request_id"].as_str().unwrap().to_string();
+    b.previews.end_thread(
+        "thr_drive_ends",
+        "Tervin, when the Thread was launched again",
+    );
+    let status = wait_for_state(&mut b.client, &second, "ended");
+    assert!(
+        status["detail"]
+            .as_str()
+            .unwrap()
+            .contains("launched again"),
+        "{status}"
+    );
+}
+
+#[test]
+fn an_approval_whose_row_cannot_be_written_is_not_done() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_unkept");
+    let held = b.act(
+        json!({ "kind": "type", "target": "#name", "text": "ada" }),
+        Some(1),
+    );
+    let id = held["request_id"].as_str().unwrap().to_string();
+    rusqlite::Connection::open(tervin_core::paths::workspace_db())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON audit
+             WHEN NEW.phase = 'decided' AND NEW.decision = 'approved'
+             BEGIN SELECT RAISE(ABORT, 'no room'); END",
+        )
+        .unwrap();
+    approve(&ws, &id);
+    let status = wait_for_state(&mut b.client, &id, "denied");
+    assert_eq!(status["sent"], json!(false), "{status}");
+    std::thread::sleep(GRACE);
+    assert!(b.told().is_empty(), "sent unrecorded: {:?}", b.told());
 }

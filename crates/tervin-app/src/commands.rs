@@ -4617,6 +4617,9 @@ pub fn resolve_request(
                     Some(UNDELIVERED),
                 )
             };
+            let browse = request
+                .action
+                .starts_with(&format!("{} ", crate::cli::VERB_BROWSER_ACT));
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (rules, holds, waking, told) = (
                 Arc::clone(&state.rules),
@@ -4626,7 +4629,21 @@ pub fn resolve_request(
             );
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
-                let deliver = || holds.release(&waking, crate::state::HeldAnswer::Approved);
+                // A preview action is not done on an approval the audit does not hold (044 D10):
+                // the person's other approvals stand unrecorded (#587).
+                let unkept_browse = recorded.is_err() && browse;
+                let deliver = || {
+                    holds.release(
+                        &waking,
+                        if unkept_browse {
+                            crate::state::HeldAnswer::Denied {
+                                reason: BROWSE_NOT_RECORDED.to_string(),
+                            }
+                        } else {
+                            crate::state::HeldAnswer::Approved
+                        },
+                    )
+                };
                 // Where the adapter reports delivery, a grant waits for its word that the agent
                 // heard the approval (#687): owed before the agent is woken, so its report finds
                 // it, and taken back if the approval reached nobody, unless a quit wrote it.
@@ -7826,6 +7843,11 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.permission_mode = launch.permission_mode.clone();
     config.task_title = Some(thread.task_title.clone());
     config.env = profile.resolved_env();
+    // A new token: a session the earlier launch held ends, and what was held in it with it.
+    state.previews.end_thread(
+        id.as_str(),
+        "Tervin, when the Thread was launched again with a new token",
+    );
     config.env.extend(crate::drive::thread_env(id.as_str()));
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
@@ -8162,6 +8184,10 @@ pub fn drive_sweep(state: &AppState) {
 /// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
+/// Why an approved preview action was not done: its approval could not be written down.
+pub const BROWSE_NOT_RECORDED: &str =
+    "Tervin could not write your approval to the audit log, so the preview was not told.";
+
 #[tauri::command]
 pub async fn drive_grant(
     state: State<'_, Arc<AppState>>,

@@ -85,6 +85,8 @@ enum Told {
         session: u64,
         seq: u64,
         document: Option<u64>,
+        /// Past this the app has stopped waiting, and a click or typing is not done.
+        deadline_ms: Option<u64>,
         finish: Finish,
     },
     /// A line from the channel that is none of its kinds, and the refusal to send back.
@@ -1167,6 +1169,7 @@ fn report(
     session: u64,
     seq: u64,
     document: Option<u64>,
+    deadline_ms: Option<u64>,
 ) -> impl FnOnce(Finish) + 'static {
     let tell = tell.clone();
     move |finish| {
@@ -1174,6 +1177,7 @@ fn report(
             session,
             seq,
             document,
+            deadline_ms,
             finish,
         });
     }
@@ -1203,7 +1207,13 @@ fn act(
         });
     }
     // Every answer is about the document it began on: one that has since gone is stale.
-    let done = report(tell, told.session, told.seq, Some(generation));
+    let done = report(
+        tell,
+        told.session,
+        told.seq,
+        Some(generation),
+        told.deadline_ms,
+    );
     start(&view.webview(), told.message, done)
         .err()
         .map(refused)
@@ -1332,17 +1342,22 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                 session,
                 seq,
                 document,
+                deadline_ms,
                 finish,
             }) => {
                 let Some(at) = pending.iter().position(|p| *p == (session, seq)) else {
                     // Answered already, when its document went.
                     return;
                 };
+                let acts = matches!(finish, Finish::Click { .. } | Finish::Type { .. });
                 if driving != Some(session) || document.is_some_and(|d| d != generation) {
                     pending.remove(at);
                     answer(session, seq, refused("the action names a stale document"));
+                } else if acts && control::past(deadline_ms) {
+                    pending.remove(at);
+                    answer(session, seq, refused(control::TOO_LATE));
                 } else {
-                    let retry = report(&tell, session, seq, document);
+                    let retry = report(&tell, session, seq, document, deadline_ms);
                     if let Some(reply) = finish.apply(&ready.view.webview(), retry) {
                         pending.remove(at);
                         answer(session, seq, reply);
