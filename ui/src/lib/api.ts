@@ -2070,6 +2070,24 @@ export interface Trace {
   event_limit: number;
   event_limit_reached: boolean;
   thread_present: boolean;
+  /**
+   * Present only when the Block ran `scripts/warden.mjs` (spec 019 US3): the steps the script
+   * wrote into `run.json`, or `run: null` with the path it was looked for at.
+   */
+  warden: {
+    looked_at: string;
+    run: {
+      endpoint_sentence: string | null;
+      steps: {
+        name: string;
+        argv: string[] | null;
+        exit: number | null;
+        last_line: string;
+        duration_ms: number | null;
+        refused_because: string | null;
+      }[];
+    } | null;
+  } | null;
 }
 
 export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });

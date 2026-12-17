@@ -145,6 +145,139 @@ pub fn probe(env: Option<&OsStr>, project_root: &Path, node: Option<&Path>, chec
     row
 }
 
+/// A pipeline Block's trace: where `run.json` was looked for, and what it said when joined.
+#[derive(Debug, Clone, Serialize)]
+pub struct PipelineTrace {
+    pub looked_at: String,
+    pub run: Option<PipelineRun>,
+}
+
+/// What `scripts/warden.mjs` wrote, as it wrote it (FR-001). Drawn as the script's.
+#[derive(Debug, Clone, Serialize)]
+pub struct PipelineRun {
+    pub endpoint_sentence: Option<String>,
+    pub steps: Vec<TraceStepRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TraceStepRow {
+    pub name: String,
+    pub argv: Option<Vec<String>>,
+    pub exit: Option<i32>,
+    pub last_line: String,
+    pub duration_ms: Option<i64>,
+    pub refused_because: Option<String>,
+}
+
+/// What names the pipeline in a Block's command.
+const PIPELINE: &str = "scripts/warden.mjs";
+
+/// The summary's schema; another is not this reader's to guess at.
+const SUMMARY_SCHEMA: &str = "tervin.warden-run/1";
+
+/// A summary holds one row per process the script spawned, about a dozen for a full run, each
+/// well under 2 KiB with its argv; a mebibyte is hundreds of times that and still cheap to read.
+const SUMMARY_BYTES: u64 = 1 << 20;
+
+#[derive(serde::Deserialize)]
+struct Summary {
+    schema: String,
+    started: tervin_core::Timestamp,
+    endpoint_sentence: Option<String>,
+    steps: Vec<SummaryStep>,
+}
+
+#[derive(serde::Deserialize)]
+struct SummaryStep {
+    name: String,
+    argv: Option<Vec<String>>,
+    exit: Option<i32>,
+    #[serde(default)]
+    last_line: String,
+    started: tervin_core::Timestamp,
+    ended: Option<tervin_core::Timestamp>,
+    refused_because: Option<String>,
+}
+
+/// The pipeline's steps for a Block that ran `scripts/warden.mjs`, from the `run.json` under
+/// its project's default artifacts directory (FR-002); `None` for any other Block.
+///
+/// Only the default directory: a command passing `--artifacts-dir` wrote its summary elsewhere,
+/// and parsing a command line to follow it would be reading wherever a line pointed.
+pub fn pipeline_trace(block: &block_engine::model::Block) -> Option<PipelineTrace> {
+    if !block.command.contains(PIPELINE) {
+        return None;
+    }
+    let project = PathBuf::from(block.project.as_deref()?);
+    let file = project.join("artifacts/warden/run.json");
+    let run = if block.command.contains("--artifacts-dir") {
+        None
+    } else {
+        read_summary(&project, &file, block)
+    };
+    Some(PipelineTrace {
+        looked_at: file.display().to_string(),
+        run,
+    })
+}
+
+fn read_summary(
+    project: &Path,
+    file: &Path,
+    block: &block_engine::model::Block,
+) -> Option<PipelineRun> {
+    use std::io::Read as _;
+    // A link anywhere between the project and the file could point the read outside it.
+    for path in [project.join("artifacts"), project.join("artifacts/warden")] {
+        if std::fs::symlink_metadata(path)
+            .ok()?
+            .file_type()
+            .is_symlink()
+        {
+            return None;
+        }
+    }
+    if !std::fs::symlink_metadata(file).ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(SUMMARY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > SUMMARY_BYTES {
+        return None;
+    }
+    let summary: Summary = serde_json::from_slice(&bytes).ok()?;
+    // Two pipeline Blocks in one project write one file; only the run this Block's span holds
+    // is this Block's.
+    let ended = block.ended_at.unwrap_or_else(tervin_core::now);
+    if summary.schema != SUMMARY_SCHEMA
+        || summary.started < block.started_at
+        || summary.started > ended
+    {
+        return None;
+    }
+    Some(PipelineRun {
+        endpoint_sentence: summary.endpoint_sentence,
+        steps: summary
+            .steps
+            .into_iter()
+            .map(|step| TraceStepRow {
+                duration_ms: step
+                    .ended
+                    .map(|ended| (ended - step.started).num_milliseconds()),
+                name: step.name,
+                argv: step.argv,
+                exit: step.exit,
+                last_line: step.last_line,
+                refused_because: step.refused_because,
+            })
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
