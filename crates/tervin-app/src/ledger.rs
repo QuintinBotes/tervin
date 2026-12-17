@@ -6,11 +6,11 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Nine moments, and no others
+//! ## Ten moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the nine moments
-//! where an outcome becomes known, and the other seven are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the ten moments
+//! where an outcome becomes known, and the other eight are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
@@ -46,7 +46,14 @@
 //!     receiving Thread and naming both Threads and the sha256 of the bytes sent. A send
 //!     refused, failed, possibly sent or only queued has no row, as it has no receipt.
 //!
-//! Nothing else writes here; a tenth moment moves this list in the same commit. In
+//! 10. **A person's press tests a connector** (`test_with` in `connect.rs`, spec 015). One
+//!     row once the one request to GitHub or Slack has an answer or ran out of time,
+//!     `Actor::Human` and `ungated` because the press is the consent, naming the host and the
+//!     path (Slack's host alone: its path is the secret). A variable that is not set sent
+//!     nothing and has no row. A notification posted to Slack is not a moment here: its
+//!     record is the board's `notifications` table.
+//!
+//! Nothing else writes here; an eleventh moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

@@ -109,6 +109,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "bridge", name: "Bridge", line: t("settings.section.bridge") },
   ],
   advanced: [
+    { id: "integrations", name: t("settings.nav.integrations"), line: t("settings.nav.integrations.line") },
     // A Role is board vocabulary, and no section on this page is about the board.
     { id: "roles", name: "Roles", line: t("settings.section.roles") },
     // Spec 012, US6: board vocabulary too, beside the Roles for the same reason.
@@ -318,7 +319,7 @@ export function isNotification(row: api.MacosRow): boolean {
  * `macos.rs` calls the id stable across releases and the label not, so a reworded row
  * must not silently lose its control.
  */
-export function notifyKey(rowId: string): keyof api.NotificationPrefs | null {
+export function notifyKey(rowId: string): Exclude<keyof api.NotificationPrefs, "slack"> | null {
   switch (rowId) {
     case "notify_long_command":
       return "longCommand";
@@ -751,7 +752,7 @@ const TIER_WORDS: Record<api.Isolation, string> = {
 };
 
 /** HH:MM of an RFC 3339 time, as the observation's own words name it. */
-function clock(at: string): string {
+export function clock(at: string): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 

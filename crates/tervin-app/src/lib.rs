@@ -29,6 +29,7 @@ pub mod cli;
 pub mod code_map;
 pub mod commands;
 pub mod config_watch;
+pub mod connect;
 pub mod connection_profiles;
 pub mod containers;
 pub mod crash;
@@ -1449,6 +1450,10 @@ pub fn run() -> anyhow::Result<()> {
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,
+            connect::integration_list,
+            connect::integration_save,
+            connect::integration_test,
+            connect::notification_list,
             knowledge::memory_append,
             knowledge::memory_decide,
             knowledge::memory_promote,

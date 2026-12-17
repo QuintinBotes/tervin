@@ -52,7 +52,7 @@ load-bearing and what the alternatives cost.
 
 ## The shape
 
-Eleven Rust crates and one React app. The dependency direction is strictly one-way: no crate below
+Twelve Rust crates and one React app. The dependency direction is strictly one-way: no crate below
 `tervin-app` knows about the UI, and no crate knows which agent is running except the adapter for
 it.
 
@@ -66,6 +66,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
+  ├── tervin-connect      connectors to outside services: GitHub, Slack, their tests and observations
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
@@ -74,6 +75,24 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
 `tervin-core` has no dependencies on the others by design. Everything shared, the 36 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
+
+## Connectors reach outside only from a press, and say what they observed
+
+`crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
+GitHub through a token and Slack through an incoming webhook. It depends on `tervin-core` alone.
+`lib.rs` holds the one list, `registry()`, and the rule every row is drawn by: a connector is
+`Partial` with its note until a test answered, and `Supported` only while an answer that
+succeeded is held. `github.rs` is one `GET /repos/{owner}/{repo}`; `slack.rs` is one post of
+`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `http.rs` is the one
+client both send through, which follows no redirect and uses no proxy, so a request goes to the
+host its row named. A secret is a variable's name: its value is read through the login shell
+(`binaries::login_env_var`) for one request and dropped, and no type holding one derives
+`Debug`, `Clone` or `Serialize`.
+
+What it observed is stored in the board's `integrations` and `notifications` tables
+(`tervin-work`), neither of which has a column that can hold a secret. `tervin-app/src/connect.rs`
+is the IPC side: a test press writes one Ledger row, the person's and `ungated`, naming the
+host and the path and never the token.
 
 ## The event vocabulary is the product
 
@@ -515,10 +534,11 @@ the caller's to mint and reusing one is a defect rather than a retry. The narrow
 what the unique indexes on `specs.slug` and `roles.name` always said, which `INSERT OR REPLACE`
 had been overriding by deleting whichever row a new one collided with.
 
-Five tables of section 8.3 are absent, and the absence is the point. `notifications`,
-`identity` and `integrations` have no reader, and a table with no reader looks like a feature that
-exists; `knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text
-is a file of its own. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+Three tables of section 8.3 are absent, and the absence is the point. `identity` has no reader,
+since team sign-in is not built, and a table with no reader looks like a feature that exists;
+`knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text is a
+file of its own. `integrations` and `notifications` arrived with spec 015 at schema 11: what each
+connector's last test observed, and every notification sent off this machine. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -718,7 +738,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 11 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |

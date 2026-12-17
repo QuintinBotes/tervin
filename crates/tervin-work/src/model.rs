@@ -6,10 +6,11 @@
 //! `ui/src/lib/board.ts`, and a field renamed on the way through is a rename nothing
 //! catches.
 //!
-//! What is **not** here is as deliberate as what is. The `notifications`,
-//! `knowledge_chunks`, `knowledge_vectors`, `identity` and `integrations` tables of
-//! section 8.3 are not modelled in this crate: a table with no reader is a claim about a
-//! feature that does not exist, and the honesty rule does not stop at the interface.
+//! What is **not** here is as deliberate as what is. The `knowledge_chunks`,
+//! `knowledge_vectors` and `identity` tables of section 8.3 are not modelled in this crate:
+//! a table with no reader is a claim about a feature that does not exist, and the honesty
+//! rule does not stop at the interface. `identity` stays absent because team sign-in is not
+//! built (owner, 2026-12-10).
 
 use crate::status::TaskStatus;
 use serde::{Deserialize, Serialize};
@@ -840,4 +841,42 @@ mod tests {
         assert!(first.starts_with("crit_"), "got {first}");
         assert_ne!(first, mint_id("crit"));
     }
+}
+
+/// A connector's saved row (spec 015): the variable its secret is read from, and the last
+/// test's observation. Nothing here can hold a secret: `variable` is refused unless it is a
+/// variable's name, and the words are the connector's own sentence about an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Integration {
+    /// The connector's id in `tervin_connect::registry()`.
+    pub kind: String,
+    pub variable: String,
+    pub last_test: Option<IntegrationTest>,
+}
+
+/// What the last press of Test connection observed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntegrationTest {
+    pub at: Timestamp,
+    pub words: String,
+    /// Whether the far end answered as the connector expects; only then is it `Connected`.
+    pub ok: bool,
+}
+
+/// One notification sent to a channel other than the desktop, and what came of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delivery {
+    /// Assigned by the store; ignored on a write.
+    pub id: i64,
+    /// The matrix row: `approval`, `run_failed`, `gate_refused`, `thread_end`, `long_command`.
+    pub event: String,
+    pub channel: String,
+    pub destination_host: String,
+    pub posted_at: Timestamp,
+    /// The connector's sentence about the answer, never the URL.
+    pub outcome: String,
+    pub ok: bool,
+    pub thread_id: Option<String>,
+    /// The Task's key (`TRV-12`), as the post named it: what a person recognises.
+    pub task_id: Option<String>,
 }

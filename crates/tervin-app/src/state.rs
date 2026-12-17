@@ -1356,6 +1356,7 @@ impl AppState {
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
         let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
+        crate::connect::install(Arc::clone(&store), Arc::clone(&work));
         let mut notices = Vec::new();
         let rules = Arc::new(RulesEngine::new());
         for rule in stored_rules(&store, &mut notices) {
@@ -4066,6 +4067,17 @@ fn record_refusal(
     ) {
         tracing::warn!("a refusal could not be recorded in the ledger: {e}");
     }
+    // After the row, so a refusal that reaches no channel is still in the Ledger.
+    if let Some(event) = crate::connect::gate_event(&gate) {
+        crate::connect::notify(
+            event,
+            crate::connect::Context {
+                thread_id: Some(thread_id.as_str().to_string()),
+                command: Some(action.to_string()),
+                ..Default::default()
+            },
+        );
+    }
 }
 
 #[async_trait::async_trait]
@@ -4512,10 +4524,26 @@ impl TervinArbiter {
                 let asked = request.clone();
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
-                    if notify::should_notify_approval(notification_prefs_in(&rows.store))
-                        && banner_due(&rules, &holds, &asked.id)
-                    {
+                    let due = banner_due(&rules, &holds, &asked.id);
+                    if notify::should_notify_approval(notification_prefs_in(&rows.store)) && due {
                         let _ = notify::post(&notify::approval::banner(&asked));
+                    }
+                    // Slack has its own cell, read inside; a request answered already
+                    // is not announced anywhere.
+                    if due {
+                        crate::connect::notify(
+                            crate::connect::Event::Approval,
+                            crate::connect::Context {
+                                thread_id: asked.thread_id.as_ref().map(|t| t.as_str().to_string()),
+                                deadline_kind: Some(if asked.interceptable {
+                                    "waits for your answer".to_string()
+                                } else {
+                                    "already ran; Tervin could not stop it".to_string()
+                                }),
+                                command: Some(asked.action.clone()),
+                                ..Default::default()
+                            },
+                        );
                     }
                 });
 

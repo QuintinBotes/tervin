@@ -173,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Sixteen rows, ten of which reach something. Two of them are the ones spec 19.5's survey
+/// Seventeen rows, eleven of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -210,7 +210,26 @@ struct Site {
 ///
 /// The fifteenth is #176's HTTP MCP configuration. Tervin checks the URL with `reqwest`
 /// and the ACP agent makes the connection.
+///
+/// The seventeenth is spec 015's connectors: one client for GitHub's test and Slack's post,
+/// each sent only from a press or a notification cell the person switched on.
 const OUTBOUND: &[Site] = &[
+    Site {
+        path: "crates/tervin-connect/src/http.rs",
+        constructs: &["reqwest"],
+        reaches: "api.github.com, with `GET /repos/{owner}/{repo}` for the open project's \
+                  github.com `origin`, when the person presses Test connection on the GitHub \
+                  row; and an `https://hooks.slack.com/` webhook URL read from the variable the \
+                  person named, when they press Test connection on the Slack row or an event \
+                  whose Slack cell they switched on happens. No redirect is followed and no \
+                  proxy is used, so the request goes to the host the row named.",
+        carries: "To GitHub: the token from the named variable as a bearer, `User-Agent: \
+                  Tervin`, two fixed `Accept` and version headers, and the repository in the \
+                  path; no body. To Slack: `{\"text\": ...}` holding the event, the Thread's \
+                  title, the Task's key, what it waits on and the time, and the command text \
+                  only with its own switch on. A token or webhook URL is read for one request \
+                  and never written down.",
+    },
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
         constructs: &["reqwest"],
@@ -800,9 +819,25 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 17] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    const NUMERAL: [&str; 18] = [
+        "Zero",
+        "One",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        "Six",
+        "Seven",
+        "Eight",
+        "Nine",
+        "Ten",
+        "Eleven",
+        "Twelve",
+        "Thirteen",
+        "Fourteen",
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

@@ -1118,6 +1118,25 @@ fn notify_long_command(
             .values()
             .map(|window| window.is_focused().ok()),
     );
+    // Slack's cell follows the desktop's rule for what counts as a long command finished
+    // out of sight, and is read inside.
+    if crate::macos::notify::should_notify_long_command(
+        block.duration_ms,
+        focused,
+        crate::macos::notify::NotificationPrefs {
+            long_command: true,
+            ..prefs
+        },
+    ) {
+        crate::connect::notify(
+            crate::connect::Event::LongCommand,
+            crate::connect::Context {
+                thread_id: block.thread_id.as_ref().map(|t| t.as_str().to_string()),
+                command: Some(first_line(&block.command)),
+                ..Default::default()
+            },
+        );
+    }
     if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused, prefs) {
         return;
     }
@@ -1177,6 +1196,20 @@ fn notify_thread_end(
     task_title: Option<&str>,
     prefs: crate::macos::notify::NotificationPrefs,
 ) {
+    // Slack's cells are read inside, and a state that is not an end raises nothing.
+    if let Some(event) = crate::connect::thread_event(state) {
+        crate::connect::notify(
+            event,
+            crate::connect::Context {
+                thread_id: Some(thread_id.as_str().to_string()),
+                thread_title: task_title
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(first_line),
+                ..Default::default()
+            },
+        );
+    }
     // Both halves of "should this be said" — the switch and the terminal-state check —
     // are inside `should_notify_thread_end`, so a caller cannot satisfy one and forget
     // the other.
