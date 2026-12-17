@@ -69,6 +69,14 @@ pub enum Actor {
     /// the connecting process runs as this user. The ledger records what was claimed and
     /// frames it as a claim, which is what `ActionContext::external` does one layer up.
     External { tool: String },
+    /// A program `.tervin/sidecars.toml` declared and Tervin started (spec 041), for a request
+    /// that carried the nonce Tervin handed it, or for the process itself.
+    ///
+    /// Not [`Actor::External`]: that is drawn as a self-report, and the name here is the one
+    /// Tervin gave the nonce, not one the request chose. What it does not prove is said where it
+    /// is drawn: any process running as this user that read the sidecar's environment holds the
+    /// same nonce. A build before spec 041 reads the word as [`Actor::Unreadable`].
+    Sidecar { name: String },
     /// A line run in a pane opened for a Thread that no dispatch claimed (#307): the person at
     /// that prompt, the Thread's agent, or a dispatch the claim missed, and nothing recorded
     /// says which, so no one is named.
@@ -89,6 +97,7 @@ impl Actor {
             Self::Agent { .. } => "agent",
             Self::Trigger { .. } => "trigger",
             Self::External { .. } => "external",
+            Self::Sidecar { .. } => "sidecar",
             Self::Unresolved => "unresolved",
             Self::Unreadable => "unreadable",
         }
@@ -105,6 +114,7 @@ impl Actor {
             Self::Agent { runtime_id } => runtime_id,
             Self::Trigger { name } => name,
             Self::External { tool } => tool,
+            Self::Sidecar { name } => name,
             Self::Unresolved | Self::Unreadable => "",
         }
     }
@@ -125,6 +135,9 @@ impl Actor {
             },
             "external" => Self::External {
                 tool: name.to_string(),
+            },
+            "sidecar" => Self::Sidecar {
+                name: name.to_string(),
             },
             "unresolved" => Self::Unresolved,
             _ => Self::Unreadable,
@@ -1355,6 +1368,31 @@ mod tests {
         // the user's own name in the one record the product asks to be believed about.
         let unknown = Actor::from_columns("scheduler", "nightly");
         assert_eq!(unknown, Actor::Unreadable);
+    }
+
+    #[test]
+    fn a_sidecar_actor_round_trips_through_its_columns() {
+        let actor = Actor::Sidecar {
+            name: "indexer".into(),
+        };
+        assert_eq!(actor.kind(), "sidecar");
+        assert_eq!(actor.name(), "indexer");
+        assert_eq!(Actor::from_columns(actor.kind(), actor.name()), actor);
+        assert_eq!(
+            serde_json::to_value(&actor).unwrap(),
+            serde_json::json!({ "kind": "sidecar", "name": "indexer" })
+        );
+    }
+
+    #[test]
+    fn an_older_reader_takes_the_sidecar_kind_as_unreadable() {
+        // What a build before spec 041 does with the word: `from_columns`'s fallback, never
+        // `External`, so it is not resealed over a kind it does not hold (#304).
+        let older = |kind: &str| match kind {
+            "human" | "agent" | "trigger" | "external" | "unresolved" => "known",
+            _ => "unreadable",
+        };
+        assert_eq!(older(Actor::Sidecar { name: "a".into() }.kind()), "unreadable");
     }
 
     #[test]

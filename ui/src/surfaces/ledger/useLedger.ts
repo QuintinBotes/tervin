@@ -57,6 +57,13 @@ function whoRan(actor: LedgerActor): {
         tone: "tone-ink2",
         why: t("ledger.actor.external", { tool: actor.tool }),
       };
+    case "sidecar":
+      return {
+        name: actor.name,
+        role: "sidecar",
+        tone: "tone-ink2",
+        why: t("ledger.actor.sidecar", { name: actor.name }),
+      };
     case "unresolved":
       return { name: "Not known", role: null, tone: "tone-ink2", why: t("ledger.actor.unresolved") };
     case "unreadable":

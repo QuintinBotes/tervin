@@ -1849,6 +1849,8 @@ export type LedgerActor =
   | { kind: "agent"; runtime_id: string }
   | { kind: "trigger"; name: string }
   | { kind: "external"; tool: string }
+  /** A `.tervin/sidecars.toml` program Tervin started, named by the nonce it was handed (spec 041). */
+  | { kind: "sidecar"; name: string }
   /** Run in a pane opened for a Thread, and matched to no dispatch (#307). Names nobody. */
   | { kind: "unresolved" }
   /** A kind this build cannot read (#304). Never drawn as a known actor. */

@@ -91,6 +91,14 @@ describe("Ledger rules through the Tauri boundary", () => {
     expect(hook.result.current.rows[2]!.who.why).toContain("cannot prove");
   });
 
+  it("names_a_sidecar_by_the_name_tervin_gave_its_nonce_and_never_as_self_reported", async () => {
+    const hook = await load([run({ id: "s", actor: { kind: "sidecar", name: "indexer" } })]);
+    const who = hook.result.current.rows[0]!.who;
+    expect([who.name, who.role]).toEqual(["indexer", "sidecar"]);
+    expect(who.why).toContain("nonce");
+    expect(who.why).not.toContain("named itself");
+  });
+
   it("distinguishes_all_real_gates_from_watching_and_from_no_question", async () => {
     const gates: LedgerGate[] = ["enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated"];
     const hook = await load(gates.map((gate) => run({ id: gate, gate })));

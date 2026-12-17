@@ -452,6 +452,8 @@ export const STRINGS = {
   "ledger.actor.trigger": "A trigger you configured, named {name}.",
   "ledger.actor.external":
     "Something outside Tervin that named itself {tool}. A socket cannot prove who connected to it.",
+  "ledger.actor.sidecar":
+    "The sidecar {name} from this project's .tervin/, which Tervin started: the request carried the nonce Tervin handed it. A process running as you that read the sidecar's environment would hold the same nonce.",
 
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
@@ -3058,6 +3060,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // refusals a row's Return can meet, and what a row press writes.
   "ledger.unread",
   "ledger.actor.external",
+  "ledger.actor.sidecar",
   "ledger.gate.observed",
   "ledger.gate.ungated",
   "ledger.seal.exportRefused",

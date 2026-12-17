@@ -125,6 +125,16 @@ describe("Runs and the observed trace", () => {
     expect(row.textContent).toContain("claimed-tool (self-reported)");
   });
 
+  it("labels_a_sidecar_as_one_tervin_started_and_never_as_self_reported", async () => {
+    const sidecar = run("alpha", 2);
+    sidecar.actor = { kind: "sidecar", name: "indexer" };
+    listing = () => [sidecar, run("beta", 1)];
+    const view = await show();
+    const row = view.getByText("intent alpha").closest("tr")!;
+    expect(row.textContent).toContain("indexer (sidecar Tervin started)");
+    expect(row.textContent).not.toContain("self-reported");
+  });
+
   it("keeps_zero_duration_as_a_measurement", async () => {
     const zero = run("alpha", 2);
     zero.ended_at = zero.started_at;
