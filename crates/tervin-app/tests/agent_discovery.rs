@@ -38,6 +38,11 @@ impl Workspace {
         let home = throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
+        // The test process asks, and no pane started it: the wide mode, for that reason.
+        state
+            .store
+            .kv_set(tervin_app::state::ACCESS_MODE_KEY, "same-user")
+            .expect("could not widen the access mode");
         Self { home, state }
     }
 
@@ -181,6 +186,26 @@ fn a_second_request_on_a_watch_connection_is_refused_and_ends_it() {
     stream.write_all(b"{\"verb\":\"list-panes\"}\n").unwrap();
     let refusal = next(&mut read).expect("no refusal");
     assert_eq!(refusal["ok"], false, "{refusal}");
+    assert!(next(&mut read).is_none(), "the watch went on");
+}
+
+#[test]
+fn narrowing_the_access_mode_ends_a_watch_it_admitted_only_while_wide() {
+    let _guard = one_at_a_time();
+    let ws = Workspace::open();
+    ws.switch(true);
+    let (_stream, mut read, first) = watching();
+    assert_eq!(first["ok"], true, "{first}");
+    ws.state
+        .store
+        .kv_delete(tervin_app::state::ACCESS_MODE_KEY)
+        .expect("could not narrow the access mode");
+    ws.state.blocks.events.pane_exited("pane-gone", Some(0));
+    let ended = next(&mut read).expect("the watch said nothing");
+    assert_eq!(
+        ended["ok"], false,
+        "the event reached a caller the mode no longer admits: {ended}"
+    );
     assert!(next(&mut read).is_none(), "the watch went on");
 }
 

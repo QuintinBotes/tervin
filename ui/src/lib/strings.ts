@@ -102,6 +102,7 @@ export const STRINGS = {
   "pane.waiting": "waiting on you",
   "app.tabProgramBlocked": "A program in this tab says it is waiting for input",
   "pane.programWaiting": "a program here says it is waiting for input",
+  "pane.head.externalStatus": "reported by {actor}: {text}",
   "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
   // OSC 7501. Each word is the protocol's own name for the state, and none of them is
   // drawn without `program.reportedBy` beside it: the claim is the program's.
@@ -2071,6 +2072,9 @@ export const STRINGS = {
   "settings.lookAgain.found":
     "Looked again: {observed} found, {absent} not found, {unproven} could not be checked. {names}",
   "settings.label.externalControl": "External control",
+  "settings.label.ctlMode": "Who external control answers",
+  "settings.ctlMode.spawned": "Programs started in a Tervin pane",
+  "settings.ctlMode.sameUser": "Any program running as you",
   "settings.label.flagCompletionFromHelp": "Flag completion from --help",
   "settings.label.followTheSystemLight": "Follow the system light/dark setting",
   "settings.label.foundOnThisMachine": "Found on this machine",
@@ -2320,7 +2324,11 @@ export const STRINGS = {
   "settings.unclassified.hint":
     "Anything a runtime sent that no adapter could model is kept and counted here, not dropped. The stored message is what Tervin saw, not what it made of it.",
   "settings.externalControl.hint":
-    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab, list held permission requests and refuse one) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
+    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab, list held permission requests and refuse one) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is put to you here if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on; the choice below decides which of those programs it answers.",
+  "settings.ctlMode.spawned.why":
+    "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":

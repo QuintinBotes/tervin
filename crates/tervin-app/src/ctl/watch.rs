@@ -139,6 +139,12 @@ impl Events {
     }
 }
 
+/// Said when a watch's caller is no longer admitted: the access mode was narrowed, or the
+/// caller no longer descends from a pane's process.
+pub const NARROWED: &str = "This watch is no longer admitted by the access mode, so it has \
+                            ended. Start it again from a Tervin pane, or widen the mode under \
+                            External control in Settings, Bridge.";
+
 /// Serve one `watch` on a connection until the caller hangs up or the server stops.
 ///
 /// The connection carries nothing else afterwards: a watch is a stream, and a second
@@ -147,6 +153,7 @@ pub(super) async fn serve<R: AsyncReadExt + Unpin>(
     read: &mut R,
     write: &mut tokio::net::unix::OwnedWriteHalf,
     events: &Events,
+    admitted: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
 ) {
     let Some(mut watcher) = events.watch() else {
         let _ = respond(write, &error(TOO_MANY)).await;
@@ -169,6 +176,15 @@ pub(super) async fn serve<R: AsyncReadExt + Unpin>(
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 };
+                // Asked at each event rather than once: a caller can be reparented out of its
+                // pane, or the person can narrow the mode, after the watch was admitted. The
+                // check reads the process table and SQLite, so it is off the server's worker.
+                let check = std::sync::Arc::clone(&admitted);
+                let still = tokio::task::spawn_blocking(move || check()).await.unwrap_or(false);
+                if !still {
+                    let _ = respond(write, &error(NARROWED)).await;
+                    return;
+                }
                 if respond(write, &line).await.is_err() {
                     return;
                 }
