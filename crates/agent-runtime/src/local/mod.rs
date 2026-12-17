@@ -23,6 +23,7 @@
 //! endpoint feels safe enough that quietly including scrollback would be tempting;
 //! it is exactly as forbidden here as anywhere else.
 
+pub mod embeddings;
 pub mod identify;
 
 use crate::runtime::{

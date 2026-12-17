@@ -1,0 +1,184 @@
+//! What an embedder made of a project's passages, and the passages nearest a query's
+//! (spec 014).
+//!
+//! A cosine scan in Rust over `BLOB` rows rather than a native vector extension: at the
+//! spec's 50,000 passages of 384 floats it is twenty million multiply-adds a query, which
+//! `benches/knowledge.rs` measures, and it links everywhere SQLite does.
+
+use crate::store::{passage, Knowledge, KnowledgeError, Passage};
+use rusqlite::params;
+
+type Result<T> = std::result::Result<T, KnowledgeError>;
+
+impl Knowledge {
+    /// Passages of the project's files with no vector from `model`, as `(chunk id, text)`, at
+    /// most `limit`. A transcript's never: none is sent to an embedder.
+    pub fn unembedded(
+        &self,
+        project: &str,
+        model: &str,
+        limit: usize,
+    ) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT chunks.id, chunks.text FROM chunks
+               JOIN files ON files.id = chunks.file_id
+               LEFT JOIN vectors ON vectors.chunk_id = chunks.id AND vectors.model = ?2
+              WHERE files.project_root = ?1 AND files.thread_id IS NULL
+                AND vectors.chunk_id IS NULL
+              ORDER BY chunks.id LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![project, model, limit as i64], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Keep each chunk's vector from `model`, replacing one another model made. A chunk
+    /// that went while its text was being embedded is passed over.
+    pub fn store_vectors(&self, model: &str, vectors: &[(i64, Vec<f32>)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for (chunk, vector) in vectors {
+            tx.execute(
+                "INSERT OR REPLACE INTO vectors (chunk_id, model, vector)
+                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM chunks WHERE id = ?1)",
+                params![chunk, model, encode(vector)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// How many of the project's passages have a vector from `model`.
+    pub fn vector_count(&self, project: &str, model: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM vectors
+               JOIN chunks ON chunks.id = vectors.chunk_id
+               JOIN files ON files.id = chunks.file_id
+              WHERE files.project_root = ?1 AND vectors.model = ?2",
+            params![project, model],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The project's passages whose vectors from `model` are nearest `query` by cosine, best
+    /// first, ties by path then line.
+    pub fn nearest(
+        &self,
+        project: &str,
+        model: &str,
+        query: &[f32],
+        limit: usize,
+    ) -> Result<Vec<Passage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT files.path, start_line, end_line, chunks.text, files.thread_id,
+                    vectors.vector
+               FROM vectors
+               JOIN chunks ON chunks.id = vectors.chunk_id
+               JOIN files ON files.id = chunks.file_id
+              WHERE files.project_root = ?1 AND vectors.model = ?2",
+        )?;
+        let mut scored: Vec<(f32, Passage)> = Vec::new();
+        let mut rows = stmt.query(params![project, model])?;
+        while let Some(row) = rows.next()? {
+            let blob: Vec<u8> = row.get(5)?;
+            if let Some(score) = cosine(query, &decode(&blob)) {
+                scored.push((score, passage(row)?));
+            }
+        }
+        scored.sort_by(|(a, pa), (b, pb)| {
+            b.total_cmp(a)
+                .then_with(|| pa.path.cmp(&pb.path))
+                .then_with(|| pa.start_line.cmp(&pb.start_line))
+        });
+        Ok(scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, passage)| passage)
+            .collect())
+    }
+}
+
+pub fn encode(vector: &[f32]) -> Vec<u8> {
+    vector.iter().flat_map(|f| f.to_le_bytes()).collect()
+}
+
+pub fn decode(blob: &[u8]) -> Vec<f32> {
+    // A short tail is no float, and is dropped.
+    blob.chunks(4)
+        .filter_map(|b| b.try_into().ok().map(f32::from_le_bytes))
+        .collect()
+}
+
+/// `None` where the two cannot be compared: other lengths, or a zero vector.
+pub fn cosine(a: &[f32], b: &[f32]) -> Option<f32> {
+    if a.len() != b.len() || a.is_empty() {
+        return None;
+    }
+    let (mut dot, mut aa, mut bb) = (0f32, 0f32, 0f32);
+    for (x, y) in a.iter().zip(b) {
+        dot += x * y;
+        aa += x * x;
+        bb += y * y;
+    }
+    let norm = (aa * bb).sqrt();
+    (norm > 0.0 && norm.is_finite()).then(|| dot / norm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vector_survives_its_blob() {
+        let v = vec![0.5, -1.25, 3.0e-7];
+        assert_eq!(decode(&encode(&v)), v);
+    }
+
+    #[test]
+    fn cosine_compares_only_like_with_like() {
+        assert_eq!(cosine(&[1.0, 0.0], &[2.0, 0.0]), Some(1.0));
+        assert_eq!(cosine(&[1.0, 0.0], &[0.0, 1.0]), Some(0.0));
+        assert_eq!(cosine(&[1.0], &[1.0, 0.0]), None);
+        assert_eq!(cosine(&[0.0, 0.0], &[1.0, 0.0]), None);
+    }
+
+    #[test]
+    fn the_nearest_come_first_and_a_changed_file_loses_its_vectors() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let root = dir.path().canonicalize().expect("a path").join("proj");
+        std::fs::create_dir(&root).expect("a project");
+        std::fs::write(root.join("east.txt"), "east\n").expect("a file");
+        std::fs::write(root.join("north.txt"), "north\n").expect("a file");
+        let mut k = Knowledge::open(&dir.path().join("k.sqlite3")).expect("a file");
+        let walked = crate::FileIndex::new().rebuild(&root);
+        k.index("/proj", &walked, &[], || true).expect("a run");
+
+        let todo = k.unembedded("/proj", "m", 10).expect("unembedded");
+        assert_eq!(todo.len(), 2);
+        let made: Vec<(i64, Vec<f32>)> = todo
+            .iter()
+            .map(|(id, text)| {
+                (
+                    *id,
+                    if text.starts_with("east") {
+                        vec![1.0, 0.0]
+                    } else {
+                        vec![0.0, 1.0]
+                    },
+                )
+            })
+            .collect();
+        k.store_vectors("m", &made).expect("stored");
+        assert!(k.unembedded("/proj", "m", 10).unwrap().is_empty());
+        assert_eq!(k.unembedded("/proj", "other", 10).unwrap().len(), 2);
+
+        let near = k.nearest("/proj", "m", &[0.1, 1.0], 10).unwrap();
+        assert_eq!(near[0].path, "north.txt");
+        assert_eq!(k.nearest("/proj", "other", &[0.1, 1.0], 10).unwrap(), []);
+
+        std::fs::write(root.join("north.txt"), "north and more\n").expect("changed");
+        let walked = crate::FileIndex::new().rebuild(&root);
+        k.index("/proj", &walked, &[], || true).expect("a run");
+        assert_eq!(k.vector_count("/proj", "m").unwrap(), 1);
+    }
+}

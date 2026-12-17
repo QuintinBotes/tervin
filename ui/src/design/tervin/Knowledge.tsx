@@ -8,9 +8,17 @@
 
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import type { MemoryNote } from "@/lib/api";
+import type { CapabilityLevel, KnowledgeStatus, MemoryNote } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { dayLabel, formatClock } from "@/lib/time";
 import type { useKnowledge } from "@/surfaces/diagnostics/useKnowledge";
@@ -169,6 +177,108 @@ export function KnowledgeCard({ knowledge }: { knowledge: Knowledge }) {
 type TextSearch = ReturnType<typeof useTextSearch>;
 
 /** The open project's text search: its switch, what the last run read, and a query. */
+/** A capability's sentence, where it has one. */
+function said(level: CapabilityLevel): string | null {
+  return level.level === "partial" ? level.note : level.level === "unsupported" ? level.reason : null;
+}
+
+/** Which embedder this project's text goes to, and what it last said. */
+function EmbedderLine({ status }: { status: KnowledgeStatus }) {
+  const { embedder, answered, embeddings } = status;
+  const parts: string[] = [];
+  if (embedder && embeddings.level === "supported" && answered) {
+    parts.push(t("diagnostics.search.embedder.answered", {
+      model: answered.model, host: answered.host, when: `${dayLabel(answered.at)} ${formatClock(answered.at)}`,
+    }));
+  } else if (embedder) {
+    parts.push(t("diagnostics.search.embedder.chosen", { model: embedder.model, host: status.embedder_origin ?? embedder.url }));
+  }
+  if (embedder) {
+    parts.push(embedder.remote
+      ? t("diagnostics.search.embedder.remote", { folders: embedder.folders.join(", ") })
+      : t("diagnostics.search.embedder.local"));
+  }
+  const why = said(embeddings);
+  if (why) parts.push(why);
+  return <p className={SENTENCE} data-testid="search-embedder">{parts.join(" ")}</p>;
+}
+
+/** The host an address names, for a person to read; the typed text where it is not one. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return address;
+  }
+}
+
+/** Lists what a remote embedder would be sent, and saves the choice only on its confirm. */
+function ConsentSheet({ host, folders, onCancel, onSend }: {
+  host: string; folders: string[]; onCancel: () => void; onSend: () => void;
+}) {
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
+      <DialogContent aria-modal="true" showCloseButton={false} className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("diagnostics.search.consent.title", { host })}</DialogTitle>
+          <DialogDescription>{t("diagnostics.search.consent.body", { host })}</DialogDescription>
+        </DialogHeader>
+        {folders.length > 0 ? (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 font-mono text-xs">
+            {folders.map((folder) => (
+              <li key={folder} className="[overflow-wrap:anywhere]">
+                {folder === "." ? t("diagnostics.search.consent.root") : folder}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="m-0 text-muted-foreground">{t("diagnostics.search.consent.none")}</p>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" onClick={onCancel}>{t("diagnostics.search.consent.cancel")}</Button>
+          <Button disabled={folders.length === 0} onClick={onSend}>{t("diagnostics.search.consent.send")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Where a person chooses the project's embedder: on this machine at once, remote behind the sheet. */
+function EmbedderChoice({ search, status }: { search: TextSearch; status: KnowledgeStatus }) {
+  const [url, setUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [key, setKey] = useState("");
+  const [asking, setAsking] = useState(false);
+  const chosen = (remote: boolean) => ({
+    url, model, key_var: key === "" ? null : key, remote, folders: remote ? status.folders : [],
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Input aria-label={t("diagnostics.search.embedder.address")} placeholder="http://127.0.0.1:1234/v1"
+        value={url} onChange={(event) => setUrl(event.target.value)} className="max-w-[260px] flex-1" />
+      <Input aria-label={t("diagnostics.search.embedder.model")} placeholder={t("diagnostics.search.embedder.model")}
+        value={model} onChange={(event) => setModel(event.target.value)} className="max-w-[180px] flex-1" />
+      <Input aria-label={t("diagnostics.search.embedder.key")} placeholder={t("diagnostics.search.embedder.key")}
+        value={key} onChange={(event) => setKey(event.target.value)} className="max-w-[180px] flex-1" />
+      <Button variant="outline" size="sm" onClick={() => void search.chooseEmbedder(chosen(false))}>
+        {t("diagnostics.search.embedder.useLocal")}
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+        {t("diagnostics.search.embedder.useRemote")}
+      </Button>
+      {status.embedder && (
+        <Button variant="ghost" size="sm" onClick={() => void search.chooseEmbedder(null)}>
+          {t("diagnostics.search.embedder.stop")}
+        </Button>
+      )}
+      {asking && (
+        <ConsentSheet host={hostOf(url)} folders={status.folders} onCancel={() => setAsking(false)}
+          onSend={() => { setAsking(false); void search.chooseEmbedder(chosen(true)); }} />
+      )}
+    </div>
+  );
+}
+
 export function TextSearchCard({ search }: { search: TextSearch }) {
   const [query, setQuery] = useState("");
   const { status, found } = search;
@@ -204,6 +314,14 @@ export function TextSearchCard({ search }: { search: TextSearch }) {
               </p>
               {indexed?.truncated && <p className={SENTENCE} data-testid="search-truncated">{t("diagnostics.search.truncated")}</p>}
               {status.problem && <p className={SENTENCE}>{t("diagnostics.search.unread", { detail: status.problem })}</p>}
+              <label className="flex items-center gap-2 text-xs">
+                <Switch checked={status.transcripts} onCheckedChange={(on) => void search.transcriptsTo(on)}
+                  aria-label={t("diagnostics.search.transcripts", { project: status.project })} />
+                <span className="[overflow-wrap:anywhere]">{t("diagnostics.search.transcripts", { project: status.project })}</span>
+              </label>
+              <p className={SENTENCE}>{t("diagnostics.search.transcripts.hint")}</p>
+              <EmbedderLine status={status} />
+              <EmbedderChoice search={search} status={status} />
               <div>
                 <Button variant="outline" size="sm" disabled={search.running} onClick={() => void search.reindex()}>
                   {t("diagnostics.search.reindex")}
@@ -215,9 +333,16 @@ export function TextSearchCard({ search }: { search: TextSearch }) {
                   value={query} onChange={(event) => setQuery(event.target.value)} className="max-w-[420px] flex-1" />
                 <Button type="submit" variant="outline" size="sm">{t("diagnostics.search.find")}</Button>
               </form>
-              {found !== null && (found.length === 0 ? <p className={SENTENCE}>{t("diagnostics.search.none")}</p> : (
+              {found !== null && (
+                <p className={SENTENCE} data-testid="search-mode">
+                  {found.mode === "fused" ? t("diagnostics.search.mode.fused")
+                    : found.reason ? t("diagnostics.search.mode.ftsWhy", { reason: found.reason })
+                      : t("diagnostics.search.mode.fts")}
+                </p>
+              )}
+              {found !== null && (found.passages.length === 0 ? <p className={SENTENCE}>{t("diagnostics.search.none")}</p> : (
                 <ul className="m-0 list-none p-0" data-testid="search-results">
-                  {found.map((passage) => (
+                  {found.passages.map((passage) => (
                     <li key={`${passage.path}:${passage.start_line}`} className="flex min-w-0 flex-col gap-1 border-t py-2 first:border-t-0">
                       <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">
                         {t("diagnostics.search.lines", { path: passage.path, start: passage.start_line, end: passage.end_line })}

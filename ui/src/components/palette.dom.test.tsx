@@ -303,9 +303,11 @@ describe("what the design does not draw", () => {
 
 describe("the project's text in the palette (spec 014)", () => {
   it("a_knowledge_result_names_its_path_and_lines_and_choosing_it_opens_the_file_and_runs_nothing", async () => {
-    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue([
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "fts", reason: null, passages: [
       { path: "docs/fox.md", start_line: 3, end_line: 9, text: "\nThe quick brown fox.\n" },
-    ]);
+      // A Thread's transcript is not a file to open, so the palette does not offer it.
+      { path: "Fix it (thread thr_1)", start_line: 1, end_line: 1, text: "brown fox", thread_id: "thr_1" },
+    ] });
     const written = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
     const view = await mountApp();
     act(() => useWorkspace.setState((st) => ({
@@ -313,6 +315,7 @@ describe("the project's text in the palette (spec 014)", () => {
     })));
     const dialog = open(view, "brown fox");
     await waitFor(() => expect(labels(dialog)).toContain("docs/fox.md:3–9"));
+    expect(labels(dialog).some((each) => each.includes("thread thr_1"))).toBe(false);
     expect(search).toHaveBeenCalledWith("brown fox");
 
     const row = within(dialog).getAllByTestId("palette-result").find((each) => label(each) === "docs/fox.md:3–9")!;
@@ -323,7 +326,7 @@ describe("the project's text in the palette (spec 014)", () => {
   });
 
   it("a_short_query_asks_the_index_nothing", async () => {
-    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue([]);
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "fts", reason: null, passages: [] });
     const view = await mountApp();
     open(view, "fo");
     await new Promise((done) => setTimeout(done, 200));

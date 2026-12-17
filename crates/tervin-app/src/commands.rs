@@ -10936,6 +10936,12 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "rules_project_answer",
     ),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
+    (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
+    (
+        crate::knowledge::TRANSCRIPTS_PREFIX,
+        "knowledge_settings_save",
+    ),
+    (crate::knowledge::ANSWERED_PREFIX, "knowledge_search"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,

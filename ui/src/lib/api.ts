@@ -6264,30 +6264,81 @@ export interface KnowledgeIndexed {
   at: string;
 }
 
+/** Mirrors `tervin_app::knowledge::Embedder`: the embedder a person chose for one project. */
+export interface KnowledgeEmbedder {
+  /** OpenAI-compatible, with `/v1`. */
+  url: string;
+  model: string;
+  /** The variable its key is read from. */
+  key_var: string | null;
+  /** Chosen as one off this machine, which is asked consent whatever its address. */
+  remote: boolean;
+  /** For a remote one, the folders the person said yes to sending; `.` is the root's files. */
+  folders: string[];
+}
+
+/** Mirrors `tervin_app::knowledge::Answered`: what the embedder last said. */
+export interface KnowledgeAnswered {
+  model: string;
+  /** Scheme, host and port. */
+  host: string;
+  at: string;
+  error: string | null;
+}
+
 /** Mirrors `tervin_app::knowledge::KnowledgeStatus` (spec 014): the open project's text search. */
 export interface KnowledgeStatus {
   project: string;
   on: boolean;
   indexed: KnowledgeIndexed | null;
   problem: string | null;
+  /** Whether the project's agent Threads are read into its search. */
+  transcripts: boolean;
+  embedder: KnowledgeEmbedder | null;
+  embedder_origin: string | null;
+  /** The folders an embedder would be sent now: what a consent lists. */
+  folders: string[];
+  embeddings: CapabilityLevel;
+  vectors: CapabilityLevel;
+  answered: KnowledgeAnswered | null;
 }
 
-/** Mirrors `file_index::store::Passage`: whole lines of one file, as last read. */
+/** Mirrors `file_index::store::Passage`: whole lines of one file, or of a Thread's transcript, as last read. */
 export interface KnowledgePassage {
   path: string;
   start_line: number;
   end_line: number;
   text: string;
+  /** Set for a Thread's transcript, which is no file to open. */
+  thread_id?: string | null;
+  fts_rank?: number | null;
+  vec_rank?: number | null;
+  score?: number | null;
+}
+
+/** Mirrors `tervin_app::knowledge::Found`: a search, and how it was ranked. */
+export interface KnowledgeFound {
+  mode: "fts" | "fused";
+  /** Why by words alone, where it was. */
+  reason: string | null;
+  passages: KnowledgePassage[];
+}
+
+/** Mirrors `tervin_app::knowledge::KnowledgeSettings`: one project's whole choice. */
+export interface KnowledgeSettings {
+  on: boolean;
+  transcripts: boolean;
+  embedder: KnowledgeEmbedder | null;
 }
 
 export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
 /** Starts a run as a `knowledge_index` task; refused for a project not switched on. */
 export const knowledgeReindex = () => invoke<void>("knowledge_reindex");
-/** Reads the index only; refused for a project not switched on. */
-export const knowledgeSearch = (query: string) => invoke<KnowledgePassage[]>("knowledge_search", { query });
-/** Off forgets what was read. Refused if `project` is no longer the open one. */
-export const knowledgeSettingsSave = (project: string, on: boolean) =>
-  invoke<void>("knowledge_settings_save", { project, on });
+/** Reads the index, and asks the chosen embedder about the query; refused for a project not switched on. */
+export const knowledgeSearch = (query: string) => invoke<KnowledgeFound>("knowledge_search", { query });
+/** Saved whole. Off forgets what was read. Refused if `project` is no longer the open one. */
+export const knowledgeSettingsSave = (project: string, settings: KnowledgeSettings) =>
+  invoke<void>("knowledge_settings_save", { project, settings });
 
 /** Mirrors `tervin_work::BoardRule` (spec 012, US6): when a Task moves into one status, move it to another. */
 export interface BoardRule {

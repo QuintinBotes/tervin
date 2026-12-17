@@ -419,7 +419,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       void api
         .knowledgeSearch(query)
         .then((next) => {
-          if (!cancelled) setPassages(next.slice(0, 8));
+          // A Thread's transcript is no file to open.
+          if (!cancelled) setPassages(next.passages.filter((each) => !each.thread_id).slice(0, 8));
         })
         .catch(() => {
           if (!cancelled) setPassages([]);

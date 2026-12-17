@@ -2755,7 +2755,7 @@ export const STRINGS = {
   // says so each time rather than once.
   "diagnostics.search": "Project search",
   "diagnostics.search.line":
-    "Search the words in this project's files. Switched on, Tervin reads the project's text files into an index on this machine; off, it reads none and forgets what it read.",
+    "Search the words in this project's files. Switched on, Tervin reads the project's text files into an index on this machine; off, it reads none and forgets what it read. Its text leaves this machine only to an embedder you choose for this project below, and to one off this machine only after you have seen the folders it would be sent.",
   "diagnostics.search.switch": "Search {project}",
   "diagnostics.search.on": "On",
   "diagnostics.search.off": "Off",
@@ -2771,6 +2771,29 @@ export const STRINGS = {
   "diagnostics.search.find": "Search",
   "diagnostics.search.none": "Nothing in the index matches.",
   "diagnostics.search.lines": "{path}:{start}–{end}",
+  "diagnostics.search.transcripts": "Read {project}'s agent Threads into this search",
+  "diagnostics.search.transcripts.hint":
+    "Prompts, replies and the commands they ran, in this window only: tervin mcp never serves a transcript, and none is sent to an embedder.",
+  "diagnostics.search.embedder.answered": "{model} at {host}, answered {when}",
+  "diagnostics.search.embedder.chosen": "{model} at {host}",
+  "diagnostics.search.embedder.local": "On this machine: the project's text stays on this machine.",
+  "diagnostics.search.embedder.remote": "Remote: sent the text of {folders}, which you said yes to.",
+  "diagnostics.search.embedder.address": "Embedder address",
+  "diagnostics.search.embedder.model": "Embedding model",
+  "diagnostics.search.embedder.key": "Key variable (optional)",
+  "diagnostics.search.embedder.useLocal": "Use on this machine",
+  "diagnostics.search.embedder.useRemote": "Use as a remote embedder…",
+  "diagnostics.search.embedder.stop": "Stop using it",
+  "diagnostics.search.consent.title": "Send this project's text to {host}?",
+  "diagnostics.search.consent.body":
+    "Tervin will send {host} the text of every file indexed in this project, in the folders below, and the words of each search. A folder added later is not sent until you say yes to it here.",
+  "diagnostics.search.consent.root": "Files at the project's root",
+  "diagnostics.search.consent.none": "Nothing is indexed yet, so there are no folders to list. Reindex first.",
+  "diagnostics.search.consent.cancel": "Cancel",
+  "diagnostics.search.consent.send": "Send these folders",
+  "diagnostics.search.mode.fused": "By words and meaning, fused.",
+  "diagnostics.search.mode.fts": "By words.",
+  "diagnostics.search.mode.ftsWhy": "By words: {reason}",
   "diagnostics.knowledge": "Project notes",
   "diagnostics.knowledge.line":
     "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved, unless an agent that can write Tervin's own files approves it there: one running as you outside a container, or in one you gave a mount of Tervin's data folder.",

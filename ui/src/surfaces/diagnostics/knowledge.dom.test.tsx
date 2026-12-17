@@ -24,7 +24,12 @@ let passages: api.KnowledgePassage[];
 beforeEach(() => {
   notes = [];
   calls = [];
-  searchStatus = { project: "/proj", on: false, indexed: null, problem: null };
+  searchStatus = {
+    project: "/proj", on: false, indexed: null, problem: null, transcripts: false, embedder: null,
+    embedder_origin: null, folders: [], answered: null,
+    embeddings: { level: "unsupported", reason: "No embedder is chosen for this project." },
+    vectors: { level: "unsupported", reason: "No passage has a vector." },
+  };
   passages = [];
   change = () => Promise.resolve({ note: note({}), written: ".tervin/memory/proj.md", problem: null });
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -37,7 +42,7 @@ beforeEach(() => {
       if (command === "knowledge_status") return Promise.resolve(searchStatus);
       if (command.startsWith("knowledge_")) {
         calls.push([command, args]);
-        return Promise.resolve(command === "knowledge_search" ? passages : null);
+        return Promise.resolve(command === "knowledge_search" ? { mode: "fts", reason: null, passages } : null);
       }
       if (command.startsWith("memory_")) {
         calls.push([command, args]);
@@ -173,7 +178,9 @@ describe("Project search", () => {
 
     searchStatus = { ...searchStatus, on: true };
     await act(async () => { fireEvent.click(within(card).getByRole("switch")); });
-    expect(calls).toEqual([["knowledge_settings_save", { project: "/proj", on: true }]]);
+    expect(calls).toEqual([["knowledge_settings_save", {
+      project: "/proj", settings: { on: true, transcripts: false, embedder: null },
+    }]]);
     await waitFor(() => expect(within(card).getByTestId("search-switch-word").textContent).toBe("On"));
   });
 
@@ -199,5 +206,105 @@ describe("Project search", () => {
     const results = await within(card).findByTestId("search-results");
     expect(results.textContent).toContain("docs/fox.md:3–9");
     expect(results.textContent).toContain("The quick brown fox.");
+  });
+});
+
+describe("Transcripts and the embedder", () => {
+  const on = () => { searchStatus = { ...searchStatus, on: true, indexed, folders: [".", "docs", "src"] }; };
+  const type = (card: HTMLElement, label: string, value: string) =>
+    fireEvent.change(within(card).getByLabelText(label), { target: { value } });
+
+  it("the_transcripts_switch_names_the_project_and_says_mcp_never_serves_them", async () => {
+    on();
+    const card = await openSearch();
+    const toggle = within(card).getByRole("switch", { name: "Read /proj's agent Threads into this search" });
+    expect(card.textContent).toContain("tervin mcp never serves a transcript");
+    await act(async () => { fireEvent.click(toggle); });
+    expect(calls).toEqual([["knowledge_settings_save", {
+      project: "/proj", settings: { on: true, transcripts: true, embedder: null },
+    }]]);
+  });
+
+  it("choosing_a_local_endpoint_names_it_and_says_the_text_stays_on_this_machine", async () => {
+    on();
+    const card = await openSearch();
+    type(card, "Embedder address", "http://127.0.0.1:1234/v1");
+    type(card, "Embedding model", "nomic-embed");
+    searchStatus = {
+      ...searchStatus,
+      embedder: { url: "http://127.0.0.1:1234/v1", model: "nomic-embed", key_var: null, remote: false, folders: [] },
+      embedder_origin: "http://127.0.0.1:1234",
+      embeddings: { level: "partial", note: "Chosen, and not asked yet." },
+    };
+    await press(card, "Use on this machine");
+    expect(calls).toEqual([["knowledge_settings_save", {
+      project: "/proj",
+      settings: {
+        on: true, transcripts: false,
+        embedder: { url: "http://127.0.0.1:1234/v1", model: "nomic-embed", key_var: null, remote: false, folders: [] },
+      },
+    }]]);
+    const row = await within(card).findByTestId("search-embedder");
+    expect(row.textContent).toContain("nomic-embed at http://127.0.0.1:1234");
+    expect(row.textContent).toContain("the project's text stays on this machine");
+    expect(row.textContent).toContain("Chosen, and not asked yet.");
+  });
+
+  it("the_consent_sheet_lists_every_folder_the_remote_embedder_will_receive_and_its_host", async () => {
+    on();
+    const card = await openSearch();
+    type(card, "Embedder address", "https://embed.example.com/v1");
+    type(card, "Embedding model", "e5");
+    await press(card, "Use as a remote embedder…");
+    const sheet = await screen.findByRole("dialog");
+    expect(sheet.textContent).toContain("embed.example.com");
+    const listed = within(sheet).getAllByRole("listitem").map((item) => item.textContent);
+    expect(listed).toEqual(["Files at the project's root", "docs", "src"]);
+    expect(sheet.textContent).toContain("the text of every file indexed in this project");
+  });
+
+  it("nothing_is_saved_until_the_sheet_is_confirmed", async () => {
+    on();
+    const card = await openSearch();
+    type(card, "Embedder address", "https://embed.example.com/v1");
+    type(card, "Embedding model", "e5");
+    type(card, "Key variable (optional)", "EMBED_KEY");
+    await press(card, "Use as a remote embedder…");
+    await act(async () => { fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" })); });
+    expect(calls).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await press(card, "Use as a remote embedder…");
+    await act(async () => {
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send these folders" }));
+    });
+    expect(calls).toEqual([["knowledge_settings_save", {
+      project: "/proj",
+      settings: {
+        on: true, transcripts: false,
+        embedder: {
+          url: "https://embed.example.com/v1", model: "e5", key_var: "EMBED_KEY", remote: true,
+          folders: [".", "docs", "src"],
+        },
+      },
+    }]]);
+  });
+
+  it("embeddings_reads_model_host_and_time_only_after_an_answer_and_a_search_says_how_it_ranked", async () => {
+    on();
+    searchStatus = {
+      ...searchStatus,
+      embedder: { url: "http://127.0.0.1:1234/v1", model: "nomic-embed", key_var: null, remote: false, folders: [] },
+      embedder_origin: "http://127.0.0.1:1234",
+      embeddings: { level: "supported" },
+      vectors: { level: "supported" },
+      answered: { model: "nomic-embed", host: "http://127.0.0.1:1234", at: "2026-12-10T09:00:00Z", error: null },
+    };
+    passages = [{ path: "docs/fox.md", start_line: 3, end_line: 9, text: "The fox.", fts_rank: 1, vec_rank: 2, score: 0.03 }];
+    const card = await openSearch();
+    expect((await within(card).findByTestId("search-embedder")).textContent).toMatch(/nomic-embed at http:\/\/127\.0\.0\.1:1234, answered .+/);
+    fireEvent.change(within(card).getByLabelText("Words to find in this project"), { target: { value: "fox" } });
+    await press(card, "Search");
+    expect((await within(card).findByTestId("search-mode")).textContent).toContain("By words");
   });
 });

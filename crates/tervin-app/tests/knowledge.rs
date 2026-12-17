@@ -7,6 +7,9 @@ use block_engine::run::{Actor, Gate};
 use tervin_app::knowledge::{add_note, decide_note, notes, notes_path, write_notes};
 use tervin_work::{NoteDecision, NoteState, Store as Board};
 
+#[path = "support/embedder.rs"]
+mod embedder;
+
 struct Fixture {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -300,9 +303,13 @@ fn before_any_promote_no_skills_directory_exists() {
 mod text {
     use std::path::{Path, PathBuf};
 
-    use tervin_app::knowledge::{index_text, save_switch, search, status, Indexing, SWITCHED_OFF};
+    use tervin_app::knowledge::{
+        index_text, save_settings, save_switch, search, status, Embedder, Indexing,
+        KnowledgeSettings, Mode, SWITCHED_OFF,
+    };
     use tervin_app::tasks::Tasks;
     use tervin_core::task::{TaskKind, TaskState};
+    use tervin_core::CapabilityLevel;
 
     struct Text {
         dir: tempfile::TempDir,
@@ -357,9 +364,46 @@ mod text {
         fn found(&self, query: &str) -> Vec<String> {
             search(&self.settings, &self.db(), &self.root, query)
                 .unwrap()
+                .passages
                 .into_iter()
                 .map(|p| p.path)
                 .collect()
+        }
+
+        fn save(&self, transcripts: bool, embedder: Option<Embedder>) -> Result<(), String> {
+            let chosen = KnowledgeSettings {
+                on: true,
+                transcripts,
+                embedder,
+            };
+            save_settings(
+                &self.settings,
+                &self.indexing,
+                &self.db(),
+                &self.key(),
+                &chosen,
+            )
+            .map_err(|e| e.message)
+        }
+    }
+
+    fn local(server: &super::embedder::Embedder) -> Embedder {
+        Embedder {
+            url: server.url(),
+            model: "fixture-embed".into(),
+            key_var: None,
+            remote: false,
+            folders: Vec::new(),
+        }
+    }
+
+    /// The fixture as a remote embedder: on loopback, and asked for consent all the same,
+    /// since the person chose it as one.
+    fn remote(server: &super::embedder::Embedder, folders: &[&str]) -> Embedder {
+        Embedder {
+            remote: true,
+            folders: folders.iter().map(|f| f.to_string()).collect(),
+            ..local(server)
         }
     }
 
@@ -380,7 +424,9 @@ mod text {
             t.tasks.list().is_empty(),
             "a run started for a project switched off"
         );
-        let searched = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        let searched = search(&t.settings, &t.db(), &t.root, "walrus")
+            .map(|_| ())
+            .unwrap_err();
         assert_eq!(searched.message, SWITCHED_OFF);
         assert!(!status(&t.settings, &t.db(), &t.root).on);
     }
@@ -414,7 +460,9 @@ mod text {
 
         t.switch(false);
         t.switch(true);
-        let said = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        let said = search(&t.settings, &t.db(), &t.root, "walrus")
+            .map(|_| ())
+            .unwrap_err();
         assert_eq!(said.code, "not_indexed", "switching off kept the text");
         assert_eq!(status(&t.settings, &t.db(), &t.root).indexed, None);
     }
@@ -469,7 +517,9 @@ mod text {
             .kv_delete(&format!("knowledge.index.{}", t.key()))
             .unwrap();
         t.switch(true);
-        let said = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        let said = search(&t.settings, &t.db(), &t.root, "walrus")
+            .map(|_| ())
+            .unwrap_err();
         assert_eq!(said.code, "not_indexed");
     }
 
@@ -477,7 +527,9 @@ mod text {
     fn a_project_switched_on_and_never_indexed_says_so_rather_than_finding_nothing() {
         let t = Text::new();
         t.switch(true);
-        let said = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        let said = search(&t.settings, &t.db(), &t.root, "walrus")
+            .map(|_| ())
+            .unwrap_err();
         assert_eq!(said.code, "not_indexed");
         assert!(
             said.message.contains("knowledge_reindex"),
@@ -494,5 +546,241 @@ mod text {
         let said = t.index().unwrap_err();
         assert_eq!(said.code, "not_indexed");
         assert!(said.message.contains("not indexed"), "{}", said.message);
+    }
+
+    #[test]
+    fn knowledge_search_answers_fts_and_says_why_when_no_embedder_is_chosen() {
+        let t = Text::new();
+        t.switch(true);
+        t.index().unwrap();
+        let found = search(&t.settings, &t.db(), &t.root, "walrus").unwrap();
+        assert_eq!(found.mode, Mode::Fts);
+        assert!(found.reason.unwrap().contains("No embedder"));
+        let shown = status(&t.settings, &t.db(), &t.root);
+        assert!(matches!(
+            shown.embeddings,
+            CapabilityLevel::Unsupported { .. }
+        ));
+    }
+
+    #[test]
+    fn a_chosen_local_endpoint_that_answered_makes_search_fused_with_both_ranks_and_the_score() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        t.save(false, Some(local(&server))).unwrap();
+        t.index().unwrap();
+        let found = search(&t.settings, &t.db(), &t.root, "walrus").unwrap();
+        assert_eq!(found.mode, Mode::Fused, "{:?}", found.reason);
+        let first = &found.passages[0];
+        assert_eq!(first.path, "notes.md");
+        assert_eq!((first.fts_rank, first.vec_rank), (Some(1), Some(1)));
+        assert_eq!(first.score, Some(2.0 / 61.0));
+        let shown = status(&t.settings, &t.db(), &t.root);
+        assert_eq!(shown.embeddings, CapabilityLevel::Supported);
+        assert_eq!(shown.vectors, CapabilityLevel::Supported);
+        let answered = shown.answered.expect("an answer");
+        assert_eq!(answered.model, "fixture-embed");
+        assert_eq!(answered.host, server.url().trim_end_matches("/v1"));
+    }
+
+    #[test]
+    fn an_endpoint_that_stops_answering_falls_back_to_fts_with_its_error_and_retries_nothing() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        t.save(false, Some(local(&server))).unwrap();
+        t.index().unwrap();
+        server.stop_answering();
+        let before = server.requests().len();
+        let found = search(&t.settings, &t.db(), &t.root, "walrus").unwrap();
+        assert_eq!(found.mode, Mode::Fts);
+        assert!(
+            found.reason.as_deref().unwrap().contains("503"),
+            "{:?}",
+            found.reason
+        );
+        assert_eq!(found.passages[0].path, "notes.md");
+        assert_eq!(server.requests().len(), before + 1, "a request was retried");
+        match status(&t.settings, &t.db(), &t.root).embeddings {
+            CapabilityLevel::Partial { note } => assert!(note.contains("503"), "{note}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn embeddings_is_partial_until_a_response_was_observed_and_supported_after() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        t.save(false, Some(local(&server))).unwrap();
+        let shown = status(&t.settings, &t.db(), &t.root);
+        assert!(
+            matches!(shown.embeddings, CapabilityLevel::Partial { .. }),
+            "{:?}",
+            shown.embeddings
+        );
+        assert!(matches!(shown.vectors, CapabilityLevel::Unsupported { .. }));
+        assert!(server.requests().is_empty(), "a choice sent something");
+        t.index().unwrap();
+        assert_eq!(
+            status(&t.settings, &t.db(), &t.root).embeddings,
+            CapabilityLevel::Supported
+        );
+    }
+
+    #[test]
+    fn a_local_choice_must_be_on_this_machine() {
+        let t = Text::new();
+        let far = Embedder {
+            url: "https://embed.example.com/v1".into(),
+            model: "m".into(),
+            key_var: None,
+            remote: false,
+            folders: Vec::new(),
+        };
+        let said = t.save(false, Some(far)).unwrap_err();
+        assert!(said.contains("embed.example.com"), "{said}");
+    }
+
+    #[test]
+    fn a_remote_embedder_without_consent_for_this_project_is_sent_nothing() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        let said = t.save(false, Some(remote(&server, &[]))).unwrap_err();
+        assert!(said.contains("folder"), "{said}");
+        // A choice kept from before, with no folder consented to.
+        t.switch(true);
+        let stale = serde_json::to_string(&remote(&server, &[])).unwrap();
+        t.settings
+            .kv_set(&format!("knowledge.embedder.{}", t.key()), &stale)
+            .unwrap();
+        t.index().unwrap();
+        let found = search(&t.settings, &t.db(), &t.root, "walrus").unwrap();
+        assert_eq!(found.mode, Mode::Fts);
+        assert!(server.requests().is_empty(), "text went without consent");
+        assert!(matches!(
+            status(&t.settings, &t.db(), &t.root).embeddings,
+            CapabilityLevel::Unsupported { .. }
+        ));
+    }
+
+    #[test]
+    fn a_folder_added_after_consent_is_not_sent_until_consent_is_given_again() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        t.switch(true);
+        t.index().unwrap();
+        assert_eq!(status(&t.settings, &t.db(), &t.root).folders, ["."]);
+        t.save(false, Some(remote(&server, &["."]))).unwrap();
+        t.index().unwrap();
+        assert_eq!(server.inputs(), ["The walrus sleeps at noon."]);
+
+        std::fs::create_dir(t.root.join("new")).unwrap();
+        std::fs::write(t.root.join("new/zebra.md"), "A zebra walrus.\n").unwrap();
+        t.index().unwrap();
+        let sent = server.requests().len();
+        let found = search(&t.settings, &t.db(), &t.root, "walrus").unwrap();
+        assert_eq!(found.mode, Mode::Fts);
+        assert!(
+            found.reason.as_deref().unwrap().contains("new"),
+            "{:?}",
+            found.reason
+        );
+        assert_eq!(
+            server.requests().len(),
+            sent,
+            "the query went after the folders changed"
+        );
+        assert!(!server.inputs().iter().any(|text| text.contains("zebra")));
+        let shown = status(&t.settings, &t.db(), &t.root);
+        assert_eq!(shown.folders, [".", "new"]);
+        match shown.embeddings {
+            CapabilityLevel::Unsupported { reason } => assert!(reason.contains("new"), "{reason}"),
+            other => panic!("{other:?}"),
+        }
+
+        t.save(false, Some(remote(&server, &[".", "new"]))).unwrap();
+        t.index().unwrap();
+        assert!(server.inputs().iter().any(|text| text.contains("zebra")));
+    }
+
+    #[test]
+    fn the_request_carries_chunk_text_and_the_model_id_and_nothing_else() {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        t.save(false, Some(local(&server))).unwrap();
+        t.index().unwrap();
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].path, "/v1/embeddings");
+        assert_eq!(
+            requests[0].body,
+            serde_json::json!({
+                "model": "fixture-embed",
+                "input": ["The walrus sleeps at noon."],
+            })
+        );
+        assert!(requests[0]
+            .headers
+            .iter()
+            .all(|(name, _)| name != "authorization"));
+    }
+
+    /// A Thread of this project whose prompt holds `said`, and one Block it ran.
+    fn a_thread(t: &Text, said: &str) -> tervin_core::ThreadId {
+        use tervin_core::{AgentIdentity, EventPayload, TervinEvent, Tier};
+        let agent = AgentIdentity::new("fixture", "Fixture", Tier::Structured);
+        let mut thread = tervin_core::thread::Thread::new(
+            agent.clone(),
+            t.root.display().to_string(),
+            "Fix the build",
+        );
+        thread.project = Some("proj".into());
+        t.settings.upsert_thread(&thread).unwrap();
+        let prompt = TervinEvent::new(
+            agent,
+            "row",
+            EventPayload::UserPrompted { text: said.into() },
+        )
+        .with_thread(thread.id.clone());
+        t.settings.append_event(&prompt, None).unwrap();
+        thread.id
+    }
+
+    #[test]
+    fn with_the_opt_in_off_thread_events_are_not_read_and_the_chunk_count_is_unchanged() {
+        let t = Text::new();
+        a_thread(&t, "The aardvark broke the build.");
+        t.switch(true);
+        let indexed = t.index().unwrap().unwrap();
+        assert_eq!(indexed.chunks, 1);
+        assert!(t.found("aardvark").is_empty());
+        assert!(!status(&t.settings, &t.db(), &t.root).transcripts);
+    }
+
+    #[test]
+    fn after_the_opt_in_and_a_reindex_a_unique_sentence_from_a_thread_is_found_and_names_the_thread(
+    ) {
+        let server = super::embedder::Embedder::start();
+        let t = Text::new();
+        let id = a_thread(&t, "The aardvark broke the build.");
+        t.save(true, Some(local(&server))).unwrap();
+        assert!(status(&t.settings, &t.db(), &t.root).transcripts);
+        let indexed = t.index().unwrap().unwrap();
+        assert_eq!(indexed.chunks, 2);
+        // No transcript goes to an embedder.
+        assert!(!server.inputs().iter().any(|text| text.contains("aardvark")));
+        let found = search(&t.settings, &t.db(), &t.root, "aardvark").unwrap();
+        let passage = &found.passages[0];
+        assert_eq!(passage.thread_id.as_deref(), Some(id.as_str()));
+        assert!(passage.path.contains("Fix the build"), "{}", passage.path);
+        assert!(passage.text.contains("aardvark"));
+        assert_eq!(passage.vec_rank, None);
+
+        t.save(false, Some(local(&server))).unwrap();
+        t.index().unwrap();
+        let found = search(&t.settings, &t.db(), &t.root, "aardvark").unwrap();
+        assert!(
+            found.passages.iter().all(|p| p.thread_id.is_none()),
+            "switching off kept the transcript"
+        );
     }
 }

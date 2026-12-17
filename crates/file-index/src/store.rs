@@ -18,8 +18,10 @@ use std::io::Read;
 use std::path::Path;
 use tervin_core::paths::CheckedDir;
 
-/// The schema this build writes, and the only one it opens.
-const SCHEMA_VERSION: i64 = 1;
+/// The schema this build writes. An older file is brought to it; a newer one is refused.
+///
+/// 2: `files.thread_id` for a Thread's transcript, and `vectors`.
+const SCHEMA_VERSION: i64 = 2;
 
 /// Most words of a query that are searched for. A pasted page is not a question, and every
 /// word is another term SQLite ranks every chunk by.
@@ -55,16 +57,38 @@ pub struct Indexed {
 /// Whole lines of a project's file that answer a query.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Passage {
-    /// From the project's root, with `/`.
+    /// From the project's root, with `/`; for a transcript, the Thread's title and id.
     pub path: String,
     pub start_line: i64,
     pub end_line: i64,
     /// As it was when the project was last indexed.
     pub text: String,
+    /// The Thread a transcript passage is from; `None` for a file's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// Its place among the words' matches, from 1, in a fused answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fts_rank: Option<usize>,
+    /// Its place among the nearest vectors, from 1, in a fused answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vec_rank: Option<usize>,
+    /// Its reciprocal rank fusion score, in a fused answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
+}
+
+/// One Thread's words and its Blocks' output, read by the caller, indexed beside the files
+/// of the project it worked on.
+#[derive(Debug, Clone)]
+pub struct Transcript {
+    pub thread_id: String,
+    /// What a passage names it by: unique within the project.
+    pub path: String,
+    pub text: String,
 }
 
 pub struct Knowledge {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Knowledge {
@@ -107,6 +131,8 @@ impl Knowledge {
                 -- A file no text was taken from is kept, so it is not read again until it
                 -- changes.
                 skipped      INTEGER NOT NULL,
+                -- Set for a Thread's transcript, which no file on disk holds.
+                thread_id    TEXT,
                 UNIQUE (project_root, path)
             );
             CREATE TABLE IF NOT EXISTS chunks (
@@ -128,6 +154,7 @@ impl Knowledge {
                     VALUES ('delete', old.id, old.text);
             END;",
         )?;
+        step_two(&tx)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { conn })
@@ -144,7 +171,8 @@ impl Knowledge {
         Ok(Some(Self { conn }))
     }
 
-    /// Bring one project's rows to what `walked` found, in one transaction.
+    /// Bring one project's rows to what `walked` found, and its transcripts to `transcripts`,
+    /// in one transaction.
     ///
     /// A file whose size and modification time have not moved is not read. `current` is
     /// asked before each one that is, and once it answers no, nothing is kept.
@@ -152,6 +180,7 @@ impl Knowledge {
         &mut self,
         project: &str,
         walked: &Snapshot,
+        transcripts: &[Transcript],
         current: impl Fn() -> bool,
     ) -> Result<Indexed> {
         let tx = self
@@ -159,7 +188,10 @@ impl Knowledge {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         // What was there before, less each file found again: what is left has gone.
         let mut before: HashMap<String, (i64, i64, String)> = tx
-            .prepare("SELECT path, id, size, mtime FROM files WHERE project_root = ?1")?
+            .prepare(
+                "SELECT path, id, size, mtime FROM files
+                  WHERE project_root = ?1 AND thread_id IS NULL",
+            )?
             .query_map(params![project], |row| {
                 Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
             })?
@@ -213,14 +245,48 @@ impl Knowledge {
         for (id, ..) in before.into_values() {
             tx.execute("DELETE FROM files WHERE id = ?1", params![id])?;
         }
+        // Few and changing, so made again each run rather than compared.
+        tx.execute(
+            "DELETE FROM files WHERE project_root = ?1 AND thread_id IS NOT NULL",
+            params![project],
+        )?;
+        for transcript in transcripts {
+            let chunks = chunk(transcript.text.as_bytes());
+            tx.execute(
+                "INSERT INTO files (project_root, path, size, mtime, skipped, thread_id)
+                 VALUES (?1, ?2, ?3, '', ?4, ?5)",
+                params![
+                    project,
+                    transcript.path,
+                    transcript.text.len() as i64,
+                    chunks.is_none(),
+                    transcript.thread_id
+                ],
+            )?;
+            let id = tx.last_insert_rowid();
+            for chunk in chunks.into_iter().flatten() {
+                tx.prepare_cached(
+                    "INSERT INTO chunks (file_id, start_line, end_line, text)
+                     VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute(params![
+                    id,
+                    chunk.start_line as i64,
+                    chunk.end_line as i64,
+                    chunk.text
+                ])?;
+            }
+        }
 
         tx.execute(
             "INSERT INTO projects (root, files, chunks, skipped, truncated, at)
              SELECT ?1,
-                    (SELECT count(*) FROM files WHERE project_root = ?1 AND NOT skipped),
+                    (SELECT count(*) FROM files
+                      WHERE project_root = ?1 AND NOT skipped AND thread_id IS NULL),
                     (SELECT count(*) FROM chunks JOIN files ON files.id = file_id
                       WHERE project_root = ?1),
-                    (SELECT count(*) FROM files WHERE project_root = ?1 AND skipped),
+                    (SELECT count(*) FROM files
+                      WHERE project_root = ?1 AND skipped AND thread_id IS NULL),
                     ?2, ?3
              ON CONFLICT(root) DO UPDATE SET
                 files = excluded.files, chunks = excluded.chunks,
@@ -261,31 +327,61 @@ impl Knowledge {
         indexed(&self.conn, project)
     }
 
-    /// The passages of one project that best answer `query`, best first.
-    pub fn search(&self, project: &str, query: &str, limit: usize) -> Result<Vec<Passage>> {
+    /// The passages of one project that best answer `query`, best first; a transcript's only
+    /// where `transcripts` asks for them.
+    pub fn search(
+        &self,
+        project: &str,
+        query: &str,
+        limit: usize,
+        transcripts: bool,
+    ) -> Result<Vec<Passage>> {
         let Some(words) = words_of(query) else {
             return Ok(Vec::new());
         };
         // Path and line after the rank, so equal passages keep one order.
         let mut stmt = self.conn.prepare(
-            "SELECT files.path, start_line, end_line, chunks.text
+            "SELECT files.path, start_line, end_line, chunks.text, files.thread_id
                FROM chunks_fts
                JOIN chunks ON chunks.id = chunks_fts.rowid
                JOIN files ON files.id = chunks.file_id
               WHERE chunks_fts MATCH ?1 AND files.project_root = ?2
+                AND (?4 OR files.thread_id IS NULL)
               ORDER BY bm25(chunks_fts), files.path, start_line
               LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![words, project, limit as i64], |row| {
-            Ok(Passage {
-                path: row.get(0)?,
-                start_line: row.get(1)?,
-                end_line: row.get(2)?,
-                text: row.get(3)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![words, project, limit as i64, transcripts], passage)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+
+    /// The folders at the top of the project whose text was read, `.` standing for the files
+    /// at its root: what an embedder would be sent. Transcripts are not among them, since
+    /// none is ever sent.
+    pub fn folders(&self, project: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT CASE WHEN instr(path, '/') = 0 THEN '.'
+                                  ELSE substr(path, 1, instr(path, '/') - 1) END
+               FROM files
+              WHERE project_root = ?1 AND NOT skipped AND thread_id IS NULL
+              ORDER BY 1",
+        )?;
+        let rows = stmt.query_map(params![project], |row| row.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+}
+
+/// A row of `path, start_line, end_line, text, thread_id` as a passage.
+pub(crate) fn passage(row: &rusqlite::Row) -> rusqlite::Result<Passage> {
+    Ok(Passage {
+        path: row.get(0)?,
+        start_line: row.get(1)?,
+        end_line: row.get(2)?,
+        text: row.get(3)?,
+        thread_id: row.get(4)?,
+        fts_rank: None,
+        vec_rank: None,
+        score: None,
+    })
 }
 
 /// A query as FTS5 reads it: any of its words, the last of them perhaps unfinished.
@@ -346,6 +442,26 @@ fn private(path: &Path, make: bool) -> Result<()> {
 
 #[cfg(not(unix))]
 fn private(_path: &Path, _make: bool) -> Result<()> {
+    Ok(())
+}
+
+/// Version 2: a file made at 1 gains the transcript column; any file gains `vectors`, one per
+/// chunk, under the model that made it.
+fn step_two(tx: &rusqlite::Transaction) -> Result<()> {
+    let has_thread: bool = tx
+        .prepare("SELECT 1 FROM pragma_table_info('files') WHERE name = 'thread_id'")?
+        .exists([])?;
+    if !has_thread {
+        tx.execute_batch("ALTER TABLE files ADD COLUMN thread_id TEXT")?;
+    }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS vectors (
+            chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+            model    TEXT NOT NULL,
+            -- Little-endian f32s.
+            vector   BLOB NOT NULL
+        );",
+    )?;
     Ok(())
 }
 
@@ -416,25 +532,127 @@ mod tests {
             let root = self.root();
             let walked = crate::FileIndex::new().rebuild(&root);
             self.knowledge
-                .index("/proj", &walked, || true)
+                .index("/proj", &walked, &[], || true)
                 .expect("a run")
         }
 
         fn paths(&self, query: &str) -> Vec<String> {
-            let found = self.knowledge.search("/proj", query, 10).expect("a search");
+            let found = self
+                .knowledge
+                .search("/proj", query, 10, true)
+                .expect("a search");
             found.into_iter().map(|passage| passage.path).collect()
         }
     }
 
+    /// `knowledge.sqlite3` as version 1 made it, with one project indexed.
+    const VERSION_ONE: &str = "
+        CREATE TABLE projects (root TEXT PRIMARY KEY, files INTEGER NOT NULL,
+            chunks INTEGER NOT NULL, skipped INTEGER NOT NULL, truncated INTEGER NOT NULL,
+            at TEXT NOT NULL);
+        CREATE TABLE files (id INTEGER PRIMARY KEY, project_root TEXT NOT NULL,
+            path TEXT NOT NULL, size INTEGER NOT NULL, mtime TEXT NOT NULL,
+            skipped INTEGER NOT NULL, UNIQUE (project_root, path));
+        CREATE TABLE chunks (id INTEGER PRIMARY KEY,
+            file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, text TEXT NOT NULL);
+        CREATE INDEX chunks_file ON chunks(file_id);
+        CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id');
+        CREATE TRIGGER chunks_added AFTER INSERT ON chunks BEGIN
+            INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+        END;
+        CREATE TRIGGER chunks_removed AFTER DELETE ON chunks BEGIN
+            INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        END;
+        INSERT INTO projects VALUES ('/proj', 1, 1, 0, 0, '2026-12-10T09:00:00Z');
+        INSERT INTO files VALUES (1, '/proj', 'docs/a.md', 7, '1', 0);
+        INSERT INTO chunks VALUES (1, 1, 1, 1, 'walrus');
+        PRAGMA user_version = 1;";
+
     #[test]
-    fn a_fresh_file_is_created_at_user_version_one_and_a_newer_one_is_refused() {
+    fn a_version_one_file_is_brought_to_two_and_keeps_what_it_held() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("knowledge.sqlite3");
+        Connection::open(&path)
+            .and_then(|conn| conn.execute_batch(VERSION_ONE))
+            .expect("a version 1 file");
+        let k = Knowledge::open(&path).expect("opened");
+        let version: i64 = k
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a version");
+        assert_eq!(version, 2);
+        let found = k.search("/proj", "walrus", 10, false).expect("a search");
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].path.as_str(), found[0].thread_id.as_ref()),
+            ("docs/a.md", None)
+        );
+        assert_eq!(k.folders("/proj").expect("folders"), ["docs"]);
+        k.store_vectors("m", &[(1, vec![1.0, 0.0])])
+            .expect("a vector");
+        drop(k);
+        // And opening it again changes nothing.
+        let k = Knowledge::open(&path).expect("reopened");
+        assert_eq!(k.vector_count("/proj", "m").expect("a count"), 1);
+    }
+
+    #[test]
+    fn a_transcript_is_searched_only_when_asked_and_names_its_thread() {
+        let mut f = Fixture::new();
+        f.write("a.txt", "walrus\n");
+        let walked = crate::FileIndex::new().rebuild(&f.root());
+        let transcript = Transcript {
+            thread_id: "thr_1".into(),
+            path: "Fix the build (thread thr_1)".into(),
+            text: "The walrus ate the build.\n".into(),
+        };
+        let indexed = f
+            .knowledge
+            .index("/proj", &walked, std::slice::from_ref(&transcript), || true)
+            .expect("a run");
+        assert_eq!((indexed.files, indexed.chunks), (1, 2));
+        assert_eq!(
+            f.knowledge
+                .search("/proj", "walrus", 10, false)
+                .unwrap()
+                .len(),
+            1
+        );
+        let both = f.knowledge.search("/proj", "ate", 10, true).unwrap();
+        assert_eq!(both[0].thread_id.as_deref(), Some("thr_1"));
+        assert_eq!(both[0].path, transcript.path);
+        assert_eq!(f.knowledge.folders("/proj").unwrap(), ["."]);
+        // A run without it drops it.
+        let indexed = f.knowledge.index("/proj", &walked, &[], || true).unwrap();
+        assert_eq!(indexed.chunks, 1);
+        assert!(f
+            .knowledge
+            .search("/proj", "ate", 10, true)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn folders_are_the_top_of_each_file_read_and_dot_for_the_root() {
+        let mut f = Fixture::new();
+        f.write("src/a/b.rs", "fn b() {}\n");
+        f.write("docs/x.md", "x\n");
+        f.write("README", "r\n");
+        f.write("assets/blob.bin", b"\0");
+        f.index();
+        assert_eq!(f.knowledge.folders("/proj").unwrap(), [".", "docs", "src"]);
+    }
+
+    #[test]
+    fn a_fresh_file_is_created_at_user_version_two_and_a_newer_one_is_refused() {
         let f = Fixture::new();
         let path = f.dir.path().join("knowledge.sqlite3");
         let conn = Connection::open(&path).expect("the file");
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("a version");
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         conn.pragma_update(None, "user_version", 9)
             .expect("a later build");
         for refused in [
@@ -443,7 +661,7 @@ mod tests {
         ] {
             let said = refused.expect_err("a refusal").to_string();
             assert!(
-                said.contains("version 9") && said.contains("version 1"),
+                said.contains("version 9") && said.contains("version 2"),
                 "{said}"
             );
         }
@@ -502,7 +720,7 @@ mod tests {
 
         let found = f
             .knowledge
-            .search("/proj", "the quick brown fox", 10)
+            .search("/proj", "the quick brown fox", 10, true)
             .expect("a search");
         assert_eq!(found[0].path, "docs/fox.md");
         assert_eq!((found[0].start_line, found[0].end_line), (1, 5));
@@ -529,7 +747,10 @@ mod tests {
             "^",
             "",
         ] {
-            assert!(f.knowledge.search("/proj", odd, 10).is_ok(), "{odd:?}");
+            assert!(
+                f.knowledge.search("/proj", odd, 10, true).is_ok(),
+                "{odd:?}"
+            );
         }
         assert!(f.paths("* - ( \"").is_empty());
     }
@@ -541,7 +762,7 @@ mod tests {
         let mine = f.index();
         let walked = crate::FileIndex::new().rebuild(&f.root());
         f.knowledge
-            .index("/other", &walked, || true)
+            .index("/other", &walked, &[], || true)
             .expect("a run");
 
         f.knowledge.forget("/proj").expect("forgotten");
@@ -549,7 +770,7 @@ mod tests {
         assert_eq!(f.knowledge.indexed("/proj").expect("a read"), None);
         let other = f
             .knowledge
-            .search("/other", "walrus", 10)
+            .search("/other", "walrus", 10, true)
             .expect("a search");
         assert_eq!(other.len(), 1);
         assert_eq!(mine.files, 1);
@@ -596,7 +817,7 @@ mod tests {
         let walked = crate::FileIndex::new().rebuild(&f.root());
         let asked = std::cell::Cell::new(0);
         let current = || asked.replace(asked.get() + 1) < 1;
-        let replaced = f.knowledge.index("/proj", &walked, current);
+        let replaced = f.knowledge.index("/proj", &walked, &[], current);
         assert!(matches!(replaced, Err(KnowledgeError::Replaced)));
         assert_eq!(f.paths("walrus badger"), ["a.txt"]);
     }
@@ -610,7 +831,10 @@ mod tests {
         f.write("docs\\report.txt", "visible walrus\n");
         std::fs::create_dir(f.root().join(".git")).expect("a repository");
         f.index();
-        let found = f.knowledge.search("/proj", "walrus", 10).expect("a search");
+        let found = f
+            .knowledge
+            .search("/proj", "walrus", 10, true)
+            .expect("a search");
         assert!(
             found.iter().all(|p| !p.text.contains("SECRET")),
             "{found:?}"

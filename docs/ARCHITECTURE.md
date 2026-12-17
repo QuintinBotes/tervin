@@ -2348,6 +2348,26 @@ per project, and `tervin-app/src/knowledge.rs` asks it before the walk is read, 
 file, and once more under the write lock before the run commits, so a switch turned off mid-run
 keeps nothing. A run reuses the bounded walk's snapshot and does not follow a link at any step.
 
+**A project's agent Threads join its search only on a switch of their own**
+(`knowledge.transcripts.<root>`). A reindex then reads each Thread filed under the project's folder
+name, its prompts, its replies that are not reasoning and its Blocks' output, into rows that carry
+the Thread's id. `file-index` takes them as text and gains no dependency on `block-engine`. The
+window's search finds them; `tervin mcp` never serves one, and none is sent to an embedder.
+
+**Meaning, from an embedder the person chose for the project.** `agent-runtime/src/local/embeddings.rs`
+is the one route that sends a project's file text: `POST /v1/embeddings` with the model id and the
+passages, to the embedder saved under `knowledge.embedder.<root>`. One on this machine is asked once
+chosen. One chosen as remote, whatever its address, is asked only while the top-level folders the
+index holds are the folders the person saw listed and said yes to; a folder that appears later stops
+every request, the query's included, until they say yes again. A reindex embeds the passages with no
+vector from that model, a request at a time, and stops at the first that fails; nothing is retried.
+`file-index/src/vectors.rs` keeps one vector per passage as a `BLOB` and scans them by cosine in Rust,
+no extension, and `file-index/src/fusion.rs` fuses the words' and the vectors' lists by reciprocal
+rank at k = 60. A search answers `fused` only after the embedder answered its query, and `fts` with
+the reason otherwise. `embeddings` and `vectors` are `CapabilityLevel`s: `Supported` only after an
+answer was observed. `knowledge.sqlite3` is at version 2, which added the vectors and the column
+that marks a transcript; a version 1 file is brought forward in place.
+
 ## Tervin as an MCP client, of one server
 
 `tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the

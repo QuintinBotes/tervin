@@ -18,11 +18,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use agent_runtime::local::embeddings::{self, Embeddings};
 use block_engine::run::{Actor, Gate, Outcome, Run};
-use file_index::store::{Indexed, Knowledge, Passage};
-use serde::Serialize;
+use file_index::store::{Indexed, Knowledge, Passage, Transcript};
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use tervin_core::task::{TaskKind, TaskProgress, TaskState};
+use tervin_core::CapabilityLevel;
 use tervin_work::{MemoryNote, NoteAuthor, NoteDecision, NoteState, Store as Board};
 
 use crate::commands::{blocking, CommandError, Result};
@@ -593,20 +595,33 @@ pub fn index_text(
     let current =
         || indexing.latest.load(Ordering::SeqCst) == mine && indexing_on(settings, &project);
     let walked = file_index::FileIndex::new().rebuild(root);
+    let threads = if transcripts_on(settings, &project) {
+        transcripts(settings, root)
+    } else {
+        Vec::new()
+    };
     let run = {
         let _writing = indexing.writing.lock();
-        Knowledge::open(db).and_then(|mut k| k.index(&project, &walked, current))
+        Knowledge::open(db).and_then(|mut k| k.index(&project, &walked, &threads, current))
     };
     match run {
         Ok(indexed) => {
-            tasks.succeeded(
-                &id,
-                Some(TaskProgress::new(indexed.chunks as u64, "chunks")),
+            let unembedded = embed(settings, indexing, db, &project, &current);
+            let note = [
                 indexed.truncated.then(|| {
                     "The walk stopped at its size or depth cap, so part of the project is not \
                      in the index."
                         .to_string()
                 }),
+                unembedded,
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+            tasks.succeeded(
+                &id,
+                Some(TaskProgress::new(indexed.chunks as u64, "chunks")),
+                (!note.is_empty()).then(|| note.join(" ")),
             );
             Ok(Some(indexed))
         }
@@ -658,29 +673,125 @@ fn forget(indexing: &Indexing, db: &Path, project: &str) -> Result<()> {
         .map_err(|e| CommandError::new("knowledge_failed", e.to_string()))
 }
 
-/// The passages of `root` that answer `query`, best first. Reads no file.
+/// How an answer was ranked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// By the words alone.
+    Fts,
+    /// By the words and the embedder's vectors, fused.
+    Fused,
+}
+
+/// A search's answer, saying how it was ranked and, where by words alone, why.
+#[derive(Debug, Serialize)]
+pub struct Found {
+    pub mode: Mode,
+    pub reason: Option<String>,
+    pub passages: Vec<Passage>,
+}
+
+/// The passages of `root` that answer `query`, best first. Reads no file. Where an embedder
+/// may be asked, the query goes to it once, and an embedder that does not answer leaves
+/// the words' answer, saying why.
 pub fn search(
     settings: &block_engine::Store,
     db: &Path,
     root: &Path,
     query: &str,
-) -> Result<Vec<Passage>> {
+) -> Result<Found> {
     let project = project_key(root);
     if !indexing_on(settings, &project) {
         return Err(CommandError::new("knowledge_off", SWITCHED_OFF));
     }
-    indexed_passages(db, &project, query)
+    let words = indexed_passages(db, &project, query, true)?;
+    let fts = |reason: String| Found {
+        mode: Mode::Fts,
+        reason: Some(reason),
+        passages: words.clone(),
+    };
+    let failed =
+        |e: file_index::store::KnowledgeError| CommandError::new("knowledge_failed", e.to_string());
+    let Some(k) = Knowledge::open_to_read(db).map_err(failed)? else {
+        return Ok(fts(NO_EMBEDDER.into()));
+    };
+    let chosen = match ready(settings, &k, &project) {
+        Ok(chosen) => chosen,
+        Err(why) => return Ok(fts(why)),
+    };
+    if k.vector_count(&project, &chosen.embedder.model)
+        .map_err(failed)?
+        == 0
+    {
+        return Ok(fts(NO_VECTORS.into()));
+    }
+    if words_only(query) {
+        return Ok(Found {
+            mode: Mode::Fts,
+            reason: None,
+            passages: words,
+        });
+    }
+    let vector = match ask(settings, &project, &chosen, &[query.to_string()]) {
+        Ok(mut vectors) => vectors.remove(0),
+        Err(why) => return Ok(fts(why)),
+    };
+    let near = k
+        .nearest(
+            &project,
+            &chosen.embedder.model,
+            &vector,
+            crate::mcp_server::MOST_PASSAGES,
+        )
+        .map_err(failed)?;
+    let key = |p: &Passage| (p.path.clone(), p.start_line);
+    let fused = file_index::fusion::fuse(
+        &words.iter().map(key).collect::<Vec<_>>(),
+        &near.iter().map(key).collect::<Vec<_>>(),
+    );
+    let passages = fused
+        .into_iter()
+        .take(crate::mcp_server::MOST_PASSAGES)
+        .filter_map(|f| {
+            let held = words
+                .iter()
+                .chain(&near)
+                .find(|p| p.path == f.path && p.start_line == f.start_line)?;
+            Some(Passage {
+                fts_rank: f.fts_rank,
+                vec_rank: f.vec_rank,
+                score: Some(f.score),
+                ..held.clone()
+            })
+        })
+        .collect();
+    Ok(Found {
+        mode: Mode::Fused,
+        reason: None,
+        passages,
+    })
 }
 
 /// What answers `query` in a project that has been indexed, or `not_indexed` saying how
-/// to index it: an empty answer would read as "nothing matches".
-pub(crate) fn indexed_passages(db: &Path, project: &str, query: &str) -> Result<Vec<Passage>> {
+/// to index it: an empty answer would read as "nothing matches". A Thread's transcript
+/// only where `transcripts` asks for it, which `tervin mcp` never does.
+pub(crate) fn indexed_passages(
+    db: &Path,
+    project: &str,
+    query: &str,
+    transcripts: bool,
+) -> Result<Vec<Passage>> {
     let failed =
         |e: file_index::store::KnowledgeError| CommandError::new("knowledge_failed", e.to_string());
     let knowledge = Knowledge::open_to_read(db).map_err(failed)?;
     match knowledge {
         Some(k) if k.indexed(project).map_err(failed)?.is_some() => k
-            .search(project, query, crate::mcp_server::MOST_PASSAGES)
+            .search(
+                project,
+                query,
+                crate::mcp_server::MOST_PASSAGES,
+                transcripts,
+            )
             .map_err(failed),
         _ => Err(CommandError::new(
             "not_indexed",
@@ -701,28 +812,496 @@ pub struct KnowledgeStatus {
     pub indexed: Option<Indexed>,
     /// Why the index could not be read.
     pub problem: Option<String>,
+    /// Whether the project's Threads are read into its search.
+    pub transcripts: bool,
+    /// The embedder chosen for the project, as saved.
+    pub embedder: Option<Embedder>,
+    /// Where the chosen embedder is, for a person to read.
+    pub embedder_origin: Option<String>,
+    /// The folders whose text an embedder would be sent now: what a consent lists.
+    pub folders: Vec<String>,
+    pub embeddings: CapabilityLevel,
+    pub vectors: CapabilityLevel,
+    /// The embedder's last answer, or why there was none.
+    pub answered: Option<Answered>,
 }
 
 pub fn status(settings: &block_engine::Store, db: &Path, root: &Path) -> KnowledgeStatus {
     let project = project_key(root);
     let on = indexing_on(settings, &project);
-    let read = if on {
+    let held = if on {
         Knowledge::open_to_read(db)
-            .and_then(|k| k.map(|k| k.indexed(&project)).transpose())
-            .map(Option::flatten)
     } else {
         Ok(None)
     };
-    let (indexed, problem) = match read {
-        Ok(indexed) => (indexed, None),
-        Err(e) => (None, Some(e.to_string())),
+    let read = held.as_ref().map_err(|e| e.to_string()).and_then(|k| {
+        let Some(k) = k else {
+            return Ok((None, Vec::new()));
+        };
+        let indexed = k.indexed(&project).map_err(|e| e.to_string())?;
+        Ok((indexed, k.folders(&project).map_err(|e| e.to_string())?))
+    });
+    let (indexed, folders, problem) = match read {
+        Ok((indexed, folders)) => (indexed, folders, None),
+        Err(e) => (None, Vec::new(), Some(e)),
+    };
+    let embedder = embedder_of(settings, &project);
+    let answered = answered(settings, &project);
+    let (embeddings, vectors) = match held.ok().flatten() {
+        Some(k) if on => capabilities(settings, &k, &project, answered.as_ref()),
+        _ if !on => (
+            CapabilityLevel::unsupported(SWITCHED_OFF),
+            CapabilityLevel::unsupported(SWITCHED_OFF),
+        ),
+        _ => (
+            match &embedder {
+                Some(_) => CapabilityLevel::partial(NOT_YET_ASKED),
+                None => CapabilityLevel::unsupported(NO_EMBEDDER),
+            },
+            CapabilityLevel::unsupported(NO_VECTORS),
+        ),
     };
     KnowledgeStatus {
         project,
         on,
         indexed,
         problem,
+        transcripts: transcripts_on(settings, &project_key(root)),
+        embedder_origin: embedder
+            .as_ref()
+            .and_then(|e| embeddings::address(&e.url).ok())
+            .map(|a| a.origin),
+        embedder,
+        folders,
+        embeddings,
+        vectors,
+        answered,
     }
+}
+
+// ------------------------------------------------------------------ embeddings
+
+/// Where each project's embedder is kept, by [`save_settings`] alone.
+pub const EMBEDDER_PREFIX: &str = "knowledge.embedder.";
+
+/// Where each project's embedder's last answer is kept, by this file alone.
+pub const ANSWERED_PREFIX: &str = "knowledge.answered.";
+
+/// Where each project's transcripts switch is kept, by [`save_settings`] alone.
+pub const TRANSCRIPTS_PREFIX: &str = "knowledge.transcripts.";
+
+const NO_EMBEDDER: &str = "No embedder is chosen for this project, so search is by its words \
+    alone. Choose one in Diagnostics, Project search: a model on this machine, or a remote one \
+    after you have seen the folders it would be sent.";
+
+const NOT_YET_ASKED: &str = "Chosen, and not asked yet: the next reindex sends it the \
+    project's text, and search uses it once it has answered.";
+
+const NO_VECTORS: &str = "No passage of this project has a vector from the chosen embedder \
+    yet, so search is by its words alone. Reindex to have it read them.";
+
+/// An embedder a person chose for one project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Embedder {
+    /// Its OpenAI-compatible address, with `/v1`.
+    pub url: String,
+    pub model: String,
+    /// The variable its key is read from, through the login shell where Tervin's own
+    /// environment lacks it.
+    #[serde(default)]
+    pub key_var: Option<String>,
+    /// Chosen as one off this machine, which is asked consent for whatever its address.
+    #[serde(default)]
+    pub remote: bool,
+    /// For a remote one, the folders whose text the person saw listed and said yes to.
+    #[serde(default)]
+    pub folders: Vec<String>,
+}
+
+/// What the embedder last said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answered {
+    pub model: String,
+    /// Scheme, host and port.
+    pub host: String,
+    /// When, in RFC 3339.
+    pub at: String,
+    /// Why it did not answer, where it did not.
+    pub error: Option<String>,
+}
+
+/// An embedder that may be sent this project's text now.
+struct Chosen {
+    embedder: Embedder,
+    address: embeddings::Address,
+}
+
+fn embedder_of(settings: &block_engine::Store, project: &str) -> Option<Embedder> {
+    let saved = settings
+        .kv_get(&format!("{EMBEDDER_PREFIX}{project}"))
+        .ok()
+        .flatten()?;
+    serde_json::from_str(&saved).ok()
+}
+
+fn answered(settings: &block_engine::Store, project: &str) -> Option<Answered> {
+    let saved = settings
+        .kv_get(&format!("{ANSWERED_PREFIX}{project}"))
+        .ok()
+        .flatten()?;
+    serde_json::from_str(&saved).ok()
+}
+
+pub fn transcripts_on(settings: &block_engine::Store, project: &str) -> bool {
+    settings
+        .kv_get(&format!("{TRANSCRIPTS_PREFIX}{project}"))
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("on")
+}
+
+/// The embedder this project's text may go to now, or why none may be asked.
+///
+/// One on this machine needs no more than the choice. A remote one needs the folders the
+/// person said yes to to be the folders there are: a folder added since was never shown
+/// to them, so nothing at all is sent, the query included, until they say yes again.
+fn ready(
+    settings: &block_engine::Store,
+    k: &Knowledge,
+    project: &str,
+) -> std::result::Result<Chosen, String> {
+    let embedder = embedder_of(settings, project).ok_or(NO_EMBEDDER)?;
+    let address = embeddings::address(&embedder.url)?;
+    if !embedder.remote && !address.on_this_machine {
+        return Err(format!(
+            "{} is not on this machine, so nothing is sent to it until it is chosen as a \
+             remote embedder and you have seen the folders it would be sent.",
+            address.origin
+        ));
+    }
+    if embedder.remote {
+        let now = k.folders(project).map_err(|e| e.to_string())?;
+        if embedder.folders.is_empty() || now != embedder.folders {
+            let unseen: Vec<&str> = now
+                .iter()
+                .filter(|f| !embedder.folders.contains(f))
+                .map(String::as_str)
+                .collect();
+            return Err(if unseen.is_empty() {
+                format!(
+                    "You have not said yes to sending this project's folders to {}, so \
+                     nothing is sent to it. Choose it again to see the folders listed.",
+                    address.origin
+                )
+            } else {
+                format!(
+                    "This project now has folders you did not see listed when you chose {} \
+                     ({}), so nothing is sent to it until you choose it again and say yes to \
+                     them.",
+                    address.origin,
+                    unseen.join(", ")
+                )
+            });
+        }
+    }
+    Ok(Chosen { embedder, address })
+}
+
+/// The two capabilities, as observed: `Supported` only after an answer.
+fn capabilities(
+    settings: &block_engine::Store,
+    k: &Knowledge,
+    project: &str,
+    answered: Option<&Answered>,
+) -> (CapabilityLevel, CapabilityLevel) {
+    let chosen = match ready(settings, k, project) {
+        Ok(chosen) => chosen,
+        Err(why) => {
+            return (
+                CapabilityLevel::unsupported(why.clone()),
+                CapabilityLevel::unsupported(why),
+            )
+        }
+    };
+    let embeddings = match answered
+        .filter(|a| a.model == chosen.embedder.model && a.host == chosen.address.origin)
+    {
+        None => CapabilityLevel::partial(NOT_YET_ASKED),
+        Some(Answered {
+            error: Some(error), ..
+        }) => CapabilityLevel::partial(format!(
+            "{error} Search is by the project's words alone until it answers; nothing is \
+             asked again until the next search or reindex."
+        )),
+        Some(_) => CapabilityLevel::Supported,
+    };
+    let vectors = match k.vector_count(project, &chosen.embedder.model) {
+        Ok(n) if n > 0 => CapabilityLevel::Supported,
+        Ok(_) => CapabilityLevel::unsupported(NO_VECTORS),
+        Err(e) => CapabilityLevel::unsupported(e.to_string()),
+    };
+    (embeddings, vectors)
+}
+
+/// A query with nothing an embedder could read.
+fn words_only(query: &str) -> bool {
+    !query.chars().any(char::is_alphanumeric)
+}
+
+/// Send `texts` to the chosen embedder in one request, and keep what it said.
+fn ask(
+    settings: &block_engine::Store,
+    project: &str,
+    chosen: &Chosen,
+    texts: &[String],
+) -> std::result::Result<Vec<Vec<f32>>, String> {
+    let said = key_of(chosen.embedder.key_var.as_deref()).and_then(|key| {
+        let client = Embeddings::new(&chosen.address, &chosen.embedder.model, key);
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?
+            .block_on(client.embed(texts))
+    });
+    let answer = Answered {
+        model: chosen.embedder.model.clone(),
+        host: chosen.address.origin.clone(),
+        at: tervin_core::now().to_rfc3339(),
+        error: said.as_ref().err().cloned(),
+    };
+    if let Ok(json) = serde_json::to_string(&answer) {
+        let _ = settings.kv_set(&format!("{ANSWERED_PREFIX}{project}"), &json);
+    }
+    said
+}
+
+/// The key a named variable holds: Tervin's own environment first, then the login shell's,
+/// since an app opened from the Finder is handed none of it. A variable named and not set
+/// sends nothing, rather than a request the embedder will refuse.
+fn key_of(name: Option<&str>) -> std::result::Result<Option<String>, String> {
+    let Some(name) = name.filter(|n| !n.is_empty()) else {
+        return Ok(None);
+    };
+    if let Some(value) = std::env::var(name).ok().filter(|v| !v.trim().is_empty()) {
+        return Ok(Some(value));
+    }
+    match tervin_core::binaries::login_env_var(name) {
+        Ok(tervin_core::binaries::LoginVar::Set(value)) => Ok(Some(value)),
+        Ok(tervin_core::binaries::LoginVar::Unset) => Err(format!(
+            "The variable {name} named for the embedder's key is not set, so nothing was sent."
+        )),
+        Ok(tervin_core::binaries::LoginVar::Unusable(why)) => Err(format!(
+            "The variable {name} named for the embedder's key cannot be a key ({why}), so \
+             nothing was sent."
+        )),
+        Err(why) => Err(format!(
+            "The variable {name} named for the embedder's key could not be read ({why}), so \
+             nothing was sent."
+        )),
+    }
+}
+
+/// Have the chosen embedder read the project's passages it has no vector for, a request at
+/// a time, while `current` holds and the choice stands. Stops at the first request that
+/// fails, and says why; nothing is retried.
+fn embed(
+    settings: &block_engine::Store,
+    indexing: &Indexing,
+    db: &Path,
+    project: &str,
+    current: &dyn Fn() -> bool,
+) -> Option<String> {
+    let first = embedder_of(settings, project)?;
+    loop {
+        // Asked again before every request, so a switch turned off or a choice changed
+        // stops what is sent.
+        if !current() || embedder_of(settings, project).as_ref() != Some(&first) {
+            return None;
+        }
+        let k = Knowledge::open_to_read(db).ok().flatten()?;
+        let chosen = match ready(settings, &k, project) {
+            Ok(chosen) => chosen,
+            Err(why) => return Some(why),
+        };
+        let batch = match k.unembedded(project, &first.model, embeddings::MOST_PER_REQUEST) {
+            Ok(batch) if batch.is_empty() => return None,
+            Ok(batch) => batch,
+            Err(e) => return Some(e.to_string()),
+        };
+        drop(k);
+        let texts: Vec<String> = batch.iter().map(|(_, text)| text.clone()).collect();
+        let vectors = match ask(settings, project, &chosen, &texts) {
+            Ok(vectors) => vectors,
+            Err(why) => return Some(why),
+        };
+        let made: Vec<(i64, Vec<f32>)> = batch.iter().map(|(id, _)| *id).zip(vectors).collect();
+        let _writing = indexing.writing.lock();
+        if !current() {
+            return None;
+        }
+        if let Err(e) = Knowledge::open(db).and_then(|k| k.store_vectors(&first.model, &made)) {
+            return Some(e.to_string());
+        }
+    }
+}
+
+/// Most Threads of a project read into its search, newest first.
+const MOST_THREADS: usize = 200;
+
+/// Most events, and most Blocks, read of one Thread.
+const MOST_EVENTS: usize = 2_000;
+
+/// Longest line a transcript keeps whole. A passage holds whole lines of at most 4 KiB, and
+/// a minified line in a Block's output would otherwise leave the whole Thread unread.
+const TRANSCRIPT_LINE: usize = 1_000;
+
+/// The Threads that worked on `root`, each as its words and its Blocks' output, for search
+/// in the window only.
+///
+/// A Thread is filed under its project's folder name, as History files it.
+// shortcut: two projects with one folder name share each other's Task Threads here, since a
+// Task's worktree does not say which it is; read the board's Tasks when that matters.
+fn transcripts(store: &block_engine::Store, root: &Path) -> Vec<Transcript> {
+    let name = crate::commands::thread_project(root);
+    let worktrees = tervin_core::paths::worktrees_dir();
+    let Ok(threads) = store.list_threads(MOST_THREADS) else {
+        return Vec::new();
+    };
+    threads
+        .into_iter()
+        .filter(|t| t.project == name)
+        .filter(|t| {
+            let cwd = Path::new(&t.cwd);
+            cwd.starts_with(root) || cwd.starts_with(&worktrees)
+        })
+        .map(|thread| {
+            let mut text = String::new();
+            for event in store
+                .thread_events(&thread.id, MOST_EVENTS)
+                .unwrap_or_default()
+            {
+                use tervin_core::EventPayload;
+                let said = match &event.payload {
+                    EventPayload::UserPrompted { text } => text,
+                    EventPayload::AgentMessage {
+                        text,
+                        is_reasoning: false,
+                        ..
+                    } => text,
+                    _ => continue,
+                };
+                text.push_str(said);
+                text.push_str("\n\n");
+            }
+            let filter = block_engine::BlockFilter {
+                thread_id: Some(thread.id.clone()),
+                limit: MOST_EVENTS,
+                ..Default::default()
+            };
+            for summary in store.query_blocks(&filter).unwrap_or_default() {
+                let Ok(Some(block)) = store.get_block(&summary.id) else {
+                    continue;
+                };
+                text.push_str(&format!("$ {}\n", block.command));
+                text.push_str(&block_engine::parse::strip_ansi(
+                    &block.output.inline_text(),
+                ));
+                text.push_str("\n\n");
+            }
+            Transcript {
+                path: format!("{} (thread {})", thread.task_title, thread.id.as_str()),
+                thread_id: thread.id.as_str().to_string(),
+                text: fit(&text),
+            }
+        })
+        .collect()
+}
+
+/// `text` as a passage can hold it: no NUL, no line longer than [`TRANSCRIPT_LINE`], and no
+/// more than a file may be.
+fn fit(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.replace('\0', "").lines() {
+        let mut rest = line;
+        while rest.len() > TRANSCRIPT_LINE {
+            let mut cut = TRANSCRIPT_LINE;
+            while !rest.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            out.push_str(&rest[..cut]);
+            out.push('\n');
+            rest = &rest[cut..];
+        }
+        if out.len() + rest.len() + 1 > file_index::chunk::CHUNK_MAX_FILE_BYTES as usize {
+            break;
+        }
+        out.push_str(rest);
+        out.push('\n');
+    }
+    out
+}
+
+/// What a person chose for one project's search, saved whole.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KnowledgeSettings {
+    pub on: bool,
+    #[serde(default)]
+    pub transcripts: bool,
+    #[serde(default)]
+    pub embedder: Option<Embedder>,
+}
+
+/// Save one project's choices. The switch as [`save_switch`] does; an embedder refused
+/// before anything is saved where it is not what it says it is.
+pub fn save_settings(
+    settings: &block_engine::Store,
+    indexing: &Indexing,
+    db: &Path,
+    project: &str,
+    chosen: &KnowledgeSettings,
+) -> Result<()> {
+    if let Some(embedder) = &chosen.embedder {
+        let refuse = |why: String| Err(CommandError::new("embedder", why));
+        let address = match embeddings::address(&embedder.url) {
+            Ok(address) => address,
+            Err(why) => return refuse(why),
+        };
+        if embedder.model.trim().is_empty() {
+            return refuse("Name the embedder's model.".into());
+        }
+        if !embedder.remote && !address.on_this_machine {
+            return refuse(format!(
+                "{} is not on this machine. Choose it as a remote embedder, which lists the \
+                 folders it would be sent before anything is.",
+                address.origin
+            ));
+        }
+        if embedder.remote && embedder.folders.is_empty() {
+            return refuse(
+                "A remote embedder is saved only with the folders you said yes to sending it, \
+                 and none were listed. Reindex first, so there are folders to list."
+                    .into(),
+            );
+        }
+    }
+    save_switch(settings, indexing, db, project, chosen.on)?;
+    let transcripts = format!("{TRANSCRIPTS_PREFIX}{project}");
+    if chosen.transcripts {
+        settings.kv_set(&transcripts, "on")?;
+    } else {
+        settings.kv_delete(&transcripts)?;
+    }
+    let key = format!("{EMBEDDER_PREFIX}{project}");
+    match &chosen.embedder {
+        Some(embedder) => {
+            let json = serde_json::to_string(embedder)
+                .map_err(|e| CommandError::new("embedder", e.to_string()))?;
+            settings.kv_set(&key, &json)?;
+        }
+        None => settings.kv_delete(&key)?,
+    }
+    Ok(())
 }
 
 /// Start a run on a thread of its own, where the open project is switched on. The root is
@@ -764,21 +1343,20 @@ pub async fn knowledge_reindex(state: State<'_, Arc<AppState>>) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn knowledge_search(
-    state: State<'_, Arc<AppState>>,
-    query: String,
-) -> Result<Vec<Passage>> {
+pub async fn knowledge_search(state: State<'_, Arc<AppState>>, query: String) -> Result<Found> {
     let (store, root) = (state.store.clone(), state.project_root());
     blocking(move || search(&store, &tervin_core::paths::knowledge_db(), &root, &query)).await
 }
 
-/// `project` is the one the window was showing, as `memory_append` takes it.
+/// `project` is the one the window was showing, as `memory_append` takes it. `settings`
+/// is the project's whole choice: the switch, transcripts and the embedder.
 #[tauri::command]
 pub async fn knowledge_settings_save(
     state: State<'_, Arc<AppState>>,
     project: String,
-    on: bool,
+    settings: KnowledgeSettings,
 ) -> Result<()> {
+    let on = settings.on;
     if project != project_key(&state.project_root()) {
         return Err(CommandError::new(
             "project_changed",
@@ -787,12 +1365,12 @@ pub async fn knowledge_settings_save(
     }
     let inner = state.inner().clone();
     blocking(move || {
-        save_switch(
+        save_settings(
             &inner.store,
             &inner.indexing_text,
             &tervin_core::paths::knowledge_db(),
             &project,
-            on,
+            &settings,
         )
     })
     .await?;

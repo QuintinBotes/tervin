@@ -125,10 +125,12 @@ turn. Tervin passes your prompt and explicit `Attachment`s to the runtime you se
 no scrollback, file contents or environment variables to the prompt. This holds for local
 endpoints too. The table below lists credentials separately, including what Tervin hands an
 ACP agent for an HTTP MCP server.
-One exception was decided by the owner (spec 014, 2026-12-10): with
-*Project files over MCP* switched on in Settings, off by default, `tervin mcp` hands the agent
-that runs it passages of a project's text, for a project whose search you switched on, and
-records each search in the Ledger.
+Two exceptions were decided by the owner (spec 014). With *Project files over MCP* switched on
+in Settings, off by default, `tervin mcp` hands the agent that runs it passages of a project's
+text, for a project whose search you switched on, and records each search in the Ledger
+(2026-12-10). And a project's text goes to the embedder you chose for that project, only after
+you saw a sheet listing the folders sent when the embedder is not on this machine (2026-11-14);
+the row for `local/embeddings.rs` below says what it carries.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,
@@ -143,14 +145,15 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Sixteen, as of this writing, and the test above fails when a seventeenth appears. Ten reach
-something, two of them only ever on this machine. One passes a checked URL to an agent and
+Seventeen, as of this writing, and the test above fails when an eighteenth appears. Eleven
+reach something, two of them only ever on this machine. One passes a checked URL to an agent and
 one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint. Every built-in address in `known_local_endpoints` is on `127.0.0.1`. You can add a remote address. The client follows a redirect only within the address you configured, and refuses one to another host (#611). | On `POST /v1/chat/completions`, your prompt and the text of your attachments. From Describe a command (⇧⌘L), the words you typed in that box and a fixed instruction asking for one line, to the endpoint you chose there, and nothing about the machine. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. Both requests carry the endpoint's bearer token if you configured one. |
+| `agent-runtime/src/local/embeddings.rs` | The embedder you chose for one project in Diagnostics, Project search, on `POST /v1/embeddings`. A model on this machine (a loopback address) is asked once you choose it. A remote one is sent nothing until you have seen the project's folders listed and said yes, and nothing again once a folder you did not see appears, until you say yes to it. It is asked on a reindex and on a search, never at startup or on a timer, and a request that fails is not retried. Same client as `local/mod.rs`. | The model id and the text of that project's passages that have no vector yet, never a Thread's transcript; or the words of one search. The key from the variable you named, where you named one. No path, no project name and no environment. |
 | `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
 | `agent-runtime/src/local/identify.rs` | The configured model endpoint's host and port, using the same client as `local/mod.rs`, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `agent-runtime/src/mcp.rs` | The MCP server URL you configured in `mcp.json` (HTTPS, or HTTP on loopback only). Tervin checks the URL with `reqwest::Url`. The ACP agent connects to the server. | When a session starts or resumes, Tervin passes each enabled HTTP server's name, checked URL and headers over stdio to an ACP agent that declares HTTP MCP support. If you set `bearerTokenEnv`, Tervin adds the token from that variable as a bearer header and omits the server if the token is missing or unusable. The agent decides which MCP requests to send. |
