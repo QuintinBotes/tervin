@@ -98,8 +98,8 @@ one commit; `every_outbound_network_call_site_is_named_and_justified` fails othe
 
 ## Phase 8: Gates
 
-- [ ] T039 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
-- [ ] T040 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` and `docs.claudemd.test.ts` for T003, `ipc.registered.test.ts` for T009, T014, T015, T017, T028, T029, `every_outbound_network_call_site_is_named_and_justified` and `the_production_csp_cannot_reach_off_this_machine` for every outbound task) (SC-002).
+- [x] T039 **Done 2026-12-17:** fmt clean, clippy --workspace --all-targets -D warnings clean, the NUL sweep finds only `markdown.test.ts`, which is meant to. `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+- [x] T040 **Done 2026-12-17 on the tree merged with v3-p4-models:** cargo test --workspace 4969 passed, 0 failed, 3 ignored; vitest 449 files, 6394 tests passed; lint and typecheck clean. `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` and `docs.claudemd.test.ts` for T003, `ipc.registered.test.ts` for T009, T014, T015, T017, T028, T029, `every_outbound_network_call_site_is_named_and_justified` and `the_production_csp_cannot_reach_off_this_machine` for every outbound task) (SC-002).
 - [ ] T041 **Blocked: a real-window check.** Real window, after 048 phase 6: save `GITHUB_TOKEN`'s name and see "set, not tested"; press Test connection and see `Connected` with the repository and the time; switch Slack on for Approval requested and watch one post arrive; sign in against a test issuer and check with `lsof -iTCP -sTCP:LISTEN` that no port is open afterwards. Write what was and was not seen.
 
 ---

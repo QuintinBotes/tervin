@@ -71,3 +71,9 @@ version = 10
 file = "v10.sqlite3"
 commit = "0c232d27"
 reason = "v9.sqlite3 opened by feat-skills' own Store (0c232d27, the first tree stamping 10: the roles.skills step), then the fixture Role saved naming one skill through Store::save_role; checkpointed, WAL as v9."
+
+[[fixture]]
+version = 11
+file = "v11.sqlite3"
+commit = "09a2c2f2"
+reason = "v10.sqlite3 opened by feat-connect-015's own Store (09a2c2f2, the first tree stamping 11: the connect step), then the GitHub connector's variable named FIXTURE_TOKEN and one successful test recorded through Store::save_integration_variable and Store::record_integration_test; checkpointed, WAL as v10."
