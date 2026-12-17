@@ -4412,6 +4412,7 @@ pub fn resolve_request(
     //
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
+    let mut touch_id = false;
     if let Some(request) = pending_request(state, &id) {
         // An answer a once-only request does not take is refused before anyone is asked
         // for a fingerprint: confirming an answer that cannot be put through would ask
@@ -4422,8 +4423,9 @@ pub fn resolve_request(
                 return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
             }
         }
-        if let Some(refusal) = confirm_high_risk(state, &request, &outcome) {
-            return refusal;
+        match confirm_high_risk(state, &request, &outcome) {
+            Ok(confirmed) => touch_id = confirmed,
+            Err(refusal) => return refusal,
         }
     }
 
@@ -4451,6 +4453,7 @@ pub fn resolve_request(
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
                 risk: serde_json::to_string(&request.risk).ok(),
+                detail: touch_id.then(|| TOUCH_ID_CONFIRMED.to_string()),
                 call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
@@ -4583,7 +4586,7 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let recorded = state.recorder.start(move |rows| rows.audit(row));
+            let recorded = state.recorder.start(move |rows| rows.record(row).is_ok());
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
@@ -4593,15 +4596,21 @@ pub fn resolve_request(
                     reason: reason.clone(),
                 },
             );
-            // Delivered already, so whether its row was written changes nothing here.
-            let _ = recorded.wait();
+            // Delivered already, so whether its row was written changes nothing here but
+            // what the window may say about it: "recorded in the audit" only when it was.
+            let recorded = recorded.wait() == Some(true);
             state.blocks.events.approval_answered(
                 request_id,
                 "denied",
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("denied", None, None)
+            return serde_json::json!({
+                "result": "denied",
+                "command": null,
+                "origin": null,
+                "recorded": recorded,
+            });
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The request is gone, answered with an edit; whatever the edit raises is its own.
@@ -4666,10 +4675,14 @@ pub const ONCE_ONLY: &str = "once_only";
 /// forever.
 pub const UNAVAILABLE: &str = "unavailable";
 
+/// The approved `decided` row's detail when the sensor confirmed it (spec 016 E9). An
+/// approved row carries no other detail; `api.ts` holds the same sentence, read only there.
+pub const TOUCH_ID_CONFIRMED: &str = "Confirmed with Touch ID before it was put through.";
+
 /// Ask for a fingerprint where the user has asked to be asked, and refuse the resolution
-/// if one does not arrive.
+/// if one does not arrive. `Ok(true)` is a confirmed fingerprint, `Ok(false)` nothing asked.
 ///
-/// `None` means carry on and `Some(answer)` means stop — and stopping is deliberately the
+/// `Ok` means carry on and `Err(answer)` means stop — and stopping is deliberately the
 /// *only* thing this can do besides nothing. It cannot approve, it cannot deny, and it
 /// cannot record: a security check that could resolve a request in its own right would be
 /// the second decision path that [`resolve_request`] exists to prevent.
@@ -4686,25 +4699,25 @@ fn confirm_high_risk(
     state: &Arc<AppState>,
     request: &ApprovalRequest,
     outcome: &ApprovalOutcome,
-) -> Option<serde_json::Value> {
+) -> std::result::Result<bool, serde_json::Value> {
     use crate::macos::touch_id::{self, Gate, Verdict};
 
     // `touch_id::gate` never asks for a denial, and reading the setting to find that out
     // could hold one up behind whoever has the database.
     if matches!(outcome, ApprovalOutcome::Deny { .. }) {
-        return None;
+        return Ok(false);
     }
 
     match touch_id::gate(&touch_id_requirement(state), request, outcome) {
-        Gate::Proceed => None,
-        Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
+        Gate::Proceed => Ok(false),
+        Gate::Refuse(why) => Err(not_confirmed(UNAVAILABLE, why)),
         Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
-            Verdict::Confirmed => None,
-            Verdict::Refused(why) => Some(not_confirmed(
+            Verdict::Confirmed => Ok(true),
+            Verdict::Refused(why) => Err(not_confirmed(
                 UNCONFIRMED,
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
-            Verdict::Unavailable(why) => Some(not_confirmed(
+            Verdict::Unavailable(why) => Err(not_confirmed(
                 UNAVAILABLE,
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
@@ -7926,6 +7939,92 @@ fn session_for(state: &AppState, thread_id: &str) -> Result<Arc<dyn agent_runtim
         .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))
 }
 
+/// Spec 034 FR-006, `browser_open` there: the person opens a preview from the palette, as
+/// this app's child with a channel to it (044 T008). Nothing an agent can call reaches this.
+/// Answers once the window is up, or with why it could not be.
+#[tauri::command]
+pub async fn preview_open(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<crate::drive::PreviewRow> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        state
+            .previews
+            .open(&address)
+            .map_err(|e| CommandError::new("preview", e))
+    })
+    .await
+}
+
+/// The previews this app opened, and who is driving each.
+#[tauri::command]
+pub fn drive_list(state: State<'_, Arc<AppState>>) -> Vec<crate::drive::PreviewRow> {
+    state.previews.list()
+}
+
+/// Whether a Thread is one this Tervin launched and is running now: the one test of who may
+/// be granted a session and whose session stands (D8).
+fn thread_is_running(state: &AppState, thread_id: &str) -> bool {
+    let id = ThreadId::from_external(thread_id.to_string());
+    state
+        .threads
+        .read()
+        .get(&id)
+        .is_some_and(|thread| thread.session.is_running())
+}
+
+/// End the sessions whose Thread has stopped or that have sat idle (D9). Called on a timer
+/// the app starts, so it does not wait for the window to look.
+pub fn drive_sweep(state: &AppState) {
+    state.previews.sweep(
+        |thread| thread_is_running(state, thread),
+        crate::drive::IDLE_END,
+    );
+}
+
+/// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
+/// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
+/// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
+/// records it before it takes effect, and refuses it if it cannot (D10).
+#[tauri::command]
+pub async fn drive_grant(
+    state: State<'_, Arc<AppState>>,
+    preview_id: u64,
+    thread_id: String,
+) -> Result<crate::drive::PreviewRow> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let running = thread_is_running(&state, &thread_id);
+        // A Thread this Tervin launched and is running: its name is Tervin's to give.
+        let name = state
+            .threads
+            .read()
+            .get(&ThreadId::from_external(thread_id.clone()))
+            .filter(|_| running)
+            .map(|thread| {
+                let short: String = thread_id.chars().take(8).collect();
+                format!("{} · Thread {short}", thread.identity.display_name)
+            })
+            .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
+        state
+            .previews
+            .grant_session(preview_id, &thread_id, &name)
+            .map_err(|e| CommandError::new("drive", e))
+    })
+    .await
+}
+
+/// The person's Stop in the main window: the session ends and the preview closes (D9).
+/// `drive.rs` records the end, and never holds Stop back for want of the row.
+#[tauri::command]
+pub fn drive_stop(state: State<'_, Arc<AppState>>, preview_id: u64) -> Result<()> {
+    state
+        .previews
+        .stop(preview_id, "the person, in the main window")
+        .map_err(|e| CommandError::new("drive", e))
+}
+
 #[derive(Debug, Serialize)]
 pub struct ThreadInfo {
     pub thread_id: String,
@@ -7996,6 +8095,8 @@ pub async fn thread_events(
 pub async fn thread_handoff(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
+    ask_of_next: Option<String>,
+    left_out: Option<Vec<String>>,
 ) -> Result<HandoffResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
@@ -8005,7 +8106,17 @@ pub async fn thread_handoff(
         let started_as = running.identity.display_name.clone();
         names.insert(running.runtime_id.clone(), started_as);
     }
-    blocking(move || prepare_handoff(&state.store, &state.handoff_snapshots, &id, &names)).await
+    blocking(move || {
+        prepare_handoff_with(
+            &state.store,
+            &state.handoff_snapshots,
+            &id,
+            &names,
+            ask_of_next.as_deref(),
+            &left_out.unwrap_or_default(),
+        )
+    })
+    .await
 }
 
 /// How many of a Thread's events a packet is built from.
@@ -8031,6 +8142,27 @@ pub fn prepare_handoff(
     id: &ThreadId,
     names: &std::collections::HashMap<String, String>,
 ) -> Result<HandoffResponse> {
+    prepare_handoff_with(store, snapshots, id, names, None, &[])
+}
+
+/// [`prepare_handoff`] with the person's ask of the next agent, in place of the one Tervin
+/// proposes, and lines they typed for `## Left out`.
+pub fn prepare_handoff_with(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+    ask_of_next: Option<&str>,
+    left_out: &[String],
+) -> Result<HandoffResponse> {
+    if ask_of_next.is_some_and(|ask| {
+        ask.trim().is_empty() || ask.chars().count() > agent_runtime::handoff::MAX_ASK
+    }) {
+        return Err(CommandError::new(
+            "packet_blank_ask",
+            "Write one instruction for the next agent.",
+        ));
+    }
     let mut held = snapshots.guard();
     let no_record = || {
         CommandError::new(
@@ -8054,6 +8186,17 @@ pub fn prepare_handoff(
         }
     }
     let mut bundle = agent_runtime::ContextBundle::from_events(&events);
+    if let Some(ask) = ask_of_next {
+        bundle.ask_of_next = ask.trim().to_string();
+    }
+    // After the steps Tervin found in flight, which Stint's rule names first.
+    bundle.left_out.extend(
+        left_out
+            .iter()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .map(str::to_string),
+    );
     let unreadable = rows_read - events.len();
     let beyond = stored - rows_read;
     for line in [
@@ -8400,10 +8543,28 @@ pub async fn deliver_handoff(
         .chars()
         .count()
         .div_ceil(agent_runtime::handoff::CHARS_PER_TOKEN);
+    let sent_sha256 = crate::handoff_snapshots::sha256_hex(&text);
+    let to_runtime = identity.display_name.clone();
     match session.send_input(text, Vec::new()).await {
         Ok(sent) => {
             taken.spend();
             let mut receipt_problem = None;
+            if sent.handed_over {
+                if let Err(e) = record_handoff_run(
+                    store,
+                    &from_thread,
+                    to_thread,
+                    &sent.prompt_event,
+                    &to_runtime,
+                    &sent_sha256,
+                    edited,
+                ) {
+                    receipt_problem = Some(format!(
+                        "The packet was handed over, but Tervin could not write it to the ledger \
+                         ({e})."
+                    ));
+                }
+            }
             let receipt = if sent.handed_over {
                 let event = tervin_core::TervinEvent::new(
                     identity,
@@ -8419,10 +8580,14 @@ pub async fn deliver_handoff(
                 match store.append_event(&event, None) {
                     Ok(()) => Some(event),
                     Err(e) => {
-                        receipt_problem = Some(format!(
+                        let said = format!(
                             "The packet was handed over, but Tervin could not save the record of \
                              it ({e}), so this Thread will not show it as a packet Tervin built."
-                        ));
+                        );
+                        receipt_problem = Some(match receipt_problem.take() {
+                            Some(earlier) => format!("{earlier} {said}"),
+                            None => said,
+                        });
                         None
                     }
                 }
@@ -8466,6 +8631,71 @@ pub async fn deliver_handoff(
             }
         }
     }
+}
+
+/// The ninth moment in `ledger.rs`'s header: a packet a person sent reached an agent. Written
+/// only once the adapter handed the bytes over, as the receipt is, and filed under the receiving
+/// Thread, whose events hold the receipt the trace draws.
+fn record_handoff_run(
+    store: &block_engine::Store,
+    from_thread: &ThreadId,
+    to_thread: &ThreadId,
+    prompt_event: &tervin_core::EventId,
+    to_runtime: &str,
+    sent_sha256: &str,
+    edited: bool,
+) -> std::result::Result<(), String> {
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+    let at = tervin_core::now();
+    let from = store.get_thread(from_thread).ok().flatten();
+    let to = store.get_thread(to_thread).ok().flatten();
+    let role = |t: &Option<tervin_core::thread::Thread>| {
+        t.as_ref()
+            .and_then(|t| t.role.as_ref())
+            .map(|r| r.name.clone())
+    };
+    let intent = serde_json::json!({
+        "kind": "handoff",
+        "from_thread": from_thread,
+        "to_thread": to_thread,
+        // The prompt the receipt names: a Thread given several packets has a receipt for each,
+        // and a trace draws each one's row from its own Run.
+        "prompt_event_id": prompt_event,
+        "bundle_sha256": sent_sha256,
+        "edited": edited,
+        "from_runtime": from.as_ref().map(|t| t.agent.display_name.clone()),
+        "to_runtime": to_runtime,
+        "from_role": role(&from),
+        "to_role": role(&to),
+    })
+    .to_string();
+    let run = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        // The person who pressed Launch or Send in the handoff window.
+        actor: Actor::Human,
+        intent,
+        cwd: to.as_ref().map(|t| t.cwd.clone()).unwrap_or_default(),
+        repo_root: None,
+        worktree: None,
+        branch: None,
+        // The moment the bytes were handed over, which is the outcome this row records.
+        started_at: at,
+        ended_at: at,
+        exit_code: None,
+        outcome: Outcome::Ok,
+        // No rule is asked about a person's own press.
+        gate: Gate::Ungated,
+        thread_id: Some(to_thread.clone()),
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+    };
+    store
+        .append_run(&run)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Search past prompts and agent replies.
@@ -8744,6 +8974,14 @@ pub struct ShellEnvironment {
     /// answers is "which build am I running", which somebody who compiled this tree
     /// themselves has no other way to ask.
     pub version: String,
+}
+
+/// Whether the daemon answers now (spec 016 E7). Read-only, on a connection of its own:
+/// [`crate::state::probe_daemon`]. A window that owns its own PTYs answers `no_daemon`.
+#[tauri::command]
+pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::state::DaemonStatus> {
+    let shared = state.inner().clone();
+    blocking(move || Ok(shared.terminals.daemon_status())).await
 }
 
 #[tauri::command]

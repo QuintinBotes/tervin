@@ -28,6 +28,7 @@ import {
 } from "../../design/tervin/Agents";
 import { SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
+import { Previews } from "./Previews";
 import { useAgents } from "./useAgents";
 
 /**
@@ -163,6 +164,8 @@ export function AgentsSurface() {
               <AgentGroup rows={agents.finished} label={t("agents.group.finished")} />
             </>
           )}
+
+          <Previews />
 
             {/* Below the agents and outside their table. The heading over those rows says
                 agent, and an index walk is not one: a task has no runtime, no conversation

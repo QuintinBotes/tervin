@@ -115,6 +115,10 @@ pub const WORD_PREVIEW: &str = "preview";
 pub const VERB_PREVIEW_OPEN: &str = "open";
 /// One more address the page may reach, for that window only.
 pub const ALSO_FLAG: &str = "--also";
+/// The descriptor the main app's channel arrives on (spec 044). Not in the usage: only the
+/// app passes it, with a socket made for that one child, and a number typed at a prompt
+/// names no such socket.
+pub const CONTROL_FD_FLAG: &str = "--control-fd";
 
 /// The word that says which agent a task would go to, and starts it; `route_cli.rs`
 /// dispatches on it (spec 002).

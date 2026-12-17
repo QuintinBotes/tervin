@@ -535,6 +535,9 @@ export const STRINGS = {
   "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
+  "ledger.row.seal": "Row {seq}, seal {hash}",
+  "ledger.intact.head":
+    "The last row walked is row {seq}, seal {hash}. Rows cut from the end together with the ledger's record of its end could not be told from here.",
   "ledger.broken":
     "Row {seq} does not agree: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
   "ledger.unsealable":
@@ -1214,7 +1217,7 @@ export const STRINGS = {
   "thread.briefing.undrawn": "{n} more, listed in the briefing below.",
   "thread.briefing.notPredictive":
     "None of this says the next agent will be stopped as well; the briefing asks it not to retry them without asking you.",
-  "thread.briefing.omissions": "Left out: {list}.",
+  "thread.briefing.omissions": "Not included: {list}.",
   "thread.briefing.carried":
     " {n, plural, one {One refusal} other {# refusals}} in it came from {who}, before this Thread.",
   "thread.briefing.carriedAgents": "{n} agents that held it earlier",
@@ -1250,6 +1253,11 @@ export const STRINGS = {
   "handoff.target": "Send it to",
   "handoff.target.launch": "A new Thread on {name}",
   "handoff.target.thread": "{title}, already running",
+  "handoff.ask": "Ask of next",
+  "handoff.askBlank": "Write one instruction for the next agent.",
+  "handoff.leftOut": "Left out: one line each, after any step Tervin found still in flight",
+  "handoff.preparing": "Preparing the packet again with your changes.",
+  "handoff.lockedByEdit": "The text has been edited, so change the ask and what was left out in the text itself.",
   "handoff.launch": "Launch",
   "handoff.send": "Send",
   "handoff.cancel": "Cancel",
@@ -1264,7 +1272,7 @@ export const STRINGS = {
   "handoff.noDestination": "No agent profile is configured and no running Thread can take a prompt.",
   "handoff.estimate": "about {n} tokens of 2,000",
   "handoff.estimate.cut": "about {n} tokens of 2,000; cut: {cuts}",
-  "handoff.over": "over the ceiling by about {n} tokens; refusals, tests, the carried history and what was left out are never cut",
+  "handoff.over": "over the ceiling by about {n} tokens; refusals, tests, the carried history, what was left out and the ask of next are never cut",
   "handoff.newThread": "a new Thread",
   "handoff.thatThread": "that Thread",
   "handoff.sent.unedited": "Handed the packet to {where}, unedited. Whether it read it is the agent's to report.",
@@ -2707,12 +2715,23 @@ export const STRINGS = {
   "glyph.connected": "Connected",
   "glyph.ownedHere": "Owned by this window",
   "glyph.lost": "Lost",
+  "glyph.unreachable": "Not reachable",
   "diagnostics.daemon": "Daemon",
   "diagnostics.daemon.connected":
     "The daemon at {socket} holds this window's panes, so they outlive a restart of the window.",
   "diagnostics.daemon.window": "This window holds its own panes: {reason}",
   "diagnostics.daemon.lost":
     "This window cannot reach the daemon: {reason}. It does not know whether the processes in those panes are still running.",
+  "diagnostics.daemon.asking": "Asking the daemon at {socket} for its panes.",
+  "diagnostics.daemon.unreachable": "The daemon at {socket} did not answer this window: {reason}",
+  "diagnostics.daemon.notAttached":
+    "{n, plural, one {# pane is} other {# panes are}} alive in the daemon and not attached by this window.",
+  "diagnostics.renderer": "Renderer",
+  "diagnostics.renderer.none": "No pane is drawing yet.",
+  "diagnostics.renderer.fellBack": "Switched to {to} after a run stopped responding.",
+  "diagnostics.renderer.idle": "Idle, nothing to measure.",
+  "diagnostics.renderer.frames": "{n, plural, one {# frame} other {# frames}} in the last second, {late} late.",
+  "diagnostics.renderer.panes": "{n, plural, one {# pane} other {# panes}} in this window.",
   "diagnostics.daemon.pending": "The environment has not answered yet, so nothing is said about who holds the panes.",
   "diagnostics.index": "File index",
   "diagnostics.index.held":

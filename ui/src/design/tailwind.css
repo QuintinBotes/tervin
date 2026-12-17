@@ -38,6 +38,7 @@
 @source "../surfaces/board/NewTask.tsx";
 @source "../surfaces/board/SendBack.tsx";
 @source "../surfaces/agents/AgentsSurface.tsx";
+@source "../surfaces/agents/Previews.tsx";
 @source "../main.tsx";
 @source "../surfaces/terminal/ThreadsColumn.tsx";
 @source "../surfaces/terminal/Dock.tsx";

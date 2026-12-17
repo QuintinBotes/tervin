@@ -28,9 +28,8 @@ fn a_sealed_run_keeps_its_original_cost_bytes_and_digest() {
             row.hash,
             "e99e77418279e3c558bb0026546dcc605c1658e40633bc29e4b2bcbe7760080b"
         );
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 6 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 6)
         );
         let snapshot: CostSnapshot = serde_json::from_str(stored).unwrap();
         assert_eq!(snapshot.total_cost_usd, Some(0.12));

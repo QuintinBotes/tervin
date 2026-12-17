@@ -2599,10 +2599,14 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
                 s.pushNotice(t("handoff.prepareSuperseded", { title: thread.title }));
                 return;
               }
+              const builtWith = { ask: handoff.bundle.ask_of_next ?? "", leftOut: "" };
               s.setHandoffWindow({
                 handoff,
                 from: { id: thread.id, title: thread.title },
                 text: handoff.prompt,
+                ...builtWith,
+                askOwn: false,
+                builtWith,
                 target: null,
                 sending: false,
                 problem: null,
@@ -2631,13 +2635,16 @@ const tokensOf = (text: string) => Math.ceil([...text].length / 4);
 /** The ceiling the host cuts a packet to, in estimated tokens. */
 const PACKET_CEILING_TOKENS = 2_000;
 
+const HANDOFF_FIELD =
+  "block w-full rounded-md border border-input bg-transparent px-2.5 py-2 font-mono text-xs text-foreground outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
 /**
  * The handoff window: the whole packet, the record beside it, and one press that sends it.
  *
  * The packet is named to the host by the id `thread_handoff` issued and nothing else; whether
- * it was edited is the host's measurement, and the receipt is the host's to write. This window
- * calls `threadHandoffSend` and no other command, so nothing is attached and no `@path` is
- * expanded: the box is every byte that goes.
+ * it was edited is the host's measurement, and the receipt is the host's to write. The ask
+ * and unfinished work must reach the box before the press because `threadHandoffSend` sends
+ * exactly its contents, with nothing attached and no `@path` expanded.
  *
  * A failed send keeps the text exactly as edited. Whether the button stays live is the host's
  * answer, not this window's guess: a packet that may have gone, or has expired, is used up and
@@ -2653,15 +2660,61 @@ function HandoffModal({
   returnFocusTo: HTMLElement | null;
 }) {
   const s = useWorkspace();
-  const { handoff, from, text, sending, problem } = win;
+  const { handoff, from, text, ask, askOwn, leftOut, builtWith, sending, problem } = win;
   const snapshot = handoff.snapshot_id;
+  const edited = text !== handoff.prompt;
+  const askBlank = !edited && ask.trim() === "";
+  const needsRebuild = !edited && (ask !== builtWith.ask || leftOut !== builtWith.leftOut);
 
   // Every write goes to the window it came from and no other: an answer that arrives after
   // this window was replaced by a newer packet must not touch the newer one.
-  const update = (change: Partial<HandoffWindow>) => {
-    const current = useWorkspace.getState().handoffWindow;
-    if (current?.handoff.snapshot_id === snapshot) s.setHandoffWindow({ ...current, ...change });
-  };
+  const update = useCallback(
+    (change: Partial<HandoffWindow>) => {
+      const { handoffWindow: current, setHandoffWindow } = useWorkspace.getState();
+      if (current?.handoff.snapshot_id === snapshot) setHandoffWindow({ ...current, ...change });
+    },
+    [snapshot],
+  );
+
+  useEffect(() => {
+    if (!open || sending || askBlank || !needsRebuild) return;
+    const handle = setTimeout(() => {
+      const lines = leftOut.split("\n").map((line) => line.trim()).filter(Boolean);
+      // An answer is this request's only while nothing moved since it left: the fields are
+      // still what it was asked with, no send began, the box is unedited, and no send has
+      // used the packet up. Anything else would put a packet on screen nobody asked for.
+      const stillAsked = () => {
+        const current = useWorkspace.getState().handoffWindow;
+        return (
+          current?.handoff.snapshot_id === snapshot &&
+          !current.sending &&
+          current.text === current.handoff.prompt &&
+          !current.problem?.packetGone &&
+          current.leftOut === leftOut &&
+          (!askOwn || current.ask === ask)
+        );
+      };
+      void api
+        // An ask nobody wrote is the host's to propose again from the Thread as it is now.
+        .threadHandoff(from.id, askOwn ? ask : undefined, lines)
+        .then((handoff) => {
+          if (!stillAsked()) return;
+          const built = askOwn ? ask : handoff.bundle.ask_of_next;
+          update({
+            handoff,
+            text: handoff.prompt,
+            ask: built,
+            builtWith: { ask: built, leftOut },
+            problem: null,
+          });
+        })
+        .catch((e: unknown) => {
+          if (stillAsked()) update({ problem: { message: describeError(e), packetGone: false } });
+        });
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [open, sending, askBlank, needsRebuild, from.id, ask, askOwn, leftOut, snapshot, update]);
+
   // Whether this is still the open window: false once it has been closed, or replaced by a
   // newer packet, including during the closing animation, when it is still drawn.
   const current = () =>
@@ -2731,13 +2784,17 @@ function HandoffModal({
     ? t("handoff.sending")
     : text.trim() === ""
       ? t("handoff.empty")
-      : problem?.packetGone
-        ? t("handoff.usedUp")
-        : chosenGone
-          ? t("handoff.destinationGone")
-          : destination === null
-            ? t("handoff.noDestination")
-            : null;
+      : askBlank
+        ? t("handoff.askBlank")
+        : needsRebuild
+          ? t("handoff.preparing")
+          : problem?.packetGone
+            ? t("handoff.usedUp")
+            : chosenGone
+              ? t("handoff.destinationGone")
+              : destination === null
+                ? t("handoff.noDestination")
+                : null;
 
   const send = () => {
     // A window dismissed or replaced sends nothing, even while it is still animating out.
@@ -2860,14 +2917,39 @@ function HandoffModal({
               </Select>
             </label>
           )}
+          <label className={cn(META, "flex flex-col gap-1")}>
+            {t("handoff.ask")}
+            <input
+              data-testid="handoff-ask"
+              className={HANDOFF_FIELD}
+              value={ask}
+              maxLength={400}
+              readOnly={sending || edited}
+              onChange={(e) => update({ ask: e.target.value, askOwn: true })}
+            />
+          </label>
+          <label className={cn(META, "flex flex-col gap-1")}>
+            {t("handoff.leftOut")}
+            <textarea
+              data-testid="handoff-left-out"
+              className={cn(HANDOFF_FIELD, "resize-y")}
+              rows={3}
+              value={leftOut}
+              readOnly={sending || edited}
+              onChange={(e) => update({ leftOut: e.target.value })}
+            />
+          </label>
+          {edited && <p className={META}>{t("handoff.lockedByEdit")}</p>}
           <textarea
             data-testid="handoff-text"
-            className="block w-full resize-y rounded-md border border-input bg-transparent px-2.5 py-2 font-mono text-xs text-foreground outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            className={cn(HANDOFF_FIELD, "resize-y")}
             aria-label={t("handoff.text")}
             spellCheck={false}
             rows={16}
             value={text}
-            readOnly={sending}
+            // Also while a change to the ask or the left-out lines is being built in: an edit
+            // then would keep the change out of the packet while the field still showed it.
+            readOnly={sending || needsRebuild}
             onChange={(e) => update({ text: e.target.value })}
           />
           <div className={META} data-testid="handoff-estimate">
