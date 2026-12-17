@@ -350,6 +350,9 @@ pub enum MoveActor {
     /// A board rule moving a card after the change that fired it (spec 012, US6). Never
     /// a person, so a rule's move never reads as a drag somebody made.
     Automation { rule_id: String },
+    /// A tool outside Tervin that moved the card by its own report, such as `orbit` (spec 018).
+    /// Never a person and never an agent Tervin ran, so its moves never read as either.
+    External { tool: String },
     /// A kind this build has never heard of, kept as it was found.
     ///
     /// A row written by a later build names an actor this one cannot classify. Reading
@@ -375,6 +378,7 @@ impl MoveActor {
             Self::Verdict { .. } => "verdict",
             Self::Agent { .. } => "agent",
             Self::Automation { .. } => "automation",
+            Self::External { .. } => "external",
             Self::Unknown { stored_kind, .. } => stored_kind,
         }
     }
@@ -395,6 +399,7 @@ impl MoveActor {
             },
             Self::Agent { runtime_id } => runtime_id,
             Self::Automation { rule_id } => rule_id,
+            Self::External { tool } => tool,
             Self::Unknown { stored_name, .. } => stored_name,
         }
     }
@@ -428,6 +433,9 @@ impl MoveActor {
             },
             "automation" => Self::Automation {
                 rule_id: name.to_string(),
+            },
+            "external" => Self::External {
+                tool: name.to_string(),
             },
             other => Self::Unknown {
                 stored_kind: other.to_string(),
@@ -757,6 +765,31 @@ mod tests {
             let restored = MoveActor::from_columns(actor.kind(), actor.name());
             assert_eq!(restored, actor);
         }
+    }
+
+    #[test]
+    fn an_external_actor_round_trips_through_its_two_columns() {
+        let actor = MoveActor::External {
+            tool: "orbit".to_string(),
+        };
+        assert_eq!((actor.kind(), actor.name()), ("external", "orbit"));
+        assert_eq!(MoveActor::from_columns("external", "orbit"), actor);
+    }
+
+    #[test]
+    fn an_older_reader_of_actor_kind_external_gets_unknown_with_both_columns_kept() {
+        // A build from before `External` knew these five kinds and read any other through its
+        // `Unknown` arm, keeping both columns; so the kind written must be none of them.
+        let actor = MoveActor::External {
+            tool: "orbit".to_string(),
+        };
+        let older = ["person", "spec_approval", "verdict", "agent", "automation"];
+        assert!(!older.contains(&actor.kind()));
+        let unknown = MoveActor::Unknown {
+            stored_kind: actor.kind().to_string(),
+            stored_name: actor.name().to_string(),
+        };
+        assert_eq!((unknown.kind(), unknown.name()), ("external", "orbit"));
     }
 
     #[test]
