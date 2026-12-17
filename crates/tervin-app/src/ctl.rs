@@ -673,6 +673,69 @@ pub fn open_tab_emitter(app: tauri::AppHandle) -> OpenTab {
     })
 }
 
+/// A JSON value in which no object gives a key twice: `Value` keeps the last, and the line is
+/// parsed into one before the request is read from it.
+struct Once(Value);
+
+impl<'de> Deserialize<'de> for Once {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Once;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON value")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Once, A::Error> {
+                let mut fields = serde_json::Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if fields.contains_key(&key) {
+                        return Err(serde::de::Error::custom(format_args!(
+                            "duplicate field `{key}`"
+                        )));
+                    }
+                    let Once(value) = map.next_value()?;
+                    fields.insert(key, value);
+                }
+                Ok(Once(Value::Object(fields)))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Once, A::Error> {
+                let mut items = Vec::new();
+                while let Some(Once(item)) = seq.next_element()? {
+                    items.push(item);
+                }
+                Ok(Once(Value::Array(items)))
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Once, E> {
+                Ok(Once(Value::Bool(v)))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Once, E> {
+                Ok(Once(
+                    serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number),
+                ))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Once, E> {
+                Ok(Once(Value::String(v.into())))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Once, E> {
+                Ok(Once(Value::String(v)))
+            }
+            fn visit_unit<E>(self) -> Result<Once, E> {
+                Ok(Once(Value::Null))
+            }
+            fn visit_none<E>(self) -> Result<Once, E> {
+                Ok(Once(Value::Null))
+            }
+        }
+        d.deserialize_any(Visit)
+    }
+}
+
 /// A request line, as the wire carries it.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "verb", rename_all = "kebab-case")]
@@ -1024,7 +1087,9 @@ fn sidecar_origin(deps: &CtlDeps) -> String {
         .as_ref()
         .map(|(name, _)| name.as_str())
         .unwrap_or_default();
-    format!("origin: started by Tervin as sidecar “{name}”; the request carried that launch's nonce")
+    format!(
+        "origin: started by Tervin as sidecar “{name}”; the request carried that launch's nonce"
+    )
 }
 
 pub(crate) fn admit(
@@ -1170,7 +1235,9 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         // the fourth origin the access mode admits (spec 040 T033), "started by Tervin as sidecar
         // <name>". A nonce that is not live, or not a string, is refused whole before any verb and
         // never falls back to the parent-chain walk, so it cannot read as a self-report.
-        let mut line = serde_json::from_str::<Value>(text);
+        // Read through `Once`, so a field given twice is refused here as the derived requests refuse
+        // it, rather than the map keeping the last one.
+        let mut line = serde_json::from_str::<Once>(text).map(|once| once.0);
         let nonce = line
             .as_mut()
             .ok()
@@ -1188,7 +1255,10 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                 }
             },
             Some(_) => {
-                if respond(&mut write, &error("`nonce` is a string.")).await.is_err() {
+                if respond(&mut write, &error("`nonce` is a string."))
+                    .await
+                    .is_err()
+                {
                     return;
                 }
                 continue;
@@ -1204,11 +1274,9 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             Some(theirs) => Ok(sidecar_origin(theirs)),
             None => {
                 let judging = deps.clone();
-                tokio::task::spawn_blocking(move || {
-                    admit(&judging, &|| crate::peer::peer_pid(fd))
-                })
-                .await
-                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
+                tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
+                    .await
+                    .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
             }
         };
         let origin = match origin {
@@ -1225,11 +1293,12 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
             // admitted only because it was wide ends when the mode is narrowed; one a sidecar's
-            // nonce admitted ends when that launch does.
+            // nonce admitted ends, at its next event, once that launch has.
             Ok(Request::Watch) => {
                 let judging = deps.clone();
                 // The fd stays this connection's for as long as the watch is served.
-                let still: Arc<dyn Fn() -> bool + Send + Sync> = if judging.nonces.sidecar.is_some() {
+                let still: Arc<dyn Fn() -> bool + Send + Sync> = if judging.nonces.sidecar.is_some()
+                {
                     Arc::new(move || judging.nonces.retired().is_none())
                 } else {
                     Arc::new(move || admit(&judging, &|| crate::peer::peer_pid(fd)).is_ok())
@@ -1898,7 +1967,10 @@ pub(crate) fn audit_pair(
 /// acting request an admitted caller makes leaves its two rows (SC-002), the one naming no pane
 /// Tervin has included, so the origin of each is on record.
 pub(crate) fn refused_unread(deps: &CtlDeps, tool: &str, action: &str, why: String) -> Value {
-    let actor = ActionContext::external(tool, (deps.project_root)().display().to_string()).actor;
+    // Through the context, so a request a live nonce carried is the sidecar's, not its `tool`.
+    let actor = deps
+        .context(tool, (deps.project_root)().display().to_string())
+        .actor;
     audit(deps, &actor, action, "denied", &why);
     error(why)
 }

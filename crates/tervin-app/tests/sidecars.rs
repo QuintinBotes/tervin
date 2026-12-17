@@ -178,7 +178,12 @@ impl Client {
     }
 
     fn call(&mut self, request: Value) -> Value {
-        let mut line = request.to_string();
+        self.call_raw(&request.to_string())
+    }
+
+    /// A line as written, for what a `Value` cannot hold (a field given twice).
+    fn call_raw(&mut self, line: &str) -> Value {
+        let mut line = line.to_string();
         line.push('\n');
         self.write
             .write_all(line.as_bytes())
@@ -1591,10 +1596,61 @@ fn a_sidecar_passes_the_default_access_mode_by_its_nonce_and_the_audit_says_so()
         .expect("a requested row");
     assert_eq!(requested.actor, "sidecar “speaks”");
     let origin = requested.detail.as_deref().unwrap_or_default();
-    assert!(origin.contains("started by Tervin as sidecar “speaks”"), "{origin}");
+    assert!(
+        origin.contains("started by Tervin as sidecar “speaks”"),
+        "{origin}"
+    );
 
     // A nonce that is not live is refused before any walk, never read as a self-report.
     let dead = client.call(json!({ "verb": "list-panes", "nonce": "0".repeat(64) }));
-    assert!(dead["error"].as_str().unwrap_or_default().contains("nonce"), "{dead}");
+    assert!(
+        dead["error"].as_str().unwrap_or_default().contains("nonce"),
+        "{dead}"
+    );
+    project.reap();
+}
+
+// Review round 3: the nonce is read off a parsed copy, so the request itself must still be read
+// from the line as written, where a field given twice is refused rather than the last one kept.
+#[test]
+fn a_request_giving_a_field_twice_is_refused_with_or_without_a_nonce() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, _output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+    let line = format!(
+        r#"{{"verb":"send-text","pane_id":"{pane}","text":"echo twice","submit":false,"submit":true,"nonce":"{nonce}"}}"#
+    );
+    let reply = client.call_raw(&line);
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("duplicate field"),
+        "{reply}"
+    );
+    project.reap();
+}
+
+// Review round 3: a refused acting request a live nonce carried is the sidecar's, not the name
+// it wrote in `tool`.
+#[test]
+fn an_unreadable_acting_request_with_a_live_nonce_is_recorded_as_the_sidecar() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": "gone", "text": "hello", "tool": "other",
+        "submit": "not a bool", "nonce": nonce,
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let rows = project
+        .state
+        .store
+        .recent_audit(50)
+        .expect("could not read the audit table");
+    let actors: Vec<&str> = rows.iter().map(|r| r.actor.as_str()).collect();
+    assert!(actors.contains(&"sidecar “speaks”"), "{actors:?}");
+    assert!(!actors.iter().any(|a| a.contains("other")), "{actors:?}");
     project.reap();
 }
