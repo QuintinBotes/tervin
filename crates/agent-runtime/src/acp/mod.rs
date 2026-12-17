@@ -3296,7 +3296,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 );
             }
             let _ = reaped_tx.send(Some(reaped));
-            let _ = exit_tx.send(Some(info));
 
             // A process that left a child holding its pipes has exited without
             // closing them; the readers get a bounded wait, and a buffer they did not
@@ -3323,6 +3322,9 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 whole && !truncated,
             );
             shared.emit(events);
+            // Only now does the agent hear the exit: a turn it ends on hearing it then
+            // cannot complete before the command does in the timeline.
+            let _ = exit_tx.send(Some(info));
         });
     }
 

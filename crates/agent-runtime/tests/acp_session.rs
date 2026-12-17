@@ -2010,6 +2010,11 @@ async fn tervin_runs_commands_for_the_agent_and_reports_the_real_exit_status() {
         seen.contains(&"command.output"),
         "the output belongs in the timeline: {seen:?}"
     );
+    let at = |kind: &str| seen.iter().position(|k| *k == kind).unwrap();
+    assert!(
+        at("command.completed") < at("thread.completed"),
+        "the command completes before the turn that ran it: {seen:?}"
+    );
 
     let completed = events
         .iter()
