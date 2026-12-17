@@ -1136,7 +1136,8 @@ function writeSummary(args, started, endpoint, exit) {
 
 /** The JSON files the WebdriverIO reporter leaves, one per spec, in a stable order. */
 function wdioReports() {
-  const dir = path.join(repoRoot, "artifacts", "e2e", "warden");
+  // WARDEN_E2E_REPORTS lets a test name an empty folder instead of this checkout's own.
+  const dir = process.env.WARDEN_E2E_REPORTS || path.join(repoRoot, "artifacts", "e2e", "warden");
   try {
     return fs
       .readdirSync(dir)

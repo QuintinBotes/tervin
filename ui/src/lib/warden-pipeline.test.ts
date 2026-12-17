@@ -482,7 +482,8 @@ function summary(out: string): Summary {
 describe("run.json, the step summary a Run's trace reads", () => {
   it("a_run_writes_its_step_summary_beside_its_logs", () => {
     const out = temporary();
-    const ran = run(["--suite", "convert", "--warden", fakeWarden([])], {}, out);
+    // An empty report folder, so the result does not depend on an e2e lane run in this checkout.
+    const ran = run(["--suite", "convert", "--warden", fakeWarden([])], { WARDEN_E2E_REPORTS: temporary() }, out);
 
     expect(ran.status, ran.output).toBe(1);
     const written = summary(out);
