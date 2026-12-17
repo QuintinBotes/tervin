@@ -220,7 +220,9 @@
  *   --path      a file path in terminal output (`terminal/pathdecorations.ts`), the one
  *               accent-as-text the interface draws; the same cyan in both themes.
  *   --activity  the tab strip's mark for a command running in a tab that is not in front
- *               (`[…]`, `.tone-teal`), with its word in the tab's name.
+ *               (`[…]`, `.tone-teal`), with its word in the tab's name; and the `handoff`
+ *               tag on a Run's trace (`design/tervin/Runs.tsx`), whose violet the design
+ *               draws there (D:1353).
  *
  * Moving either onto `--primary` is a decision about the design, not a removal, and it
  * would change Main, Wide and ApprovalLight.

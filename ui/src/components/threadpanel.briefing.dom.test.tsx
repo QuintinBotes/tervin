@@ -73,6 +73,8 @@ function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
     tokens_estimate: 0,
     over_ceiling_by: null,
     received_from_tervin: null,
+    left_out: [],
+    ask_of_next: "Continue from where it got to.",
     ...over,
   };
 }

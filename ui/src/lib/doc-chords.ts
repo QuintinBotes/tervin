@@ -90,8 +90,8 @@ export function chordsPrinted(markdown: string): PrintedChord[] {
  *
  * ## Why `where: "none"` is not in here
  *
- * Being in `DEFAULT_BINDINGS` is not the same as doing something. Four defaults reach no
- * handler at all — `search.next`, `search.prev`, `agent.approve` and `agent.mode`, each
+ * Being in `DEFAULT_BINDINGS` is not the same as doing something. Three defaults reach no
+ * handler at all — `search.next`, `search.prev` and `agent.mode`, each
  * carrying its own sentence in `ACTION_STATUS` about why — and they are listed so they
  * stay rebindable in Settings and print their reason on the reference sheet rather than
  * vanishing from it. The first version of this function counted them as bound, which

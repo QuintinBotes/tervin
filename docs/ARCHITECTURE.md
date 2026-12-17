@@ -2448,15 +2448,16 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are eight
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are nine
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
 audit rows; a call the host refused, Tervin denied or nobody answered gets no second Run), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
-ending or being refused, a notes file written by a person's press, and a Proofmesh verification
-recipe approved and run by a person's press.
+ending or being refused, a notes file written by a person's press, a Proofmesh verification
+recipe approved and run by a person's press, and a handoff packet a person's press handed to an
+agent (spec 028; no row for a send that was refused, failed, possibly sent or only queued).
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

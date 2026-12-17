@@ -16,6 +16,9 @@ import { useWorkspace } from "../../lib/store";
 import { formatElapsed } from "../../lib/time";
 import { event, sealedRun, task, thread } from "./fleet.fixture";
 import { useFleet } from "./useFleet";
+import { render } from "@testing-library/react";
+import { createElement } from "react";
+import { Dock } from "../terminal/Dock";
 
 beforeEach(() => {
   useWorkspace.setState({ surface: "terminal", threads: {}, activeThreadId: null });
@@ -201,9 +204,9 @@ describe("the timeline the graph is replayed against", () => {
     expect(result.current.ticks.at(-1)).toBe(formatElapsed(5 * 60_000));
 
     act(() => result.current.onScrub(0.5));
-    expect(result.current.stamp).toBe(new Date(Date.parse("2026-01-01T10:02:30Z")).toLocaleTimeString());
+    expect(result.current.stampTitle).toBe(new Date(Date.parse("2026-01-01T10:02:30Z")).toLocaleTimeString());
     act(() => result.current.onScrub(1));
-    expect(result.current.stamp).toBe(new Date(Date.parse("2026-01-01T10:05:00Z")).toLocaleTimeString());
+    expect(result.current.stampTitle).toBe(new Date(Date.parse("2026-01-01T10:05:00Z")).toLocaleTimeString());
   });
 
   it("labels_a_track_that_stands_for_no_elapsed_time_once_rather_than_six_times", () => {
@@ -215,7 +218,9 @@ describe("the timeline the graph is replayed against", () => {
 
   it("says_nothing_about_the_moment_under_a_playhead_over_a_track_with_no_events", () => {
     useWorkspace.setState({ threads: { thr_one: thread() } });
-    expect(renderHook(useFleet).result.current.stamp).toBe("");
+    const { result } = renderHook(useFleet);
+    expect(result.current.stampTitle).toBe("");
+    expect(result.current.readout).toBe("");
   });
 
   it("takes_the_playhead_off_the_present_when_it_is_scrubbed_and_not_before", () => {
@@ -490,5 +495,68 @@ describe("what the graph reads besides the Threads", () => {
     await waitFor(() => expect(runs).toHaveBeenCalledTimes(2));
     expect(failed.result.current.clusters).toEqual([]);
     expect(failed.result.current.nodes).toHaveLength(1);
+  });
+});
+
+describe("the stall clock (spec 010 T033)", () => {
+  it("the_stall_clock_does_not_exist_while_nothing_is_in_flight_or_no_graph_is_on_screen", () => {
+    // A stall is measured to the present, so something has to read the present again; and it
+    // runs only while a Thread is in flight and a graph is on screen, so nothing ticks behind a
+    // picture of finished work or behind the Terminal's closed preview.
+    vi.useFakeTimers();
+    try {
+      useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
+      const finished = renderHook(useFleet);
+      expect(vi.getTimerCount()).toBe(0);
+      finished.unmount();
+
+      useWorkspace.setState({ threads: { thr_one: thread({ state: "executing" }) } });
+      const working = renderHook(useFleet);
+      expect(vi.getTimerCount()).toBe(1);
+      working.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+
+      // The Terminal's preview, mounted but not on screen, derives nothing and runs no clock.
+      const hidden = render(createElement(Dock, { visible: false }));
+      expect(vi.getTimerCount()).toBe(0);
+      hidden.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the readout (spec 010 T044)", () => {
+  it("the_readout_is_live_so_far_or_a_position_of_the_span", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "completed",
+          events: [event("thread.started", "2026-01-01T00:00:00Z"), event("thread.completed", "2026-01-01T00:12:48Z")],
+        }),
+      },
+    });
+    const { result } = renderHook(useFleet);
+    expect(result.current.readout).toBe("live, 12m 48s so far");
+    // The wall clock is the readout's title, which a reader can still get at.
+    expect(result.current.stampTitle).toBe(new Date(Date.parse("2026-01-01T00:12:48Z")).toLocaleTimeString());
+    act(() => result.current.onScrub(0.25));
+    expect(result.current.readout).toBe("3m 12s of 12m 48s");
+    expect(result.current.stampTitle).toBe(new Date(Date.parse("2026-01-01T00:03:12Z")).toLocaleTimeString());
+  });
+
+  it("a_track_whose_first_event_is_not_a_start_says_when_it_was_recorded_from", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({ events: [event("file.read", "2026-01-01T00:05:00Z"), event("thread.completed", "2026-01-01T00:06:00Z")] }),
+        thr_two: thread({ id: "thr_two", events: [event("thread.started", "2026-01-01T00:00:00Z")] }),
+      },
+    });
+    expect(renderHook(useFleet).result.current.gap).toBe(
+      `Recorded from ${new Date(Date.parse("2026-01-01T00:05:00Z")).toLocaleTimeString()}; earlier events were not kept by this window`,
+    );
+    cleanup();
+    useWorkspace.setState({ threads: { thr_two: thread({ id: "thr_two", events: [event("thread.started", "2026-01-01T00:00:00Z")] }) } });
+    expect(renderHook(useFleet).result.current.gap).toBeNull();
   });
 });

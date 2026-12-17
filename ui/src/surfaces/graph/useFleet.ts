@@ -21,7 +21,7 @@ import { t } from "../../lib/strings";
 import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
 import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/tervin/Timeline";
-import { deriveFleet, inspectorRows } from "./fleet";
+import { deriveFleet, inspectorRows, roleRows } from "./fleet";
 
 /**
  * How many tick labels the track carries at most.
@@ -112,6 +112,8 @@ export function useFleet(fixedView?: FleetView) {
   const setSurface = useWorkspace((s) => s.setSurface);
   const showGraph = useWorkspace((s) => s.showGraph);
   const pushToast = useWorkspace((s) => s.pushToast);
+  const approvals = useWorkspace((s) => s.pendingApprovals);
+  const setAgentsRoleFilter = useWorkspace((s) => s.setAgentsRoleFilter);
 
   /**
    * Whether the playhead follows the present. One control: Live on the track. Auto-follow
@@ -190,7 +192,8 @@ export function useFleet(fixedView?: FleetView) {
     tasks: api.Task[];
     specs: api.SpecSummary[];
     runs: api.SealedRun[];
-  }>({ tasks: [], specs: [], runs: [] });
+    roles: api.Role[];
+  }>({ tasks: [], specs: [], runs: [], roles: [] });
   /**
    * A stored Thread's events, read through `thread_events` once per Thread (spec 010 T046), so
    * a window relaunched over finished work draws its track. Only on the Graph surface: the
@@ -217,6 +220,7 @@ export function useFleet(fixedView?: FleetView) {
     api.taskList().then((cards) => keep({ tasks: cards.map((card) => card.task) }), () => {});
     api.specList().then((specs) => keep({ specs }), () => {});
     api.runList({ limit: RUN_LIST_LIMIT }).then((runs) => keep({ runs }), () => {});
+    api.roleList().then((views) => keep({ roles: views.map((view) => view.role) }), () => {});
     return () => {
       gone = true;
     };
@@ -275,12 +279,33 @@ export function useFleet(fixedView?: FleetView) {
       : [formatElapsed(0)];
 
   /**
-   * The moment under the playhead, as a wall clock.
+   * The moment under the playhead, as a wall clock, and how far into the run it is (spec 010
+   * T044): the readout is what the slot shows, and the clock is its title.
    *
-   * Blank where nothing has been recorded, because a clock over an empty track would be
-   * naming a moment nothing happened at.
+   * Both blank where nothing has been recorded, because a clock over an empty track would be
+   * naming a moment nothing happened at. On the present the readout is the whole span so far,
+   * wherever the last scrub left `position`.
    */
-  const stamp = trace.recorded ? new Date(trace.first + trace.span * position).toLocaleTimeString() : "";
+  const at = live ? 1 : position;
+  const stamp = trace.recorded ? new Date(trace.first + trace.span * at).toLocaleTimeString() : "";
+  const span = formatElapsed(trace.span);
+  const readout = !trace.recorded
+    ? ""
+    : live
+      ? t("graph.readout.live", { span })
+      : t("graph.readout.at", { at: formatElapsed(trace.span * position), span });
+  /**
+   * Where a Thread's first event in this window is not its start, the track does not begin
+   * where that run did, and its left edge says from when it was recorded instead.
+   */
+  const unstarted = rows
+    .map((thread) => thread.events.find((event) => Number.isFinite(Date.parse(event.ts))))
+    .filter((first) => first && first.payload.type !== "thread.started")
+    .map((first) => Date.parse(first!.ts));
+  const gap =
+    unstarted.length > 0
+      ? t("graph.track.gap", { time: new Date(Math.min(...unstarted)).toLocaleTimeString() })
+      : null;
 
   /**
    * The graph as of the playhead: a Thread that had not started yet is not on it.
@@ -299,7 +324,17 @@ export function useFleet(fixedView?: FleetView) {
     const handle = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(handle);
   }, [activity]);
-  const derived = deriveFleet({ threads: rows, ...work, view, costs, now, cut });
+  const derived = deriveFleet({ threads: rows, ...work, view, costs, now, cut, approvals });
+
+  /**
+   * The view's filter (spec 010 T037): Trace keeps what Tervin flagged, and Threads and Roles
+   * keep what waits on you. It dims the rest rather than removing it, so the picture keeps its
+   * shape and a dimmed node is still there to be read.
+   */
+  const [filtered, setFiltered] = useState(false);
+  const kept = (node: (typeof derived.nodes)[number]) => (view === "trace" ? Boolean(node.flag) : node.state === "waiting");
+  // The flag row (T036): collapsed until pressed, and absent with nothing flagged.
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
   /**
    * The node the inspector is open on (spec 010 T022). A click opens it in place, where it used
@@ -307,15 +342,31 @@ export function useFleet(fixedView?: FleetView) {
    * shuts it. A node the playhead has taken off the graph has no inspector either, so the
    * sheet never describes something the picture does not show.
    */
-  const nodes = derived.nodes.map((node) => (node.id === selected ? { ...node, selected: true } : node));
+  const nodes = derived.nodes.map((node) => ({
+    ...node,
+    ...(node.id === selected && { selected: true }),
+    ...(filtered && !kept(node) && { dim: true }),
+  }));
   const picked = nodes.find((node) => node.selected);
   const pickedThread = picked && rows.find((thread) => thread.id === picked.thread);
-  const inspector =
-    picked && pickedThread
+  // A node of the Roles view is a stored Role and belongs to no one Thread.
+  const pickedRole = picked && work.roles.find((role) => `role:${role.id}` === picked.id);
+  const inspector = pickedRole
+    ? { title: `${pickedRole.name} · ${picked.caption}`, rows: roleRows(pickedRole, picked) }
+    : picked && pickedThread
       ? {
-          // A tool by what it ran, a subagent by what its runtime called it, an agent by its Thread.
-          title: picked.kind === "tool" ? picked.tag : picked.id === pickedThread.id ? pickedThread.title : picked.caption,
-          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs) }
+          // A tool by what it ran, a request by its verdict, a subagent by what its runtime
+          // called it, an agent by its Thread.
+          title:
+            picked.kind === "tool"
+              ? picked.tag
+              : picked.kind === "gate" || picked.kind === "you"
+                ? t("graph.inspector.request", { verdict: picked.caption })
+                : picked.id === pickedThread.id
+                  ? pickedThread.title
+                  : picked.caption,
+          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs, approvals, now),
+        }
       : null;
   // In the Threads view a node is a Thread, and choosing it also makes it the window's active
   // one (D:1092); shutting the inspector does not undo that (T023).
@@ -353,13 +404,24 @@ export function useFleet(fixedView?: FleetView) {
   const onOpen = () => follow("agents");
   // Trace offers Open; the Threads view offers the Thread in the Terminal, or its full trail on
   // Agents (D:1124-1127). Each makes it active and says so in the same toast.
-  const actions =
-    view === "threads"
+  const actions = pickedRole
+    ? [
+        {
+          // The Agents surface narrowed to the Threads launched as this Role (T041).
+          label: t("graph.inspector.filter"),
+          onSelect: () => {
+            setAgentsRoleFilter({ id: pickedRole.id, name: pickedRole.name });
+            setSurface("agents");
+          },
+        },
+      ]
+    : view === "threads"
       ? [
           { label: t("graph.inspector.terminal"), onSelect: () => follow("terminal") },
           { label: t("graph.inspector.trail"), onSelect: onOpen },
         ]
       : [{ label: t("graph.inspector.open"), onSelect: onOpen }];
+  const flagged = nodes.filter((node) => node.flag && node.alert);
 
   return {
     view,
@@ -377,6 +439,25 @@ export function useFleet(fixedView?: FleetView) {
     })),
     nodes,
     onNodeClick,
+    alerts: flagged.map((node) => ({ id: node.id, flag: node.flag!, text: node.alert! })),
+    alertsLabel: t(`graph.alerts.${view}`, { n: flagged.length }),
+    alertsOpen,
+    onAlerts: () => setAlertsOpen((was) => !was),
+    onAlert: (id: string) => setFleetSelection(id),
+    legend: work.roles.map((role) => ({ id: role.id, name: role.name, glyph: role.glyph })),
+    legendLabel: t("graph.legend.label"),
+    note: t(`graph.note.${view}`),
+    filtered,
+    onFilter: () => setFiltered((was) => !was),
+    filterLabel:
+      view === "trace"
+        ? filtered
+          ? t("graph.filter.trace.on", { n: flagged.length })
+          : t("graph.filter.trace")
+        : filtered
+          ? t("graph.filter.waiting.on")
+          : t("graph.filter.waiting"),
+    filterTip: t(`graph.filter.${view}.tip`),
     edges: derived.edges,
     clusters: derived.clusters,
     live,
@@ -404,7 +485,9 @@ export function useFleet(fixedView?: FleetView) {
     /** The right edge's marks: each Thread whose loaded events reached the cap, by name. */
     ends: rows.filter((thread) => thread.eventsCut).map((thread) => t("graph.track.cut", { title: thread.title })),
     ticks,
-    stamp,
+    readout,
+    stampTitle: stamp,
+    gap,
     position,
     onScrub: (next: number) => {
       setPosition(next);

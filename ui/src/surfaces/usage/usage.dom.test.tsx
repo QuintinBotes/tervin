@@ -252,7 +252,7 @@ describe("Usage", () => {
     const absent = screen.getByTestId("usage-not-drawn").textContent ?? "";
     expect(absent).toContain("Cost and tokens per day");
     expect(absent).toContain("How long agents' requests for permission waited");
-    expect(absent).toContain("Approval wait is not recorded: answers carry no request id.");
+    expect(absent).toContain("Approval wait is not recorded: no answer is tied to the moment its request was asked.");
     // Verdict outcomes are drawn, so they are not listed as absent.
     expect(absent).not.toContain("Verdict outcomes");
     expect(absent).toContain("specs/011-overview-insights/review-gate.md");

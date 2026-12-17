@@ -44,7 +44,13 @@ export type KeyContext =
   /** An overlay (palette, search, modal) is open. */
   | "overlay"
   /** A Thread composer has focus. */
-  | "composer";
+  | "composer"
+  /**
+   * The keyboard is in a pane drawing a request Tervin is holding and can still answer
+   * (`keyedApproval` in `store.ts`). Terminal bindings still fire here: this scope only
+   * adds to them.
+   */
+  | "approval";
 
 export interface KeyBinding {
   /** Stable identifier, referenced by settings and the palette. */
@@ -330,12 +336,14 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // chosen when ⇧⌘N was New tab; ⌘T is New tab since spec 051.
   { id: "thread.new", label: "New Thread", keys: "mod+shift+i", when: "global" },
   { id: "agent.profile", label: "Switch agent profile", keys: "mod+shift+p", when: "global" },
-  { id: "agent.approve", label: "Approve pending request", keys: "mod+shift+a", when: "global" },
   // "Interrupt", not "Stop Thread", because that is what it does: the turn in flight is
   // cancelled and the session stays open for the next prompt. Ending a Thread also
   // decides what happens to the worktree it was editing, which is not a decision a
   // chord should take on a keystroke — it is a button, and it confirms.
   { id: "agent.stop", label: "Interrupt the current turn", keys: "mod+.", when: "global" },
+  // The keyboard refuses and never allows (the owner, 2026-12-10): allowing takes a press
+  // on the card, so no chord in any scope is bound to an approval.
+  { id: "approval.deny", label: "Deny this pane's request", keys: "mod+.", when: "approval" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
   // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from
@@ -447,6 +455,7 @@ export const KEY_CONTEXTS: [KeyContext, string, string][] = [
   // where the refusal is actually produced and where a reader who trips over it will be.
   ["overlay", t("keymap.scope.overlay"), t("keymap.scope.overlay.hint")],
   ["composer", t("keymap.scope.composer"), t("keymap.scope.composer.hint")],
+  ["approval", t("keymap.scope.approval"), t("keymap.scope.approval.hint")],
 ];
 
 /**
@@ -582,8 +591,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // wrong about where the gate is. It names both destinations for the same reason:
   // `deferralTarget` decides which one, and a sentence that knew about one of them
   // would be wrong on whichever surface it did not name.
-  "agent.approve": { where: "none", reason: t("keymap.none.agentApprove") },
   "agent.stop": { where: "window" },
+  "approval.deny": { where: "window" },
   "agent.mode": { where: "none", reason: t("keymap.none.agentMode") },
   // Both notes used to say the composer "reads the keystroke directly", which is how it
   // is not rebindable rather than that it is not — mechanism, and it belongs here. The
@@ -1458,6 +1467,20 @@ export function sameChord(a: Chord, b: Chord): boolean {
   return chordIdentity(a) === chordIdentity(b);
 }
 
+/**
+ * The scoped tables a context reads before the global one, nearest first. A pane drawing an
+ * approval is still a terminal, so its keys are the terminal's with one more on top.
+ */
+function scopesOf(context: KeyContext): KeyContext[] {
+  return context === "approval" ? ["approval", "terminal"] : [context];
+}
+
+/** Whether a binding in `a` and one in `b` can both answer one keystroke. */
+function meet(a: KeyContext, b: KeyContext): boolean {
+  if (a === "global" || b === "global") return true;
+  return scopesOf(a).includes(b) || scopesOf(b).includes(a);
+}
+
 /** A compiled binding: `chords` holds one entry for a plain chord, two for a sequence. */
 interface Compiled {
   binding: KeyBinding;
@@ -1518,11 +1541,7 @@ export class Keymap {
    */
   resolveBinding(event: KeyboardEvent, context: KeyContext): KeyBinding | null {
     const single = (c: Compiled) => c.chords.length === 1 && matchesChord(event, c.chords[0]!);
-    const scoped = this.compiled.find((c) => c.binding.when === context && single(c));
-    if (scoped) return scoped.binding;
-
-    const global = this.compiled.find((c) => c.binding.when === "global" && single(c));
-    return global?.binding ?? null;
+    return this.first(context, single)?.binding ?? null;
   }
 
   /**
@@ -1539,9 +1558,7 @@ export class Keymap {
    */
   prefixFor(event: KeyboardEvent, context: KeyContext): string | null {
     const begins = (c: Compiled) => c.chords.length === 2 && matchesChord(event, c.chords[0]!);
-    const hit =
-      this.compiled.find((c) => c.binding.when === context && begins(c)) ??
-      this.compiled.find((c) => c.binding.when === "global" && begins(c));
+    const hit = this.first(context, begins);
     return hit ? hit.binding.keys.trim().split(/\s+/)[0]! : null;
   }
 
@@ -1558,10 +1575,16 @@ export class Keymap {
     if (!first) return null;
     const completes = (c: Compiled) =>
       c.chords.length === 2 && sameChord(c.chords[0]!, first) && matchesChord(event, c.chords[1]!);
-    const hit =
-      this.compiled.find((c) => c.binding.when === context && completes(c)) ??
-      this.compiled.find((c) => c.binding.when === "global" && completes(c));
-    return hit?.binding ?? null;
+    return this.first(context, completes)?.binding ?? null;
+  }
+
+  /** The first binding that matches, scoped tables nearest first and then the global one. */
+  private first(context: KeyContext, matches: (c: Compiled) => boolean): Compiled | undefined {
+    for (const scope of [...scopesOf(context), "global"]) {
+      const hit = this.compiled.find((c) => c.binding.when === scope && matches(c));
+      if (hit) return hit;
+    }
+    return undefined;
   }
 
   /** Every binding, for the reference sheet and settings. */
@@ -1586,15 +1609,19 @@ export class Keymap {
    * `conflicts`. It is one limit in two places rather than a new one here.
    */
   activeIn(context: KeyContext): KeyBinding[] {
-    const scoped = this.compiled.filter((c) => c.binding.when === context);
-    // In `global` the two halves are the same list, and concatenating would double it.
-    if (context === "global") return scoped.map((c) => c.binding);
-
-    const taken = new Set(scoped.map((c) => sequenceIdentity(c.chords)));
-    const globals = this.compiled.filter(
-      (c) => c.binding.when === "global" && !taken.has(sequenceIdentity(c.chords)),
-    );
-    return [...scoped, ...globals].map((c) => c.binding);
+    // In `global` the scoped and global tables are the same list, and reading it twice
+    // would double it.
+    const order = context === "global" ? ["global"] : [...scopesOf(context), "global"];
+    const taken = new Set<string>();
+    const out: KeyBinding[] = [];
+    for (const scope of order) {
+      const here = this.compiled.filter(
+        (c) => c.binding.when === scope && !taken.has(sequenceIdentity(c.chords)),
+      );
+      for (const c of here) out.push(c.binding);
+      for (const c of here) taken.add(sequenceIdentity(c.chords));
+    }
+    return out;
   }
 
   /** The chord for an action, for displaying a hint next to a menu item. */
@@ -1622,7 +1649,10 @@ export class Keymap {
   conflicts(): { keys: string; context: KeyContext; ids: string[]; kind: "chord" | "prefix" }[] {
     const groups = new Map<string, KeyBinding[]>();
     for (const { binding, chords } of this.compiled) {
-      const key = `${binding.when}::${sequenceIdentity(chords)}`;
+      // A pane drawing an approval is a terminal pane, so a chord in both tables is one
+      // chord doing two things there, not shadowing.
+      const scope = binding.when === "approval" ? "terminal" : binding.when;
+      const key = `${scope}::${sequenceIdentity(chords)}`;
       const list = groups.get(key) ?? [];
       list.push(binding);
       groups.set(key, list);
@@ -1641,11 +1671,7 @@ export class Keymap {
     const sequences = this.compiled.filter((c) => c.chords.length === 2);
     for (const seq of sequences) {
       for (const single of singles) {
-        const meet =
-          single.binding.when === seq.binding.when ||
-          single.binding.when === "global" ||
-          seq.binding.when === "global";
-        if (!meet || !sameChord(single.chords[0]!, seq.chords[0]!)) continue;
+        if (!meet(single.binding.when, seq.binding.when) || !sameChord(single.chords[0]!, seq.chords[0]!)) continue;
         out.push({
           // The sequence's keys, because the sequence is the half that dies: the row
           // reporting this has to name the thing that will never fire.
