@@ -606,6 +606,8 @@ pub struct TaskCard {
     pub gates: Vec<tervin_work::TaskGate>,
     /// Whether this process is running them now.
     pub gates_running: bool,
+    /// The GitHub issue it was filed as, as GitHub was last read.
+    pub issue: Option<tervin_work::TaskIssue>,
 }
 
 /// Which cards a listing is asking for.
@@ -1446,6 +1448,53 @@ pub async fn speckit_save_ticks(
         crate::speckit::save_ticks(&board, &root, &expected_project, &feature)
     })
     .await
+}
+
+/// Everything an issue command touches. `permit` runs once per issue, on the press, and puts
+/// the exact command to Rules as the person's own.
+async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
+    let app = state.clone();
+    let gh = blocking(|| Ok(Gh::find())).await?;
+    Ok(crate::issues::Issues {
+        gh,
+        board: state.work.clone(),
+        store: state.store.clone(),
+        git: state.git.clone(),
+        root: state.project_root(),
+        permit: Arc::new(move |command| permit(&app, command)),
+    })
+}
+
+fn speckit_feature(spec_id: &str) -> Result<String> {
+    crate::speckit::feature_of(spec_id)
+        .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))
+}
+
+/// Read, through `gh`, which of a spec-kit feature's Tasks are already GitHub issues and in what
+/// state, record that on the board, and compose an issue for each of the rest. Sends nothing.
+#[tauri::command]
+pub async fn speckit_issues(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+) -> Result<crate::issues::IssuesView> {
+    let feature = speckit_feature(&spec_id)?;
+    issues(&state).await?.view(&feature).await
+}
+
+/// File the issues the person was shown, through `gh`, and record each one's number on its
+/// Task. `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn speckit_issues_create(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+    shown: crate::issues::IssuesShown,
+) -> Result<crate::issues::IssuesCreated> {
+    let feature = speckit_feature(&spec_id)?;
+    issues(&state)
+        .await?
+        .create(&expected_project, &feature, &shown)
+        .await
 }
 
 /// Write a Spec's file back, and send it for review again.
@@ -3832,7 +3881,11 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let gates = board
         .task_gates(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let issue = board
+        .issue(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(TaskCard {
+        issue,
         gates_running: crate::gates::is_running(&task.id),
         task,
         criteria,

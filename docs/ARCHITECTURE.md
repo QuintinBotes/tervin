@@ -718,7 +718,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 11 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -1978,6 +1978,19 @@ it was imported keeps what its Task waited on, for the same reason. Where the fi
 the board differ the panel says both and merges neither. The one write is a person's press, which
 ticks a line only while it is still the line that was imported, and is refused if the file changed
 under it.
+
+**An imported Task may be filed as a GitHub issue**, in `tervin-app/src/issues.rs` (spec 001
+US3). It composes each issue from the Task's line in `tasks.md`: the title `[NNN] T###: text`, the line
+verbatim, its phase, its story and that story's Independent Test, `Blocked by #n` for each dependency
+whose issue number is known, and a `speckit:` trailer naming the line. An issue already on GitHub is
+that Task's when its title carries both the feature's number and the T-id, so spec-kit's own run, which
+keys on the T-id alone, still skips Tervin's issues and a second feature's `T001` is not taken for the
+first's. Opening the sheet reads the repository's issues and labels through the person's `gh`, as
+`pull_request.rs` does, and records each issue found on the board's `task_issues` table (step 11),
+which is what a card's "closed on GitHub" is drawn from; nothing moves the card for it. The sheet shows
+every issue in full, and Create issues sends what it showed or nothing: the host reads GitHub again and
+refuses a draft that differs. Each `gh issue create` passes Rules as the person's own command and is
+their Run. A label the repository lacks is left off and named, rather than created.
 
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the

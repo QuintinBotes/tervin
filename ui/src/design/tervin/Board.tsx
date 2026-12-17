@@ -170,6 +170,11 @@ function BoardCard({
             {card.waitsOn}
           </span>
         )}
+        {card.issue && (
+          <span className="text-xs text-muted-foreground" data-testid="board-card-issue">
+            {card.issue}
+          </span>
+        )}
         {card.criteria && (
           <span className="text-xs text-muted-foreground" data-testid="board-card-facts">
             {card.criteria}
