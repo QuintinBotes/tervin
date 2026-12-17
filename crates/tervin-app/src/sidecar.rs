@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 
 pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
-    check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
+    check_form, check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
 };
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
@@ -739,7 +739,13 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
     let refuse = |why: String| {
         replace(
             state,
-            Shared::new(state, &read, &declared, &launch.files, Life::Stopped(why.clone())),
+            Shared::new(
+                state,
+                &read,
+                &declared,
+                &launch.files,
+                Life::Stopped(why.clone()),
+            ),
         );
         Err(why)
     };
@@ -1000,7 +1006,8 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
             "Stopped because external control was turned off. {CONTROL_OFF}"
         ));
     }
-    let now = self::launch(&shared.root, &shared.declared, false).map_err(|why| format!("Stopped: {why}"))?;
+    let now = self::launch(&shared.root, &shared.declared, false)
+        .map_err(|why| format!("Stopped: {why}"))?;
     if now.program != launch.program || now.cwd != launch.cwd {
         return Err("Stopped because its program or working directory is not the one it was started with. Start it again to run what is there now.".into());
     }
@@ -1495,9 +1502,14 @@ impl Form {
             .word("type")
             .map_err(|_| format!("The field “{name}” needs a type."))?;
         let allowed: &[&str] = if kind == "one-of" {
-            &["name", "label", "type", "options"]
+            &["name", "label", "type", "options", "required"]
         } else {
-            &["name", "label", "type"]
+            &["name", "label", "type", "required"]
+        };
+        let required = match field.0.get("required") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(format!("In “{name}”, `required` is true or false.")),
         };
         field
             .only(allowed)
@@ -1531,6 +1543,7 @@ impl Form {
             name,
             label: field.optional("label", LABEL_CHARS)?,
             kind,
+            required,
         })
     }
 
@@ -1552,6 +1565,7 @@ impl Form {
             }
             fields.push(field);
         }
+        check_form(&fields)?;
         // An answer to an old sheet can never name a new one, even across a restart.
         static NEXT_FORM: AtomicU64 = AtomicU64::new(1);
         let form_id = format!("form-{}", NEXT_FORM.fetch_add(1, Ordering::Relaxed));

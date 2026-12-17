@@ -265,6 +265,9 @@ pub struct FormField {
     pub label: Option<String>,
     #[serde(flatten)]
     pub kind: FormFieldKind,
+    /// The asker needs an answer here before the form can be sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

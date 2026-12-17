@@ -2743,10 +2743,14 @@ mod tests {
     fn every_request_from_inside_a_sidecar_carries_its_nonce() {
         let sent = with_nonce(json!({ "verb": "send-text" }), Some("abc".into()));
         assert_eq!(sent["nonce"], json!("abc"));
-        assert!(with_nonce(json!({ "verb": "list-panes" }), None).get("nonce").is_none());
-        assert!(with_nonce(json!({ "verb": "list-panes" }), Some(String::new()))
+        assert!(with_nonce(json!({ "verb": "list-panes" }), None)
             .get("nonce")
             .is_none());
+        assert!(
+            with_nonce(json!({ "verb": "list-panes" }), Some(String::new()))
+                .get("nonce")
+                .is_none()
+        );
     }
 
     #[test]
@@ -2756,7 +2760,9 @@ mod tests {
         let said = Arc::new(Mutex::new(Vec::<String>::new()));
         let heard = Arc::clone(&said);
         deps.resolved = Arc::new(move |_, who| heard.lock().unwrap().push(who.to_string()));
-        deps.nonces = Nonces::new(Arc::new(|token| (token == "live").then(|| "indexer".into())));
+        deps.nonces = Nonces::new(Arc::new(|token| {
+            (token == "live").then(|| "indexer".into())
+        }));
         let attributed = deps.for_nonce(Some("live")).unwrap();
         super::answer(&attributed, "r1", Some("deny"), "build-helper");
         assert_eq!(*said.lock().unwrap(), ["sidecar “indexer”"]);

@@ -1341,15 +1341,14 @@ fn turning_external_control_off_just_before_the_spawn_starts_nothing() {
     project.consent();
     // The moment between every check a press makes and the spawn itself.
     let state = Arc::clone(&project.state);
-    project
-        .state
-        .sidecars
-        .set_before_spawn(Arc::new(move || {
-            let deps = ctl::CtlDeps::for_state(&state, Arc::new(|_| {}), Arc::new(|_, _| {}));
-            ctl::apply(&state, deps, false).expect("could not turn control off");
-        }));
+    project.state.sidecars.set_before_spawn(Arc::new(move || {
+        let deps = ctl::CtlDeps::for_state(&state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+        ctl::apply(&state, deps, false).expect("could not turn control off");
+    }));
     let _ = project.start("marker");
-    until("the start to end", || !project.row("marker").running && project.row("marker").stopped.is_some());
+    until("the start to end", || {
+        !project.row("marker").running && project.row("marker").stopped.is_some()
+    });
     std::thread::sleep(GRACE);
     assert!(project.read("started").is_empty(), "it was spawned");
     let why = project.row("marker").stopped.unwrap_or_default();
@@ -1396,7 +1395,12 @@ fn a_file_named_after_an_equals_sign_in_a_flag_is_bound_and_its_change_stops_it(
     project.control_on();
     project.allow_bin();
     project.consent();
-    let files: Vec<String> = project.row("marker").files.iter().map(|f| f.path.clone()).collect();
+    let files: Vec<String> = project
+        .row("marker")
+        .files
+        .iter()
+        .map(|f| f.path.clone())
+        .collect();
     assert!(files.contains(&"setup.sh".to_string()), "{files:?}");
     project.start("marker").expect("started");
     until("it to run", || project.row("marker").running);
@@ -1440,7 +1444,9 @@ fn a_held_launch_does_not_start_on_consent_withdrawn_and_given_again() {
         },
         "user",
     );
-    until("the row to say why", || project.row("marker").stopped.is_some());
+    until("the row to say why", || {
+        project.row("marker").stopped.is_some()
+    });
     std::thread::sleep(GRACE);
     assert!(project.read("started").is_empty(), "it started");
     let why = project.row("marker").stopped.unwrap_or_default();
@@ -1466,9 +1472,14 @@ fn a_held_request_from_a_sidecar_that_has_exited_is_not_sent_when_approved() {
         "nonce": nonce,
     }));
     assert_eq!(reply["held"], json!(true), "{reply}");
-    let id = reply["request_id"].as_str().expect("a request id").to_string();
+    let id = reply["request_id"]
+        .as_str()
+        .expect("a request id")
+        .to_string();
     sidecar::stop(&project.state, "speaks");
-    until("its nonce to die", || project.state.sidecars.who(&nonce).is_none());
+    until("its nonce to die", || {
+        project.state.sidecars.who(&nonce).is_none()
+    });
     tervin_app::commands::resolve_request(
         &project.state,
         &id,
@@ -1486,9 +1497,6 @@ fn a_held_request_from_a_sidecar_that_has_exited_is_not_sent_when_approved() {
         "an approval given after the sidecar exited sent its line"
     );
     let status = client.call(json!({ "verb": "request-status", "request_id": id }));
-    assert!(
-        status.to_string().contains("no longer running"),
-        "{status}"
-    );
+    assert!(status.to_string().contains("no longer running"), "{status}");
     project.reap();
 }

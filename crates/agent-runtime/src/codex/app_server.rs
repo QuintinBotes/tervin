@@ -21,8 +21,8 @@ use super::normalize::CodexNormalizer;
 use super::runtime::codex_capabilities;
 use crate::acp::protocol::{classify, Incoming};
 use crate::runtime::{
-    check_form_field_name, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, FormAsker,
-    FormField, FormFieldKind, FormReply, FormRequest, LaunchConfig, LaunchedSession,
+    check_form, check_form_field_name, AgentSession, ArbiterDecision, ArbiterRequest, Attachment,
+    FormAsker, FormField, FormFieldKind, FormReply, FormRequest, LaunchConfig, LaunchedSession,
     PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
     SessionMetadata,
 };
@@ -1084,6 +1084,9 @@ fn field_kind(schema: &Value) -> Option<FormFieldKind> {
     }
 }
 
+/// A form's title, which for a relayed question is the server's message.
+const MOST_MESSAGE_CHARS: usize = 200;
+
 fn form_request(
     thread_id: &tervin_core::ThreadId,
     params: &Value,
@@ -1100,6 +1103,13 @@ fn form_request(
         return Err(unsupported());
     }
     let message = params["message"].as_str().ok_or_else(unsupported)?;
+    if message.chars().count() > MOST_MESSAGE_CHARS {
+        return Err(format!("Tervin declined the question from {server}: its message is longer than the {MOST_MESSAGE_CHARS} characters a form's title takes."));
+    }
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     let properties = schema["properties"].as_object().ok_or_else(unsupported)?;
     let mut fields = Vec::with_capacity(properties.len());
     for (name, property) in properties {
@@ -1111,8 +1121,11 @@ fn form_request(
             name: name.clone(),
             label: property["title"].as_str().map(str::to_owned),
             kind,
+            required: required.contains(&name.as_str()),
         });
     }
+    check_form(&fields)
+        .map_err(|why| format!("Tervin declined the question from {server}: {why}"))?;
     Ok(FormRequest {
         thread_id: thread_id.clone(),
         form_id: uuid::Uuid::new_v4().to_string(),

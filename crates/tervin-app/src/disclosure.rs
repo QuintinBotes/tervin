@@ -1191,6 +1191,7 @@ mod tests {
                 kind: tervin_core::events::FormFieldKind::OneOf {
                     options: vec!["private choice".into()],
                 },
+                required: false,
             }],
         };
         let row = served(&Disclosure::floor(), form.clone());

@@ -4605,6 +4605,7 @@ mod tests {
                 kind: agent_runtime::runtime::FormFieldKind::OneOf {
                     options: vec!["fast".into(), "full".into()],
                 },
+                required: false,
             }],
         }
     }

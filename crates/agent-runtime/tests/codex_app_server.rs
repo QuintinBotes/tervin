@@ -216,6 +216,9 @@ def turn():
         "ask-elicitation-nested": (704, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
                             "message": "Where?", "requestedSchema": {"type": "object",
                             "properties": {"place": {"type": "object", "properties": {"x": {"type": "string"}}}}}}),
+        "ask-elicitation-many": (705, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
+                            "message": "Everything?", "requestedSchema": {"type": "object",
+                            "properties": {("f%d" % i): {"type": "string"} for i in range(40)}}}),
         "ask-input": (702, "item/tool/requestUserInput", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "q1",
                       "questions": [{"id": "a", "question": "Which?"}]}),
     }
@@ -2650,5 +2653,39 @@ async fn an_elicitation_with_a_nested_field_is_declined_and_the_thread_says_why(
         said.contains("“place”") && said.contains("flat"),
         "the thread names the field and why: {said}"
     );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_relayed_form_is_bounded_like_a_sidecars_and_keeps_its_required_fields() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, forms) = with_forms(
+        &peer,
+        "ask-elicitation-many",
+        agent_runtime::runtime::FormReply::Cancelled,
+    )
+    .await;
+    drain(&mut launched).await;
+    assert!(
+        forms.asked.lock().unwrap().is_empty(),
+        "40 fields were drawn"
+    );
+    assert_eq!(
+        replies_to(&peer, 705)[0]["result"],
+        serde_json::json!({ "action": "decline" })
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, forms) = with_forms(
+        &peer,
+        "ask-elicitation-flat",
+        agent_runtime::runtime::FormReply::Cancelled,
+    )
+    .await;
+    drain(&mut launched).await;
+    let asked = forms.asked.lock().unwrap().clone();
+    let branch = asked[0].fields.iter().find(|f| f.name == "branch").unwrap();
+    assert!(branch.required, "the schema's required list is kept");
     let _ = launched.session.shutdown_and_wait().await;
 }
