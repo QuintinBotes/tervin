@@ -927,10 +927,29 @@ fn apple_event_admitted(
     deps: &ctl::CtlDeps,
     sender: Option<&peer::AuditToken>,
 ) -> Result<ctl::CtlDeps, String> {
-    let origin = match sender {
-        Some(token) => ctl::admit(deps, &|| peer::token_pid(token)),
-        None => ctl::admit(deps, &|| Err("the Apple event named no sender".to_string())),
-    }?;
+    // Judged on a thread of its own and waited for briefly: this runs on Cocoa's event
+    // handler, and a daemon that stopped answering would hold it for the list's whole patience.
+    // shortcut: a judgment past the wait is refused, not resumed; suspend the script command
+    // (NSScriptCommand suspendExecution) if a slow daemon is ever ordinary.
+    let (judging, token) = (deps.clone(), sender.copied());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(match token {
+            Some(token) => ctl::admit(&judging, &|| peer::token_pid(&token)),
+            None => ctl::admit(&judging, &|| {
+                Err("the Apple event named no sender".to_string())
+            }),
+        });
+    });
+    let origin = rx
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "Tervin could not establish in time whether this program was started in one \
+                 of its panes, so it answered nothing. {}",
+                ctl::WIDEN
+            ))
+        })?;
     let mut admitted = deps.clone();
     admitted.origin = Some(origin);
     Ok(admitted)

@@ -804,6 +804,33 @@ mod scripting_dictionary {
     }
 
     #[test]
+    fn a_stalled_pane_lookup_holds_an_apple_event_only_briefly() {
+        let project = tempfile::tempdir().expect("could not make a project directory");
+        let mut door = Door::at(project.path());
+        door.deps
+            .store
+            .kv_delete(tervin_app::state::ACCESS_MODE_KEY)
+            .expect("could not clear the access mode");
+        door.switch(true);
+        // A daemon that has stopped answering: the list would take its whole patience.
+        door.deps.pane_children = std::sync::Arc::new(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            Ok(Vec::new())
+        });
+        let token = this_process_token();
+        let started = std::time::Instant::now();
+        let refused = tervin_app::scripting_new_tab(&door.deps, None, Some(&token))
+            .expect_err("a sender no one could check opened a tab");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "the event handler waited {:?}",
+            started.elapsed()
+        );
+        assert!(refused.contains("Settings, Bridge"), "{refused}");
+        assert!(door.opened().is_empty());
+    }
+
+    #[test]
     fn the_apple_verbs_answer_no_untraced_sender_in_the_default_mode() {
         let project = tempfile::tempdir().expect("could not make a project directory");
         let mut door = Door::at(project.path());

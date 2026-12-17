@@ -893,7 +893,8 @@ impl Mode {
 }
 
 /// Where the person widens the mode, as every refusal by it names.
-const WIDEN: &str = "To let any program running as you use it, choose Any program running as \
+pub(crate) const WIDEN: &str =
+    "To let any program running as you use it, choose Any program running as \
                      you under External control in Settings, Bridge.";
 
 /// Judge a caller under the mode in force: the origin its audit rows carry, or the refusal.
