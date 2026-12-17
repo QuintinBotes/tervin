@@ -554,3 +554,18 @@ describe("run.json, the step summary a Run's trace reads", () => {
     expect(written.steps[0]!.argv?.slice(0, 3)).toEqual(["pnpm", "exec", "vitest"]);
   });
 });
+
+describe("what the config says the browser engine reaches", () => {
+  it("the_config_does_not_say_click_and_fill_fail_without_the_walk_testing_md_records", () => {
+    const config = readFileSync(join(REPO, "warden.config.ts"), "utf8").replace(/\s*\/\/\s*/g, " ");
+    const testing = readFileSync(join(REPO, "docs", "TESTING.md"), "utf8").replace(/\s+/g, " ");
+
+    // docs/TESTING.md records the agent walking 8 of 8 journey steps on 455a347; a comment
+    // saying the clicks fail, with no word of that walk, is the stale half of two true facts.
+    expect(testing).toContain("the agent walking 8 of 8 journey steps");
+    expect(config).not.toContain("`click` and `fill` do not");
+    expect(config).toContain("8 of 8");
+    expect(config).toContain("455a347");
+    expect(config).toContain("XPath");
+  });
+});

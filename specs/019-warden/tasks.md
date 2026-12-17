@@ -90,7 +90,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 8: Documents
 
-- [ ] T029 FR-006, corrected (plan, "Where the spec is wrong" 3): rewrite `warden.config.ts`'s browser comment to say what `docs/TESTING.md` records (8 of 8 journey steps walked on `455a347` through the XPath route, against the tab row) and keep `.warden/cuj/surfaces.yaml`'s statement that the rail journey has not been run; the 2026-09-06 measurement stays as history. Test in `ui/src/lib/warden-pipeline.test.ts`: `the_config_does_not_say_click_and_fill_fail_without_the_walk_testing_md_records`. Lands after or with 048 T035 and T111, which rewrite the same yaml.
+- [x] T029 FR-006, corrected (plan, "Where the spec is wrong" 3): rewrite `warden.config.ts`'s browser comment to say what `docs/TESTING.md` records (8 of 8 journey steps walked on `455a347` through the XPath route, against the tab row) and keep `.warden/cuj/surfaces.yaml`'s statement that the rail journey has not been run; the 2026-09-06 measurement stays as history. Test in `ui/src/lib/warden-pipeline.test.ts`: `the_config_does_not_say_click_and_fill_fail_without_the_walk_testing_md_records`. Lands after or with 048 T035 and T111, which rewrite the same yaml.
 
 ---
 

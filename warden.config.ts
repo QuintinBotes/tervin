@@ -49,11 +49,13 @@ export default defineConfig({
     // application, so the engine that speaks the protocol straight at a port is the only
     // one that can reach this window at all. See tests/e2e/wdio.conf.ts.
     //
-    // What it reaches, measured on 2026-09-06 rather than assumed: a screenshot and a page
-    // read both answer, and `click` and `fill` do not. Both of those resolve their target by
-    // returning a DOM node from `execute/sync`, which this server answers with `null`, so
-    // they report the control as missing. `.warden/cuj/surfaces.yaml` carries the whole
-    // measurement and the route that does work.
+    // What it reaches, as history and then as the walk that followed. Measured on 2026-09-06:
+    // a screenshot and a page read answered, and a click resolved through `execute/sync` came
+    // back as a missing control, because this server answers a DOM node with `null`. Warden's
+    // `webdriver-engine` branch then resolved controls by the XPath route instead, and on
+    // `455a347` the agent walked 8 of 8 journey steps against the tab row (docs/TESTING.md).
+    // The journey now names the sidebar's buttons and has not been run since they moved;
+    // `.warden/cuj/surfaces.yaml` says so and carries the measurement.
     engine: 'webdriver',
     webdriver: {
       // The port `scripts/warden.mjs` launches the app on, and loopback because Warden
