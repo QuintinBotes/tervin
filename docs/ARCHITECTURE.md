@@ -52,7 +52,7 @@ load-bearing and what the alternatives cost.
 
 ## The shape
 
-Eleven Rust crates and one React app. The dependency direction is strictly one-way: no crate below
+Twelve Rust crates and one React app. The dependency direction is strictly one-way: no crate below
 `tervin-app` knows about the UI, and no crate knows which agent is running except the adapter for
 it.
 
@@ -66,6 +66,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
+  ├── tervin-connect      connectors to outside services: GitHub, Slack, their tests and observations
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
@@ -74,6 +75,24 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
 `tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
+
+## Connectors reach outside only from a press, and say what they observed
+
+`crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
+GitHub through a token and Slack through an incoming webhook. It depends on `tervin-core` alone.
+`lib.rs` holds the one list, `registry()`, and the rule every row is drawn by: a connector is
+`Partial` with its note until a test answered, and `Supported` only while an answer that
+succeeded is held. `github.rs` is one `GET /repos/{owner}/{repo}`; `slack.rs` is one post of
+`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `http.rs` is the one
+client both send through, which follows no redirect and uses no proxy, so a request goes to the
+host its row named. A secret is a variable's name: its value is read through the login shell
+(`binaries::login_env_var`) for one request and dropped, and no type holding one derives
+`Debug`, `Clone` or `Serialize`.
+
+What it observed is stored in the board's `integrations` and `notifications` tables
+(`tervin-work`), neither of which has a column that can hold a secret. `tervin-app/src/connect.rs`
+is the IPC side: a test press writes one Ledger row, the person's and `ungated`, naming the
+host and the path and never the token.
 
 ## The event vocabulary is the product
 
@@ -515,10 +534,11 @@ the caller's to mint and reusing one is a defect rather than a retry. The narrow
 what the unique indexes on `specs.slug` and `roles.name` always said, which `INSERT OR REPLACE`
 had been overriding by deleting whichever row a new one collided with.
 
-Five tables of section 8.3 are absent, and the absence is the point. `notifications`,
-`identity` and `integrations` have no reader, and a table with no reader looks like a feature that
-exists; `knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text
-is a file of its own. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+Three tables of section 8.3 are absent, and the absence is the point. `identity` has no reader,
+since team sign-in is not built, and a table with no reader looks like a feature that exists;
+`knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text is a
+file of its own. `integrations` and `notifications` arrived with spec 015 at schema 12: what each
+connector's last test observed, and every notification sent off this machine. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -718,7 +738,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 12 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -2028,6 +2048,32 @@ it was imported keeps what its Task waited on, for the same reason. Where the fi
 the board differ the panel says both and merges neither. The one write is a person's press, which
 ticks a line only while it is still the line that was imported, and is refused if the file changed
 under it.
+
+A Thread launched on an imported Task carries `SPECIFY_FEATURE_DIRECTORY`, naming the feature's
+directory absolutely in the checkout the agent runs in, and `SPECIFY_FEATURE_NO_PERSIST=1`, so
+spec-kit's scripts resolve that feature for this Thread without writing `.specify/feature.json`,
+which every Thread in the checkout would share. Absolute, because spec-kit joins a relative one to
+whatever root it resolves, which a project below the repository's root or a profile's
+`SPECIFY_INIT_DIR` moves. Neither is set where that directory is not a directory in the launch
+checkout, for a container launch, or where the profile names the feature itself.
+
+**An imported Task may be filed as a GitHub issue**, in `tervin-app/src/issues.rs` (spec 001
+US3). It composes each issue from the Task's line in `tasks.md`: the title `[NNN] T###: text`, the line
+verbatim, its phase, its story and that story's Independent Test, `Blocked by #n` for each dependency
+whose issue number is known, and a `speckit:` trailer naming the line. An issue already on GitHub is a
+Task's when its title opens `[NNN] T###:`, so spec-kit's own run, which keys on the T-id alone, still
+skips Tervin's issues and a second feature's `T001` is not taken for the first's; where two features
+share a number, the issue's trailer says which directory it is, and one issue is never two Tasks'.
+Opening the sheet asks the person's `gh`, as `pull_request.rs` does, for the repository's name as
+GitHub gives it now (an `origin` may name it by an old owner, which GitHub follows), its issues and
+its labels, and records each issue found on the board's `task_issues` table (step 11), which is what
+a card's "closed on GitHub" is drawn from; nothing moves the card for it. A recorded issue on another
+repository, or retitled to name other work, is not the Task's. A repository with 10,000 issues or more
+is not read in part: nothing is offered. The sheet shows every issue in full, and Create issues sends
+what it showed or nothing: the host reads GitHub again, writing nothing from that read, and refuses a
+draft that differs. Each `gh issue create` passes Rules as the person's own command while the same
+project is open, is their Run, and is recorded only where `gh` answers with an address on the
+repository shown. A label the repository lacks is left off and named, rather than created.
 
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the

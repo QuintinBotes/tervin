@@ -85,6 +85,20 @@ describe("New task", () => {
     expect(create.mock.calls[0]![1]).toMatchObject({ specId: "spec_1", roleId: "role_1" });
   });
 
+  it("the_role_select_draws_each_roles_tile_beside_its_name", async () => {
+    vi.mocked(api.roleList).mockResolvedValue([
+      { role: { id: "role_1", name: "Tester", glyph: "tester", colour: "#c03" } } as api.RoleView,
+      { role: { id: "role_2", name: "Plain", glyph: null, colour: "#000" } } as api.RoleView,
+    ]);
+    await openSheet();
+    fireEvent.click(screen.getByRole("button", { name: /^Role/ }));
+    const tester = await screen.findByRole("option", { name: "Tester" });
+    expect(tester.querySelector('[data-role="tester"]')).not.toBeNull();
+    expect(tester.textContent).toContain("Tester");
+    const plain = screen.getByRole("option", { name: "Plain" });
+    expect(plain.querySelector("[data-role]")).toBeNull();
+  });
+
   it("a_refused_filing_keeps_the_sheet_and_what_was_typed_and_says_why", async () => {
     vi.spyOn(api, "taskCreate").mockRejectedValue(new Error("A Task needs a title."));
     await openSheet();

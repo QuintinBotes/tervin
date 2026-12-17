@@ -173,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Seventeen rows, eleven of which reach something. Two of them are the ones spec 19.5's survey
+/// Eighteen rows, twelve of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -217,6 +217,9 @@ struct Site {
 /// The seventeenth is spec 014's embedder, the one route that sends a project's file text:
 /// only to the embedder a person chose for that project, and to one off this machine only
 /// after they saw the folders it would be sent.
+///
+/// The eighteenth is spec 015's connectors: one client for GitHub's test and Slack's post,
+/// each sent only from a press or a notification cell the person switched on.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -231,6 +234,22 @@ const OUTBOUND: &[Site] = &[
                   have no vector yet (never a Thread's transcript), or the words of one \
                   search; and the key from the variable the person named, where they named \
                   one. No path, no project name, no environment.",
+    },
+    Site {
+        path: "crates/tervin-connect/src/http.rs",
+        constructs: &["reqwest"],
+        reaches: "api.github.com, with `GET /repos/{owner}/{repo}` for the open project's \
+                  github.com `origin`, when the person presses Test connection on the GitHub \
+                  row; and an `https://hooks.slack.com/` webhook URL read from the variable the \
+                  person named, when they press Test connection on the Slack row or an event \
+                  whose Slack cell they switched on happens. No redirect is followed and no \
+                  proxy is used, so the request goes to the host the row named.",
+        carries: "To GitHub: the token from the named variable as a bearer, `User-Agent: \
+                  Tervin`, two fixed `Accept` and version headers, and the repository in the \
+                  path; no body. To Slack: `{\"text\": ...}` holding the event, the Thread's \
+                  title, the Task's key, what it waits on and the time, and the command text \
+                  only with its own switch on. A token or webhook URL is read for one request \
+                  and never written down.",
     },
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -352,12 +371,17 @@ const OUTBOUND: &[Site] = &[
                   a Task in Review whose `origin` is on github.com, when the window regains \
                   focus with one chosen, on Refresh, and on ticking a failed check. Create \
                   and Merge run on their own press, and only the window reaches them. \
-                  Nothing at startup and nothing on a timer.",
+                  `issues.rs` uses the same `gh` for a spec-kit feature's issue sheet: it \
+                  reads the repository's name, issues and labels, and the body of an issue \
+                  titled for one of the feature's Tasks, when the sheet is opened, and \
+                  Create issues runs one `gh issue create` per issue the sheet showed, on its \
+                  own press. Nothing at startup and nothing on a timer.",
         carries: "on a read, the repository's name, the Task's branch name and a pull \
                   request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \
-                  approved commit. `gh` adds its own token, which Tervin never reads. \
-                  Nothing is pushed.",
+                  approved commit. On Create issues, each issue's title, labels and body \
+                  as the sheet showed them. `gh` adds its own token, which Tervin never \
+                  reads. Nothing is pushed.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -821,7 +845,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 18] = [
+    const NUMERAL: [&str; 19] = [
         "Zero",
         "One",
         "Two",
@@ -840,6 +864,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Fifteen",
         "Sixteen",
         "Seventeen",
+        "Eighteen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

@@ -1340,6 +1340,18 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "project without one reads as one plain line naming the project, with no control to offer.",
   },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
+  "surfaces/settings/integrations.tsx": {
+    sites: false,
+    because:
+      "Spec 015: the connector rows are a fixed registry, never empty; no MCP server named " +
+      "is one plain line saying which files were read, as a read that failed is.",
+  },
+  "surfaces/settings/notifications.tsx": {
+    sites: false,
+    because:
+      "Spec 015: the matrix is a fixed set of rows; an empty delivery log is one plain line " +
+      "saying nothing has been sent, which has no route because a post follows an event.",
+  },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
@@ -1435,6 +1447,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
+  "surfaces/specs/IssuesSheet.tsx": {
+    sites: false,
+    because:
+      "A sheet over one feature's issues. With nothing to file it says how many are already filed and offers no Create; that line is the whole answer, not an empty list.",
+  },
   "surfaces/specs/SpecFiles.tsx": { sites: true },
   "surfaces/specs/SpecsSurface.tsx": { sites: true },
   "components/ProjectInstructions.tsx": { sites: true },

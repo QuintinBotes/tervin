@@ -1361,6 +1361,7 @@ impl AppState {
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
         let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
+        crate::connect::install(Arc::clone(&store), Arc::clone(&work));
         let mut notices = Vec::new();
         let rules = Arc::new(RulesEngine::new());
         for rule in stored_rules(&store, &mut notices) {
@@ -3894,7 +3895,7 @@ impl Holds {
 /// Whether an agent's request still wants its banner when the banner's queued job runs: one
 /// answered from the sheet meanwhile is no longer the engine's, though its agent is woken only
 /// by the answer's own job behind this one, and its banner would answer nothing (#501).
-fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
+pub(crate) fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
     holds.is_waiting(id)
         && rules
             .pending_requests()
@@ -4191,6 +4192,7 @@ fn record_refusal(
     action: &str,
     ground: &rules_engine::Ground,
     gate: Gate,
+    command_text: bool,
 ) {
     if let Err(e) = crate::ledger::record_refusal(
         store,
@@ -4202,6 +4204,18 @@ fn record_refusal(
         gate,
     ) {
         tracing::warn!("a refusal could not be recorded in the ledger: {e}");
+    }
+    // After the row, so a refusal that reaches no channel is still in the Ledger.
+    if let Some(event) = crate::connect::gate_event(&gate) {
+        crate::connect::notify(
+            event,
+            crate::connect::Context {
+                thread_id: Some(thread_id.as_str().to_string()),
+                // A tool's input is not command text, whatever the switch says.
+                command: command_text.then(|| action.to_string()),
+                ..Default::default()
+            },
+        );
     }
 }
 
@@ -4338,6 +4352,8 @@ impl TervinArbiter {
                 _ => ActionKind::ToolCall,
             },
         };
+        // Whether a Slack post may carry `action` as the command, when the switch is on.
+        let command_text = crate::connect::is_command_text(&kind);
 
         // The runtime that asked, not whichever one was written down first. This is
         // the name the approval sheet shows under "Who requested this" and the agent
@@ -4425,7 +4441,15 @@ impl TervinArbiter {
             self.recorder.queue(move |rows| {
                 let action = row.action.clone();
                 rows.audit(row);
-                record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
+                record_refusal(
+                    &rows.store,
+                    &thread_id,
+                    &runtime_id,
+                    &action,
+                    &ground,
+                    gate,
+                    command_text,
+                );
             });
         };
         // Passing a refusal on does not prove the runtime stopped the call (#651), and an
@@ -4455,6 +4479,7 @@ impl TervinArbiter {
                             &action,
                             &ground,
                             gate,
+                            command_text,
                         ),
                         Delivery::PassedOn => audit(DELIVERED, DELIVERED_REFUSAL),
                         Delivery::Unheard => audit(UNDELIVERED, UNDELIVERED_REFUSAL),
@@ -4649,10 +4674,30 @@ impl TervinArbiter {
                 let asked = request.clone();
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
-                    if notify::should_notify_approval(notification_prefs_in(&rows.store))
-                        && banner_due(&rules, &holds, &asked.id)
-                    {
+                    let due = banner_due(&rules, &holds, &asked.id);
+                    if notify::should_notify_approval(notification_prefs_in(&rows.store)) && due {
                         let _ = notify::post(&notify::approval::banner(&asked));
+                    }
+                    // Slack has its own cell, read inside; a request answered already
+                    // is not announced anywhere.
+                    if due {
+                        let (rules, holds, id) = (rules.clone(), holds.clone(), asked.id.clone());
+                        crate::connect::notify_while(
+                            crate::connect::Event::Approval,
+                            crate::connect::Context {
+                                thread_id: asked.thread_id.as_ref().map(|t| t.as_str().to_string()),
+                                deadline_kind: Some(if asked.interceptable {
+                                    "waits for your answer".to_string()
+                                } else {
+                                    "already ran; Tervin could not stop it".to_string()
+                                }),
+                                command: crate::connect::is_command_text(&asked.kind)
+                                    .then(|| asked.action.clone()),
+                                ..Default::default()
+                            },
+                            // Asked again just before the post: an answer may have come.
+                            move || banner_due(&rules, &holds, &id),
+                        );
                     }
                 });
 
@@ -4737,6 +4782,7 @@ impl TervinArbiter {
                                     &action,
                                     &ground,
                                     gate,
+                                    command_text,
                                 );
                             });
                         }
