@@ -1751,6 +1751,7 @@ impl AppState {
         thread_id: &ThreadId,
         level: tervin_core::PermissionLevel,
         task: tervin_core::TaskId,
+        role: Option<RoleHold>,
     ) -> Result<(), tervin_work::WorkError> {
         let _moving = self.token_limits.lock();
         let tokens = self.work.token_use(&task)?.unwrap_or_default();
@@ -1760,6 +1761,7 @@ impl AppState {
             level,
             task: Some(task),
             counted: 0,
+            role,
         };
         terms.threads.insert(thread_id.clone(), launched);
         Ok(())
@@ -3846,10 +3848,78 @@ struct LaunchTerms {
     unkept: HashMap<tervin_core::TaskId, u64>,
 }
 
+/// The Role a Thread was launched under, as the person previewed it: what the arbiter holds
+/// its calls to before Tervin Rules (spec 012 US3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleHold {
+    pub id: String,
+    pub name: String,
+    pub tools: std::collections::BTreeSet<tervin_core::ToolKind>,
+}
+
+impl RoleHold {
+    /// Why this Role refuses a call `runtime_id` names `tool_name`, or `None` where it holds
+    /// the call's kind. A Role holding all six checks nothing; under a narrower one a call
+    /// Tervin cannot classify is refused rather than guessed at (plan.md D3).
+    fn refuses(&self, runtime_id: &str, tool_name: &str) -> Option<RoleRefusal> {
+        if self.tools.len() == tervin_core::ToolKind::ALL.len() {
+            return None;
+        }
+        let held = self
+            .tools
+            .iter()
+            .map(|kind| kind.word())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (reason, detail) = match agent_runtime::runtime::tool_kind(runtime_id, tool_name) {
+            Some(kind) if self.tools.contains(&kind) => return None,
+            Some(kind) => (
+                format!(
+                    "Outside the {} role's tools ({}). Its tools are {held}.",
+                    self.name,
+                    kind.word()
+                ),
+                format!(
+                    "Outside the {} role's tools (role {}): {}.",
+                    self.name,
+                    self.id,
+                    kind.word()
+                ),
+            ),
+            None => {
+                let reason = format!(
+                    "Tervin cannot classify `{tool_name}` under the {} role's tools ({held}), so \
+                     it is refused.",
+                    self.name
+                );
+                let detail = format!("{reason} (role {})", self.id);
+                (reason, detail)
+            }
+        };
+        Some(RoleRefusal {
+            role: self.name.clone(),
+            reason,
+            detail,
+        })
+    }
+}
+
+/// A Role's refusal: what the agent is told, and what the audit row says.
+struct RoleRefusal {
+    role: String,
+    reason: String,
+    detail: String,
+}
+
+/// The audit `actor` of a refusal a Role's tools made, beside `tervin` for Rules'.
+const ROLE_TOOLS: &str = "role-tools";
+
 #[derive(Default)]
 struct Launched {
     /// Its Role's level, fixed at launch (#100).
     level: tervin_core::PermissionLevel,
+    /// Its Role's tools, fixed at launch; `None` for no Role, which is not checked.
+    role: Option<RoleHold>,
     /// The Task whose token limit it shares (#111).
     task: Option<tervin_core::TaskId>,
     /// How many of its session's tokens the Task already has.
@@ -4100,13 +4170,16 @@ impl TervinArbiter {
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
         // On its own, because counting takes this lock to write.
-        let level = self
+        let (level, role) = self
             .terms
             .read()
             .threads
             .get(thread_id)
-            .map(|launched| launched.level)
+            .map(|launched| (launched.level, launched.role.clone()))
             .unwrap_or_default();
+        // Before the publish guard and the rules, which are never asked: nothing they answer
+        // re-admits a kind the Role lacks.
+        let refused_by_role = role.and_then(|role| role.refuses(runtime_id, tool_name));
         let terms = rules_engine::Terms {
             level,
             limit: (self.limit)(thread_id),
@@ -4274,7 +4347,7 @@ impl TervinArbiter {
         };
         // Spec 026 FR-002: publish-guard reads what a publish or a commit would carry before the
         // rules do, so its refusal opens no sheet. A clean scan approves nothing.
-        let scanned = if crate::publish_guard::scans(&action) {
+        let scanned = if refused_by_role.is_none() && crate::publish_guard::scans(&action) {
             let (name, shown) = match command {
                 Some(command) => (
                     "Bash".to_string(),
@@ -4305,6 +4378,13 @@ impl TervinArbiter {
         };
         let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
         let decision = match scanned {
+            _ if refused_by_role.is_some() => Decision::Deny {
+                reason: refused_by_role
+                    .as_ref()
+                    .map(|r| r.reason.clone())
+                    .unwrap_or_default(),
+                matched_rule: None,
+            },
             Some(refused) => Decision::Deny {
                 reason: refused.reason,
                 matched_rule: None,
@@ -4327,9 +4407,11 @@ impl TervinArbiter {
                     // recording that panicked is answered rather than left hanging (#502).
                     Some(Err(why)) => ArbiterDecision::Deny {
                         reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                        role: None,
                     },
                     None => ArbiterDecision::Deny {
                         reason: crate::recorder::NOT_RECORDED.to_string(),
+                        role: None,
                     },
                 }
             }
@@ -4339,7 +4421,10 @@ impl TervinArbiter {
                     ..decided("denied")
                 };
                 // The report's first line, as spec 026 has it; the agent is told all of it.
-                if refused_by.is_some() {
+                if let Some(refused) = &refused_by_role {
+                    row.actor = ROLE_TOOLS.to_string();
+                    row.detail = Some(refused.detail.clone());
+                } else if refused_by.is_some() {
                     row.authority = refused_by;
                     row.detail = reason.lines().next().map(str::to_string);
                 }
@@ -4350,7 +4435,10 @@ impl TervinArbiter {
                     }
                     None => refuse(row, Gate::EnforcedDeny),
                 }
-                ArbiterDecision::Deny { reason }
+                ArbiterDecision::Deny {
+                    reason,
+                    role: refused_by_role.map(|refused| refused.role),
+                }
             }
             // The action needs a human, and the agent waits for one.
             //
@@ -4511,7 +4599,7 @@ impl TervinArbiter {
                         if let Some(delivered) = delivered {
                             refuse_once_delivered(delivered, Gate::EnforcedDeny);
                         }
-                        ArbiterDecision::Deny { reason }
+                        ArbiterDecision::Deny { reason, role: None }
                     }
                     // From the top, so a raised limit answers nothing the rules would ask.
                     Some(HeldAnswer::AskAgain) => {
@@ -5406,7 +5494,7 @@ mod tests {
             .await;
         answering.await.unwrap();
 
-        let ArbiterDecision::Deny { reason } = decision else {
+        let ArbiterDecision::Deny { reason, .. } = decision else {
             panic!("a person said no and the agent was not told: {decision:?}");
         };
         assert_eq!(reason, "Not on this machine.");
@@ -5911,7 +5999,7 @@ mod tests {
             ..ask(&thread, "execute", &input)
         };
         match arbiter.decide(asked).await {
-            ArbiterDecision::Deny { reason } => assert_eq!(reason, "stand-in found ███"),
+            ArbiterDecision::Deny { reason, .. } => assert_eq!(reason, "stand-in found ███"),
             other => panic!("{other:?}"),
         }
         assert_eq!(arbiter.rules.pending_count(), 0);

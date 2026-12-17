@@ -1004,8 +1004,8 @@ fn the_preview_carries_the_pattern_sentence_for_its_launch() {
     assert_eq!(
         wire["pattern"]["sentence"],
         "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
-         pass, by the Coder role's rule. Change the rule in Settings. A Role's tools are not \
-         enforced yet. This build does not yet propose or launch a handoff."
+         pass, by the Coder role's rule. Change the rule in Settings. This build does not yet \
+         propose or launch a handoff."
     );
     assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
 
@@ -3097,7 +3097,8 @@ fn a_task_launched_under_a_role_carries_that_role_on_its_stored_thread() {
     assert_eq!(
         serde_json::to_value(&read[0].role).unwrap(),
         serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80",
-            "permission": "as_rules"})
+            "permission": "as_rules",
+            "tools": ["read", "edit", "shell", "web", "mcp", "subagent"]})
     );
 }
 
@@ -3232,6 +3233,31 @@ fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
 }
 
 #[test]
+fn a_launch_hands_the_agent_the_roles_tools_as_the_preview_read_them() {
+    // Spec 012 T023: Codex's adapter keeps a Role holding neither edit nor shell read-only,
+    // so the set it is given is the one the person read, not a later widening.
+    use tervin_core::ToolKind::{Read, Web};
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let id = role(&f, "Reviewer", &[Read, Web], &[]);
+    let draft = LaunchDraft {
+        role_id: Some(id.clone()),
+        ..f.draft()
+    };
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let mut widened = f.board.role(&project, &id.into()).unwrap().unwrap();
+    widened.tools = tervin_core::ToolKind::ALL.into_iter().collect();
+    f.board.save_role(&widened).unwrap();
+
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert_eq!(config.role_tools, Some([Read, Web].into_iter().collect()));
+    assert!(config.role_writes_nothing());
+}
+
+#[test]
 fn a_launch_tells_the_agent_whether_its_task_has_a_token_limit() {
     if !git_service::GitService::new().is_available() {
         return;
@@ -3273,6 +3299,35 @@ fn a_role_tightened_after_the_preview_is_a_stale_preview() {
     let mut tightened = f.board.role(&project, &id.into()).unwrap().unwrap();
     tightened.permission = Plan;
     f.board.save_role(&tightened).unwrap();
+
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), _> { panic!("an agent was started") },
+    );
+    assert_eq!(refused.err().expect("a refusal").code, "stale_preview");
+}
+
+#[test]
+fn a_role_whose_tools_narrowed_after_the_preview_is_a_stale_preview() {
+    // Build review P2: the launch holds the tools the preview showed, so a kind taken away
+    // since would be held as still allowed. Narrowed is a change, as a tightened level is.
+    use tervin_core::PermissionLevel::AsRules;
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, AsRules);
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut narrowed = f.board.role(&project, &id.into()).unwrap().unwrap();
+    narrowed.tools.remove(&tervin_core::ToolKind::Edit);
+    f.board.save_role(&narrowed).unwrap();
 
     let refused = attempt_launch(
         &f.board,

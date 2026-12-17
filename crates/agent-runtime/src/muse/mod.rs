@@ -1163,11 +1163,12 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
         }
         None => crate::runtime::ArbiterDecision::Deny {
             reason: NO_GATE.into(),
+            role: None,
         },
     };
-    let (allow, reason) = match decision {
-        crate::runtime::ArbiterDecision::Allow => (true, None),
-        crate::runtime::ArbiterDecision::Deny { reason } => (false, Some(reason)),
+    let (allow, reason, role) = match decision {
+        crate::runtime::ArbiterDecision::Allow => (true, None, None),
+        crate::runtime::ArbiterDecision::Deny { reason, role } => (false, Some(reason), role),
         // Nothing is sent, and the stage stays parked in Muse.
         crate::runtime::ArbiterDecision::Unanswered { .. } => return,
     };
@@ -1222,6 +1223,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                         request_id: None,
                         action,
                         authority: tervin_core::events::DecisionAuthority::Tervin,
+                        role,
                         reason,
                     },
                 )

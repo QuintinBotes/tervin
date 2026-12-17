@@ -523,6 +523,18 @@ export function RolesSection() {
                 onChange={(e) => setForm({ ...form, handoffRules: e.target.value })}
                 spellCheck={false}
               />
+              {(() => {
+                // The host's words for the saved lines it cannot read, while they are still
+                // in the box: the editor keeps no grammar of its own (spec 012 T014).
+                const lines = form.handoffRules.split("\n").map((line) => line.trim());
+                const unread = (roles?.find((v) => v.role.id === form.editing?.id)?.unreadable_rules ?? [])
+                  .filter((text) => lines.includes(text));
+                return unread.length > 0 ? (
+                  <span className="text-xs text-muted-foreground" data-testid="role-handoff-unreadable">
+                    {`${unread.length} ${unread.length === 1 ? "rule" : "rules"} not understood: ${unread.map((text) => `'${text}'`).join(", ")}`}
+                  </span>
+                ) : null;
+              })()}
               <span className="text-xs text-muted-foreground" data-testid="role-handoff-note">
                 Kept and not enforced: the launch preview reads them to say which pattern a
                 launch runs under, and nothing in this build proposes or launches a handoff.

@@ -885,6 +885,31 @@ describe("a refusal kept on the record", () => {
     );
   });
 
+  it("a_role_refusal_is_attributed_to_the_role_and_never_to_tervin_rules", () => {
+    show(
+      withRefusals(
+        denied({
+          payload: {
+            type: "permission.denied",
+            action: "Edit",
+            authority: "tervin",
+            role: "Reviewer",
+          },
+        }),
+      ),
+    );
+    const { container } = render(<SpecsSurface />);
+
+    const row = container.querySelector('[data-testid="plan-refusal"]')!;
+    expect(row.textContent).toContain("the Reviewer role's tools refused it");
+    expect(row.textContent).not.toContain("Tervin Rules");
+    expect(row.textContent).not.toContain("stopped");
+    const state = row.querySelector('[data-testid="plan-refusal-state"]')!;
+    expect(state.textContent).toBe("refused");
+    expect(state.classList.contains("text-success")).toBe(false);
+    expect(container.textContent).not.toContain("The agent was told");
+  });
+
   it("keeps_the_green_for_the_gate_tervin_actually_held", () => {
     // Green is what this design reserves for "enforceably gated". Tervin Rules answering a
     // blocked runtime earns it; a runtime refusing itself does not, and a tint there would

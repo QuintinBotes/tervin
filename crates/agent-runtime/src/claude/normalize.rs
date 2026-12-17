@@ -836,6 +836,7 @@ impl Normalizer {
                                 action,
                                 // The runtime enforced it, through a setting on the hook.
                                 authority: DecisionAuthority::ProviderNative,
+                                role: None,
                                 reason: Some(reason),
                             },
                         )
@@ -1000,6 +1001,7 @@ impl Normalizer {
                         // The user's own hook decided. Attributing this to Tervin
                         // would claim a decision Tervin did not make.
                         authority: DecisionAuthority::ProviderNative,
+                        role: None,
                         reason: Some(reason),
                     },
                 )
@@ -1678,6 +1680,7 @@ impl Normalizer {
                         request_id: None,
                         action: summary,
                         authority: DecisionAuthority::ProviderNative,
+                        role: None,
                         reason: Some(first_line(&content, 200)),
                     },
                 ));
@@ -1781,6 +1784,7 @@ impl Normalizer {
                         request_id: None,
                         action: format!("{tool}: {detail}"),
                         authority: DecisionAuthority::ProviderNative,
+                        role: None,
                         reason: Some(
                             "Refused by the agent runtime's own permission system.".to_string(),
                         ),
@@ -1980,7 +1984,13 @@ impl Normalizer {
     }
 
     /// A permission decision Tervin itself made, when the runtime asked.
-    pub fn tervin_decision(&mut self, tool: &str, allowed: bool, reason: &str) -> Vec<TervinEvent> {
+    pub fn tervin_decision(
+        &mut self,
+        tool: &str,
+        allowed: bool,
+        reason: &str,
+        role: Option<String>,
+    ) -> Vec<TervinEvent> {
         let mut out = Vec::new();
         if allowed {
             out.push(self.event(
@@ -1999,6 +2009,7 @@ impl Normalizer {
                     request_id: None,
                     action: tool.to_string(),
                     authority: DecisionAuthority::Tervin,
+                    role,
                     reason: Some(reason.to_string()),
                 },
             ));
@@ -4394,7 +4405,7 @@ mod tests {
     #[test]
     fn tervin_decisions_are_attributed_to_tervin() {
         let mut n = normalizer();
-        let events = n.tervin_decision("Bash", false, "Denied by Tervin Rules");
+        let events = n.tervin_decision("Bash", false, "Denied by Tervin Rules", None);
         match &events[0].payload {
             EventPayload::PermissionDenied { authority, .. } => {
                 assert_eq!(*authority, DecisionAuthority::Tervin)

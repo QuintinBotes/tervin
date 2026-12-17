@@ -719,6 +719,7 @@ async fn a_denied_shell_stage_never_runs_and_muse_is_told_why() {
     let cwd = PathBuf::from(&config.cwd);
     let gate = arbiter(ArbiterDecision::Deny {
         reason: "a deny rule matched `touch`".into(),
+        role: None,
     });
     let mut session = runtime(gate.clone()).launch(config).await.unwrap();
     let events = events_until(&mut session, |e| {
@@ -1218,6 +1219,7 @@ async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
     let (peer, config) = Peer::new(json!([reissued, {"wait": "approval/decide"}]), resumed);
     let gate = arbiter(ArbiterDecision::Deny {
         reason: "no".into(),
+        role: None,
     });
     let mut session = runtime(gate.clone()).resume("s-9", config).await.unwrap();
     events_until(&mut session, |e| {

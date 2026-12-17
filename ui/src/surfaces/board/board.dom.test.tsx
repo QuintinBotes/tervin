@@ -368,6 +368,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
           tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
+        unreadable_rules: [],
       },
     ]);
     const view = await open([card("a", "backlog", { role_id: "role_7f" })]);
@@ -1161,6 +1162,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     mounts: [], writes: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
     prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null },
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
+    tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
     vi.mocked(api.taskList).mockResolvedValue([moved]);
@@ -1189,6 +1191,7 @@ it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => 
     mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
     prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null },
     pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+    tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
   let answer!: (task: api.Task) => void;
   const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -1243,6 +1246,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     worktree:"/repo/.worktrees/a",mounts:[],writes:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
     prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null },
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
+    tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
     vi.mocked(api.taskList).mockResolvedValue([moved]);

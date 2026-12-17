@@ -542,7 +542,7 @@ describe("the spec files a project holds", () => {
     );
 
     const button = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
-    expect(button.textContent).toContain("File the 2 proposed Tasks");
+    expect(button.textContent).toContain("Approve task list");
     // The sentence beside it states the rule and does not predict which arm applies.
     const said = container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent ?? "";
     expect(said).toContain("ready for an agent under an approved Spec");
@@ -726,5 +726,124 @@ describe("the spec files a project holds", () => {
     const gate = container.querySelector('[data-testid="specs-plan-gate"]')!;
     expect(gate).not.toBeNull();
     expect(gate.textContent).toContain("No Thread selected");
+  });
+});
+
+/**
+ * Spec 012 US1, T009: each proposed row carries the Role chosen on it into the filing,
+ * and says what it does not yet have. The Roles are the project's, from `roleList`.
+ */
+describe("the proposed rows of a plan", () => {
+  const REVIEWER = {
+    role: {
+      id: "role_rev",
+      project_root: "/repo",
+      name: "Reviewer",
+      colour: "#7c3aed",
+      glyph: "reviewer",
+      default_mode: "single_agent",
+      instructions: "",
+      handoff_rules: [],
+      subagent_policy: "",
+      tools: ["read"],
+      created_at: "2026-11-17T00:00:00Z",
+      updated_at: "2026-11-17T00:00:00Z",
+    },
+    usage: { live: 0, archived: 0 },
+  } as unknown as api.RoleView;
+
+  async function openPlan(result: Partial<api.PlanGateResult> = {}) {
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    vi.spyOn(api, "roleList").mockResolvedValue([REVIEWER]);
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+      replayed: false,
+      ...result,
+    } as unknown as api.PlanGateResult);
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
+    const view = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(view.container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('[data-testid="spec-proposed-row"]').length).toBe(2),
+    );
+    return { ...view, gate };
+  }
+
+  const rows = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>('[data-testid="spec-proposed-row"]')];
+
+  async function chooseRole(container: HTMLElement, row: number, name: string) {
+    const trigger = rows(container)[row]!.querySelector<HTMLButtonElement>("button")!;
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (o) => (o.textContent ?? "").includes(name),
+    )!;
+    await act(async () => {
+      fireEvent.click(option);
+    });
+  }
+
+  it("a_row_with_a_role_draws_its_tile_and_name", async () => {
+    const { container, gate } = await openPlan();
+    await chooseRole(container, 1, "Reviewer");
+    const row = rows(container)[1]!;
+    expect(row.querySelector('[data-role="reviewer"]')).not.toBeNull();
+    expect(row.textContent).toContain("Reviewer");
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-file-plan"]')!);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalled());
+    expect(gate.mock.calls[0]![2]).toEqual([
+      { title: "Read the failing test", body: "" },
+      { title: "Fix the tax rounding", body: "src/inventory.py", roleId: "role_rev" },
+    ]);
+  });
+
+  it("a_row_without_one_draws_no_tile_and_says_role_is_set_on_the_card", async () => {
+    const { container } = await openPlan();
+    const row = rows(container)[0]!;
+    expect(row.querySelector("[data-role]")).toBeNull();
+    expect(row.textContent).toContain("role is set on the card");
+  });
+
+  it("each_row_says_no_criteria_yet", async () => {
+    const { container } = await openPlan();
+    for (const row of rows(container)) expect(row.textContent).toContain("no criteria yet");
+  });
+
+  it("the_action_reads_approve_task_list_and_keeps_its_plan_filed_state", async () => {
+    const { container, gate } = await openPlan();
+    const button = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
+    expect(button.textContent).toBe("Approve task list");
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalledTimes(1));
+    const after = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
+    expect(after.textContent).toBe("Plan filed");
+    expect(after.disabled).toBe(true);
+    expect(reasonFor(container, after)).toContain("already been filed");
+  });
+
+  it("a_replayed_filing_says_the_roles_chosen_were_not_applied", async () => {
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const { container, gate } = await openPlan({ replayed: true });
+    await chooseRole(container, 0, "Reviewer");
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-file-plan"]')!);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(notices).toContain(
+        "This plan was already filed. Its Tasks are on the Board. The Roles chosen on these rows were not applied; change Roles on the Board.",
+      ),
+    );
   });
 });

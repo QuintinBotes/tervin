@@ -97,7 +97,7 @@ impl Workspace {
     fn agent(&self) -> (ThreadId, Arc<Session>) {
         let (thread, session) = (ThreadId::new(), Arc::new(Session::default()));
         self.state
-            .hold_to(&thread, PermissionLevel::AsRules, self.task.clone())
+            .hold_to(&thread, PermissionLevel::AsRules, self.task.clone(), None)
             .expect("its Task's limit");
         self.state.threads.write().insert(
             thread.clone(),

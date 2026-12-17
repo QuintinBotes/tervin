@@ -854,3 +854,28 @@ fn role_save_refuses_a_set_without_read_and_writes_nothing() {
         .expect("a listing")
         .is_empty());
 }
+
+#[test]
+fn a_listed_role_quotes_back_each_handoff_rule_the_coordinator_cannot_read() {
+    // Spec 012 T014: the Roles editor shows the words `coordinator::parse_rule` keeps for a
+    // line it cannot read, from the host, so the editor has no grammar of its own.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let saved = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            handoff_rules: vec![
+                "to Reviewer when tests pass".to_string(),
+                "  hand it over  ".to_string(),
+            ],
+            ..draft("Coder")
+        },
+        tervin_core::now(),
+    )
+    .expect("a Role with two rules");
+    let listed = work::list_roles(&f.board, &project).expect("a listing");
+    for view in [&saved, &listed[0]] {
+        assert_eq!(view.unreadable_rules, ["hand it over"]);
+    }
+}
