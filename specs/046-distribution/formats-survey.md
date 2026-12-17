@@ -38,6 +38,7 @@ run against these formats.
 | Project saved commands | `block_engine::workspace_dir` and `saved`, `.tervin/commands.toml` | Unversioned TOML | Parses known command shapes and reports malformed members. |
 | Project layouts | `block_engine::workspace_dir` for file admission, `ui/src/lib/layouts.ts` for JSON, `.tervin/layouts/*.json` | JSON `SESSION_VERSION` | The layout parser rejects a higher version rather than opening it. |
 | Project triggers | `block_engine::workspace_dir` and `trigger`, `.tervin/triggers.toml` | Unversioned TOML | Invalid or unsupported trigger shapes fail parsing or validation. |
+| Project sidecars | `block_engine::sidecar_file::parse` via `workspace_dir`, `.tervin/sidecars.toml` | Unversioned TOML | Refuses unknown fields, duplicate names, control characters and a `cwd` outside the project, naming the row. |
 | Project Dockerfile | `block_engine::workspace_dir::read_dockerfile`, `.tervin/Dockerfile` | Dockerfile syntax, no Tervin stamp | Tervin reads and hashes bytes. The container builder decides which syntax it understands. |
 | Project specs | `block_engine::spec_file`, `.tervin/specs/<slug>.md` | Unversioned Markdown with frontmatter | Retains unclassified text and reports parsing problems rather than inventing fields. |
 

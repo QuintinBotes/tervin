@@ -118,6 +118,15 @@ const LIMITS: &[(&str, &str)] = &[
          switch for program notifications.",
     ),
     (
+        "contribute",
+        "Only with a live sidecar nonce. Tervin supplies the name and refuses the whole \
+         contribution if any field is unknown or over its limit.",
+    ),
+    (
+        "read-form",
+        "Only the nonce of the launch that asked for the form can read its answer.",
+    ),
+    (
         "set-status",
         "One line per pane, cut at 80 characters and drawn under your tool's name; it is \
          not a Thread's status and changes nothing the person decides.",

@@ -150,6 +150,8 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Collapse a tab group | `tervin ctl collapse-group` |
 | Expand a tab group | `tervin ctl expand-group` |
 | Raise a notice on a pane | `tervin ctl notify` |
+| See a sidecar status, badge, row or form | `tervin ctl contribute <json> (sidecars only)` |
+| Answer a sidecar form | `tervin ctl read-form <form-id> (only the sidecar that asked)` |
 | Read a program's status on its pane's header | `tervin ctl set-status` |
 | Start an agent on a task | `tervin ctl launch-task` |
 | Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |

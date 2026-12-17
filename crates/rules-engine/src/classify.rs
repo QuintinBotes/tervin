@@ -8936,6 +8936,9 @@ mod tests {
             "launch-task",
             // Rated again by the socket, after the person's attach.
             "read-screen",
+            // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.
+            "contribute",
+            "read-form",
         ];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()

@@ -1,0 +1,75 @@
+[
+  {
+    "id": "godot@awesome-gamedev-agent-skills",
+    "version": "38c4a0267b7f",
+    "scope": "local",
+    "enabled": false,
+    "installPath": "/Users/dev/.claude/plugins/cache/awesome-gamedev-agent-skills/godot/38c4a0267b7f",
+    "installedAt": "2026-12-12T10:57:17.218Z",
+    "lastUpdated": "2026-12-12T10:57:17.218Z",
+    "projectPath": "/Users/dev/projects/wreckhaven",
+    "projectEnabled": false
+  },
+  {
+    "id": "orbit@quintinbotes",
+    "version": "0.4.1",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/Users/dev/.claude/plugins/cache/quintinbotes/orbit/0.4.1",
+    "installedAt": "2026-11-26T19:08:57.181Z",
+    "lastUpdated": "2026-11-26T19:08:57.181Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "review-voice@quintinbotes",
+    "version": "1.30.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/Users/dev/.claude/plugins/cache/quintinbotes/review-voice/1.30.0",
+    "installedAt": "2026-11-27T21:12:23.612Z",
+    "lastUpdated": "2026-11-27T21:12:23.612Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "stack@my-stack",
+    "version": "0.6.3",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/Users/dev/.claude/plugins/cache/my-stack/stack/0.6.3",
+    "readFromFolder": "/Users/dev/claude-stack/plugins/stack",
+    "folderVersion": "0.6.3",
+    "installedAt": "2026-11-26T19:09:02.755Z",
+    "lastUpdated": "2026-11-26T19:09:02.755Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "unknot@quintinbotes",
+    "version": "0.5.1",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "/Users/dev/.claude/plugins/cache/quintinbotes/unknot/0.5.1",
+    "installedAt": "2026-11-26T19:09:02.171Z",
+    "lastUpdated": "2026-12-09T09:17:08.060Z",
+    "mcpServers": {
+      "unknot": {
+        "command": "node",
+        "args": [
+          "${CLAUDE_PLUGIN_ROOT}/bin/unknot-mcp"
+        ]
+      }
+    },
+    "mcpServerNamespace": "unknot",
+    "projectEnabled": false
+  },
+  {
+    "id": "cc-plugin-agents-md@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true,
+    "hasUserConfig": true,
+    "displayName": "AGENTS.md",
+    "summary": "AGENTS.md as project instructions",
+    "category": "model-input",
+    "defaultEnabled": true
+  }
+]
