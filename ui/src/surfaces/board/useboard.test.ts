@@ -546,6 +546,7 @@ describe("duplicating a card", () => {
     source.criteria = [criterion("a", true), criterion("a", false)];
     source.criteria[0]!.text = "The scanner is off its per-read buffer";
     source.criteria[0]!.test_name = "a_marker_split_across_reads_is_still_read";
+    source.criteria[0]!.spec_criterion = "C1";
     const view = await board([source]);
 
     await act(async () => {
@@ -561,6 +562,7 @@ describe("duplicating a card", () => {
       {
         text: "The scanner is off its per-read buffer",
         testName: "a_marker_split_across_reads_is_still_read",
+        specCriterion: "C1",
       },
       { text: "It works", testName: undefined },
     ]);

@@ -45,8 +45,8 @@
 //! ```
 //!
 //! `test:` or `tests:`, case-insensitive, with or without the surrounding backtick. The
-//! parenthetical is read into [`Criterion::test_name`] and removed from
-//! [`Criterion::text`], named rather than left as prose, which is the whole point of
+//! parenthetical is read into [`SpecCriterion::test_name`] and removed from
+//! [`SpecCriterion::text`], named rather than left as prose, which is the whole point of
 //! writing it there instead of in the sentence.
 //!
 //! An open question is a list item, and a `resolution:` line directly beneath it
@@ -65,6 +65,7 @@ use crate::notebook::{closes, open_fence, Fence};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::LazyLock;
+pub use tervin_core::work::{Requirement, SpecCriterion};
 use tervin_core::{ExecutionMode, SpecId};
 
 /// The fence a spec file's frontmatter opens and closes with, on a line of its own.
@@ -105,15 +106,6 @@ pub struct Frontmatter {
     pub skill_profile: Option<String>,
 }
 
-/// One acceptance criterion: a checklist item, checked or not, that may name the test
-/// which satisfies it. See the module note on the two conventions this reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Criterion {
-    pub text: String,
-    pub met: bool,
-    pub test_name: Option<String>,
-}
-
 /// One open question. Resolved the moment it carries a `resolution:`; there is no
 /// separate flag, so the two cannot say different things.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,7 +140,10 @@ pub struct ParsedSpec {
     /// person leaves around the heading trimmed from each end and everything between
     /// kept exactly as written.
     pub requirements: String,
-    pub criteria: Vec<Criterion>,
+    /// The same section a line at a time, each with the id an `R1:` prefix gives it (spec
+    /// 023). Beside `requirements` rather than instead of it, so no reader of the prose moves.
+    pub requirement_rows: Vec<Requirement>,
+    pub criteria: Vec<SpecCriterion>,
     pub questions: Vec<Question>,
     pub constraints: String,
     pub decisions: String,
@@ -332,6 +327,7 @@ fn read_body(lines: &[&str], spec: &mut ParsedSpec) {
         }
     }
 
+    spec.requirement_rows = requirement_rows(&requirements);
     spec.requirements = join_trimmed(requirements);
     spec.constraints = join_trimmed(constraints);
     spec.decisions = join_trimmed(decisions);
@@ -345,11 +341,14 @@ fn read_criterion_line(line: &str, spec: &mut ParsedSpec) {
     }
     match parse_checklist_item(trimmed) {
         Some((met, rest)) => {
-            let (text, test_name) = extract_test_name(rest);
-            spec.criteria.push(Criterion {
-                text,
+            let (rest, test_name, req_refs) = extract_parentheticals(rest);
+            let (id, text) = split_id(&rest, 'C');
+            spec.criteria.push(SpecCriterion {
+                id,
+                text: text.to_string(),
                 met,
                 test_name,
+                req_refs,
             });
         }
         None => spec.raw.push(line.to_string()),
@@ -412,28 +411,90 @@ fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
         .then(|| &s[boundary..])
 }
 
-// The literal pattern below cannot fail to compile; see `parse.rs`'s note on why the
+// The literal patterns below cannot fail to compile; see `parse.rs`'s note on why the
 // `unwrap` is still named rather than silenced by a shorter route.
 #[allow(
     clippy::unwrap_used,
     reason = "literal pattern; see parse.rs's note on this shape"
 )]
-static TEST_NAME: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(?i)\(tests?:\s*(.+?)\s*\)\s*$").unwrap());
+static TRAILING_MARK: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\((tests?|for):\s*((?:[^()]|\([^()]*\))*?)\s*\)\s*$").unwrap()
+});
 
-/// Split a criterion's trailing `(test: ...)` or `(tests: ...)` parenthetical out of its
-/// text, into the name the checklist item names. `None` when there is no such
-/// parenthetical, in which case `text` is returned unchanged.
-fn extract_test_name(text: &str) -> (String, Option<String>) {
-    let Some(whole) = TEST_NAME.find(text) else {
-        return (text.to_string(), None);
-    };
-    let name = TEST_NAME
-        .captures(text)
-        .and_then(|caps| caps.get(1))
-        .map(|g| g.as_str().trim().trim_matches('`').trim().to_string())
-        .filter(|s| !s.is_empty());
-    (text[..whole.start()].trim_end().to_string(), name)
+#[allow(
+    clippy::unwrap_used,
+    reason = "literal pattern; see parse.rs's note on this shape"
+)]
+static ID_PREFIX: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^([A-Za-z])(\d+):\s*").unwrap());
+
+/// Split a criterion's trailing `(test: ...)` and `(for: ...)` parentheticals out of its
+/// text, in either order: the test it names and the requirement ids it is for, upper-cased
+/// so `r1` and `R1` are one id. Text with neither is returned unchanged.
+fn extract_parentheticals(text: &str) -> (String, Option<String>, Vec<String>) {
+    let mut rest = text.to_string();
+    let mut test_name = None;
+    let mut req_refs = Vec::new();
+    while let Some(caps) = TRAILING_MARK.captures(&rest) {
+        let (Some(whole), Some(kind), Some(value)) = (caps.get(0), caps.get(1), caps.get(2)) else {
+            break;
+        };
+        let value = value.as_str().trim().trim_matches('`').trim();
+        if kind.as_str().eq_ignore_ascii_case("for") {
+            if req_refs.is_empty() {
+                req_refs = value
+                    .split(',')
+                    .map(|id| id.trim().trim_matches('`').trim().to_ascii_uppercase())
+                    .filter(|id| !id.is_empty())
+                    .collect();
+            }
+        } else if test_name.is_none() && !value.is_empty() {
+            test_name = Some(value.to_string());
+        }
+        let start = whole.start();
+        rest.truncate(start);
+        rest.truncate(rest.trim_end().len());
+    }
+    (rest, test_name, req_refs)
+}
+
+/// An `R1:` or `C1:` prefix, when `text` opens with one for `letter`: the id upper-cased and
+/// the text after it. Any other text has no id and is returned whole.
+fn split_id(text: &str, letter: char) -> (Option<String>, &str) {
+    match ID_PREFIX.captures(text) {
+        Some(caps)
+            if caps
+                .get(1)
+                .is_some_and(|l| l.as_str().eq_ignore_ascii_case(&letter.to_string())) =>
+        {
+            let id = format!("{}{}", letter, caps.get(2).map_or("", |n| n.as_str()));
+            let after = caps.get(0).map_or(0, |m| m.end());
+            (Some(id), &text[after..])
+        }
+        _ => (None, text),
+    }
+}
+
+/// The Requirements section a line at a time: a list marker is not part of the text, and
+/// a blank line is no requirement.
+fn requirement_rows(lines: &[&str]) -> Vec<Requirement> {
+    lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let line = line
+                .strip_prefix("- ")
+                .or_else(|| line.strip_prefix("* "))
+                .unwrap_or(line)
+                .trim_start();
+            let (id, text) = split_id(line, 'R');
+            Requirement {
+                id,
+                text: text.to_string(),
+            }
+        })
+        .collect()
 }
 
 /// An ATX heading (`#` through `######`), read for its text alone.
@@ -728,5 +789,137 @@ mod tests {
         let parsed = parse(&dir.path().join("does-not-exist.md"));
         assert!(parsed.read_problem.is_some());
         assert_eq!(parsed.requirements, "");
+    }
+
+    // Spec 023 US2: the two optional marks, `R1:` and `C1: ... (for: R1)`.
+
+    fn criteria_of(source: &str) -> Vec<SpecCriterion> {
+        parse_str(&format!("## Acceptance criteria\n\n{source}\n")).criteria
+    }
+
+    #[test]
+    fn an_r_prefixed_requirement_line_has_its_id() {
+        let parsed = parse_str(
+            "## Requirements\n\n- R1: A Spec names its requirements.\n- r2: Lower case is read.\n",
+        );
+        assert_eq!(
+            parsed.requirement_rows,
+            vec![
+                Requirement {
+                    id: Some("R1".into()),
+                    text: "A Spec names its requirements.".into()
+                },
+                Requirement {
+                    id: Some("R2".into()),
+                    text: "Lower case is read.".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unprefixed_requirement_line_has_no_id_and_the_prose_join_is_unchanged() {
+        let source = "## Requirements\n\nA Spec is a file.\n- R1: It has ids.\n";
+        let parsed = parse_str(source);
+        assert_eq!(parsed.requirements, "A Spec is a file.\n- R1: It has ids.");
+        assert_eq!(
+            parsed.requirement_rows,
+            vec![
+                Requirement {
+                    id: None,
+                    text: "A Spec is a file.".into()
+                },
+                Requirement {
+                    id: Some("R1".into()),
+                    text: "It has ids.".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_c_prefixed_criterion_carries_its_id_and_req_refs() {
+        let criteria =
+            criteria_of("- [ ] C2: The panel draws a row (for: R1, R3) (test: x.test.ts::row)");
+        assert_eq!(
+            criteria,
+            vec![SpecCriterion {
+                id: Some("C2".into()),
+                text: "The panel draws a row".into(),
+                met: false,
+                test_name: Some("x.test.ts::row".into()),
+                req_refs: vec!["R1".into(), "R3".into()],
+            }]
+        );
+    }
+
+    #[test]
+    fn for_is_read_case_insensitive_with_or_without_backticks_and_stripped_from_the_text() {
+        for line in [
+            "- [x] C1: text (for: r1)",
+            "- [x] C1: text (FOR: `R1`)",
+            "- [x] C1: text (For:R1)",
+        ] {
+            let criteria = criteria_of(line);
+            assert_eq!(criteria.len(), 1, "{line}");
+            assert_eq!(criteria[0].req_refs, vec!["R1".to_string()], "{line}");
+            assert_eq!(criteria[0].text, "text", "{line}");
+            assert!(criteria[0].met, "{line}");
+        }
+    }
+
+    #[test]
+    fn for_and_test_parentheticals_are_read_in_either_order() {
+        for line in [
+            "- [ ] C1: text (for: R1) (test: `a_name`)",
+            "- [ ] C1: text (test: `a_name`) (for: R1)",
+        ] {
+            let criteria = criteria_of(line);
+            assert_eq!(criteria[0].text, "text", "{line}");
+            assert_eq!(criteria[0].test_name.as_deref(), Some("a_name"), "{line}");
+            assert_eq!(criteria[0].req_refs, vec!["R1".to_string()], "{line}");
+        }
+    }
+
+    #[test]
+    fn a_test_name_holding_parentheses_is_still_read_beside_for() {
+        let criteria = criteria_of("- [ ] C1: Retry (for: R1) (test: suite::retry (offline))");
+        assert_eq!(criteria[0].text, "Retry");
+        assert_eq!(
+            criteria[0].test_name.as_deref(),
+            Some("suite::retry (offline)")
+        );
+        assert_eq!(criteria[0].req_refs, vec!["R1".to_string()]);
+    }
+
+    #[test]
+    fn an_unmarked_file_parses_exactly_as_before() {
+        let parsed = parse_str(FULL);
+        assert_eq!(
+            parsed.criteria,
+            vec![
+                SpecCriterion {
+                    id: None,
+                    text: "The parser reads every section".into(),
+                    met: true,
+                    test_name: Some("a_file_with_every_section_parses".into()),
+                    req_refs: Vec::new(),
+                },
+                SpecCriterion {
+                    id: None,
+                    text: "Unclassified lines are kept, not dropped".into(),
+                    met: false,
+                    test_name: None,
+                    req_refs: Vec::new(),
+                },
+            ]
+        );
+        assert_eq!(
+            parsed.requirements,
+            "A Spec is a file with state in SQLite.\nA Task is a card that can be launched."
+        );
+        assert!(parsed.requirement_rows.iter().all(|r| r.id.is_none()));
+        // A line that only looks like a prefix stays text: `R3:` under Decisions is prose.
+        assert!(parsed.decisions.starts_with("R3:"));
     }
 }

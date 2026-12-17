@@ -811,6 +811,7 @@ export function useBoard(): BoardView {
         entry.criteria.map((criterion) => ({
           text: criterion.text,
           testName: criterion.test_name ?? undefined,
+          specCriterion: criterion.spec_criterion ?? undefined,
         })),
       );
     } catch (e: unknown) {

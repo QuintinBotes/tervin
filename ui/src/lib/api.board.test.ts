@@ -187,7 +187,7 @@ describe("the board's wrappers", () => {
 
     calls.length = 0;
     await api.taskCriteriaSet("task_1", [
-      { id: "crit_1", text: "It is done", testName: "a_claim", met: true },
+      { id: "crit_1", text: "It is done", testName: "a_claim", met: true, specCriterion: "C1" },
     ]);
     const criteria = calls[0]!.args.criteria as object[];
     expect(Object.keys(criteria[0]!).sort()).toEqual(wireFields("CriterionDraft").sort());
@@ -195,7 +195,7 @@ describe("the board's wrappers", () => {
     calls.length = 0;
     await api.planGateApprove("thr_1@09:00", null, [
       // The Role chosen on the row (spec 012, IPC B1), which a misspelt key would drop.
-      { title: "Write the drag", body: "pointer events", roleId: "role_1" },
+      { title: "Write the drag", body: "pointer events", roleId: "role_1", criteria: [] },
     ]);
     const proposed = calls[0]!.args.tasks as object[];
     expect(Object.keys(proposed[0]!).sort()).toEqual(wireFields("ProposedTask").sort());

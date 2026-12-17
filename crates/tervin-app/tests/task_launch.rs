@@ -639,11 +639,13 @@ fn a_task_under_a_supervised_spec_does_not_launch_while_its_plan_gate_is_open() 
         Some(&spec),
         &[
             tervin_app::work::ProposedTask {
+                criteria: Vec::new(),
                 title: "Mirror the transition table".into(),
                 body: String::new(),
                 role_id: None,
             },
             tervin_app::work::ProposedTask {
+                criteria: Vec::new(),
                 title: "Write the drag".into(),
                 body: String::new(),
                 role_id: None,
@@ -916,6 +918,7 @@ fn a_later_plan_reopens_the_gate_over_tasks_already_filed() {
         "plan-1",
         Some(&spec),
         &["Mirror the table", "Write the drag"].map(|title| tervin_app::work::ProposedTask {
+            criteria: Vec::new(),
             title: title.into(),
             body: String::new(),
             role_id: None,
@@ -1081,6 +1084,7 @@ fn a_task_filed_with_siblings_by_one_plan_previews_single_and_is_never_called_in
         Some(&spec),
         &["Mirror the table", "Write the drag", "Draw the column"].map(|title| {
             tervin_app::work::ProposedTask {
+                criteria: Vec::new(),
                 title: title.into(),
                 body: "Needs the one before it.".into(),
                 role_id: None,

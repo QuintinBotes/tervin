@@ -63,13 +63,47 @@ fn a_feature_reads_its_criteria_and_questions_and_says_when_it_is_a_template() {
     .unwrap();
     assert_eq!(read.criteria[0].text, "SC-001: No charge is made twice.");
     assert_eq!(read.questions[0].text, "how often?");
-    assert!(read.findings.is_empty());
+    // FR-001 has no SC naming it, which is a traceability finding and nothing else.
+    assert!(read.findings.iter().all(|f| f.kind == "traceability"));
 
     let template =
         speckit::read(&Store::open_in_memory().unwrap(), dir.path(), "001-empty").unwrap();
     assert!(template.findings[0]
         .message
         .starts_with("Template not filled in"));
+}
+
+#[test]
+fn fr_and_sc_lines_fill_requirements_and_criteria_and_draw_every_fr_without_a_link_as_open() {
+    // Spec 023 T014: an SC line is for an FR only where it names one, and nothing here does.
+    let dir = project();
+    write(
+        dir.path(),
+        "specs/005-linked/spec.md",
+        "# Feature Specification: Linked\n\n## Requirements\n\n\
+         - **FR-001**: It MUST retry.\n- **FR-002**: It MUST stop.\n\n\
+         ## Success Criteria\n\n- **SC-001**: Retries are counted (FR-001, NFR-002).\n",
+    );
+    let read = speckit::read(&Store::open_in_memory().unwrap(), dir.path(), "005-linked").unwrap();
+    assert_eq!(
+        read.requirement_rows
+            .iter()
+            .map(|r| r.id.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("FR-001"), Some("FR-002")]
+    );
+    assert_eq!(read.criteria[0].id.as_deref(), Some("SC-001"));
+    assert_eq!(read.criteria[0].req_refs, ["FR-001"]);
+    assert_eq!(read.trace.len(), 2);
+    assert_eq!(read.trace[0].criterion_ids, ["SC-001"]);
+    assert_eq!(read.trace[0].sub, "no Task names SC-001");
+    assert_eq!(read.trace[1].sub, "no criterion names FR-002");
+    assert!(read.trace.iter().all(|row| row.tag == "Open"));
+    // The panel and validation read one answer (FR-005).
+    assert!(read
+        .findings
+        .iter()
+        .any(|f| f.kind == "traceability" && f.message == "FR-002 has no criterion naming it"));
 }
 
 #[test]
