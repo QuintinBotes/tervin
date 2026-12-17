@@ -94,6 +94,8 @@ pub const VERB_EXPAND_GROUP: &str = "expand-group";
 pub const VERB_NOTIFY: &str = "notify";
 /// A line of status on a pane's header, in the tool's words and under its name (spec 040 T017).
 pub const VERB_SET_STATUS: &str = "set-status";
+/// Start an agent on a task, only where a rule the person wrote allows it (spec 040 T020).
+pub const VERB_LAUNCH_TASK: &str = "launch-task";
 
 /// What this surface offers and what is off (#560), and the stream of what happened (#559).
 pub const VERB_CAPABILITIES: &str = "capabilities";
@@ -637,6 +639,18 @@ pub static CTL: WordSpec = WordSpec {
                 "show one line of status on the header of a pane, as reported by the external \
                        tool, cleaned of control and bidi characters and cut at 80 characters; \
                        an empty text takes it away; it changes no Thread",
+        },
+        VerbSpec {
+            verb: VERB_LAUNCH_TASK,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<task-id>",
+                required: true,
+            }],
+            sentence: "start an agent on a task of the open project, the launch the Launch \
+                       dialog composes with every field at its default, only where a rule the \
+                       person wrote with match: control allows launch-task <task-id>; it is \
+                       never put to the person, and the Run names the external tool",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
@@ -1791,6 +1805,7 @@ mod tests {
                 VERB_EXPAND_GROUP,
                 VERB_NOTIFY,
                 VERB_SET_STATUS,
+                VERB_LAUNCH_TASK,
                 VERB_CAPABILITIES,
                 VERB_WATCH
             ]

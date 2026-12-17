@@ -694,6 +694,7 @@ mod tests {
             }),
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
+            launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
             origin: None,
         };
         (deps, writes)

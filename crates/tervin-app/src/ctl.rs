@@ -301,6 +301,21 @@ impl WindowAct {
 /// Hand an allowed act to the window holding the pane: the pane id, the actor, the act.
 pub type WindowDoor = Arc<dyn Fn(&str, &str, &WindowAct) + Send + Sync>;
 
+/// What a launch asked over the socket came to (spec 040 T020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launched {
+    /// The agent started: its Thread's id.
+    Started(String),
+    /// Nothing was started: the refusal's code, never its message, which can carry Git's output.
+    NotStarted(String),
+    /// The launch reported a problem after its agent may have started: the code.
+    Unsure(String),
+}
+
+/// Launch a task of a project as an external tool: the project root the rules read, the task id,
+/// the tool. See [`task_launcher`].
+pub type TaskLauncher = Arc<dyn Fn(&Path, &str, &str) -> Launched + Send + Sync>;
+
 /// Why closing a pane would end something; see [`CtlDeps::occupied`].
 pub type Occupied = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
@@ -417,6 +432,9 @@ pub struct CtlDeps {
     /// How the caller of the request being handled was judged, written into the `requested`
     /// audit row: set on each request's own copy of these deps, `None` before one is judged.
     pub origin: Option<String>,
+    /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
+    /// it the window's app, which a launched Thread is registered with.
+    pub launch_task: TaskLauncher,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -491,7 +509,14 @@ impl CtlDeps {
             screens: Arc::clone(&state.screens),
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
+            launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
         }
+    }
+
+    /// The same deps, launching an allowed `launch-task` through [`task_launcher`].
+    pub fn launching(mut self, launch_task: TaskLauncher) -> Self {
+        self.launch_task = launch_task;
+        self
     }
 
     /// The same deps, handing allowed pane and tab verbs to a window.
@@ -547,6 +572,47 @@ pub fn approval_resolved_emitter(app: tauri::AppHandle) -> Resolved {
                 "via": via,
             }),
         );
+    })
+}
+
+/// The `launch_task` closure production uses: the launch the Launch dialog composes for a draft
+/// naming only the task, through [`crate::work::prepare_launch`] in the project the rules read and
+/// [`crate::work::launch_prepared`], the one launch path, the Run naming the tool.
+///
+/// Spawned on the application's runtime and waited for here, on the request's blocking thread:
+/// the agent's event pump belongs to the app, and outlives this socket being switched off.
+pub fn task_launcher(app: tauri::AppHandle, state: Arc<AppState>) -> TaskLauncher {
+    Arc::new(move |root, task_id, tool| {
+        let draft = crate::work::LaunchDraft {
+            task_id: task_id.to_string(),
+            ..Default::default()
+        };
+        let prepared = match crate::work::prepare_launch(&state, root, &draft) {
+            Ok(prepared) => prepared.launched_by_external(tool),
+            Err(e) => {
+                tracing::warn!("launch-task {task_id} was not prepared: {}", e.message);
+                return Launched::NotStarted(e.code);
+            }
+        };
+        let thread = prepared.thread_id.as_str().to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (state, app) = (Arc::clone(&state), app.clone());
+        tauri::async_runtime::spawn(async move {
+            let _ = tx.send(crate::work::launch_prepared(state, app, prepared).await);
+        });
+        match rx.recv() {
+            Ok(Ok(_)) => Launched::Started(thread),
+            Ok(Err(e)) => {
+                tracing::warn!("launch-task {task_id}: {}", e.message);
+                match e.code.as_str() {
+                    // The agent may be running: the launch kept it and reported what it could not
+                    // record, or could not confirm a container was gone.
+                    "launch_persistence" | "container_unconfirmed" => Launched::Unsure(e.code),
+                    _ => Launched::NotStarted(e.code),
+                }
+            }
+            Err(_) => Launched::Unsure("launch_lost".to_string()),
+        }
     })
 }
 
@@ -681,6 +747,11 @@ enum Request {
     SetStatus {
         pane_id: String,
         text: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    LaunchTask {
+        task_id: String,
         #[serde(default)]
         tool: Option<String>,
     },
@@ -1253,6 +1324,9 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         } => {
             let text: String = clean(&text).chars().take(MOST_STATUS_CHARS).collect();
             window_verb(deps, &pane_id, WindowAct::SetStatus(text), tool)
+        }
+        Request::LaunchTask { task_id, tool } => {
+            acting::launch_task(deps, &task_id, &clean(tool.as_deref().unwrap_or("")))
         }
         Request::Answer {
             request_id,
@@ -2195,6 +2269,15 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_PANES
             )));
         }
+        Some(crate::cli::VERB_LAUNCH_TASK) if rest.len() == 2 => json!({
+            "verb": crate::cli::VERB_LAUNCH_TASK, "task_id": rest[1], "tool": CLI_TOOL,
+        }),
+        Some(crate::cli::VERB_LAUNCH_TASK) => {
+            return Some(refused(&format!(
+                "`{}` takes one task id and nothing else",
+                crate::cli::VERB_LAUNCH_TASK
+            )));
+        }
         Some(crate::cli::VERB_READ_BLOCK) if rest.len() == 2 => {
             json!({ "verb": crate::cli::VERB_READ_BLOCK, "block_id": rest[1] })
         }
@@ -2802,6 +2885,7 @@ mod tests {
             }),
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
+            launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
             origin: None,
         };
         (deps, calls)

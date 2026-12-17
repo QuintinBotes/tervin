@@ -8933,6 +8933,7 @@ mod tests {
             "expand-group",
             "notify",
             "set-status",
+            "launch-task",
             // Rated again by the socket, after the person's attach.
             "read-screen",
         ];

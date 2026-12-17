@@ -598,6 +598,7 @@ mod scripting_dictionary {
                 }),
                 screens: Arc::default(),
                 pane_children: Arc::new(|| Ok(Vec::new())),
+                launch_task: Arc::new(|_, _, _| ctl::Launched::NotStarted(String::new())),
                 origin: None,
             };
             // These calls carry no Apple event and so no sender; the wide mode answers them.
