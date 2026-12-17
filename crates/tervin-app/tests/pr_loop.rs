@@ -237,6 +237,7 @@ impl Fixture {
             worktrees: &self.worktrees,
             serial: &self.serial,
             containers: &self.containers,
+            orbit: self.dir.path().join("orbit"),
         }
     }
 
@@ -261,6 +262,7 @@ impl Fixture {
             number: 7,
             head: self.head.clone(),
             base: "main".into(),
+            orbit_override: None,
         }
     }
 
@@ -1108,6 +1110,50 @@ fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
             "ui/src/surfaces/review/usePullRequest.ts",
         ],
         "a pull request is opened and merged by a person's press in Review, and nowhere else"
+    );
+}
+
+#[tokio::test]
+async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    // Orbit's verify ran after the Approve and failed the candidate. Its record names the
+    // project as it was opened, here through a link, not in the Task's canonical form.
+    let dir = f.dir.path().join("orbit");
+    let alias = f.dir.path().join("alias");
+    std::os::unix::fs::symlink(&f.task_now().project_root, &alias).unwrap();
+    tervin_app::orbit::record_verified(
+        &dir,
+        &alias,
+        &f.task.id,
+        tervin_app::orbit::VerifyView {
+            verdict: tervin_app::orbit::VerifyVerdict::Fail,
+            sentence: "Orbit's checks failed".into(),
+            tree_hash: None,
+            reasons: vec!["unit failed".into()],
+        },
+    )
+    .unwrap();
+    let refused = f.merge().await.unwrap_err();
+    assert_eq!(refused.code, "orbit_verify_refuses");
+    assert!(f.ran(["pr", "merge"]).is_empty());
+    let merged = f
+        .merge_shown(MergeShown {
+            orbit_override: Some("Flaky check, rerun green".into()),
+            ..f.shown()
+        })
+        .await
+        .unwrap();
+    assert!(merged.merged);
+    let kept = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect::<String>();
+    assert!(
+        kept.contains("Override reason: Flaky check, rerun green"),
+        "{kept}"
     );
 }
 

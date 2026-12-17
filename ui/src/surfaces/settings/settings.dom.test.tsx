@@ -350,3 +350,45 @@ describe("the reads a section makes on mount", () => {
     expect(view.queryByTestId("settings-rules")).toBeNull();
   });
 });
+
+describe("the Warden row (spec 019)", () => {
+  const row = (over: Partial<api.WardenProbe> = {}): api.WardenProbe => ({
+    cli: "/work/warden/packages/cli/dist/bin/warden.js",
+    found: true,
+    store: "/work/tervin/artifacts/warden/warden.sqlite",
+    version: null,
+    note: null,
+    ...over,
+  });
+
+  it("the_warden_row_names_the_cli_and_store_and_never_says_connected", async () => {
+    const probe = vi
+      .spyOn(api, "wardenProbe")
+      .mockImplementation(async (shown) => row(shown !== null ? { version: "0.4.2" } : {}));
+    const view = render(<SettingsSurface />);
+    const warden = await waitFor(() => view.getByTestId("settings-warden"));
+    await waitFor(() => expect(warden.textContent).toContain("/work/warden/packages/cli/dist/bin/warden.js"));
+    expect(warden.textContent).toContain("/work/tervin/artifacts/warden/warden.sqlite");
+    // Opening Settings starts no process: the CLI is a file outside the project.
+    expect(probe).toHaveBeenCalledWith(null);
+    expect(probe).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(warden).getByRole("button"));
+    // The press names the file the row showed, so the host runs only that one.
+    expect(probe).toHaveBeenLastCalledWith("/work/warden/packages/cli/dist/bin/warden.js");
+    await waitFor(() => expect(warden.textContent).toContain("0.4.2"));
+    expect(warden.textContent?.toLowerCase()).not.toContain("connected");
+  });
+
+  it("with_no_cli_the_row_says_not_found_and_how_to_build_it", async () => {
+    vi.spyOn(api, "wardenProbe").mockResolvedValue(
+      row({ found: false, note: "Warden CLI not found at /x; build it there with `pnpm -w build` or set WARDEN_CLI" }),
+    );
+    const view = render(<SettingsSurface />);
+    const warden = await waitFor(() => view.getByTestId("settings-warden"));
+    await waitFor(() => expect(warden.textContent).toContain("Not found"));
+    expect(warden.textContent).toContain("pnpm -w build");
+    expect(within(warden).queryByRole("button")).toBeNull();
+    expect(warden.textContent?.toLowerCase()).not.toContain("connected");
+  });
+});

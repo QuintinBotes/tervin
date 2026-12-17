@@ -128,7 +128,7 @@ it("approve_over_unknot_takes_the_note_as_its_reason_and_sends_it_as_the_overrid
   fireEvent.change(within(bar).getByRole("textbox"), { target: { value: "owner signed it off" } });
   fireEvent.click(over);
   await vi.waitFor(() => expect(sent).toHaveBeenCalled());
-  expect(sent.mock.calls).toEqual([["task1", "approve", undefined, undefined, "owner signed it off"]]);
+  expect(sent.mock.calls).toEqual([["task1", "approve", undefined, undefined, undefined, "owner signed it off"]]);
 });
 
 it("an_accepted_slice_offers_no_approve_over_unknot", async () => {

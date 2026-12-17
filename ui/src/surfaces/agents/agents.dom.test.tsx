@@ -733,6 +733,27 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(view.querySelectorAll('[data-testid="agents-row"]')).toHaveLength(3);
   });
 
+  it("an_open_orbit_question_is_a_waiting_row_that_says_parked_and_nothing_is_running", async () => {
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([{
+      task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "BLOCKED",
+      pill: "waiting_on_you", open_questions: [{ id: "q-1", question: "Which cache should the reader use?", asked_at: "2026-12-17T04:41:00Z" }],
+      cost_usd: null, problem: null, live: false, resume_offered: false, verify: null,
+    }]);
+    const view = show([]);
+    const row = await waitFor(() => {
+      const found = view.querySelector('[data-testid="agents-orbit-question"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(row.closest('[data-testid="approval-inbox"]')).not.toBeNull();
+    expect(row.textContent).toContain("Which cache should the reader use?");
+    expect(row.textContent).toContain("Orbit run orb-20261217-044000-a1b2c3, BLOCKED since");
+    expect(row.textContent).toContain("Orbit run, parked until you answer; nothing is running");
+    expect(view.querySelector('[data-testid="agents-inbox-empty"]')).toBeNull();
+    // Nothing is running, so nothing is offered that would stop or answer an agent.
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Stop");
+  });
+
   it("each_group_says_its_count", () => {
     const view = show(
       [agent("a", { state: "editing" }), agent("b", { state: "reading" }), agent("c", { state: "completed" })],

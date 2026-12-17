@@ -1253,6 +1253,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One recipe the agent prepared: a button until it is read, then its binding; the lines a run printed are drawn only once it ran.",
   },
+  "components/OrbitSheet.tsx": {
+    sites: false,
+    because: "Orbit's consent sheet for one Task: the goal, the file and the command it shows, with a refusal in its own alert; no list that can be empty.",
+  },
   "components/LaunchModal.tsx": {
     sites: false,
     because: "A launch consent for an existing Task, with host refusals beside the primary and placeholders for unchosen profile, model and role; no independent list empty state.",
@@ -1377,6 +1381,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
+  "surfaces/settings/orbit.tsx": {
+    sites: false,
+    because: "Orbit's doctor rows appear only after a press, and a check that finds nothing says so in doctor's own problem sentence.",
+  },
   "surfaces/settings/hostplugins.tsx": {
     sites: false,
     because:

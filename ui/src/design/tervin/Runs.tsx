@@ -11,6 +11,7 @@ import { CircleAlert, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, type Trace } from "@/lib/api";
 import type { useRuns } from "@/surfaces/runs/useRuns";
 
@@ -196,6 +197,52 @@ function handoffOf(run: Trace["run"]): { prompt: string; sides: string } | null 
   return sides === null ? null : { prompt: i.prompt_event_id, sides };
 }
 
+/**
+ * The steps `scripts/warden.mjs` wrote into `run.json` (spec 019 US3), drawn as the script's: the
+ * Block's exit above stays the Run's. The endpoint sentence is the first row's note, so a run
+ * nobody watched still says where the agent's page text and screenshots went.
+ */
+function PipelineSteps({ warden }: { warden: NonNullable<Trace["warden"]> }) {
+  const tag = "rounded border border-current px-1.5 font-mono";
+  const summary = warden.run;
+  return (
+    <div data-testid="trace-warden" className="flex flex-col gap-2">
+      <h3 className="m-0 text-sm font-semibold">Pipeline steps</h3>
+      {summary === null ? (
+        <p className={MUTED}>No step summary beside this Block: it ran before run.json existed, or was a --dry-run. Looked for {warden.looked_at}.</p>
+      ) : (
+        <>
+          <p className={MUTED}>per run.json, written by the script</p>
+          <ol className="m-0 flex flex-col gap-2 pl-0 list-none">
+            {summary.steps.map((step, at) => (
+              <li key={at} data-testid="trace-warden-step" className="flex flex-col gap-0.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  {step.exit === null && step.refused_because !== null
+                    ? <span className={cn(tag, "text-destructive")}>refused</span>
+                    : <span className={cn(tag, "text-[var(--activity)]")}>ran</span>}
+                  <span className={PRE}>{step.argv !== null ? step.argv.join(" ") : step.name}</span>
+                  {step.exit !== null && (
+                    <span className="font-mono text-muted-foreground">
+                      exit {step.exit}{step.duration_ms !== null ? `   ${(step.duration_ms / 1000).toFixed(1)}s` : ""}
+                    </span>
+                  )}
+                </div>
+                {step.refused_because !== null && <p className={MUTED}>by scripts/warden.mjs: {step.refused_because}</p>}
+                {at === 0 && summary.endpoint_sentence !== null && (
+                  <p className="m-0 inline-flex items-center gap-1.5 text-xs">
+                    <CircleAlert aria-hidden className="size-3.5 flex-none" />
+                    {summary.endpoint_sentence}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** One Run's trace: its row, its named Block, and its Thread's events in stored order. */
 export function RunTrace({ trace }: { trace: Trace }) {
   const { run, block } = trace;
@@ -230,6 +277,21 @@ export function RunTrace({ trace }: { trace: Trace }) {
       <p className={MUTED}>The seal covers the Run row, not its mutable Block or Thread events.</p>
       <Recorded summary="Recorded Run row and seal" value={run} />
 
+      {trace.reported && trace.reported.length > 0 && (
+        <section data-testid="orbit-trace" className="flex min-w-0 flex-col gap-2">
+          <h3 className="m-0 text-sm font-semibold">{t("orbit.trace", { id: run.id })}</h3>
+          {trace.reported.map((line, index) => line.kind === "raw" ? (
+            <pre key={index} className={PRE}>{line.value}</pre>
+          ) : (
+            <div key={index} className="flex flex-wrap items-baseline gap-2 text-xs [overflow-wrap:anywhere]">
+              <span data-testid="orbit-trace-tag" className="rounded border px-1.5 font-mono">{line.value.category}</span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap">{line.value.text}</span>
+              <span className="text-muted-foreground">{line.value.time}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       <h3 className="m-0 text-sm font-semibold">Named Block</h3>
       {block ? (
         <>
@@ -240,6 +302,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
           <Recorded summary="Recorded Block fields" value={block} />
         </>
       ) : <p className={MUTED}>{run.block_id === null ? "This Run names no Block." : `The named Block is not available: ${run.block_id}.`}</p>}
+      {trace.warden ? <PipelineSteps warden={trace.warden} /> : null}
 
       <h3 className="m-0 text-sm font-semibold">Thread events</h3>
       <p className={MUTED}>These are the Thread&apos;s events in stored order, not a causal timeline of this Run.</p>

@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
@@ -56,6 +57,7 @@ import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
 import { HostPluginRows } from "./hostplugins";
+import { OrbitDoctorRows } from "./orbit";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
@@ -577,6 +579,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
         <>
           <AgentTools />
           <HostPluginRows />
+          <OrbitDoctorRows key={s.environment?.project_root} />
         </>
       );
     case "advanced":
@@ -590,6 +593,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
             onGo={() => s.setSurface("diagnostics")}
           />
           <SkillsRow onGo={() => s.setSurface("diagnostics")} />
+          <WardenRow />
           <GoRow
             label={t("settings.decisions")}
             description={t("settings.decisions.line")}
@@ -617,6 +621,46 @@ function SkillsRow({ onGo }: { onGo: () => void }) {
   return (
     <GoRow label={t("settings.skills")} description={description} action={t("settings.skills.open")}
       testId="settings-skills" onGo={onGo} />
+  );
+}
+
+/**
+ * Warden's CLI and the pipeline's store (spec 019). Its version only on a press: the CLI is a
+ * file outside the project, and running it runs it as you. Never "connected": Tervin saw a file.
+ */
+function WardenRow() {
+  const [probe, setProbe] = useState<api.WardenProbe | null>(null);
+  const project = useWorkspace((st) => st.environment?.project_root ?? null);
+  // An answer for a project the row no longer shows is dropped, the press's as well.
+  const shownFor = useRef(project);
+  shownFor.current = project;
+  useEffect(() => {
+    let live = true;
+    setProbe(null);
+    api.wardenProbe(null).then((row) => { if (live) setProbe(row); }, () => {});
+    return () => { live = false; };
+  }, [project]);
+  const check = (cli: string) => {
+    const asked = project;
+    api.wardenProbe(cli).then((row) => { if (shownFor.current === asked) setProbe(row); }, () => {});
+  };
+  const description = probe === null ? t("settings.warden.reading")
+    : t("settings.warden.line", { cli: probe.cli, store: probe.store });
+  return (
+    <SettingsRow label={t("settings.warden")} description={description} mono testId="settings-warden">
+      {probe !== null && (
+        <span className="flex flex-col items-end gap-1 text-xs">
+          {probe.version !== null ? <Badge variant="secondary">{probe.version}</Badge>
+            : !probe.found ? <Badge variant="outline">{t("settings.warden.notFound")}</Badge>
+              : (
+                <Button variant="outline" size="sm" onClick={() => check(probe.cli)}>
+                  {t("settings.warden.check")}
+                </Button>
+              )}
+          {probe.note !== null && <span className="text-muted-foreground">{probe.note}</span>}
+        </span>
+      )}
+    </SettingsRow>
   );
 }
 

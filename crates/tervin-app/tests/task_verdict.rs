@@ -83,6 +83,7 @@ impl Fixture {
             worktrees: &self.worktrees,
             serial: &self.serial,
             containers: &self.containers,
+            orbit: self.dir.path().join("orbit"),
         }
     }
     fn task(&self, launched: bool) -> Task {
@@ -1730,11 +1731,12 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         return;
     }
     let task = f.task_with_body(true, "From Unknot slice UK-0001 of CMP-1\n");
-    let blank = work::give_verdict_with(
+    let blank = work::decide_verdict(
         f.host(),
         &task.id,
         None,
         Verdict::Approve,
+        None,
         None,
         None,
         Some("  "),
@@ -1745,11 +1747,12 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         blank.code, "unknot_not_accepted",
         "an empty reason is no reason"
     );
-    let done = work::give_verdict_with(
+    let done = work::decide_verdict(
         f.host(),
         &task.id,
         None,
         Verdict::Approve,
+        None,
         None,
         None,
         Some("the owner signed it off in person"),

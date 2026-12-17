@@ -2486,12 +2486,12 @@ pub fn review_diff(
     let Some((repo, within)) = review_scope(git, dir)? else {
         return Ok(Vec::new());
     };
-    // An untracked file is uncommitted, and every one of `git diff`'s three modes is
+    // An untracked file is uncommitted, and every one of `git diff`'s working-tree modes is
     // blind to it — so the two scopes that claim to cover uncommitted work say so
     // with the files in them. `Staged` is left alone: a file in the index is tracked
     // by definition, and adding untracked ones there would make the scope a lie in
-    // the other direction.
-    let untracked = !matches!(mode, DiffMode::Staged);
+    // the other direction. A range is two commits and holds nothing uncommitted.
+    let untracked = matches!(mode, DiffMode::Unstaged | DiffMode::WorkingTree);
     match path {
         Some(p) => {
             within_scope(&within, &p)?;
@@ -2603,6 +2603,12 @@ pub async fn git_apply_hunks(
     cached: bool,
     root: Option<String>,
 ) -> Result<()> {
+    if matches!(mode, DiffMode::Range { .. }) {
+        return Err(CommandError::new(
+            "range_read_only",
+            "Changes between two commits cannot be staged or discarded.",
+        ));
+    }
     let git = state.git.clone();
     let project = state.project_root();
     let threads = state.thread_worktrees();
@@ -2617,7 +2623,7 @@ pub async fn git_apply_hunks(
         };
         within_scope(&within, &path)?;
         let diff = git
-            .diff_file(&repo, mode, &path)
+            .diff_file(&repo, mode.clone(), &path)
             .map_err(CommandError::from)?
             .ok_or_else(|| CommandError::new("no_diff", "That file has no diff any more."))?;
         let selected = diff.select(&hunks).ok_or_else(|| {
@@ -2898,6 +2904,32 @@ pub async fn unknot_bundle(
     let root = state.project_root();
     let ledger = Arc::clone(&state.store);
     blocking(move || crate::unknot::bundle(&root, &ledger, &slice)).await
+}
+
+/// The Warden row in Settings for the open project (spec 019): where the CLI and the
+/// pipeline's store are. `shown`, the CLI path the row showed, is sent only by the row's press,
+/// and runs `node <cli> --version` and nothing else when it is still the path resolved here: the
+/// CLI is a file outside the project, so opening Settings never runs it.
+#[tauri::command]
+pub async fn warden_probe(
+    state: State<'_, Arc<AppState>>,
+    shown: Option<String>,
+) -> Result<crate::warden::Probe> {
+    let project = state.project_root();
+    blocking(move || {
+        let env = std::env::var_os("WARDEN_CLI");
+        Ok(crate::warden::probe(
+            env.as_deref(),
+            &project,
+            || {
+                tervin_core::binaries::locate("node")
+                    .path()
+                    .map(std::path::Path::to_path_buf)
+            },
+            shown.as_deref(),
+        ))
+    })
+    .await
 }
 
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).
@@ -3751,6 +3783,12 @@ pub async fn review_deletions(
     mode: DiffMode,
 ) -> Result<crate::deletions::Checked> {
     use crate::deletions::{Change, Checked, MOST_REMOVED, WITHIN};
+    if matches!(mode, DiffMode::Range { .. }) {
+        return Err(CommandError::new(
+            "range_read_only",
+            "The deletion check needs a working tree or index diff.",
+        ));
+    }
     let git = state.git.clone();
     let project = state.project_root();
     let threads = state.thread_worktrees();
@@ -3767,7 +3805,7 @@ pub async fn review_deletions(
         within_scope(&within, &path)?;
         // The diff Review draws, in the same mode, so a line here is a line there.
         let Some(diff) = git
-            .diff_file(&repo, mode, &path)
+            .diff_file(&repo, mode.clone(), &path)
             .map_err(CommandError::from)?
         else {
             return Ok(None);
@@ -11725,6 +11763,9 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     // Reading is all it does, and it enables nothing: whether a project trigger's
     // command may be dispatched is a separate question, asked when one fires.
     state.reload_project_triggers();
+
+    // Orbit runs of this project that ended, or went on, while it was not open (018).
+    crate::work::orbit_opened(state);
 
     path.display().to_string()
 }

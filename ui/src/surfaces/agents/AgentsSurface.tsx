@@ -14,9 +14,13 @@
  * how the tests read these rows, and what changed is what draws them.
  */
 
+import { useEffect, useState } from "react";
 import { Check, CircleDashed, LoaderCircle, Plus, X, type LucideIcon } from "lucide-react";
 import { Empty } from "../../design/tervin/Empty";
+import { AttentionBadge } from "../../design/tervin/StateGlyph";
 import { Button } from "../../components/ui/button";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 import { cn } from "../../lib/utils";
 import { ThreadPanel } from "../../components/ThreadPanel";
 import { t } from "../../lib/strings";
@@ -46,6 +50,30 @@ const TASK_GLYPH: Record<string, { icon: LucideIcon; ink: string }> = {
 };
 const TASK_GLYPH_QUIET = { icon: CircleDashed, ink: "text-muted-foreground" };
 
+function useOrbitQuestions() {
+  const project = useWorkspace((s) => s.environment?.project_root);
+  const switches = useWorkspace((s) => s.projectSwitches);
+  const scope = `${switches}\u0000${project ?? ""}`;
+  const [held, setHeld] = useState<{ scope: string; runs: api.OrbitRunView[] } | null>(null);
+  useEffect(() => {
+    let generation = 0;
+    const read = async () => {
+      const mine = ++generation;
+      const runs = await api.orbitRuns().catch(() => []);
+      if (mine === generation) setHeld({ scope, runs });
+    };
+    void read();
+    const listening = api.on("board://orbit", () => void read());
+    return () => {
+      generation++;
+      void listening.then((stop) => stop());
+    };
+  }, [scope]);
+  // Never show a question from the previous project while the new read is out.
+  if (held?.scope !== scope) return [];
+  return held.runs.flatMap((run) => run.open_questions.map((question) => ({ ...question, runId: run.run_id })));
+}
+
 export function AgentsSurface() {
   const agents = useAgents();
   const status = useHostRead(unknotStatus);
@@ -55,6 +83,7 @@ export function AgentsSurface() {
       <div>{t("unknot.mcp")}</div>
     </div>
   );
+  const orbitQuestions = useOrbitQuestions();
 
   return (
     <SurfaceFrame
@@ -108,14 +137,14 @@ export function AgentsSurface() {
           two counts come apart. A Thread holding three requests is one agent and three
           questions, and a request with no Thread belongs to no agent. */}
       <section aria-label={agents.inboxLabel} data-testid="approval-inbox" className="flex min-w-0 flex-col gap-3">
-        <GroupHeading label={t("agents.group.waiting")} count={agents.waitingCount} waiting />
+        <GroupHeading label={t("agents.group.waiting")} count={agents.waitingCount + orbitQuestions.length} waiting />
         {agents.inboxCount && (
           <span className="sr-only">
             <span data-testid="approval-inbox-count">{agents.inboxCount}</span>
             {agents.inboxOrder && ` · ${agents.inboxOrder}`}
           </span>
         )}
-        {agents.inboxEmpty && agents.questions.length === 0 ? (
+        {agents.inboxEmpty && agents.questions.length === 0 && orbitQuestions.length === 0 ? (
           <div data-testid="agents-inbox-empty">
             <Empty absent="Nothing is waiting on you." route={agents.inboxRoute}>
               <p className="m-0 text-xs text-muted-foreground">{agents.inboxWay}</p>
@@ -128,6 +157,22 @@ export function AgentsSurface() {
             ))}
             {agents.questions.map((question) => (
               <QuestionCard run={run} key={question.id} question={question} />
+            ))}
+            {orbitQuestions.map(({ runId, id, question, asked_at }) => (
+              <article key={`${runId}:${id}`} data-testid="agents-orbit-question"
+                className="flex flex-col gap-2.5 rounded-xl border bg-card p-3.5 text-card-foreground">
+                <div className="flex flex-wrap items-center gap-2">
+                  <AttentionBadge state="waitingAnswer" />
+                  <span className="text-xs text-muted-foreground">
+                    {asked_at ? t("orbit.question.since", { id: runId, time: asked_at }) : t("orbit.question.blocked", { id: runId })}
+                  </span>
+                </div>
+                <span className="font-medium [overflow-wrap:anywhere]">{question}</span>
+                <span className="text-xs text-muted-foreground">{t("orbit.question.note")}</span>
+                <Button className="self-start" variant="ghost" onClick={() => useWorkspace.getState().showBoard("specs")}>
+                  {t("orbit.question.specs")}
+                </Button>
+              </article>
             ))}
           </>
         )}

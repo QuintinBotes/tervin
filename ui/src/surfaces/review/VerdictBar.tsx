@@ -181,6 +181,38 @@ function SliceReview({ slice, status }: { slice: string; status: api.UnknotStatu
   );
 }
 
+function OrbitPanel({ orbit }: { orbit: NonNullable<ReturnType<typeof useVerdict>["orbit"]> }) {
+  const { report, verify, action } = orbit;
+  const reasonId = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-2 text-xs [overflow-wrap:anywhere]">
+      {report && <>
+        <Line>{report.note}</Line>
+        {report.matched.map((item, index) => (
+          <p key={`${item.criterion_id}:${index}`} data-testid="orbit-criterion">
+            {t("orbit.criterion", { text: item.text, status: item.status, n: item.artifacts })}
+          </p>
+        ))}
+        {report.own > 0 && <Line>{t("orbit.own", { n: report.own })}</Line>}
+        {report.range && <Line>{t("orbit.range", { range: report.range })}</Line>}
+      </>}
+      {(orbit.problem || report?.problem) && <p className="text-destructive" role="alert">{orbit.problem ?? report?.problem}</p>}
+      <Action {...action}>{t("orbit.verify")}</Action>
+      {verify && <>
+        <p role="status">{verify.sentence}</p>
+        {verify.reasons.map((reason, index) => <Line key={index}>{reason}</Line>)}
+      </>}
+      {orbit.needsReason && (
+        <div className="flex max-w-xl flex-col gap-1">
+          <label htmlFor={reasonId} className="font-medium text-muted-foreground">{t("orbit.override")}</label>
+          <Input id={reasonId} value={orbit.reason} readOnly={action.disabled.disabled}
+            onChange={(event) => orbit.setReason(event.target.value)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function VerdictBar({ verdict, status }: {
   verdict: ReturnType<typeof useVerdict>;
   status: api.UnknotStatus | null;
@@ -211,6 +243,7 @@ export function VerdictBar({ verdict, status }: {
       {verdict.picker && <div className="max-w-md"><Picker {...verdict.picker} /></div>}
       {verdict.chosen && <>
         {verdict.sub && <p className="text-xs" data-testid="verdict-sub">{verdict.sub}</p>}
+        {verdict.orbit && <OrbitPanel orbit={verdict.orbit} />}
         {verdict.facts.map((fact) => <p key={fact} className="text-xs text-muted-foreground">{fact}</p>)}
         <div className="flex max-w-xl flex-col gap-1">
           <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>

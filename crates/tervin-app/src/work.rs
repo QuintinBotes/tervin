@@ -49,6 +49,13 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`orbit_doctor`], [`orbit_init`], [`orbit_preview`], [`orbit_launch`], [`orbit_resume`],
+//! [`orbit_refresh`], [`orbit_runs`], [`orbit_report`] and [`orbit_verify`] (spec 018) take a
+//! Task id, a mode word, a digest or the sheet's line and goal, never a path. Each runs
+//! `orbit` with `--repo` set to the root `AppState` holds, read in `orbit.rs`; Orbit's
+//! records and captured timelines live under `data_dir()/orbit`, named by a run id
+//! `orbit.rs` checks before it is ever a file name or an argument.
+//!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
 //! commands are; it returns no text read from a row.
@@ -304,6 +311,7 @@
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
 use crate::commands::{blocking, CommandError, Expected, Result};
+use crate::orbit;
 use crate::pull_request::{
     CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
 };
@@ -871,6 +879,11 @@ pub struct Trace {
     pub event_limit_reached: bool,
     /// Row existence, not whether this build can decode the Thread's metadata.
     pub thread_present: bool,
+    /// Present only for a Block that ran `scripts/warden.mjs` (spec 019 US3): the steps its
+    /// `run.json` wrote, or where it was looked for when it was not joined.
+    pub warden: Option<crate::warden::PipelineTrace>,
+    /// The seal covers the name in the intent. The file is Orbit's own report.
+    pub reported: Option<Vec<orbit::TimelineLine>>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -916,6 +929,43 @@ pub fn list_runs(
 }
 
 pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> Result<Trace> {
+    read_run_trace_in(store, id, &tervin_core::paths::data_dir().join("orbit"))
+}
+
+fn reported_timeline(run: &block_engine::run::Run, dir: &Path) -> Option<Vec<orbit::TimelineLine>> {
+    use std::io::Read;
+    // Two full CLI answers fit in a trace. A run can last hours and the same
+    // assembly crosses IPC and is rendered as Markdown.
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    if !matches!(&run.actor, block_engine::run::Actor::External { tool } if tool == "orbit") {
+        return None;
+    }
+    let name = run.intent.lines().last()?.strip_prefix("Timeline: ")?;
+    if !orbit::is_run_id(name.strip_suffix(".ndjson")?) {
+        return None;
+    }
+    let file = tervin_core::paths::CheckedDir::open(dir.parent().unwrap_or(dir), dir)
+        .ok()?
+        .open_file(name.as_ref())
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT).read_to_end(&mut bytes).ok()?;
+    Some(
+        String::from_utf8_lossy(&bytes)
+            .lines()
+            .map(orbit::parse_timeline_line)
+            .collect(),
+    )
+}
+
+pub fn read_run_trace_in(
+    store: &block_engine::Store,
+    id: &tervin_core::RunId,
+    orbit_dir: &Path,
+) -> Result<Trace> {
     let run = store.get_run(id)?.ok_or_else(|| {
         CommandError::new("no_such_run", format!("There is no recorded Run {id}."))
     })?;
@@ -935,7 +985,9 @@ pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> R
         }
         None => (Vec::new(), 0, false),
     };
+    let warden = block.as_ref().and_then(crate::warden::pipeline_trace);
     Ok(Trace {
+        reported: reported_timeline(&run.run, orbit_dir),
         run,
         block,
         events,
@@ -943,6 +995,7 @@ pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> R
         event_limit: TRACE_EVENT_LIMIT,
         event_limit_reached: event_rows_read == TRACE_EVENT_LIMIT,
         thread_present,
+        warden,
     })
 }
 
@@ -1022,6 +1075,9 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     }
     if run.cost_json.is_none() {
         text.push_str("No cost was recorded on this Run; pricing belongs to phase 4.\n");
+    }
+    if trace.reported.is_some() {
+        text.push_str("The timeline lines are Orbit's report, outside the seal. This read includes at most the first 8 MiB.\n");
     }
     text.push_str("\nSeals are included, not verified by this read. They cover the Run row, not the attached Block or events.\n\
         The ledger is tamper-evident, not signed; someone who can write the database can reseal it.\n\
@@ -1250,6 +1306,151 @@ pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
     }
 }
 
+pub(crate) fn orbit_host(state: Arc<AppState>, app: tauri::AppHandle) -> Arc<orbit::Host> {
+    use tauri::Emitter;
+    let root = state.project_root();
+    let project = root.clone();
+    Arc::new(orbit::Host {
+        orbit: orbit::Orbit::find(),
+        root,
+        dir: tervin_core::paths::data_dir().join("orbit"),
+        board: state.work.clone(),
+        store: state.store.clone(),
+        permit: Arc::new(move |line| {
+            if project != state.project_root() {
+                return Err(CommandError::new(
+                    "orbit_project_changed",
+                    "The project changed. Open the Orbit sheet again.",
+                ));
+            }
+            permit(&state, line)
+        }),
+        changed: Arc::new(move || {
+            let _ = app.emit("board://orbit", ());
+        }),
+    })
+}
+
+/// The window's handle, for reconciling Orbit runs off a command (set once at start-up).
+pub(crate) static ORBIT_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Reconcile the open project's Orbit runs, once per project and process, off this thread.
+/// Looking Orbit up can start a login shell, so a project with nothing to reconcile skips it.
+pub(crate) fn orbit_opened(state: &Arc<AppState>) {
+    let (state, root) = (state.clone(), state.project_root());
+    let Some(app) = ORBIT_APP.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if orbit::needs_reconcile(&root) {
+            let host = orbit_host(state, app);
+            // The window can have moved on while Orbit was looked up.
+            if host.root == root {
+                orbit::opened(&host);
+            }
+        }
+    });
+}
+
+async fn orbit_for(state: &Arc<AppState>, app: tauri::AppHandle) -> Result<Arc<orbit::Host>> {
+    let state = state.clone();
+    blocking(move || Ok(orbit_host(state, app))).await
+}
+
+#[tauri::command]
+pub async fn orbit_doctor(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    digest: Option<String>,
+) -> Result<orbit::DoctorView> {
+    let host = orbit_for(&state, app).await?;
+    Ok(orbit::doctor(&host, digest.as_deref()).await)
+}
+
+#[tauri::command]
+pub async fn orbit_init(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+) -> Result<orbit::InitView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::init(&host).await
+}
+
+#[tauri::command]
+pub async fn orbit_preview(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    mode: String,
+    detach: bool,
+) -> Result<orbit::Sheet> {
+    let host = orbit_for(&state, app).await?;
+    orbit::preview(&host, &TaskId::from_external(task_id), &mode, detach).await
+}
+
+#[tauri::command]
+pub async fn orbit_launch(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    shown: orbit::Shown,
+) -> Result<orbit::Launched> {
+    let host = orbit_for(&state, app).await?;
+    orbit::launch(&host, &TaskId::from_external(task_id), &shown).await
+}
+
+#[tauri::command]
+pub async fn orbit_resume(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<()> {
+    let host = orbit_for(&state, app).await?;
+    orbit::resume(&host, &TaskId::from_external(task_id)).await
+}
+
+#[tauri::command]
+pub async fn orbit_refresh(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<orbit::RunView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::refresh(&host, &TaskId::from_external(task_id)).await
+}
+
+#[tauri::command]
+pub async fn orbit_runs(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+) -> Result<Vec<orbit::RunView>> {
+    let host = orbit_for(&state, app).await?;
+    blocking(move || orbit::runs(&host)).await
+}
+
+#[tauri::command]
+pub async fn orbit_report(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<orbit::ReportView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::report(&host, &TaskId::from_external(task_id)).await
+}
+
+#[tauri::command]
+pub async fn orbit_verify(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<orbit::VerifyView> {
+    let host = orbit_for(&state, app).await?;
+    // Approve reads the verdict this writes; one must not land between the other's
+    // read and its record.
+    let _serial = state.verdicts.lock().await;
+    orbit::verify(&host, &TaskId::from_external(task_id)).await
+}
+
 /// Read a Task's pull request through `gh`.
 #[tauri::command]
 pub async fn pr_status(
@@ -1363,6 +1564,18 @@ pub async fn merge_pull_request(
     shown: &MergeShown,
 ) -> Result<Merged> {
     let _serial = host.serial.lock().await;
+    // Orbit can verify again after the Approve; a merge asks what Approve would.
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let (dir, reason) = (host.orbit.clone(), shown.orbit_override.clone());
+    blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let root = Path::new(&task.project_root);
+        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_deref())? {
+            orbit::note_override(&dir, root, &of, &line)?;
+        }
+        Ok(())
+    })
+    .await?;
     unknot_allows_merge(&host, id).await?;
     let mut merged = requests.merge(id, shown).await?;
     if merged.merged {
@@ -1812,6 +2025,8 @@ pub struct VerdictHost<'a> {
     /// The reaper whose directory holds the container records a releasing verdict reads
     /// first (008, A1 part 7), and which takes a removal a stop could not confirm.
     pub containers: &'a crate::containers::Reaper,
+    /// Where Orbit's run records are, whose last `orbit verify` an Approve reads (018 T032).
+    pub orbit: PathBuf,
 }
 
 pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
@@ -1823,6 +2038,7 @@ pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
         worktrees: &state.worktrees,
         serial: &state.verdicts,
         containers: &state.containers,
+        orbit: tervin_core::paths::data_dir().join("orbit"),
     }
 }
 
@@ -1910,15 +2126,17 @@ pub async fn task_verdict(
     verdict: Verdict,
     note: Option<String>,
     head: Option<String>,
+    orbit_override: Option<String>,
     unknot_override: Option<String>,
 ) -> Result<Task> {
-    give_verdict_with(
+    decide_verdict(
         verdict_host(&state),
         &TaskId::from_external(task_id),
         None,
         verdict,
         note.as_deref(),
         head.as_deref(),
+        orbit_override.as_deref(),
         unknot_override.as_deref(),
     )
     .await
@@ -1931,14 +2149,16 @@ pub async fn gate_answer(
     outcome: GateAnswer,
     note: Option<String>,
     head: Option<String>,
+    orbit_override: Option<String>,
     unknot_override: Option<String>,
 ) -> Result<Task> {
-    answer_review_gate_on(
+    decide_gate(
         verdict_host(&state),
         &id,
         outcome,
         note.as_deref(),
         head.as_deref(),
+        orbit_override.as_deref(),
         unknot_override.as_deref(),
     )
     .await
@@ -2269,6 +2489,18 @@ pub async fn answer_review_gate_on(
     head: Option<&str>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
+    decide_gate(host, id, outcome, note, head, None, over_unknot).await
+}
+
+async fn decide_gate(
+    host: VerdictHost<'_>,
+    id: &str,
+    outcome: GateAnswer,
+    note: Option<&str>,
+    head: Option<&str>,
+    orbit_override: Option<&str>,
+    over_unknot: Option<&str>,
+) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
     let gate_id = id.to_owned();
@@ -2281,7 +2513,17 @@ pub async fn answer_review_gate_on(
             .ok_or_else(|| CommandError::new("gate_kind", "A Pr gate takes approve, send_back or reject. Approved belongs to a Spec or Plan review."))?;
         Ok((task.clone(), verdict))
     }).await?;
-    give_verdict_with(host, &task, Some(id), verdict, note, head, over_unknot).await
+    decide_verdict(
+        host,
+        &task,
+        Some(id),
+        verdict,
+        note,
+        head,
+        orbit_override,
+        over_unknot,
+    )
+    .await
 }
 
 /// Apply the decision once, then perform the effects that cannot be in SQLite.
@@ -2313,7 +2555,7 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
-    give_verdict_with(host, id, gate_id, verdict, note, head, None).await
+    decide_verdict(host, id, gate_id, verdict, note, head, None, None).await
 }
 
 /// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
@@ -2398,15 +2640,21 @@ async fn unknot_allows_merge(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> 
     }
 }
 
-/// [`give_verdict_on`], with the person's reason for approving a slice Task Unknot has not
-/// accepted (spec 021 T038).
-pub async fn give_verdict_with(
+/// [`give_verdict_on`], with the reason a person gave to Approve over Orbit's last
+/// `orbit verify` FAIL or INCOMPLETE (018 T032), and the reason for approving a slice Task
+/// Unknot has not accepted (spec 021 T038). Each reason is recorded in the note.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Orbit's and Unknot's reasons are separate answers to separate holds"
+)]
+pub async fn decide_verdict(
     host: VerdictHost<'_>,
     id: &TaskId,
     gate_id: Option<&str>,
     verdict: Verdict,
     note: Option<&str>,
     head: Option<&str>,
+    orbit_override: Option<&str>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
@@ -2414,7 +2662,9 @@ pub async fn give_verdict_with(
     let project = project_key(&host.root);
     let task_id = id.clone();
     let requested_gate = gate_id.map(str::to_owned);
-    let task = blocking(move || {
+    let reason = orbit_override.map(str::to_owned);
+    let orbit_dir = host.orbit.clone();
+    let (task, override_line) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -2430,13 +2680,29 @@ pub async fn give_verdict_with(
                 ));
             }
         }
-        Ok(task)
+        // Both ways of answering a Pr gate must ask before even a commit-only
+        // Approve can be recorded. A general verdict note is never an override.
+        let line = if verdict == Verdict::Approve {
+            let root = Path::new(&task.project_root);
+            let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
+            orbit::candidate(&orbit_dir, root, &task_id, task.worktree.is_some())?;
+            line
+        } else {
+            None
+        };
+        Ok((task, line))
     })
     .await?;
-    let note = note
+    let mut note = note
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    if let Some(line) = override_line {
+        note = Some(match note {
+            Some(body) => format!("{body}\n{line}"),
+            None => line,
+        });
+    }
     if verdict != Verdict::Approve && note.is_none() {
         return Err(CommandError::new(
             "verdict_note",
@@ -8240,12 +8506,13 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            43,
+            52,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, three Run read \
-             commands, insights_series, pr_compose and four pull request commands"
+             commands, insights_series, pr_compose, four pull request commands and the nine \
+             Orbit commands"
         );
 
         let missing: Vec<&String> = commands

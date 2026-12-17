@@ -670,6 +670,7 @@ for line in sys.stdin:
         worktrees: &worktrees,
         serial: &serial,
         containers: &containers,
+        orbit: dir.path().join("orbit"),
     };
     let done = executor
         .block_on(work::give_verdict(

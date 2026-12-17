@@ -92,6 +92,7 @@ export interface BoardCardView {
    * column's own keeps its word: a held card and a blocked one are told apart by it.
    */
   statusWord: string | null;
+  orbit: { pill: string; cost: string | null } | null;
   /** Done or Cancelled, for a card in the Done column. */
   ended: "done" | "cancelled" | null;
   /**
@@ -229,6 +230,9 @@ export interface BoardView {
     cancel: () => void;
   } | null;
   pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
+  pendingOrbit: { id: string } | null;
+  cancelOrbit: () => void;
+  orbitLaunched: () => void;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
   /** A launch landed: re-read and move the keyboard. The host writes the Thread's Role. */
@@ -442,6 +446,8 @@ export function useBoard(): BoardView {
   const [limitingId, setLimitingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
+  const [orbitId, setOrbitId] = useState<string | null>(null);
+  const [orbitRuns, setOrbitRuns] = useState(() => new Map<string, api.OrbitRunView>());
   /**
    * The Send back somebody is writing, as it was when they pressed. Not read off the cards
    * again: a check that runs meanwhile would take the note away from under them.
@@ -499,6 +505,8 @@ export function useBoard(): BoardView {
     // and confirming it would send a delete for a Task the host no longer scopes to.
     setDeletingId(null);
     setLaunching(null);
+    setOrbitId(null);
+    setOrbitRuns(new Map());
     setFocus(null);
     setRolesById(null);
   }
@@ -526,10 +534,18 @@ export function useBoard(): BoardView {
      */
     const wanted = () => reading.current === mine;
     try {
-      // A Role list that cannot be read costs the avatars and nothing else.
-      const [found, roles] = await Promise.all([api.taskList(), api.roleList().catch(() => null)]);
+      // Neither missing avatars nor an unavailable Orbit host should hide the cards.
+      const [found, roles, runs] = await Promise.all([
+        api.taskList(), api.roleList().catch(() => null), api.orbitRuns().catch(() => []),
+      ]);
       if (!wanted()) return;
       setCards(found);
+      // The host lists newest first. Resume and Review use that same run.
+      const newest = new Map<string, api.OrbitRunView>();
+      for (const run of runs) {
+        if (!newest.has(run.task_id)) newest.set(run.task_id, run);
+      }
+      setOrbitRuns(newest);
       setRolesById(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role])));
       setProblem(null);
     } catch (e: unknown) {
@@ -563,9 +579,10 @@ export function useBoard(): BoardView {
 
 
   // The changes nobody on this board makes: a check ended, or wants a person; an agent was
-  // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read again.
+  // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read
+  // again; Orbit moved a card by its own report.
   useEffect(() => {
-    const listening = ["board://checks", "thread://launched"].map((name) =>
+    const listening = ["board://checks", "thread://launched", "board://orbit"].map((name) =>
       api.on(name, () => void read()),
     );
     return () => listening.forEach((stop) => void stop.then((done) => done()));
@@ -606,6 +623,22 @@ export function useBoard(): BoardView {
     );
     return false;
   };
+
+  // Nothing is asked of orbit here: the sheet reads the file first, and doctor runs
+  // from the sheet on a press, because doctor runs the providers that file names.
+  function openOrbit(id: string) {
+    if (stillThisProject()) setOrbitId(id);
+  }
+
+  async function resumeOrbit(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      await api.orbitResume(id);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
 
   const launchCard: BoardView["launchCard"] = (id, source) => {
     if (!stillThisProject()) return;
@@ -718,6 +751,10 @@ export function useBoard(): BoardView {
     const task = entry.task;
     return [
       { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
+      { label: t("orbit.run"), onSelect: () => openOrbit(task.id) },
+      ...(orbitRuns.get(task.id)?.resume_offered
+        ? [{ label: t("orbit.resume"), onSelect: () => void resumeOrbit(task.id) }]
+        : []),
       ...((task.status === "in_progress" || task.status === "in_review") && task.thread_id !== null && task.worktree !== null
         ? [{ label: "Run checks", onSelect: () => void runChecks(task.id) }]
         : []),
@@ -877,6 +914,7 @@ export function useBoard(): BoardView {
   const view = (entry: api.TaskCard, column: DrawnColumnId): BoardCardView => {
     const task = entry.task;
     const state = sliceState(task.body ?? "", states);
+    const orbit = orbitRuns.get(task.id);
     const thread = task.thread_id === null ? undefined : threads[task.thread_id];
     const met = entry.criteria.filter((c) => c.met_at !== null).length;
     const ended = task.status === "done" || task.status === "cancelled" ? task.status : null;
@@ -894,6 +932,10 @@ export function useBoard(): BoardView {
       role: roleOf(task.role_id === null ? undefined : rolesById?.[task.role_id]),
       // `null` is an answer, "no word": the column title says it.
       statusWord: STATUS_WORD[task.status],
+      orbit: orbit ? {
+        pill: t(`orbit.pill.${orbit.pill}`),
+        cost: orbit.cost_usd === null ? null : t("orbit.cost", { amount: orbit.cost_usd.toFixed(2) }),
+      } : null,
       ended,
       criteria:
         entry.criteria.length === 0
@@ -947,7 +989,7 @@ export function useBoard(): BoardView {
         if (stillThisProject()) showThreadInTerminal(thread.id);
       },
       clickWhy: thread === undefined
-        ? "No agent is on this Task here; a click selects it."
+        ? orbit ? t("orbit.card", { id: orbit.run_id }) : "No agent is on this Task here; a click selects it."
         : "Click to open its Thread in the Terminal.",
       movable: ended === null,
       kebab: menuFor(entry),
@@ -1038,6 +1080,15 @@ export function useBoard(): BoardView {
       void read();
     },
     pendingLaunch: launching && cards.some((entry) => entry.task.id === launching.id) ? launching : null,
+    pendingOrbit: orbitId && cards.some((entry) => entry.task.id === orbitId) ? { id: orbitId } : null,
+    cancelOrbit: () => setOrbitId(null),
+    orbitLaunched: () => {
+      if (!sameProject() || !orbitId) return;
+      setOrbitId(null);
+      void read().then(() => {
+        if (sameProject()) setFocus({ kind: "card", id: orbitId, column: "in_progress" });
+      });
+    },
     launchCard,
     cancelLaunch: () => setLaunching(null),
     launched: (task) => {

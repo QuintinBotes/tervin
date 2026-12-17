@@ -36,6 +36,7 @@ function AgentLine({ card }: { card: BoardCardView }) {
     return <StateGlyph state={card.ended} className="text-xs text-muted-foreground" />;
   }
   if (agent.kind === "none") {
+    if (card.orbit) return null;
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 text-xs text-muted-foreground">No agent</span>
@@ -158,7 +159,16 @@ function BoardCard({
             </button>
           )}
         </div>
-        {card.statusWord && (
+        {card.orbit ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" data-testid="board-card-orbit">{card.orbit.pill}</Badge>
+            {card.orbit.cost && (
+              <span className="text-xs text-muted-foreground tabular-nums" data-testid="board-card-cost">
+                {card.orbit.cost}
+              </span>
+            )}
+          </div>
+        ) : card.statusWord && (
           <Badge variant="outline" data-testid="board-card-status">
             {card.statusWord}
           </Badge>

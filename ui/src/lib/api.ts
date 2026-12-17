@@ -249,7 +249,11 @@ export interface FileDiff {
   raw_header: string[];
 }
 
-export type DiffMode = "unstaged" | "staged" | "working_tree";
+export type DiffMode =
+  | "unstaged"
+  | "staged"
+  | "working_tree"
+  | { range: { base: string; candidate: string } };
 
 export type RiskLevel = "low" | "moderate" | "high" | "critical";
 
@@ -2066,10 +2070,30 @@ export interface Trace {
   run: SealedRun;
   block: TraceBlock | null;
   events: TervinEvent[];
+  /** Orbit's own timeline is outside the seal and absent on older traces. */
+  reported?: OrbitTimelineLine[] | null;
   event_rows_read: number;
   event_limit: number;
   event_limit_reached: boolean;
   thread_present: boolean;
+  /**
+   * Present only when the Block ran `scripts/warden.mjs` (spec 019 US3): the steps the script
+   * wrote into `run.json`, or `run: null` with the path it was looked for at.
+   */
+  warden: {
+    looked_at: string;
+    run: {
+      endpoint_sentence: string | null;
+      steps: {
+        name: string;
+        argv: string[] | null;
+        exit: number | null;
+        last_line: string;
+        duration_ms: number | null;
+        refused_because: string | null;
+      }[];
+    } | null;
+  } | null;
 }
 
 export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
@@ -6348,15 +6372,134 @@ export const prCreate = (taskId: string, draft: { title: string; body: string; r
 /** The end of a failed check's log. */
 export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
 /** Merge the pull request shown, at the commit shown, and finish the Task. */
-export const prMerge = (taskId: string, shown: { repo: string; number: number; head: string; base: string }) =>
+export const prMerge = (
+  taskId: string,
+  shown: { repo: string; number: number; head: string; base: string; orbit_override?: string },
+) =>
   invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
+export type OrbitMode = "supervised" | "autonomous";
+
+export interface OrbitDoctorCheck {
+  id: string;
+  area: string;
+  status: string;
+  summary: string;
+  missing: string | null;
+  fix: string | null;
+}
+
+export interface OrbitDoctorView {
+  version: string | null;
+  ok: boolean | null;
+  checks: OrbitDoctorCheck[];
+  failing: OrbitDoctorCheck[];
+  problem: string | null;
+}
+
+export interface OrbitInitView {
+  config: string;
+  exclude: string;
+  added: string[];
+  warnings: string[];
+}
+
+export interface OrbitSheet {
+  goal: string;
+  /** The whole `.orbit/config.yaml` the digest is of. */
+  config: string;
+  spec_path: string | null;
+  argv: string[];
+  line: string;
+  checks: { name: string; command: string; tests_command: string | null }[];
+  install_command: string | null;
+  codex_eligible: boolean | null;
+  codex: string;
+  digest: string;
+  detach_offered: boolean;
+  leaves: string[];
+  mode: OrbitMode;
+}
+
+export interface OrbitShown {
+  mode: OrbitMode;
+  digest: string;
+  detach: boolean;
+  line: string;
+  /** The goal the sheet showed; a Task edited since is refused. */
+  goal: string;
+}
+
+export type OrbitTimelineLine =
+  | { kind: "raw"; value: string }
+  | {
+      kind: "entry";
+      value: {
+        key: string;
+        at: number;
+        time: string;
+        event: string;
+        category: string;
+        kind: string;
+        text: string;
+        event_id: number | null;
+        data: unknown;
+      };
+    };
+
+export interface OrbitVerifyView {
+  verdict: "pass" | "fail" | "incomplete" | "no_verdict";
+  sentence: string;
+  tree_hash: string | null;
+  reasons: string[];
+}
+
+export interface OrbitRunView {
+  task_id: string;
+  run_id: string;
+  mode: OrbitMode;
+  state: string | null;
+  pill: "running" | "waiting_on_you" | "paused" | "failed";
+  open_questions: { id: string; question: string; asked_at: string | null }[];
+  cost_usd: number | null;
+  problem: string | null;
+  live: boolean;
+  resume_offered: boolean;
+  verify: OrbitVerifyView | null;
+}
+
+export interface OrbitReportView {
+  run_id: string;
+  sub: string;
+  note: string;
+  matched: { criterion_id: string; text: string; status: string; artifacts: number }[];
+  own: number;
+  range: string | null;
+  problem: string | null;
+}
+
+/** With `.orbit/config.yaml` present, doctor runs only with the digest of the file shown. */
+export const orbitDoctor = (digest?: string) => invoke<OrbitDoctorView>("orbit_doctor", { digest });
+export const orbitInit = () => invoke<OrbitInitView>("orbit_init");
+export const orbitPreview = (taskId: string, mode: OrbitMode, detach: boolean) =>
+  invoke<OrbitSheet>("orbit_preview", { taskId, mode, detach });
+export const orbitLaunch = (taskId: string, shown: OrbitShown) =>
+  invoke<{ run_id: string }>("orbit_launch", { taskId, shown });
+export const orbitResume = (taskId: string) => invoke<void>("orbit_resume", { taskId });
+export const orbitRefresh = (taskId: string) => invoke<OrbitRunView>("orbit_refresh", { taskId });
+export const orbitRuns = () => invoke<OrbitRunView[]>("orbit_runs");
+export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_report", { taskId });
+export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
+
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
-/** `unknotOverride` is the person's reason for approving a slice Task Unknot has not accepted. */
-export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, unknotOverride?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, unknotOverride });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, unknotOverride?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, unknotOverride });
+/** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
+ * verify and over a slice Unknot has not accepted. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: string,
+  unknotOverride?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: string,
+  unknotOverride?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
 
 // -------------------------------------------------------------- insights (spec 011)
 
@@ -6602,6 +6745,20 @@ export interface NoteChange {
 }
 
 export const memoryList = () => invoke<ProjectNotes>("memory_list");
+
+/**
+ * The Warden row in Settings (spec 019): where the CLI and the pipeline's store are. `shown`,
+ * the CLI path the row showed, is sent by its press: the host then runs `node <cli> --version`
+ * and nothing else, if that is still the path it resolves. With `null`, no process.
+ */
+export interface WardenProbe {
+  cli: string;
+  found: boolean;
+  store: string;
+  version: string | null;
+  note: string | null;
+}
+export const wardenProbe = (shown: string | null) => invoke<WardenProbe>("warden_probe", { shown });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });

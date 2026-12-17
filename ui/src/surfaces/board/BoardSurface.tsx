@@ -10,6 +10,7 @@
 
 import { lazy, useEffect, useRef, useState, type RefObject } from "react";
 import { LaunchModal } from "../../components/LaunchModal";
+import { OrbitSheet } from "../../components/OrbitSheet";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -128,8 +129,8 @@ function BoardTasks({
    */
   const [cameFrom, setCameFrom] = useState<HTMLElement | null>(null);
   const [launchFrom, setLaunchFrom] = useState<HTMLElement | null>(null);
-  const launchId = board.pendingLaunch?.id;
-  const launchSource = board.pendingLaunch?.source;
+  const launchId = board.pendingOrbit?.id ?? board.pendingLaunch?.id;
+  const launchSource = board.pendingOrbit ? "menu" : board.pendingLaunch?.source;
   useEffect(() => {
     if (!launchId) return;
     // A drag returns to its own focusable card: no pointer element owns the gesture.
@@ -171,7 +172,7 @@ function BoardTasks({
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete !== null || board.pendingLaunch !== null || board.pendingLimit !== null) return;
+    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingLimit) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -247,6 +248,10 @@ function BoardTasks({
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}
       <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
         onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
+      {board.pendingOrbit && (
+        <OrbitSheet key={board.pendingOrbit.id} taskId={board.pendingOrbit.id}
+          returnFocusTo={launchFrom} onClose={board.cancelOrbit} onLaunched={board.orbitLaunched} />
+      )}
 
       <TokenLimitDialog task={board.pendingLimit} onSave={board.setLimit} onClose={board.cancelLimit} />
 
