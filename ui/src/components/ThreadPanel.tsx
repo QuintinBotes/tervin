@@ -12,7 +12,7 @@
  * panel must not conclude Tervin is gating actions when it is only observing.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Eye, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1114,6 +1114,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             runs={thread.info?.metadata?.hook_runs ?? []}
             events={thread.info?.metadata?.tervin_hook_events ?? []}
           />
+          <ThreadSkills runtimeId={thread.runtimeId} reported={thread.info?.metadata?.skills ?? []} />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
@@ -2931,6 +2932,66 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
     else out.push({ run, count: 1 });
   }
   return out;
+}
+
+/**
+ * The skills found where this Thread's host is documented to look, and how Tervin knows each
+ * (spec 038, T016). Read on a press: a walk of the skill directories is not worth doing for
+ * every Thread drawn. "Reported" is the host's own session report, which names a skill and no
+ * folder, so two folders of one name are said to be two.
+ */
+function ThreadSkills({ runtimeId, reported }: { runtimeId: string; reported: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<api.SkillsView | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const toggle = () => {
+    setOpen(!open);
+    if (open || view) return;
+    api.skillsList().then(setView, (e) => setUnread(describeError(e)));
+  };
+  const body = (): ReactNode => {
+    if (unread !== null) return t("thread.skills.unread", { reason: unread });
+    if (view === null) return t("thread.skills.reading");
+    if (!view.hosts.some((h) => h.runtime_id === runtimeId)) return t("thread.skills.unconfirmed");
+    const byName = new Map<string, api.Skill[]>();
+    const elsewhere = new Set<string>();
+    for (const skill of view.discovered.skills) {
+      if (skill.read_by.includes(runtimeId)) byName.set(skill.name, [...(byName.get(skill.name) ?? []), skill]);
+      else elsewhere.add(skill.name);
+    }
+    const rows: [string, string][] = [...byName].map(([name, found]) => {
+      const dirs = [...new Set(found.map((s) => (s.scope === "user" ? `~/${s.dir}` : s.dir)))].join(", ");
+      const said = !reported.includes(name)
+        ? t("thread.skills.found", { dirs })
+        : found.length > 1
+          ? t("thread.skills.reportedMany", { n: found.length })
+          : t("thread.skills.reported", { dirs });
+      return [name, said];
+    });
+    for (const name of reported) if (!byName.has(name)) rows.push([name, t("thread.skills.reportedOnly")]);
+    for (const name of elsewhere) if (!byName.has(name) && !reported.includes(name)) rows.push([name, t("thread.skills.elsewhere")]);
+    if (rows.length === 0) return t("thread.skills.none");
+    return rows.map(([name, said]) => (
+      <div key={name} data-testid="thread-skill" className="flex min-w-0 gap-2">
+        <span className="font-mono">{name}</span>
+        <span className="min-w-0">{said}</span>
+      </div>
+    ));
+  };
+  return (
+    <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")} data-testid="thread-skills">
+      <button
+        type="button"
+        data-testid="thread-skills-toggle"
+        aria-expanded={open}
+        className="self-start underline-offset-2 hover:underline"
+        onClick={toggle}
+      >
+        {t("thread.skills.toggle")}
+      </button>
+      {open && body()}
+    </div>
+  );
 }
 
 function HookRuns({

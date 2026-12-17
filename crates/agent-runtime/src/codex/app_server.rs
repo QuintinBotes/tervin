@@ -1620,6 +1620,7 @@ impl AgentSession for AppServerSession {
             hook_runs: self.shared.normalizer.lock().hook_runs(),
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
+            skills: Vec::new(),
             modes: Vec::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),

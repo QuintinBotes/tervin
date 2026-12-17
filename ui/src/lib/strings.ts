@@ -2130,6 +2130,18 @@ export const STRINGS = {
     "What the startup prune reaches, what a seal check can tell you, and where one trace can be copied.",
   "settings.section.agents":
     "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
+  "thread.skills.toggle": "Skills",
+  "thread.skills.reading": "Reading the skill directories…",
+  "thread.skills.unread": "The skill directories could not be read: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin has not confirmed where this host loads skills from, so it claims none.",
+  "thread.skills.none": "No skill found where this host is documented to look.",
+  "thread.skills.found": "found on disk in {dirs}",
+  "thread.skills.reported": "reported by the host, and found on disk in {dirs}",
+  "thread.skills.reportedMany":
+    "reported by the host by name; {n} folders hold that name, and which one, it did not say",
+  "thread.skills.reportedOnly": "reported by the host, not found on disk",
+  "thread.skills.elsewhere": "not in a directory this host reads",
   "settings.nav.agentSkills": "Skills",
   "settings.section.agentSkills":
     "Skill folders found where each host is documented to look, read and never run.",

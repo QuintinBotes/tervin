@@ -1152,6 +1152,8 @@ export interface SessionMetadata {
    * one waits on the owner. Absent from a host built before it was read.
    */
   plugins?: string[];
+  /** The skills the runtime says it found, by name (spec 038 T014): found, not used. */
+  skills?: string[];
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */

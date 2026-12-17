@@ -517,6 +517,10 @@ pub struct SessionMetadata {
     /// here, so what any sentence should say about a plugin waits on the owner (plan Q5).
     #[serde(default)]
     pub plugins: Vec<String>,
+    /// The skills the runtime says it found, by name (spec 038 T014). A report of what was found,
+    /// not of what was used, and a name, not a folder: two folders of one name read alike.
+    #[serde(default)]
+    pub skills: Vec<String>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime

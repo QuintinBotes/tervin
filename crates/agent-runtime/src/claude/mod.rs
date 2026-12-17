@@ -1220,6 +1220,7 @@ impl AgentSession for ClaudeSession {
         meta.mcp_servers = n.mcp_servers.clone();
         meta.slash_commands = n.slash_commands.clone();
         meta.plugins = n.plugins.clone();
+        meta.skills = n.skills.clone();
         meta.hook_runs = n.hook_runs.clone();
         // Read at the same moment as `hook_runs`, so the two never describe different
         // instants of the same session.

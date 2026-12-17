@@ -395,3 +395,8 @@ skills the host *found*, not used, so it does not raise the capability to `Suppo
   (`an_entry_that_cannot_be_looked_at_makes_the_listing_not_whole`).
 - **B-4 (P3)**: the gate now names `project_key`. The one byte a growth check may read past a
   scope's budget is left as it is.
+- **T014-1 (P2)**: the skills are read with `string_array`, not the plugin parser
+  (`init_skills_are_read_into_the_session_metadata_as_names_the_host_reported`).
+- **T014-2 (P2)**: the Thread's line says a report at the level of the name, and when two
+  folders hold it says the host did not say which
+  (`a_threads_inspector_lists_skills_its_host_can_load_and_says_how_tervin_knows`).
