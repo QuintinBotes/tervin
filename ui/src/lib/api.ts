@@ -1016,6 +1016,65 @@ export interface McpAdoption {
   conflicts: boolean;
 }
 
+/** `agent_runtime::skills::Scope`: under the home, or under the project root. */
+export type SkillScope = "user" | "project";
+
+/** One row of `HOST_SKILL_DIRS`: a directory one host is documented to read, and where that was read. */
+export interface SkillHostDir {
+  runtime_id: string;
+  host: string;
+  scope: SkillScope;
+  dir: string;
+  source: string;
+  read: string;
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  folder: string;
+  scope: SkillScope;
+  dir: string;
+  /** The runtimes whose rows cover `dir`. */
+  read_by: string[];
+  files: { path: string; bytes: number }[];
+  /** Counted; Tervin runs none of them. */
+  script_count: number;
+  frontmatter: string;
+  digest: string;
+}
+
+export interface SkillProblem {
+  path: string;
+  scope: SkillScope;
+  reason: string;
+}
+
+/** `DirState`, flattened beside the directory: every state the host can send. */
+export type SkillSearched = { scope: SkillScope; dir: string } & (
+  | { state: "absent" }
+  | { state: "read" }
+  | { state: "partial" }
+  | { state: "unreadable"; detail: string }
+  | { state: "inside_project" }
+);
+
+export interface DiscoveredSkills {
+  skills: Skill[];
+  problems: SkillProblem[];
+  searched: SkillSearched[];
+  project_digest: string;
+  project_whole: boolean;
+}
+
+export interface SkillsView {
+  discovered: DiscoveredSkills;
+  hosts: SkillHostDir[];
+  project_root: string;
+  /** The project as `ShellEnvironment.project_key` names it. */
+  project_key: string;
+}
+
 export interface ProjectInstructions {
   discovered: DiscoveredInstructions;
   adoptable: McpAdoption[];
@@ -3025,6 +3084,12 @@ export const agentsUnclassified = () =>
  */
 export const eventRawPayload = (pointer: string) =>
   invoke<string | null>("event_raw_payload", { pointer });
+
+/**
+ * Every skill folder in the directories the host table names (spec 038). Read-only: the host
+ * writes, runs and sends nothing, and no file's contents past the frontmatter cross.
+ */
+export const skillsList = () => invoke<SkillsView>("skills_list");
 
 /** Instruction files and MCP config other tools already wrote into this project. */
 export const projectInstructions = () =>

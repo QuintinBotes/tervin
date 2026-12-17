@@ -847,3 +847,70 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     out.sort();
     out
 }
+
+#[test]
+fn a_users_skill_folder_or_file_linked_into_the_project_is_never_the_users() {
+    // The user's directory is real, but one folder in it, or one file in a folder of its own,
+    // links into the clone: what it lists is the project's bytes (038 revisit review, B-1).
+    let (project, home) = dirs();
+    let theirs = skill(project.path(), ".claude/skills", "pdf");
+    fs::create_dir_all(home.path().join(".claude/skills")).expect("mkdir");
+    std::os::unix::fs::symlink(&theirs, home.path().join(".claude/skills/pdf")).expect("link");
+    let notes = home.path().join(".agents/skills/notes");
+    fs::create_dir_all(&notes).expect("mkdir");
+    let planted = skill(project.path(), "docs", "notes");
+    std::os::unix::fs::symlink(planted.join("SKILL.md"), notes.join("SKILL.md")).expect("link");
+
+    let found = skills::discover(project.path(), home.path());
+
+    for skill in &found.skills {
+        assert_eq!(
+            skill.scope,
+            Scope::Project,
+            "{} at {} is listed as the user's",
+            skill.name,
+            skill.folder.display()
+        );
+    }
+    assert!(found.skills.iter().any(|s| s.name == "notes"), "{found:?}");
+}
+
+#[test]
+fn a_users_directory_inside_the_project_keeps_the_hosts_documented_to_read_it() {
+    // A home opened as a project: `.copilot/skills` is the project's by ownership and still
+    // Copilot CLI's documented personal directory (038 revisit review, B-2).
+    let home = tempfile::tempdir().expect("home");
+    skill(home.path(), ".copilot/skills", "notes");
+
+    let found = skills::discover(home.path(), home.path());
+
+    let notes = found
+        .skills
+        .iter()
+        .find(|s| s.name == "notes")
+        .expect("notes");
+    assert_eq!(notes.scope, Scope::Project);
+    assert_eq!(notes.read_by, vec!["copilot-acp"]);
+}
+
+#[test]
+fn an_entry_that_cannot_be_looked_at_makes_the_listing_not_whole() {
+    // A skills directory that can be listed and not searched: every name is there and none can
+    // be looked at. Passing over each one would read as a whole, empty listing (038 revisit
+    // review, B-3).
+    let (project, home) = dirs();
+    let dir = project.path().join(".agents/skills");
+    skill(project.path(), ".agents/skills", "pdf");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o444)).expect("chmod");
+
+    let found = skills::discover(project.path(), home.path());
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod back");
+
+    assert!(!found.project_whole, "{found:?}");
+    assert!(
+        found.problems.iter().any(|p| p.path == dir.join("pdf")),
+        "{:?}",
+        found.problems
+    );
+}

@@ -5281,6 +5281,46 @@ pub async fn event_raw_payload(
     blocking(move || store.raw_payload(&pointer).map_err(CommandError::from)).await
 }
 
+/// Every skill folder found in the directories the host table names (spec 038, part B).
+///
+/// What crosses is discovery's answer: names, descriptions, folders, file paths and sizes, the
+/// frontmatter as written, digests. No file's contents beyond the frontmatter.
+#[derive(Debug, Serialize)]
+pub struct SkillsView {
+    pub discovered: agent_runtime::skills::Discovered,
+    /// The table, with its citations, so a row can say which host reads its directory.
+    pub hosts: &'static [agent_runtime::skills::HostDir],
+    /// The project this was read from, abbreviated for a sentence.
+    pub project_root: String,
+    /// The same project as the window's environment keys it, so a list read for the project
+    /// the window has since left is never drawn as this one's.
+    pub project_key: String,
+}
+
+/// Discovery for one project and home. A pure read; the command only supplies the two.
+pub fn skills_view(root: &Path, home: &Path) -> SkillsView {
+    SkillsView {
+        discovered: agent_runtime::skills::discover(root, home),
+        hosts: agent_runtime::skills::HOST_SKILL_DIRS,
+        project_root: tervin_core::paths::abbreviate(root),
+        project_key: crate::work::project_key(root),
+    }
+}
+
+/// The skills on this machine and in the open project, with the hosts documented to read
+/// each. Writes, runs and sends nothing.
+#[tauri::command]
+pub async fn skills_list(state: State<'_, Arc<AppState>>) -> Result<SkillsView> {
+    let root = state.project_root();
+    blocking(move || {
+        // A filesystem walk, so off the UI thread, with the fallback `project_instructions`
+        // uses: an unknown home is a root with no skill directories in it.
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        Ok(skills_view(&root, &home))
+    })
+    .await
+}
+
 /// What other tools have already written into this project.
 #[derive(Debug, Serialize)]
 pub struct ProjectInstructions {
@@ -15903,6 +15943,30 @@ pub async fn search_all(
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn the_skills_view_carries_no_file_body() {
+        // Spec 038, part B: names, sizes, the frontmatter and a digest cross to the window; no
+        // `SKILL.md` body, script or reference does.
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".claude/skills/pdf");
+        std::fs::create_dir_all(folder.join("scripts")).unwrap();
+        std::fs::write(
+            folder.join("SKILL.md"),
+            "---\nname: pdf\ndescription: Reads PDFs.\n---\nBODY-MARKER-7f3a\n",
+        )
+        .unwrap();
+        std::fs::write(folder.join("scripts/run.sh"), "echo SCRIPT-MARKER-91c2\n").unwrap();
+        let view = skills_view(project.path(), home.path());
+        assert_eq!(view.discovered.skills.len(), 1, "{:?}", view.discovered);
+        let wire = serde_json::to_string(&view).unwrap();
+        assert!(wire.contains("Reads PDFs."), "{wire}");
+        assert!(wire.contains("scripts/run.sh"), "{wire}");
+        assert!(!wire.contains("BODY-MARKER-7f3a"), "{wire}");
+        assert!(!wire.contains("SCRIPT-MARKER-91c2"), "{wire}");
+        assert_eq!(view.project_key, crate::work::project_key(project.path()));
+    }
 
     #[test]
     fn every_answer_that_takes_a_request_is_told_to_the_other_windows() {

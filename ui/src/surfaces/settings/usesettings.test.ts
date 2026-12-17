@@ -117,6 +117,7 @@ describe("the section model", () => {
     expect(filed.sort()).toEqual(
       [
         "about",
+        "agentSkills",
         "agents",
         "boardRules",
         "bridge",

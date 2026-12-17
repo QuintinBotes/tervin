@@ -1356,11 +1356,13 @@ lies or resolves inside the project, which is read as the project's. A `name` is
 Tervin's own, narrower than the specification's, because a name is what a launch would write into
 a prompt line.
 
-**Nothing calls it yet, and the capability says so.** The command that would list skills in
-Settings, the Role column that would name them and the consent to a project's bytes were each
-taken out at spec 038's review cap (`specs/038-agent-skills/plan.md`, "Review rounds"), so every
-runtime's `skills` capability is `Unsupported`, its reason naming the directories the table cites
-for that host.
+**Settings lists it, and the capability says no more than that.** `skills_list` hands the
+window discovery's answer, frontmatter included and no file's body, for the Skills group under
+Agent tools, which draws each folder's directory and the hosts documented to read it. So a host
+the table cites is `Partial`, its note naming those directories, and every other host is
+`Unsupported`: found where a host looks is not loaded. A user's link that resolves into the
+project lists the project's bytes and is labelled the project's. Consent to a project's bytes is
+not built (spec 038 T028), so a project's skill is offered nowhere.
 
 ### A model endpoint is named by what answered, not by the port it was found on
 

@@ -98,6 +98,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
   readouts: [],
   agentTools: [
     { id: "agents", name: "Agents", line: t("settings.section.agents") },
+    // Spec 038: the skill folders each host is documented to read, listed and never run.
+    { id: "agentSkills", name: t("settings.nav.agentSkills"), line: t("settings.section.agentSkills") },
     // Spec 009: one row per provider the host returns, and a test only on a press. The
     // Local row carries Look again and Add a model endpoint.
     { id: "providers", name: t("settings.nav.providers"), line: t("settings.nav.providers.line") },

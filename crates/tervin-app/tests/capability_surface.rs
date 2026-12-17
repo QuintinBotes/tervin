@@ -881,24 +881,27 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
 }
 
 #[test]
-fn no_runtime_claims_skills_while_tervin_lists_none() {
-    // Spec 038, FR-006 and SC-003. No surface lists a skill (the Settings list was taken out at
-    // the review cap), so no runtime may read as one whose skills Tervin can say; a host the
-    // table cites is told where to look instead, by the directories its rows name.
+fn a_host_the_table_cites_reads_partial_and_every_other_claims_no_skill() {
+    // Spec 038, FR-006 and SC-003. Settings lists the skills found in the directories the table
+    // cites, so a cited host is `Partial` and its note names those directories; a host with no
+    // row claims none. `Supported` waits on a host's report of a skill it used.
     for (runtime, caps) in declared_capability_sets() {
-        let CapabilityLevel::Unsupported { reason } = &caps.skills else {
-            panic!(
-                "{runtime} declares skills {:?} while Tervin lists none",
-                caps.skills
-            );
-        };
-        for row in agent_runtime::skills::HOST_SKILL_DIRS
+        let rows: Vec<_> = agent_runtime::skills::HOST_SKILL_DIRS
             .iter()
             .filter(|row| row.runtime_id == runtime)
-        {
+            .collect();
+        let said = match (&caps.skills, rows.is_empty()) {
+            (CapabilityLevel::Partial { note }, false) => note,
+            (CapabilityLevel::Unsupported { reason }, true) => reason,
+            (other, _) => panic!(
+                "{runtime} declares skills {other:?} with {} rows in the table",
+                rows.len()
+            ),
+        };
+        for row in rows {
             assert!(
-                reason.contains(row.dir),
-                "{runtime}'s reason does not name {}, a directory its row cites: {reason}",
+                said.contains(row.dir),
+                "{runtime}'s note does not name {}, a directory its row cites: {said}",
                 row.dir
             );
         }

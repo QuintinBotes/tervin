@@ -2130,6 +2130,31 @@ export const STRINGS = {
     "What the startup prune reaches, what a seal check can tell you, and where one trace can be copied.",
   "settings.section.agents":
     "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
+  "settings.nav.agentSkills": "Skills",
+  "settings.section.agentSkills":
+    "Skill folders found where each host is documented to look, read and never run.",
+  "settings.agentSkills.hint":
+    "Each row names the directory it was found in and the hosts documented to read that directory. Found there is not loaded: ask the host which it used.",
+  "settings.agentSkills.reading": "Reading the skill directories…",
+  "settings.agentSkills.unread": "The skill directories could not be read: {reason}",
+  "settings.agentSkills.user": "Yours, in ~/{dir}",
+  "settings.agentSkills.project": "This project's, in {dir}",
+  "settings.agentSkills.readBy": "documented to be read by {hosts}",
+  "settings.agentSkills.readByNone": "no host Tervin has confirmed reads this directory",
+  "settings.agentSkills.projectNotOffered":
+    "Not offered on a Role: consent to a project's skills is not built. A host may load it from the project whatever is decided here.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# script. Tervin does not run it.} other {# scripts. Tervin runs none of them.}}",
+  "settings.agentSkills.other": "Another skill named {name} is in {folder}.",
+  "settings.agentSkills.problems": "Not listed as skills",
+  "settings.agentSkills.partial":
+    "This list is partial: a directory below holds more than Tervin reads, or could not be read.",
+  "settings.agentSkills.searched": "Looked in",
+  "settings.agentSkills.state.absent": "not there",
+  "settings.agentSkills.state.read": "read",
+  "settings.agentSkills.state.partial": "read in part, past Tervin's bound",
+  "settings.agentSkills.state.unreadable": "could not be read: {detail}",
+  "settings.agentSkills.state.inside_project": "inside this project, so read once, as the project's",
   "settings.section.bridge":
     "What crosses between Tervin and a runtime, and what each adapter says it cannot carry.",
   "settings.section.hosts":
