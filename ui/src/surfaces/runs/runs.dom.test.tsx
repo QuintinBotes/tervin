@@ -41,7 +41,7 @@ function event(id: string): TervinEvent {
 
 function trace(id: string, seq: number): Trace {
   return { run: run(id, seq), block: block(id), events: [event(id)], event_rows_read: 1,
-    event_limit: 1000, event_limit_reached: false, thread_present: true };
+    event_limit: 1000, event_limit_reached: false, thread_present: true, warden: null };
 }
 
 function deferred<T>() {
@@ -502,5 +502,78 @@ describe("the handoff row", () => {
     const view = await show();
     await select(view);
     expect(view.queryByTestId("trace-handoff")).toBeNull();
+  });
+});
+
+describe("a pipeline Run's steps, from run.json (spec 019 US3)", () => {
+  const LOOKED = "/repo/artifacts/warden/run.json";
+  const ENDPOINT = "The agent's model: OPENAI_API_KEY is set with no OPENAI_BASE_URL, so an openai run calls api.openai.com.";
+
+  function pipeline(warden: Trace["warden"]): Trace {
+    const t = trace("alpha", 2);
+    return { ...t, block: { ...t.block!, command: "node scripts/warden.mjs --suite convert,agent", exit_code: 1 }, warden };
+  }
+
+  const steps: NonNullable<NonNullable<Trace["warden"]>["run"]>["steps"] = [
+    { name: "convert", argv: null, exit: null, last_line: "", duration_ms: 0, refused_because: "nothing to convert: none of vitest.json is there." },
+    { name: "build the window", argv: ["pnpm", "e2e:build"], exit: 1, last_line: "failed", duration_ms: 12400, refused_because: null },
+  ];
+
+  it("a_pipeline_runs_trace_draws_one_row_per_step_with_argv_exit_and_duration", async () => {
+    traces.alpha = pipeline({ looked_at: LOOKED, run: { endpoint_sentence: null, steps } });
+    const view = await show();
+    await select(view);
+    const rows = within(view.getByTestId("trace-warden")).getAllByTestId("trace-warden-step");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.textContent).toContain("pnpm e2e:build");
+    expect(rows[1]!.textContent).toContain("exit 1");
+    expect(rows[1]!.textContent).toContain("12.4s");
+  });
+
+  it("a_step_never_spawned_is_refused_with_the_scripts_sentence", async () => {
+    traces.alpha = pipeline({ looked_at: LOOKED, run: { endpoint_sentence: null, steps } });
+    const view = await show();
+    await select(view);
+    const refused = within(view.getByTestId("trace-warden")).getAllByTestId("trace-warden-step")[0]!;
+    expect(refused.textContent).toContain("refused");
+    expect(refused.textContent).toContain("by scripts/warden.mjs: nothing to convert");
+    expect(refused.textContent).not.toContain("exit");
+  });
+
+  it("the_endpoint_sentence_is_the_first_rows_note_only_when_the_agent_was_planned", async () => {
+    traces.alpha = pipeline({ looked_at: LOOKED, run: { endpoint_sentence: ENDPOINT, steps } });
+    traces.beta = { ...pipeline({ looked_at: LOOKED, run: { endpoint_sentence: null, steps } }), run: run("beta", 1) };
+    const view = await show();
+    await select(view);
+    const rows = within(view.getByTestId("trace-warden")).getAllByTestId("trace-warden-step");
+    expect(rows[0]!.textContent).toContain("api.openai.com");
+    expect(rows[1]!.textContent).not.toContain("api.openai.com");
+    await select(view, "beta");
+    await view.findByText("Run beta");
+    expect(view.getByTestId("trace-warden").textContent).not.toContain("api.openai.com");
+  });
+
+  it("the_rows_are_labelled_as_written_by_the_script", async () => {
+    traces.alpha = pipeline({ looked_at: LOOKED, run: { endpoint_sentence: null, steps } });
+    const view = await show();
+    await select(view);
+    expect(view.getByTestId("trace-warden").textContent).toContain("per run.json, written by the script");
+  });
+
+  it("without_run_json_the_trace_draws_the_absence_sentence_and_the_blocks_exit", async () => {
+    traces.alpha = pipeline({ looked_at: LOOKED, run: null });
+    const view = await show();
+    await select(view);
+    const section = view.getByTestId("trace-warden");
+    expect(section.textContent).toContain("No step summary beside this Block");
+    expect(section.textContent).toContain(LOOKED);
+    expect(within(section).queryAllByTestId("trace-warden-step")).toHaveLength(0);
+    expect(view.getByTestId("run-trace").textContent).toContain("exit 1");
+  });
+
+  it("a_run_that_is_not_the_pipeline_draws_no_step_section", async () => {
+    const view = await show();
+    await select(view);
+    expect(view.queryByTestId("trace-warden")).toBeNull();
   });
 });

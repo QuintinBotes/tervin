@@ -24,7 +24,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -434,5 +434,167 @@ describe("ingest", () => {
 
     expect(ingested.status, ingested.output).not.toBe(0);
     expect(ingested.output).toContain(requirements);
+  });
+});
+
+/**
+ * A stand-in `pnpm` put first on PATH, so a case can run the vitest and agent steps without
+ * re-entering this suite or building a window.
+ *
+ * It writes an empty report wherever `--outputFile.json=` points, prints one line and exits
+ * `code`: a real process on a real pipe, as `fakeWarden` is, so the summary is read off what
+ * the script observed rather than off anything this file told it.
+ */
+function fakePnpm(code = 0): Record<string, string> {
+  const dir = temporary();
+  const file = join(dir, "pnpm");
+  writeFileSync(
+    file,
+    `#!/bin/sh\nfor a in "$@"; do case "$a" in --outputFile.json=*) printf '{}' > "\${a#--outputFile.json=}";; esac; done\necho "fake pnpm $1"\nexit ${code}\n`,
+  );
+  chmodSync(file, 0o755);
+  return { PATH: `${dir}:${process.env.PATH ?? ""}` };
+}
+
+interface Summary {
+  schema: string;
+  started: string;
+  ended: string;
+  exit: number;
+  endpoint_sentence: string | null;
+  store: string;
+  execution_id: string | null;
+  steps: {
+    name: string;
+    argv: string[] | null;
+    exit: number | null;
+    last_line: string;
+    started: string;
+    ended: string;
+    refused_because: string | null;
+  }[];
+}
+
+function summary(out: string): Summary {
+  return JSON.parse(readFileSync(join(out, "run.json"), "utf8")) as Summary;
+}
+
+describe("run.json, the step summary a Run's trace reads", () => {
+  it("a_run_writes_its_step_summary_beside_its_logs", () => {
+    const out = temporary();
+    // An empty report folder, so the result does not depend on an e2e lane run in this checkout.
+    const ran = run(["--suite", "convert", "--warden", fakeWarden([])], { WARDEN_E2E_REPORTS: temporary() }, out);
+
+    expect(ran.status, ran.output).toBe(1);
+    const written = summary(out);
+    expect(written.schema).toBe("tervin.warden-run/1");
+    expect(written.exit).toBe(1);
+    expect(written.endpoint_sentence).toBeNull();
+    expect(written.execution_id).toBeNull();
+    expect(written.store).toBe(join(out, "warden.sqlite"));
+    expect(Date.parse(written.started)).not.toBeNaN();
+    expect(Date.parse(written.ended)).toBeGreaterThanOrEqual(Date.parse(written.started));
+    // Convert spawned nothing, so its row is the script's refusal and not an exit code
+    // nobody observed.
+    expect(written.steps).toHaveLength(1);
+    expect(written.steps[0]!.name).toBe("convert");
+    expect(written.steps[0]!.exit).toBeNull();
+    expect(written.steps[0]!.argv).toBeNull();
+    expect(written.steps[0]!.refused_because).toContain("nothing to convert");
+  });
+
+  it("a_dry_run_writes_no_summary", () => {
+    const out = temporary();
+    const planned = run(["--suite", "convert", "--dry-run"], {}, out);
+
+    expect(planned.status, planned.output).toBe(0);
+    expect(existsSync(join(out, "run.json"))).toBe(false);
+  });
+
+  it("the_summary_carries_the_endpoint_sentence_only_when_the_agent_step_was_planned", () => {
+    const out = temporary();
+    // The fake pnpm fails `e2e:build`, so the step stops before any window is launched.
+    const ran = run(
+      ["--suite", "agent", "--warden", fakeWarden([])],
+      { ...fakePnpm(1), OPENAI_API_KEY: "x", OPENAI_BASE_URL: "http://127.0.0.1:1234/v1" },
+      out,
+    );
+    expect(ran.status, ran.output).toBe(1);
+    expect(summary(out).endpoint_sentence).toContain("http://127.0.0.1:1234/v1");
+
+    const without = temporary();
+    run(["--suite", "convert", "--warden", fakeWarden([])], { OPENAI_API_KEY: "x" }, without);
+    expect(summary(without).endpoint_sentence).toBeNull();
+  });
+
+  it("a_run_refused_before_its_first_step_writes_the_refusal_as_its_only_row", () => {
+    const out = temporary();
+    const refused = run(["--suite", "convert", "--warden", join(temporary(), "no", "warden.js")], {}, out);
+
+    expect(refused.status, refused.output).toBe(2);
+    const written = summary(out);
+    expect(written.exit).toBe(2);
+    expect(written.steps).toHaveLength(1);
+    expect(written.steps[0]!.exit).toBeNull();
+    expect(written.steps[0]!.refused_because?.replace(/\s+/g, " ")).toContain("@warden/cli is not on npm");
+  });
+
+  it("a_vitest_only_run_holds_one_step_and_no_skipped_ones", () => {
+    const out = temporary();
+    const ran = run(["--suite", "vitest"], fakePnpm(0), out);
+
+    expect(ran.status, ran.output).toBe(0);
+    const written = summary(out);
+    expect(written.steps).toHaveLength(1);
+    expect(written.steps[0]!).toMatchObject({
+      name: "vitest",
+      exit: 0,
+      last_line: "fake pnpm exec",
+      refused_because: null,
+    });
+    expect(written.steps[0]!.argv?.slice(0, 3)).toEqual(["pnpm", "exec", "vitest"]);
+  });
+});
+
+describe("what the config says the browser engine reaches", () => {
+  it("the_config_does_not_say_click_and_fill_fail_without_the_walk_testing_md_records", () => {
+    const config = readFileSync(join(REPO, "warden.config.ts"), "utf8").replace(/\s*\/\/\s*/g, " ");
+    const testing = readFileSync(join(REPO, "docs", "TESTING.md"), "utf8").replace(/\s+/g, " ");
+
+    // docs/TESTING.md records the agent walking 8 of 8 journey steps on 455a347; a comment
+    // saying the clicks fail, with no word of that walk, is the stale half of two true facts.
+    expect(testing).toContain("the agent walking 8 of 8 journey steps");
+    expect(config).not.toContain("`click` and `fill` do not");
+    expect(config).toContain("8 of 8");
+    expect(config).toContain("455a347");
+    expect(config).toContain("XPath");
+  });
+});
+
+describe("run.json, after review", () => {
+  it("a_summary_that_cannot_be_written_leaves_the_exit_code_as_it_was", () => {
+    const out = temporary();
+    mkdirSync(join(out, "run.json"));
+    const refused = run(["--suite", "convert", "--warden", join(temporary(), "no", "warden.js")], {}, out);
+
+    expect(refused.status, refused.output).toBe(2);
+    expect(refused.flat).toContain("the step summary could not be written");
+  });
+
+  it("a_process_that_never_started_is_refused_and_not_drawn_as_ran", () => {
+    const out = temporary();
+    const ran = run(["--suite", "vitest"], { PATH: temporary() }, out);
+
+    expect(ran.status, ran.output).toBe(1);
+    const step = summary(out).steps[0]!;
+    expect(step.exit).toBeNull();
+    expect(step.refused_because).toContain("could not start pnpm");
+  });
+
+  it("a_refused_agent_plan_still_says_what_its_model_would_have_been", () => {
+    const out = temporary();
+    run(["--suite", "agent", "--warden", fakeWarden([])], {}, out);
+
+    expect(summary(out).endpoint_sentence).toContain("No model key is set");
   });
 });

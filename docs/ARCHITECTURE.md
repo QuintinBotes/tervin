@@ -393,6 +393,13 @@ name. A clean scan, a missing config or a missing plugin leaves the decision
 to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
+`tervin-app/src/warden.rs` (spec 019) is what Tervin knows of Warden, the owner's QA platform,
+without opening its store: whether a criterion's key is in Warden's form (`<filePath>::<name>`,
+checked and never hashed), where the CLI is by `scripts/warden.mjs`'s rule (`$WARDEN_CLI`, else the
+sibling checkout's built bin), and the Settings row `warden_probe` answers, which runs
+`node <cli> --version` only on a press. The pipeline's steps reach a Run's trace through the
+`run.json` the script writes beside its logs.
+
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
 branch's tip in `verdicts.head` and changes nothing else, so the Task stays in Review and its branch

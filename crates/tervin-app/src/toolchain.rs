@@ -332,7 +332,7 @@ fn keep_if_settled(cache: &mut HashMap<&'static str, Tool>, binary: &'static str
 /// that is not a version — a banner, a usage line printed on the way to a zero exit, a shim
 /// that forwards an unrelated tool's output. A band drawing `node Usage: node [op…` is
 /// worse than one drawing nothing.
-fn version_in(text: &str) -> Option<String> {
+pub(crate) fn version_in(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     looks_like_a_version(line).then(|| line.to_string())
 }
