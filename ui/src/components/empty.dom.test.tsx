@@ -1291,6 +1291,21 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/FileCompare.tsx": { sites: true },
   "components/ConnectionsPanel.tsx": { sites: true },
+  // Spec 041. Neither is a list a person fills, so neither draws an empty-state block.
+  "components/ContributionsPanel.tsx": {
+    sites: false,
+    because:
+      "What running sidecars sent. Only a sidecar fills it, so there is no route to offer; " +
+      "its one plain line says nothing has been contributed, under the sidecar rows above it.",
+  },
+  "components/FormSheet.tsx": {
+    sites: false,
+    because: "A sheet drawn only for a form that exists; it has no list.",
+  },
+  "components/ThreadForms.tsx": {
+    sites: false,
+    because: "Draws nothing until a relayed question arrives, then the form sheet; no list.",
+  },
   "components/ContextInspector.tsx": { sites: true },
   "components/DirectoryJump.tsx": { sites: true },
   "components/FileExplorer.tsx": { sites: true },
@@ -1318,6 +1333,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "One page of rows; a read that failed is a sentence in the row's own place.",
   },
   "surfaces/settings/rules.tsx": { sites: true },
+  "surfaces/settings/sidecars.tsx": {
+    sites: false,
+    because:
+      "Sidecars are declared in the project's `.tervin/sidecars.toml`, not added here, so a " +
+      "project without one reads as one plain line naming the project, with no control to offer.",
+  },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
@@ -1344,6 +1365,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
+  "surfaces/settings/hostplugins.tsx": {
+    sites: false,
+    because:
+      "No empty list: a host that lists nothing says so in its own sentence (\"claude reports " +
+      "no plugins.\"), one per host, from the catalogue.",
+  },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {

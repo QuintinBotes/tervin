@@ -20,7 +20,7 @@ use crate::acp::{known_acp_agents, AcpRuntime};
 use crate::claude::ClaudeCodeRuntime;
 use crate::local::{known_local_endpoints, LocalModelRuntime};
 use crate::profile::SavedEndpoint;
-use crate::runtime::{AgentRuntime, Discovery, HostHooks, PermissionArbiter};
+use crate::runtime::{AgentRuntime, Discovery, FormAsker, HostHooks, PermissionArbiter};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use std::sync::Arc;
@@ -162,6 +162,15 @@ impl RuntimeRegistry {
         arbiter: Option<Arc<dyn PermissionArbiter>>,
         tasks: Option<Arc<dyn HostHooks>>,
     ) -> Self {
+        Self::with_forms(arbiter, tasks, None)
+    }
+
+    /// Only a host with a window to draw a question supplies a form asker.
+    pub fn with_forms(
+        arbiter: Option<Arc<dyn PermissionArbiter>>,
+        tasks: Option<Arc<dyn HostHooks>>,
+        forms: Option<Arc<dyn FormAsker>>,
+    ) -> Self {
         let mut runtimes: Vec<Arc<dyn AgentRuntime>> = Vec::new();
 
         let mut claude = ClaudeCodeRuntime::new();
@@ -175,10 +184,14 @@ impl RuntimeRegistry {
 
         // Codex's app-server asks before running a command its sandbox would block, and
         // Tervin Rules answer, through a person. `exec`, its fallback, never asks.
-        runtimes.push(Arc::new(match arbiter.clone() {
-            Some(a) => crate::codex::CodexRuntime::new().with_arbiter(a),
-            None => crate::codex::CodexRuntime::new(),
-        }));
+        let mut codex = crate::codex::CodexRuntime::new();
+        if let Some(a) = arbiter.clone() {
+            codex = codex.with_arbiter(a);
+        }
+        if let Some(forms) = forms {
+            codex = codex.with_forms(forms);
+        }
+        runtimes.push(Arc::new(codex));
 
         for spec in known_acp_agents() {
             runtimes.push(Arc::new(match arbiter.clone() {

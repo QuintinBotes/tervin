@@ -1,0 +1,12 @@
+Captured 2026-12-17 on the owner's machine:
+  claude --version  2.1.351 (Claude Code)
+  codex --version   codex-cli 0.178.0
+Commands: `claude plugin list --json`, `claude plugin marketplace list --json`,
+`codex plugin list --json`.
+
+Trimmed to a few entries each and the home directory replaced with /Users/dev.
+Two changes by hand, so the fixtures carry a case the machine did not have:
+  - unknot@quintinbotes is `enabled: false` (it was enabled).
+  - codex-plugin-list.json's review-voice@quintinbotes entry is made up from a captured
+    entry's shape; its `marketplaceSource.sourceType: "git"` was not observed.
+muse is not captured: Muse is paused until the owner installs it (SPEC-DECISIONS 003).

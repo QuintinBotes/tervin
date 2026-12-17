@@ -46,7 +46,9 @@
 //! agent's proposal would otherwise reach the next one through here unread. The one route
 //! for file contents is `tervin_knowledge_search`, which the owner allowed on 2026-12-10
 //! behind [`PASSAGES_KEY`], a third switch that is off by default, and only for a project
-//! whose search a person switched on. What a ledger row carries is
+//! whose search a person switched on. The other route the owner allowed for file text, to
+//! the embedder a person chose for a project, is the window's and is not reached from here:
+//! this process asks no embedder, and serves no Thread's transcript. What a ledger row carries is
 //! the command line, where it ran, who asked, how it ended and whether a gate was real.
 //! That is a fact about the machine's history rather than its contents, and it is the
 //! thing an agent cannot get any other way. The command line is the one field that is
@@ -494,7 +496,7 @@ fn knowledge_search(
         });
     }
     let db = caller.data.join("knowledge.sqlite3");
-    let found = match crate::knowledge::indexed_passages(&db, project, query) {
+    let found = match crate::knowledge::indexed_passages(&db, project, query, false) {
         Ok(found) => found,
         Err(e) => {
             return Ok(Answer {
@@ -1884,7 +1886,7 @@ mod tests {
             let walked = file_index::FileIndex::new().rebuild(&self.project);
             file_index::store::Knowledge::open(&db)
                 .unwrap()
-                .index(&self.key(), &walked, || true)
+                .index(&self.key(), &walked, &[], || true)
                 .unwrap();
         }
     }
@@ -1901,6 +1903,32 @@ mod tests {
         knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
         let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
         assert_eq!(said(&result), NOT_SERVING);
+    }
+
+    #[test]
+    fn no_transcript_passage_is_served_over_mcp() {
+        let knowing = Knowing::new();
+        knowing.indexed(&[("a.md", "walrus in a file\n".into())]);
+        let db = knowing.data.path().join("knowledge.sqlite3");
+        let walked = file_index::FileIndex::new().rebuild(&knowing.project);
+        let thread = file_index::store::Transcript {
+            thread_id: "thr_1".into(),
+            path: "Fix it (thread thr_1)".into(),
+            text: "walrus in a TRANSCRIPT\n".into(),
+        };
+        file_index::store::Knowledge::open(&db)
+            .unwrap()
+            .index(&knowing.key(), &walked, &[thread], || true)
+            .unwrap();
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
+        assert_eq!(result["isError"], json!(false), "{result}");
+        let said = said(&result);
+        assert!(said.starts_with("1 passage(s)"), "{said}");
+        assert!(
+            !said.contains("TRANSCRIPT") && !said.contains("thr_1"),
+            "{said}"
+        );
     }
 
     #[test]

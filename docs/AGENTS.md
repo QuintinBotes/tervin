@@ -90,10 +90,15 @@ sandbox, the request reached the sheet, was denied, and Codex stopped without wr
 The gate reads as unproven in each session until Codex confirms a request you answered, and until
 then the session's own permission line says the gate is installed and not yet confirmed.
 
-Three more things Codex can ask are refused rather than left holding the turn, because Tervin has
-no form to put them to you on yet: a request for wider permissions is answered with none granted
-and the timeline says so, an MCP server's question is declined, and a question from a tool is
-refused with the reason. The last two are kept on the timeline whole, as unclassified.
+When Codex relays an MCP server's question, a window that can draw it opens the same form sheet
+as a sidecar, titled `<server> asks` with the name Codex reported. Send returns your values to
+that server through Codex. Decline refuses the question. Closing the sheet, stopping the turn or
+leaving the question unanswered for ten minutes cancels it. Tervin declines a question it cannot
+draw and names any nested field in the Thread. The whole question stays on the timeline.
+This relay has been exercised against the test peer and has not been observed with live Codex.
+
+A request for wider permissions is answered with none granted and the timeline says so.
+A tool's own question is refused with the reason and kept whole as unclassified.
 
 A prompt sent while a turn runs is steered into that turn with `turn/steer`. When Codex cannot
 steer it, the composer shows Codex's own refusal and nothing is queued. Stop cancels any question
@@ -1307,17 +1312,22 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-two verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
 Any CLI speaks it. Claude Code, Codex and a shell script you wrote this afternoon reach
 the same verbs and get the same answers; no runtime has a path of its own, and the name a
-caller gives is written into the audit row as its own claim.
+caller gives is written into the audit row as its own claim. A request carrying a live sidecar
+nonce is attributed to the sidecar Tervin handed it to, and only such a request can use
+`contribute` and `read-form`.
 
 By default the socket answers only a program started in one of Tervin's panes: on each request
 Tervin walks the caller's parent chain to the process it started in a pane, and refuses anything
-else in words naming Settings → Bridge, where *Any program running as you* widens it. A script run
+else in words naming Settings → Bridge, where *Any program running as you* widens it. A request
+carrying a live sidecar nonce is the one other caller admitted by default, and only from that
+sidecar's process or a program it started (the same parent walk, to the process Tervin started
+for it); the audit row says so. A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
 pane or change what a pane's shell reads at startup, and a connection two programs share is judged
@@ -1357,7 +1367,15 @@ tervin ctl request-status <request-id>
 
 tervin ctl capabilities
 tervin ctl watch
+
+tervin ctl contribute '{"kind":"status","text":"indexing","done":412,"unit":"files"}'
+tervin ctl read-form <form-id>
 ```
+
+`contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
+from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row or form. A form returns
+a `form_id`. Only that launch can read the form as `pending`, `answered` with the submitted
+values, `declined` or `cancelled`. Neither verb can run a command or grant an approval.
 
 `capabilities` lists every verb, whether it is answered now and why not, and what a person can do
 in a pane that an agent cannot; it prints that table even when nothing is serving, with every verb
@@ -1644,6 +1662,7 @@ widenings are on, which are off, and which are **not built** — a different wor
 purpose. Command output, file contents and environment have no code path and no setting;
 reporting them as "off" would be a switch claiming a capability Tervin has declined. A
 pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once.
+Form answers are **per form**. Only the sidecar launch that asked can read what you submitted.
 
 ### What a CLI cannot do to a Thread
 

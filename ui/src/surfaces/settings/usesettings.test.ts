@@ -130,6 +130,7 @@ describe("the section model", () => {
         "providers",
         "roles",
         "shell",
+        "sidecars",
         "terminals",
         "triggers",
       ].sort(),

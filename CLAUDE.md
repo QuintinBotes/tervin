@@ -258,9 +258,11 @@ capable than it is gets declined even when the code is good.
   skips the runtime's own checks.
 - **Never add a code path that sends anything the user did not attach.** No scrollback,
   no file contents, no environment. This holds for local endpoints too: they feel safe,
-  which is what makes the temptation real. The one exception is the owner's (spec 014,
-  2026-12-10): `tervin_knowledge_search` hands an agent running `tervin mcp` passages of a
-  project's files, only behind a switch of its own that is off by default.
+  which is what makes the temptation real. The two exceptions are the owner's (spec 014):
+  `tervin_knowledge_search` hands an agent running `tervin mcp` passages of a project's
+  files, only behind a switch of its own that is off by default (2026-12-10); and a
+  project's text goes only to the embedder the person chose for that project, after a sheet
+  listing the folders sent where it is not on this machine (2026-11-14).
 
 ## The testing standard
 

@@ -33,7 +33,7 @@
 
 use super::normalize::CodexNormalizer;
 use crate::runtime::{
-    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
+    AgentRuntime, AgentSession, Attachment, Discovery, FormAsker, LaunchConfig, LaunchedSession,
     PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
@@ -62,6 +62,7 @@ pub struct CodexRuntime {
     /// Tervin Rules, consulted when the app-server asks before running a command. `exec`
     /// never asks, so it never reaches this.
     arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
+    forms: Option<Arc<dyn FormAsker>>,
 }
 
 impl CodexRuntime {
@@ -69,11 +70,17 @@ impl CodexRuntime {
         Self {
             catalogue: Mutex::new(crate::runtime::Models::new()),
             arbiter: None,
+            forms: None,
         }
     }
 
     pub fn with_arbiter(mut self, arbiter: Arc<dyn crate::runtime::PermissionArbiter>) -> Self {
         self.arbiter = Some(arbiter);
+        self
+    }
+
+    pub fn with_forms(mut self, forms: Arc<dyn FormAsker>) -> Self {
+        self.forms = Some(forms);
         self
     }
 
@@ -470,11 +477,11 @@ impl AgentRuntime for CodexRuntime {
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, None, self.arbiter.clone()).await
+        start(config, None, self).await
     }
 
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, Some(resume_id.to_string()), self.arbiter.clone()).await
+        start(config, Some(resume_id.to_string()), self).await
     }
 }
 
@@ -496,7 +503,7 @@ pub const EXEC_MODE: &str = "exec";
 async fn start(
     config: LaunchConfig,
     resume: Option<String>,
-    arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
+    runtime: &CodexRuntime,
 ) -> Result<LaunchedSession> {
     // Resolved once, against Tervin's own directory, and used for everything after: Codex
     // reads a relative `cwd` against the directory its child already runs in, so `repo`
@@ -527,8 +534,15 @@ async fn start(
     // `exec` named as the mode is the explicit choice of the observed path.
     let wants_exec = config.permission_mode.as_deref() == Some(EXEC_MODE);
     if !wants_exec {
-        match super::app_server::open(&config, &binary, &program, arbiter, resume.as_deref())
-            .await?
+        match super::app_server::open(
+            &config,
+            &binary,
+            &program,
+            runtime.arbiter.clone(),
+            runtime.forms.clone(),
+            resume.as_deref(),
+        )
+        .await?
         {
             super::app_server::Opened::Session(launched) => return Ok(launched),
             super::app_server::Opened::Unavailable(why) => fell_back = Some(why),

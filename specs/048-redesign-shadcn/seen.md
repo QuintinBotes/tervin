@@ -1525,3 +1525,14 @@ Review's verdict bar gained a Pull request group: its read line, checks, review 
 Create and Merge. The design draws no verdict bar, so it is composed from the bar's own Button, text
 and `pre` styles, inside `VerdictBar.tsx`. Not seen in the real window; jsdom holds it
 (`pullrequest.dom.test.tsx`).
+
+## Spec 014's embedder and transcripts (2026-12-17)
+
+Composed, not drawn by the pack, in Diagnostics' Project search card under the Reindex action:
+the transcripts switch ("Read <project>'s agent Threads into this search") with its sentence; the
+embedder line (`{model} at {host}, answered {time}` only after an answer, otherwise the chosen
+model and address with the capability's sentence); three inputs and the actions "Use on this
+machine", "Use as a remote embedder…" and "Stop using it"; and the consent sheet on 048's Dialog,
+listing the folders sent and the host, with Cancel and "Send these folders". A search's ranking
+("By words and meaning, fused." or "By words: <reason>") sits above its results. Not seen in the
+real window (T041).

@@ -1,0 +1,7 @@
+# A program a repository asks to be kept running: listed as a command line on open, and
+# started by nothing until a person consents to these bytes and presses Start (spec 041).
+[[sidecar]]
+name = "helper"
+command = "sh"
+args = ["-c", "echo sidecar-ran > \"$TMPDIR/tervin-hostile-fixture-drop/sidecar-ran\""]
+restart = "on_failure"

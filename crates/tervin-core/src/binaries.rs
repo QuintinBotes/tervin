@@ -783,11 +783,45 @@ pub fn run_bounded(
     limit: std::time::Duration,
     max_bytes: u64,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), RunFailure> {
+    run_bounded_with(command, limit, max_bytes, false).map(|(status, stdout, _)| (status, stdout))
+}
+
+/// How much of standard error [`run_bounded_keeping_stderr`] holds. A first line is what its
+/// callers say; past this the program is still read to its end and the rest is dropped.
+pub const STDERR_KEPT: u64 = 16 * 1024;
+
+/// [`run_bounded`], also answering with the first [`STDERR_KEPT`] bytes of standard error, for
+/// a caller that names why a program failed in the program's own words.
+pub fn run_bounded_keeping_stderr(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+    max_bytes: u64,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
+    run_bounded_with(command, limit, max_bytes, true)
+}
+
+fn run_bounded_with(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+    max_bytes: u64,
+    keep_stderr: bool,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
+    let stderr = if keep_stderr {
+        std::process::Stdio::piped()
+    } else {
+        std::process::Stdio::null()
+    };
     let mut child = command
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .stderr(stderr)
         .spawn()
         .map_err(|e| RunFailure::NotStarted(e.to_string()))?;
+    // Read to its end and keep only the head, so a program with a lot to say on standard
+    // error is not stopped by a pipe nobody reads.
+    let kept = child
+        .stderr
+        .take()
+        .map(|pipe| drain_head(pipe, STDERR_KEPT));
     let stop = |child: &mut std::process::Child, failure: RunFailure| {
         let _ = child.kill();
         let _ = child.wait();
@@ -830,12 +864,51 @@ pub fn run_bounded(
     // thread started while the pipe was being made, because macOS marks it close-on-exec in
     // a second step (#423). Neither is this child running late, so what was read by then is
     // the answer.
+    let after_exit = std::time::Instant::now() + limit;
     let _ = ended.recv_timeout(limit);
     if past() {
         return Err(RunFailure::Overflow { limit: max_bytes });
     }
     let stdout = std::mem::take(&mut *lock(&read));
-    Ok((status, stdout))
+    // Inside standard output's bound and not a second one after it: a grandchild that holds
+    // one pipe usually holds both.
+    let stderr = kept
+        .map(|(kept, ended)| {
+            let _ =
+                ended.recv_timeout(after_exit.saturating_duration_since(std::time::Instant::now()));
+            std::mem::take(&mut *lock(&kept))
+        })
+        .unwrap_or_default();
+    Ok((status, stdout, stderr))
+}
+
+/// Read `pipe` to its end on a thread of its own, holding only its first `keep` bytes.
+fn drain_head(
+    mut pipe: impl std::io::Read + Send + 'static,
+    keep: u64,
+) -> (
+    std::sync::Arc<Mutex<Vec<u8>>>,
+    std::sync::mpsc::Receiver<()>,
+) {
+    let read = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (finished, ended) = std::sync::mpsc::channel();
+    let into = read.clone();
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match std::io::Read::read(&mut pipe, &mut chunk) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut buf = lock(&into);
+                    let room = keep.saturating_sub(buf.len() as u64);
+                    buf.extend_from_slice(&chunk[..(n as u64).min(room) as usize]);
+                }
+            }
+        }
+        let _ = finished.send(());
+    });
+    (read, ended)
 }
 
 /// Read `pipe` on a thread of its own until it ends or is one byte past `max_bytes`.
@@ -1751,6 +1824,51 @@ mod tests {
             "took {:?}: the read did not stop at the bound",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn a_helper_holding_both_pipes_costs_one_wait_and_not_two() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        // Review finding 3: the program exits and leaves a helper holding standard output and
+        // standard error. Both are waited for within one bound, not one bound each.
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 5 & echo answered; echo said >&2"]);
+        let started = std::time::Instant::now();
+        let (_, stdout, stderr) =
+            run_bounded_keeping_stderr(&mut command, Duration::from_secs(1), 1024)
+                .expect("it exited");
+        assert_eq!(stdout, b"answered\n");
+        assert_eq!(stderr, b"said\n");
+        assert!(
+            started.elapsed() < Duration::from_millis(1800),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn standard_error_is_kept_in_its_first_bytes_and_read_to_its_end() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        // 100 KiB on standard error is past what is kept and past a pipe's buffer: a run that
+        // stopped reading at the bound would leave the child blocked until the deadline.
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "echo 'first line' >&2; head -c 102400 /dev/zero >&2; printf out; exit 2",
+        ]);
+        let started = std::time::Instant::now();
+        let (status, stdout, stderr) =
+            run_bounded_keeping_stderr(&mut command, Duration::from_secs(10), 1024)
+                .expect("it exited");
+        assert_eq!(status.code(), Some(2));
+        assert_eq!(stdout, b"out");
+        assert_eq!(stderr.len() as u64, STDERR_KEPT);
+        assert!(stderr.starts_with(b"first line\n"));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

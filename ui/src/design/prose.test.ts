@@ -734,10 +734,16 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/bodyparts.tsx":
     "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
     "labelled input, a mark, a picker); they render what their callers pass.",
+  "surfaces/settings/hostplugins.tsx":
+    "The plugin rows draw no literal clause: each row's lines are what a host listed, and each " +
+    "absence is a catalogue sentence `settings.hostplugins.dom.test.tsx` holds one by one.",
   "surfaces/settings/providers.tsx":
     "Model providers draws no literal clause: each row's sentence is composed from the " +
     "host's answer by `useProviders.ts`, where `useproviders.test.ts` holds every one, and a " +
     "scan of literals would measure nothing here.",
+  "surfaces/settings/sidecars.tsx":
+    "Sidecars draws no literal clause: each row's sentences (its note, why it stopped, each " +
+    "unmet condition, the capability) are the host's `sidecar::list`, which `sidecars.rs` holds.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",

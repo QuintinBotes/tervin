@@ -1029,6 +1029,13 @@ describe("who a sequence asks Tervin Rules as", () => {
         "A cell's Run button, and the cell is re-read from the screen first — a file " +
         "that changed under the document refuses rather than submits.",
     },
+    {
+      file: "surfaces/settings/hostplugins.tsx",
+      trigger: false,
+      consent:
+        "Install on a host: the Run button under every line of the sequence, which " +
+        "`lib/hostinstall.ts` composed from another host's listing (spec 004, US4).",
+    },
     // A fourth was here until phase 2b: the Tasks surface's workflow listing, with the
     // same Run button under the same lines. The surface is retired and the caller left
     // with it, which is a row leaving this table rather than a rule changing.

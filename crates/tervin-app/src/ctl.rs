@@ -31,6 +31,9 @@
 //! that table, answered on request, so a script is told what it is not being shown rather
 //! than reading a short answer as a complete one.
 //!
+//! `contribute` and `read-form` cannot act either. They need a live sidecar nonce, both to
+//! supply the name Tervin draws and to return a form answer only to the launch that asked.
+//!
 //! ## One switch, two transports
 //!
 //! `ctl.enabled` is what the Bridge toggle writes, and since slice 34.1d it is the
@@ -114,10 +117,12 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use terminal_core::process::ChildProcess;
+
 use block_engine::Store;
 use rules_engine::{ActionContext, ApprovalOutcome, Decision, RulesEngine};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use shell_integration::ShellAliases;
 use tervin_core::BlockId;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -411,6 +416,8 @@ pub struct CtlDeps {
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
     /// The screens the person attached, each waiting for one `read-screen`.
     pub screens: Arc<screen::Screens>,
+    /// Which sidecar a request's nonce names, and the one this request was found to be from.
+    pub nonces: Nonces,
     /// Every live pane's child as recorded at spawn: what [`admit`] walks a caller's parent
     /// chain to. See [`crate::state::Terminals::pane_children`].
     pub pane_children: PaneChildren,
@@ -421,6 +428,64 @@ pub struct CtlDeps {
 
 /// Every live pane's child, or why they could not be listed.
 pub type PaneChildren = Arc<dyn Fn() -> Result<Vec<crate::peer::PaneChild>, String> + Send + Sync>;
+
+/// Which running sidecar, by name, a nonce was handed to, with the process Tervin started for
+/// that launch if it could read it; `None` when the nonce is not live.
+pub type NonceLookup = Arc<dyn Fn(&str) -> Option<(String, Option<ChildProcess>)> + Send + Sync>;
+
+/// Keep the nonce with the name so a restart between lookup and handling cannot inherit a request.
+type SidecarRequest =
+    Arc<dyn Fn(&str, &str, &str, &Map<String, Value>) -> Result<Value, String> + Send + Sync>;
+
+/// The sidecar nonces the socket honours (spec 041), and whose a request carried.
+///
+/// A request with a `nonce` Tervin handed a running sidecar acts as `sidecar “<name>”`, with the
+/// name Tervin gave the nonce, whatever `tool` it also sent. One with a `nonce` that is not live is
+/// refused whole, never downgraded to a self-report. One with none is as it always was.
+#[derive(Clone, Default)]
+pub struct Nonces {
+    lookup: Option<NonceLookup>,
+    sidecar: Option<(String, String)>,
+    /// The process the attributed launch was started as, which its caller must descend from.
+    launched: Option<ChildProcess>,
+    request: Option<SidecarRequest>,
+}
+
+impl Nonces {
+    pub fn new(lookup: NonceLookup) -> Self {
+        Self {
+            lookup: Some(lookup),
+            ..Self::default()
+        }
+    }
+
+    /// Why a request a sidecar made can no longer be acted on: the launch whose nonce it carried
+    /// has ended, so an approval given afterwards is not an approval of anything running.
+    pub(crate) fn retired(&self) -> Option<String> {
+        let (name, nonce) = self.sidecar.as_ref()?;
+        let live = self
+            .lookup
+            .as_ref()
+            .and_then(|who| who(nonce))
+            .map(|(name, _)| name);
+        (live.as_deref() != Some(name.as_str()))
+            .then(|| format!("sidecar “{name}”, which asked, is no longer running"))
+    }
+
+    fn answer(&self, verb: &str, fields: &Map<String, Value>) -> Value {
+        match (&self.sidecar, &self.request) {
+            (Some((name, nonce)), Some(request)) => {
+                request(name, nonce, verb, fields).unwrap_or_else(error)
+            }
+            _ => error(format!(
+                "`{verb}` needs the nonce Tervin handed the running sidecar."
+            )),
+        }
+    }
+}
+
+/// The refusal for a nonce no running sidecar holds.
+pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a sidecar that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
 
 impl CtlDeps {
     /// The production wiring: every closure closes over the one real `AppState`.
@@ -491,6 +556,61 @@ impl CtlDeps {
             screens: Arc::clone(&state.screens),
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
+            nonces: {
+                let sidecars = Arc::clone(state);
+                let mut nonces =
+                    Nonces::new(Arc::new(move |nonce| sidecars.sidecars.launch(nonce)));
+                let state = Arc::clone(state);
+                nonces.request = Some(Arc::new(move |name, nonce, verb, fields| {
+                    crate::sidecar::request(&state, name, nonce, verb, fields)
+                }));
+                nonces
+            },
+        }
+    }
+
+    /// Who a request is put to the rules as: the sidecar its nonce names, or `tool`'s self-report.
+    pub(crate) fn context(&self, tool: &str, cwd: impl Into<String>) -> ActionContext {
+        let mut ctx = ActionContext::external(tool, cwd);
+        if let Some((name, _)) = &self.nonces.sidecar {
+            ctx.actor = crate::sidecar::actor(name);
+        }
+        ctx
+    }
+
+    /// File a dispatch to a pane under the sidecar its nonce names, or under `tool`.
+    pub(crate) fn dispatched(
+        &self,
+        tool: &str,
+        command: &str,
+        cwd: &str,
+        pane_id: &str,
+        decision: Option<&str>,
+        at: tervin_core::Timestamp,
+    ) -> u64 {
+        match &self.nonces.sidecar {
+            Some((name, _)) => self
+                .origins
+                .dispatched_by_sidecar(name, command, cwd, pane_id, decision, at),
+            None => self
+                .origins
+                .dispatched_by_external(tool, command, cwd, pane_id, decision, at),
+        }
+    }
+
+    /// These deps, for one request whose line carried `nonce`; an error when it is not live.
+    fn for_nonce(&self, nonce: Option<&str>) -> Result<Self, Value> {
+        let Some(nonce) = nonce else {
+            return Ok(self.clone());
+        };
+        match self.nonces.lookup.as_ref().and_then(|who| who(nonce)) {
+            Some((name, launched)) => {
+                let mut deps = self.clone();
+                deps.nonces.sidecar = Some((name, nonce.to_string()));
+                deps.nonces.launched = launched;
+                Ok(deps)
+            }
+            None => Err(error(DEAD_NONCE)),
         }
     }
 
@@ -562,6 +682,69 @@ pub fn open_tab_emitter(app: tauri::AppHandle) -> OpenTab {
             json!({ "cwd": cwd.map(|p| p.display().to_string()) }),
         );
     })
+}
+
+/// A JSON value in which no object gives a key twice: `Value` keeps the last, and the line is
+/// parsed into one before the request is read from it.
+struct Once(Value);
+
+impl<'de> Deserialize<'de> for Once {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Once;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON value")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Once, A::Error> {
+                let mut fields = serde_json::Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if fields.contains_key(&key) {
+                        return Err(serde::de::Error::custom(format_args!(
+                            "duplicate field `{key}`"
+                        )));
+                    }
+                    let Once(value) = map.next_value()?;
+                    fields.insert(key, value);
+                }
+                Ok(Once(Value::Object(fields)))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Once, A::Error> {
+                let mut items = Vec::new();
+                while let Some(Once(item)) = seq.next_element()? {
+                    items.push(item);
+                }
+                Ok(Once(Value::Array(items)))
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Once, E> {
+                Ok(Once(Value::Bool(v)))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Once, E> {
+                Ok(Once(v.into()))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Once, E> {
+                Ok(Once(
+                    serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number),
+                ))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Once, E> {
+                Ok(Once(Value::String(v.into())))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Once, E> {
+                Ok(Once(Value::String(v)))
+            }
+            fn visit_unit<E>(self) -> Result<Once, E> {
+                Ok(Once(Value::Null))
+            }
+            fn visit_none<E>(self) -> Result<Once, E> {
+                Ok(Once(Value::Null))
+            }
+        }
+        d.deserialize_any(Visit)
+    }
 }
 
 /// A request line, as the wire carries it.
@@ -701,6 +884,9 @@ enum Request {
     },
     Capabilities,
     Watch,
+    // Validate the entire object after attribution so even a malformed field is in its log.
+    Contribute(Map<String, Value>),
+    ReadForm(Map<String, Value>),
 }
 
 /// What is served: how the socket is reported, and the running listener's handles.
@@ -902,6 +1088,91 @@ pub(crate) const WIDEN: &str =
 /// `peer` names the caller's process each time it is asked, and fails once it cannot. Every
 /// sentence says what the walk read and no more: "not traced" is not "outside", because a
 /// program that detached from a pane reads the same.
+/// The origin a live sidecar nonce gives a request: the fourth one the access mode admits
+/// (spec 040 T033). The nonce proves the caller holds what Tervin handed that launch, not which
+/// process it is; `SECURITY.md` says so.
+fn sidecar_origin(deps: &CtlDeps) -> String {
+    let name = deps
+        .nonces
+        .sidecar
+        .as_ref()
+        .map(|(name, _)| name.as_str())
+        .unwrap_or_default();
+    format!(
+        "origin: started by Tervin as sidecar “{name}”; the request carried that launch's nonce"
+    )
+}
+
+/// Whether a request carrying a live nonce is answered (spec 040 T033, spec 041 T012).
+///
+/// The nonce sits in the sidecar's environment, which any program running as the person can
+/// read, so under the default mode it is honoured only from the process Tervin started for that
+/// launch or one descended from it: the walk `admit` makes, with that process (id and start time,
+/// read at the spawn) as the one it looks for. Under the wide mode any program is answered, and
+/// the nonce attributes on possession. A refusal is recorded, as the sidecar: the nonce was live,
+/// so it was read out of a running sidecar's hands or the sidecar handed it on.
+pub(crate) fn descends(
+    deps: &CtlDeps,
+    verb: &str,
+    peer: &dyn Fn() -> Result<u32, String>,
+) -> Result<String, String> {
+    descent(deps, peer).inspect_err(|refusal| {
+        if let Some((name, _)) = deps.nonces.sidecar.as_ref() {
+            // A verb Tervin knows, or none: the line's own words are not stored unread.
+            let known = crate::cli::CTL.verbs.iter().any(|v| v.verb == verb);
+            let action = if known { verb } else { "a request" };
+            audit(
+                deps,
+                &crate::sidecar::actor(name),
+                action,
+                "denied",
+                refusal,
+            );
+        }
+    })
+}
+
+/// [`descends`] without the record, for a watch judged again at each event.
+fn descent(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<String, String> {
+    use crate::peer::Origin;
+    let origin = sidecar_origin(deps);
+    let Some((name, _)) = deps.nonces.sidecar.as_ref() else {
+        return Ok(origin);
+    };
+    if Mode::read(&deps.store) == Mode::SameUser {
+        return Ok(format!(
+            "{origin}; answered because the access mode admits any program running as you"
+        ));
+    }
+    let launched = deps.nonces.launched;
+    let walked = crate::peer::judge(peer, &terminal_core::process::read_lineage, &|| {
+        Ok(vec![(name.clone(), launched)])
+    });
+    let refusal = match walked {
+        Origin::Descended { .. } => {
+            return Ok(format!(
+                "{origin}, and the caller's process descends from the one Tervin started for it"
+            ))
+        }
+        Origin::NotTraced { .. } if launched.is_none() => format!(
+            "The program that sent sidecar “{name}”'s nonce was not answered: Tervin could not \
+             read the process it started for that sidecar, so it cannot tell whether the program \
+             descends from it. {WIDEN}"
+        ),
+        Origin::NotTraced { .. } => format!(
+            "The program that sent sidecar “{name}”'s nonce does not descend from the process \
+             Tervin started for that sidecar, so it answered nothing: a sidecar's nonce is \
+             honoured only from the sidecar and the programs it starts. {WIDEN}"
+        ),
+        Origin::CouldNotEstablish { reason } => format!(
+            "The program that sent sidecar “{name}”'s nonce was not answered: Tervin could not \
+             establish whether it descends from the process Tervin started for that sidecar \
+             ({reason}). {WIDEN}"
+        ),
+    };
+    Err(refusal)
+}
+
 pub(crate) fn admit(
     deps: &CtlDeps,
     peer: &dyn Fn() -> Result<u32, String>,
@@ -1041,17 +1312,69 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             continue;
         }
 
+        // The nonce is read off the line first (spec 041): every verb takes it, and a live one is
+        // the fourth origin the access mode admits (spec 040 T033), "started by Tervin as sidecar
+        // <name>". A nonce that is not live, or not a string, is refused whole before any verb and
+        // never falls back to the parent-chain walk, so it cannot read as a self-report.
+        // Read through `Once`, so a field given twice is refused here as the derived requests refuse
+        // it, rather than the map keeping the last one.
+        let mut line = serde_json::from_str::<Once>(text).map(|once| once.0);
+        let nonce = line
+            .as_mut()
+            .ok()
+            .and_then(Value::as_object_mut)
+            .and_then(|fields| fields.remove("nonce"));
+        let attributed = match nonce {
+            None => None,
+            Some(Value::String(nonce)) => match deps.for_nonce(Some(&nonce)) {
+                Ok(theirs) => Some(theirs),
+                Err(refused) => {
+                    if respond(&mut write, &refused).await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+            },
+            Some(_) => {
+                if respond(&mut write, &error("`nonce` is a string."))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                continue;
+            }
+        };
+
         // Before the line is parsed, so a refused caller reaches no verb, a read included. The
         // walk reads the process table, and a daemon-held pane's list crosses a socket, so it
         // is off the server's one worker. No audit row for a refusal: nothing was read, and a
         // row per refused line would let any program running as the user fill the table.
         let fd = reader.get_ref().as_ref().as_raw_fd();
-        let judging = deps.clone();
-        let admitted =
-            tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
+        let origin = match &attributed {
+            Some(theirs) => {
+                let judging = theirs.clone();
+                let verb = line
+                    .as_ref()
+                    .ok()
+                    .and_then(|fields| fields.get("verb"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("a request")
+                    .to_string();
+                tokio::task::spawn_blocking(move || {
+                    descends(&judging, &verb, &|| crate::peer::peer_pid(fd))
+                })
                 .await
-                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()));
-        let origin = match admitted {
+                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
+            }
+            None => {
+                let judging = deps.clone();
+                tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
+                    .await
+                    .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
+            }
+        };
+        let origin = match origin {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 if respond(&mut write, &error(refusal)).await.is_err() {
@@ -1060,15 +1383,26 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                 continue;
             }
         };
+        let deps = attributed.unwrap_or_else(|| deps.clone());
 
-        let response = match serde_json::from_str::<Request>(text) {
+        let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
-            // admitted only because it was wide ends when the mode is narrowed.
+            // admitted only because it was wide ends when the mode is narrowed; one a sidecar's
+            // nonce admitted ends, at its next event, once that launch has or once it is no
+            // longer admitted under the mode as it is then.
             Ok(Request::Watch) => {
                 let judging = deps.clone();
                 // The fd stays this connection's for as long as the watch is served.
-                let still =
-                    Arc::new(move || admit(&judging, &|| crate::peer::peer_pid(fd)).is_ok());
+                let still: Arc<dyn Fn() -> bool + Send + Sync> = if judging.nonces.sidecar.is_some()
+                {
+                    // The mode is read again too: one narrowed since asks for descent.
+                    Arc::new(move || {
+                        judging.nonces.retired().is_none()
+                            && descent(&judging, &|| crate::peer::peer_pid(fd)).is_ok()
+                    })
+                } else {
+                    Arc::new(move || admit(&judging, &|| crate::peer::peer_pid(fd)).is_ok())
+                };
                 return watch::serve(&mut reader, &mut write, &deps.blocks.events, still).await;
             }
             Ok(request) => {
@@ -1265,6 +1599,8 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             tool.as_deref().unwrap_or(""),
         ),
         Request::Capabilities => discovery::report(true),
+        Request::Contribute(fields) => deps.nonces.answer(crate::cli::VERB_CONTRIBUTE, &fields),
+        Request::ReadForm(fields) => deps.nonces.answer(crate::cli::VERB_READ_FORM, &fields),
         Request::Watch => error("A watch is a stream and is answered on its own connection."),
     }
 }
@@ -1288,7 +1624,7 @@ fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -
     if let Some(refusal) = answer_refusal(outcome) {
         return refused_unread(deps, tool, &action, refusal.to_string());
     }
-    let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    let ctx = deps.context(tool, (deps.project_root)().display().to_string());
     // The `decided` row is `resolve_request`'s; this one says who asked and how they were
     // judged, which that row has no column for.
     if deps
@@ -1311,7 +1647,9 @@ fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -
     let mut reply = (deps.deny)(request_id, &ctx.actor);
     if reply["result"] == "denied" {
         let tool = tool.trim();
-        (deps.resolved)(request_id, if tool.is_empty() { &ctx.actor } else { tool });
+        // A sidecar is announced by the name Tervin gave its nonce, as the audit has it.
+        let attributed = deps.nonces.sidecar.is_some() || tool.is_empty();
+        (deps.resolved)(request_id, if attributed { &ctx.actor } else { tool });
     }
     reply["ok"] = json!(true);
     reply
@@ -1729,7 +2067,10 @@ pub(crate) fn audit_pair(
 /// acting request an admitted caller makes leaves its two rows (SC-002), the one naming no pane
 /// Tervin has included, so the origin of each is on record.
 pub(crate) fn refused_unread(deps: &CtlDeps, tool: &str, action: &str, why: String) -> Value {
-    let actor = ActionContext::external(tool, (deps.project_root)().display().to_string()).actor;
+    // Through the context, so a request a live nonce carried is the sidecar's, not its `tool`.
+    let actor = deps
+        .context(tool, (deps.project_root)().display().to_string())
+        .actor;
     audit(deps, &actor, action, "denied", &why);
     error(why)
 }
@@ -1737,7 +2078,7 @@ pub(crate) fn refused_unread(deps: &CtlDeps, tool: &str, action: &str, why: Stri
 /// Who a submitted line is put to the rules as, standing where it would run: one place, so
 /// `try-command` answers under the context `send-text --submit` is decided under.
 fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) -> ActionContext {
-    let mut ctx = ActionContext::external(tool, cwd);
+    let mut ctx = deps.context(tool, cwd);
     // A project's allow speaks only on this machine (#101); a remote pane is not on it.
     ctx.host = host.to_string();
     if host == "local" {
@@ -1926,14 +2267,8 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 // Expected before the write, so the Block it starts is this submit's and not a
                 // later one's of the same line.
                 let ticket = deps.blocks.expect(pane_id, text, at);
-                let dispatch = deps.origins.dispatched_by_external(
-                    tool,
-                    text,
-                    &pane.cwd,
-                    pane_id,
-                    recorded.as_deref(),
-                    at,
-                );
+                let dispatch =
+                    deps.dispatched(tool, text, &pane.cwd, pane_id, recorded.as_deref(), at);
                 let wrote = (deps.pane_write)(pane_id, &bytes);
                 let withdrawn = match wrote {
                     Ok(()) => {
@@ -2044,7 +2379,7 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
 /// a different transport, and a second validation would be the same rule written
 /// twice — which is how the two would come to disagree.
 pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
-    let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    let ctx = deps.context(tool, (deps.project_root)().display().to_string());
     let validated = match cwd {
         None => None,
         Some(cwd) => {
@@ -2349,6 +2684,36 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_APPROVALS
             )));
         }
+        Some(verb @ (crate::cli::VERB_CONTRIBUTE | crate::cli::VERB_READ_FORM)) => {
+            let mut request = if verb == crate::cli::VERB_CONTRIBUTE {
+                let Some(Value::Object(fields)) = rest
+                    .get(1)
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .filter(|_| rest.len() == 2)
+                else {
+                    return Some(refused("`contribute` takes one JSON object with a kind."));
+                };
+                if fields.contains_key("verb") || fields.contains_key("nonce") {
+                    return Some(refused("Tervin supplies verb and nonce for `contribute`."));
+                }
+                Value::Object(fields)
+            } else if rest.len() == 2 {
+                json!({ "form_id": rest[1] })
+            } else {
+                return Some(refused(
+                    "`read-form` takes the form id returned by `contribute`.",
+                ));
+            };
+            // Never put a nonce in the argument list or take one from the contribution.
+            let Ok(nonce) = std::env::var("TERVIN_SIDECAR_TOKEN") else {
+                return Some(refused(&format!(
+                    "`{verb}` needs the sidecar nonce in TERVIN_SIDECAR_TOKEN."
+                )));
+            };
+            request["verb"] = json!(verb);
+            request["nonce"] = json!(nonce);
+            request
+        }
         Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH))
             if rest.len() == 1 =>
         {
@@ -2362,10 +2727,20 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             return Some(crate::cli::EXIT_USAGE);
         }
     };
+    let request = with_nonce(request, std::env::var("TERVIN_SIDECAR_TOKEN").ok());
     if request["verb"] == crate::cli::VERB_WATCH {
         return Some(watch::run_client(&request));
     }
     Some(call(&request))
+}
+
+/// Every request from inside a sidecar carries the nonce it was handed, so `tervin ctl send-text`
+/// run by a sidecar is recorded as that sidecar and not as a self-reported `tervin ctl`.
+fn with_nonce(mut request: Value, token: Option<String>) -> Value {
+    if let Some(token) = token.filter(|t| !t.is_empty()) {
+        request["nonce"] = json!(token);
+    }
+    request
 }
 
 /// A refusal with the usage the table renders, shaped as `daemon.rs` shapes one.
@@ -2780,6 +3155,7 @@ mod tests {
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            nonces: Nonces::default(),
             deny: Arc::new(move |id, actor| {
                 seen.lock()
                     .unwrap()
@@ -2805,6 +3181,66 @@ mod tests {
             origin: None,
         };
         (deps, calls)
+    }
+
+    #[test]
+    fn every_request_from_inside_a_sidecar_carries_its_nonce() {
+        let sent = with_nonce(json!({ "verb": "send-text" }), Some("abc".into()));
+        assert_eq!(sent["nonce"], json!("abc"));
+        assert!(with_nonce(json!({ "verb": "list-panes" }), None)
+            .get("nonce")
+            .is_none());
+        assert!(
+            with_nonce(json!({ "verb": "list-panes" }), Some(String::new()))
+                .get("nonce")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_sidecars_refusal_is_announced_as_the_sidecar_not_its_tool() {
+        let (mut deps, _) = recording();
+        deps.deny = Arc::new(|_, _| json!({ "result": "denied", "command": "ls" }));
+        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        let heard = Arc::clone(&said);
+        deps.resolved = Arc::new(move |_, who| heard.lock().unwrap().push(who.to_string()));
+        deps.nonces = Nonces::new(Arc::new(|token| {
+            (token == "live").then(|| ("indexer".into(), None))
+        }));
+        let attributed = deps.for_nonce(Some("live")).unwrap();
+        super::answer(&attributed, "r1", Some("deny"), "build-helper");
+        assert_eq!(*said.lock().unwrap(), ["sidecar “indexer”"]);
+    }
+
+    #[test]
+    fn sidecar_verbs_need_a_nonce_and_hand_every_field_to_the_attributed_handler() {
+        let (mut deps, _) = recording();
+        let parse = |line: Value| serde_json::from_value::<Request>(line).unwrap();
+        let status = json!({"verb": "contribute", "kind": "status", "text": "busy", "total": 3});
+        let read = json!({"verb": "read-form", "form_id": "form-1"});
+        for line in [&status, &read] {
+            let reply = handle(parse(line.clone()), &deps);
+            assert!(
+                reply["error"].as_str().unwrap().contains("nonce"),
+                "{reply}"
+            );
+        }
+
+        deps.nonces = Nonces::new(Arc::new(|token| {
+            (token == "live").then(|| ("indexer".into(), None))
+        }));
+        deps.nonces.request = Some(Arc::new(|name, token, verb, fields| {
+            assert_eq!((name, token), ("indexer", "live"));
+            let mut line = Value::Object(fields.clone());
+            assert!(line.get("verb").is_none());
+            line["verb"] = json!(verb);
+            Ok(line)
+        }));
+        let attributed = deps.for_nonce(Some("live")).unwrap();
+        for line in [status, read] {
+            assert_eq!(handle(parse(line.clone()), &attributed), line);
+        }
+        assert!(deps.store.recent_audit(1).unwrap().is_empty());
     }
 
     /// A line tried at a pane in a Thread's worktree stands in the repository it was cut from,
