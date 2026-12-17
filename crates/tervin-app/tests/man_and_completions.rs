@@ -224,6 +224,16 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
             }
+            "contribute" | "read-form" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                let missing = if verb.verb == "contribute" {
+                    "JSON object"
+                } else {
+                    "form id"
+                };
+                assert!(ran.stderr.contains(missing), "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"
@@ -499,7 +509,7 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
 /// added without the sentence moving is a document that has fallen a verb behind.
 #[test]
 fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
-    const WORDS: [&str; 30] = [
+    const WORDS: [&str; 32] = [
         "zero",
         "one",
         "two",
@@ -530,6 +540,8 @@ fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
         "twenty-seven",
         "twenty-eight",
         "twenty-nine",
+        "thirty",
+        "thirty-one",
     ];
     let guide = include_str!("../../../docs/AGENTS.md");
     let stated = format!(

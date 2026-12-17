@@ -2527,6 +2527,39 @@ export const sidecarStop = (name: string) => invoke<void>("sidecar_stop", { name
 /** What it printed, as its own words, or null when Tervin has not started it. */
 export const sidecarLog = (name: string) => invoke<string | null>("sidecar_log", { name });
 
+export interface SidecarBadge {
+  target: string;
+  text: string;
+  tone: "neutral" | "info" | "warn";
+}
+export type SidecarFormField = { name: string; label?: string } & (
+  | { type: "string" | "number" | "integer" | "boolean" }
+  | { type: "one-of"; options: string[] }
+);
+export interface SidecarForm {
+  form_id: string;
+  title: string;
+  fields: SidecarFormField[];
+}
+/** What Tervin can draw for one sidecar. Only pending forms reach the window. */
+export interface SidecarGroup {
+  sidecar: string;
+  status: { text: string; done: number | null; unit: string | null } | null;
+  badges: SidecarBadge[];
+  rows: { list: string; id: string; main: string; sub: string | null; tag: string | null }[];
+  forms: SidecarForm[];
+  ended: string | null;
+}
+export type FormReply =
+  | { state: "answered"; values: Record<string, string | number | boolean> }
+  | { state: "declined" }
+  | { state: "cancelled" };
+
+export const SIDECAR_CONTRIBUTIONS_EVENT = "sidecar://contributions";
+export const sidecarContributions = () => invoke<SidecarGroup[]>("sidecar_contributions");
+export const formAnswer = (sidecar: string, formId: string, answer: FormReply) =>
+  invoke<void>("form_answer", { sidecar, formId, answer });
+
 /** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
 export interface ProofmeshRecipe {
   id: string;

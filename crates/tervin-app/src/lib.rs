@@ -1278,6 +1278,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::sidecar_start,
             commands::sidecar_stop,
             commands::sidecar_log,
+            commands::sidecar_contributions,
+            commands::form_answer,
             commands::proofmesh_watch_stop,
             commands::proofmesh_recipe,
             commands::proofmesh_recipe_run,

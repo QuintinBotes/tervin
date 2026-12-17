@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { SidecarContributions } from "../../components/ContributionsPanel";
 import { SettingsButton } from "./controls";
 
 export function SidecarsSection() {
@@ -100,6 +101,7 @@ export function SidecarsSection() {
           )}
         </div>
       ))}
+      <SidecarContributions />
     </div>
   );
 }

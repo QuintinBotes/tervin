@@ -1250,13 +1250,13 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-one verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
-Any CLI speaks it. Claude Code, Codex and a shell script you wrote this afternoon reach
-the same verbs and get the same answers; no runtime has a path of its own, and nothing
-here asks who is calling except to write the self-reported name into the audit row.
+Any CLI speaks it. A caller normally gives a self-reported name. A request carrying a
+live sidecar nonce is attributed to the sidecar Tervin handed it to. Only such a request
+can use the last two verbs.
 
 ```sh
 tervin ctl list-panes
@@ -1292,7 +1292,15 @@ tervin ctl request-status <request-id>
 
 tervin ctl capabilities
 tervin ctl watch
+
+tervin ctl contribute '{"kind":"status","text":"indexing","done":412,"unit":"files"}'
+tervin ctl read-form <form-id>
 ```
+
+`contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
+from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row or form. A form returns
+a `form_id`. Only that launch can read the form as `pending`, `answered` with the submitted
+values, `declined` or `cancelled`. Neither verb can run a command or grant an approval.
 
 `capabilities` lists every verb, whether it is answered now and why not, and what a person can do
 in a pane that an agent cannot; it prints that table even when nothing is serving, with every verb
@@ -1568,6 +1576,7 @@ widenings are on, which are off, and which are **not built** — a different wor
 purpose. Command output, file contents and environment have no code path and no setting;
 reporting them as "off" would be a switch claiming a capability Tervin has declined. A
 pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once.
+Form answers are **per form**. Only the sidecar launch that asked can read what you submitted.
 
 ### What a CLI cannot do to a Thread
 

@@ -31,6 +31,9 @@
 //! that table, answered on request, so a script is told what it is not being shown rather
 //! than reading a short answer as a complete one.
 //!
+//! `contribute` and `read-form` cannot act either. They need a live sidecar nonce, both to
+//! supply the name Tervin draws and to return a form answer only to the launch that asked.
+//!
 //! ## One switch, two transports
 //!
 //! `ctl.enabled` is what the Bridge toggle writes, and since slice 34.1d it is the
@@ -109,7 +112,7 @@ use std::sync::Arc;
 use block_engine::Store;
 use rules_engine::{ActionContext, ApprovalOutcome, Decision, RulesEngine};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use shell_integration::ShellAliases;
 use tervin_core::BlockId;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -401,6 +404,10 @@ pub struct CtlDeps {
 /// Which running sidecar, by name, a nonce was handed to; `None` when it is not live.
 pub type NonceLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// Keep the nonce with the name so a restart between lookup and handling cannot inherit a request.
+type SidecarRequest =
+    Arc<dyn Fn(&str, &str, &str, &Map<String, Value>) -> Result<Value, String> + Send + Sync>;
+
 /// The sidecar nonces the socket honours (spec 041), and whose a request carried.
 ///
 /// A request with a `nonce` Tervin handed a running sidecar acts as `sidecar “<name>”`, with the
@@ -409,14 +416,26 @@ pub type NonceLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Clone, Default)]
 pub struct Nonces {
     lookup: Option<NonceLookup>,
-    sidecar: Option<String>,
+    sidecar: Option<(String, String)>,
+    request: Option<SidecarRequest>,
 }
 
 impl Nonces {
     pub fn new(lookup: NonceLookup) -> Self {
         Self {
             lookup: Some(lookup),
-            sidecar: None,
+            ..Self::default()
+        }
+    }
+
+    fn answer(&self, verb: &str, fields: &Map<String, Value>) -> Value {
+        match (&self.sidecar, &self.request) {
+            (Some((name, nonce)), Some(request)) => {
+                request(name, nonce, verb, fields).unwrap_or_else(error)
+            }
+            _ => error(format!(
+                "`{verb}` needs the nonce Tervin handed the running sidecar."
+            )),
         }
     }
 }
@@ -492,7 +511,12 @@ impl CtlDeps {
             screens: Arc::clone(&state.screens),
             nonces: {
                 let sidecars = Arc::clone(state);
-                Nonces::new(Arc::new(move |nonce| sidecars.sidecars.who(nonce)))
+                let mut nonces = Nonces::new(Arc::new(move |nonce| sidecars.sidecars.who(nonce)));
+                let state = Arc::clone(state);
+                nonces.request = Some(Arc::new(move |name, nonce, verb, fields| {
+                    crate::sidecar::request(&state, name, nonce, verb, fields)
+                }));
+                nonces
             },
         }
     }
@@ -500,7 +524,7 @@ impl CtlDeps {
     /// Who a request is put to the rules as: the sidecar its nonce names, or `tool`'s self-report.
     pub(crate) fn context(&self, tool: &str, cwd: impl Into<String>) -> ActionContext {
         let mut ctx = ActionContext::external(tool, cwd);
-        if let Some(name) = &self.nonces.sidecar {
+        if let Some((name, _)) = &self.nonces.sidecar {
             ctx.actor = crate::sidecar::actor(name);
         }
         ctx
@@ -517,7 +541,7 @@ impl CtlDeps {
         at: tervin_core::Timestamp,
     ) -> u64 {
         match &self.nonces.sidecar {
-            Some(name) => self
+            Some((name, _)) => self
                 .origins
                 .dispatched_by_sidecar(name, command, cwd, pane_id, decision, at),
             None => self
@@ -534,7 +558,7 @@ impl CtlDeps {
         match self.nonces.lookup.as_ref().and_then(|who| who(nonce)) {
             Some(name) => {
                 let mut deps = self.clone();
-                deps.nonces.sidecar = Some(name);
+                deps.nonces.sidecar = Some((name, nonce.to_string()));
                 Ok(deps)
             }
             None => Err(error(DEAD_NONCE)),
@@ -742,6 +766,9 @@ enum Request {
     },
     Capabilities,
     Watch,
+    // Validate the entire object after attribution so even a malformed field is in its log.
+    Contribute(Map<String, Value>),
+    ReadForm(Map<String, Value>),
 }
 
 /// What is served: how the socket is reported, and the running listener's handles.
@@ -1164,6 +1191,8 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             tool.as_deref().unwrap_or(""),
         ),
         Request::Capabilities => discovery::report(true),
+        Request::Contribute(fields) => deps.nonces.answer(crate::cli::VERB_CONTRIBUTE, &fields),
+        Request::ReadForm(fields) => deps.nonces.answer(crate::cli::VERB_READ_FORM, &fields),
         Request::Watch => error("A watch is a stream and is answered on its own connection."),
     }
 }
@@ -2202,6 +2231,36 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_APPROVALS
             )));
         }
+        Some(verb @ (crate::cli::VERB_CONTRIBUTE | crate::cli::VERB_READ_FORM)) => {
+            let mut request = if verb == crate::cli::VERB_CONTRIBUTE {
+                let Some(Value::Object(fields)) = rest
+                    .get(1)
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .filter(|_| rest.len() == 2)
+                else {
+                    return Some(refused("`contribute` takes one JSON object with a kind."));
+                };
+                if fields.contains_key("verb") || fields.contains_key("nonce") {
+                    return Some(refused("Tervin supplies verb and nonce for `contribute`."));
+                }
+                Value::Object(fields)
+            } else if rest.len() == 2 {
+                json!({ "form_id": rest[1] })
+            } else {
+                return Some(refused(
+                    "`read-form` takes the form id returned by `contribute`.",
+                ));
+            };
+            // Never put a nonce in the argument list or take one from the contribution.
+            let Ok(nonce) = std::env::var("TERVIN_SIDECAR_TOKEN") else {
+                return Some(refused(&format!(
+                    "`{verb}` needs the sidecar nonce in TERVIN_SIDECAR_TOKEN."
+                )));
+            };
+            request["verb"] = json!(verb);
+            request["nonce"] = json!(nonce);
+            request
+        }
         Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH))
             if rest.len() == 1 =>
         {
@@ -2657,6 +2716,37 @@ mod tests {
             screens: Arc::default(),
         };
         (deps, calls)
+    }
+
+    #[test]
+    fn sidecar_verbs_need_a_nonce_and_hand_every_field_to_the_attributed_handler() {
+        let (mut deps, _) = recording();
+        let parse = |line: Value| serde_json::from_value::<Request>(line).unwrap();
+        let status = json!({"verb": "contribute", "kind": "status", "text": "busy", "total": 3});
+        let read = json!({"verb": "read-form", "form_id": "form-1"});
+        for line in [&status, &read] {
+            let reply = handle(parse(line.clone()), &deps);
+            assert!(
+                reply["error"].as_str().unwrap().contains("nonce"),
+                "{reply}"
+            );
+        }
+
+        deps.nonces = Nonces::new(Arc::new(|token| {
+            (token == "live").then(|| "indexer".into())
+        }));
+        deps.nonces.request = Some(Arc::new(|name, token, verb, fields| {
+            assert_eq!((name, token), ("indexer", "live"));
+            let mut line = Value::Object(fields.clone());
+            assert!(line.get("verb").is_none());
+            line["verb"] = json!(verb);
+            Ok(line)
+        }));
+        let attributed = deps.for_nonce(Some("live")).unwrap();
+        for line in [status, read] {
+            assert_eq!(handle(parse(line.clone()), &attributed), line);
+        }
+        assert!(deps.store.recent_audit(1).unwrap().is_empty());
     }
 
     /// A line tried at a pane in a Thread's worktree stands in the repository it was cut from,

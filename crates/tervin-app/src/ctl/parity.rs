@@ -229,6 +229,16 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("notify"),
     },
     Row {
+        person: "See a sidecar status, badge, row or form",
+        actions: &[],
+        agent: Agent::Verb("contribute <json> (sidecars only)"),
+    },
+    Row {
+        person: "Answer a sidecar form",
+        actions: &[],
+        agent: Agent::Verb("read-form <form-id> (only the sidecar that asked)"),
+    },
+    Row {
         person: "Send what is typed to every pane in the tab",
         actions: &["input.broadcast"],
         agent: Agent::Refused(

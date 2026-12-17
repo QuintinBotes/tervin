@@ -97,6 +97,10 @@ pub const VERB_NOTIFY: &str = "notify";
 pub const VERB_CAPABILITIES: &str = "capabilities";
 pub const VERB_WATCH: &str = "watch";
 
+/// Only a sidecar holding the nonce of its current launch can use these (spec 041).
+pub const VERB_CONTRIBUTE: &str = "contribute";
+pub const VERB_READ_FORM: &str = "read-form";
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
@@ -599,6 +603,27 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "print one JSON line for each approval answered, Block finished and \
                        pane exited, until Tervin quits or external control goes off; facts \
                        only, never what a command printed",
+        },
+        VerbSpec {
+            verb: VERB_CONTRIBUTE,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<json>",
+                required: true,
+            }],
+            sentence: "offer a JSON object with kind status, badge, row or form for Tervin to \
+                       draw under the sidecar name, using TERVIN_SIDECAR_TOKEN \
+                       (unstable: may change without notice)",
+        },
+        VerbSpec {
+            verb: VERB_READ_FORM,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<form-id>",
+                required: true,
+            }],
+            sentence: "read the state and any answer to a form this sidecar asked for, using \
+                       TERVIN_SIDECAR_TOKEN (unstable: may change without notice)",
         },
     ],
 };
@@ -1737,7 +1762,9 @@ mod tests {
                 VERB_EXPAND_GROUP,
                 VERB_NOTIFY,
                 VERB_CAPABILITIES,
-                VERB_WATCH
+                VERB_WATCH,
+                VERB_CONTRIBUTE,
+                VERB_READ_FORM
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

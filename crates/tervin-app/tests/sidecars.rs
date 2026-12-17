@@ -48,6 +48,8 @@ const FAILS: &str =
 const FORKS: &str = "#!/bin/sh\nsleep 30 &\necho $! > \"$(dirname \"$0\")/child\"\nexit 0\n";
 /// Hands the nonce and the socket path it was given to the test, then waits.
 const SPEAKS: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$(dirname \"$0\")/handed.tmp\"\nmv \"$(dirname \"$0\")/handed.tmp\" \"$(dirname \"$0\")/handed\"\nexec sleep 30\n";
+/// Hands over its nonce as `speaks.sh` does, to a file of its own, so two can speak at once.
+const ECHOES: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$(dirname \"$0\")/echoed.tmp\"\nmv \"$(dirname \"$0\")/echoed.tmp\" \"$(dirname \"$0\")/echoed\"\nexec sleep 30\n";
 /// Prints more than a log ring holds, then waits.
 const CHATTY: &str = "#!/bin/sh\ni=0\nwhile [ $i -lt 3000 ]; do echo \"line $i of what the chatty sidecar says\"; i=$((i+1)); done\necho 'last words' >&2\nexec sleep 30\n";
 
@@ -74,6 +76,7 @@ impl Project {
             ("forks.sh", FORKS),
             ("speaks.sh", SPEAKS),
             ("chatty.sh", CHATTY),
+            ("echoes.sh", ECHOES),
         ] {
             let path = bin.join(name);
             std::fs::write(&path, body).expect("could not write a script");
@@ -937,4 +940,389 @@ fn a_sidecar_asking_for_withheld_fields_is_told_by_disclosure() {
     assert_eq!(theirs["ok"], json!(true), "{theirs}");
     assert_eq!(theirs, anyone, "a sidecar is told what any caller is told");
     project.reap();
+}
+
+// US3: contributions. A sidecar speaks `contribute` and `read-form` with its nonce; Tervin keeps
+// what it may draw under the name it gave that nonce, and answers a form only to the asker.
+
+/// What Tervin would draw for `name` now, as the window is handed it.
+fn group(project: &Project, name: &str) -> Value {
+    let all = serde_json::to_value(sidecar::contributions(&project.state)).expect("serialises");
+    all.as_array()
+        .expect("a list of groups")
+        .iter()
+        .find(|g| g["sidecar"] == json!(name))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+fn refused(reply: &Value, naming: &str) {
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let said = reply["error"].as_str().unwrap_or_default();
+    assert!(said.contains(naming), "{said:?} does not name {naming:?}");
+}
+
+const TWO_SPEAK: &str = "[[sidecar]]\nname = \"speaks\"\ncommand = \"bin/speaks.sh\"\n\n[[sidecar]]\nname = \"echoes\"\ncommand = \"bin/echoes.sh\"\n";
+
+#[test]
+fn a_contribution_with_a_total_or_a_percentage_is_refused_whole() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    let ok = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "status",
+        "text": "indexing", "done": 412, "unit": "files",
+    }));
+    assert_eq!(ok["ok"], json!(true), "{ok}");
+    assert_eq!(
+        group(&project, "speaks")["status"]["text"],
+        json!("indexing")
+    );
+    for extra in ["total", "percent", "progress"] {
+        let reply = client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "status",
+            "text": "half way", "done": 5, extra: 10,
+        }));
+        refused(&reply, extra);
+    }
+    assert_eq!(
+        group(&project, "speaks")["status"]["text"],
+        json!("indexing"),
+        "nothing of a refused contribution is kept"
+    );
+    project.reap();
+}
+
+#[test]
+fn an_unknown_kind_is_refused_with_a_sentence_and_kept_in_the_sidecars_log() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    let reply = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "banner", "text": "hello",
+    }));
+    refused(&reply, "banner");
+    let said = reply["error"].as_str().unwrap_or_default().to_string();
+    assert!(said.ends_with('.'), "a sentence: {said:?}");
+    let log = sidecar::log(&project.state, "speaks").unwrap_or_default();
+    assert!(log.contains(&said), "the refusal is in its log: {log:?}");
+    let finding = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "finding", "text": "x",
+    }));
+    assert_eq!(finding["ok"], json!(false), "{finding}");
+    project.reap();
+}
+
+#[test]
+fn bidi_and_control_characters_are_removed_and_each_field_is_capped() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    let reply = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "status",
+        "text": "\u{202E}gnidexni\u{202C} \u{1b}[31mred\u{7}\nnext",
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(
+        group(&project, "speaks")["status"]["text"],
+        json!("gnidexni [31mred next")
+    );
+    // Over a cap is refused naming the cap, never cut short and drawn.
+    let long = "a".repeat(81);
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "status", "text": long,
+        })),
+        "80",
+    );
+    let (pane, _output) = project.open_shell();
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "badge",
+            "target": pane, "text": "thirteen char", "tone": "info",
+        })),
+        "12",
+    );
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "row",
+            "list": "todo", "id": "r1", "main": "m".repeat(201),
+        })),
+        "200",
+    );
+    project.reap();
+}
+
+#[test]
+fn a_form_with_a_nested_object_an_array_or_a_secret_field_is_refused_naming_the_field() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    for (field, kind) in [
+        ("where", "object"),
+        ("which", "array"),
+        ("token", "password"),
+    ] {
+        let reply = client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "form", "title": "Set up",
+            "fields": [
+                { "name": "branch", "type": "string" },
+                { "name": field, "type": kind },
+            ],
+        }));
+        refused(&reply, field);
+    }
+    let reply = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "form", "title": "Set up",
+        "fields": [{ "name": "api_secret", "type": "string" }],
+    }));
+    refused(&reply, "api_secret");
+    let thirteen: Vec<Value> = (0..13)
+        .map(|i| json!({ "name": format!("f{i}"), "type": "boolean" }))
+        .collect();
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "form", "title": "Many",
+            "fields": thirteen,
+        })),
+        "12",
+    );
+    assert!(group(&project, "speaks")["forms"]
+        .as_array()
+        .is_none_or(|f| f.is_empty()));
+    project.reap();
+}
+
+#[test]
+fn read_form_answers_pending_then_answered_declined_or_cancelled() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    let ask = |client: &mut Client| {
+        let reply = client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "form", "title": "Which branch?",
+            "fields": [
+                { "name": "branch", "type": "string" },
+                { "name": "depth", "type": "integer" },
+                { "name": "mode", "type": "one-of", "options": ["fast", "full"] },
+            ],
+        }));
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        reply["form_id"].as_str().expect("a form id").to_string()
+    };
+    let read = |client: &mut Client, id: &str| {
+        client.call(json!({ "verb": "read-form", "nonce": nonce, "form_id": id }))
+    };
+
+    let first = ask(&mut client);
+    assert_eq!(read(&mut client, &first)["state"], json!("pending"));
+    let mut values = serde_json::Map::new();
+    values.insert("branch".into(), json!("main"));
+    values.insert("depth".into(), json!(3));
+    values.insert("mode".into(), json!("full"));
+    sidecar::answer_form(
+        &project.state,
+        "speaks",
+        &first,
+        sidecar::FormAnswer::Answered(values.clone()),
+    )
+    .expect("answered");
+    let answered = read(&mut client, &first);
+    assert_eq!(answered["state"], json!("answered"), "{answered}");
+    assert_eq!(answered["values"], Value::Object(values));
+
+    let second = ask(&mut client);
+    assert_ne!(second, first, "a form id is issued once");
+    sidecar::answer_form(
+        &project.state,
+        "speaks",
+        &second,
+        sidecar::FormAnswer::Declined,
+    )
+    .expect("declined");
+    assert_eq!(read(&mut client, &second)["state"], json!("declined"));
+
+    let third = ask(&mut client);
+    sidecar::answer_form(
+        &project.state,
+        "speaks",
+        &third,
+        sidecar::FormAnswer::Cancelled,
+    )
+    .expect("cancelled");
+    assert_eq!(read(&mut client, &third)["state"], json!("cancelled"));
+    project.reap();
+}
+
+#[test]
+fn a_form_answer_reaches_only_the_sidecar_that_asked() {
+    let _lock = one_at_a_time();
+    let project = Project::with(TWO_SPEAK);
+    let (nonce, mut client) = project.speaking();
+    project.start("echoes").expect("started");
+    until("the other sidecar to hand over its nonce", || {
+        !project.read("echoed").is_empty()
+    });
+    let other = project.read("echoed").lines().next().unwrap().to_string();
+    assert_ne!(other, nonce);
+
+    let reply = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "form", "title": "Name it",
+        "fields": [{ "name": "label", "type": "string" }],
+    }));
+    let id = reply["form_id"].as_str().expect("a form id").to_string();
+    let mut values = serde_json::Map::new();
+    values.insert("label".into(), json!("mine"));
+    // Answered as the other sidecar's form is no answer at all.
+    assert!(sidecar::answer_form(
+        &project.state,
+        "echoes",
+        &id,
+        sidecar::FormAnswer::Answered(values.clone())
+    )
+    .is_err());
+    sidecar::answer_form(
+        &project.state,
+        "speaks",
+        &id,
+        sidecar::FormAnswer::Answered(values),
+    )
+    .expect("answered");
+    let theirs = client.call(json!({ "verb": "read-form", "nonce": other, "form_id": id }));
+    refused(&theirs, &id);
+    assert!(theirs.get("values").is_none(), "{theirs}");
+    let mine = client.call(json!({ "verb": "read-form", "nonce": nonce, "form_id": id }));
+    assert_eq!(mine["values"]["label"], json!("mine"), "{mine}");
+    project.reap();
+}
+
+#[test]
+fn a_contribution_for_an_id_that_does_not_exist_is_refused_with_the_id() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, _output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "badge",
+            "target": "pane-that-is-not-here", "text": "3 todo", "tone": "info",
+        })),
+        "pane-that-is-not-here",
+    );
+    let ok = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "badge",
+        "target": pane, "text": "3 todo", "tone": "info",
+    }));
+    assert_eq!(ok["ok"], json!(true), "{ok}");
+    refused(
+        &client.call(json!({ "verb": "read-form", "nonce": nonce, "form_id": "form-404" })),
+        "form-404",
+    );
+    project.reap();
+}
+
+#[test]
+fn each_per_sidecar_bound_refuses_the_excess_and_names_the_bound() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (nonce, mut client) = project.speaking();
+    for i in 0..200 {
+        let reply = client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "row",
+            "list": "todo", "id": format!("r{i}"), "main": format!("row {i}"),
+        }));
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+    }
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "row",
+            "list": "todo", "id": "r200", "main": "one too many",
+        })),
+        "200",
+    );
+    // A row already kept is replaced, not counted twice.
+    let again = client.call(json!({
+        "verb": "contribute", "nonce": nonce, "kind": "row",
+        "list": "todo", "id": "r0", "main": "row 0, again",
+    }));
+    assert_eq!(again["ok"], json!(true), "{again}");
+    assert_eq!(
+        group(&project, "speaks")["rows"].as_array().map(Vec::len),
+        Some(200)
+    );
+
+    let form = json!({
+        "verb": "contribute", "nonce": nonce, "kind": "form", "title": "One",
+        "fields": [{ "name": "x", "type": "boolean" }],
+    });
+    assert_eq!(client.call(form.clone())["ok"], json!(true));
+    refused(&client.call(form), "1 open form");
+    project.reap();
+}
+
+#[test]
+fn a_contribution_without_a_live_nonce_is_refused() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (_nonce, mut client) = project.speaking();
+    let bare = client.call(json!({
+        "verb": "contribute", "kind": "status", "text": "who am i", "tool": "speaks",
+    }));
+    refused(&bare, "nonce");
+    let wrong = client.call(json!({
+        "verb": "contribute", "nonce": "0".repeat(64), "kind": "status", "text": "who am i",
+    }));
+    refused(&wrong, "nonce");
+    assert!(group(&project, "speaks")["status"].is_null());
+    project.reap();
+}
+
+#[test]
+fn a_sidecars_exit_removes_its_status_badges_rows_and_forms_and_says_when() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let (pane, _output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+    for request in [
+        json!({ "kind": "status", "text": "indexing" }),
+        json!({ "kind": "badge", "target": pane, "text": "3 todo", "tone": "warn" }),
+        json!({ "kind": "row", "list": "todo", "id": "a", "main": "first" }),
+        json!({ "kind": "form", "title": "Go?", "fields": [{ "name": "go", "type": "boolean" }] }),
+    ] {
+        let mut request = request;
+        request["verb"] = json!("contribute");
+        request["nonce"] = json!(nonce);
+        let reply = client.call(request);
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+    }
+    let before = group(&project, "speaks");
+    assert_eq!(
+        before["badges"].as_array().map(Vec::len),
+        Some(1),
+        "{before}"
+    );
+
+    sidecar::stop(&project.state, "speaks");
+    until("its contributions to go", || {
+        group(&project, "speaks")["status"].is_null()
+    });
+    let after = group(&project, "speaks");
+    for kind in ["badges", "rows", "forms"] {
+        assert!(
+            after[kind].as_array().is_none_or(|v| v.is_empty()),
+            "{kind}: {after}"
+        );
+    }
+    let ended = after["ended"].as_str().unwrap_or_default();
+    assert!(says_when(ended), "one line says when: {ended:?}");
+    project.reap();
+}
+
+/// Whether `line` is `"speaks exited at HH:MM"`.
+fn says_when(line: &str) -> bool {
+    let Some(clock) = line.strip_prefix("speaks exited at ") else {
+        return false;
+    };
+    let b = clock.as_bytes();
+    b.len() == 5 && b[2] == b':' && [0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit())
 }

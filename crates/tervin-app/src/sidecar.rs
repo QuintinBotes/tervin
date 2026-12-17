@@ -43,9 +43,10 @@ use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::macos::notify::program::{clean_text, clean_to};
 use crate::state::{AppState, Consent, HeldAnswer};
 
 /// The first wait before a restart: a crash on start is usually a missing file, and an immediate
@@ -170,8 +171,8 @@ struct Shared {
     /// The process group running now, or 0, held while it is spawned, signalled and reaped.
     group: Mutex<i32>,
     life: Mutex<Life>,
-    /// Live only while its process is: forgotten as soon as an exit is seen.
-    nonce: Mutex<Option<String>>,
+    /// The nonce and everything that can be read with it change under one lock.
+    session: Mutex<Session>,
     log: Mutex<VecDeque<u8>>,
     run: AtomicU64,
 }
@@ -187,7 +188,7 @@ impl Shared {
             stop: AtomicBool::new(false),
             group: Mutex::new(0),
             life: Mutex::new(life),
-            nonce: Mutex::new(None),
+            session: Mutex::new(Session::default()),
             log: Mutex::new(VecDeque::new()),
             run: AtomicU64::new(0),
         })
@@ -213,6 +214,8 @@ pub struct Sidecars {
     /// Shorter waits, for a test: the first restart wait and the recheck interval.
     timing: Mutex<Option<(Duration, Duration)>>,
     tell: Mutex<Option<Tell>>,
+    /// Two socket workers must not send an older snapshot after a newer one.
+    publishing: Mutex<()>,
 }
 
 impl Sidecars {
@@ -222,7 +225,7 @@ impl Sidecars {
         *self.timing.lock() = Some((first, check));
     }
 
-    /// Where the window is told about a hold.
+    /// Where the window is told about a hold or a change to the contributions.
     pub fn set_tell(&self, tell: Tell) {
         *self.tell.lock() = Some(tell);
     }
@@ -239,10 +242,8 @@ impl Sidecars {
     pub fn who(&self, nonce: &str) -> Option<String> {
         let mut found = None;
         for shared in self.table.lock().values() {
-            if let Some(live) = shared.nonce.lock().as_deref() {
-                if same(live.as_bytes(), nonce.as_bytes()) {
-                    found = Some(shared.name.clone());
-                }
+            if shared.session.lock().owns(nonce) {
+                found = Some(shared.name.clone());
             }
         }
         found
@@ -251,10 +252,18 @@ impl Sidecars {
     /// Stop every sidecar not started for `root`: the project it belonged to has closed.
     pub fn keep_only(&self, root: &Path) {
         let root = canonical(root);
+        let mut changed = false;
         for shared in self.table.lock().values() {
             if shared.root != root {
                 end(shared, "Stopped because the project closed.");
+                // The old project cannot receive an answer while its process is stopping.
+                let mut session = shared.session.lock();
+                changed |= session.group.is_some();
+                session.close();
             }
+        }
+        if changed {
+            self.publish(|| root);
         }
     }
 
@@ -881,13 +890,16 @@ fn wait_for_answer(
 
 /// Put `shared` in the table in place of any earlier run of the same name, which is ended.
 fn replace(state: &AppState, shared: Arc<Shared>) {
-    if let Some(old) = state
+    let old = state
         .sidecars
         .table
         .lock()
-        .insert(shared.name.clone(), shared)
-    {
+        .insert(shared.name.clone(), shared);
+    if let Some(old) = old {
         end(&old, "Replaced by a new start.");
+        if old.session.lock().group.is_some() {
+            state.sidecars.publish(|| state.project_root());
+        }
     }
 }
 
@@ -1182,7 +1194,10 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         match command.spawn() {
             Ok(child) => {
                 *group = child.id() as i32;
-                *shared.nonce.lock() = Some(token);
+                *shared.session.lock() = Session {
+                    nonce: Some(token),
+                    ..Session::default()
+                };
                 child
             }
             Err(e) => {
@@ -1191,6 +1206,10 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
             }
         }
     };
+    if run > 1 {
+        // An automatic restart reuses the entry. Its old exit line has gone.
+        state.sidecars.publish(|| state.project_root());
+    }
     set(shared, Life::Running);
     let pipes = [
         child
@@ -1232,7 +1251,7 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         std::thread::sleep(Duration::from_millis(10));
     }
     // The nonce dies with the process it was handed to, before anything else is done.
-    *shared.nonce.lock() = None;
+    shared.session.lock().exit(&shared.name);
     // What it left in its group goes with it, then it is reaped, under one lock, so no signal
     // reaches a group id the system has given to something else.
     let mut group = shared.group.lock();
@@ -1243,6 +1262,7 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
     *group = 0;
     drop(group);
     let status = child.wait();
+    state.sidecars.publish(|| state.project_root());
     if shared.stop.load(Ordering::SeqCst) {
         return Ended::Stopped;
     }
@@ -1279,6 +1299,589 @@ fn read_lines(pipe: Box<dyn Read + Send>, shared: &Shared, run: u64) {
     }
 }
 
+/// Each event replaces the whole list, so an exit removes even the last item on screen.
+pub const CONTRIBUTIONS_EVENT: &str = "sidecar://contributions";
+
+/// One status segment, including the word that goes with a count (FR-007).
+const STATUS_CHARS: usize = 80;
+/// A badge fits beside a pane title.
+const BADGE_CHARS: usize = 12;
+/// One line in the panel, also bounding the keys and tag kept with it.
+const ROW_CHARS: usize = 200;
+/// A sheet heading or a label above one control.
+const LABEL_CHARS: usize = 80;
+/// Enough badges for a screen of targets without scrolling twice.
+const MOST_BADGES: usize = 50;
+/// The panel keeps two screens of short rows per writer at most.
+const MOST_ROWS: usize = 200;
+/// A single sheet should fit without paging through questions.
+const MOST_FIELDS: usize = 12;
+/// A sidecar can ask one question at a time, so sheets never queue behind one another.
+const OPEN_FORMS: usize = 1;
+/// Leave time to poll an earlier answer without keeping a history of what the person typed.
+const KEPT_ANSWERS: usize = 16;
+/// Leave at least half the log for other lines even if a quoted key is all four-byte characters.
+const REFUSAL_CHARS: usize = LOG_RING_BYTES / 8;
+
+/// Only the data Tervin draws leaves for the window. A submitted answer never appears here.
+#[derive(Clone, Default, Serialize)]
+pub struct Group {
+    sidecar: String,
+    status: Option<Status>,
+    badges: Vec<Badge>,
+    rows: Vec<Row>,
+    forms: Vec<Form>,
+    ended: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct Status {
+    text: String,
+    done: Option<u64>,
+    unit: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct Badge {
+    target: String,
+    text: String,
+    tone: String,
+}
+
+#[derive(Clone, Serialize)]
+struct Row {
+    list: String,
+    id: String,
+    main: String,
+    sub: Option<String>,
+    tag: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct Form {
+    form_id: String,
+    title: String,
+    fields: Vec<Field>,
+}
+
+#[derive(Clone, Serialize)]
+struct Field {
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    #[serde(flatten)]
+    kind: FieldKind,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+enum FieldKind {
+    String,
+    Number,
+    Integer,
+    Boolean,
+    OneOf { options: Vec<String> },
+}
+
+impl FieldKind {
+    fn accepts(&self, value: &Value) -> bool {
+        match self {
+            Self::String => value.is_string(),
+            Self::Number => value.is_number(),
+            Self::Integer => value.is_i64() || value.is_u64(),
+            Self::Boolean => value.is_boolean(),
+            Self::OneOf { options } => value
+                .as_str()
+                .is_some_and(|s| options.iter().any(|o| o == s)),
+        }
+    }
+}
+
+/// Values are the person's own, checked against the fields that were on the sheet.
+#[derive(Deserialize)]
+#[serde(
+    tag = "state",
+    content = "values",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum FormAnswer {
+    Answered(Map<String, Value>),
+    Declined,
+    Cancelled,
+}
+
+/// Parse and check a whole contribution before replacing anything the person can see.
+enum ContributionKind {
+    Status(Status),
+    Badge(Badge),
+    Row(Row),
+    Form(Form),
+    Finding,
+}
+
+/// A closed list of keys at each level. Even a field that would be ignored by a normal
+/// deserialiser, such as a total beside a count, must refuse the whole object (FR-008).
+struct Fields<'a>(&'a Map<String, Value>);
+
+impl<'a> Fields<'a> {
+    fn only(&self, allowed: &[&str]) -> Result<(), String> {
+        if let Some(key) = self.0.keys().find(|k| !allowed.contains(&k.as_str())) {
+            return Err(format!("Tervin does not accept the field “{key}” here."));
+        }
+        Ok(())
+    }
+
+    fn word(&self, key: &str) -> Result<&'a str, String> {
+        self.0
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("The field “{key}” needs text."))
+    }
+
+    fn text(&self, key: &str, cap: usize) -> Result<String, String> {
+        limited(self.word(key)?, key, cap)
+    }
+
+    fn optional(&self, key: &str, cap: usize) -> Result<Option<String>, String> {
+        self.0
+            .contains_key(key)
+            .then(|| self.text(key, cap))
+            .transpose()
+    }
+
+    fn array(&self, key: &str) -> Result<&'a [Value], String> {
+        self.0
+            .get(key)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .ok_or_else(|| format!("The field “{key}” needs an array."))
+    }
+}
+
+fn limited(raw: &str, key: &str, cap: usize) -> Result<String, String> {
+    let text = clean_text(raw);
+    if text.chars().count() > cap {
+        return Err(format!("The field “{key}” holds at most {cap} characters."));
+    }
+    Ok(text)
+}
+
+impl Field {
+    fn read(value: &Value) -> Result<Self, String> {
+        let field = Fields(
+            value
+                .as_object()
+                .ok_or("Each form field needs a name and a type.")?,
+        );
+        let name = field.text("name", LABEL_CHARS)?;
+        let lower = name.to_ascii_lowercase();
+        if ["password", "secret", "token", "passphrase", "api_key"]
+            .iter()
+            .any(|s| lower.contains(s))
+        {
+            return Err(format!(
+                "The field “{name}” asks for a secret, so Tervin refused the form."
+            ));
+        }
+        let kind = field
+            .word("type")
+            .map_err(|_| format!("The field “{name}” needs a type."))?;
+        let allowed: &[&str] = if kind == "one-of" {
+            &["name", "label", "type", "options"]
+        } else {
+            &["name", "label", "type"]
+        };
+        field
+            .only(allowed)
+            .map_err(|why| format!("In “{name}”, {why}"))?;
+        let kind = match kind {
+            "string" => FieldKind::String,
+            "number" => FieldKind::Number,
+            "integer" => FieldKind::Integer,
+            "boolean" => FieldKind::Boolean,
+            "one-of" => {
+                let options = field
+                    .array("options")
+                    .map_err(|_| format!("The field “{name}” needs an array of options."))?
+                    .iter()
+                    .map(|v| {
+                        let s = v
+                            .as_str()
+                            .ok_or_else(|| format!("Every option for “{name}” must be text."))?;
+                        limited(s, "options", ROW_CHARS)
+                    })
+                    .collect::<Result<_, _>>()?;
+                FieldKind::OneOf { options }
+            }
+            _ => {
+                return Err(format!(
+                    "The field “{name}” has type “{kind}”, which Tervin cannot draw."
+                ))
+            }
+        };
+        Ok(Self {
+            name,
+            label: field.optional("label", LABEL_CHARS)?,
+            kind,
+        })
+    }
+}
+
+impl Form {
+    fn read(input: &Fields<'_>) -> Result<Self, String> {
+        input.only(&["kind", "title", "fields"])?;
+        let title = input.text("title", LABEL_CHARS)?;
+        let entries = input.array("fields")?;
+        if entries.len() > MOST_FIELDS {
+            return Err(format!("A form can have at most {MOST_FIELDS} fields."));
+        }
+        let mut fields: Vec<Field> = Vec::new();
+        for entry in entries {
+            let field = Field::read(entry)?;
+            if fields.iter().any(|f| f.name == field.name) {
+                return Err(format!(
+                    "The field “{}” appears twice in this form.",
+                    field.name
+                ));
+            }
+            fields.push(field);
+        }
+        // An answer to an old sheet can never name a new one, even across a restart.
+        static NEXT_FORM: AtomicU64 = AtomicU64::new(1);
+        let form_id = format!("form-{}", NEXT_FORM.fetch_add(1, Ordering::Relaxed));
+        Ok(Self {
+            form_id,
+            title,
+            fields,
+        })
+    }
+
+    fn check(&self, answer: &FormAnswer) -> Result<(), String> {
+        if let FormAnswer::Answered(values) = answer {
+            for (name, value) in values {
+                let Some(field) = self.fields.iter().find(|f| f.name == *name) else {
+                    return Err(format!("The form has no field named “{name}”."));
+                };
+                if !field.kind.accepts(value) {
+                    return Err(format!("The answer to “{name}” does not fit that field."));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ContributionKind {
+    fn read(input: &Fields<'_>, target_exists: impl FnOnce(&str) -> bool) -> Result<Self, String> {
+        match input.word("kind")? {
+            "status" => {
+                input.only(&["kind", "text", "done", "unit"])?;
+                let done = input
+                    .0
+                    .get("done")
+                    .map(|v| {
+                        v.as_u64()
+                            .ok_or("The count “done” must be a non-negative integer.")
+                    })
+                    .transpose()?;
+                Ok(Self::Status(Status {
+                    text: input.text("text", STATUS_CHARS)?,
+                    done,
+                    unit: input.optional("unit", STATUS_CHARS)?,
+                }))
+            }
+            "badge" => {
+                input.only(&["kind", "target", "text", "tone"])?;
+                let target = input.text("target", ROW_CHARS)?;
+                let text = input.text("text", BADGE_CHARS)?;
+                let tone = input.word("tone")?;
+                if !matches!(tone, "neutral" | "info" | "warn") {
+                    return Err(format!(
+                        "The badge tone “{tone}” must be neutral, info or warn."
+                    ));
+                }
+                if !target_exists(&target) {
+                    return Err(format!(
+                        "There is no pane, Task or Thread named “{target}”."
+                    ));
+                }
+                Ok(Self::Badge(Badge {
+                    target,
+                    text,
+                    tone: tone.to_string(),
+                }))
+            }
+            "row" => {
+                input.only(&["kind", "list", "id", "main", "sub", "tag"])?;
+                Ok(Self::Row(Row {
+                    list: input.text("list", ROW_CHARS)?,
+                    id: input.text("id", ROW_CHARS)?,
+                    main: input.text("main", ROW_CHARS)?,
+                    sub: input.optional("sub", ROW_CHARS)?,
+                    tag: input.optional("tag", ROW_CHARS)?,
+                }))
+            }
+            "form" => Form::read(input).map(Self::Form),
+            "finding" => Ok(Self::Finding),
+            other => Err(format!(
+                "Tervin does not know the contribution kind “{other}”."
+            )),
+        }
+    }
+}
+
+/// A badge must have somewhere to go now. Never hold it for a future pane or card.
+fn target_exists(state: &AppState, target: &str) -> bool {
+    state.ctl_pane_rows().iter().any(|pane| pane.id == target)
+        || state
+            .tasks
+            .get(&tervin_core::BackgroundTaskId::from_external(target))
+            .is_some()
+        || crate::work::task_row(
+            &state.work,
+            &crate::work::project_key(&state.project_root()),
+            &tervin_work::TaskId::from_external(target),
+        )
+        .is_ok()
+        || matches!(
+            state
+                .store
+                .get_thread(&tervin_core::ThreadId::from_external(target)),
+            Ok(Some(_))
+        )
+}
+
+/// Replacing a kept key changes neither its place nor how many the sidecar has used.
+fn put<T>(
+    kept: &mut Vec<T>,
+    item: T,
+    same_key: impl Fn(&T, &T) -> bool,
+    cap: usize,
+    what: &str,
+) -> Result<(), String> {
+    if let Some(old) = kept.iter_mut().find(|old| same_key(old, &item)) {
+        *old = item;
+    } else if kept.len() >= cap {
+        return Err(format!("A sidecar can keep at most {cap} {what}."));
+    } else {
+        kept.push(item);
+    }
+    Ok(())
+}
+
+impl Group {
+    fn contribute(&mut self, item: ContributionKind) -> Result<Value, String> {
+        match item {
+            ContributionKind::Status(status) => self.status = Some(status),
+            ContributionKind::Badge(badge) => put(
+                &mut self.badges,
+                badge,
+                |a, b| a.target == b.target,
+                MOST_BADGES,
+                "badges",
+            )?,
+            ContributionKind::Row(row) => put(
+                &mut self.rows,
+                row,
+                |a, b| a.list == b.list && a.id == b.id,
+                MOST_ROWS,
+                "rows",
+            )?,
+            ContributionKind::Form(form) => {
+                if self.forms.len() >= OPEN_FORMS {
+                    return Err(format!(
+                        "A sidecar can have only {OPEN_FORMS} open form at a time."
+                    ));
+                }
+                let reply = json!({ "ok": true, "form_id": form.form_id });
+                self.forms.push(form);
+                return Ok(reply);
+            }
+            ContributionKind::Finding => {
+                return Err("A finding waits for spec 043, so Tervin cannot draw it yet.".into())
+            }
+        }
+        Ok(json!({ "ok": true }))
+    }
+}
+
+/// One launch. A new process with the same name gets neither the nonce nor any old answers.
+#[derive(Default)]
+struct Session {
+    nonce: Option<String>,
+    group: Option<Group>,
+    answers: VecDeque<(String, FormAnswer)>,
+}
+
+impl Session {
+    fn owns(&self, nonce: &str) -> bool {
+        self.nonce
+            .as_ref()
+            .is_some_and(|live| same(live.as_bytes(), nonce.as_bytes()))
+    }
+
+    fn contribute(&mut self, name: &str, item: ContributionKind) -> Result<Value, String> {
+        if let Some(group) = &mut self.group {
+            return group.contribute(item);
+        }
+        let mut group = Group {
+            sidecar: name.to_string(),
+            ..Group::default()
+        };
+        let reply = group.contribute(item)?;
+        self.group = Some(group);
+        Ok(reply)
+    }
+
+    fn read_form(&self, id: &str) -> Result<Value, String> {
+        if self
+            .group
+            .as_ref()
+            .is_some_and(|g| g.forms.iter().any(|f| f.form_id == id))
+        {
+            return Ok(crate::disclosure::form_row(None));
+        }
+        let (_, answer) = self
+            .answers
+            .iter()
+            .find(|(key, _)| key == id)
+            .ok_or_else(|| format!("This sidecar has no form named “{id}”."))?;
+        Ok(crate::disclosure::form_row(Some(answer)))
+    }
+
+    fn answer(&mut self, id: &str, answer: FormAnswer) -> Result<(), String> {
+        let missing = || format!("This sidecar has no open form named “{id}”.");
+        let group = self.group.as_mut().ok_or_else(missing)?;
+        let form = group
+            .forms
+            .first()
+            .filter(|f| f.form_id == id)
+            .ok_or_else(missing)?;
+        form.check(&answer)?;
+        group.forms.clear();
+        if self.answers.len() >= KEPT_ANSWERS {
+            self.answers.pop_front();
+        }
+        self.answers.push_back((id.to_string(), answer));
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        self.nonce = None;
+        self.answers.clear();
+        if let Some(form) = self.group.take().and_then(|mut g| g.forms.pop()) {
+            self.answers
+                .push_back((form.form_id, FormAnswer::Cancelled));
+        }
+    }
+
+    fn exit(&mut self, name: &str) {
+        // A project close already retired the launch. Its exit belongs to the old project.
+        if self.nonce.is_none() {
+            return;
+        }
+        self.close();
+        let at = chrono::Local::now().format("%H:%M");
+        self.group = Some(Group {
+            sidecar: name.to_string(),
+            ended: Some(format!("{name} exited at {at}")),
+            ..Group::default()
+        });
+    }
+}
+
+impl Sidecars {
+    fn groups(&self, root: &Path) -> Vec<Group> {
+        let mut groups: Vec<_> = self
+            .table
+            .lock()
+            .values()
+            .filter(|s| s.root == root)
+            .filter_map(|s| s.session.lock().group.clone())
+            .collect();
+        groups.sort_by(|a, b| a.sidecar.cmp(&b.sidecar));
+        groups
+    }
+
+    fn publish(&self, project: impl FnOnce() -> PathBuf) {
+        let _publishing = self.publishing.lock();
+        // A socket worker waiting to publish may have outlived the project it started in.
+        self.tell(
+            CONTRIBUTIONS_EVENT,
+            json!(self.groups(&canonical(&project()))),
+        );
+    }
+}
+
+/// What the window draws for the open project, including one line for each exit.
+pub fn contributions(state: &AppState) -> Vec<Group> {
+    state.sidecars.groups(&canonical(&state.project_root()))
+}
+
+/// The socket has attributed the line. Check the same nonce again under the lock that
+/// retires it, after any work (including a badge's database lookup) that could take time.
+pub(crate) fn request(
+    state: &AppState,
+    name: &str,
+    nonce: &str,
+    verb: &str,
+    fields: &Map<String, Value>,
+) -> Result<Value, String> {
+    let root = canonical(&state.project_root());
+    let shared = state
+        .sidecars
+        .get(name, &root)
+        .ok_or(crate::ctl::DEAD_NONCE)?;
+    let fields = Fields(fields);
+    let live = || {
+        let session = shared.session.lock();
+        if session.owns(nonce) {
+            Ok(session)
+        } else {
+            Err(crate::ctl::DEAD_NONCE)
+        }
+    };
+    let handle = || {
+        if verb == crate::cli::VERB_READ_FORM {
+            fields.only(&["form_id"])?;
+            let id = fields.word("form_id")?;
+            return live()?.read_form(id);
+        }
+        let item = ContributionKind::read(&fields, |target| target_exists(state, target))?;
+        let reply = live()?.contribute(name, item)?;
+        state.sidecars.publish(|| state.project_root());
+        Ok(reply)
+    };
+    handle().map_err(|why| {
+        // An unknown key can itself be most of a request line. Keep the same single
+        // sentence in the reply and the ring, even for a key larger than the ring.
+        let mut sentence = clean_to(&why, REFUSAL_CHARS);
+        if !sentence.ends_with('.') {
+            sentence.push('.');
+        }
+        shared.note(&format!("[tervin] {sentence}"));
+        sentence
+    })
+}
+
+/// Check the answer while the sheet is still pending. A mistake leaves it open to answer again.
+pub fn answer_form(
+    state: &AppState,
+    sidecar: &str,
+    form_id: &str,
+    answer: FormAnswer,
+) -> Result<(), String> {
+    let root = canonical(&state.project_root());
+    let shared = state
+        .sidecars
+        .get(sidecar, &root)
+        .ok_or_else(|| format!("There is no sidecar named “{sidecar}” in this project."))?;
+    shared.session.lock().answer(form_id, answer)?;
+    state.sidecars.publish(|| state.project_root());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1304,5 +1907,105 @@ mod tests {
         assert!(!same(b"abcd", b"abce"));
         assert!(!same(b"abcd", b"abc"));
         assert_eq!(nonce().unwrap().len(), 64);
+    }
+
+    fn offer(session: &mut Session, fields: Value) -> Result<Value, String> {
+        let item = ContributionKind::read(&Fields(fields.as_object().unwrap()), |id| {
+            id.starts_with("pane-")
+        })?;
+        session.contribute("indexer", item)
+    }
+
+    #[test]
+    fn a_ctl_form_stays_open_until_the_reply_fits_and_never_publishes_values() {
+        let mut session = Session::default();
+        let ask = json!({
+            "kind": "form", "title": "Choose", "fields": [
+                {"name": "label", "type": "string"},
+                {"name": "size", "type": "integer"},
+                {"name": "ratio", "type": "number"},
+                {"name": "fresh", "type": "boolean"},
+                {"name": "mode", "type": "one-of", "options": ["fast", "full"]}
+            ]
+        });
+        let reply = offer(&mut session, ask).unwrap();
+        let id = reply["form_id"].as_str().unwrap();
+        let fields = &json!(session.group)["forms"][0]["fields"];
+        assert_eq!(fields[4]["type"], "one-of");
+        assert_eq!(fields[4]["options"], json!(["fast", "full"]));
+        let answer = |values| {
+            serde_json::from_value::<FormAnswer>(json!({"state": "answered", "values": values}))
+                .unwrap()
+        };
+        for values in [
+            json!({"other": 1}),
+            json!({"label": {"nested": true}}),
+            json!({"size": 1.5}),
+            json!({"ratio": "1"}),
+            json!({"fresh": 1}),
+            json!({"mode": "slow"}),
+        ] {
+            assert!(session.answer(id, answer(values)).is_err());
+            assert_eq!(session.read_form(id).unwrap()["state"], "pending");
+        }
+        let values = json!({"label": "  my words\n", "size": -1, "ratio": 0.5, "fresh": false, "mode": "fast"});
+        session.answer(id, answer(values.clone())).unwrap();
+        assert_eq!(session.read_form(id).unwrap()["values"], values);
+        assert!(session.answer(id, FormAnswer::Declined).is_err());
+        assert_eq!(json!(session.group)["forms"], json!([]));
+        assert!(!json!(session.group).to_string().contains("my words"));
+    }
+
+    #[test]
+    fn ctl_form_answers_are_bounded_and_die_with_the_nonce() {
+        let mut session = Session {
+            nonce: Some("first".into()),
+            ..Session::default()
+        };
+        let ask = json!({"kind": "form", "title": "Ask", "fields": []});
+        let mut ids = Vec::new();
+        for _ in 0..=KEPT_ANSWERS {
+            let reply = offer(&mut session, ask.clone()).unwrap();
+            let id = reply["form_id"].as_str().unwrap();
+            session.answer(id, FormAnswer::Declined).unwrap();
+            ids.push(id.to_string());
+        }
+        assert!(session.read_form(&ids[0]).is_err());
+        assert_eq!(session.read_form(&ids[1]).unwrap()["state"], "declined");
+        let reply = offer(&mut session, ask).unwrap();
+        let pending = reply["form_id"].as_str().unwrap();
+        session.exit("indexer");
+        assert!(!session.owns("first"));
+        assert!(session.read_form(&ids[1]).is_err());
+        assert_eq!(session.read_form(pending).unwrap()["state"], "cancelled");
+        assert!(session.answer(pending, FormAnswer::Declined).is_err());
+    }
+
+    #[test]
+    fn ctl_badges_can_be_replaced_at_the_limit_but_never_partly_accepted() {
+        let mut session = Session::default();
+        let mut badge =
+            json!({"kind": "badge", "target": "missing", "text": "old", "tone": "info"});
+        assert!(offer(&mut session, badge.clone())
+            .unwrap_err()
+            .contains("missing"));
+        assert!(session.group.is_none());
+        for i in 0..MOST_BADGES {
+            badge["target"] = json!(format!("pane-{i}"));
+            offer(&mut session, badge.clone()).unwrap();
+        }
+        badge["target"] = json!("pane-new");
+        assert!(offer(&mut session, badge.clone())
+            .unwrap_err()
+            .contains("50"));
+        badge["target"] = json!("pane-0");
+        badge["text"] = json!("\u{202e}a\n  b\u{7}");
+        offer(&mut session, badge.clone()).unwrap();
+        badge["text"] = json!("too late");
+        badge["extra"] = json!(true);
+        assert!(offer(&mut session, badge).unwrap_err().contains("extra"));
+        let group = session.group.unwrap();
+        assert_eq!(group.badges.len(), MOST_BADGES);
+        assert_eq!(group.badges[0].text, "a b");
     }
 }

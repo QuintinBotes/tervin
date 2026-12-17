@@ -117,6 +117,15 @@ const LIMITS: &[(&str, &str)] = &[
         "Titled with your tool's name in Tervin's frame; a banner only behind the person's \
          switch for program notifications.",
     ),
+    (
+        "contribute",
+        "Only with a live sidecar nonce. Tervin supplies the name and refuses the whole \
+         contribution if any field is unknown or over its limit.",
+    ),
+    (
+        "read-form",
+        "Only the nonce of the launch that asked for the form can read its answer.",
+    ),
 ];
 
 /// The `capabilities` answer: every `tervin ctl` verb, whether it is answered now and why

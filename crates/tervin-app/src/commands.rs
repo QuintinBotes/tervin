@@ -2812,6 +2812,31 @@ pub async fn sidecar_log(state: State<'_, Arc<AppState>>, name: String) -> Resul
     blocking(move || Ok(crate::sidecar::log(&app, &name))).await
 }
 
+/// What the window should draw before the next contribution event arrives.
+#[tauri::command]
+pub async fn sidecar_contributions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::sidecar::Group>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::contributions(&app))).await
+}
+
+/// A press answers only the form that was on the sheet, even if its sidecar restarted.
+#[tauri::command]
+pub async fn form_answer(
+    state: State<'_, Arc<AppState>>,
+    sidecar: String,
+    form_id: String,
+    answer: crate::sidecar::FormAnswer,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::sidecar::answer_form(&app, &sidecar, &form_id, answer)
+            .map_err(|e| CommandError::new("sidecar", e))
+    })
+    .await
+}
+
 /// Start `proofmesh watch` for the open project, on the person's press (#343). The project is
 /// the one open in Tervin, never a path the window names: `expected` is the project the window
 /// showed the row for, compared and never used, so a press is refused once the project moved.

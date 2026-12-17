@@ -2004,7 +2004,7 @@ fn tervin_ctl_reads_a_thread_a_plan_and_the_ledger_from_the_real_binary() {
     assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
     let table: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
     assert!(
-        table["widenings"].as_array().is_some_and(|w| w.len() == 7),
+        table["widenings"].as_array().is_some_and(|w| w.len() == 8),
         "{table}"
     );
 

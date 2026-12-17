@@ -44,7 +44,8 @@
 //! [`Wider`] is the table of everything a reader could be shown beyond the floor. Three
 //! entries have a switch and are off; three have no code path at all and report
 //! themselves as not built; and a pane's screen is served `per attach`, one read each time
-//! the person attaches that pane, which is the user attaching it in CLAUDE.md's words. A caller can ask for the table — `tervin ctl disclosure` —
+//! the person attaches that pane. A sidecar form answer goes only to the launch that asked,
+//! each time the person submits one. A caller can ask for the table — `tervin ctl disclosure` —
 //! so a script is told what it is not being shown and why, rather than reading a short
 //! answer as a complete one.
 
@@ -59,10 +60,10 @@ use tervin_core::{EventPayload, Link, TervinEvent, ThreadId};
 
 /// One thing Tervin could hand outside beyond the structured floor.
 ///
-/// A table rather than six loose booleans, so the surface that reports what a reader is
+/// A table rather than loose booleans, so the surface that reports what a reader is
 /// not being shown reads the same list the code that decides consults. The three with a
 /// key are switches; three without are entries whose whole content is the sentence saying
-/// Tervin will not do this, and [`Wider::Screen`] is decided by the person each time.
+/// Tervin will not do this. Screens and form answers are decided by the person each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Wider {
@@ -81,6 +82,8 @@ pub enum Wider {
     /// A pane's screen, served one read at a time when the person attaches that pane (spec 040
     /// T028). Neither a switch nor refused: the person's attach is the consent, each time.
     Screen,
+    /// What the person submitted to a particular sidecar (spec 041 FR-010).
+    FormAnswer,
 }
 
 impl Wider {
@@ -93,6 +96,7 @@ impl Wider {
         Wider::FileContents,
         Wider::Environment,
         Wider::Screen,
+        Wider::FormAnswer,
     ];
 
     /// The three with no code path behind them, in this build or any planned one.
@@ -115,7 +119,11 @@ impl Wider {
             Self::PromptText => Some("disclosure.prompt_text"),
             Self::AgentMessages => Some("disclosure.agent_messages"),
             Self::PlanDocument => Some("disclosure.plan_document"),
-            Self::CommandOutput | Self::FileContents | Self::Environment | Self::Screen => None,
+            Self::CommandOutput
+            | Self::FileContents
+            | Self::Environment
+            | Self::Screen
+            | Self::FormAnswer => None,
         }
     }
 
@@ -139,6 +147,9 @@ impl Wider {
                 "A pane's screen as you saw it, without the scrollback, for one read within five \
                  minutes of you attaching that pane from its menu."
             }
+            Self::FormAnswer => {
+                "The values you submit to a sidecar form, only to the launch that asked for it."
+            }
         }
     }
 
@@ -149,6 +160,8 @@ impl Wider {
             "not built"
         } else if *self == Self::Screen {
             "per attach"
+        } else if *self == Self::FormAnswer {
+            "per form"
         } else if disclosure.allows(*self) {
             "on"
         } else {
@@ -229,6 +242,19 @@ impl Disclosure {
             "serves": SERVES,
             "widenings": widenings,
         })
+    }
+}
+
+/// `read-form` serves values only for a submitted answer, after the launch has been matched.
+pub(crate) fn form_row(answer: Option<&crate::sidecar::FormAnswer>) -> Value {
+    use crate::sidecar::FormAnswer;
+    match answer {
+        None => json!({ "ok": true, "state": "pending" }),
+        Some(FormAnswer::Answered(values)) => {
+            json!({ "ok": true, "state": "answered", "values": values })
+        }
+        Some(FormAnswer::Declined) => json!({ "ok": true, "state": "declined" }),
+        Some(FormAnswer::Cancelled) => json!({ "ok": true, "state": "cancelled" }),
     }
 }
 
