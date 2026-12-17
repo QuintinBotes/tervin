@@ -96,6 +96,7 @@ async fn an_approval_request_reaches_every_on_channel_exactly_once() {
         env,
         no_login,
         |_| Ok(()),
+        || true,
     )
     .await
     .expect("a delivery");
@@ -128,11 +129,18 @@ async fn a_cell_that_is_off_sends_nothing_and_records_nothing() {
         Event::ThreadEnd,
         Event::LongCommand,
     ] {
-        assert!(
-            connect::deliver_with(&board, event, &context(), &off, &env, no_login, |_| Ok(()))
-                .await
-                .is_none()
-        );
+        assert!(connect::deliver_with(
+            &board,
+            event,
+            &context(),
+            &off,
+            &env,
+            no_login,
+            |_| Ok(()),
+            || true
+        )
+        .await
+        .is_none());
     }
     assert!(server.requests().is_empty());
     assert!(board.deliveries(10).unwrap().is_empty());
@@ -152,6 +160,7 @@ async fn every_delivery_is_recorded_with_its_destination_and_outcome() {
         env,
         no_login,
         |_| Ok(()),
+        || true,
     )
     .await
     .expect("recorded");
@@ -164,6 +173,7 @@ async fn every_delivery_is_recorded_with_its_destination_and_outcome() {
         |_| None,
         no_login,
         |_| Ok(()),
+        || true,
     )
     .await
     .expect("recorded");
@@ -201,6 +211,7 @@ async fn with_include_command_text_on_the_post_carries_it() {
         env,
         no_login,
         |_| Ok(()),
+        || true,
     )
     .await
     .unwrap();
@@ -236,4 +247,96 @@ fn a_refusal_that_reaches_no_channel_is_still_in_the_ledger() {
     );
     assert!(connect::post_for(Event::GateRefused, &context(), &SlackCells::default()).is_none());
     assert_eq!(ledger.all_runs().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_approval_answered_before_the_post_is_not_posted() {
+    // Review finding 8: the request is checked again just before the send.
+    let (_dir, board) = board();
+    let server = Http::start(Reply::ok("ok"));
+    let url = server.base();
+    let env = move |name: &str| (name == "SLACK_WEBHOOK_URL").then(|| url.clone());
+    let sent = connect::deliver_with(
+        &board,
+        Event::Approval,
+        &context(),
+        &all_on(),
+        env,
+        no_login,
+        |_| Ok(()),
+        || false,
+    )
+    .await;
+    assert!(sent.is_none());
+    assert!(server.requests().is_empty());
+    assert!(board.deliveries(10).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_unreadable_slack_setting_sends_nothing_to_the_default_variable() {
+    // Review finding 3: a board that cannot say which variable was named must not fall
+    // back to the default one, which may be another channel's.
+    let (dir, board) = board();
+    board
+        .save_integration_variable("slack", "PRIVATE_ALERTS")
+        .unwrap();
+    board
+        .save_integration_variable("github", "GITHUB_TOKEN")
+        .unwrap();
+    rusqlite::Connection::open(dir.path().join("board.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE integrations SET last_test_at = 'not a time' WHERE kind = 'github'",
+            [],
+        )
+        .unwrap();
+    let server = Http::start(Reply::ok("ok"));
+    let url = server.base();
+    let env = move |name: &str| (name == "SLACK_WEBHOOK_URL").then(|| url.clone());
+    let sent = connect::deliver_with(
+        &board,
+        Event::Approval,
+        &context(),
+        &all_on(),
+        env,
+        no_login,
+        |_| Ok(()),
+        || true,
+    )
+    .await
+    .expect("a failed delivery");
+    assert!(!sent.ok);
+    assert!(
+        server.requests().is_empty(),
+        "the default variable's webhook was posted to"
+    );
+}
+
+#[test]
+fn a_long_command_never_carries_its_text() {
+    // Review finding 6: a Block's command line can be written by a program in the pane.
+    let cells = SlackCells {
+        include_command: true,
+        ..all_on()
+    };
+    let post = connect::post_for(Event::LongCommand, &context(), &cells).unwrap();
+    assert_eq!(post.command, None);
+    assert!(connect::post_for(Event::GateRefused, &context(), &cells)
+        .unwrap()
+        .command
+        .is_some());
+}
+
+#[test]
+fn only_a_shell_command_is_command_text() {
+    // Review finding 5: a tool's input (a search, a URL, JSON) is not what the switch names.
+    assert!(connect::is_command_text(&rules_engine::ActionKind::Command));
+    for kind in [
+        rules_engine::ActionKind::ToolCall,
+        rules_engine::ActionKind::FileWrite,
+        rules_engine::ActionKind::FileDelete,
+        rules_engine::ActionKind::NetworkRequest,
+    ] {
+        assert!(!connect::is_command_text(&kind), "{kind:?}");
+    }
 }

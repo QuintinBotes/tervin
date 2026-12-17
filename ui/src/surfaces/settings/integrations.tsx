@@ -108,7 +108,11 @@ function ConnectorRow({ initial }: { initial: api.IntegrationRow }) {
         <Button type="submit" variant="outline" size="sm" data-testid="integration-save" disabled={pending !== null}>
           {pending === "save" ? t("integrations.saving") : t("integrations.save")}
         </Button>
-        {row.variable_set && (
+        {/* Test reads the saved variable, so an edited name is saved first. */}
+        {variable !== row.variable && (
+          <span className={NOTE}>{t("integrations.saveFirst", { variable })}</span>
+        )}
+        {row.variable_set && variable === row.variable && (
           <Button
             type="button"
             variant="outline"

@@ -82,7 +82,8 @@ async fn send(request: reqwest::RequestBuilder, within: Duration) -> Reply {
             }
             Ok(None) => break,
             Err(e) if e.is_timeout() => return Reply::NoAnswer,
-            Err(_) => break,
+            // A body that stopped short is not an answer, whatever its status said.
+            Err(_) => return Reply::Unreached("the answer was cut off".into()),
         }
     }
     Reply::Answered { status, body }
@@ -95,4 +96,13 @@ fn client() -> Result<reqwest::Client, String> {
         .no_proxy()
         .build()
         .map_err(|_| "could not start an HTTP client".to_string())
+}
+
+/// `text` with every copy of `secret` replaced, so words a server sent back can be kept and
+/// drawn. A server may quote what it was sent: a token in an error, a URL in a refusal.
+pub(crate) fn scrub(text: &str, secret: &str, instead: &str) -> String {
+    if secret.is_empty() {
+        return text.to_string();
+    }
+    text.replace(secret, instead)
 }

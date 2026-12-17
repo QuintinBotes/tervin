@@ -42,11 +42,14 @@ function usePreferences(read: boolean) {
     if (read) void api.notificationSettings().then(setNotifications, (e) => setError(describeError(e)));
   }, [read]);
 
-  async function save(prefs: api.NotificationPrefs) {
+  // The change is applied to what the host holds now: another window may have saved since
+  // this one read, and a stale copy would undo it (a Slack cell switched off, say).
+  async function save(change: (prefs: api.NotificationPrefs) => api.NotificationPrefs) {
     if (!notifications) return;
-    setNotifications({ ...notifications, prefs });
+    setNotifications({ ...notifications, prefs: change(notifications.prefs) });
     try {
-      setNotifications(await api.notificationSettingsSave(prefs));
+      const now = await api.notificationSettings();
+      setNotifications(await api.notificationSettingsSave(change(now.prefs)));
     } catch (e) {
       setNotifications(notifications);
       useWorkspace.getState().pushNotice(describeError(e));
@@ -108,7 +111,7 @@ export function NotificationMatrix({ onOpenIntegrations }: { onOpenIntegrations:
 
   const cells = notifications?.prefs.slack ?? OFF;
   function setCell(id: keyof api.SlackCells, on: boolean) {
-    if (notifications) void save({ ...notifications.prefs, slack: { ...cells, [id]: on } });
+    void save((prefs) => ({ ...prefs, slack: { ...(prefs.slack ?? OFF), [id]: on } }));
   }
 
   return (

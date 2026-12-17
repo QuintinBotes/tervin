@@ -41,6 +41,7 @@ fn endpoints(server: &Http) -> Endpoints {
     Endpoints {
         github: server.base(),
         allow_webhook: |_| Ok(()),
+        bound: std::time::Duration::from_secs(5),
     }
 }
 
@@ -210,4 +211,34 @@ async fn a_slack_test_posts_once_and_the_ledger_row_omits_the_webhook_path() {
     let run = &f.ledger.all_runs().unwrap()[0].run;
     assert_eq!(run.intent, "slack test → hooks.slack.com");
     assert!(!serde_json::to_string(&row).unwrap().contains("SECRETPATH"));
+}
+
+#[tokio::test]
+async fn the_bound_covers_the_login_shell_and_the_request_together() {
+    // Review finding 11: ten seconds from the press, not ten after the variable was read.
+    let f = fixture();
+    let server = Http::start(Reply::ok(r#"{"full_name":"o/r"}"#));
+    let slow_login = |_: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Ok(LoginVar::Set(TOKEN.to_string()))
+    };
+    let mut bound = endpoints(&server);
+    bound.bound = std::time::Duration::from_millis(300);
+    let row = connect::test_with(
+        &f.board,
+        &f.ledger,
+        "github",
+        Some("https://github.com/o/r".into()),
+        &bound,
+        |_| None,
+        slow_login,
+    )
+    .await
+    .expect("a test");
+    assert!(!row.connected);
+    assert!(row.last_test.unwrap().words.contains("gave no answer"));
+    assert!(
+        server.requests().is_empty(),
+        "a request was sent after the bound had passed"
+    );
 }

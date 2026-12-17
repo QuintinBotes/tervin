@@ -30,6 +30,8 @@ pub struct Reply {
     pub body: String,
     /// Held before the answer, for a test of the bound.
     pub delay: Duration,
+    /// Declare this length and send only `body`, then close: an answer cut off.
+    pub declared: Option<usize>,
 }
 
 impl Reply {
@@ -38,6 +40,15 @@ impl Reply {
             status: 200,
             body: body.to_string(),
             delay: Duration::ZERO,
+            declared: None,
+        }
+    }
+
+    /// A 200 that promises `declared` bytes and sends `body`, then closes.
+    pub fn cut_off(body: &str, declared: usize) -> Self {
+        Self {
+            declared: Some(declared),
+            ..Self::ok(body)
         }
     }
 
@@ -46,6 +57,7 @@ impl Reply {
             status,
             body: body.to_string(),
             delay: Duration::ZERO,
+            declared: None,
         }
     }
 
@@ -54,6 +66,7 @@ impl Reply {
             status: 200,
             body: "{}".to_string(),
             delay,
+            declared: None,
         }
     }
 }
@@ -114,7 +127,7 @@ impl Http {
                         stream,
                         "HTTP/1.1 {} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                         reply.status,
-                        reply.body.len(),
+                        reply.declared.unwrap_or(reply.body.len()),
                         reply.body
                     );
                 });

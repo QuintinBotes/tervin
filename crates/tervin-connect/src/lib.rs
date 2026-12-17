@@ -14,6 +14,20 @@
 //! moment of one request ([`read_variable`]), handed to that request, and dropped. No type
 //! here that holds one derives `Debug`, `Clone` or `Serialize`.
 
+// Outside tests, a panic here would take the whole window down; see tervin-app's
+// `tests/production_panics.rs`.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::allow_attributes_without_reason
+    )
+)]
+
 use std::time::Duration;
 use tervin_core::binaries::LoginVar;
 use tervin_core::{CapabilityLevel, Timestamp};
@@ -90,6 +104,10 @@ pub fn read_variable(
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
 ) -> Variable {
+    // A stored row is checked again: the store refuses such a name, and this is the read.
+    if !is_variable_name(name) {
+        return Variable::CouldNotCheck(format!("{name:?} is not a variable's name"));
+    }
     if let Some(value) = env(name).filter(|value| !value.is_empty()) {
         return match tervin_core::binaries::usable_key(value.as_bytes()) {
             Ok(value) => Variable::Set(value),
@@ -246,6 +264,18 @@ mod tests {
         );
         assert!(matches!(&read, Variable::Set(v) if v == "ghp_secret"));
         assert!(!variable_words("GITHUB_TOKEN", &read).contains("ghp_secret"));
+    }
+
+    #[test]
+    fn a_stored_name_that_is_not_a_variable_is_never_looked_up() {
+        // Review finding 15: the store checks a name on save, and a row written some other
+        // way is checked again here, before either environment is asked.
+        let read = read_variable(
+            "BAD-NAME",
+            |_| panic!("Tervin's environment was asked"),
+            |_| panic!("the login shell was asked"),
+        );
+        assert!(matches!(read, Variable::CouldNotCheck(_)));
     }
 
     #[test]

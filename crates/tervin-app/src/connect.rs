@@ -45,6 +45,8 @@ pub struct IntegrationRow {
 pub struct Endpoints {
     pub github: String,
     pub allow_webhook: fn(&str) -> std::result::Result<(), String>,
+    /// How long one press may take, from the press: the login shell and the request share it.
+    pub bound: std::time::Duration,
 }
 
 impl Endpoints {
@@ -52,6 +54,7 @@ impl Endpoints {
         Self {
             github: format!("https://{}", github::HOST),
             allow_webhook: slack::checked_webhook,
+            bound: tervin_connect::TEST_TIMEOUT,
         }
     }
 }
@@ -120,6 +123,7 @@ pub async fn test_with(
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> std::result::Result<LoginVar, String>,
 ) -> std::result::Result<IntegrationRow, String> {
+    let pressed = std::time::Instant::now();
     let c = connector(kind)?;
     let saved = board.integrations().map_err(|e| e.to_string())?;
     let name = saved
@@ -133,7 +137,15 @@ pub async fn test_with(
         return Ok(row(c, saved, &variable, &env));
     };
 
+    // The row exists before the request goes, so the answer is recorded against this
+    // variable, and refused if another was saved while the request was out.
+    if !saved.iter().any(|s| s.kind == c.id) {
+        board
+            .save_integration_variable(c.id, &name)
+            .map_err(|e| e.to_string())?;
+    }
     let started_at = chrono::Utc::now();
+    let left = endpoints.bound.saturating_sub(pressed.elapsed());
     let (words, ok, outcome, intent) = match c.id {
         "github" => {
             let (owner, repo) = origin
@@ -142,14 +154,11 @@ pub async fn test_with(
                 .ok_or_else(|| {
                     "This project's origin is not a github.com repository, so there is nothing for the GitHub test to ask about.".to_string()
                 })?;
-            let answer = github::test(
-                &endpoints.github,
-                &owner,
-                &repo,
-                secret,
-                tervin_connect::TEST_TIMEOUT,
-            )
-            .await;
+            let answer = if left.is_zero() {
+                github::Answer::NoAnswer
+            } else {
+                github::test(&endpoints.github, &owner, &repo, secret, left).await
+            };
             let outcome = match &answer {
                 github::Answer::Reached { .. } => Outcome::Ok,
                 github::Answer::Refused { .. } => Outcome::Failed,
@@ -168,7 +177,11 @@ pub async fn test_with(
                 "Tervin test connection at {}.",
                 chrono::Local::now().format("%H:%M")
             );
-            let answer = slack::send(secret, &text, tervin_connect::TEST_TIMEOUT).await;
+            let answer = if left.is_zero() {
+                slack::Answer::NoAnswer
+            } else {
+                slack::send(secret, &text, left).await
+            };
             let outcome = match &answer {
                 slack::Answer::Delivered => Outcome::Ok,
                 slack::Answer::Refused { .. } => Outcome::Failed,
@@ -211,13 +224,8 @@ pub async fn test_with(
     if let Err(e) = ledger.append_run(&run) {
         tracing::warn!("a connector test could not be recorded in the ledger: {e}");
     }
-    if !saved.iter().any(|s| s.kind == c.id) {
-        board
-            .save_integration_variable(c.id, &name)
-            .map_err(|e| e.to_string())?;
-    }
     let stored = board
-        .record_integration_test(c.id, chrono::Utc::now(), &words, ok)
+        .record_integration_test(c.id, chrono::Utc::now(), &words, ok, &name)
         .map_err(|e| e.to_string())?;
     // The value was dropped above; the row reads the variable as set because it was.
     Ok(row(c, Some(&stored), &Variable::Set(String::new()), &env))
@@ -305,7 +313,9 @@ pub fn post_for(event: Event, context: &Context, cells: &SlackCells) -> Option<s
         task_key: context.task_key.clone(),
         deadline_kind: context.deadline_kind.clone(),
         when: chrono::Local::now().format("%H:%M").to_string(),
-        command: if cells.include_command {
+        // A long command's line can be written by a program in the pane, whose text stays
+        // on this Mac.
+        command: if cells.include_command && event != Event::LongCommand {
             context.command.clone()
         } else {
             None
@@ -313,8 +323,19 @@ pub fn post_for(event: Event, context: &Context, cells: &SlackCells) -> Option<s
     })
 }
 
+/// Whether an action of `kind` has text the "include the command text" switch names: a
+/// shell command. A tool's input (a search, a URL, a file's contents) is not.
+pub fn is_command_text(kind: &rules_engine::ActionKind) -> bool {
+    matches!(kind, rules_engine::ActionKind::Command)
+}
+
 /// Post `event` to Slack if its cell is on, and record the delivery whatever came of it.
-/// `None` when the cell is off: nothing was sent and nothing is recorded.
+/// `None` when the cell is off, or when `still_due` says the event was settled before the
+/// post went (an approval answered meanwhile): nothing was sent and nothing is recorded.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is a seam a test replaces: the store, the switches, the environment, the host check, the recheck"
+)]
 pub async fn deliver_with(
     board: &tervin_work::Store,
     event: Event,
@@ -323,23 +344,34 @@ pub async fn deliver_with(
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> std::result::Result<LoginVar, String>,
     allow_webhook: fn(&str) -> std::result::Result<(), String>,
+    still_due: impl Fn() -> bool,
 ) -> Option<Delivery> {
     let post = post_for(event, context, cells)?;
-    let name = board
-        .integrations()
-        .ok()
-        .and_then(|rows| rows.into_iter().find(|r| r.kind == slack::CONNECTOR.id))
-        .map_or(slack::CONNECTOR.variable.to_string(), |r| r.variable);
-    let (outcome, ok) = match tervin_connect::read_variable(&name, &env, &login) {
-        Variable::Set(url) => match allow_webhook(&url) {
-            Ok(()) => {
-                let answer =
-                    slack::send(&url, &slack::text(&post), tervin_connect::TEST_TIMEOUT).await;
-                (answer.words(), answer.ok())
-            }
-            Err(refused) => (refused, false),
+    // A board that cannot say which variable was named sends nothing: the default one may
+    // be another channel's.
+    let named = board.integrations().map(|rows| {
+        rows.into_iter()
+            .find(|r| r.kind == slack::CONNECTOR.id)
+            .map_or(slack::CONNECTOR.variable.to_string(), |r| r.variable)
+    });
+    let (outcome, ok) = match named {
+        Err(_) => (
+            "Tervin could not read which variable holds the Slack webhook, so nothing was sent."
+                .to_string(),
+            false,
+        ),
+        Ok(name) => match tervin_connect::read_variable(&name, &env, &login) {
+            Variable::Set(url) => match allow_webhook(&url) {
+                Ok(()) if !still_due() => return None,
+                Ok(()) => {
+                    let answer =
+                        slack::send(&url, &slack::text(&post), tervin_connect::TEST_TIMEOUT).await;
+                    (answer.words(), answer.ok())
+                }
+                Err(refused) => (refused, false),
+            },
+            other => (tervin_connect::variable_words(&name, &other), false),
         },
-        other => (tervin_connect::variable_words(&name, &other), false),
     };
     let delivery = Delivery {
         id: 0,
@@ -379,7 +411,17 @@ pub fn attach(app: tauri::AppHandle) {
 
 /// Raise `event` on every channel other than the desktop whose cell is on. Returns at once;
 /// the post runs on the async runtime, so no caller waits on Slack.
-pub fn notify(event: Event, mut context: Context) {
+pub fn notify(event: Event, context: Context) {
+    notify_while(event, context, || true);
+}
+
+/// [`notify`], with `still_due` asked just before the post goes: an approval answered while
+/// the variable was read is not posted.
+pub fn notify_while(
+    event: Event,
+    mut context: Context,
+    still_due: impl Fn() -> bool + Send + 'static,
+) {
     let Some((store, board)) = NOTIFIER.get().cloned() else {
         return;
     };
@@ -411,6 +453,7 @@ pub fn notify(event: Event, mut context: Context) {
                 |name| std::env::var(name).ok(),
                 tervin_core::binaries::login_env_var,
                 slack::checked_webhook,
+                still_due,
             ));
             if let (Some(delivery), Some(app)) = (delivered, WINDOW.get()) {
                 use tauri::Emitter;
@@ -480,7 +523,10 @@ pub async fn integration_test(
         state.project_root(),
     );
     blocking(move || {
-        let origin = git.remote_web_url(&root);
+        // Only GitHub's test reads the origin; Slack's does not wait on git.
+        let origin = (kind == github::CONNECTOR.id)
+            .then(|| git.remote_web_url(&root))
+            .flatten();
         tokio::runtime::Handle::current()
             .block_on(test_with(
                 &board,

@@ -141,11 +141,27 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
             let emit = emit.clone();
             move || emit(None)
         }),
-        asked: Box::new(move |request| {
-            let prefs = crate::state::notification_prefs_in(&store);
-            if crate::macos::notify::should_notify_approval(prefs) {
-                let _ =
-                    crate::macos::notify::post(&crate::macos::notify::approval::banner(request));
+        asked: Box::new({
+            let (rules, holds) = (state.rules.clone(), state.holds.clone());
+            move |request| {
+                let prefs = crate::state::notification_prefs_in(&store);
+                if crate::macos::notify::should_notify_approval(prefs) {
+                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
+                        request,
+                    ));
+                }
+                // A check's line is a shell command, so it is command text.
+                let (rules, holds, id) = (rules.clone(), holds.clone(), request.id.clone());
+                crate::connect::notify_while(
+                    crate::connect::Event::Approval,
+                    crate::connect::Context {
+                        thread_id: request.thread_id.as_ref().map(|t| t.as_str().to_string()),
+                        deadline_kind: Some("waits for your answer".to_string()),
+                        command: Some(request.action.clone()),
+                        ..Default::default()
+                    },
+                    move || crate::state::banner_due(&rules, &holds, &id),
+                );
             }
         }),
     };
@@ -389,6 +405,16 @@ fn check(
     };
     if let Err((held, why)) = allowed(host, task, gate, &cwd, thread) {
         record(tervin_core::now(), Outcome::Refused, None, held);
+        if let Some(event) = crate::connect::gate_event(&held) {
+            crate::connect::notify(
+                event,
+                crate::connect::Context {
+                    thread_id: Some(thread.as_str().to_string()),
+                    command: Some(gate.command.clone()),
+                    ..Default::default()
+                },
+            );
+        }
         return unverified(format!("Not run. {why}"));
     }
     // Asking a person can take hours, and the answer was about the work as it was then.

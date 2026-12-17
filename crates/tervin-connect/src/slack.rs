@@ -120,11 +120,24 @@ pub async fn send(url: &str, text: &str, within: std::time::Duration) -> Answer 
     let body = serde_json::json!({ "text": text }).to_string();
     match crate::http::post_json(url, body, within).await {
         crate::http::Reply::Answered { status: 200, .. } => Answer::Delivered,
-        crate::http::Reply::Answered { status, body } => Answer::Refused {
-            status,
-            // Slack answers a refusal with a short code such as `no_service`.
-            words: String::from_utf8_lossy(&body).chars().take(200).collect(),
-        },
+        crate::http::Reply::Answered { status, body } => {
+            // Slack answers a refusal with a short code such as `no_service`; anything that
+            // quotes the URL, or its path, which is the secret part, is scrubbed first.
+            let mut words =
+                crate::http::scrub(&String::from_utf8_lossy(&body), url, "[the webhook]");
+            if let Some(path) = crate::http::Url::parse(url)
+                .ok()
+                .map(|u| u.path().to_string())
+            {
+                if path.len() > 1 {
+                    words = crate::http::scrub(&words, &path, "[the webhook]");
+                }
+            }
+            Answer::Refused {
+                status,
+                words: words.chars().take(200).collect(),
+            }
+        }
         crate::http::Reply::NoAnswer => Answer::NoAnswer,
         crate::http::Reply::Unreached(why) => Answer::Unreached(why),
     }

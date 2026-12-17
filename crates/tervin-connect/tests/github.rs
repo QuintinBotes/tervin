@@ -160,3 +160,31 @@ async fn the_real_api_answers_a_test_for_this_repository() {
         }
     );
 }
+
+#[tokio::test]
+async fn a_server_that_echoes_the_token_never_gets_it_into_the_words() {
+    // Review finding 1: the words are stored and drawn, so a message quoting the token is
+    // scrubbed before it is kept.
+    let refused = Http::start(Reply::status(
+        401,
+        &format!(r#"{{"message":"bad token {TOKEN}"}}"#),
+    ));
+    let answer = github::test(&refused.base(), "o", "r", TOKEN, Duration::from_secs(5)).await;
+    let words = answer.words("GITHUB_TOKEN", "o", "r", github::HOST);
+    assert!(!words.contains(TOKEN), "{words}");
+    assert!(words.contains("bad token"), "{words}");
+
+    let reached = Http::start(Reply::ok(&format!(r#"{{"full_name":"o/{TOKEN}"}}"#)));
+    let answer = github::test(&reached.base(), "o", "r", TOKEN, Duration::from_secs(5)).await;
+    assert!(!answer
+        .words("GITHUB_TOKEN", "o", "r", github::HOST)
+        .contains(TOKEN));
+}
+
+#[tokio::test]
+async fn an_answer_cut_off_is_never_reached() {
+    // Review finding 12: a 200 whose body stopped short is not an answer.
+    let server = Http::start(Reply::cut_off(r#"{"full_name":"o/r"}"#, 500));
+    let answer = github::test(&server.base(), "o", "r", TOKEN, Duration::from_secs(5)).await;
+    assert!(!answer.ok(), "{answer:?}");
+}

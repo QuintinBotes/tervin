@@ -96,7 +96,9 @@ pub async fn test(
                 .ok()
                 .and_then(|json| json.get("full_name")?.as_str().map(str::to_string))
             {
-                Some(full_name) => Answer::Reached { full_name },
+                Some(full_name) => Answer::Reached {
+                    full_name: crate::http::scrub(&full_name, token, "[the token]"),
+                },
                 None => Answer::Unreached("the answer did not name a repository".into()),
             }
         }
@@ -105,6 +107,7 @@ pub async fn test(
             words: serde_json::from_slice::<serde_json::Value>(&body)
                 .ok()
                 .and_then(|json| json.get("message")?.as_str().map(str::to_string))
+                .map(|words| crate::http::scrub(&words, token, "[the token]"))
                 .unwrap_or_default(),
         },
         crate::http::Reply::NoAnswer => Answer::NoAnswer,

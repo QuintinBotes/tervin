@@ -145,6 +145,18 @@ describe("the Integrations rows", () => {
     expect(row.textContent).toContain("api.github.com answered 401: Bad credentials");
   });
 
+  it("an_edited_name_is_saved_before_it_can_be_tested", async () => {
+    // Review finding 13: Test reads the saved variable, so it is not offered beside another.
+    const { test } = await open([github({ variable_set: true, variable_words: "GITHUB_TOKEN is set" }), slack()]);
+    const row = screen.getByTestId("integration-row-github");
+    fireEvent.change(within(row).getByTestId("integration-variable"), { target: { value: "OTHER_TOKEN" } });
+    expect(within(row).queryByTestId("integration-test")).toBeNull();
+    expect(row.textContent).toContain("Save OTHER_TOKEN to test it");
+    fireEvent.change(within(row).getByTestId("integration-variable"), { target: { value: "GITHUB_TOKEN" } });
+    expect(within(row).getByTestId("integration-test")).toBeTruthy();
+    expect(test).not.toHaveBeenCalled();
+  });
+
   it("a_test_press_sends_once_and_draws_what_the_host_stored", async () => {
     const { test } = await open([github({ variable_set: true, variable_words: "GITHUB_TOKEN is set" }), slack()]);
     test.mockResolvedValue(

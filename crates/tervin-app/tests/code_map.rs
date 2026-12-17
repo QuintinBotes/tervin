@@ -447,7 +447,7 @@ fn the_answer_names_the_root_it_read() {
 }
 
 #[test]
-fn this_repository_reads_as_the_eleven_crates_the_architecture_document_draws() {
+fn this_repository_reads_as_the_twelve_crates_the_architecture_document_draws() {
     let Some(cargo) = cargo() else { return };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = root.canonicalize().expect("the workspace root");
@@ -464,6 +464,7 @@ fn this_repository_reads_as_the_eleven_crates_the_architecture_document_draws() 
             "shell-integration",
             "terminal-core",
             "tervin-app",
+            "tervin-connect",
             "tervin-core",
             "tervin-work",
         ]
@@ -493,8 +494,10 @@ fn this_repository_reads_as_the_eleven_crates_the_architecture_document_draws() 
         ("tervin-app", "session-manager"),
         ("tervin-app", "shell-integration"),
         ("tervin-app", "terminal-core"),
+        ("tervin-app", "tervin-connect"),
         ("tervin-app", "tervin-core"),
         ("tervin-app", "tervin-work"),
+        ("tervin-connect", "tervin-core"),
         ("tervin-work", "tervin-core"),
     ]
     .iter()

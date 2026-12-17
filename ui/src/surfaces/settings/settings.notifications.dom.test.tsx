@@ -112,6 +112,17 @@ describe("the Slack column", () => {
     expect(named.textContent).toContain("the Thread's title");
   });
 
+  it("a_cell_change_is_applied_to_what_the_host_holds_now_not_to_the_windows_copy", async () => {
+    // Review finding 4: another window may have switched Slack off since this one read it.
+    const { save } = await open({ settings: settings({ approval: true, includeCommand: true }) });
+    save.mockImplementation(async (prefs) => ({ ...settings(), prefs }));
+    vi.mocked(api.notificationSettings).mockResolvedValue(settings());
+    fireEvent.click(within(screen.getByTestId("slack-cell-runFailed")).getByRole("switch"));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ slack: { ...OFF, runFailed: true } })),
+    );
+  });
+
   it("include_the_command_text_is_off_and_its_own_switch", async () => {
     await open();
     const sw = within(screen.getByTestId("slack-include-command")).getByRole("switch");

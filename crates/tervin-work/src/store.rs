@@ -3317,16 +3317,21 @@ impl Store {
 
     /// Name the variable `kind`'s secret is read from. Refused unless `variable` is a
     /// variable's name: a value pasted here by mistake must never reach the file.
+    ///
+    /// Upper case only, which is narrower than the shell's grammar on purpose: a pasted
+    /// GitHub token (`ghp_...`, `github_pat_...`) is a valid identifier, and every such
+    /// token carries lower-case letters, while the names of secrets are written in capitals
+    /// by convention.
     pub fn save_integration_variable(&self, kind: &str, variable: &str) -> Result<Integration> {
         let mut chars = variable.chars();
         let named = chars
             .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+            .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+            && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             && variable.len() <= 128;
         if !named {
             return Err(WorkError::Invalid(
-                "That is not a variable's name. Name the variable that holds the secret, such as GITHUB_TOKEN, and never the secret itself.".into(),
+                "That is not a variable's name. Name the variable that holds the secret in capitals, such as GITHUB_TOKEN, and never the secret itself.".into(),
             ));
         }
         let mut conn = self.conn.lock();
@@ -3350,26 +3355,27 @@ impl Store {
         Ok(row)
     }
 
-    /// Record what a test of `kind` observed. A row with no saved variable is created with
-    /// the variable the test read, which the caller names.
+    /// Record what a test of `kind` observed, against the variable it read. Refused when
+    /// another variable was saved while the test was out: its answer is not that one's.
     pub fn record_integration_test(
         &self,
         kind: &str,
         at: Timestamp,
         words: &str,
         ok: bool,
+        variable: &str,
     ) -> Result<Integration> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         refuse_a_later_stamp(&tx)?;
         let changed = tx.execute(
             "UPDATE integrations SET last_test_at = ?2, last_test_words = ?3, last_test_ok = ?4
-              WHERE kind = ?1",
-            params![kind, at.to_rfc3339(), words, ok],
+              WHERE kind = ?1 AND variable = ?5",
+            params![kind, at.to_rfc3339(), words, ok, variable],
         )?;
         if changed == 0 {
             return Err(WorkError::Invalid(format!(
-                "{kind} has no saved variable, so a test of it has nothing to be recorded against."
+                "{kind}'s variable is no longer {variable}, so this test's answer is not recorded."
             )));
         }
         let row = tx.query_row(
@@ -10545,6 +10551,11 @@ mod tests {
             "",
             "1ABC",
             "A B",
+            // A pasted GitHub token is an identifier, so the grammar alone would keep it
+            // (review finding 2): a name holds no lower-case letter.
+            "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "github_pat_11AAAA",
+            "my_token",
         ] {
             assert!(
                 store.save_integration_variable("github", value).is_err(),
@@ -10577,13 +10588,36 @@ mod tests {
 
         let at = Utc::now();
         let tested = store
-            .record_integration_test("github", at, "Reached o/r with MY_GITHUB_TOKEN.", true)
+            .record_integration_test(
+                "github",
+                at,
+                "Reached o/r with MY_GITHUB_TOKEN.",
+                true,
+                "MY_GITHUB_TOKEN",
+            )
             .expect("a test");
         assert_eq!(tested.variable, "MY_GITHUB_TOKEN");
         let observed = tested.last_test.clone().expect("the observation");
         assert!(observed.ok);
         assert_eq!(observed.words, "Reached o/r with MY_GITHUB_TOKEN.");
         assert_eq!(store.integrations().expect("the rows"), vec![tested]);
+    }
+
+    #[test]
+    fn a_test_of_one_variable_is_never_recorded_against_another() {
+        // Review finding 10: a test of A that answers after B was saved must not mark B.
+        let (_dir, store) = store();
+        store
+            .save_integration_variable("slack", "HOOK_A")
+            .expect("A");
+        store
+            .save_integration_variable("slack", "HOOK_B")
+            .expect("B");
+        let late = store.record_integration_test("slack", Utc::now(), "answered", true, "HOOK_A");
+        assert!(late.is_err(), "A's answer was stored against B");
+        let row = store.integrations().expect("the rows").remove(0);
+        assert_eq!(row.variable, "HOOK_B");
+        assert_eq!(row.last_test, None);
     }
 
     #[test]

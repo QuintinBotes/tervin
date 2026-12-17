@@ -101,3 +101,24 @@ fn a_webhook_that_names_another_host_is_refused_before_a_byte_is_sent() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_refusal_that_echoes_the_webhook_never_gets_it_into_the_words() {
+    // Review finding 1, Slack's half: the URL is the secret, and a refusal may quote it.
+    let server = Http::start(Reply::status(
+        404,
+        "invalid webhook /services/T/B/SECRETPATH",
+    ));
+    let url = format!("{}/services/T/B/SECRETPATH", server.base());
+    let words = slack::send(&url, "t", Duration::from_secs(5)).await.words();
+    assert!(!words.contains("SECRETPATH"), "{words}");
+    assert!(words.contains("404"), "{words}");
+}
+
+#[tokio::test]
+async fn a_post_cut_off_is_never_delivered() {
+    // Review finding 12.
+    let server = Http::start(Reply::cut_off("ok", 100));
+    let answer = slack::send(&server.base(), "t", Duration::from_secs(5)).await;
+    assert_ne!(answer, Answer::Delivered);
+}

@@ -115,7 +115,7 @@ export function MacosSection({
     // sent: `save` does both. The two differ if a write half-succeeds, and the switch has
     // to show the state that will actually be consulted the next time something wants to
     // interrupt.
-    await save({ ...notifications.prefs, [key]: on });
+    await save((prefs) => ({ ...prefs, [key]: on }));
   }
 
   async function setTouchIdTo(on: boolean) {

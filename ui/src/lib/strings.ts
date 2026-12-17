@@ -1913,6 +1913,7 @@ export const STRINGS = {
   "integrations.save": "Save",
   "integrations.saving": "Saving…",
   "integrations.test": "Test connection: sends to {hosts}",
+  "integrations.saveFirst": "Save {variable} to test it.",
   "integrations.testing": "Testing…",
   "integrations.board": "Board sync",
   "integrations.board.line": "Jira, Linear, Asana, Monday, ClickUp, Trello, GitLab. None connected.",
