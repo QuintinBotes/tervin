@@ -100,6 +100,34 @@ async function select(view: ReturnType<typeof render>, id = "alpha") {
   await view.findByTestId("run-trace");
 }
 
+describe("an Orbit run's trace (spec 018)", () => {
+  it("an_orbit_trace_is_titled_as_reported_and_every_tag_is_an_orbit_category_word", async () => {
+    const entry = (key: string, category: string, text: string) => ({
+      kind: "entry" as const,
+      value: { key, at: 1, time: "2026-12-17T04:40:01Z", event: "e", category, kind: "k", text, event_id: null, data: null },
+    });
+    traces.alpha = {
+      ...trace("alpha", 2),
+      run: { ...run("alpha", 2), id: "run_orbit1", actor: { kind: "external", tool: "orbit" }, gate: "ungated" },
+      reported: [
+        entry("1", "state", "QUEUED -> RUNNING"),
+        entry("2", "question", "Which cache should the reader use?"),
+        { kind: "raw", value: "not json" },
+        entry("3", "cost", "usage recorded"),
+      ],
+    } as Trace;
+    const view = await show();
+    await select(view);
+    const panel = await view.findByTestId("orbit-trace");
+    expect(panel.querySelector("h3")!.textContent).toBe("Trace of run_orbit1, as reported by orbit");
+    const tags = [...panel.querySelectorAll('[data-testid="orbit-trace-tag"]')].map((t) => t.textContent);
+    expect(tags).toEqual(["state", "question", "cost"]);
+    expect(panel.textContent).toContain("Which cache should the reader use?");
+    expect(panel.textContent).toContain("not json");
+    for (const claim of ["ran", "observed", "refused"]) expect(tags).not.toContain(claim);
+  });
+});
+
 describe("Runs and the observed trace", () => {
   it("shows_the_recorded_task_on_the_run_list_that_can_be_filtered_by_it", async () => {
     listing = () => [{ ...run("alpha", 2), task_id: "task-alpha" }, run("beta", 1)];

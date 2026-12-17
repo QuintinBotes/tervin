@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { LaunchModal } from "./LaunchModal";
+import { OrbitSheet } from "./OrbitSheet";
 
 const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   preview_id: "preview-1", task_id: "task-a", task_title: "Implement parser", task_key: "TERV-1",
@@ -718,4 +719,73 @@ it("an_edit_before_the_new_restrictions_are_read_keeps_launch_held", async () =>
   expect(button.disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Read the new restrictions" }));
   expect(button.disabled).toBe(false);
+});
+
+it("the_orbit_sheet_lists_goal_command_line_checks_digest_and_what_leaves_the_machine_before_launch", async () => {
+  const sheet: api.OrbitSheet = {
+    goal: "Cache the reader\n\nThe reader rereads every file.\n\n- The reader keeps its cache across a restart\n- No file outside src/ changes",
+    config: "version: 1\nproviders:\n  muse:\n    executable: /opt/muse/bin/muse\n",
+    spec_path: "specs/018-orbit/spec.md",
+    argv: ["orbit", "run", "--goal", "-", "--repo", "/repo", "--mode", "supervised", "--foreground", "--json"],
+    line: "orbit run --goal - --repo /repo --mode supervised --foreground --json",
+    checks: [{ name: "unit", command: "cargo test", tests_command: "cargo test -- --nocapture" }, { name: "build", command: "make build && test -f out", tests_command: null }],
+    install_command: "pnpm install --frozen-lockfile",
+    codex_eligible: false,
+    codex: "The goal and the repository go to Claude through Orbit's workers; not to Codex, because .orbit/config.yaml does not set providers.codex.data_policy_eligible: true.",
+    digest: "9f2c".padEnd(64, "0"),
+    detach_offered: false,
+    leaves: ["Orbit's workers run outside Tervin's hooks; Tervin holds none of their actions."],
+    mode: "supervised",
+  };
+  const read = vi.spyOn(api, "orbitPreview").mockResolvedValue(sheet);
+  const launch = vi.spyOn(api, "orbitLaunch").mockResolvedValue({ run_id: "orb-20261217-044000-a1b2c3" });
+  const launched = vi.fn();
+  render(<OrbitSheet taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={launched} />);
+  await flush();
+  expect(read).toHaveBeenCalledWith("task-a", "supervised", false);
+  const dialog = screen.getByRole("dialog", { name: "Run with Orbit" });
+  const text = dialog.textContent!;
+  for (const said of [
+    "Cache the reader", "The reader keeps its cache across a restart", "No file outside src/ changes",
+    "specs/018-orbit/spec.md", sheet.line, "unit", "cargo test", "make build && test -f out",
+    "pnpm install --frozen-lockfile", sheet.digest, sheet.codex, sheet.leaves[0]!,
+    "cargo test -- --nocapture", "/opt/muse/bin/muse",
+  ]) expect(text).toContain(said);
+  // Each criterion is its own line, as the goal Orbit is sent writes it.
+  expect(dialog.querySelector('[data-testid="orbit-goal"]')!.textContent).toBe(sheet.goal);
+  // The whole file the digest is of, since Orbit reads more of it than the rows draw.
+  expect(dialog.querySelector('[data-testid="orbit-config"]')!.textContent).toBe(sheet.config);
+  // Detach is not offered where the service is not running.
+  expect(screen.queryByLabelText("Detach")).toBeNull();
+  // Nothing is spawned until the person presses Launch.
+  expect(launch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Launch with Orbit" }));
+  await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith("task-a", { mode: "supervised", digest: sheet.digest, detach: false, line: sheet.line, goal: sheet.goal });
+  expect(launched).toHaveBeenCalledWith("orb-20261217-044000-a1b2c3");
+});
+
+it("doctor_runs_on_a_press_on_the_sheet_with_the_digest_shown_and_its_first_fix_holds_launch", async () => {
+  const sheet: api.OrbitSheet = {
+    goal: "Cache the reader", config: "version: 1\n", spec_path: null, argv: [], line: "orbit run --goal - --repo /repo --mode supervised --foreground --json",
+    checks: [], install_command: null, codex_eligible: null, codex: "Nothing goes to Codex.", digest: "ab".repeat(32),
+    detach_offered: false, leaves: [], mode: "supervised",
+  };
+  vi.spyOn(api, "orbitPreview").mockResolvedValue(sheet);
+  const failing = { id: "claude", area: "providers", status: "fail", summary: "claude is not signed in", missing: null, fix: "Run claude login." };
+  const doctor = vi.spyOn(api, "orbitDoctor").mockResolvedValue({ version: "0.4.1", ok: false, checks: [failing], failing: [failing], problem: null });
+  const launch = vi.spyOn(api, "orbitLaunch");
+  render(<OrbitSheet taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  await flush();
+  expect(doctor).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Check Orbit" }));
+  await act(async () => {});
+  expect(doctor).toHaveBeenCalledExactlyOnceWith(sheet.digest);
+  const rows = screen.getAllByTestId("orbit-doctor-row").map((r) => r.textContent);
+  expect(rows[0]).toContain("claude is not signed in");
+  expect(rows[0]).toContain("Run claude login.");
+  const button = screen.getByRole("button", { name: "Launch with Orbit" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Run claude login.");
+  expect(launch).not.toHaveBeenCalled();
 });

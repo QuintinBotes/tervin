@@ -889,6 +889,20 @@ impl GitService {
         args.push("--find-renames");
         args.extend(REVIEW_DIFF);
         mode.revisions(&mut args)?;
+        if let DiffMode::Range { base, candidate } = &mode {
+            // Hex says only that it is a name. A tree diffs too, and a name the store
+            // lacks is a refusal the caller should read as one, not as no changes.
+            for id in [base, candidate] {
+                let kind = self
+                    .run_exact(root, &["cat-file", "-t", id])
+                    .unwrap_or_default();
+                if kind.trim_ascii() != b"commit" {
+                    return Err(GitError::Refused(format!(
+                        "A diff range needs two commits; {id} is not a commit in this repository."
+                    )));
+                }
+            }
+        }
         let pathspec: &[&str] = if within.is_empty() {
             &[]
         } else {
@@ -2218,6 +2232,22 @@ mod tests {
             assert!(svc()
                 .diff(repo.path(), DiffMode::Range { base, candidate }, "")
                 .is_err());
+        }
+
+        // A tree is an object id too, and an id nothing in the store names reads as
+        // an empty diff rather than a refusal: both ends must be commits here.
+        let tree = String::from_utf8(repo.git_output(&["rev-parse", "HEAD^{tree}"]).stdout)
+            .unwrap()
+            .trim()
+            .to_string();
+        for (base, candidate) in [
+            (tree.clone(), candidate.clone()),
+            (base.clone(), "0".repeat(40)),
+        ] {
+            let refused = svc()
+                .diff(repo.path(), DiffMode::Range { base, candidate }, "")
+                .unwrap_err();
+            assert!(refused.to_string().contains("commit"), "{refused}");
         }
     }
 

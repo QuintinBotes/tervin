@@ -49,6 +49,13 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`orbit_doctor`], [`orbit_init`], [`orbit_preview`], [`orbit_launch`], [`orbit_resume`],
+//! [`orbit_refresh`], [`orbit_runs`], [`orbit_report`] and [`orbit_verify`] (spec 018) take a
+//! Task id, a mode word, a digest or the sheet's line and goal, never a path. Each runs
+//! `orbit` with `--repo` set to the root `AppState` holds, read in `orbit.rs`; Orbit's
+//! records and captured timelines live under `data_dir()/orbit`, named by a run id
+//! `orbit.rs` checks before it is ever a file name or an argument.
+//!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
 //! commands are; it returns no text read from a row.
@@ -1323,9 +1330,10 @@ async fn orbit_for(state: &Arc<AppState>, app: tauri::AppHandle) -> Result<Arc<o
 pub async fn orbit_doctor(
     state: State<'_, Arc<AppState>>,
     app: tauri::AppHandle,
+    digest: Option<String>,
 ) -> Result<orbit::DoctorView> {
     let host = orbit_for(&state, app).await?;
-    Ok(orbit::doctor(&host).await)
+    Ok(orbit::doctor(&host, digest.as_deref()).await)
 }
 
 #[tauri::command]
@@ -1406,6 +1414,9 @@ pub async fn orbit_verify(
     task_id: String,
 ) -> Result<orbit::VerifyView> {
     let host = orbit_for(&state, app).await?;
+    // Approve reads the verdict this writes; one must not land between the other's
+    // read and its record.
+    let _serial = state.verdicts.lock().await;
     orbit::verify(&host, &TaskId::from_external(task_id)).await
 }
 
@@ -2470,7 +2481,10 @@ pub async fn decide_verdict(
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
         let line = if verdict == Verdict::Approve {
-            orbit::approval(&orbit_dir, &task_id, reason.as_deref())?
+            let root = Path::new(&task.project_root);
+            let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
+            orbit::candidate(&orbit_dir, root, &task_id, task.worktree.is_some())?;
+            line
         } else {
             None
         };
@@ -8108,12 +8122,13 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            41,
+            50,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              two spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, three Run read \
-             commands, insights_series, pr_compose and four pull request commands"
+             commands, insights_series, pr_compose, four pull request commands and the nine \
+             Orbit commands"
         );
 
         let missing: Vec<&String> = commands

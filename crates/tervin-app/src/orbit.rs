@@ -655,8 +655,29 @@ pub struct DoctorView {
     pub problem: Option<String>,
 }
 
-pub async fn doctor(host: &Host) -> DoctorView {
+/// `orbit doctor`. It builds the providers `.orbit/config.yaml` names and asks each for
+/// its capabilities, which runs commands the file can name (a cloned file included). So
+/// where the file exists doctor runs only with the digest of the file the person was
+/// shown on the sheet, as a launch does.
+pub async fn doctor(host: &Host, shown: Option<&str>) -> DoctorView {
     let mut view = DoctorView::default();
+    let root = host.root.clone();
+    let shown = shown.map(str::to_owned);
+    let consent = blocking(move || match config_bytes(&root) {
+        Ok(bytes) if shown.as_deref() == Some(config_digest(&bytes).as_str()) => Ok(()),
+        Ok(_) => Err(CommandError::new(
+            "orbit_doctor_consent",
+            "orbit doctor runs the providers .orbit/config.yaml names. Read the file on a \
+             Task's Run with Orbit sheet, then check Orbit there.",
+        )),
+        Err(e) if e.code == "orbit_no_config" => Ok(()),
+        Err(e) => Err(e),
+    })
+    .await;
+    if let Err(e) = consent {
+        view.problem = Some(e.message);
+        return view;
+    }
     let read = async {
         let version = host.version().await?;
         view.version = Some(version.clone());
@@ -727,11 +748,17 @@ pub async fn init(host: &Host) -> CommandResult<InitView> {
 pub struct SheetCheck {
     pub name: String,
     pub command: String,
+    /// What Orbit runs to verify a criterion, where the check names one of its own.
+    pub tests_command: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Sheet {
     pub goal: String,
+    /// The whole `.orbit/config.yaml` the digest is of. Orbit reads more of it than the
+    /// rows above draw (other providers, reviewers, executables), so the file itself is
+    /// what the person consents to.
+    pub config: String,
     pub spec_path: Option<String>,
     pub argv: Vec<String>,
     pub line: String,
@@ -752,6 +779,9 @@ pub struct Shown {
     pub digest: String,
     pub detach: bool,
     pub line: String,
+    /// The goal as the sheet showed it. A Task edited since, or another Task's sheet,
+    /// is refused rather than sent.
+    pub goal: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -770,6 +800,16 @@ struct Config {
 #[derive(Deserialize)]
 struct Check {
     command: CheckCommand,
+    tests_command: Option<CheckCommand>,
+}
+
+impl CheckCommand {
+    fn line(self) -> String {
+        match self {
+            Self::Shell(text) => text,
+            Self::Argv(argv) => argv.join(" "),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -818,6 +858,33 @@ fn config_bytes(root: &Path) -> CommandResult<Vec<u8>> {
     })
 }
 
+// Orbit resolves `--repo` to the Git top level and reads the configuration there. A
+// project opened below it would be shown its own file while Orbit ran another.
+fn top_level(root: &Path) -> CommandResult<()> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--show-toplevel"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| {
+            problem(format!(
+                "Tervin could not ask git for the repository top: {e}"
+            ))
+        })?;
+    let top = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'));
+    let same = out.status.success()
+        && fs::canonicalize(&top).ok().as_deref() == fs::canonicalize(root).ok().as_deref();
+    if !same {
+        return Err(CommandError::new(
+            "orbit_not_top_level",
+            "Orbit reads .orbit/config.yaml at the repository's top level. Open the repository's \
+             top folder as the project to run Orbit.",
+        ));
+    }
+    Ok(())
+}
+
 fn unreadable(e: impl std::fmt::Display) -> CommandError {
     CommandError::new(
         "orbit_config_unreadable",
@@ -862,11 +929,13 @@ pub async fn preview(host: &Host, id: &TaskId, mode: &str, detach: bool) -> Comm
         ));
     }
     let id = id.clone();
-    let (digest, config, (goal, spec_path)) = host
+    let (digest, text, config, (goal, spec_path)) = host
         .off_thread(move |host| {
+            top_level(&host.root)?;
             let bytes = config_bytes(&host.root)?;
             let config: Config = serde_norway::from_slice(&bytes).map_err(unreadable)?;
-            Ok((config_digest(&bytes), config, goal(host, &id)?))
+            let text = String::from_utf8(bytes.clone()).map_err(unreadable)?;
+            Ok((config_digest(&bytes), text, config, goal(host, &id)?))
         })
         .await?;
     let checks = config
@@ -874,10 +943,8 @@ pub async fn preview(host: &Host, id: &TaskId, mode: &str, detach: bool) -> Comm
         .into_iter()
         .map(|(name, check)| SheetCheck {
             name,
-            command: match check.command {
-                CheckCommand::Shell(text) => text,
-                CheckCommand::Argv(argv) => argv.join(" "),
-            },
+            command: check.command.line(),
+            tests_command: check.tests_command.map(CheckCommand::line),
         })
         .collect();
     let install_command = config
@@ -911,6 +978,7 @@ pub async fn preview(host: &Host, id: &TaskId, mode: &str, detach: bool) -> Comm
     let argv = host.args(&["run", "--goal", "-"], &["--mode", mode, attachment]);
     Ok(Sheet {
         goal,
+        config: text,
         spec_path,
         line: format!("orbit {}", argv.join(" ")),
         argv,
@@ -935,6 +1003,37 @@ pub struct VerifyView {
     pub reasons: Vec<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OpenQuestion {
+    pub id: String,
+    pub question: String,
+    pub asked_at: Option<String>,
+}
+
+// Older records hold only ids. Keep those runs visible and blocked until the next refresh.
+fn read_open_questions<'de, D: serde::Deserializer<'de>>(
+    reader: D,
+) -> Result<Vec<OpenQuestion>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Question(OpenQuestion),
+        Id(String),
+    }
+
+    Ok(Vec::<Stored>::deserialize(reader)?
+        .into_iter()
+        .map(|stored| match stored {
+            Stored::Question(question) => question,
+            Stored::Id(id) => OpenQuestion {
+                question: id.clone(),
+                id,
+                asked_at: None,
+            },
+        })
+        .collect())
+}
+
 #[derive(Debug, Serialize)]
 pub struct RunView {
     pub task_id: TaskId,
@@ -942,7 +1041,7 @@ pub struct RunView {
     pub mode: String,
     pub state: Option<String>,
     pub pill: Pill,
-    pub open_questions: Vec<String>,
+    pub open_questions: Vec<OpenQuestion>,
     pub cost_usd: Option<f64>,
     pub problem: Option<String>,
     pub live: bool,
@@ -985,7 +1084,8 @@ struct Record {
     created_at: Timestamp,
     child: Attempt,
     state: Option<String>,
-    open_questions: Vec<String>,
+    #[serde(deserialize_with = "read_open_questions")]
+    open_questions: Vec<OpenQuestion>,
     cost_usd: Option<f64>,
     problem: Option<String>,
     verify: Option<VerifyView>,
@@ -1144,6 +1244,8 @@ impl Host {
 }
 
 static WRITER: Mutex<()> = Mutex::new(());
+// What a follow reads back of its own capture to know which entries it already holds.
+const MAX_CAPTURED: u64 = 64 * 1024 * 1024;
 // A second press can arrive before Orbit has even given the first one an id.
 // The directory scopes both registries to the store that owns the record.
 static LIVE: LazyLock<Mutex<HashMap<(PathBuf, TaskId), String>>> = LazyLock::new(Mutex::default);
@@ -1196,44 +1298,83 @@ pub fn settle(host: &Host, id: &str) {
     }
 }
 
+fn ledger_row(
+    host: &Host,
+    task: &TaskId,
+    child: &Attempt,
+    timeline: Option<&str>,
+    exit_code: Option<i32>,
+    outcome: Outcome,
+) -> Run {
+    let mut intent = child.line.clone();
+    if let Some(goal) = &child.goal {
+        intent.push_str(&format!("\n\nGoal:\n{goal}"));
+    }
+    if let Some(id) = timeline {
+        intent.push_str(&format!("\nTimeline: {id}.ndjson"));
+    }
+    let root = host.root.display().to_string();
+    Run {
+        id: child.row.clone(),
+        parent_id: None,
+        actor: Actor::External {
+            tool: "orbit".into(),
+        },
+        intent,
+        cwd: root.clone(),
+        repo_root: Some(root),
+        worktree: None,
+        branch: None,
+        started_at: child.started_at,
+        ended_at: tervin_core::now(),
+        exit_code,
+        outcome,
+        gate: child.gate,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        task_id: Some(task.clone()),
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    }
+}
+
+// The ledger stores the row under its id with a mark appended, so a row written just
+// before Tervin stopped is found by that prefix rather than by the id on file.
+fn already_sealed(host: &Host, task: &TaskId, row: &RunId) -> CommandResult<bool> {
+    let mut before = None;
+    loop {
+        let page = host.store.list_runs(Some(task), None, 200, before)?;
+        if page
+            .iter()
+            .any(|r| r.run.id.as_str().starts_with(row.as_str()))
+        {
+            return Ok(true);
+        }
+        match page.last() {
+            Some(last) if page.len() == 200 => before = Some(last.seq),
+            _ => return Ok(false),
+        }
+    }
+}
+
 fn seal(host: &Host, id: &str, exit_code: Option<i32>) -> CommandResult<()> {
     host.edit(id, |record| {
-        let child = &mut record.child;
-        if child.ended {
+        if record.child.ended {
             return Ok(());
         }
-        let mut intent = child.line.clone();
-        if let Some(goal) = &child.goal {
-            intent.push_str(&format!("\n\nGoal:\n{goal}"));
-        }
-        intent.push_str(&format!("\nTimeline: {id}.ndjson"));
-        let root = host.root.display().to_string();
-        if host.store.get_run(&child.row)?.is_none() {
-            host.store.append_run(&Run {
-                id: child.row.clone(),
-                parent_id: None,
-                actor: Actor::External {
-                    tool: "orbit".into(),
-                },
-                intent,
-                cwd: root.clone(),
-                repo_root: Some(root),
-                worktree: None,
-                branch: None,
-                started_at: child.started_at,
-                ended_at: tervin_core::now(),
+        if !already_sealed(host, &record.task_id, &record.child.row)? {
+            host.store.append_run(&ledger_row(
+                host,
+                &record.task_id,
+                &record.child,
+                Some(id),
                 exit_code,
-                outcome: outcome_for_exit(exit_code),
-                gate: child.gate,
-                thread_id: None,
-                block_id: None,
-                cost_json: None,
-                task_id: Some(record.task_id.clone()),
-                spec_hash: None,
-                role_id: None,
-                role_name: None,
-            })?;
+                outcome_for_exit(exit_code),
+            ))?;
         }
+        let child = &mut record.child;
         child.ended = true;
         if let Some(why) = usage_sentence(exit_code, &record.version) {
             record.problem = Some(why);
@@ -1241,6 +1382,16 @@ fn seal(host: &Host, id: &str, exit_code: Option<i32>) -> CommandResult<()> {
         Ok(())
     })?;
     Ok(())
+}
+
+#[doc(hidden)]
+pub fn forget_end_keeping_row(host: &Host, id: &str) -> CommandResult<()> {
+    host.edit(id, |record| {
+        // Model a stop between the ledger's commit and the record's save.
+        record.child.ended = false;
+        Ok(())
+    })
+    .map(drop)
 }
 
 #[doc(hidden)]
@@ -1263,8 +1414,9 @@ fn changed_config() -> CommandError {
     )
 }
 
-fn start_card(host: &Host, task: &TaskId, line: &str) -> CommandResult<Gate> {
+fn start_card(host: &Host, task: &TaskId, line: &str) -> CommandResult<(Gate, TaskStatus)> {
     let gate = (host.permit)(line)?;
+    let before = task_row(&host.board, &project_key(&host.root), task)?.status;
     host.board
         .move_task(
             task,
@@ -1275,7 +1427,18 @@ fn start_card(host: &Host, task: &TaskId, line: &str) -> CommandResult<Gate> {
         )
         .map_err(|e| CommandError::new("illegal_move", e))?;
     (host.changed)();
-    Ok(gate)
+    Ok((gate, before))
+}
+
+// Nothing Orbit was asked to do began, so the card goes back to where the press found it.
+fn undo_card(host: &Host, task: &TaskId, before: TaskStatus) {
+    let back = host
+        .board
+        .move_task(task, before, &MoveActor::Person, None, tervin_core::now());
+    if let Err(e) = back {
+        tracing::warn!("Could not move {task} back after Orbit did not start: {e}");
+    }
+    (host.changed)();
 }
 
 pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandResult<Launched> {
@@ -1295,24 +1458,49 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
             "The Orbit command changed. Read the sheet again.",
         ));
     }
+    if sheet.goal != shown.goal {
+        return Err(CommandError::new(
+            "orbit_goal_changed",
+            "The Task changed since the sheet was read. Read the sheet again.",
+        ));
+    }
+    let version = host.version().await?;
     let claim = Claim::take(host, task, "")?;
-    let gate = host
+    let (gate, before) = host
         .off_thread({
             let line = sheet.line.clone();
             let task = task.clone();
             move |h| start_card(h, &task, &line)
         })
         .await?;
-    let version = host.version().await?;
     let (host, task, detach) = (host.clone(), task.clone(), shown.detach);
     blocking(move || {
-        // Rules and even --version can take time. Orbit reads the file again at launch.
-        if config_digest(&config_bytes(&host.root)?) != sheet.digest {
-            return Err(changed_config());
+        // Rules can take time. Orbit reads the file again at launch.
+        let current = config_bytes(&host.root).map(|b| config_digest(&b));
+        if current.as_deref().ok() != Some(sheet.digest.as_str()) {
+            undo_card(&host, &task, before);
+            return Err(current.err().unwrap_or_else(changed_config));
         }
         let attempt = Attempt::new(sheet.line, Some(sheet.goal), gate);
-        let mut process = Process::spawn(&host, &sheet.argv, attempt.goal.clone())?;
-        let (run_id, state) = process.started(detach, &version)?;
+        let mut process = match Process::spawn(&host, &sheet.argv, attempt.goal.clone()) {
+            Ok(process) => process,
+            Err(e) => {
+                undo_card(&host, &task, before);
+                return Err(e);
+            }
+        };
+        let (run_id, state) = match process.started(detach, &version) {
+            Ok(started) => started,
+            Err((e, code)) => {
+                // A child ran and ended with no run: the ledger still holds its row.
+                let row = ledger_row(&host, &task, &attempt, None, code, Outcome::Failed);
+                if let Err(sealed) = host.store.append_run(&row) {
+                    tracing::warn!("Could not seal Orbit's refused start: {sealed}");
+                }
+                undo_card(&host, &task, before);
+                return Err(e);
+            }
+        };
         let record = Record {
             root: host.root.clone(),
             task_id: task,
@@ -1354,11 +1542,17 @@ pub async fn resume(host: &Arc<Host>, task: &TaskId) -> CommandResult<()> {
     let line = format!("orbit {}", args.join(" "));
     let host = host.clone();
     blocking(move || {
-        let gate = start_card(&host, &record.task_id, &line)?;
+        let (gate, before) = start_card(&host, &record.task_id, &line)?;
         record.child = Attempt::new(line, None, gate);
         record.problem = None;
         record.state = None;
-        let process = Process::spawn(&host, &args, None)?;
+        let process = match Process::spawn(&host, &args, None) {
+            Ok(process) => process,
+            Err(e) => {
+                undo_card(&host, &record.task_id, before);
+                return Err(e);
+            }
+        };
         supervise(host, record, claim, process, false)
     })
     .await
@@ -1434,7 +1628,11 @@ impl Process {
         })
     }
 
-    fn started(&mut self, detach: bool, version: &str) -> CommandResult<(String, Option<String>)> {
+    fn started(
+        &mut self,
+        detach: bool,
+        version: &str,
+    ) -> Result<(String, Option<String>), (CommandError, Option<i32>)> {
         let why = match self.first.recv_timeout(START) {
             Ok(Ok(line)) if line.len() as u64 > MAX_ANSWER => {
                 "Orbit's first answer was too large.".into()
@@ -1462,7 +1660,7 @@ impl Process {
             let error = self.errors.recv_timeout(DRAIN).unwrap_or_default();
             format!("{why} {error}").trim_end().to_string()
         });
-        Err(CommandError::new("orbit_start", why))
+        Err((CommandError::new("orbit_start", why), code))
     }
 }
 
@@ -1537,6 +1735,7 @@ fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
     let id = &record.run_id;
     let path = record_path(&host.dir, id)?.with_extension("ndjson");
     let mut file = fs::OpenOptions::new()
+        .read(true)
         .append(true)
         .create(true)
         .mode(0o600)
@@ -1544,6 +1743,14 @@ fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
         .open(path)?;
     if !file.metadata()?.is_file() {
         return Err(problem("Orbit's timeline cannot be saved here."));
+    }
+    // Every follow starts again from the run's first entry. One already captured by
+    // an earlier follow is neither written nor counted a second time.
+    let mut seen = std::collections::HashSet::new();
+    for line in BufReader::new((&file).take(MAX_CAPTURED)).lines() {
+        if let TimelineLine::Entry(entry) = parse_timeline_line(&line?) {
+            seen.insert(entry.key);
+        }
     }
     let args = host.args(&["timeline", id], &["--follow"]);
     let mut child = host.binary()?.command(&host.root, &args).spawn()?;
@@ -1568,14 +1775,18 @@ fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
             if n as u64 > MAX_ANSWER {
                 return Err(problem("Orbit printed a timeline line too long to read."));
             }
+            let text = String::from_utf8_lossy(&line).into_owned();
+            let parsed = parse_timeline_line(text.trim_end_matches(['\r', '\n']));
+            if let TimelineLine::Entry(entry) = &parsed {
+                if !seen.insert(entry.key.clone()) {
+                    continue;
+                }
+            }
             file.write_all(&line)?;
             if !line.ends_with(b"\n") {
                 file.write_all(b"\n")?;
             }
-            let text = String::from_utf8_lossy(&line);
-            let TimelineLine::Entry(entry) =
-                parse_timeline_line(text.trim_end_matches(['\r', '\n']))
-            else {
+            let TimelineLine::Entry(entry) = parsed else {
                 continue;
             };
             *asked |= entry.category == "question";
@@ -1620,14 +1831,19 @@ fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
     Ok(())
 }
 
-async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<String>> {
+async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<OpenQuestion>> {
     let args = host.args(&["questions", &record.run_id], &[]);
     let text = host.ask(&args).await?.success(&record.version)?;
     Ok(parse_questions(&text)
         .map_err(problem)?
         .into_iter()
         .filter(|q| q.run_id == record.run_id && q.status == "open")
-        .map(|q| q.id)
+        .map(|q| OpenQuestion {
+            id: q.id,
+            question: q.question,
+            asked_at: chrono::DateTime::from_timestamp_millis(q.created_at)
+                .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)),
+        })
         .collect())
 }
 
@@ -1671,25 +1887,23 @@ fn move_card(host: &Host, task: &TaskId, state: &str) -> CommandResult<()> {
 
 async fn status(host: &Host, record: &Record, move_task: bool) -> CommandResult<Record> {
     #[derive(Deserialize)]
-    struct Status {
-        runs: Vec<State>,
-    }
-    #[derive(Deserialize)]
     struct State {
         id: String,
         state: String,
     }
 
+    // Unqualified, status lists only the ten newest runs.
     let text = host
-        .ask(&host.args(&["status"], &[]))
+        .ask(&host.args(&["status", &record.run_id], &[]))
         .await?
         .success(&record.version)?;
-    let status: Status = serde_json::from_str(&text)?;
-    let run = status
-        .runs
-        .into_iter()
-        .find(|r| r.id == record.run_id)
-        .ok_or_else(|| problem(format!("Orbit status did not include {}.", record.run_id)))?;
+    let run: State = serde_json::from_str(&text)?;
+    if run.id != record.run_id {
+        return Err(problem(format!(
+            "Orbit status did not answer for {}.",
+            record.run_id
+        )));
+    }
     host.off_thread(move |h| {
         h.edit(&run.id, |r| {
             if move_task {
@@ -1796,10 +2010,16 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
         return Err(problem("Orbit's report names a different run."));
     }
     view.run_id = id.clone();
-    let review = report.reviews.first().map_or_else(
-        || "no review".into(),
-        |r| format!("review {} by {}", r.verdict, r.provider),
-    );
+    // Orbit lists every review, oldest first, invalidated ones included.
+    let review = report
+        .reviews
+        .iter()
+        .rev()
+        .find(|r| report.revision.tree.as_deref() == Some(r.tree_hash.as_str()))
+        .map_or_else(
+            || "no review of this tree stands".into(),
+            |r| format!("review {} by {}", r.verdict, r.provider),
+        );
     view.sub = format!(
         "Orbit run {id}: {}, {}, {review} (as reported)",
         report.outcome,
@@ -1837,13 +2057,12 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
         }
         if let Some(branch) = report.revision.branch {
             if safe_branch(&branch) {
-                // Re-read after the CLI has answered. Updating the Task read before
-                // the call would also write back a title or body since edited.
-                let mut row = task_row(&host.board, &project_key(&host.root), &task)?;
+                // Only the branch: a whole row written back would undo an edit
+                // another window saved meanwhile.
+                let row = task_row(&host.board, &project_key(&host.root), &task)?;
                 if row.branch.as_ref() != Some(&branch) {
-                    row.branch = Some(branch);
-                    row.updated_at = tervin_core::now();
-                    host.board.update_task(&row)?;
+                    host.board
+                        .set_task_branch(&task, &branch, tervin_core::now())?;
                     (host.changed)();
                 }
             } else {
@@ -1911,7 +2130,15 @@ pub async fn verify(host: &Host, task: &TaskId) -> CommandResult<VerifyView> {
     };
     host.off_thread(move |h| {
         h.edit(&id, |r| {
-            r.verify = Some(view.clone());
+            // A CLI conflict or a crash is no verdict. It must not lift a FAIL that
+            // Approve would otherwise have to override.
+            let kept = r
+                .verify
+                .as_ref()
+                .is_some_and(|v| v.verdict != VerifyVerdict::Pass);
+            if view.verdict != VerifyVerdict::NoVerdict || !kept {
+                r.verify = Some(view.clone());
+            }
             Ok(())
         })?;
         Ok(view)
@@ -1919,10 +2146,17 @@ pub async fn verify(host: &Host, task: &TaskId) -> CommandResult<VerifyView> {
     .await
 }
 
-pub fn approval(dir: &Path, task: &TaskId, reason: Option<&str>) -> CommandResult<Option<String>> {
+pub fn approval(
+    dir: &Path,
+    root: &Path,
+    task: &TaskId,
+    reason: Option<&str>,
+) -> CommandResult<Option<String>> {
+    // The newest run is the candidate Approve is about; an older run's verdict was
+    // about a candidate this one replaced.
     let Some(verify) = records(dir)?
         .into_iter()
-        .find(|r| r.task_id == *task)
+        .find(|r| r.root == root && r.task_id == *task)
         .and_then(|r| r.verify)
     else {
         return Ok(None);
@@ -1947,6 +2181,23 @@ pub fn approval(dir: &Path, task: &TaskId, reason: Option<&str>) -> CommandResul
             verify.reasons.join("\n")
         ),
     ))
+}
+
+/// Approve on a Task Orbit ran, which has no checkout of Tervin's to merge. Cutting
+/// `task/<key>` at Orbit's candidate (T031) is not built, and a Done with nothing merged
+/// would be a false record, so it is refused.
+pub fn candidate(dir: &Path, root: &Path, task: &TaskId, checkout: bool) -> CommandResult<()> {
+    let ran = records(dir)?
+        .iter()
+        .any(|r| r.root == root && r.task_id == *task);
+    if ran && !checkout {
+        return Err(CommandError::new(
+            "orbit_candidate_unmerged",
+            "Orbit's candidate is not in a checkout of Tervin's, and Approve and merge cannot \
+             merge it yet. Merge Orbit's candidate yourself, then Reject or Send back here.",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

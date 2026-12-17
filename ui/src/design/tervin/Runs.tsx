@@ -11,6 +11,7 @@ import { CircleAlert, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, type Trace } from "@/lib/api";
 import type { useRuns } from "@/surfaces/runs/useRuns";
 
@@ -229,6 +230,21 @@ export function RunTrace({ trace }: { trace: Trace }) {
       <p className={MUTED}>Nested timelines belong to phase 5; this build records no parent Run links.</p>
       <p className={MUTED}>The seal covers the Run row, not its mutable Block or Thread events.</p>
       <Recorded summary="Recorded Run row and seal" value={run} />
+
+      {trace.reported && trace.reported.length > 0 && (
+        <section data-testid="orbit-trace" className="flex min-w-0 flex-col gap-2">
+          <h3 className="m-0 text-sm font-semibold">{t("orbit.trace", { id: run.id })}</h3>
+          {trace.reported.map((line, index) => line.kind === "raw" ? (
+            <pre key={index} className={PRE}>{line.value}</pre>
+          ) : (
+            <div key={index} className="flex flex-wrap items-baseline gap-2 text-xs [overflow-wrap:anywhere]">
+              <span data-testid="orbit-trace-tag" className="rounded border px-1.5 font-mono">{line.value.category}</span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap">{line.value.text}</span>
+              <span className="text-muted-foreground">{line.value.time}</span>
+            </div>
+          ))}
+        </section>
+      )}
 
       <h3 className="m-0 text-sm font-semibold">Named Block</h3>
       {block ? (

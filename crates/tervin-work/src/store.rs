@@ -2311,6 +2311,23 @@ impl Store {
     }
 
     /// A Task's token limit and what has been used of it. `None` where the Task is gone.
+    /// Write only a Task's branch, for a writer that learned it from outside the board
+    /// (Orbit's report, spec 018). [`Store::update_task`] would write back every field
+    /// of a row read earlier, over an edit another window saved in the meantime.
+    pub fn set_task_branch(&self, id: &TaskId, branch: &str, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET branch = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), branch, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::TaskNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn token_use(&self, id: &TaskId) -> Result<Option<TokenUse>> {
         let count = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
         Ok(self
@@ -6437,6 +6454,25 @@ mod tests {
             TaskStatus::Backlog,
             "update_task must not move a card, or the transition table is advisory"
         );
+    }
+
+    #[test]
+    fn set_task_branch_writes_the_branch_and_keeps_an_edit_made_since_the_read() {
+        let (_dir, store) = store();
+        let task = a_task("T-6", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        // Another window saves a title after the caller read the row.
+        let mut edited = task.clone();
+        edited.title = "Renamed elsewhere".to_string();
+        store.update_task(&edited).expect("an update");
+        let at = tervin_core::now();
+        store
+            .set_task_branch(&task.id, "orbit/cache", at)
+            .expect("the branch");
+        let read = store.task(&task.id).expect("a read").expect("the task");
+        assert_eq!(read.branch.as_deref(), Some("orbit/cache"));
+        assert_eq!(read.title, "Renamed elsewhere");
+        assert!(store.set_task_branch(&TaskId::new(), "x", at).is_err());
     }
 
     #[test]

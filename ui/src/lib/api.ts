@@ -6171,10 +6171,12 @@ export interface OrbitInitView {
 
 export interface OrbitSheet {
   goal: string;
+  /** The whole `.orbit/config.yaml` the digest is of. */
+  config: string;
   spec_path: string | null;
   argv: string[];
   line: string;
-  checks: { name: string; command: string }[];
+  checks: { name: string; command: string; tests_command: string | null }[];
   install_command: string | null;
   codex_eligible: boolean | null;
   codex: string;
@@ -6189,6 +6191,8 @@ export interface OrbitShown {
   digest: string;
   detach: boolean;
   line: string;
+  /** The goal the sheet showed; a Task edited since is refused. */
+  goal: string;
 }
 
 export type OrbitTimelineLine =
@@ -6221,7 +6225,7 @@ export interface OrbitRunView {
   mode: OrbitMode;
   state: string | null;
   pill: "running" | "waiting_on_you" | "paused" | "failed";
-  open_questions: string[];
+  open_questions: { id: string; question: string; asked_at: string | null }[];
   cost_usd: number | null;
   problem: string | null;
   live: boolean;
@@ -6239,7 +6243,8 @@ export interface OrbitReportView {
   problem: string | null;
 }
 
-export const orbitDoctor = () => invoke<OrbitDoctorView>("orbit_doctor");
+/** With `.orbit/config.yaml` present, doctor runs only with the digest of the file shown. */
+export const orbitDoctor = (digest?: string) => invoke<OrbitDoctorView>("orbit_doctor", { digest });
 export const orbitInit = () => invoke<OrbitInitView>("orbit_init");
 export const orbitPreview = (taskId: string, mode: OrbitMode, detach: boolean) =>
   invoke<OrbitSheet>("orbit_preview", { taskId, mode, detach });

@@ -219,6 +219,13 @@ impl Fixture {
         &self.host.root
     }
 
+    /// The digest of the configuration as a sheet would show it, where there is one.
+    fn digest(&self) -> Option<String> {
+        std::fs::read(self.root().join(".orbit/config.yaml"))
+            .ok()
+            .map(|bytes| orbit::config_digest(&bytes))
+    }
+
     fn status(&self) -> TaskStatus {
         self.host.board.task(&self.task).unwrap().unwrap().status
     }
@@ -246,6 +253,7 @@ impl Fixture {
                 digest: sheet.digest.clone(),
                 detach: false,
                 line: sheet.line.clone(),
+                goal: sheet.goal.clone(),
             },
         )
         .await
@@ -275,7 +283,7 @@ fn criterion(task: &TaskId, id: &str, text: &str) -> Criterion {
 async fn doctor_runs_first_and_each_failing_check_is_a_row_with_its_fix() {
     let Some(f) = Fixture::new() else { return };
     f.answer("doctor", &fixture("doctor.no-config.json"), 1);
-    let view = orbit::doctor(&f.host).await;
+    let view = orbit::doctor(&f.host, f.digest().as_deref()).await;
     assert_eq!(view.version.as_deref(), Some("0.4.1"));
     assert_eq!(view.ok, Some(false));
     let failing: Vec<(&str, Option<&str>)> = view
@@ -315,7 +323,7 @@ async fn an_unproven_orbit_spawns_nothing_and_is_never_called_not_installed() {
         }),
         ..clone_host(&f.host)
     };
-    let view = orbit::doctor(&host).await;
+    let view = orbit::doctor(&host, f.digest().as_deref()).await;
     let said = view.problem.unwrap();
     assert!(
         said.contains(tervin_core::binaries::ABSENCE_NOT_ESTABLISHED),
@@ -332,7 +340,7 @@ async fn a_not_installed_orbit_spawns_nothing_and_says_binaries_own_sentence() {
         orbit: Orbit::of(&Located::NotInstalled),
         ..clone_host(&f.host)
     };
-    let view = orbit::doctor(&host).await;
+    let view = orbit::doctor(&host, f.digest().as_deref()).await;
     assert_eq!(view.problem, Located::NotInstalled.note("orbit"));
     let refused = orbit::preview(&host, &f.task, "supervised", false)
         .await
@@ -376,7 +384,7 @@ async fn init_runs_only_on_a_press() {
         return;
     };
     f.answer("init", &fixture("init.json"), 0);
-    let _ = orbit::doctor(&f.host).await;
+    let _ = orbit::doctor(&f.host, f.digest().as_deref()).await;
     let _ = orbit::preview(&f.host, &f.task, "supervised", false).await;
     assert!(!f.verbs().iter().any(|v| v == "init"), "{:?}", f.verbs());
     let view = orbit::init(&f.host).await.unwrap();
@@ -532,6 +540,7 @@ async fn a_config_changed_after_the_sheet_refuses_the_spawn() {
             digest: sheet.digest,
             detach: false,
             line: sheet.line,
+            goal: sheet.goal.clone(),
         },
     )
     .await
@@ -557,6 +566,7 @@ async fn detach_is_offered_only_when_service_status_exited_0() {
             digest: sheet.digest,
             detach: true,
             line: sheet.line,
+            goal: sheet.goal.clone(),
         },
     )
     .await
@@ -607,6 +617,7 @@ async fn the_goal_goes_on_stdin_and_the_argv_is_the_line_the_sheet_showed() {
             digest: sheet.digest.clone(),
             detach: false,
             line: format!("{} --force", sheet.line),
+            goal: sheet.goal.clone(),
         },
     )
     .await
@@ -649,6 +660,7 @@ async fn a_delivery_mode_is_refused() {
             digest: sheet.digest,
             detach: false,
             line: sheet.line,
+            goal: sheet.goal.clone(),
         },
     )
     .await
@@ -850,7 +862,8 @@ async fn a_question_entry_reads_questions_once() {
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(asked[0].args[1], RUN);
     let view = orbit::runs(&f.host).unwrap();
-    assert_eq!(view[0].open_questions, ["q-0a1b2c3d4e5f"]);
+    assert_eq!(view[0].open_questions.len(), 1);
+    assert_eq!(view[0].open_questions[0].id, "q-0a1b2c3d4e5f");
 }
 
 #[tokio::test]
@@ -881,7 +894,7 @@ async fn a_verb_answering_exit_2_is_drawn_as_usage_with_the_version_and_never_as
     let Some(f) = Fixture::new() else { return };
     f.answer("version", "0.2.2\n", 0);
     f.answer("doctor", "orbit: unknown option --json\n", 2);
-    let view = orbit::doctor(&f.host).await;
+    let view = orbit::doctor(&f.host, f.digest().as_deref()).await;
     let said = view.problem.unwrap();
     assert!(said.contains("0.2.2"), "{said}");
     assert!(said.contains("usage"), "{said}");
@@ -1155,7 +1168,10 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
     f.a_run_that_blocks_then_succeeds();
     f.launch().await;
     // Nothing verified yet: nothing to refuse on.
-    assert_eq!(orbit::approval(&f.host.dir, &f.task, None).unwrap(), None);
+    assert_eq!(
+        orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap(),
+        None
+    );
     for (code, verdict) in [(14, "FAIL"), (15, "INCOMPLETE")] {
         f.answer(
             "verify",
@@ -1163,7 +1179,7 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
             code,
         );
         orbit::verify(&f.host, &f.task).await.unwrap();
-        let refused = orbit::approval(&f.host.dir, &f.task, None).unwrap_err();
+        let refused = orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap_err();
         assert_eq!(refused.code, "orbit_verify_refuses");
         assert!(refused.message.contains(verdict), "{}", refused.message);
         assert!(
@@ -1172,10 +1188,15 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
             refused.message
         );
         // A blank reason is no reason.
-        assert!(orbit::approval(&f.host.dir, &f.task, Some("  ")).is_err());
-        let noted = orbit::approval(&f.host.dir, &f.task, Some("the check is flaky on CI only"))
-            .unwrap()
-            .unwrap();
+        assert!(orbit::approval(&f.host.dir, &f.host.root, &f.task, Some("  ")).is_err());
+        let noted = orbit::approval(
+            &f.host.dir,
+            &f.host.root,
+            &f.task,
+            Some("the check is flaky on CI only"),
+        )
+        .unwrap()
+        .unwrap();
         assert!(noted.contains(verdict), "{noted}");
         assert!(noted.contains("the check is flaky on CI only"), "{noted}");
     }
@@ -1186,7 +1207,10 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
         0,
     );
     orbit::verify(&f.host, &f.task).await.unwrap();
-    assert_eq!(orbit::approval(&f.host.dir, &f.task, None).unwrap(), None);
+    assert_eq!(
+        orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap(),
+        None
+    );
 }
 
 #[tokio::test]
@@ -1200,7 +1224,7 @@ async fn task_verdicts_three_endings_are_unchanged() {
             Some("Try again"),
         ),
         (Verdict::Reject, TaskStatus::Cancelled, Some("Not this way")),
-        (Verdict::Approve, TaskStatus::Done, None),
+        (Verdict::Approve, TaskStatus::InReview, None),
     ] {
         let Some(f) = Fixture::new() else { return };
         f.a_run_that_blocks_then_succeeds();
@@ -1237,16 +1261,267 @@ async fn task_verdicts_three_endings_are_unchanged() {
             assert_eq!(f.status(), TaskStatus::InReview);
         }
         let reason = (verdict == Verdict::Approve).then_some("The check is flaky on CI only");
-        let task = work::decide_verdict(host(), &f.task, None, verdict, note, None, reason)
-            .await
-            .unwrap();
-        assert_eq!(task.status, ends);
-        let recorded = f.host.board.verdicts(&f.task).unwrap();
-        let body = recorded.last().unwrap().note.clone().unwrap_or_default();
-        assert_eq!(
-            body.contains("Override reason: The check is flaky on CI only"),
-            verdict == Verdict::Approve,
-            "{body}"
-        );
+        let decided =
+            work::decide_verdict(host(), &f.task, None, verdict, note, None, reason).await;
+        if verdict == Verdict::Approve {
+            // A reason answers the verify, and then the candidate Tervin cannot merge
+            // is refused in its own words (T031 not built), with nothing recorded.
+            assert_eq!(decided.unwrap_err().code, "orbit_candidate_unmerged");
+            assert_eq!(f.status(), TaskStatus::InReview);
+            assert!(f.host.board.verdicts(&f.task).unwrap().is_empty());
+            continue;
+        }
+        assert_eq!(decided.unwrap().status, ends);
+        assert!(f
+            .host
+            .board
+            .verdicts(&f.task)
+            .unwrap()
+            .last()
+            .unwrap()
+            .note
+            .is_some());
     }
+}
+
+// ------------------------------------------------- review round 1 (specs/018-orbit)
+
+fn shown(sheet: &orbit::Sheet) -> Shown {
+    Shown {
+        mode: sheet.mode.clone(),
+        digest: sheet.digest.clone(),
+        detach: false,
+        line: sheet.line.clone(),
+        goal: sheet.goal.clone(),
+    }
+}
+
+#[tokio::test]
+async fn a_project_below_the_repository_top_is_refused_before_anything_spawns() {
+    // Orbit reads the configuration at the Git top level, so a sheet read from a
+    // nested project's own file would show commands Orbit never runs.
+    let Some(f) = Fixture::new() else { return };
+    let nested = f.root().join("packages/widget");
+    std::fs::create_dir_all(nested.join(".orbit")).unwrap();
+    std::fs::write(nested.join(".orbit/config.yaml"), CONFIG).unwrap();
+    let host = Host {
+        orbit: f.host.orbit.clone(),
+        board: f.host.board.clone(),
+        store: f.host.store.clone(),
+        root: nested.canonicalize().unwrap(),
+        dir: f.host.dir.clone(),
+        permit: f.host.permit.clone(),
+        changed: f.host.changed.clone(),
+    };
+    let refused = orbit::preview(&host, &f.task, "supervised", false)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_not_top_level");
+    assert!(
+        !f.verbs().iter().any(|v| v == "run" || v == "service"),
+        "{:?}",
+        f.verbs()
+    );
+}
+
+#[tokio::test]
+async fn a_goal_changed_after_the_sheet_refuses_the_spawn() {
+    let Some(f) = Fixture::new() else { return };
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let mut task = f.host.board.task(&f.task).unwrap().unwrap();
+    task.body = "Also delete the cache directory.".into();
+    f.host.board.update_task(&task).unwrap();
+    let refused = orbit::launch(&f.host, &f.task, &shown(&sheet))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_goal_changed");
+    assert!(!f.verbs().iter().any(|v| v == "run"), "{:?}", f.verbs());
+    assert_eq!(f.status(), TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
+async fn the_sheet_carries_the_whole_config_and_each_checks_tests_command() {
+    let Some(f) = Fixture::new() else { return };
+    let config = CONFIG.replace(
+        "    command: [cargo, test]\n",
+        "    command: [cargo, test]\n    tests_command: [cargo, test, --, --nocapture]\n",
+    );
+    std::fs::write(f.root().join(".orbit/config.yaml"), &config).unwrap();
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    assert_eq!(sheet.config, config);
+    let unit = sheet.checks.iter().find(|c| c.name == "unit").unwrap();
+    assert_eq!(
+        unit.tests_command.as_deref(),
+        Some("cargo test -- --nocapture")
+    );
+}
+
+#[tokio::test]
+async fn doctor_with_a_config_runs_only_with_the_digest_of_the_config_shown() {
+    // Doctor builds the providers .orbit/config.yaml names and asks each for its
+    // capabilities, so it runs commands from the file like a launch does.
+    let Some(f) = Fixture::new() else { return };
+    let refused = orbit::doctor(&f.host, None).await;
+    assert!(
+        refused
+            .problem
+            .as_deref()
+            .unwrap()
+            .contains(".orbit/config.yaml"),
+        "{refused:?}"
+    );
+    assert!(!f.verbs().iter().any(|v| v == "doctor"), "{:?}", f.verbs());
+    let stale = orbit::doctor(&f.host, Some(&"0".repeat(64))).await;
+    assert!(stale.problem.is_some());
+    assert!(!f.verbs().iter().any(|v| v == "doctor"), "{:?}", f.verbs());
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let ran = orbit::doctor(&f.host, Some(&sheet.digest)).await;
+    assert!(ran.problem.is_none(), "{ran:?}");
+    assert!(f.verbs().iter().any(|v| v == "doctor"), "{:?}", f.verbs());
+}
+
+#[tokio::test]
+async fn a_start_orbit_refuses_is_sealed_and_the_card_goes_back() {
+    let Some(f) = Fixture::new() else { return };
+    // Orbit refuses admission and prints no started line.
+    f.answer("run", "", 1);
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    orbit::launch(&f.host, &f.task, &shown(&sheet))
+        .await
+        .unwrap_err();
+    let rows = f.host.store.recent_runs(10).unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        rows[0].run.actor,
+        Actor::External {
+            tool: "orbit".into()
+        }
+    );
+    assert_eq!(rows[0].run.outcome, Outcome::Failed);
+    assert_eq!(rows[0].run.task_id.as_ref(), Some(&f.task));
+    assert_eq!(f.status(), TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
+async fn a_row_sealed_before_the_record_saw_it_is_found_and_not_appended_again() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    // The first child's row is in the ledger; model a crash before the record said so.
+    orbit::forget_end_keeping_row(&f.host, &run).unwrap();
+    orbit::reconcile(&f.host);
+    let rows = f.host.store.recent_runs(10).unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let view = orbit::runs(&f.host).unwrap();
+    assert!(view[0].problem.is_none(), "{:?}", view[0].problem);
+}
+
+#[tokio::test]
+async fn a_resumed_follow_that_replays_the_backlog_counts_each_entry_once() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    // The real follow starts from the run's first entry every time.
+    let first = fixture_named("timeline.ndjson");
+    let second = format!("{}{}", first, fixture_named("timeline-resumed.ndjson"));
+    f.answer_nth("timeline", 1, &second, 0);
+    let run = f.launch().await;
+    let once = orbit::runs(&f.host).unwrap()[0].cost_usd;
+    f.answer("questions", "[]", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let added: f64 = fixture_named("timeline-resumed.ndjson")
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["category"] == "cost")
+        .filter_map(|v| v["data"]["cost_usd"].as_f64())
+        .sum();
+    let total = orbit::runs(&f.host).unwrap()[0].cost_usd.unwrap();
+    assert!(
+        (total - (once.unwrap_or_default() + added)).abs() < 1e-9,
+        "{total}"
+    );
+    let captured = std::fs::read_to_string(f.host.dir.join(format!("{run}.ndjson"))).unwrap();
+    let keys: Vec<String> = captured
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|v| v["key"].as_str().map(String::from))
+        .collect();
+    let mut unique = keys.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(keys.len(), unique.len(), "{keys:?}");
+}
+
+#[tokio::test]
+async fn status_is_asked_for_the_one_run() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let asked: Vec<_> = f
+        .calls()
+        .into_iter()
+        .filter(|c| c.args[0] == "status")
+        .collect();
+    assert!(!asked.is_empty());
+    for call in asked {
+        assert_eq!(call.args[1], RUN, "{:?}", call.args);
+    }
+}
+
+#[tokio::test]
+async fn a_verify_without_a_verdict_keeps_the_last_fail_and_another_projects_run_is_not_read() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("verify", &fixture("verify-fail.json"), 14);
+    orbit::verify(&f.host, &f.task).await.unwrap();
+    // Exit 5: Orbit could not reach a verdict this time.
+    f.answer("verify", "", 5);
+    orbit::verify(&f.host, &f.task).await.unwrap();
+    let refused = orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap_err();
+    assert_eq!(refused.code, "orbit_verify_refuses");
+    // The same Task id under another project's root reads nothing of this one.
+    assert_eq!(
+        orbit::approval(&f.host.dir, Path::new("/elsewhere"), &f.task, None).unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn approve_on_an_orbit_task_with_no_tervin_checkout_is_refused_until_the_branch_cut_is_built()
+{
+    // T031's branch cut is not built, and a Done with nothing merged would be a false
+    // record of the candidate.
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let refused = orbit::candidate(&f.host.dir, &f.host.root, &f.task, false).unwrap_err();
+    assert_eq!(refused.code, "orbit_candidate_unmerged");
+    assert!(orbit::candidate(&f.host.dir, &f.host.root, &f.task, true).is_ok());
+    assert!(orbit::candidate(&f.host.dir, Path::new("/elsewhere"), &f.task, false).is_ok());
+}
+
+#[tokio::test]
+async fn the_report_names_the_review_of_the_reported_tree_and_not_the_first() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    let report = fixture("report.json").replace(
+        "\"reviews\":[{",
+        "\"reviews\":[{\"id\":\"rv-0\",\"provider\":\"claude\",\"model\":null,\"verdict\":\"request_changes\",\"tree_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"findings\":2},{",
+    );
+    assert!(report.contains(tree));
+    f.answer("report", &report, 0);
+    let view = orbit::report(&f.host, &f.task).await.unwrap();
+    assert!(view.sub.contains("review approve by codex"), "{}", view.sub);
+    assert!(!view.sub.contains("request_changes"), "{}", view.sub);
 }
