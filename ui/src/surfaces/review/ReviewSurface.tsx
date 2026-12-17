@@ -8,6 +8,7 @@
  */
 
 import { Button } from "../../components/ui/button";
+import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
@@ -85,6 +86,10 @@ function Changes() {
       }
       list={<ChangeSetList sets={review.sets} />}
     >
+      {review.partner && (
+        <PartnerSheet key={review.partner.taskId} taskId={review.partner.taskId} mode="review"
+          returnFocusTo={null} onClose={review.partner.close} />
+      )}
       {review.empty ? (
         <div data-testid="review-empty"><Empty {...review.empty} /></div>
       ) : (

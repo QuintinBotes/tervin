@@ -86,6 +86,8 @@ export interface BoardCardView {
    */
   statusWord: string | null;
   orbit: { pill: string; cost: string | null } | null;
+  /** A branch stack-partner cut, and what Tervin observed on it (spec 026 US6). */
+  partner: { cutBy: string; sentence: string } | null;
   /** Done or Cancelled, for a card in the Done column. */
   ended: "done" | "cancelled" | null;
   /**
@@ -224,6 +226,8 @@ export interface BoardView {
   pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
   pendingOrbit: { id: string } | null;
   cancelOrbit: () => void;
+  pendingPartner: { id: string } | null;
+  cancelPartner: () => void;
   orbitLaunched: () => void;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
@@ -435,6 +439,8 @@ export function useBoard(): BoardView {
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
   const [orbitId, setOrbitId] = useState<string | null>(null);
   const [orbitRuns, setOrbitRuns] = useState(() => new Map<string, api.OrbitRunView>());
+  const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [partnerRuns, setPartnerRuns] = useState(() => new Map<string, api.PartnerRun>());
   /**
    * The Send back somebody is writing, as it was when they pressed. Not read off the cards
    * again: a check that runs meanwhile would take the note away from under them.
@@ -533,6 +539,11 @@ export function useBoard(): BoardView {
         if (!newest.has(run.task_id)) newest.set(run.task_id, run);
       }
       setOrbitRuns(newest);
+      // Only a branch stack-partner cut has a partner run to read.
+      const partnered = found.filter((entry) => entry.task.branch?.startsWith("partner/"));
+      const partners = await Promise.all(partnered.map((entry) => api.partnerAnswer(entry.task.id).catch(() => null)));
+      if (!wanted()) return;
+      setPartnerRuns(new Map(partners.flatMap((run) => (run ? [[run.task_id, run] as const] : []))));
       setRolesById(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role])));
       setProblem(null);
     } catch (e: unknown) {
@@ -739,6 +750,10 @@ export function useBoard(): BoardView {
     return [
       { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
       { label: t("orbit.run"), onSelect: () => openOrbit(task.id) },
+      // A partner run cuts its own branch from HEAD, so a Task that has one is not offered it.
+      ...(task.branch === null && task.status !== "done" && task.status !== "cancelled"
+        ? [{ label: t("partner.hand"), onSelect: () => { if (stillThisProject()) setPartnerId(task.id); } }]
+        : []),
       ...(orbitRuns.get(task.id)?.resume_offered
         ? [{ label: t("orbit.resume"), onSelect: () => void resumeOrbit(task.id) }]
         : []),
@@ -921,6 +936,10 @@ export function useBoard(): BoardView {
         pill: t(`orbit.pill.${orbit.pill}`),
         cost: orbit.cost_usd === null ? null : t("orbit.cost", { amount: orbit.cost_usd.toFixed(2) }),
       } : null,
+      partner: (() => {
+        const observed = partnerRuns.get(task.id)?.observed;
+        return observed ? { cutBy: observed.cut_by, sentence: observed.sentence } : null;
+      })(),
       ended,
       criteria:
         entry.criteria.length === 0
@@ -1066,6 +1085,8 @@ export function useBoard(): BoardView {
     pendingLaunch: launching && cards.some((entry) => entry.task.id === launching.id) ? launching : null,
     pendingOrbit: orbitId && cards.some((entry) => entry.task.id === orbitId) ? { id: orbitId } : null,
     cancelOrbit: () => setOrbitId(null),
+    pendingPartner: partnerId && cards.some((entry) => entry.task.id === partnerId) ? { id: partnerId } : null,
+    cancelPartner: () => { setPartnerId(null); void read(); },
     orbitLaunched: () => {
       if (!sameProject() || !orbitId) return;
       setOrbitId(null);

@@ -115,6 +115,8 @@ export function useChanges() {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
+  /** The Task whose partner sheet is open (spec 026 US5). */
+  const [partnerFor, setPartnerFor] = useState<string | null>(null);
   const [report, setReport] = useState<ApplyReport | null>(null);
   const [allFiles, setAllFiles] = useState(false);
   const [testBlock, setTestBlock] = useState<api.BlockSummary | null>(null);
@@ -265,6 +267,9 @@ export function useChanges() {
   }
 
   const name = selectedKey === null ? null : nameOf(selectedKey);
+  // A review is about a Task: the one whose copy is open, or the one the verdict chose.
+  const partnerTask = (selectedKey ? verdict.rows.find((row) => row.task.worktree === selectedKey)?.task : null)
+    ?? verdict.chosen?.task ?? null;
   const threadId = name?.threadId ?? null;
 
   useEffect(() => {
@@ -391,6 +396,7 @@ export function useChanges() {
 
   return {
     verdict, empty, busy,
+    partner: partnerFor ? { taskId: partnerFor, close: () => setPartnerFor(null) } : null,
     /** The checkout on screen, "" for the project: a clean one still has commits to check. */
     root: selectedKey ?? PROJECT,
     count: t("review.count", { n: keys.length }),
@@ -430,6 +436,7 @@ export function useChanges() {
           { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
           { label: "Checkpoints", onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
         ] : []),
+        ...(partnerTask ? [{ label: t("partner.review"), onPress: () => setPartnerFor(partnerTask.id) }] : []),
       ],
       none: files.length === 0 ? t("review.empty.worktree", { branch: name.where ?? name.title }) : null,
       tests,

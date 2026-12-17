@@ -52,6 +52,7 @@ pub mod open_files;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod partner;
 pub mod peer;
 pub mod ports;
 pub mod preview;
@@ -73,6 +74,7 @@ pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
 pub mod speckit;
+pub mod stack;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -1449,6 +1451,12 @@ pub fn run() -> anyhow::Result<()> {
             work::orbit_runs,
             work::orbit_report,
             work::orbit_verify,
+            work::partner_check,
+            work::partner_launch,
+            work::partner_stop,
+            work::partner_answer,
+            work::stack_status,
+            work::stack_doctor,
             work::pr_compose,
             work::pr_status,
             work::pr_create,

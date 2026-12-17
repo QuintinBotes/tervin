@@ -83,6 +83,10 @@ pub struct PluginCell {
     /// The git URL the marketplace came from, when the host names one.
     pub source_url: Option<String>,
     pub skills: Vec<String>,
+    /// Where the host says the plugin is, for spec 026's stack scripts. Not sent to the window,
+    /// which has no use for a path it cannot run.
+    #[serde(skip)]
+    pub install_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -304,6 +308,7 @@ fn claude_plugins(
                     marketplace,
                     source_url,
                     skills,
+                    install_path: p["installPath"].as_str().map(str::to_string),
                 },
             ))
         })
@@ -336,6 +341,7 @@ fn codex_plugins(doc: &serde_json::Value) -> Option<Vec<(String, PluginCell)>> {
                     marketplace: p["marketplaceName"].as_str().map(str::to_string),
                     source_url,
                     skills: Vec::new(),
+                    install_path: None,
                 },
             ))
         })
