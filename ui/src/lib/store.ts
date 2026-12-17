@@ -366,6 +366,12 @@ export interface Pane {
    */
   programStatus?: api.ProgramStatus;
   /**
+   * A line an external tool put on this pane's header with `tervin ctl set-status`, under
+   * that tool's name as the host recorded it. A claim like `programStatus`, so it changes
+   * no Thread; absent from `SavedPane` because the tool that said it is not restored.
+   */
+  externalStatus?: { actor: string; text: string };
+  /**
    * The program in this pane is reading input it does not echo — a password prompt.
    *
    * `sudo`, `ssh` asking for a passphrase, `read -s`, a bare `stty -echo`. Observed by
@@ -3860,6 +3866,8 @@ interface WorkspaceActions {
    * surfaces it appears on is a control with two undos to remember.
    */
   renamePane: (paneId: string, name: string) => void;
+  /** Puts an external tool's status on a pane, or takes it away when `text` is empty. */
+  setExternalStatus: (paneId: string, actor: string, text: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
   /**
@@ -7277,6 +7285,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         return collapsed ? { ...rest, groupCollapsed: true } : rest;
       }),
     })),
+
+  setExternalStatus: (paneId, actor, text) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      const { externalStatus: _replaced, ...rest } = pane;
+      return {
+        panes: { ...s.panes, [paneId]: text ? { ...rest, externalStatus: { actor, text } } : rest },
+      };
+    }),
 
   renamePane: (paneId, name) =>
     set((s) => {

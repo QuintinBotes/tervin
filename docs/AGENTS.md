@@ -1273,7 +1273,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1539,6 +1539,16 @@ there does.
 ```sh
 $ tervin ctl notify "tests passed"
 {"ok":true,"done":true,"detail":"Handed notify for pane … to the window."}
+```
+
+`set-status` puts one line on a pane's header, beside the pane's name, drawn as `<text> · reported
+by external tool “<name>”` so it is never read as Tervin's own. The pane is `TERVIN_PANE` unless
+`--pane` names another; the text is cleaned as a notice's is and cut at 80 characters, and `""`
+takes it away. It raises no notice and changes no Thread. It is audited as `set-status <text>`,
+and a rule can deny it.
+
+```sh
+$ tervin ctl set-status "building"
 ```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs

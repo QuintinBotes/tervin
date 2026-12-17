@@ -6775,6 +6775,7 @@ function PaneHead({
   const home = useWorkspace((s) => s.environment?.home ?? null);
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  const externalStatus = useWorkspace((s) => s.panes[paneId]?.externalStatus);
   // `Shell::from_env` answers null for anything outside the five shells it knows, so the
   // last arm is a neutral noun: it names no shell and guesses at none.
   const shell = useWorkspace(
@@ -6975,12 +6976,23 @@ function PaneHead({
         )
       }
       programStatus={
-        programStatus ? (
-          // The program's own claim (OSC 7501), marked as its own: a glyph and a word, and
-          // no motion, because Tervin cannot see whether it is true.
-          <span data-testid="pane-head-status" data-program-status={programStatus}>
-            {programStatusLabel(programStatus)}
-          </span>
+        externalStatus || programStatus ? (
+          <>
+            {externalStatus && (
+              // An outside tool's claim, under its name as the host recorded it, never as
+              // Tervin's.
+              <span data-testid="pane-head-external-status" title={externalStatus.text}>
+                {t("pane.head.externalStatus", externalStatus)}
+              </span>
+            )}
+            {programStatus && (
+              // The program's own claim (OSC 7501), marked as its own: a glyph and a word, and
+              // no motion, because Tervin cannot see whether it is true.
+              <span data-testid="pane-head-status" data-program-status={programStatus}>
+                {programStatusLabel(programStatus)}
+              </span>
+            )}
+          </>
         ) : null
       }
       where={where}

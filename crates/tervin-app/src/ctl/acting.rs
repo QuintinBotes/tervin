@@ -203,7 +203,8 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         WindowAct::RenamePane(name)
         | WindowAct::RenameTab(name)
         | WindowAct::GroupTab(name)
-        | WindowAct::Notify(name) => {
+        | WindowAct::Notify(name)
+        | WindowAct::SetStatus(name) => {
             format!("{} {name}", act.verb())
         }
         _ => act.verb().to_string(),

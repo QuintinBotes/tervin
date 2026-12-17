@@ -270,7 +270,14 @@ pub enum WindowAct {
     /// A notice on the pane (#558): the actor as its title, the text, already cleaned, as its
     /// body, raised through the path a program's OSC 777 takes.
     Notify(String),
+    /// A line on the pane's header, already cleaned and capped, drawn as the actor reported it;
+    /// empty takes it away (spec 040 T017).
+    SetStatus(String),
 }
+
+/// Most characters a `set-status` line keeps: a header holds a name, a directory and a branch
+/// beside it, and a status longer than this would push those off a pane of ordinary width.
+pub const MOST_STATUS_CHARS: usize = 80;
 
 impl WindowAct {
     /// The verb as `tervin ctl` spells it, which is also the event's `verb`.
@@ -286,6 +293,7 @@ impl WindowAct {
             Self::CollapseGroup => crate::cli::VERB_COLLAPSE_GROUP,
             Self::ExpandGroup => crate::cli::VERB_EXPAND_GROUP,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
+            Self::SetStatus(_) => crate::cli::VERB_SET_STATUS,
         }
     }
 }
@@ -320,7 +328,8 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
         let name = match act {
             WindowAct::RenamePane(name)
             | WindowAct::RenameTab(name)
-            | WindowAct::GroupTab(name) => Some(name.as_str()),
+            | WindowAct::GroupTab(name)
+            | WindowAct::SetStatus(name) => Some(name.as_str()),
             _ => None,
         };
         let (ending, panes) = match act {
@@ -664,6 +673,12 @@ enum Request {
         tool: Option<String>,
     },
     Notify {
+        pane_id: String,
+        text: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    SetStatus {
         pane_id: String,
         text: String,
         #[serde(default)]
@@ -1208,6 +1223,15 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             ),
             text => window_verb(deps, &pane_id, WindowAct::Notify(text), tool),
         },
+        // Cleaned as a notice is and cut by characters, never mid-character.
+        Request::SetStatus {
+            pane_id,
+            text,
+            tool,
+        } => {
+            let text: String = clean(&text).chars().take(MOST_STATUS_CHARS).collect();
+            window_verb(deps, &pane_id, WindowAct::SetStatus(text), tool)
+        }
         Request::Answer {
             request_id,
             outcome,
@@ -2206,10 +2230,12 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 )))
             }
         },
-        Some(crate::cli::VERB_NOTIFY) => match notify_request(&rest[1..]) {
-            Ok(request) => request,
-            Err(problem) => return Some(refused(&problem)),
-        },
+        Some(verb @ (crate::cli::VERB_NOTIFY | crate::cli::VERB_SET_STATUS)) => {
+            match pane_text_request(verb, &rest[1..]) {
+                Ok(request) => request,
+                Err(problem) => return Some(refused(&problem)),
+            }
+        }
         Some(crate::cli::VERB_SEND_KEY) => match send_key_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -2433,10 +2459,10 @@ fn send_key_request(rest: &[String]) -> Result<Value, String> {
     }))
 }
 
-/// What `ctl notify`'s remaining words ask for. The pane defaults to `TERVIN_PANE`, which every
+/// What `ctl notify`'s or `ctl set-status`'s remaining words ask for. The pane defaults to `TERVIN_PANE`, which every
 /// pane Tervin spawns carries, so an agent's notice lands on its own pane; it is the caller's
 /// claim either way, as the tool's name is.
-fn notify_request(rest: &[String]) -> Result<Value, String> {
+fn pane_text_request(verb: &str, rest: &[String]) -> Result<Value, String> {
     let (pane, text) = match rest {
         [flag, pane, text] if flag == crate::cli::PANE_FLAG => (pane.clone(), text),
         [text] if !text.starts_with("--") => match std::env::var("TERVIN_PANE") {
@@ -2444,7 +2470,7 @@ fn notify_request(rest: &[String]) -> Result<Value, String> {
             _ => {
                 return Err(format!(
                     "`{}` needs {} <pane-id> outside a Tervin pane",
-                    crate::cli::VERB_NOTIFY,
+                    verb,
                     crate::cli::PANE_FLAG
                 ))
             }
@@ -2452,13 +2478,13 @@ fn notify_request(rest: &[String]) -> Result<Value, String> {
         _ => {
             return Err(format!(
                 "`{}` takes [{} <pane-id>] and one text; quote it if it has spaces",
-                crate::cli::VERB_NOTIFY,
+                verb,
                 crate::cli::PANE_FLAG
             ))
         }
     };
     Ok(json!({
-        "verb": crate::cli::VERB_NOTIFY,
+        "verb": verb,
         "pane_id": pane,
         "text": text,
         "tool": CLI_TOOL,

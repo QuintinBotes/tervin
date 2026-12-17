@@ -4431,3 +4431,81 @@ fn disclosure_names_the_access_mode_and_every_acting_verb_this_build_has() {
         assert!(verbs.contains(verb), "{verb}");
     }
 }
+
+// ------------------------------------------------------------- set-status (spec 040 T017)
+
+#[test]
+fn an_allowed_set_status_is_handed_to_the_window_cleaned_capped_and_attributed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let (mut client, record) = ws.serve_windowed();
+
+    let long = "x".repeat(200);
+    let reply = client.call(json!({
+        "verb": "set-status",
+        "pane_id": pane_id.as_str(),
+        "text": format!("building\u{202E}\u{7} {long}"),
+        "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    let first = handed(&record);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].1, "external tool “agent-x”");
+    let ctl::WindowAct::SetStatus(text) = &first[0].2 else {
+        panic!("not a status: {:?}", first[0].2)
+    };
+    assert!(text.starts_with("building x"), "{text}");
+    assert_eq!(text.chars().count(), ctl::MOST_STATUS_CHARS, "{text}");
+    assert!(
+        !text.chars().any(|c| c.is_control() || c == '\u{202E}'),
+        "{text}"
+    );
+    let action = format!("set-status {text}");
+    assert_eq!(
+        rows_for(&ws, &action),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+
+    // Empty takes it away again.
+    let cleared = client.call(json!({
+        "verb": "set-status", "pane_id": pane_id.as_str(), "text": "", "tool": "agent-x",
+    }));
+    assert_eq!(cleared["ok"], json!(true), "{cleared}");
+    assert_eq!(
+        handed(&record)[1].2,
+        ctl::WindowAct::SetStatus(String::new())
+    );
+}
+
+#[test]
+fn a_denied_set_status_does_not_happen_and_says_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "No statuses from outside",
+        rules_engine::Pattern::Program {
+            program: "set-status".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    ));
+    let (mut client, record) = ws.serve_windowed();
+
+    let reply = client.call(json!({
+        "verb": "set-status", "pane_id": pane_id.as_str(), "text": "hello", "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"].as_str().is_some_and(|e| !e.is_empty()),
+        "{reply}"
+    );
+    assert!(
+        handed(&record).is_empty(),
+        "a denied status was handed over"
+    );
+    assert_eq!(
+        rows_for(&ws, "set-status hello"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}

@@ -6527,7 +6527,8 @@ export interface CtlWindowAct {
     | "rename-tab"
     | "group-tab"
     | "collapse-group"
-    | "expand-group";
+    | "expand-group"
+    | "set-status";
   paneId: string;
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */

@@ -105,7 +105,7 @@ needing approval is, because Tervin cannot read the line they would answer. `foc
 through and audited. `close-pane` and
 `close-tab` close only where Tervin saw nothing running; otherwise they are refused unless the
 person wrote a rule that allows them, and you are told so. `notify` puts a notice on your pane,
-titled with your tool's name. Each is off when external control is off, and a rule the person
+titled with your tool's name, and `set-status` a line on its header under that name. Each is off when external control is off, and a rule the person
 writes can deny any of them.
 
 ## What a person can do here, and what you do instead
