@@ -375,6 +375,7 @@ export interface QuestionRow {
 
 /** One held decision, as the inbox draws it. */
 export interface InboxRow {
+  blast?: api.BlastRadius;
   id: string;
   who: string;
   /** How long it has been held, or null where the stamp did not parse. */
@@ -729,6 +730,7 @@ export function useAgents() {
       const pane = asker?.windowPaneId ?? null;
       return {
         id: request.id,
+        blast: request.blast,
         sub: asker ? [runtimeName(asker), repoOf(asker.info?.metadata?.cwd ?? request.cwd)].filter(Boolean).join(" · ") : null,
         task: asker?.title ?? null,
         flagged: t("agents.flagged", { reason: asClause(request.reason) }),

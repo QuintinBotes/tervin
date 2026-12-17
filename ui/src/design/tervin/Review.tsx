@@ -10,7 +10,7 @@
  * first, because what it discards is in no commit and not in the index.
  */
 
-import { useId, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -143,11 +143,13 @@ function ConfirmRow({ confirm }: { confirm: Confirm }) {
 
 export function ChangeSetDetail({
   detail,
+  importers,
   busy,
   applying,
   report,
 }: {
   detail: Detail;
+  importers: (path: string) => ReactNode;
   busy: boolean;
   applying: string | null;
   report: Review["report"];
@@ -230,6 +232,7 @@ export function ChangeSetDetail({
               </Button>
             )}
           </div>
+          {importers(file.path)}
           {/* The attribution's long form is the title on "changed by" and screen-reader text:
               the design's file header is one row. */}
           {file.attribution && !(file.confirm || file.cannot || file.accepted) && (
@@ -294,21 +297,23 @@ export function ChangeSetDetail({
       {(detail.others.length > 0 || detail.more) && (
         <div data-testid="review-others" className="flex flex-col overflow-hidden rounded-xl border bg-card">
           {detail.others.map((other) => (
-            <button
-              key={other.path}
-              type="button"
-              onClick={other.onOpen}
-              className="flex items-center gap-3 border-0 border-b border-solid border-border px-3.5 py-2 text-left hover:bg-muted"
-            >
-              <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{other.path}</span>
-              <span className="text-xs text-muted-foreground">{other.counts}</span>
-              {/* The word alone for Not reviewed, as the design draws it; Accepted keeps its check. */}
-              {other.accepted ? (
-                <StateGlyph state="accepted" className="w-30 text-foreground" />
-              ) : (
-                <span className="w-30 text-xs text-muted-foreground">{t("glyph.notReviewed")}</span>
-              )}
-            </button>
+            <Fragment key={other.path}>
+              <button
+                type="button"
+                onClick={other.onOpen}
+                className="flex items-center gap-3 border-0 border-b border-solid border-border px-3.5 py-2 text-left hover:bg-muted"
+              >
+                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{other.path}</span>
+                <span className="text-xs text-muted-foreground">{other.counts}</span>
+                {/* The word alone for Not reviewed, as the design draws it; Accepted keeps its check. */}
+                {other.accepted ? (
+                  <StateGlyph state="accepted" className="w-30 text-foreground" />
+                ) : (
+                  <span className="w-30 text-xs text-muted-foreground">{t("glyph.notReviewed")}</span>
+                )}
+              </button>
+              {importers(other.path)}
+            </Fragment>
           ))}
           {detail.more && (
             <div className="px-3.5 py-2">

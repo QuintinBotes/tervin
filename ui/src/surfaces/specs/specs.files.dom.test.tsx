@@ -21,6 +21,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { map, status } from "@/design/unknot.testkit";
 import { installBrowserGaps, resetWorkspace } from "../../app.harness";
 import * as api from "../../lib/api";
 import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
@@ -1001,5 +1002,53 @@ describe("the Traceability panel (spec 023 US1)", () => {
       ROW({ requirement_id: "R2" }),
     ]);
     expect(panel.textContent).not.toMatch(/satisfied/i);
+  });
+});
+
+describe("Plan from an Unknot campaign", () => {
+  const proposed = [
+    { title: "UK-0001: Separate the reader", body: "From Unknot slice UK-0001 of CMP-1" },
+    { title: "UK-0002: Retire the shim", body: "From Unknot slice UK-0002 of CMP-1" },
+  ];
+  async function choose() {
+    const id = "CMP-1";
+    const objective = "Simplify the reader";
+    vi.spyOn(api, "unknotStatus").mockResolvedValue(status({ campaigns: [{ id, status: "planned", objective }] }));
+    const read = vi.spyOn(api, "unknotCampaign").mockResolvedValue({
+      map, id, objective, selected: null, alternatives: [], rationale: null,
+      slices: [], proposed, plan_id: "unknot:CMP-1",
+    });
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({ created: [], status: "backlog", replayed: false });
+    await mount([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Plan from an Unknot campaign" }));
+    fireEvent.click(await screen.findByRole("option", { name: "CMP-1" }));
+    await screen.findByText(proposed[0]!.title);
+    expect(read.mock.calls).toEqual([[id]]);
+    return gate;
+  }
+
+  it("a_campaign_files_one_row_per_slice_titled_with_its_id", async () => {
+    const spec = summary({ id: "campaign-spec", slug: "CMP-1", path: "/proj/.tervin/specs/CMP-1.md" });
+    const write = vi.spyOn(api, "unknotCampaignSpec").mockResolvedValue(spec);
+    const gate = await choose();
+    expect(screen.getAllByText(/^UK-\d+:/).map((el) => el.textContent)).toEqual(proposed.map((p) => p.title));
+    expect(write).not.toHaveBeenCalled();
+    expect(gate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Write the Spec file" }));
+    await screen.findByTestId("spec-row-CMP-1");
+    expect(write.mock.calls).toEqual([["CMP-1"]]);
+    fireEvent.click(screen.getByRole("button", { name: "File the 2 proposed Tasks" }));
+    await waitFor(() => expect(gate.mock.calls).toEqual([["unknot:CMP-1", spec.id, proposed]]));
+  });
+
+  it("an_existing_file_is_named_in_the_refusal", async () => {
+    const message = ".tervin/specs/CMP-1.md already exists";
+    vi.spyOn(api, "unknotCampaignSpec").mockRejectedValue({ code: "already_exists", message });
+    const gate = await choose();
+    fireEvent.click(screen.getByRole("button", { name: "Write the Spec file" }));
+    await screen.findByText(message);
+    expect(gate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "File the 2 proposed Tasks" }));
+    await waitFor(() => expect(gate.mock.calls).toEqual([["unknot:CMP-1", null, proposed]]));
   });
 });

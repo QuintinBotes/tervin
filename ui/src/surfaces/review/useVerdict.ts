@@ -187,18 +187,27 @@ export function useVerdict(chooseRoot: (path: string) => void) {
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
   }
-  async function answer(verdict: api.Verdict) {
-    if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current || disabled(verdict).disabled) return;
+  function overDisabled(): Disabled {
+    const first = disabled("approve");
+    return first.disabled || note.trim() ? first
+      : { disabled: true, disabledReason: "Write the reason for approving over Unknot in the note" };
+  }
+  async function answer(verdict: api.Verdict, overUnknot = false) {
+    if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current
+      || (overUnknot ? overDisabled() : disabled(verdict)).disabled) return;
     writing.current = true;
     setBusy(true);
     setProblem(null);
     const generation = reading.current;
     const current = () => sameProject() && generation === reading.current && selection.current === chosen.task.id;
     try {
-      const written = note.trim() || undefined;
-      const approval: [head?: string, orbitOverride?: string] = [];
+      // Over Unknot the note is the reason, which the host writes into the verdict note itself.
+      const written = overUnknot ? undefined : note.trim() || undefined;
+      const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];
       if (verdict === "approve") {
-        if (orbit?.needsReason) approval.push(github.head, orbit.reason.trim());
+        const orbitReason = orbit?.needsReason ? orbit.reason.trim() : undefined;
+        if (overUnknot) approval.push(github.head ?? undefined, orbitReason, note.trim());
+        else if (orbitReason !== undefined) approval.push(github.head, orbitReason);
         else if (github.head) approval.push(github.head);
       }
       const result = chosen.gate
@@ -286,6 +295,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
       verdict, label: verdict === "approve" ? approveLabel : verdict === "send_back" ? "Send back" : "Reject",
       disabled: disabled(verdict), onClick: () => { void answer(verdict); },
     })),
+    overUnknot: { disabled: overDisabled(), onClick: () => { void answer("approve", true); } },
     /** Read the pending verdicts again, keeping the change set and the Task chosen. */
     reread: () => {
       if (sameProject() && !writing.current) void read();

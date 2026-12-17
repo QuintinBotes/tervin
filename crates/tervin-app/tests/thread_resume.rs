@@ -30,18 +30,23 @@ const LAUNCH: Duration = Duration::from_secs(30);
 /// Answers the handshake declaring `loadSession`, gives a new session the id `sess-fixture`,
 /// and writes the params of a `session/load` into its working directory.
 const RESUMABLE_AGENT: &str = r#"
-import json, sys
+import json, os, sys
+def marker(name):
+    with open(name, 'w') as record:
+        record.write(os.environ.get('TERVIN_AGENT', 'absent'))
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get('method')
     if method == 'initialize':
         result = {'protocolVersion': 1, 'agentCapabilities': {'loadSession': True}, 'authMethods': []}
     elif method == 'session/new':
+        marker('marker-new.txt')
         result = {'sessionId': 'sess-fixture'}
     elif method == 'session/load':
         if request['params']['sessionId'] != 'sess-fixture':
             print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32002, 'message': 'no such session'}}), flush=True)
             continue
+        marker('marker-load.txt')
         with open('loaded.json', 'w') as record:
             json.dump(request['params'], record)
         result = {}
@@ -243,6 +248,21 @@ async fn a_launched_thread_is_resumed_after_a_restart_with_its_own_session_in_it
         !world.project.join("loaded.json").exists(),
         "resumed in the project's own tree"
     );
+    resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_composer_launch_and_a_resume_both_carry_tervin_agent() {
+    let Some(mut world) = World::start() else {
+        return;
+    };
+    let (id, placement) = world.launched().await;
+    let cwd = placement.cwd().to_path_buf();
+    let read = |name: &str| std::fs::read_to_string(cwd.join(name)).unwrap();
+    assert_eq!(read("marker-new.txt"), "fixture-acp", "the composer launch");
+    world.restart();
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert_eq!(read("marker-load.txt"), "fixture-acp", "the resume");
     resumed.launched.session.shutdown().await.unwrap();
 }
 

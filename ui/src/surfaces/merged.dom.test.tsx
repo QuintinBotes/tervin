@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type * as api from "../lib/api";
+import { status } from "../design/unknot.testkit";
 import { installBrowserGaps } from "../app.harness";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { BoardSurface } from "./board/BoardSurface";
@@ -54,6 +55,7 @@ beforeEach(() => {
     invoke: (command: string) => {
       asked.push(command);
       if (command === "ledger_recent") return Promise.resolve(LEDGER);
+      if (command === "unknot_status") return Promise.resolve(status());
       if (command === "spec_list") return Promise.resolve(SPECS);
       // Every other read answers with nothing: these tests are about which question is
       // asked and whether its rows are drawn, not about what an empty surface says.

@@ -169,6 +169,12 @@ describe("Runs and the observed trace", () => {
     expect(view.getByTestId("run-trace").textContent).toContain("observed: Tervin could not stop this action");
   });
 
+  it("an_unknot_row_is_drawn_self_reported", async () => {
+    listing = () => [{ ...run("alpha", 1), actor: { kind: "external", tool: "unknot" } }];
+    const view = await show();
+    expect(view.getByText("intent alpha").closest("tr")!.textContent).toContain("unknot (self-reported)");
+  });
+
   it("labels_external_actor_names_as_self_reported", async () => {
     const external = run("alpha", 2);
     external.actor = { kind: "external", tool: "claimed-tool" };
