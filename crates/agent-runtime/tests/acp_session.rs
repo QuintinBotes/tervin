@@ -1632,6 +1632,76 @@ async fn a_role_refusal_says_tervin_declined_and_names_the_role_on_the_event() {
 }
 
 #[tokio::test]
+async fn a_command_given_as_argv_is_asked_about_as_a_command_and_an_unreadable_one_is_refused() {
+    // #719: `as_str` dropped an argv array, so `search` with `["rg", ...]` reached the gate
+    // as a read and a Role without shell could be asked to approve a command.
+    struct Recorder(Arc<Mutex<Vec<(String, Value)>>>);
+
+    #[async_trait]
+    impl PermissionArbiter for Recorder {
+        async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+            let command = request.input.get("command").cloned().unwrap_or(Value::Null);
+            self.0
+                .lock()
+                .unwrap()
+                .push((request.tool_name.to_string(), command));
+            ArbiterDecision::Deny {
+                reason: "no".into(),
+                role: None,
+            }
+        }
+    }
+
+    let options = json!([
+        { "optionId": "yes", "name": "Allow", "kind": "allow_once" },
+        { "optionId": "no", "name": "Reject", "kind": "reject_once" },
+    ]);
+    let ask = |command: Value| {
+        json!({
+            "sessionId": "fake-session-1",
+            "toolCall": { "title": "Search", "kind": "search", "rawInput": { "command": command } },
+            "options": options,
+        })
+    };
+    let requests = json!([
+        [
+            1,
+            "session/request_permission",
+            ask(json!(["rg", "needle", "my dir"]))
+        ],
+        [2, "session/request_permission", ask(json!(["rg", 7]))],
+        [
+            3,
+            "session/request_permission",
+            ask(json!({ "program": "rg" }))
+        ],
+    ]);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let fixture = Fixture::new();
+    let Some((replies, session)) =
+        answers(&fixture, requests, Arc::new(Recorder(Arc::clone(&asked)))).await
+    else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(
+        asked.lock().unwrap().as_slice(),
+        [("execute".to_string(), json!("rg needle 'my dir'"))],
+        "the argv was not asked about as the command it is"
+    );
+    assert_eq!(
+        replies[0]["result"]["outcome"]["optionId"], "no",
+        "{replies:?}"
+    );
+    for reply in &replies[1..] {
+        assert!(
+            reply.get("error").is_some(),
+            "unreadable command answered: {reply}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
     // #445: content that was no string was written as an empty one, over what was there.
     let fixture = Fixture::new();

@@ -2104,7 +2104,31 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         return;
     };
 
-    let command = request.raw_input.get("command").and_then(Value::as_str);
+    // A command in any form is a command whatever the request's `kind` says (#719): an argv
+    // is joined as `terminal/create` joins one, and one Tervin cannot read is not guessed at.
+    let joined;
+    let command = match request.raw_input.get("command") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(line)) => Some(line.as_str()),
+        Some(Value::Array(argv)) if !argv.is_empty() && argv.iter().all(Value::is_string) => {
+            joined = shell_words::join(argv.iter().filter_map(Value::as_str));
+            Some(joined.as_str())
+        }
+        Some(_) => {
+            conn.respond_error(
+                &id,
+                ERR_INVALID_PARAMS,
+                "Tervin cannot read this request's command, so it cannot classify it. Nothing \
+                 was run.",
+            )
+            .await;
+            return;
+        }
+    };
+    let mut input = request.raw_input.clone();
+    if let Some(line) = command {
+        input["command"] = Value::from(line);
+    }
     let files = match (command, request.kind.as_str()) {
         (None, "edit" | "delete" | "move") => request.files.as_slice(),
         _ => &[],
@@ -2199,7 +2223,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     let decision = conn
         .decide(
             tool,
-            &request.raw_input,
+            &input,
             files,
             &conn.shared.cwd,
             answering,
