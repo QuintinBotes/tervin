@@ -131,6 +131,12 @@ const LIMITS: &[(&str, &str)] = &[
         "One line per pane, cut at 80 characters and drawn under your tool's name; it is \
          not a Thread's status and changes nothing the person decides.",
     ),
+    (
+        "launch-task",
+        "Only where a rule the person wrote with match: control allows launch-task <task>, \
+         in the open project; never put to the person. The launch is the Launch dialog's with \
+         every field at its default, and its Run names your tool.",
+    ),
 ];
 
 /// The `capabilities` answer: every `tervin ctl` verb, whether it is answered now and why

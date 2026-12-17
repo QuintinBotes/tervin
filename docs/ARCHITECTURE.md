@@ -955,11 +955,23 @@ never its allows. Its denies and asks are in force when it is read; its allows o
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as
 `project_rules::vouches`) says so at that moment: a local host, no nested `.git` between the
-place and the root, and the file on disk still holding the rule under the approved digest. Read
+place and the root, the approved digest being that of the file on disk, and that file's rules being
+exactly the project's rules the decision read, which the engine hands the hook: another Tervin can
+approve a revision this one has not read, and an allow it keeps is not approved as part of a set
+missing that revision's denies. Read
 at launch, at `reload_project_triggers`' moments and by `rules_project`, one at a time; a root's
 set is replaced under `edit_rules` after a `project_rules_loaded` audit row, and a read that
 finds other bytes deletes the approval first, with its audit row in the same transaction
 (`Store::record_settings_as`).
+
+A request over the control socket is rated as a `Subject::Control`, and `decide` is told so: it
+takes an allow for it only from a `Pattern::Control` rule (`match: control` in the file) whose
+`request` equals the action text byte for byte, and never from a rule of a command kind, which a
+person writes about a shell line; a `Control` rule matches no command line. A `send-text --submit`
+is a command line and is decided as one. Denies and asks of
+every kind still hold a control request back. `RulesEngine::preview_subject` runs the same body
+holding nothing, for a verb only a rule decides (`tervin ctl launch-task`, a close that would end
+something): nothing reaches the pending set, so no window can draw what was already refused.
 
 ### Git is read as an allowlist
 
@@ -3291,11 +3303,16 @@ The six pane and tab verbs (#557) hand a `WindowAct` to the window as `ctl://win
 and no tab id, because the host knows tabs only from the places the window reports
 (`AppState::ctl_tab_of`). A close is rated `Discards` where `AppState::ctl_occupied` finds nothing
 running and `Ends` otherwise. An `Ends` close is decided by a rule the person wrote or not at all:
-`RulesEngine::rule_for` reads the rules without evaluating, so nothing enters the pending set; with
-no allow rule the close is refused there, and with one the `WindowAct` carries `ending: true`. A
-`close-tab` carries the panes it checked, and the window checks both again when the event arrives,
-since a command can start or a pane join the tab in between. `send-key` asks `rule_for` about each
-key of a sequence the same way, so a rule about one key is not lost inside a longer action. `notify` (#558) is a seventh `WindowAct`, and its production door is
+`RulesEngine::preview_subject` decides it holding nothing, at the first look and again in `acted`,
+so nothing enters the pending set; with no allow rule the close is refused there, and with one the
+`WindowAct` carries `ending: true`. A busy `close-tab` is asked about once per pane of the tab, each
+where that pane stands, since it ends what runs in all of them. A `close-tab` carries the panes it
+checked, and the window checks both again when the event arrives, since a command can start or a
+pane join the tab in between. `send-key` asks `preview_subject` about each key of a sequence the
+same way, at the pane's place once its project's rules are met, so a rule about one key is not lost
+inside a longer action. An act allowed at once is checked again after its audit rows, as a held one
+is on approval (`acting::unfit`): the pane still open and able to take it, and for keys in the same
+directory on the same host. `notify` (#558) is a seventh `WindowAct`, and its production door is
 `commands::raise_program_notice`, the function a program's OSC 9, 99 or 777 reaches, so there is one
 path and one set of switches for both.
 

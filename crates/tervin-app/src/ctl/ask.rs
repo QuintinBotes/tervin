@@ -571,28 +571,7 @@ fn deliver_act(
     act: &super::acting::Act,
     not_sent: impl Fn(String),
 ) {
-    let unfit = || {
-        let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-            return Some(format!("pane {} is no longer open", d.pane_id));
-        };
-        if let Some(why) = super::acting::blocked(deps, &pane, act) {
-            return Some(format!(
-                "pane {} could not take it: {}",
-                d.pane_id,
-                why.trim_end_matches('.')
-            ));
-        }
-        // A held key answers the prompt the person was shown; a shell that has since moved
-        // directory has run something, and one on another host is not that prompt (#653).
-        let moved = pane.cwd != d.cwd || pane.host != d.host;
-        (matches!(act, super::acting::Act::Keys { .. }) && moved).then(|| {
-            format!(
-                "the shell in pane {} moved to another directory or host, so its prompt is not \
-                 the one shown when it was asked",
-                d.pane_id
-            )
-        })
-    };
+    let unfit = || super::acting::unfit(deps, &d.pane_id, &d.cwd, &d.host, act);
     if let Some(why) = unfit() {
         return not_sent(why);
     }
@@ -696,6 +675,7 @@ mod tests {
             }),
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
+            launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
             origin: None,
         };
         (deps, writes)

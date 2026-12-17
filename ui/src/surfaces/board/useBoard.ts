@@ -547,10 +547,13 @@ export function useBoard(): BoardView {
   }, [read, project, switches]);
 
 
-  // The one change nobody on this board makes: a check ended, or wants a person.
+  // The changes nobody on this board makes: a check ended, or wants a person; an agent was
+  // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read again.
   useEffect(() => {
-    const listening = api.on("board://checks", () => void read());
-    return () => void listening.then((stop) => stop());
+    const listening = ["board://checks", "thread://launched"].map((name) =>
+      api.on(name, () => void read()),
+    );
+    return () => listening.forEach((stop) => void stop.then((done) => done()));
   }, [read]);
 
   /**
