@@ -4862,7 +4862,7 @@ while read -r line <&$fd; do
   [[ $line =~ \"kind\":\"driving\" ]] && continue
   [[ $line =~ \"seq\":([0-9]+) ]] && seq=${{BASH_REMATCH[1]}}
   [[ $line =~ \"session\":([0-9]+) ]] && session=${{BASH_REMATCH[1]}}
-  if [[ $line =~ \"target\":\"#pw\" ]]; then
+  if [[ $line =~ \"target\":\"#pw ]]; then
     reply='{{"reply":"refused","reason":"that field is yours to type in"}}'
   else
     reply='{{"reply":"dispatched"}}'
@@ -4924,8 +4924,25 @@ impl Drop for Browsing {
 
 const DRIVER: &str = "Claude Code · Thread thr_driv";
 
+/// A running Thread held to `terms`, as `AppState::drive_context` makes its context.
+fn driving_as(terms: rules_engine::Terms) -> ctl::Driver {
+    Arc::new(move |thread: &str, actor: String| {
+        Some(rules_engine::ActionContext::agent(
+            actor,
+            "/proj",
+            tervin_core::ThreadId::from_external(thread.to_string()),
+            true,
+            terms.clone(),
+        ))
+    })
+}
+
 impl Workspace {
     fn serve_browsing(&self, thread: &str) -> Browsing {
+        self.serve_browsing_as(thread, driving_as(rules_engine::Terms::default()))
+    }
+
+    fn serve_browsing_as(&self, thread: &str, driver: ctl::Driver) -> Browsing {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("told.log");
         let exe = stand_in_preview(dir.path(), &log);
@@ -4939,6 +4956,7 @@ impl Workspace {
         previews.grant_session(opened.id, thread, DRIVER).unwrap();
         let mut deps = self.deps();
         deps.previews = Arc::clone(&previews);
+        deps.driver = driver;
         ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
         Browsing {
             client: Client::connect(),
@@ -4977,7 +4995,7 @@ fn every_action_leaves_one_audit_pair_naming_the_thread_the_address_and_the_acti
 
     let site = b.site.clone();
     assert_eq!(
-        rows_for(&ws, &format!("browser-act click #b at {site}")),
+        rows_for(&ws, &format!("browser-act click at {site}")),
         vec![by_token("requested"), by_tervin("allowed")]
     );
     assert_eq!(
@@ -4991,7 +5009,7 @@ fn every_action_leaves_one_audit_pair_naming_the_thread_the_address_and_the_acti
         .recent_audit(1000)
         .unwrap()
         .into_iter()
-        .find(|r| r.action == format!("browser-act click #b at {site}") && r.phase == "requested")
+        .find(|r| r.action == format!("browser-act click at {site}") && r.phase == "requested")
         .and_then(|r| r.detail)
         .unwrap_or_default();
     assert!(
@@ -5023,9 +5041,16 @@ fn a_denied_click_does_not_reach_the_page_and_the_agent_is_told_why() {
         "{reply}"
     );
     assert!(b.told().is_empty(), "the preview was told: {:?}", b.told());
+    let last = b
+        .previews
+        .list()
+        .into_iter()
+        .find_map(|row| row.driving.and(row.last))
+        .unwrap_or_default();
+    assert!(last.starts_with("refused"), "{last}");
     let site = b.site.clone();
     assert_eq!(
-        rows_for(&ws, &format!("browser-act click #b at {site}")),
+        rows_for(&ws, &format!("browser-act click at {site}")),
         vec![by_token("requested"), by_tervin("denied")]
     );
 }
@@ -5040,12 +5065,20 @@ fn typing_and_an_address_the_agent_gives_are_put_to_the_person_even_where_a_rule
     ws.rule(
         "Typing allowed",
         rules_engine::Pattern::Control {
-            request: format!("browser-act type into #name (6 bytes) at {site}"),
+            request: format!("browser-act type (96 bytes) at {site}"),
         },
         rules_engine::Effect::Allow,
     );
+    ws.rule(
+        "Going there allowed",
+        rules_engine::Pattern::Prefix {
+            prefix: "browser-act navigate".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let text = "secret  two\nlines and then some more words, long past the eighty characters a notification shows";
     let typed = b.act(
-        json!({ "kind": "type", "target": "#name", "text": "secret" }),
+        json!({ "kind": "type", "target": "#name-of-a-secret-field", "text": text }),
         Some(1),
     );
     assert_eq!(typed["held"], json!(true), "{typed}");
@@ -5054,9 +5087,12 @@ fn typing_and_an_address_the_agent_gives_are_put_to_the_person_even_where_a_rule
     // The audit and the list keep its length; the person is shown the whole of it.
     assert_eq!(
         held.action,
-        format!("browser-act type into #name (6 bytes) at {site}")
+        format!("browser-act type (96 bytes) at {site}")
     );
-    assert!(held.risk.reasons.join(" ").contains("“secret”"), "{held:?}");
+    // Shown exactly, every character, and where it goes.
+    let shown = held.risk.reasons.join(" ");
+    assert!(shown.contains(&format!("{text:?}")), "{held:?}");
+    assert!(shown.contains("#name-of-a-secret-field"), "{held:?}");
     assert_eq!(
         held.available_scopes,
         vec![rules_engine::ApprovalScope::Once]
@@ -5088,16 +5124,22 @@ fn typing_and_an_address_the_agent_gives_are_put_to_the_person_even_where_a_rule
     assert_eq!(done["sent"], json!(true), "{done}");
     let told = b.told();
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].contains("\"text\":\"secret\""), "{told:?}");
-    assert!(!ws
-        .state
-        .store
-        .recent_audit(1000)
-        .unwrap()
-        .iter()
-        .any(
-            |r| r.action.contains("secret") || r.detail.as_deref().unwrap_or("").contains("secret")
-        ));
+    assert!(
+        told[0].contains("\"text\":\"secret  two\\nlines"),
+        "{told:?}"
+    );
+    // No kept row holds the text, the field's name or the address's path (D10).
+    for row in ws.state.store.recent_audit(1000).unwrap() {
+        let kept = format!(
+            "{} {} {}",
+            row.action,
+            row.detail.as_deref().unwrap_or(""),
+            row.risk.as_deref().unwrap_or("")
+        );
+        for secret in ["secret", "/next", "q=x"] {
+            assert!(!kept.contains(secret), "{secret} kept in {kept}");
+        }
+    }
 }
 
 #[test]
@@ -5198,7 +5240,7 @@ fn an_agents_type_into_a_password_field_is_refused_and_recorded() {
         done["detail"]
             .as_str()
             .unwrap_or_default()
-            .contains("yours to type in"),
+            .contains("the preview refused it"),
         "{done}"
     );
 }
@@ -5235,4 +5277,78 @@ fn tervin_ctl_browser_act_reads_its_token_from_its_environment() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(b.told().len(), 1, "{:?}", b.told());
+}
+
+#[test]
+fn a_refused_address_or_field_is_not_kept_in_full() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_refused");
+    let reply = b.act(
+        json!({ "kind": "navigate", "to": "ftp://example.com/secret-path" }),
+        None,
+    );
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(!reply.to_string().contains("secret-path"), "{reply}");
+    // The stand-in refuses `#pw-secret`; the agent is told, the record keeps no field name.
+    let reply = b.act(json!({ "kind": "click", "target": "#pw-secret" }), Some(1));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    for row in ws.state.store.recent_audit(1000).unwrap() {
+        let kept = format!("{} {}", row.action, row.detail.as_deref().unwrap_or(""));
+        assert!(!kept.contains("secret"), "kept: {kept}");
+    }
+}
+
+#[test]
+fn a_thread_that_is_not_running_reaches_nothing_with_its_token() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing_as("thr_drive_gone", Arc::new(|_: &str, _: String| None));
+    let reply = b.act(json!({ "kind": "click", "target": "#b" }), Some(1));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"].as_str().unwrap().contains("not running"),
+        "{reply}"
+    );
+    assert!(b.told().is_empty(), "{:?}", b.told());
+}
+
+#[test]
+fn a_thread_at_its_token_limit_is_asked_about_even_a_click() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let limit = rules_engine::LimitReached {
+        task_id: "task_1".into(),
+        used: 12,
+        limit: 10,
+    };
+    let mut b = ws.serve_browsing_as(
+        "thr_drive_limit",
+        driving_as(rules_engine::Terms {
+            limit: Some(limit),
+            ..Default::default()
+        }),
+    );
+    let reply = b.act(json!({ "kind": "click", "target": "#b" }), Some(1));
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    assert!(b.told().is_empty(), "{:?}", b.told());
+}
+
+#[test]
+fn a_held_action_is_followed_by_its_token_under_the_default_access_mode() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let mut b = ws.serve_browsing("thr_drive_follow");
+    let typed = b.act(
+        json!({ "kind": "type", "target": "#name", "text": "ada" }),
+        Some(1),
+    );
+    assert_eq!(typed["held"], json!(true), "{typed}");
+    let token = b.token.clone();
+    let status = b.client.call(json!({
+        "verb": "request-status",
+        "request_id": typed["request_id"],
+        "drive_token": token,
+    }));
+    assert_eq!(status["state"], json!("waiting"), "{status}");
 }

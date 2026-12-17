@@ -133,6 +133,7 @@ mod acting;
 mod ask;
 mod browse;
 pub use ask::{Asks, News, Notify, Withdraw};
+pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;
 pub mod parity;
 pub mod screen;
@@ -379,6 +380,10 @@ pub type Deny = Arc<dyn Fn(&str, &str) -> Value + Send + Sync>;
 /// the refusal is shown as coming from.
 pub type Resolved = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+/// How a driving Thread's action is judged, given who held its token, or `None` once the
+/// Thread is not running (spec 044). Made by `AppState::drive_context`.
+pub type Driver = Arc<dyn Fn(&str, String) -> Option<ActionContext> + Send + Sync>;
+
 /// Everything the server needs, as the narrowest thing that answers each question.
 ///
 /// Closures rather than `Arc<AppState>` so the integration test can serve a real
@@ -446,6 +451,8 @@ pub struct CtlDeps {
     /// The previews the person opened, which `browser-act` reaches only through the session the
     /// person let its Thread hold (spec 044).
     pub previews: Arc<crate::drive::Previews>,
+    /// How a Thread's `browser-act` is judged while it runs; `None` once it is not.
+    pub driver: Driver,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -580,6 +587,10 @@ impl CtlDeps {
             origin: None,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
+            driver: {
+                let state = Arc::clone(state);
+                Arc::new(move |thread, actor| state.drive_context(thread, actor))
+            },
             nonces: {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
@@ -1454,12 +1465,20 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         let fd = reader.get_ref().as_ref().as_raw_fd();
         // A `browser-act` carrying a token Tervin handed a Thread is that Thread's (spec 044 D8),
         // wherever it runs: an agent's tools run outside every pane. The verb says so in its
-        // rows. One with a token Tervin never handed is refused and recorded there too.
+        // rows. One with a token Tervin never handed is refused and recorded there too. The
+        // same Thread may follow what it asked with `request-status`, by a token it was handed.
         let drive_token = line.as_ref().ok().and_then(|fields| {
-            (fields.get("verb").and_then(Value::as_str) == Some(crate::cli::VERB_BROWSER_ACT))
-                .then(|| fields.get("drive_token").and_then(Value::as_str))
-                .flatten()
-                .filter(|token| !token.is_empty())
+            let token = fields
+                .get("drive_token")
+                .and_then(Value::as_str)
+                .filter(|token| !token.is_empty())?;
+            match fields.get("verb").and_then(Value::as_str) {
+                Some(crate::cli::VERB_BROWSER_ACT) => Some(token),
+                Some(crate::cli::VERB_REQUEST_STATUS) => {
+                    crate::drive::thread_holding(token).map(|_| token)
+                }
+                _ => None,
+            }
         });
         let origin = match &attributed {
             None if drive_token.is_some() => {
@@ -2799,10 +2818,17 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_APPROVALS
             )));
         }
-        Some(crate::cli::VERB_REQUEST_STATUS) if rest.len() == 2 => json!({
-            "verb": crate::cli::VERB_REQUEST_STATUS,
-            "request_id": rest[1],
-        }),
+        Some(crate::cli::VERB_REQUEST_STATUS) if rest.len() == 2 => {
+            let mut request = json!({
+                "verb": crate::cli::VERB_REQUEST_STATUS,
+                "request_id": rest[1],
+            });
+            // A Thread follows what its `browser-act` put to the person by the same token.
+            if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+                request["drive_token"] = json!(token);
+            }
+            request
+        }
         Some(crate::cli::VERB_REQUEST_STATUS) => {
             return Some(refused(&format!(
                 "`{}` takes the request id `{} --submit` answered with",
@@ -3094,7 +3120,7 @@ fn browser_act_request(rest: &[String]) -> Result<Value, String> {
         [kind @ ("console" | "network" | "capture")] => json!({ "kind": kind }),
         _ => {
             return Err(format!(
-                "`{verb}` takes navigate <address>, click <selector>, type <selector> <text>,                  wait-for-text <text>, console, network or capture"
+                "`{verb}` takes navigate <address>, click <selector>, type <selector> <text>, wait-for-text <text>, console, network or capture"
             ))
         }
     };
@@ -3371,6 +3397,7 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
+            driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 PathBuf::new(),
                 Arc::new(|_: &crate::drive::Record| Ok(())),

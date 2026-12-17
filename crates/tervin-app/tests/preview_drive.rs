@@ -45,7 +45,11 @@ struct Pages {
 /// A button whose press asks for `/clicked`, counted by the tests.
 const BUTTON: &str = r#"<!doctype html><button id="b" style="position:absolute;left:20px;top:20px;width:200px;height:80px" onclick="fetch('/clicked')">Press</button>"#;
 /// Fields that declare themselves secret, and one that becomes one on focus.
-const FORM: &str = r#"<!doctype html><form><input id="pw" type="password" oninput="fetch('/pw-typed')"><input id="otp" autocomplete="one-time-code" oninput="fetch('/otp-typed')"><input id="turns" type="text" onfocus="this.type='password'" oninput="fetch('/turns-typed')"><input id="name" type="text" oninput="fetch('/typed?' + encodeURIComponent(this.value))"></form>"#;
+const FORM: &str = r#"<!doctype html><form><input id="pw" type="password" oninput="fetch('/pw-typed')"><input id="otp" autocomplete="one-time-code" oninput="fetch('/otp-typed')"><input id="turns" type="text" onfocus="this.type='password'" oninput="fetch('/turns-typed')"><input id="name" type="text" oninput="fetch('/typed?' + encodeURIComponent(this.value))"></form><x-secret id="shadow"></x-secret><script>customElements.define("x-secret", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open", delegatesFocus: true }).innerHTML = `<input type="password" oninput="fetch('/shadow-typed')">`; } });</script>"#;
+/// A button under a sheet that covers the whole page.
+const COVERED: &str = r#"<!doctype html><button id="b" onclick="fetch('/clicked')">Press</button><div style="position:fixed;inset:0;background:white"></div>"#;
+/// A page that leaves for another four seconds after it loads.
+const MOVING: &str = r#"<!doctype html><p>here</p><script>setTimeout(() => location.href = "/saved", 4000)</script>"#;
 /// A page that writes to its console and asks for a second resource.
 const NOISY: &str = r#"<!doctype html><script>console.log("hello from the page"); console.error("it broke"); fetch('/data.json');</script><p>noisy</p>"#;
 /// "Saved", two seconds after the page loads.
@@ -124,6 +128,8 @@ fn answer(stream: TcpStream, log: &Mutex<Vec<String>>) {
             "/" => BUTTON,
             "/form" => FORM,
             "/saved" => SAVED,
+            "/covered" => COVERED,
+            "/moving" => MOVING,
             "/hostile" => HOSTILE,
             "/noisy" => NOISY,
             _ => "ok",
@@ -470,14 +476,14 @@ fn driving(previews: &Previews, pages: &Pages, path: &str) -> (PreviewRow, Previ
         .expect("the preview opened");
     let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
     let session = granted.driving.as_ref().unwrap().session;
-    // The page loads; any read answers with the document it is on.
+    // The page has loaded once a read finds its navigation; it answers with the document.
     let mut document = None;
     wait_for("the granted window's first document", 30, || {
         document = previews
             .act_in(granted.id, Some(session), None, Message::Network)
             .ok()
-            .and_then(|a| a.document)
-            .filter(|d| *d > 0);
+            .filter(|a| matches!(&a.reply, Reply::PageRows { rows, .. } if rows.iter().any(|r| r.starts_with("navigation"))))
+            .and_then(|a| a.document);
         document.is_some()
     });
     (row, granted, document.unwrap())
@@ -533,7 +539,7 @@ fn an_agents_type_into_a_password_field_is_refused_and_nothing_is_typed() {
     let (row, granted, document) = driving(&previews, &pages, "/form");
     // A field declared secret, one declared a one-time code, and one that turns into a
     // password field once it is focused: each is the person's to type in.
-    for target in ["#pw", "#otp", "#turns"] {
+    for target in ["#pw", "#otp", "#turns", "#shadow"] {
         let typed = Message::Type {
             target: target.into(),
             text: "hunter2".into(),
@@ -554,7 +560,7 @@ fn an_agents_type_into_a_password_field_is_refused_and_nothing_is_typed() {
     wait_for("the typed text to reach the page", 10, || {
         pages.was_asked("/typed?ada")
     });
-    for path in ["/pw-typed", "/otp-typed", "/turns-typed"] {
+    for path in ["/pw-typed", "/otp-typed", "/turns-typed", "/shadow-typed"] {
         assert!(!pages.was_asked(path), "{path} was typed into");
     }
     close(&row);
@@ -674,4 +680,76 @@ fn a_hostile_page_receives_nothing_from_the_control_channel() {
     );
     close(&row);
     close(&granted);
+}
+
+#[test]
+fn a_click_on_a_covered_element_is_refused_and_nothing_is_pressed() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/covered");
+    let click = Message::Click {
+        target: "#b".into(),
+    };
+    match act(&previews, &granted, document, click) {
+        Reply::Refused { reason } => assert!(reason.contains("covered"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!pages.was_asked("/clicked"));
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn a_read_that_outlives_its_document_is_refused_as_stale() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/moving");
+    assert!(
+        !pages.was_asked("/saved"),
+        "the page left before the wait began"
+    );
+    let wait = Message::WaitForText {
+        text: "Never".into(),
+        seconds: 10,
+    };
+    let started = Instant::now();
+    match act(&previews, &granted, document, wait) {
+        Reply::Refused { reason } => assert!(reason.contains("stale"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    // Answered when the page left, not when the wait or Tervin gave up.
+    assert!(started.elapsed() < Duration::from_secs(8));
+    close(&row);
+    close(&granted);
+}
+
+#[test]
+fn two_previews_do_not_number_their_documents_alike() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, first) = driving(&previews, &pages, "/");
+    let other = previews
+        .open_with(&pages.at("/"), Stdio::null())
+        .expect("the preview opened");
+    let second_grant = previews.grant_session(other.id, "b2", CODEX).unwrap();
+    let session = second_grant.driving.as_ref().unwrap().session;
+    let mut second = None;
+    wait_for("the second window's first document", 30, || {
+        second = previews
+            .act_in(second_grant.id, Some(session), None, Message::Network)
+            .ok()
+            .filter(|a| matches!(&a.reply, Reply::PageRows { rows, .. } if rows.iter().any(|r| r.starts_with("navigation"))))
+            .and_then(|a| a.document);
+        second.is_some()
+    });
+    // A count from zero would coincide across windows that each loaded one page.
+    assert_ne!(Some(first), second);
+    assert!(first > 1000 && second.unwrap() > 1000, "{first} {second:?}");
+    for r in [row, granted, other, second_grant] {
+        close(&r);
+    }
 }

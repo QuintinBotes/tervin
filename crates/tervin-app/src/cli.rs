@@ -671,7 +671,7 @@ pub static CTL: WordSpec = WordSpec {
                     flag: DOCUMENT_FLAG,
                     value: "<n>",
                     required: false,
-                    sentence: "which document a click or typing was aimed at; one that has                                changed since is refused as stale",
+                    sentence: "which document a click or typing was aimed at; one that has changed since is refused as stale",
                     grammar: "the document number the last browser-act answered with",
                 },
                 FlagSpec {
@@ -692,7 +692,7 @@ pub static CTL: WordSpec = WordSpec {
                     required: false,
                 },
             ],
-            sentence: "act in the one preview the person let this Thread use, as Tervin Rules                        decide: navigate <address>, click <selector>, type <selector> <text>,                        wait-for-text <text>, console, network or capture; only a Thread Tervin                        launched can, by the token in TERVIN_DRIVE_TOKEN; typing and an address                        you give are always put to the person, and what comes back is the                        page's word",
+            sentence: "act in the one preview the person let this Thread use, as Tervin Rules decide: navigate <address>, click <selector>, type <selector> <text>, wait-for-text <text>, console, network or capture; only a Thread Tervin launched can, by the token in TERVIN_DRIVE_TOKEN; typing and an address you give are always put to the person, and what comes back is labelled as written by the page",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,

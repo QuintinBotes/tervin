@@ -4530,9 +4530,13 @@ pub fn resolve_request(
             command,
             scope,
         } => {
+            // What the person alone was shown while it waited is not kept (044 D10).
+            let mut kept = request.risk.clone();
+            kept.reasons
+                .retain(|reason| !reason.starts_with(crate::ctl::SHOWN_NOT_KEPT));
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
-                risk: serde_json::to_string(&request.risk).ok(),
+                risk: serde_json::to_string(&kept).ok(),
                 detail: touch_id.then(|| TOUCH_ID_CONFIRMED.to_string()),
                 call_id: call.clone(),
                 ..audit_row(

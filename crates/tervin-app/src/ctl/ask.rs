@@ -385,6 +385,8 @@ pub(super) enum What {
     /// An action in the preview a Thread was let drive (spec 044), sent only to the session it
     /// was asked in.
     Browse {
+        /// The Thread it was asked for, which must still be running when it is sent.
+        thread: String,
         preview: u64,
         session: u64,
         document: Option<u64>,
@@ -530,6 +532,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     };
     let text = match &d.what {
         What::Browse {
+            thread,
             preview,
             session,
             document,
@@ -538,7 +541,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             if decided(&deps.store, &d.action, "allowed", "Approved in Tervin.").is_none() {
                 return not_sent("Tervin could not write it to the audit log".to_string());
             }
-            match super::browse::deliver(deps, *preview, *session, *document, message) {
+            match super::browse::deliver(deps, thread, *preview, *session, *document, message) {
                 Ok(said) => {
                     deps.asks
                         .settle(id, State::Sending, State::Sent, Some(said));
@@ -719,6 +722,7 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
+            driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 std::path::PathBuf::new(),
                 Arc::new(|_: &crate::drive::Record| Ok(())),

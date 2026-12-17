@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
-use super::{audit, audit_pair, clean, error, refused_unread, CtlDeps};
+use super::{audit, audit_pair, error, refused_unread, CtlDeps};
 use crate::preview_control::{self as control, Message, Reply};
 
 /// What a `browser-act` asks for: the agent's part of the preview's closed list, without Stop
@@ -85,21 +85,21 @@ impl Act {
     }
 }
 
-/// Most characters of a target the audit keeps: enough to tell two buttons apart, and short
-/// enough that a selector cannot carry a page's worth of the agent's words into the log.
-const MOST_TARGET_CHARS: usize = 80;
+/// The first words of every sentence that is shown to the person while an action waits and is
+/// never kept: `resolve_request` leaves these out of the risk it records (D10).
+pub const SHOWN_NOT_KEPT: &str = "Shown to you and not kept: ";
 
-/// What the audit and the rules read for an action, and the whole of it the person is shown when
-/// it is held. An address is its site and typed text its length (D10); a target is cleaned and cut.
+/// What the audit and the rules read for an action, and what the person alone is shown while it
+/// waits. The record keeps an address as its site, and neither a target nor text (D10): a
+/// field's name can be the secret. The person sees every character, escaped, and where it goes.
 fn words(act: &Act, site: &str) -> Result<(String, Option<String>), String> {
     let verb = crate::cli::VERB_BROWSER_ACT;
-    let target = |t: &str| -> String { clean(t).chars().take(MOST_TARGET_CHARS).collect() };
     Ok(match act {
         Act::Navigate { to } => {
-            let url = control::destination(to).map_err(|refused| match refused {
-                Reply::Refused { reason } => reason,
-                _ => "that address is refused".to_string(),
-            })?;
+            // The refusal names no part of the address: the agent has it, and a record or a
+            // terminal need not (D10).
+            let url = control::destination(to)
+                .map_err(|_| "That address is refused: a preview goes only to an http or https address on this machine.".to_string())?;
             let shown = format!(
                 "{}://{}",
                 url.scheme(),
@@ -108,23 +108,18 @@ fn words(act: &Act, site: &str) -> Result<(String, Option<String>), String> {
             (
                 format!("{verb} navigate to {shown} at {site}"),
                 Some(format!(
-                    "On approval Tervin sends the preview to {}, the whole address the agent gave, \
-                     if the session it was asked in still stands.",
-                    url
+                    "{SHOWN_NOT_KEPT}on approval Tervin sends the preview to {:?}, the whole \
+                     address the agent gave, if the session it was asked in still stands.",
+                    url.as_str()
                 )),
             )
         }
-        Act::Click { target: t } => (format!("{verb} click {} at {site}", target(t)), None),
-        Act::Type { target: t, text } => (
-            format!(
-                "{verb} type into {} ({} bytes) at {site}",
-                target(t),
-                text.len()
-            ),
+        Act::Click { .. } => (format!("{verb} click at {site}"), None),
+        Act::Type { target, text } => (
+            format!("{verb} type ({} bytes) at {site}", text.len()),
             Some(format!(
-                "On approval Tervin types this into {} on the page, which hears every key: “{}”",
-                target(t),
-                clean(text)
+                "{SHOWN_NOT_KEPT}on approval Tervin types {text:?} into the element {target:?} \
+                 on the page, which hears every key."
             )),
         ),
         Act::WaitForText { text, .. } => (
@@ -255,10 +250,26 @@ pub(super) fn act(
         }
     }
 
-    let mut ctx = deps.context(tool, (deps.project_root)().display().to_string());
-    ctx.actor = format!("a program holding the token of {}", driven.name);
+    let actor = format!("a program holding the token of {}", driven.name);
+    // Judged as the Thread is, with its level and its Task's limit, and only while it runs.
+    let Some(ctx) = (deps.driver)(&thread, actor.clone()) else {
+        audit(
+            deps,
+            &actor,
+            &action,
+            "denied",
+            "The Thread is not running.",
+        );
+        deps.previews
+            .noted(driven.preview, "refused: the Thread is not running");
+        return error(format!(
+            "Thread {thread} is not running, so its token reaches nothing. Nothing was sent."
+        ));
+    };
     let refuse = |why: String| {
         audit(deps, &ctx.actor, &action, "denied", &why);
+        deps.previews
+            .noted(driven.preview, &format!("refused: {why}"));
         error(why)
     };
     let sends = on_approval.is_some();
@@ -311,15 +322,15 @@ pub(super) fn act(
                 .act_in(driven.preview, Some(driven.session), document, message)
             {
                 Ok(answered) => {
-                    if let Reply::Refused { reason } = &answered.reply {
+                    // The agent is told why; the record is not, since the preview's reason can
+                    // name the field it was aimed at (D10).
+                    if let Reply::Refused { .. } = &answered.reply {
                         audit(
                             deps,
                             &ctx.actor,
                             &action,
                             "denied",
-                            &format!(
-                                "Tervin Rules allowed it, but the preview refused it: {reason}"
-                            ),
+                            "Tervin Rules allowed it, but the preview refused it.",
                         );
                     }
                     answer(&answered.reply, &site, answered.document)
@@ -340,6 +351,7 @@ pub(super) fn act(
                     cwd: String::new(),
                     host: String::new(),
                     what: What::Browse {
+                        thread: thread.clone(),
                         preview: driven.preview,
                         session: driven.session,
                         document,
@@ -358,17 +370,22 @@ pub(super) fn act(
 /// Do an approved action, if the session it was asked in still stands, and say how it ended.
 pub(super) fn deliver(
     deps: &CtlDeps,
+    thread: &str,
     preview: u64,
     session: u64,
     document: Option<u64>,
     message: &Message,
 ) -> Result<String, String> {
+    if (deps.driver)(thread, String::new()).is_none() {
+        return Err(format!("Thread {thread} is no longer running"));
+    }
     match deps
         .previews
         .act_in(preview, Some(session), document, message.clone())
     {
         Ok(answered) => match answered.reply {
-            Reply::Refused { reason } => Err(format!("the preview refused it: {reason}")),
+            // Not the reason: it can name the field, and this is recorded (D10).
+            Reply::Refused { .. } => Err("the preview refused it".to_string()),
             reply => Ok(format!(
                 "Approved in Tervin, then {} in the preview.",
                 crate::drive::outcome(&reply)

@@ -446,6 +446,12 @@ fn rules(sites: &[Site]) -> String {
     serde_json::Value::from(list).to_string()
 }
 
+fn random_start() -> u32 {
+    let mut bytes = [0u8; 4];
+    let _ = getrandom::fill(&mut bytes);
+    u32::from_ne_bytes(bytes) | 1
+}
+
 fn random_name() -> Result<String, String> {
     let mut name = [0u8; 16];
     getrandom::fill(&mut name).map_err(|e| format!("could not choose a random name: {e}"))?;
@@ -719,24 +725,34 @@ const KEEP_CONSOLE: &str = r#"
 
 const READ_CONSOLE: &str = r#"console[Symbol.for("tervin-preview")]?.() ?? []"#;
 
+// The press lands on whatever is at the point, so the point must be the element's.
 const CENTRE: &str = r#"
 const e = document.querySelector(target);
 if (!e) return null;
 e.scrollIntoView({block: "center", inline: "center"});
 const box = e.getBoundingClientRect();
 if (!box.width || !box.height) return null;
-return {x: box.left + box.width / 2, y: box.top + box.height / 2};
+const x = box.left + box.width / 2, y = box.top + box.height / 2;
+const hit = document.elementFromPoint(x, y);
+if (!hit || !(hit === e || e.contains(hit))) return {covered: true};
+return {x, y};
 "#;
 
-// Focus first: a page can make the field a password field on focus.
+// Focus first: a page can make the field a password field on focus. The keys go to the
+// innermost focused element, which a shadow root can hide behind the one named.
 const FOCUS: &str = r#"
 const e = document.querySelector(target);
 if (!e) return null;
 e.focus();
+let active = document.activeElement;
+while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+    active = active.shadowRoot.activeElement;
+}
+const editable = !!active && (active.matches("input, textarea") || active.isContentEditable);
 return {
-    type: e.getAttribute("type") ?? "",
-    autocomplete: e.getAttribute("autocomplete") ?? "",
-    focused: document.activeElement === e
+    type: active?.getAttribute("type") ?? "",
+    autocomplete: active?.getAttribute("autocomplete") ?? "",
+    focused: editable && (active === e || e.contains(active) || !!e.shadowRoot?.contains(active))
 };
 "#;
 
@@ -977,9 +993,18 @@ fn start(
 ) -> Result<(), String> {
     match message {
         Message::Click { target } => ask(view, CENTRE, &selector(&target), move |value| {
-            done(Finish::Click {
-                target,
-                at: value.and_then(centre),
+            let covered = value
+                .and_then(AnyObject::downcast_ref::<NSDictionary>)
+                .is_some_and(|box_| box_.objectForKey(ns_string!("covered")).is_some());
+            done(if covered {
+                Finish::Answer(refused(format!(
+                    "{target} is covered by another element, so it was not pressed"
+                )))
+            } else {
+                Finish::Click {
+                    target,
+                    at: value.and_then(centre),
+                }
             });
         }),
         Message::Type { target, text } => ask(view, FOCUS, &selector(&target), move |value| {
@@ -996,11 +1021,15 @@ fn start(
                 &[&*NSString::from_str(&text), &*limit],
             );
             ask(view, WAIT, &arguments, move |value| {
+                // The script always answers true or false; no answer means the document it ran
+                // in went away, often before the loop has heard of the next one.
                 let found = value.and_then(AnyObject::downcast_ref::<NSNumber>);
-                done(Finish::Answer(if found.is_some_and(NSNumber::boolValue) {
-                    Reply::Found
-                } else {
-                    Reply::TimedOut
+                done(Finish::Answer(match found {
+                    Some(found) if found.boolValue() => Reply::Found,
+                    Some(_) => Reply::TimedOut,
+                    None => refused(
+                        "the page left the document before it answered, so the answer would be stale",
+                    ),
                 }));
             })
         }
@@ -1173,9 +1202,8 @@ fn act(
             Err(refused) => refused,
         });
     }
-    let document =
-        matches!(told.message, Message::Click { .. } | Message::Type { .. }).then_some(generation);
-    let done = report(tell, told.session, told.seq, document);
+    // Every answer is about the document it began on: one that has since gone is stale.
+    let done = report(tell, told.session, told.seq, Some(generation));
     start(&view.webview(), told.message, done)
         .err()
         .map(refused)
@@ -1221,7 +1249,11 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
     let mut said = HashSet::new();
     // The session driving this window, and the document now shown: a navigation counts one.
     let mut driving: Option<u64> = None;
-    let mut generation = 0u64;
+    // Not from zero, so two windows' document numbers do not coincide.
+    let mut generation = u64::from(random_start());
+    // Actions handed to WebKit and not yet answered. WebKit drops a script's answer when its
+    // document goes, so a new document answers them, and each is answered once.
+    let mut pending: Vec<(u64, u64)> = Vec::new();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let mut answer = |session, seq, reply| {
@@ -1242,6 +1274,17 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
             } => *control_flow = ControlFlow::Exit,
             Event::UserEvent(Told::At(at)) => {
                 generation += 1;
+                for (session, seq) in pending.drain(..) {
+                    say(
+                        &mut channel,
+                        &Said::Reply {
+                            session,
+                            seq,
+                            reply: refused("the action names a stale document"),
+                            document: Some(generation),
+                        },
+                    );
+                }
                 if let Ok(at) = Url::parse(&at) {
                     if on_this_machine(&at) {
                         shown = at;
@@ -1279,8 +1322,9 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                 (Message::Stop, _) => *control_flow = ControlFlow::Exit,
                 _ => {
                     let (session, seq) = (told.session, told.seq);
-                    if let Some(reply) = act(&ready.view, &reach, told, generation, &tell) {
-                        answer(session, seq, reply);
+                    match act(&ready.view, &reach, told, generation, &tell) {
+                        Some(reply) => answer(session, seq, reply),
+                        None => pending.push((session, seq)),
                     }
                 }
             },
@@ -1290,11 +1334,17 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                 document,
                 finish,
             }) => {
+                let Some(at) = pending.iter().position(|p| *p == (session, seq)) else {
+                    // Answered already, when its document went.
+                    return;
+                };
                 if driving != Some(session) || document.is_some_and(|d| d != generation) {
+                    pending.remove(at);
                     answer(session, seq, refused("the action names a stale document"));
                 } else {
                     let retry = report(&tell, session, seq, document);
                     if let Some(reply) = finish.apply(&ready.view.webview(), retry) {
+                        pending.remove(at);
                         answer(session, seq, reply);
                     }
                 }

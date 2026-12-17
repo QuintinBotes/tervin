@@ -230,8 +230,18 @@ pub fn is_secret_field(declared_type: &str, autocomplete: &str) -> bool {
 /// At most [`MOST_ROWS`] rows, saying how many were left out.
 pub fn rows(all: Vec<String>) -> Reply {
     let mut rows = all;
-    let left_out = rows.len().saturating_sub(MOST_ROWS);
-    rows.truncate(MOST_ROWS);
+    // At most MOST_ROWS of them, and MOST_PAGE_TEXT bytes in all.
+    let mut bytes = 0;
+    let kept = rows
+        .iter()
+        .take(MOST_ROWS)
+        .take_while(|row| {
+            bytes += row.len();
+            bytes <= MOST_PAGE_TEXT
+        })
+        .count();
+    let left_out = rows.len() - kept;
+    rows.truncate(kept);
     Reply::PageRows {
         observer: Observer::Page,
         rows,
@@ -242,6 +252,18 @@ pub fn rows(all: Vec<String>) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_rows_stop_at_the_page_text_bound_and_say_how_many_were_left_out() {
+        match rows(vec!["é".repeat(500); 100]) {
+            Reply::PageRows { rows, left_out, .. } => {
+                assert!(rows.iter().map(String::len).sum::<usize>() <= MOST_PAGE_TEXT);
+                assert!(left_out > 0);
+                assert_eq!(rows.len() + left_out, 100);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
 
     fn refusal(reply: Reply) -> String {
         match reply {

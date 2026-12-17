@@ -58,9 +58,9 @@ const ENDS_KEPT: usize = 64;
 /// own environment and never from its arguments (D8).
 pub const TOKEN_VAR: &str = "TERVIN_DRIVE_TOKEN";
 
-/// Each launched Thread's token, by Thread. In memory only, so a restart makes new ones; a token
-/// outlives its Thread here, and is worth nothing once the Thread holds no session, which ends
-/// with it.
+/// Each launched Thread's token, by Thread. In memory only, so a restart makes new ones. Each
+/// launch replaces its Thread's token, so a program left from an earlier launch holds nothing;
+/// and `browser-act` asks whether the Thread is running before it acts.
 static TOKENS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 /// The token handed to `thread_id` at launch: 256 random bits, made once per Thread. `None`
@@ -77,11 +77,23 @@ pub fn token_for(thread_id: &str) -> Option<String> {
     Some(token)
 }
 
+/// A new token for `thread_id`, replacing the one an earlier launch of it was handed.
+pub fn issue(thread_id: &str) -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    TOKENS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(thread_id.to_string(), token.clone());
+    Some(token)
+}
+
 /// What a Thread Tervin launches is started with, so its agent can find `tervin ctl` and hold
 /// its token: the binary, as a pane is given it, and the token. Nothing when no token could be
 /// made; the Thread then cannot drive, and says why when it tries.
 pub fn thread_env(thread_id: &str) -> Vec<(String, String)> {
-    let Some(token) = token_for(thread_id) else {
+    let Some(token) = issue(thread_id) else {
         return Vec::new();
     };
     let mut env = vec![(TOKEN_VAR.to_string(), token)];
@@ -239,6 +251,9 @@ struct Open {
 
 #[derive(Default)]
 struct Shared {
+    /// How many times a project switch has ended every session: a grant begun before one is
+    /// not taken after it (D9).
+    projects: u64,
     next_preview: u64,
     next_session: u64,
     /// Previews started and not yet heard from, counted against [`MOST_PREVIEWS`].
@@ -475,7 +490,7 @@ impl Previews {
         thread_id: &str,
         name: &str,
     ) -> Result<PreviewRow, String> {
-        let opened = {
+        let (opened, project) = {
             let shared = lock(&self.shared);
             already_driving(&shared, thread_id)?;
             let open = shared
@@ -488,10 +503,10 @@ impl Previews {
                     first.driver.name
                 ));
             }
-            open.opened.clone()
+            (open.opened.clone(), shared.projects)
         };
         let fresh = self.open(&opened)?;
-        let granted = self.grant_on(fresh.id, thread_id, name);
+        let granted = self.grant_on(fresh.id, thread_id, name, project);
         if granted.is_err() {
             if let Some(open) = lock(&self.shared).open.get(&fresh.id) {
                 // Opened for this grant alone, and nobody else's.
@@ -501,8 +516,19 @@ impl Previews {
         granted
     }
 
-    fn grant_on(&self, preview: u64, thread_id: &str, name: &str) -> Result<PreviewRow, String> {
+    fn grant_on(
+        &self,
+        preview: u64,
+        thread_id: &str,
+        name: &str,
+        project: u64,
+    ) -> Result<PreviewRow, String> {
         let mut shared = lock(&self.shared);
+        if shared.projects != project {
+            return Err(
+                "Another project was opened while the window opened, so it was not granted.".into(),
+            );
+        }
         already_driving(&shared, thread_id)?;
         let session = shared.next_session + 1;
         let open = shared
@@ -625,14 +651,27 @@ impl Previews {
     /// End every session, as a project switch does: a grant was given for the work of the
     /// project that was open (D9).
     pub fn stop_all(&self, who: &str) {
-        let driven: Vec<u64> = lock(&self.shared)
+        let mut shared = lock(&self.shared);
+        shared.projects += 1;
+        let driven: Vec<u64> = shared
             .open
             .iter()
             .filter(|(_, open)| open.session.is_some())
             .map(|(id, _)| *id)
             .collect();
+        drop(shared);
         for preview in driven {
             let _ = self.stop(preview, who);
+        }
+    }
+
+    /// How an action that never reached the preview ended, for the window to draw beside the
+    /// session it was asked in.
+    pub fn noted(&self, preview: u64, outcome: &str) {
+        if let Some(open) = lock(&self.shared).open.get_mut(&preview) {
+            if open.session.is_some() {
+                open.last = Some(outcome.to_string());
+            }
         }
     }
 
@@ -1101,6 +1140,50 @@ done"#,
             .act_in(granted.id, Some(driven.session + 1), None, Message::Console)
             .unwrap_err();
         assert!(refused.contains("has ended"), "{refused}");
+        for row in previews.list() {
+            close(&row);
+        }
+    }
+
+    #[test]
+    fn a_relaunch_hands_a_fresh_token_and_the_old_one_names_nothing() {
+        // As each launch's environment is made.
+        let token = |env: Vec<(String, String)>| {
+            env.into_iter()
+                .find(|(name, _)| name == TOKEN_VAR)
+                .unwrap()
+                .1
+        };
+        let first = token(thread_env("relaunched"));
+        let second = token(thread_env("relaunched"));
+        assert_ne!(first, second);
+        assert_eq!(thread_holding(&first), None);
+        assert_eq!(thread_holding(&second).as_deref(), Some("relaunched"));
+    }
+
+    #[test]
+    fn a_grant_still_opening_when_the_project_switches_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("tervin");
+        // Slow to say ready, as a real window is.
+        std::fs::write(
+            &exe,
+            "#!/bin/bash\nfd=$5\nsleep 1\necho '{\"said\":\"ready\"}' >&$fd\nexec sleep 30\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (record, _) = recorded();
+        let previews = Arc::new(Previews::new(exe, record));
+        let one = previews.open_with("3000", Stdio::null()).unwrap();
+        let granting = {
+            let previews = Arc::clone(&previews);
+            std::thread::spawn(move || previews.grant_session(one.id, "a1", "Claude"))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        previews.stop_all("Tervin, when another project was opened");
+        let granted = granting.join().unwrap();
+        assert!(granted.is_err(), "{granted:?}");
+        assert_eq!(previews.driven_by("a1"), None);
         for row in previews.list() {
             close(&row);
         }
