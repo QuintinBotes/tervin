@@ -459,11 +459,13 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
 }
 
 /// Whether `rule`, a project's allow, may decide `ctx`'s action now: on this machine, in that
-/// project and not in another checkout inside it, and while the file on disk still holds the
-/// rule and the person's approval is of those bytes. Asked by the engine each time.
+/// project and not in another checkout inside it, and while the person's approval is of the
+/// file's bytes on disk and those bytes' rules are exactly the project's rules in `read`, the set
+/// the decision read. Asked by the engine each time.
 pub fn vouches(
     store: &block_engine::Store,
     rule: &PolicyRule,
+    read: &[PolicyRule],
     ctx: &rules_engine::ActionContext,
 ) -> bool {
     let Some(within) = rule.within.as_deref() else {
@@ -516,8 +518,12 @@ pub fn vouches(
     let Some(Ok((_, digest, rules))) = read_now(root, within) else {
         return false;
     };
+    // Another Tervin can approve a revision this one has not read: an allow it keeps is not
+    // approved as part of a set missing the revision's denies (spec 040 round 7, finding 2).
+    let decided_with: Vec<&PolicyRule> = read.iter().filter(|r| r.within == rule.within).collect();
     store.kv_get(&approval_key(root)).ok().flatten().as_deref() == Some(digest.as_str())
-        && rules.contains(rule)
+        && decided_with.len() == rules.len()
+        && rules.iter().all(|r| decided_with.contains(&r))
 }
 
 #[cfg(test)]
