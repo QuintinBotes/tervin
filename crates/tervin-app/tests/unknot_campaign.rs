@@ -280,7 +280,11 @@ fn status_leaves_a_run_whose_owner_exited_open() {
         )
         .output()
         .unwrap();
-    assert_eq!(String::from_utf8_lossy(&reopen.stdout).trim(), "1", "{reopen:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&reopen.stdout).trim(),
+        "1",
+        "{reopen:?}"
+    );
     let before = unknot_tree(&root);
     let _ = unknot::status(&root).unwrap();
     assert_eq!(unknot_tree(&root), before);
