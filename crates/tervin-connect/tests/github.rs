@@ -153,5 +153,10 @@ async fn the_real_api_answers_a_test_for_this_repository() {
         tervin_connect::TEST_TIMEOUT,
     )
     .await;
-    assert_eq!(answer, Answer::Reached { full_name: "QuintinBotes/tervin".into() });
+    assert_eq!(
+        answer,
+        Answer::Reached {
+            full_name: "QuintinBotes/tervin".into()
+        }
+    );
 }
