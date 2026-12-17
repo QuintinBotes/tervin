@@ -138,6 +138,7 @@ export const STRINGS = {
   "problem.count": "{n, plural, one {# problem} other {# problems}}",
   "problem.daemonLost":
     "Tervin cannot reach the daemon that holds these panes: {reason}. It cannot say whether their commands are still running.",
+  "problem.deliveryFailed": "A {channel} notification did not arrive: {outcome}",
   "problem.logErrors":
     "{n, plural, one {# error} other {# errors}} logged since you last opened Diagnostics",
   "problem.remoteEnded": "The session to {host} has ended",
@@ -1915,6 +1916,10 @@ export const STRINGS = {
   "integrations.testing": "Testing…",
   "integrations.board": "Board sync",
   "integrations.board.line": "Jira, Linear, Asana, Monday, ClickUp, Trello, GitLab. None connected.",
+  "integrations.mcp": "MCP connectors",
+  "integrations.mcp.count": "{n} registered",
+  "integrations.mcp.none": "No MCP server is named in any config file Tervin read.",
+  "integrations.mcp.session": "{name}: {status} in {thread}",
   "settings.nav.notifications": "Notifications",
   "settings.nav.notifications.line": "When an agent is waiting on you, and what macOS lets Tervin post.",
   "notifications.slack": "Slack",

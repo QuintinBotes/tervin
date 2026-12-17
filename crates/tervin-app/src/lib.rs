@@ -1148,6 +1148,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(Arc::clone(&state))
         .setup(move |app| {
             let handle = app.handle().clone();
+            connect::attach(handle.clone());
 
             // First, and the reason it is first is in `window::build_main`: the window is
             // built here rather than by Tauri's own startup so that a navigation handler

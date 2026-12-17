@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { SettingsNote } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
-import { describeError } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { NOTE } from "./bodyparts";
 import { SettingRow } from "./controls";
@@ -126,6 +126,55 @@ function ConnectorRow({ initial }: { initial: api.IntegrationRow }) {
   );
 }
 
+/**
+ * Every MCP server named in a config file Tervin read, counted once by name, each with the
+ * files that name it (FR-010). Never "local": a command is not read, so where a server runs
+ * is unknown. A session's own report is added only while that session is running.
+ */
+function McpRow() {
+  const [files, setFiles] = useState<api.McpConfigFile[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const threads = useWorkspace((s) => s.threads);
+  useEffect(() => {
+    void api.projectInstructions().then(
+      (found) => setFiles(found.discovered.mcp),
+      (e) => setError(describeError(e)),
+    );
+  }, []);
+
+  const named = new Map<string, string[]>();
+  for (const file of files ?? []) {
+    for (const server of file.servers) named.set(server, [...(named.get(server) ?? []), file.path]);
+  }
+  const observed = Object.values(threads).flatMap((thread) =>
+    thread.info?.running === true
+      ? thread.info.metadata.mcp_servers.map((server) => t("integrations.mcp.session", {
+          name: server.name,
+          status: server.status,
+          thread: thread.title,
+        }))
+      : [],
+  );
+  const line =
+    error ??
+    (files === null
+      ? t("integrations.reading")
+      : named.size === 0
+        ? t("integrations.mcp.none")
+        : [...named].map(([name, paths]) => `${name} (${paths.join(", ")})`).join("; "));
+  return (
+    <SettingRow
+      testId="integration-row-mcp"
+      label={t("integrations.mcp")}
+      why={[line, ...observed].join(". ")}
+    >
+      {files !== null && named.size > 0 && (
+        <span className={NOTE}>{t("integrations.mcp.count", { n: named.size })}</span>
+      )}
+    </SettingRow>
+  );
+}
+
 export function IntegrationsPanel() {
   const [rows, setRows] = useState<api.IntegrationRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -143,6 +192,7 @@ export function IntegrationsPanel() {
         label={t("integrations.board")}
         why={t("integrations.board.line")}
       />
+      <McpRow />
     </div>
   );
 }

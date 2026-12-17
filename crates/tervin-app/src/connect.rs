@@ -367,6 +367,16 @@ pub fn install(store: Arc<block_engine::Store>, board: Arc<tervin_work::Store>) 
     let _ = NOTIFIER.set((store, board));
 }
 
+/// Where a delivery is announced, so one that failed is a problem row in the window.
+static WINDOW: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+/// The window's event name for a delivery and what came of it.
+pub const DELIVERY_EVENT: &str = "notification://delivery";
+
+pub fn attach(app: tauri::AppHandle) {
+    let _ = WINDOW.set(app);
+}
+
 /// Raise `event` on every channel other than the desktop whose cell is on. Returns at once;
 /// the post runs on the async runtime, so no caller waits on Slack.
 pub fn notify(event: Event, mut context: Context) {
@@ -393,7 +403,7 @@ pub fn notify(event: Event, mut context: Context) {
                     context.task_key = board.task_on_thread(&thread).ok().flatten().map(|t| t.key);
                 }
             }
-            tokio::runtime::Handle::current().block_on(deliver_with(
+            let delivered = tokio::runtime::Handle::current().block_on(deliver_with(
                 &board,
                 event,
                 &context,
@@ -402,6 +412,10 @@ pub fn notify(event: Event, mut context: Context) {
                 tervin_core::binaries::login_env_var,
                 slack::checked_webhook,
             ));
+            if let (Some(delivery), Some(app)) = (delivered, WINDOW.get()) {
+                use tauri::Emitter;
+                let _ = app.emit(DELIVERY_EVENT, &delivery);
+            }
         })
         .await;
     });

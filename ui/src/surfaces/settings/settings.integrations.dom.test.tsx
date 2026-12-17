@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 import { IntegrationsPanel } from "./integrations";
 
 afterEach(() => {
@@ -58,7 +59,20 @@ function slack(over: Partial<api.IntegrationRow> = {}): api.IntegrationRow {
   };
 }
 
-async function open(rows: api.IntegrationRow[]) {
+function mcp(files: Array<[string, string[]]>): api.ProjectInstructions {
+  return {
+    discovered: {
+      files: [],
+      mcp: files.map(([path, servers]) => ({ path, kind: "mcp_json" as api.McpConfigKind, servers, error: null })),
+      truncated: false,
+    },
+    adoptable: [],
+    project_root: "/p",
+  };
+}
+
+async function open(rows: api.IntegrationRow[], instructions: api.ProjectInstructions = mcp([])) {
+  vi.spyOn(api, "projectInstructions").mockResolvedValue(instructions);
   const list = vi.spyOn(api, "integrationList").mockResolvedValue(rows);
   const test = vi.spyOn(api, "integrationTest");
   const save = vi.spyOn(api, "integrationSave");
@@ -184,5 +198,55 @@ describe("the Integrations rows", () => {
     expect(row.textContent).toContain("None connected");
     expect(within(row).queryByRole("switch")).toBeNull();
     expect(within(row).queryByTestId("integration-test")).toBeNull();
+  });
+
+  it("mcp_connectors_count_distinct_names_and_name_each_file", async () => {
+    await open(
+      [github(), slack()],
+      mcp([
+        ["/p/.mcp.json", ["filesystem", "postgres"]],
+        ["/home/.claude.json", ["postgres", "fetch"]],
+      ]),
+    );
+    const row = await screen.findByTestId("integration-row-mcp");
+    await waitFor(() => expect(row.textContent).toContain("3 registered"));
+    expect(row.textContent).toContain("filesystem (/p/.mcp.json)");
+    expect(row.textContent).toContain("postgres (/p/.mcp.json, /home/.claude.json)");
+    expect(row.textContent).toContain("fetch (/home/.claude.json)");
+  });
+
+  it("mcp_connectors_never_say_local", async () => {
+    await open([github(), slack()], mcp([["/p/.mcp.json", ["filesystem"]]]));
+    const row = await screen.findByTestId("integration-row-mcp");
+    await waitFor(() => expect(row.textContent).toContain("1 registered"));
+    expect(row.textContent!.toLowerCase()).not.toContain("local");
+  });
+
+  it("no_mcp_server_named_says_so", async () => {
+    await open([github(), slack()], mcp([]));
+    const row = await screen.findByTestId("integration-row-mcp");
+    await waitFor(() =>
+      expect(row.textContent).toContain("No MCP server is named in any config file Tervin read."),
+    );
+  });
+
+  it("a_sessions_status_is_added_only_while_observed", async () => {
+    const thread = (id: string, running: boolean) =>
+      ({
+        id,
+        title: `Thread ${id}`,
+        runtimeId: "claude-code",
+        info: { running, metadata: { mcp_servers: [{ name: "postgres", status: "connected" }], tools: [] } },
+      }) as unknown as ReturnType<typeof useWorkspace.getState>["threads"][string];
+    const before = useWorkspace.getState().threads;
+    useWorkspace.setState({ threads: { a: thread("a", true), b: thread("b", false) } });
+    try {
+      await open([github(), slack()], mcp([["/p/.mcp.json", ["postgres"]]]));
+      const row = await screen.findByTestId("integration-row-mcp");
+      await waitFor(() => expect(row.textContent).toContain("postgres: connected in Thread a"));
+      expect(row.textContent).not.toContain("Thread b");
+    } finally {
+      useWorkspace.setState({ threads: before });
+    }
   });
 });
