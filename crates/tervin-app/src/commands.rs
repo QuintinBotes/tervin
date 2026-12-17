@@ -2803,6 +2803,28 @@ pub async fn proofmesh_freshness(
     .await
 }
 
+/// The Warden row in Settings for the open project (spec 019): where the CLI and the
+/// pipeline's store are. `check` runs `node <cli> --version` and nothing else, on a press: the
+/// CLI is a file outside the project, so opening Settings never runs it.
+#[tauri::command]
+pub async fn warden_probe(
+    state: State<'_, Arc<AppState>>,
+    check: bool,
+) -> Result<crate::warden::Probe> {
+    let project = state.project_root();
+    blocking(move || {
+        let env = std::env::var_os("WARDEN_CLI");
+        let node = tervin_core::binaries::locate("node");
+        Ok(crate::warden::probe(
+            env.as_deref(),
+            &project,
+            node.path(),
+            check,
+        ))
+    })
+    .await
+}
+
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).
 #[tauri::command]
 pub async fn sidecar_list(state: State<'_, Arc<AppState>>) -> Result<crate::sidecar::SidecarList> {

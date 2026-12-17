@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
@@ -590,6 +591,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
             onGo={() => s.setSurface("diagnostics")}
           />
           <SkillsRow onGo={() => s.setSurface("diagnostics")} />
+          <WardenRow />
           <GoRow
             label={t("settings.decisions")}
             description={t("settings.decisions.line")}
@@ -617,6 +619,38 @@ function SkillsRow({ onGo }: { onGo: () => void }) {
   return (
     <GoRow label={t("settings.skills")} description={description} action={t("settings.skills.open")}
       testId="settings-skills" onGo={onGo} />
+  );
+}
+
+/**
+ * Warden's CLI and the pipeline's store (spec 019). Its version only on a press: the CLI is a
+ * file outside the project, and running it runs it as you. Never "connected": Tervin saw a file.
+ */
+function WardenRow() {
+  const [probe, setProbe] = useState<api.WardenProbe | null>(null);
+  const project = useWorkspace((st) => st.environment?.project_root ?? null);
+  useEffect(() => {
+    let live = true;
+    api.wardenProbe(false).then((row) => { if (live) setProbe(row); }, () => {});
+    return () => { live = false; };
+  }, [project]);
+  const description = probe === null ? t("settings.warden.reading")
+    : t("settings.warden.line", { cli: probe.cli, store: probe.store });
+  return (
+    <SettingsRow label={t("settings.warden")} description={description} mono testId="settings-warden">
+      {probe !== null && (
+        <span className="flex flex-col items-end gap-1 text-xs">
+          {probe.version !== null ? <Badge variant="secondary">{probe.version}</Badge>
+            : !probe.found ? <Badge variant="outline">{t("settings.warden.notFound")}</Badge>
+              : (
+                <Button variant="outline" size="sm" onClick={() => api.wardenProbe(true).then(setProbe, () => {})}>
+                  {t("settings.warden.check")}
+                </Button>
+              )}
+          {probe.note !== null && <span className="text-muted-foreground">{probe.note}</span>}
+        </span>
+      )}
+    </SettingsRow>
   );
 }
 

@@ -6455,6 +6455,19 @@ export interface NoteChange {
 }
 
 export const memoryList = () => invoke<ProjectNotes>("memory_list");
+
+/**
+ * The Warden row in Settings (spec 019): where the CLI and the pipeline's store are. With
+ * `check`, the host runs `node <cli> --version` and nothing else; without it, no process.
+ */
+export interface WardenProbe {
+  cli: string;
+  found: boolean;
+  store: string;
+  version: string | null;
+  note: string | null;
+}
+export const wardenProbe = (check: boolean) => invoke<WardenProbe>("warden_probe", { check });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });
