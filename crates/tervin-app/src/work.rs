@@ -6623,6 +6623,20 @@ pub fn attempt_launch<T>(
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
+        // Not into a container, whose agent sees the checkout at another path; and not where
+        // the profile names the feature itself, which is the person's own choice.
+        if plan.is_none()
+            && !config
+                .env
+                .iter()
+                .any(|(name, _)| name.starts_with("SPECIFY_FEATURE_"))
+        {
+            config.env.extend(crate::speckit::launch_env(
+                board,
+                &prepared.task,
+                &worktree.cwd,
+            )?);
+        }
         config.binary = view
             .profiles
             .iter()

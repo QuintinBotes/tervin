@@ -1979,6 +1979,14 @@ the board differ the panel says both and merges neither. The one write is a pers
 ticks a line only while it is still the line that was imported, and is refused if the file changed
 under it.
 
+A Thread launched on an imported Task carries `SPECIFY_FEATURE_DIRECTORY`, naming the feature's
+directory absolutely in the checkout the agent runs in, and `SPECIFY_FEATURE_NO_PERSIST=1`, so
+spec-kit's scripts resolve that feature for this Thread without writing `.specify/feature.json`,
+which every Thread in the checkout would share. Absolute, because spec-kit joins a relative one to
+whatever root it resolves, which a project below the repository's root or a profile's
+`SPECIFY_INIT_DIR` moves. Neither is set where that directory is not a directory in the launch
+checkout, for a container launch, or where the profile names the feature itself.
+
 **An imported Task may be filed as a GitHub issue**, in `tervin-app/src/issues.rs` (spec 001
 US3). It composes each issue from the Task's line in `tasks.md`: the title `[NNN] T###: text`, the line
 verbatim, its phase, its story and that story's Independent Test, `Blocked by #n` for each dependency

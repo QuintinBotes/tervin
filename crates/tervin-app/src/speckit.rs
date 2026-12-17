@@ -203,6 +203,40 @@ pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Resu
     })
 }
 
+/// The two variables a Thread launched on a feature's Task carries (FR-009), or none.
+///
+/// The directory is named absolutely, in the checkout the agent runs in, and only where it is
+/// a directory there and no link on the way: spec-kit takes an absolute value as it is, so
+/// whatever it resolves its own root to (a project below the repository's root, a profile's
+/// `SPECIFY_INIT_DIR`) it is this directory, and `NO_PERSIST` keeps it from being written into
+/// `.specify/feature.json`, which every Thread in that checkout would then share.
+pub(crate) fn launch_env(
+    board: &Board,
+    task: &tervin_work::Task,
+    cwd: &Path,
+) -> Result<Vec<(String, String)>> {
+    let feature = board
+        .speckit_tasks(&task.project_root)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .find(|held| held.task_id == task.id)
+        .and_then(|held| feature_key(&held.feature).map(|key| key.dir));
+    let Some(feature) = feature else {
+        return Ok(Vec::new());
+    };
+    let dir = cwd.join("specs").join(&feature);
+    if CheckedDir::open(cwd, &dir).is_err() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![
+        (
+            "SPECIFY_FEATURE_DIRECTORY".to_string(),
+            dir.display().to_string(),
+        ),
+        ("SPECIFY_FEATURE_NO_PERSIST".to_string(), "1".to_string()),
+    ])
+}
+
 /// A Task the board holds of a feature, with what its issue is composed from.
 pub(crate) struct IssueSource {
     pub task: SpeckitTask,
