@@ -203,3 +203,34 @@ The review closed round 3's P1 (the sole client) and found these, each answered 
 ## Owner questions
 
 None left: Q-A1 and Q-A2 were answered by building what the spec and T031 already decided (round 4).
+
+## Review of the build (round 5) and what was done
+
+The one review of the built diff is in `reviews/round5-build.md` (NO-GO: one P1, seven P2s, two
+P3s). Each finding, and what was done:
+
+1. P1, a watch kept its first judgment: fixed. Each event walks the caller again, as a fresh
+   request would be (`a_watch_ends_once_its_caller_no_longer_descends_from_a_pane`).
+2. P2, the watch's mode check read SQLite on the server's one worker: fixed with 1; the check runs
+   in `spawn_blocking`. No test of its own: a blocked worker has no observable end a test can
+   time without racing.
+3. P2, an Apple event judged on Cocoa's handler with a stalled daemon: bounded. The judgment runs
+   on its own thread and one past a second is refused
+   (`a_stalled_pane_lookup_holds_an_apple_event_only_briefly`). Suspending the script command
+   instead is left as a `shortcut:` in `apple_event_admitted`.
+4. P2, Settings narrower than the host: fixed for a write that took but did not read back, and for
+   another window (re-read on focus) (`a_written_mode_is_drawn_even_when_reading_it_back_fails`,
+   `a_mode_changed_in_another_window_is_drawn_when_this_one_is_focused`). Not done: an unreadable
+   row drawn as `spawned`. The host enforces `spawned` when it cannot read the row, so the row then
+   says what is enforced.
+5. P2, a malformed acting request left no row: fixed
+   (`a_malformed_acting_request_is_refused_and_recorded_with_its_origin`).
+6. P2, a refused hold leaked its waiter: fixed
+   (`a_hold_whose_held_row_cannot_be_written_is_refused_and_leaves_nothing_waiting`).
+7. P2, a narrow pane clipped the attribution: fixed, the name leads and the tooltip carries it
+   (`an_external_status_is_drawn_with_the_actors_name_as_reported`). Not measured at a real width:
+   jsdom lays nothing out.
+8. P2, the bidi marks passed the cleaner: fixed in the shared cleaner, which notices use too
+   (`an_allowed_set_status_is_handed_to_the_window_cleaned_capped_and_attributed`).
+9. P3, a status outliving its pane's session: not done; listed for a later change.
+10. P3, `ctl watch` printing a shutdown sentence after the refusal: not done; listed.
