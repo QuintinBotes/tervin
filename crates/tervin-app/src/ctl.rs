@@ -1228,7 +1228,9 @@ fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -
     let mut reply = (deps.deny)(request_id, &ctx.actor);
     if reply["result"] == "denied" {
         let tool = tool.trim();
-        (deps.resolved)(request_id, if tool.is_empty() { &ctx.actor } else { tool });
+        // A sidecar is announced by the name Tervin gave its nonce, as the audit has it.
+        let attributed = deps.nonces.sidecar.is_some() || tool.is_empty();
+        (deps.resolved)(request_id, if attributed { &ctx.actor } else { tool });
     }
     reply["ok"] = json!(true);
     reply
@@ -2283,10 +2285,20 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             return Some(crate::cli::EXIT_USAGE);
         }
     };
+    let request = with_nonce(request, std::env::var("TERVIN_SIDECAR_TOKEN").ok());
     if request["verb"] == crate::cli::VERB_WATCH {
         return Some(watch::run_client(&request));
     }
     Some(call(&request))
+}
+
+/// Every request from inside a sidecar carries the nonce it was handed, so `tervin ctl send-text`
+/// run by a sidecar is recorded as that sidecar and not as a self-reported `tervin ctl`.
+fn with_nonce(mut request: Value, token: Option<String>) -> Value {
+    if let Some(token) = token.filter(|t| !t.is_empty()) {
+        request["nonce"] = json!(token);
+    }
+    request
 }
 
 /// A refusal with the usage the table renders, shaped as `daemon.rs` shapes one.
@@ -2725,6 +2737,29 @@ mod tests {
             screens: Arc::default(),
         };
         (deps, calls)
+    }
+
+    #[test]
+    fn every_request_from_inside_a_sidecar_carries_its_nonce() {
+        let sent = with_nonce(json!({ "verb": "send-text" }), Some("abc".into()));
+        assert_eq!(sent["nonce"], json!("abc"));
+        assert!(with_nonce(json!({ "verb": "list-panes" }), None).get("nonce").is_none());
+        assert!(with_nonce(json!({ "verb": "list-panes" }), Some(String::new()))
+            .get("nonce")
+            .is_none());
+    }
+
+    #[test]
+    fn a_sidecars_refusal_is_announced_as_the_sidecar_not_its_tool() {
+        let (mut deps, _) = recording();
+        deps.deny = Arc::new(|_, _| json!({ "result": "denied", "command": "ls" }));
+        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        let heard = Arc::clone(&said);
+        deps.resolved = Arc::new(move |_, who| heard.lock().unwrap().push(who.to_string()));
+        deps.nonces = Nonces::new(Arc::new(|token| (token == "live").then(|| "indexer".into())));
+        let attributed = deps.for_nonce(Some("live")).unwrap();
+        super::answer(&attributed, "r1", Some("deny"), "build-helper");
+        assert_eq!(*said.lock().unwrap(), ["sidecar “indexer”"]);
     }
 
     #[test]
