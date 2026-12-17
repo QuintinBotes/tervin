@@ -414,6 +414,8 @@ fn record_write(ledger: &block_engine::Store, root: &Path, intent: &str) {
         cost_json: None,
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     };
     if let Err(e) = ledger.append_run(&run) {
         tracing::warn!("a notes write could not be recorded in the ledger: {e}");

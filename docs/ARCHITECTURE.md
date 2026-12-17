@@ -670,8 +670,9 @@ spawn, so a reader can tell that process from a later one holding the same id: i
 copies of one stored kernel value, which no clock change alters. `None` for a pane the daemon holds
 only the exit of, or whose child it could not read. Version 6 was taken for it (spec 040, Part B): a
 version 6 app on a version 5 daemon would see no child in any pane, which is about the daemon's
-build and not the panes. Nothing in the window reads it yet; its consumer is spec 040's access mode
-(Part A), which is held. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
+build and not the panes. Its consumer is spec 040's access mode (Part A): `tervin-app/src/peer.rs`
+walks a control-socket caller's parent chain to one of these, asking the daemon on a connection of
+its own so a slow answer cannot end the one carrying the panes' bytes. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
 ### A lost connection is not an exit
@@ -716,7 +717,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
-| Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
+| Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
 | Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -761,9 +762,10 @@ rather than matching nothing yet.
 `PRAGMA user_version` rather than in a table of its own, so it is readable before any query runs,
 and upgrades are an ordered seam each migration is added to. A file whose version is *ahead* of this
 build is refused with both numbers named: an older binary reading a newer schema half-works on a
-user's history, which is worse than not opening it. It is at 2 since phase 3 added `runs.task_id`
-and `runs.spec_hash`, and the ledger section below says why those two columns are worth a bump when
-an unseen column usually is not.
+user's history, which is worse than not opening it. It went to 2 when phase 3 added `runs.task_id`
+and `runs.spec_hash`, to 3 for the ledger's recorded end, and to 4 when spec 005 added
+`runs.role_id` and `runs.role_name`; the ledger section below says why sealed columns are worth a
+bump when an unseen column usually is not.
 
 ### A trigger matches where the Block is assembled, not where the bytes arrive
 
@@ -2514,8 +2516,10 @@ The existing `tervin-app/src/work.rs` owns `run_list`, `run_trace` and
 sealed Run, the one Block its optional `block_id` names, and the events its optional
 `thread_id` names. Blocks have no `run_id` column: neither the Thread's other Blocks nor
 a time window can establish that they belong to this Run. No parent chain is followed,
-because this build writes no Run parent relationships; nested timelines and role
-attribution belong to phase 5.
+because this build writes no Run parent relationships; nested timelines belong to phase 5.
+A Run launched under a Role carries it sealed (`role_id`, `role_name`), and the trace says so;
+the Markdown names it only inside the fenced record, never in its prose, because the name is the
+person's own text.
 
 The events are the Thread's observations, not events attributed to this Run. The read
 stops at 1000 SQL rows in insertion order, reports how many rows it read and how many
@@ -2548,8 +2552,11 @@ the bytes of every row ever sealed, and every ledger on every machine then verif
 1. A ledger that reports itself broken is worse than one that never recorded anything. Phase 3 put
 `task_id` and `spec_hash` inside the chain, per spec section 8.3, and the shape that let them in is
 the one any later field has to take: **pushed only where it is present, behind its own name and its
-own byte count.** A row carrying neither produces exactly the bytes it produced before the fields
-existed, which is what keeps every ledger already on disk intact.
+own byte count.** Spec 005's `role_id` and `role_name` took it, after `spec_hash`, so a task
+launch's Role cannot be re-attributed after the fact. A row carrying none of them produces exactly
+the bytes it produced before the fields existed, which is what keeps every ledger already on disk
+intact; `a_ledger_written_at_schema_three_verifies_intact_after_the_upgrade` opens a schema-3 file
+the build before the Role fields wrote (`tests/fixtures/schema/v3.sqlite3`).
 `a_row_carrying_neither_of_phase_threes_fields_seals_as_it_did_before_they_existed` pins that to a
 digest taken from the build before them, and
 `a_ledger_written_before_these_columns_existed_still_verifies` opens a real file that build wrote,
@@ -3223,6 +3230,9 @@ kill-line, because the gate reads one line and the audit records that line: with
 runs the allowed command appended to whatever was already at the prompt, and the record names
 something that never ran. An approval it would need is resolved as a refusal rather than left
 pending, because the caller is a script that will not be there when a person answers.
+Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
+chain walked to the process Tervin started in a pane, and both read again after the walk, so by
+default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
 Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,

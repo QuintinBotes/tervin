@@ -11,7 +11,9 @@ use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Effect, S
 use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
-use super::{audit, audit_pair, error, CtlDeps, PaneRow, WindowAct, SECURE_INPUT_REFUSAL};
+use super::{
+    audit, audit_pair, error, refused_unread, CtlDeps, PaneRow, WindowAct, SECURE_INPUT_REFUSAL,
+};
 
 /// One key `send-key` knows, the bytes a terminal sends for it, and what it does.
 pub struct Key {
@@ -197,17 +199,23 @@ pub(super) fn carry_out(
 /// asked, so it is never put to them or seen in the pending set. The person closing it in the
 /// window is the way to do it without a rule.
 pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) -> Value {
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
-    };
     let action = match &act {
         WindowAct::RenamePane(name)
         | WindowAct::RenameTab(name)
         | WindowAct::GroupTab(name)
-        | WindowAct::Notify(name) => {
+        | WindowAct::Notify(name)
+        | WindowAct::SetStatus(name) => {
             format!("{} {name}", act.verb())
         }
         _ => act.verb().to_string(),
+    };
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return refused_unread(
+            deps,
+            tool,
+            &action,
+            format!("No pane {pane_id} in this window."),
+        );
     };
     let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
     let refuse = |why: String| {
@@ -268,26 +276,53 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
 
 /// `send-key`: the named keys, in order, as one act rated by the key that does the most.
 pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &str) -> Value {
+    // As asked, capped, for the rows of a request refused before it is read: a key name is the
+    // caller's text, and only the first few say what was asked.
+    let asked = format!(
+        "{} {}",
+        crate::cli::VERB_SEND_KEY,
+        names
+            .iter()
+            .take(MOST_KEYS)
+            .map(|n| super::clean(n))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
+        return refused_unread(
+            deps,
+            tool,
+            &asked,
+            format!("No pane {pane_id} in this window."),
+        );
     };
     if names.is_empty() || names.len() > MOST_KEYS {
-        return error(format!(
-            "`{}` takes from one to {MOST_KEYS} keys.",
-            crate::cli::VERB_SEND_KEY
-        ));
+        return refused_unread(
+            deps,
+            tool,
+            &asked,
+            format!(
+                "`{}` takes from one to {MOST_KEYS} keys.",
+                crate::cli::VERB_SEND_KEY
+            ),
+        );
     }
     let mut keys = Vec::with_capacity(names.len());
     for name in names {
         match KEYS.iter().find(|k| k.name.eq_ignore_ascii_case(name)) {
             Some(key) => keys.push(key),
-            // Refused before anything is evaluated, so no audit row: nothing was asked.
             None => {
-                return error(format!(
-                    "`{name}` is not a key `{}` sends. It sends {}.",
-                    crate::cli::VERB_SEND_KEY,
-                    KEYS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")
-                ))
+                return refused_unread(
+                    deps,
+                    tool,
+                    &asked,
+                    format!(
+                        "`{}` is not a key `{}` sends. It sends {}.",
+                        super::clean(name),
+                        crate::cli::VERB_SEND_KEY,
+                        KEYS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")
+                    ),
+                )
             }
         }
     }

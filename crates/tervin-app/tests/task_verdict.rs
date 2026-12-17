@@ -1621,6 +1621,8 @@ fn a_gate_review_names_the_runtime_last_recorded_and_the_current_role() {
             cost_json: None,
             task_id: Some(task.id.clone()),
             spec_hash: None,
+            role_id: None,
+            role_name: None,
         })
         .unwrap();
     let names = HashMap::from([("codex".to_string(), "Codex".to_string())]);

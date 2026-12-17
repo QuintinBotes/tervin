@@ -29,6 +29,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
@@ -159,6 +160,7 @@ function NodeShape({
   "data-slot": string;
   "data-live"?: string;
   className: string;
+  style?: CSSProperties;
 }) {
   const { x, y } = node;
   const r = node.r + grow;
@@ -460,6 +462,9 @@ export function Graph({
                   node={node}
                   data-slot="graph-node-body"
                   data-live={node.state === "running" && !node.flag ? "" : undefined}
+                  // The Role's own colour mixed toward transparent, as the primary's 15% is,
+                  // and never a hex with an alpha pasted on: a three-digit accent would break.
+                  style={node.colour ? { fill: `color-mix(in srgb, ${node.colour} 15%, transparent)` } : undefined}
                   className={cn(
                     "fill-primary/15 stroke-border group-focus-visible:stroke-ring group-focus-visible:[stroke-width:3]",
                     node.state === "running" &&
@@ -468,9 +473,8 @@ export function Graph({
                   )}
                 />
                 {node.glyph && (
-                  // The role's glyph, as its path: the theme has no role hues, so this and the
-                  // word under the node are how a role is told apart. Hidden, because the
-                  // node's name already says the role.
+                  // The role's glyph, as its path, stroked in the Role's own colour where it has
+                  // one. Hidden, because the node's name already says the role.
                   <svg
                     data-slot="graph-node-glyph"
                     data-role={node.glyph}
@@ -481,6 +485,7 @@ export function Graph({
                     height={GLYPH_SIZE}
                     viewBox="0 0 24 24"
                     className="fill-none stroke-foreground [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round]"
+                    style={node.colour ? { stroke: node.colour } : undefined}
                   >
                     <path d={ROLE_ICONS[node.glyph]} />
                   </svg>

@@ -510,6 +510,51 @@ describe("what context is allowed to do to the order", () => {
   });
 });
 
+describe("a Thread's row (spec 005 T023)", () => {
+  it("a_thread_row_names_its_role_as_its_hint", async () => {
+    // The Role the launch recorded on the Thread, as its name; a Thread with none has no hint
+    // rather than a stand-in word, and the row opens that Thread.
+    const view = await openWorkspace();
+    act(() =>
+      useWorkspace.setState({
+        threads: {
+          th_1: { ...waitingThread(), state: "editing", role: { id: "role_t", name: "tester", glyph: "tester", colour: "#4ade80" } },
+          th_2: { ...waitingThread(), id: "th_2", title: "Sweep the cache", state: "editing" },
+        },
+      }),
+    );
+    search(view, "open thread");
+    await waitFor(() => expect(paletteRows(view).some((row) => row.label === "Open Thread, Sweep the cache")).toBe(true));
+    const rows = paletteRows(view);
+    expect(rows.find((row) => row.label === "Open Thread, Rewrite the retry loop")).toEqual({
+      category: "Agents", label: "Open Thread, Rewrite the retry loop", hint: "tester",
+    });
+    expect(rows.find((row) => row.label === "Open Thread, Sweep the cache")!.hint).toBeNull();
+    // A Role filter that would leave the opened Thread out of Agents is cleared.
+    act(() => useWorkspace.setState({ agentsRoleFilter: { id: "role_other", name: "coder" } }));
+    const press = (title: string) => {
+      search(view, "open thread");
+      const row = view.getAllByTestId("palette-result").find((one) => one.textContent?.includes(title))!;
+      fireEvent.mouseEnter(row);
+      fireEvent.click(row);
+    };
+    press("Rewrite the retry loop");
+    expect(useWorkspace.getState().activeThreadId).toBe("th_1");
+    expect(useWorkspace.getState().surface).toBe("agents");
+    expect(useWorkspace.getState().agentsRoleFilter).toBeNull();
+    // A row read back from the database has no events until opened, as the Agents row does it.
+    const opened = vi.fn(() => Promise.resolve());
+    act(() =>
+      useWorkspace.setState((s) => ({
+        openStoredThread: opened,
+        threads: { ...s.threads, th_2: { ...s.threads.th_2!, storedOnly: true } },
+      })),
+    );
+    press("Sweep the cache");
+    expect(opened).toHaveBeenCalledExactlyOnceWith("th_2");
+  });
+});
+
 describe("the empty state", () => {
   it("an_empty_result_types_the_query_at_the_pane_and_sends_no_return", async () => {
     const view = await openWorkspace();

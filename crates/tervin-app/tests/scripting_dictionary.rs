@@ -597,7 +597,14 @@ mod scripting_dictionary {
                     ..Default::default()
                 }),
                 screens: Arc::default(),
+                pane_children: Arc::new(|| Ok(Vec::new())),
+                origin: None,
             };
+            // These calls carry no Apple event and so no sender; the wide mode answers them.
+            // The narrow mode is held by `the_apple_verbs_answer_no_untraced_sender_in_the_default_mode`.
+            deps.store
+                .kv_set(tervin_app::state::ACCESS_MODE_KEY, "same-user")
+                .expect("could not widen the access mode");
             Self { deps, tabs }
         }
 
@@ -674,7 +681,7 @@ mod scripting_dictionary {
             None
         );
         let refused =
-            tervin_app::scripting_new_tab(&door.deps, Some(&inside.display().to_string()))
+            tervin_app::scripting_new_tab(&door.deps, Some(&inside.display().to_string()), None)
                 .expect_err("a script opened a tab with external control off");
         assert_eq!(refused, ctl::SWITCHED_OFF);
         // The sentence is the only thing `osascript` shows, so it has to name the switch
@@ -690,13 +697,13 @@ mod scripting_dictionary {
         // And the same again with the setting written off explicitly, because "off" and
         // "never set" are two states and only one of them was just proven.
         door.switch(false);
-        assert!(tervin_app::scripting_new_tab(&door.deps, None).is_err());
+        assert!(tervin_app::scripting_new_tab(&door.deps, None, None).is_err());
         assert!(door.opened().is_empty());
 
         // On, and the verb is `ctl::open_tab` with its containment rule intact: inside
         // the project is handed to the window, canonicalised, and `/` is not.
         door.switch(true);
-        tervin_app::scripting_new_tab(&door.deps, Some(&inside.display().to_string()))
+        tervin_app::scripting_new_tab(&door.deps, Some(&inside.display().to_string()), None)
             .expect("a switched-on door refused a directory inside the project");
         assert_eq!(
             door.opened(),
@@ -704,7 +711,7 @@ mod scripting_dictionary {
             "the window was handed something other than the directory that was asked for"
         );
 
-        let outside = tervin_app::scripting_new_tab(&door.deps, Some("/"))
+        let outside = tervin_app::scripting_new_tab(&door.deps, Some("/"), None)
             .expect_err("the switch opened the containment rule as well as the door");
         assert!(
             outside.contains("outside the open project"),
@@ -740,8 +747,9 @@ mod scripting_dictionary {
         };
 
         door.switch(false);
-        let refused = tervin_app::scripting_run_workflow(&door.deps, "Cut a release", &recorder)
-            .expect_err("a script reached a workflow with external control off");
+        let refused =
+            tervin_app::scripting_run_workflow(&door.deps, "Cut a release", None, &recorder)
+                .expect_err("a script reached a workflow with external control off");
         assert_eq!(refused, ctl::SWITCHED_OFF);
         assert!(
             asked.lock().unwrap().is_empty(),
@@ -753,8 +761,9 @@ mod scripting_dictionary {
         // exactly as before — the switch is a door in front of the decision, not a
         // second copy of it.
         door.switch(true);
-        let sentence = tervin_app::scripting_run_workflow(&door.deps, "Cut a release", &recorder)
-            .expect("a switched-on door refused a workflow the project holds");
+        let sentence =
+            tervin_app::scripting_run_workflow(&door.deps, "Cut a release", None, &recorder)
+                .expect("a switched-on door refused a workflow the project holds");
         assert!(
             sentence.contains("Nothing was run"),
             "the sentence claims more than asking: {sentence}"
@@ -763,7 +772,7 @@ mod scripting_dictionary {
 
         // A name that matches nothing is still the resolver's refusal and not the
         // switch's, which is what makes the two failures tellable apart in a script.
-        let missing = tervin_app::scripting_run_workflow(&door.deps, "Deploy", &recorder)
+        let missing = tervin_app::scripting_run_workflow(&door.deps, "Deploy", None, &recorder)
             .expect_err("a name the project does not hold resolved to something");
         assert!(
             missing.contains("No workflow named"),
@@ -771,5 +780,96 @@ mod scripting_dictionary {
              resolver's sentence: {missing}"
         );
         assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+
+    /// This test process's audit token, as the kernel stamps it on a socket it connects: the
+    /// same word an Apple event's sender carries.
+    fn this_process_token() -> tervin_app::peer::AuditToken {
+        use std::os::fd::AsRawFd;
+        let (a, _b) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let mut token: tervin_app::peer::AuditToken = [0; 8];
+        let mut len = std::mem::size_of_val(&token) as libc::socklen_t;
+        // SAFETY: `token` is 32 bytes and `len` says so, which is what `LOCAL_PEERTOKEN` writes.
+        let rc = unsafe {
+            libc::getsockopt(
+                a.as_raw_fd(),
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERTOKEN,
+                token.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        assert_eq!(rc, 0, "{}", std::io::Error::last_os_error());
+        token
+    }
+
+    #[test]
+    fn a_stalled_pane_lookup_holds_an_apple_event_only_briefly() {
+        let project = tempfile::tempdir().expect("could not make a project directory");
+        let mut door = Door::at(project.path());
+        door.deps
+            .store
+            .kv_delete(tervin_app::state::ACCESS_MODE_KEY)
+            .expect("could not clear the access mode");
+        door.switch(true);
+        // A daemon that has stopped answering: the list would take its whole patience.
+        door.deps.pane_children = std::sync::Arc::new(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            Ok(Vec::new())
+        });
+        let token = this_process_token();
+        let started = std::time::Instant::now();
+        let refused = tervin_app::scripting_new_tab(&door.deps, None, Some(&token))
+            .expect_err("a sender no one could check opened a tab");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "the event handler waited {:?}",
+            started.elapsed()
+        );
+        assert!(refused.contains("Settings, Bridge"), "{refused}");
+        assert!(door.opened().is_empty());
+    }
+
+    #[test]
+    fn the_apple_verbs_answer_no_untraced_sender_in_the_default_mode() {
+        let project = tempfile::tempdir().expect("could not make a project directory");
+        let mut door = Door::at(project.path());
+        door.deps
+            .store
+            .kv_delete(tervin_app::state::ACCESS_MODE_KEY)
+            .expect("could not clear the access mode");
+        door.switch(true);
+
+        // No sender, and a sender no pane started: neither opens a tab, and each says where
+        // the mode is changed.
+        let token = this_process_token();
+        for sender in [None, Some(&token)] {
+            let refused = tervin_app::scripting_new_tab(&door.deps, None, sender)
+                .expect_err("an untraced sender opened a tab");
+            assert!(refused.contains("started in one of its panes"), "{refused}");
+            assert!(refused.contains("Settings, Bridge"), "{refused}");
+            let recorder = |_: &tervin_app::macos::scripting::FoundWorkflow| {
+                panic!("the window was asked for a workflow")
+            };
+            assert!(
+                tervin_app::scripting_run_workflow(&door.deps, "x", sender, &recorder).is_err()
+            );
+        }
+        assert!(door.opened().is_empty());
+
+        // A sender whose process is a pane's recorded child is answered, and its rows say so.
+        let me = terminal_core::process::read(std::process::id()).expect("this process");
+        door.deps.pane_children =
+            std::sync::Arc::new(move || Ok(vec![("pane-a".into(), Some(me))]));
+        tervin_app::scripting_new_tab(&door.deps, None, Some(&token))
+            .expect("a sender started in a pane was refused");
+        assert_eq!(door.opened().len(), 1);
+        let detail = door
+            .audit()
+            .into_iter()
+            .find(|row| row.phase == "requested" && row.action == "open-tab")
+            .and_then(|row| row.detail)
+            .expect("the requested row carries the origin");
+        assert!(detail.contains("from pane pane-a's process"), "{detail}");
     }
 }

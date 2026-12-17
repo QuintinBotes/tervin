@@ -1128,6 +1128,8 @@ impl PullRequests {
             // read from, and neither is about a press in Review.
             task_id: None,
             spec_hash: None,
+            role_id: None,
+            role_name: None,
         };
         let store = self.store.clone();
         let unrecorded = blocking(move || Ok(store.append_run(&run).err().map(|e| e.to_string())))

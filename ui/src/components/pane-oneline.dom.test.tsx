@@ -830,7 +830,7 @@ describe("one rule for what a pane takes", () => {
       block_id: null,
       cost_json: null,
       task_id: null,
-      spec_hash: null,
+      spec_hash: null, role_id: null, role_name: null,
       seq,
       prev_hash: "0".repeat(64),
       hash: String(seq).repeat(64),

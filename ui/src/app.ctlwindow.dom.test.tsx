@@ -199,4 +199,30 @@ describe("a pane or tab verb from outside", () => {
     await fromTheHost("close-tab", "backend-nowhere");
     expect(useWorkspace.getState().tabs).toBe(before);
   });
+
+  it("an_external_status_is_drawn_with_the_actors_name_as_reported", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    const notices = useWorkspace.getState().notices.length;
+    await fromTheHost("set-status", secondBackend, "building");
+    expect(useWorkspace.getState().panes[second]?.externalStatus).toEqual({
+      actor: "external tool “agent-x”",
+      text: "building",
+    });
+    // A status is not something done to the person's window: no notice for each one.
+    expect(useWorkspace.getState().notices.length).toBe(notices);
+    await fromTheHost("focus-pane", secondBackend);
+    const drawn = document.querySelector(
+      `[data-pane-id="${second}"] [data-testid="pane-head-external-status"]`,
+    ) ?? document.querySelector('[data-testid="pane-head-external-status"]');
+    expect(drawn?.textContent).toContain("building");
+    // In the program's words and under its own name, never as Tervin's. The name comes first,
+    // so a narrow pane that clips the line clips the claim and never the attribution.
+    expect(drawn?.textContent?.startsWith("reported by external tool “agent-x”")).toBe(true);
+    expect(drawn?.getAttribute("title")).toContain("reported by external tool “agent-x”");
+
+    await fromTheHost("set-status", secondBackend, "");
+    expect(useWorkspace.getState().panes[second]?.externalStatus).toBeUndefined();
+    expect(document.querySelector('[data-testid="pane-head-external-status"]')).toBeNull();
+  });
 });
