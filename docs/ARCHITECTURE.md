@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 36 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -768,6 +768,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project triggers | — | not stable | `block-engine/src/workspace_dir.rs` trigger reader tests |
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
+| Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
 
 ## Blocks
 
@@ -1146,6 +1147,12 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
+The app-server also relays MCP elicitation. Tervin keeps the raw question and emits
+`form.requested` for a flat form a window can draw. The window receives `thread://form` and
+returns the answer through `thread_form_answer` using the adapter's form id. Only the question
+is recorded. Waiting runs off the protocol reader, and Stop and a press share the same lock
+so only one reply reaches Codex. This path has been exercised with the fixture peer only.
+
 Usage (spec 011) reads cost snapshots already loaded in the window. Codex exec reads the
 `usage` object on `turn.completed`, which is scoped to one turn. Codex app-server reads
 `thread/tokenUsage/updated` at `tokenUsage.total`, the thread's running count. The adapter
@@ -1432,6 +1439,18 @@ reference and has not been observed from this machine.
 sends nothing and spawns nothing: the endpoints come from the discovery the window last asked for,
 cached on `AppState`, a CLI from a lookup that never starts a login shell, and a variable from
 Tervin's own environment by name and presence. No field on the wire can hold a key.
+
+### A host's plugins are what the host says
+
+`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from `claude plugin list --json` and
+`codex plugin list --json`, with `claude plugin marketplace list --json` for where a Claude
+marketplace came from (spec 004). A row exists because a host listed the plugin and each cell names
+the host it came from; Tervin infers nothing from a cache or a marketplace folder. Each list is
+bounded by `HOST_LIST_TIMEOUT` and the hosts are read side by side. A skill is a directory name
+under the `skills/` of the install path a host reports, and nothing under it is opened. Nothing in
+it writes: installing on a host is `ui/src/lib/hostinstall.ts` composing a sequence the person
+reads in full and runs through the steprunner, and `hostinstall.scan.test.ts` holds that no other
+file names a host's install verb. Muse's half waits until Muse is installed.
 
 ### The hook client is the same binary
 
@@ -1851,6 +1870,25 @@ one appears. The scan is a tripwire rather than a capability boundary, because i
 spellings; its positive half is the stronger one: every open in `workspace_dir.rs` goes through
 `open_read_only`, whose flags are fixed read-only and non-blocking, and an opening call or a flag
 set anywhere else in the shipped file fails the test (spec 051, T039).
+
+`.tervin/sidecars.toml`, `Member::Sidecars` (spec 041), is read by `block-engine/src/sidecar_file.rs`
+into rows of `name`, `command`, `args`, `cwd` and `restart`, inside the listing and the shared digest
+like `triggers.toml`, so consent to `.tervin/` is consent to each sidecar's whole command line and a
+pull that changes a byte makes it stale. The file is unusable whole when a row is: a repeated name, a
+`cwd` that is not lexically inside the project, an unknown `restart`, or a control or direction
+character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
+`tervin-app`'s.
+
+`tervin-app/src/sidecar.rs` is the only place a declared sidecar becomes a process, on a person's
+press in Settings and only when consent is `Given` for the digest the declaration was read at,
+external control is on, and Tervin Rules allowed its command line as `sidecar “<name>”` (a hold is
+put on the approval sheet, once only). Files inside the project that the command line names are
+hashed and shown, and Start carries the hashes back, so a press starts the bytes it was about. While
+it runs the same checks are read again every two seconds against what it was started for; a change
+stops it and says which. It runs in a process group of its own with a fresh 32-byte nonce in
+`TERVIN_SIDECAR_TOKEN`, keeps 64 KiB of what it prints, restarts on failure from 1 s doubling to
+60 s, stops after five failures in ten minutes, and seals one Run per run as `Actor::Sidecar`. A
+restart asks Rules with `preview` and holds nothing. Project close and quit end every group.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -2369,6 +2407,26 @@ switched off is deleted rather than kept, with `secure_delete` on.
 per project, and `tervin-app/src/knowledge.rs` asks it before the walk is read, again before each
 file, and once more under the write lock before the run commits, so a switch turned off mid-run
 keeps nothing. A run reuses the bounded walk's snapshot and does not follow a link at any step.
+
+**A project's agent Threads join its search only on a switch of their own**
+(`knowledge.transcripts.<root>`). A reindex then reads each Thread filed under the project's folder
+name, its prompts, its replies that are not reasoning and its Blocks' output, into rows that carry
+the Thread's id. `file-index` takes them as text and gains no dependency on `block-engine`. The
+window's search finds them; `tervin mcp` never serves one, and none is sent to an embedder.
+
+**Meaning, from an embedder the person chose for the project.** `agent-runtime/src/local/embeddings.rs`
+is the one route that sends a project's file text: `POST /v1/embeddings` with the model id and the
+passages, to the embedder saved under `knowledge.embedder.<root>`. One on this machine is asked once
+chosen. One chosen as remote, whatever its address, is asked only while the top-level folders the
+index holds are the folders the person saw listed and said yes to; a folder that appears later stops
+every request, the query's included, until they say yes again. A reindex embeds the passages with no
+vector from that model, a request at a time, and stops at the first that fails; nothing is retried.
+`file-index/src/vectors.rs` keeps one vector per passage as a `BLOB` and scans them by cosine in Rust,
+no extension, and `file-index/src/fusion.rs` fuses the words' and the vectors' lists by reciprocal
+rank at k = 60. A search answers `fused` only after the embedder answered its query, and `fts` with
+the reason otherwise. `embeddings` and `vectors` are `CapabilityLevel`s: `Supported` only after an
+answer was observed. `knowledge.sqlite3` is at version 2, which added the vectors and the column
+that marks a transcript; a version 1 file is brought forward in place.
 
 ## Tervin as an MCP client, of one server
 

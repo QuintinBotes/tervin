@@ -42,8 +42,10 @@
 )]
 
 pub mod chunk;
+pub mod fusion;
 pub mod fuzzy;
 pub mod store;
+pub mod vectors;
 
 pub use fuzzy::{rank, score, Match};
 

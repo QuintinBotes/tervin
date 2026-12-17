@@ -44,7 +44,8 @@
 //! [`Wider`] is the table of everything a reader could be shown beyond the floor. Three
 //! entries have a switch and are off; three have no code path at all and report
 //! themselves as not built; and a pane's screen is served `per attach`, one read each time
-//! the person attaches that pane, which is the user attaching it in CLAUDE.md's words. A caller can ask for the table — `tervin ctl disclosure` —
+//! the person attaches that pane. A sidecar form answer goes only to the launch that asked,
+//! each time the person submits one. A caller can ask for the table — `tervin ctl disclosure` —
 //! so a script is told what it is not being shown and why, rather than reading a short
 //! answer as a complete one.
 
@@ -59,10 +60,10 @@ use tervin_core::{EventPayload, Link, TervinEvent, ThreadId};
 
 /// One thing Tervin could hand outside beyond the structured floor.
 ///
-/// A table rather than six loose booleans, so the surface that reports what a reader is
+/// A table rather than loose booleans, so the surface that reports what a reader is
 /// not being shown reads the same list the code that decides consults. The three with a
 /// key are switches; three without are entries whose whole content is the sentence saying
-/// Tervin will not do this, and [`Wider::Screen`] is decided by the person each time.
+/// Tervin will not do this. Screens and form answers are decided by the person each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Wider {
@@ -81,6 +82,8 @@ pub enum Wider {
     /// A pane's screen, served one read at a time when the person attaches that pane (spec 040
     /// T028). Neither a switch nor refused: the person's attach is the consent, each time.
     Screen,
+    /// What the person submitted to a particular sidecar (spec 041 FR-010).
+    FormAnswer,
 }
 
 impl Wider {
@@ -93,6 +96,7 @@ impl Wider {
         Wider::FileContents,
         Wider::Environment,
         Wider::Screen,
+        Wider::FormAnswer,
     ];
 
     /// The three with no code path behind them, in this build or any planned one.
@@ -115,7 +119,11 @@ impl Wider {
             Self::PromptText => Some("disclosure.prompt_text"),
             Self::AgentMessages => Some("disclosure.agent_messages"),
             Self::PlanDocument => Some("disclosure.plan_document"),
-            Self::CommandOutput | Self::FileContents | Self::Environment | Self::Screen => None,
+            Self::CommandOutput
+            | Self::FileContents
+            | Self::Environment
+            | Self::Screen
+            | Self::FormAnswer => None,
         }
     }
 
@@ -139,6 +147,9 @@ impl Wider {
                 "A pane's screen as you saw it, without the scrollback, for one read within five \
                  minutes of you attaching that pane from its menu."
             }
+            Self::FormAnswer => {
+                "The values you submit to a sidecar form, only to the launch that asked for it."
+            }
         }
     }
 
@@ -149,6 +160,8 @@ impl Wider {
             "not built"
         } else if *self == Self::Screen {
             "per attach"
+        } else if *self == Self::FormAnswer {
+            "per form"
         } else if disclosure.allows(*self) {
             "on"
         } else {
@@ -229,6 +242,19 @@ impl Disclosure {
             "serves": SERVES,
             "widenings": widenings,
         })
+    }
+}
+
+/// `read-form` serves values only for a submitted answer, after the launch has been matched.
+pub(crate) fn form_row(answer: Option<&crate::sidecar::FormAnswer>) -> Value {
+    use crate::sidecar::FormAnswer;
+    match answer {
+        None => json!({ "ok": true, "state": "pending" }),
+        Some(FormAnswer::Answered(values)) => {
+            json!({ "ok": true, "state": "answered", "values": values })
+        }
+        Some(FormAnswer::Declined) => json!({ "ok": true, "state": "declined" }),
+        Some(FormAnswer::Cancelled) => json!({ "ok": true, "state": "cancelled" }),
     }
 }
 
@@ -740,9 +766,13 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             ..
         } => json!({
             "severity": severity,
-            // The compiler's own sentence, which is a fact about the code and not a copy
-            // of it. It is what a reader asking "what went wrong" came for.
-            "message": message,
+            // A refused form names the server and field in the host's words. Keep
+            // those behind the same switch as the fields of a form we can draw.
+            "message": if source.as_deref() == Some("codex/mcp") && !disclosure.allows(Wider::AgentMessages) {
+                withheld(message, Wider::AgentMessages)
+            } else {
+                json!(message)
+            },
             "path": path,
             "line": line,
             "source": source,
@@ -862,6 +892,23 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "snapshot_built_at": snapshot_built_at,
             "from_thread": from_thread,
         }),
+
+        // The server, labels and choices can repeat the prompt just as the question can.
+        EventPayload::FormRequested {
+            form_id,
+            server,
+            message,
+            fields,
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "server": server, "message": message, "fields": fields })
+            } else {
+                withheld(message, Wider::AgentMessages)
+            };
+            row["form_id"] = json!(form_id);
+            row["field_count"] = json!(fields.len());
+            row
+        }
 
         // A question is the agent's words and its answer a choice among them, so both are
         // governed as the agent's messages are; the id, the count and the ending are facts
@@ -1150,6 +1197,33 @@ mod tests {
     fn served(disclosure: &Disclosure, payload: EventPayload) -> Value {
         let event = TervinEvent::new(tervin_core::AgentIdentity::tervin(), "summary", payload);
         event_row(disclosure, &event)
+    }
+
+    #[test]
+    fn a_relayed_forms_words_and_choices_are_held_with_agent_messages() {
+        let form = EventPayload::FormRequested {
+            form_id: "one".into(),
+            server: "private server".into(),
+            message: "private question".into(),
+            fields: vec![tervin_core::events::FormField {
+                name: "private field".into(),
+                label: None,
+                kind: tervin_core::events::FormFieldKind::OneOf {
+                    options: vec!["private choice".into()],
+                },
+                required: false,
+            }],
+        };
+        let row = served(&Disclosure::floor(), form.clone());
+        assert_eq!(row["kind"], "form.requested");
+        assert_eq!(row["detail"]["field_count"], 1);
+        assert!(!row.to_string().contains("private"));
+        let mut wide = Disclosure::floor();
+        wide.wider.insert("disclosure.agent_messages");
+        assert_eq!(
+            served(&wide, form)["detail"]["fields"][0]["options"][0],
+            "private choice"
+        );
     }
 
     #[test]

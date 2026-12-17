@@ -2803,6 +2803,86 @@ pub async fn proofmesh_freshness(
     .await
 }
 
+/// The open project's sidecars, each with where it stands and what it waits on (spec 041).
+#[tauri::command]
+pub async fn sidecar_list(state: State<'_, Arc<AppState>>) -> Result<crate::sidecar::SidecarList> {
+    let app = Arc::clone(&state);
+    // A `.tervin/` walk, a hash of each file a command line names and a database read.
+    blocking(move || Ok(crate::sidecar::list(&app))).await
+}
+
+/// Start a sidecar on the person's press, for exactly what `shown` says the row showed: the
+/// project, the `.tervin/` digest and the repository files. Returns at once; a hold waits on the
+/// approval sheet.
+#[tauri::command]
+pub async fn sidecar_start(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    shown: crate::sidecar::Shown,
+) -> Result<crate::sidecar::Started> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::sidecar::start(&app, &name, &shown).map_err(|e| CommandError::new("sidecar", e))
+    })
+    .await
+}
+
+/// Stop a sidecar of the open project.
+#[tauri::command]
+pub async fn sidecar_stop(state: State<'_, Arc<AppState>>, name: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::sidecar::stop(&app, &name);
+        Ok(())
+    })
+    .await
+}
+
+/// What a sidecar of the open project printed, kept in its 64 KiB ring, as its own words.
+#[tauri::command]
+pub async fn sidecar_log(state: State<'_, Arc<AppState>>, name: String) -> Result<Option<String>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::log(&app, &name))).await
+}
+
+/// What the window should draw before the next contribution event arrives.
+#[tauri::command]
+pub async fn sidecar_contributions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::sidecar::Group>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::contributions(&app))).await
+}
+
+/// A press answers only the form that was on the sheet, even if its sidecar restarted.
+#[tauri::command]
+pub async fn form_answer(
+    state: State<'_, Arc<AppState>>,
+    sidecar: String,
+    form_id: String,
+    answer: crate::sidecar::FormAnswer,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::sidecar::answer_form(&app, &sidecar, &form_id, answer)
+            .map_err(|e| CommandError::new("sidecar", e))
+    })
+    .await
+}
+
+/// The host is waiting on this id alone. The window never supplies a destination.
+#[tauri::command]
+pub fn thread_form_answer(
+    state: State<'_, Arc<AppState>>,
+    form_id: String,
+    answer: agent_runtime::runtime::FormReply,
+) -> Result<()> {
+    state
+        .thread_forms
+        .answer(&form_id, answer)
+        .map_err(|e| CommandError::new("thread_form", e))
+}
+
 /// Start `proofmesh watch` for the open project, on the person's press (#343). The project is
 /// the one open in Tervin, never a path the window names: `expected` is the project the window
 /// showed the row for, compared and never used, so a press is refused once the project moved.
@@ -5217,6 +5297,15 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
     })
 }
 
+/// Settings, Agent tools: what each agent host says it has installed (spec 004, US3).
+///
+/// Writes nothing and reads no file contents: two `list --json` commands per host, each
+/// bounded by `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
+#[tauri::command]
+pub async fn host_plugins() -> Result<crate::host_plugins::HostPlugins> {
+    blocking(|| Ok(crate::host_plugins::read())).await
+}
+
 /// Settings, Model providers: one row per provider (spec 009).
 ///
 /// Sends nothing and starts no process: the endpoints are the discovery `agents_discovery`
@@ -6532,7 +6621,16 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     let _verdict = lock.verdicts.lock().await;
     let id = tervin_core::ThreadId::from(thread_id);
     // Through the snapshots, so a packet prepared from this Thread goes with it.
-    blocking(move || Ok(state.handoff_snapshots.forget_thread(&state.store, &id)?)).await
+    blocking(move || {
+        let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
+        crate::knowledge::forget_transcript(
+            &state.indexing_text,
+            &tervin_core::paths::knowledge_db(),
+            Some(id.as_str()),
+        );
+        Ok(forgotten)
+    })
+    .await
 }
 
 /// Forget every Thread. Returns how many events were removed.
@@ -6543,7 +6641,16 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let state = state.inner().clone();
     let lock = state.clone();
     let _verdict = lock.verdicts.lock().await;
-    blocking(move || Ok(state.handoff_snapshots.forget_all(&state.store)?)).await
+    blocking(move || {
+        let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
+        crate::knowledge::forget_transcript(
+            &state.indexing_text,
+            &tervin_core::paths::knowledge_db(),
+            None,
+        );
+        Ok(forgotten)
+    })
+    .await
 }
 
 /// The Threads this project has run, most recently touched first.
@@ -10971,6 +11078,12 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "rules_project_answer",
     ),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
+    (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
+    (
+        crate::knowledge::TRANSCRIPTS_PREFIX,
+        "knowledge_settings_save",
+    ),
+    (crate::knowledge::ANSWERED_PREFIX, "knowledge_search"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
@@ -11494,6 +11607,8 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     *state.project_root.lock() = path.to_path_buf();
     // A watch belongs to the project it was started for (#343).
     state.proofmesh_watch.keep_only(path);
+    // And so do sidecars (spec 041).
+    state.sidecars.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store
@@ -12698,6 +12813,18 @@ fn workspace_view(
                             .collect();
                         (None, Vec::new(), None)
                     }
+                    // Each sidecar's whole command line, as Tervin Rules will read it: consent
+                    // to `.tervin/` is consent to the program and its arguments (spec 041).
+                    block_engine::Document::Sidecars(rows) => (
+                        None,
+                        rows.iter()
+                            .map(|r| WorkspaceCommand {
+                                name: Some(r.name.clone()),
+                                command: r.command_line(),
+                            })
+                            .collect(),
+                        None,
+                    ),
                 };
                 WorkspaceEntry {
                     path: relative(&e.path),

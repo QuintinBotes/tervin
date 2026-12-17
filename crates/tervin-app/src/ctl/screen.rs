@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, ControlEffect, Decision, Subject};
+use rules_engine::{ActionKind, ApprovalOutcome, ControlEffect, Decision, Subject};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -96,7 +96,7 @@ pub(super) fn read(deps: &CtlDeps, pane_id: &str, tool: &str) -> Value {
         return error(format!("No pane {pane_id} in this window."));
     };
     let action = crate::cli::VERB_READ_SCREEN;
-    let ctx = ActionContext::external(tool, pane.cwd.clone());
+    let ctx = deps.context(tool, pane.cwd.clone());
     // Spent whatever the answer: one attach is one request.
     let attached = deps.screens.take(pane_id);
     let refuse = |why: &str| {

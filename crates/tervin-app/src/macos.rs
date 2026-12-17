@@ -2326,6 +2326,16 @@ pub mod notify {
 
         /// [`clean`], for a place with room for more than a banner has.
         pub fn clean_to(text: &str, longest: usize) -> String {
+            let joined = clean_text(text);
+            if joined.chars().count() > longest {
+                joined.chars().take(longest).collect::<String>() + "…"
+            } else {
+                joined
+            }
+        }
+
+        /// Clean before measuring. A sidecar contribution over its limit must be refused whole.
+        pub(crate) fn clean_text(text: &str) -> String {
             let kept: String = text
                 .chars()
                 .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -2341,12 +2351,7 @@ pub mod notify {
                         )
                 })
                 .collect();
-            let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-            if joined.chars().count() > longest {
-                joined.chars().take(longest).collect::<String>() + "…"
-            } else {
-                joined
-            }
+            kept.split_whitespace().collect::<Vec<_>>().join(" ")
         }
 
         /// The banner for one program notification from `pane`, which sits at `place`.

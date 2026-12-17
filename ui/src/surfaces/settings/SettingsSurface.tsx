@@ -42,6 +42,7 @@ import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from ".
 import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
+import { SidecarsSection } from "./sidecars";
 import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
 import { ChecksSection } from "./checks";
@@ -54,6 +55,7 @@ import { NotificationContext, NotificationMatrix, useNotificationSettings } from
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
+import { HostPluginRows } from "./hostplugins";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
@@ -115,6 +117,8 @@ function GroupBody({ id }: { id: string }) {
       return <ConnectionsPanel editing />;
     case "ledger":
       return <LedgerSection />;
+    case "sidecars":
+      return <SidecarsSection key={projectRoot} />;
     case "macos":
       // The capability rows. The Notification Center rows are under Notifications, so no
       // row is listed in two places.
@@ -569,7 +573,12 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "readouts":
       return <ReadoutRows />;
     case "agentTools":
-      return <AgentTools />;
+      return (
+        <>
+          <AgentTools />
+          <HostPluginRows />
+        </>
+      );
     case "advanced":
       return (
         <>

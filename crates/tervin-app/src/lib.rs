@@ -39,6 +39,7 @@ pub mod disclosure;
 pub mod drive;
 pub mod gates;
 pub mod handoff_snapshots;
+pub mod host_plugins;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
@@ -67,6 +68,7 @@ pub mod recorder;
 pub mod review_git;
 pub mod route_cli;
 pub mod settings_file;
+pub mod sidecar;
 mod sleepy_mode;
 pub mod speckit;
 pub mod state;
@@ -1218,6 +1220,20 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
 
+            // Ask in one workspace only. Stop or expiry withdraws the same sheet
+            // even if the person has since moved to another window.
+            let forms = handle.clone();
+            ctl_state.thread_forms.show_with(Box::new(move |request| {
+                let window = window::front_workspace(&forms);
+                forms.get_webview_window(&window)?;
+                forms.emit_to(&window, "thread://form", request).ok()?;
+                let id = request.form_id.clone();
+                let forms = forms.clone();
+                Some(Box::new(move || {
+                    let _ = forms.emit_to(window, "thread://form-closed", id);
+                }))
+            }));
+
             // The external control socket, exactly when the stored setting says on —
             // which a fresh profile never does. Started here rather than in
             // `AppState::with_terminals` because `open-tab` needs a window to hand
@@ -1233,6 +1249,15 @@ pub fn run() -> anyhow::Result<()> {
                 handle.clone(),
                 ctl_state.store.clone(),
             ));
+            // A held sidecar launch goes on the approval sheet, and contributions to the
+            // window, through the same events the socket uses (spec 041).
+            {
+                use tauri::Emitter;
+                let tell = handle.clone();
+                ctl_state.sidecars.set_tell(Arc::new(move |event, payload| {
+                    let _ = tell.emit(event, payload);
+                }));
+            }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",
@@ -1323,6 +1348,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::proofmesh_reach,
             commands::proofmesh_freshness,
             commands::proofmesh_watch_start,
+            commands::sidecar_list,
+            commands::sidecar_start,
+            commands::sidecar_stop,
+            commands::sidecar_log,
+            commands::sidecar_contributions,
+            commands::form_answer,
+            commands::thread_form_answer,
             commands::proofmesh_watch_stop,
             commands::proofmesh_recipe,
             commands::proofmesh_recipe_run,
@@ -1365,6 +1397,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::agents_overview,
             commands::runtime_read_models,
             commands::agents_discovery,
+            commands::host_plugins,
             commands::providers_status,
             commands::provider_test,
             commands::agents_unclassified,
@@ -1586,6 +1619,7 @@ pub fn run() -> anyhow::Result<()> {
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
             link_state.proofmesh_watch.stop_all();
+            link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.

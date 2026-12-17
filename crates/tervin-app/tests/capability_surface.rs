@@ -1063,3 +1063,87 @@ async fn only_a_model_endpoint_carries_an_endpoint_observation() {
         );
     }
 }
+
+#[test]
+fn every_knowledge_capability_absent_says_why() {
+    // `embeddings` and `vectors` (spec 014) are drawn as the Knowledge rows' sub, so each
+    // state a project's search can be in is walked, and each answer short of `Supported` must
+    // carry its sentence. `Unknown` says nothing, so it is never one of them.
+    use tervin_app::knowledge::{
+        index_text, save_settings, status, Embedder, Indexing, KnowledgeSettings,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("proj");
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(root.join("docs/a.md"), "walrus\n").unwrap();
+    let db = dir.path().join("knowledge.sqlite3");
+    let settings = block_engine::Store::open_in_memory().unwrap();
+    let (tasks, indexing) = (tervin_app::tasks::Tasks::new(), Indexing::default());
+    let project = root.display().to_string();
+    let save = |embedder: Option<Embedder>| {
+        let chosen = KnowledgeSettings {
+            on: Some(true),
+            transcripts: None,
+            embedder: Some(embedder),
+        };
+        save_settings(&settings, &indexing, &db, &project, &chosen).unwrap();
+    };
+    // Nothing listens here: a port taken and let go.
+    let gone = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let nobody = Embedder {
+        url: format!("http://{gone}/v1"),
+        model: "m".into(),
+        key_var: None,
+        remote: false,
+        folders: Vec::new(),
+    };
+
+    let mut seen = Vec::new();
+    seen.push(("switched off", status(&settings, &db, &root)));
+    save(None);
+    seen.push(("on and never indexed", status(&settings, &db, &root)));
+    index_text(&settings, &tasks, &indexing, &db, &root).unwrap();
+    seen.push(("no embedder", status(&settings, &db, &root)));
+    save(Some(nobody.clone()));
+    seen.push(("chosen and not asked", status(&settings, &db, &root)));
+    index_text(&settings, &tasks, &indexing, &db, &root).unwrap();
+    seen.push(("chosen and not answering", status(&settings, &db, &root)));
+    let stale = Embedder {
+        remote: true,
+        folders: vec!["src".into()],
+        ..nobody
+    };
+    save(Some(stale));
+    seen.push(("remote with other folders", status(&settings, &db, &root)));
+
+    for (state, shown) in &seen {
+        for (name, level) in [
+            ("embeddings", &shown.embeddings),
+            ("vectors", &shown.vectors),
+        ] {
+            match level {
+                CapabilityLevel::Supported => {}
+                CapabilityLevel::Unsupported { reason } => {
+                    assert!(
+                        !reason.trim().is_empty(),
+                        "{state}: {name} unsupported, no reason"
+                    )
+                }
+                CapabilityLevel::Partial { note } => {
+                    assert!(!note.trim().is_empty(), "{state}: {name} partial, no note")
+                }
+                CapabilityLevel::Unknown => {
+                    panic!("{state}: {name} is Unknown, which says nothing")
+                }
+            }
+        }
+    }
+    assert!(
+        matches!(&seen[4].1.embeddings, CapabilityLevel::Partial { note } if note.contains("Nothing is answering")),
+        "{:?}",
+        seen[4].1.embeddings
+    );
+}

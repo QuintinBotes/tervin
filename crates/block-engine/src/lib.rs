@@ -40,6 +40,7 @@ pub mod parse;
 pub mod query;
 pub mod run;
 pub mod saved;
+pub mod sidecar_file;
 pub mod spec_file;
 pub mod speckit;
 pub mod store;
