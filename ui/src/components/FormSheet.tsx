@@ -3,8 +3,9 @@
  *
  * The name is the one Tervin gave the sidecar's nonce, passed in by the caller; the payload only
  * supplies the title and flat fields of five primitive kinds, which the host has already checked
- * and cleaned. What the person typed goes back to that sidecar alone. No field is a password
- * field, and the sheet says not to type one.
+ * and cleaned. What the person typed goes back to that sidecar alone, and only what they typed:
+ * a field they did not touch is left out rather than sent as a default they never chose. No
+ * field is a password field, and the sheet says not to type one.
  */
 
 import { useState } from "react";
@@ -14,10 +15,13 @@ import { t } from "../lib/strings";
 
 type Value = string | number | boolean;
 
-function initial(field: api.SidecarFormField): Value | undefined {
-  if (field.type === "boolean") return false;
-  if (field.type === "one-of") return field.options?.[0];
-  return undefined;
+/** A number field's text as the person typed it, read without changing its meaning. */
+function readNumber(field: api.SidecarFormField, raw: string): number | undefined | "invalid" {
+  if (raw.trim() === "") return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return "invalid";
+  if (field.type === "integer" && !Number.isInteger(n)) return "invalid";
+  return n;
 }
 
 export function FormSheet({
@@ -33,9 +37,8 @@ export function FormSheet({
   /** Where the answer goes; a sidecar's form by default. */
   send?: (reply: api.FormReply) => Promise<void>;
 }) {
-  const [values, setValues] = useState<Record<string, Value | undefined>>(() =>
-    Object.fromEntries(form.fields.map((f) => [f.name, initial(f)])),
-  );
+  const [values, setValues] = useState<Record<string, Value | undefined>>({});
+  const [raw, setRaw] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<string | null>(null);
 
   const send = (answer: api.FormReply) =>
@@ -43,7 +46,23 @@ export function FormSheet({
 
   const submit = () => {
     const typed: Record<string, Value> = {};
-    for (const [name, value] of Object.entries(values)) if (value !== undefined) typed[name] = value;
+    for (const field of form.fields) {
+      const label = field.label ?? field.name;
+      if (field.type === "number" || field.type === "integer") {
+        const number = readNumber(field, raw[field.name] ?? "");
+        if (number === "invalid") {
+          setFailed(t(field.type === "integer" ? "form.whole" : "form.number", { label }));
+          return;
+        }
+        if (number !== undefined) typed[field.name] = number;
+      } else if (values[field.name] !== undefined) {
+        typed[field.name] = values[field.name]!;
+      }
+      if (field.required && typed[field.name] === undefined) {
+        setFailed(t("form.required", { label }));
+        return;
+      }
+    }
     void send({ state: "answered", values: typed });
   };
 
@@ -55,7 +74,7 @@ export function FormSheet({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="flex flex-col gap-3 rounded-lg border bg-popover p-4 text-sm text-popover-foreground"
+      className="flex max-h-[80vh] flex-col gap-3 overflow-auto rounded-lg border bg-popover p-4 text-sm text-popover-foreground"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
@@ -66,18 +85,26 @@ export function FormSheet({
       <h2 className="font-medium">{title}</h2>
       <p>{form.title}</p>
       <p>{t("form.no_password", { name: sidecar })}</p>
-      {form.fields.map((field) => {
+      {form.fields.map((field, i) => {
         const label = field.label ?? field.name;
         const id = `form-${form.form_id}-${field.name}`;
         const value = values[field.name];
         return (
           <label key={field.name} htmlFor={id} className="flex flex-col gap-1">
-            <span>{label}</span>
+            <span>
+              {label}
+              {field.required && ` ${t("form.requiredMark")}`}
+            </span>
             {field.type === "boolean" ? (
               <input id={id} type="checkbox" checked={value === true} onChange={(e) => set(field.name, e.target.checked)} />
             ) : field.type === "one-of" ? (
-              <select id={id} value={String(value ?? "")} onChange={(e) => set(field.name, e.target.value)}>
-                {(field.options ?? []).map((o) => (
+              <select
+                id={id}
+                value={value === undefined ? "" : String(value)}
+                onChange={(e) => set(field.name, e.target.value === "" ? undefined : e.target.value)}
+              >
+                <option value="">{t("form.choose")}</option>
+                {field.options.map((o) => (
                   <option key={o} value={o}>
                     {o}
                   </option>
@@ -87,23 +114,18 @@ export function FormSheet({
               <input
                 id={id}
                 type="text"
-                autoFocus={field === form.fields[0]}
                 autoComplete="off"
+                autoFocus={i === 0}
                 value={String(value ?? "")}
-                onChange={(e) => set(field.name, e.target.value)}
+                onChange={(e) => set(field.name, e.target.value === "" ? undefined : e.target.value)}
               />
             ) : (
               <input
                 id={id}
                 type="number"
                 step={field.type === "integer" ? 1 : "any"}
-                value={value === undefined ? "" : String(value)}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === "") return set(field.name, undefined);
-                  const n = field.type === "integer" ? Number.parseInt(raw, 10) : Number(raw);
-                  set(field.name, Number.isFinite(n) ? n : undefined);
-                }}
+                value={raw[field.name] ?? ""}
+                onChange={(e) => setRaw((r) => ({ ...r, [field.name]: e.target.value }))}
               />
             )}
           </label>

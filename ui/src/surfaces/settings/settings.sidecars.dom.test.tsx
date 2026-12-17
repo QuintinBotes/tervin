@@ -124,3 +124,22 @@ describe("Sidecars in Settings", () => {
     expect(view.queryByRole("button", { name: /Start/ })).toBeNull();
   });
 });
+
+describe("review round 2", () => {
+  it("reads_the_rows_again_while_the_group_is_open", async () => {
+    vi.useFakeTimers();
+    try {
+      const listed = vi.spyOn(api, "sidecarList").mockResolvedValue(list([row()]));
+      await act(async () => {
+        render(<SidecarsSection />);
+      });
+      const first = listed.mock.calls.length;
+      await act(async () => {
+        vi.advanceTimersByTime(2100);
+      });
+      expect(listed.mock.calls.length).toBeGreaterThan(first);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

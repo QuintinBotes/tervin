@@ -28,6 +28,12 @@ function statusLine(name: string, status: NonNullable<api.SidecarGroup["status"]
 export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
   const [open, setOpen] = useState<{ sidecar: string; form: api.SidecarForm } | null>(null);
   const label = t("contributions.title");
+  // A sheet is drawn only while its form is still pending: an exit or an answer withdraws it.
+  const shown =
+    open &&
+    groups.some((g) => g.sidecar === open.sidecar && g.forms.some((f) => f.form_id === open.form.form_id))
+      ? open
+      : null;
 
   return (
     <section aria-label={label} className="flex flex-col gap-3 text-sm">
@@ -82,7 +88,9 @@ export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
           ))}
         </div>
       ))}
-      {open && <FormSheet sidecar={open.sidecar} form={open.form} onDone={() => setOpen(null)} />}
+      {shown && (
+        <FormSheet key={shown.form.form_id} sidecar={shown.sidecar} form={shown.form} onDone={() => setOpen(null)} />
+      )}
     </section>
   );
 }

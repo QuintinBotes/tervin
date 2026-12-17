@@ -212,3 +212,75 @@ describe("a relayed MCP form", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("review round 2: what a form sends", () => {
+  it("sends_only_the_fields_the_person_touched", async () => {
+    const answer = vi.spyOn(api, "formAnswer").mockResolvedValue(undefined);
+    render(<FormSheet sidecar="indexer" form={FORM} onDone={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Branch" }), { target: { value: "main" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send to indexer" }));
+    });
+    expect(answer).toHaveBeenCalledWith("indexer", "form-1", {
+      state: "answered",
+      values: { branch: "main" },
+    });
+  });
+
+  it("refuses_a_fraction_in_a_whole_number_field_and_a_missing_required_answer", async () => {
+    const answer = vi.spyOn(api, "formAnswer").mockResolvedValue(undefined);
+    const form: api.SidecarForm = {
+      ...FORM,
+      fields: [
+        { name: "branch", label: "Branch", type: "string", required: true },
+        { name: "depth", label: "Depth", type: "integer" },
+      ],
+    };
+    render(<FormSheet sidecar="indexer" form={form} onDone={() => {}} />);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Depth" }), { target: { value: "2.5" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Branch/ }), { target: { value: "main" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send to indexer" }));
+    });
+    expect(screen.getByRole("alert").textContent).toContain("Depth takes a whole number.");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Depth" }), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Branch/ }), { target: { value: "" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send to indexer" }));
+    });
+    expect(screen.getByRole("alert").textContent).toContain("Branch needs an answer");
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it("does_not_carry_what_was_typed_for_one_sidecar_into_anothers_form", () => {
+    const ask = (sidecar: string, form_id: string) =>
+      group({
+        sidecar,
+        status: null,
+        badges: [],
+        rows: [],
+        forms: [{ form_id, title: "Which?", fields: [{ name: "branch", label: "Branch", type: "string" }] }],
+      });
+    render(<ContributionsPanel groups={[ask("alpha", "form-a"), ask("beta", "form-b")]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Answer alpha's question: Which?" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Branch" }), {
+      target: { value: "private-release" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Answer beta's question: Which?" }));
+    expect(screen.getByRole("dialog", { name: "beta asks" })).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Branch" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("withdraws_the_sheet_when_its_form_is_gone", () => {
+    const asking = group({ forms: [FORM] });
+    const { rerender } = render(<ContributionsPanel groups={[asking]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Answer indexer's question: Which branch?" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    rerender(
+      <ContributionsPanel
+        groups={[group({ status: null, badges: [], rows: [], forms: [], ended: "indexer exited at 09:41" })]}
+      />,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

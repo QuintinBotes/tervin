@@ -332,6 +332,11 @@ export const STRINGS = {
   "form.no_password": "Do not type a password here. This goes to {name}.",
   "form.send": "Send to {name}",
   "form.decline": "Decline",
+  "form.choose": "Not chosen",
+  "form.required": "{label} needs an answer before this can be sent.",
+  "form.requiredMark": "(needs an answer)",
+  "form.whole": "{label} takes a whole number.",
+  "form.number": "{label} takes a number.",
   "workspace.entry.panes": " · {n, plural, one {# pane} other {# panes}}",
 
   "workspace.tag.notRunning": "not running",

@@ -31,7 +31,12 @@ export function SidecarsSection() {
       (e: unknown) => setFailed(describeError(e)),
     );
   }, []);
-  useEffect(read, [read]);
+  useEffect(() => {
+    read();
+    // A sidecar's life moves on its own (it exits, fails, waits on the sheet); read it again.
+    const again = setInterval(read, 2000);
+    return () => clearInterval(again);
+  }, [read]);
 
   if (failed) return <p className="text-sm">{t("sidecars.unread", { why: failed })}</p>;
   if (!listed) return null;

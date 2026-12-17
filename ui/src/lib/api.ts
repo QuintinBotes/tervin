@@ -2532,7 +2532,7 @@ export interface SidecarBadge {
   text: string;
   tone: "neutral" | "info" | "warn";
 }
-export type SidecarFormField = { name: string; label?: string } & (
+export type SidecarFormField = { name: string; label?: string; required?: boolean } & (
   | { type: "string" | "number" | "integer" | "boolean" }
   | { type: "one-of"; options: string[] }
 );
