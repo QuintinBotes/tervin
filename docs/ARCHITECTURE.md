@@ -380,6 +380,25 @@ the person's own command, each carries what was on screen and is refused when th
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
 
+`tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
+NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
+read is kept as printed, and a category word it does not know is kept as written. Everything read
+there is Orbit's report of what Orbit did, so nothing drawn from it calls an action gated or
+observed. `orbit_doctor` reads the version and checks. `orbit_preview` shows the goal, the exact
+command and what the project's `.orbit/config.yaml` lets Orbit run and send. `orbit_launch`
+checks the command and the file's SHA-256 again. Only a person's press through Tervin Rules
+starts `orbit_init`, `orbit_launch`, `orbit_resume` or `orbit_verify`. A FAIL or INCOMPLETE from
+Verify needs a reason on Approve, recorded in the verdict note.
+
+`orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
+directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria
+by their exact text and leaves a person's ticks alone. Without a branch, Review compares the
+two full commit ids in the report. Each run or resume child gets one sealed Ledger row on
+exit, with the external actor `orbit` and the decision about the person's command. The seal
+covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
+the seal and can grow on Resume. At startup a child whose end the window missed gets an
+`Unobserved` row and a status read, so the card follows Orbit's answer.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub
@@ -2584,7 +2603,7 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are nine
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are eleven
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
@@ -2592,8 +2611,10 @@ audit rows; a call the host refused, Tervin denied or nobody answered gets no se
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
-recipe approved and run by a person's press, and a handoff packet a person's press handed to an
-agent (spec 028; no row for a send that was refused, failed, possibly sent or only queued).
+recipe approved and run by a person's press, a handoff packet a person's press handed to an
+agent (spec 028), a connector test a person pressed (spec 015), and the end of an Orbit run or
+resume child (spec 018). A refused, failed,
+possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
@@ -2615,9 +2636,11 @@ nowhere honest to put one in an application that ships unsigned, which `SECURITY
 ### A trace joins only identities the Run records
 
 The existing `tervin-app/src/work.rs` owns `run_list`, `run_trace` and
-`run_trace_markdown`. These are pure reads of the machine's ledger. A trace contains the
+`run_trace_markdown`. A trace contains the
 sealed Run, the one Block its optional `block_id` names, and the events its optional
-`thread_id` names. Blocks have no `run_id` column: neither the Thread's other Blocks nor
+`thread_id` names. Only an external `orbit` row can attach the first 8 MiB of the timeline
+its final intent line names. Those lines stay separate under `reported` and outside the seal.
+Blocks have no `run_id` column: neither the Thread's other Blocks nor
 a time window can establish that they belong to this Run. No parent chain is followed,
 because this build writes no Run parent relationships; nested timelines belong to phase 5.
 A Run launched under a Role carries it sealed (`role_id`, `role_name`), and the trace says so;

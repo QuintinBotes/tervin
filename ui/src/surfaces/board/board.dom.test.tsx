@@ -1522,3 +1522,76 @@ describe("a click on a card's body (spec 016 C7)", () => {
     expect(title("b")).toBe("No agent is on this Task here; a click selects it.");
   });
 });
+
+describe("a Task run with Orbit (spec 018)", () => {
+  const run = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
+    task_id: "a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "RUNNING",
+    pill: "running", open_questions: [], cost_usd: null, problem: null, live: true,
+    resume_offered: false, verify: null, ...over,
+  });
+
+  it("run_with_orbit_is_in_the_card_menu_and_opening_the_menu_asks_orbit_nothing", async () => {
+    // Doctor runs the providers .orbit/config.yaml names, so it waits until the person
+    // has read that file on the sheet (review round 1, finding 3).
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([]);
+    const asked = vi.spyOn(api, "orbitDoctor");
+    const preview = vi.spyOn(api, "orbitPreview").mockReturnValue(new Promise(() => {}));
+    const view = await open([card("a", "ready_for_agent")]);
+    fireEvent.click(view.container.querySelector('[data-testid="board-card-a"] [data-slot="row-menu-trigger"]')!);
+    const sheet = document.querySelector('[role="menu"]')!;
+    const row = within(sheet as HTMLElement).getByRole("menuitem", { name: "Run with Orbit" });
+    expect(row.hasAttribute("data-disabled")).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Run with Orbit" })).toBeTruthy());
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("the_pill_says_one_word_per_orbit_state", async () => {
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([
+      run({ task_id: "a", pill: "running" }),
+      run({ task_id: "b", pill: "waiting_on_you", state: "BLOCKED", open_questions: [{ id: "q1", question: "Which cache?", asked_at: null }] }),
+      run({ task_id: "c", pill: "paused", state: "CANCELLED" }),
+      run({ task_id: "d", pill: "failed", state: "EXHAUSTED" }),
+    ]);
+    const view = await open([card("a", "in_progress"), card("b", "blocked"), card("c", "blocked"), card("d", "in_progress"), card("e", "in_progress")]);
+    const pill = (id: string) =>
+      view.container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-orbit"]`)?.textContent;
+    await waitFor(() => expect(pill("a")).toBe("Running"));
+    expect(pill("b")).toBe("Waiting on you");
+    expect(pill("c")).toBe("Paused");
+    expect(pill("d")).toBe("Failed");
+    expect(pill("e")).toBeUndefined();
+  });
+
+  it("the_card_meta_draws_cost_from_cost_entries_and_no_file_count", async () => {
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([run({ task_id: "a", cost_usd: 0.4213 }), run({ task_id: "b", cost_usd: null })]);
+    const view = await open([card("a", "in_progress"), card("b", "in_progress")]);
+    const cost = (id: string) =>
+      view.container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-cost"]`)?.textContent;
+    await waitFor(() => expect(cost("a")).toBe("$0.42"));
+    expect(cost("b")).toBeUndefined();
+    expect(view.container.querySelector('[data-testid="board-card-a"]')!.textContent).not.toMatch(/\bfiles?\b/);
+  });
+
+  it("resume_is_a_menu_row_only_when_the_run_has_no_open_question_and_runs_on_its_press", async () => {
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([
+      run({ task_id: "a", pill: "paused", state: "BLOCKED", live: false, resume_offered: true }),
+      run({ task_id: "b", pill: "waiting_on_you", state: "BLOCKED", live: false, resume_offered: false, open_questions: [{ id: "q1", question: "Which cache?", asked_at: null }] }),
+    ]);
+    const resume = vi.spyOn(api, "orbitResume").mockResolvedValue();
+    const view = await open([card("a", "blocked"), card("b", "blocked")]);
+    await waitFor(() => expect(view.container.querySelector('[data-testid="board-card-a"] [data-testid="board-card-orbit"]')).not.toBeNull());
+    const menu = (id: string) => {
+      fireEvent.click(view.container.querySelector(`[data-testid="board-card-${id}"] [data-slot="row-menu-trigger"]`)!);
+      return document.querySelector('[role="menu"]')!;
+    };
+    expect(menu("b").textContent).not.toContain("Resume Orbit run");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    expect(resume).not.toHaveBeenCalled();
+    fireEvent.click(within(menu("a") as HTMLElement).getByRole("menuitem", { name: /Resume Orbit run/ }));
+    await waitFor(() => expect(resume).toHaveBeenCalledExactlyOnceWith("a"));
+  });
+});

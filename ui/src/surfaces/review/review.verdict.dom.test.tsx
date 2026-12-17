@@ -326,3 +326,67 @@ it.each([["recorded", null], ["refused", new Error("The Thread could not be conf
     await waitFor(() => expect(useWorkspace.getState().threads.thr_v!.info).toBeNull());
   },
 );
+
+const orbitRun = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
+  task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "SUCCEEDED",
+  pill: "waiting_on_you", open_questions: [], cost_usd: 0.42, problem: null, live: false,
+  resume_offered: false, verify: null, ...over,
+});
+const orbitReport = (): api.OrbitReportView => ({
+  run_id: "orb-20261217-044000-a1b2c3",
+  sub: "Orbit run orb-20261217-044000-a1b2c3: SUCCEEDED, 1 of 1 mandatory criteria PASS, review APPROVE by codex (as reported)",
+  note: "Orbit's workers ran outside Tervin's hooks; Tervin held none of their actions.",
+  matched: [{ criterion_id: "c1", text: "The reader keeps its cache across a restart", status: "PASS", artifacts: 2 }],
+  own: 1, range: "1111111..2222222", problem: null,
+});
+
+it("the_verdict_sub_and_note_name_orbit_and_say_as_reported", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  const report = vi.spyOn(api, "orbitReport").mockResolvedValue(orbitReport());
+  const verify = vi.spyOn(api, "orbitVerify").mockResolvedValue({ verdict: "pass", sentence: "Orbit verify: PASS on abc123, as reported by orbit", tree_hash: "abc123", reasons: [] });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain(orbitReport().sub));
+  expect(report).toHaveBeenCalledWith("task_a");
+  expect(bar.textContent).toContain(orbitReport().note);
+  expect(bar.textContent).toContain("Orbit added 1 criterion of its own");
+  expect(bar.textContent).toContain("Changes by range 1111111..2222222");
+  // Verify spawns orbit, so it runs on a press only.
+  expect(verify).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button", { name: "Verify with Orbit" }));
+  await waitFor(() => expect(verify).toHaveBeenCalledWith("task_a"));
+  await waitFor(() => expect(bar.textContent).toContain("Orbit verify: PASS on abc123, as reported by orbit"));
+});
+
+it("a_matched_criterion_shows_orbits_status_and_no_tick", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue(orbitReport());
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const row = await view.findByTestId("orbit-criterion");
+  expect(row.textContent).toContain("The reader keeps its cache across a restart");
+  expect(row.textContent).toContain("orbit: PASS, 2 artifacts");
+  expect(row.textContent).not.toMatch(/[✓✔]/);
+  expect(row.querySelector("svg")).toBeNull();
+  expect(row.textContent).not.toMatch(/\bmet\b/i);
+});
+
+it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun({
+    verify: { verdict: "fail", sentence: "Orbit verify: FAIL on abc123, as reported by orbit", tree_hash: "abc123", reasons: ["AC-1: check unit failed"] },
+  })]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue(orbitReport());
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain("AC-1: check unit failed"));
+  const approve = view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement;
+  expect(approve.disabled).toBe(true);
+  fireEvent.change(view.getByLabelText("Reason to approve over Orbit's verify"), { target: { value: "   " } });
+  expect(approve.disabled).toBe(true);
+  fireEvent.change(view.getByLabelText("Reason to approve over Orbit's verify"), { target: { value: " The check is flaky on CI only " } });
+  expect(approve.disabled).toBe(false);
+  fireEvent.click(approve);
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined, "The check is flaky on CI only"));
+});

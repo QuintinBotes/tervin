@@ -371,7 +371,7 @@ fn sides(raw: &[u8]) -> Option<(Side<'_>, Side<'_>)> {
 }
 
 /// Which set of changes to diff.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiffMode {
     /// Working tree against the index.
@@ -380,6 +380,8 @@ pub enum DiffMode {
     Staged,
     /// Working tree against HEAD — everything uncommitted.
     WorkingTree,
+    /// Two commits as stored, independent of the checkout and index.
+    Range { base: String, candidate: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

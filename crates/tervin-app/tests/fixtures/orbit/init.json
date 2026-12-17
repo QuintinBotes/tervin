@@ -1,0 +1,36 @@
+# orbit 0.4.1, recorded 2026-12-17 from the real binary in a scratch repository: orbit init --json --repo <repo>; exit 0
+{
+  "repo": "/tmp/orbit-fixture/repo",
+  "review_policy": "review: Codex would review independently (review.providers: [codex]), but the template sets providers.codex.data_policy_eligible: false, so Codex does not review until you set it to true in .orbit/config.yaml (only if sending sanitized code and diffs to Codex is permitted for this repository); until then Claude reviews in a separate session and every report says the review was not independent and why (review.when_unavailable: claude). Set review.when_unavailable to ask to be asked first, or to block to require an independent reviewer.",
+  "config": {
+    "path": "/tmp/orbit-fixture/repo/.orbit/config.yaml",
+    "status": "created",
+    "commit_advice": ".orbit/config.yaml is reviewed like code: commit it to share the policy. It shows as untracked until committed; runtime state stays excluded and is never committed."
+  },
+  "exclude": {
+    "path": "/tmp/orbit-fixture/repo/.git/info/exclude",
+    "added": [
+      "/.orbit/state.sqlite*",
+      "/.orbit/knowledge.sqlite*",
+      "/.orbit/runs/"
+    ]
+  },
+  "exclude_file": {
+    "path": "/tmp/orbit-fixture/repo/.git/info/exclude",
+    "shared_across_worktrees": false
+  },
+  "checks": {
+    "proposed": [],
+    "not_proposed": []
+  },
+  "checks_defined": [],
+  "config_problems": [],
+  "warnings": [
+    "no scope was derived: no visible top-level source folder or recognised top-level source file was found; the template's example paths (apps/**, packages/**, tests/**, docs/**) remain in scope.allowed_paths and must be edited",
+    "no checks were derived from the repository declarations; looked for package.json (root and workspaces), read with the tsconfig.json, pnpm-workspace.yaml, pnpm-lock.yaml, yarn.lock, package-lock.json or npm-shrinkwrap.json beside it; tracked *.sln, *.slnx, *.csproj, *.fsproj, *.vbproj; pyproject.toml, setup.cfg, tox.ini, pytest.ini, mypy.ini, ruff.toml or .flake8, read with the requirements*.txt, requirements*.in, .mypy.ini or .ruff.toml beside it (those alone are not enough); go.mod, go.work; Cargo.toml. Define the checks that prove a change in .orbit/config.yaml."
+  ],
+  "models": [
+    "model registry seeded with 4 shipped model(s)",
+    "provider codex: 9 model(s) listed, 4 hidden; default gpt-6.3-astra"
+  ]
+}
