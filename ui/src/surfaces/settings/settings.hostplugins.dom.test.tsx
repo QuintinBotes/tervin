@@ -32,7 +32,6 @@ function answer(
     hosts: (["claude", "codex"] as const).map((host) => ({
       host,
       answer: hosts[host] ?? { kind: "listed" },
-      marketplaces: [],
     })),
     rows,
     read_at: "2026-12-17T09:41:07Z",

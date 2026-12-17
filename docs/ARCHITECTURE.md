@@ -1415,7 +1415,7 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 ### A host's plugins are what the host says
 
 `tervin-app/src/host_plugins.rs` draws Settings' plugin rows from `claude plugin list --json` and
-`codex plugin list --json`, with each host's `plugin marketplace list --json` for where a
+`codex plugin list --json`, with `claude plugin marketplace list --json` for where a Claude
 marketplace came from (spec 004). A row exists because a host listed the plugin and each cell names
 the host it came from; Tervin infers nothing from a cache or a marketplace folder. Each list is
 bounded by `HOST_LIST_TIMEOUT` and the hosts are read side by side. A skill is a directory name

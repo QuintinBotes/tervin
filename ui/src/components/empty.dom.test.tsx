@@ -1344,6 +1344,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
+  "surfaces/settings/hostplugins.tsx": {
+    sites: false,
+    because:
+      "No empty list: a host that lists nothing says so in its own sentence (\"claude reports " +
+      "no plugins.\"), one per host, from the catalogue.",
+  },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {

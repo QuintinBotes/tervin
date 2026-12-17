@@ -25,21 +25,20 @@ export interface InstallSequence {
 
 /** A plugin or marketplace name: no shell syntax, and not read as a flag. */
 const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-/** An https git URL with nothing a shell would read. */
-const PLAIN_URL = /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9._~-]+)+\/?$/;
+/** An https git URL with nothing a shell would read, and no port. */
+const PLAIN_URL = /^https:\/\/[A-Za-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)+\/?$/;
 
 const HOST_NAME: Record<InstallHost, string> = { claude: "Claude", codex: "Codex" };
 
 /**
  * The sequence that installs `plugin` on `host` from `source`, or null when a part is not
- * plain. `configured` is the marketplace names the host already has: a marketplace it has is
- * not added a second time.
+ * plain. The marketplace is always added from the URL, even where the host has one of that
+ * name: a name is not a source, and the URL is what the person agrees to.
  */
 export function installSequence(
   plugin: string,
   host: InstallHost,
   source: InstallSource,
-  configured: readonly string[],
 ): InstallSequence | null {
   if (!PLAIN_NAME.test(plugin) || !PLAIN_NAME.test(source.marketplace) || !PLAIN_URL.test(source.url)) {
     return null;
@@ -49,9 +48,8 @@ export function installSequence(
   const add = `${host} plugin marketplace add ${source.url}`;
   const install =
     host === "claude" ? `claude plugin install ${selector} --scope user` : `codex plugin add ${selector}`;
-  const commands = configured.includes(source.marketplace) ? [install] : [add, install];
   return {
     name: `Install ${plugin} on ${HOST_NAME[host]}`,
-    steps: commands.map((command) => ({ name: null, command })),
+    steps: [add, install].map((command) => ({ name: null, command })),
   };
 }

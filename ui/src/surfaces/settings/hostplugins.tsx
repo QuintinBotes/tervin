@@ -57,7 +57,7 @@ function offers(row: api.HostPluginRow, read: api.HostPlugins): Array<{ host: ap
     if (!report || !answered || row.cells.some((c) => c.host === host)) return [];
     const from = row.cells.find((c) => c.host !== host && c.source_url && c.marketplace);
     if (!from?.source_url || !from.marketplace) return [];
-    const sequence = installSequence(row.name, host, { marketplace: from.marketplace, url: from.source_url }, report.marketplaces);
+    const sequence = installSequence(row.name, host, { marketplace: from.marketplace, url: from.source_url });
     return sequence ? [{ host, sequence }] : [];
   });
 }
@@ -65,22 +65,28 @@ function offers(row: api.HostPluginRow, read: api.HostPlugins): Array<{ host: ap
 export function HostPluginRows() {
   const [read, setRead] = useState<api.HostPlugins | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ row: string; host: api.PluginHost; sequence: InstallSequence } | null>(null);
+  /** The offer whose lines are listed. Drawn from the current answer, never kept from an old one. */
+  const [asking, setAsking] = useState<{ row: string; host: api.PluginHost } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const s = useWorkspace();
   // The store holds one run at a time; a second would overwrite the first one's progress.
-  const busy = running || (s.stepRun !== null && s.stepRun.outcome === null);
+  const busy = running || refreshing || (s.stepRun !== null && s.stepRun.outcome === null);
   const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
 
   const load = useCallback(() => {
-    void api.hostPlugins().then(
-      (r) => {
-        setRead(r);
-        setUnread(null);
-      },
-      (e) => setUnread(describeError(e)),
-    );
+    setRefreshing(true);
+    void api
+      .hostPlugins()
+      .then(
+        (r) => {
+          setRead(r);
+          setUnread(null);
+        },
+        (e) => setUnread(describeError(e)),
+      )
+      .finally(() => setRefreshing(false));
   }, []);
   useEffect(load, [load]);
 
@@ -154,7 +160,7 @@ export function HostPluginRows() {
                 {t("settings.hostPlugins.disabled")}
               </Badge>
             )}
-            {offers(row, read).map(({ host, sequence }) => (
+            {offers(row, read).map(({ host }) => (
               <Button
                 key={host}
                 variant="outline"
@@ -162,36 +168,40 @@ export function HostPluginRows() {
                 disabled={busy}
                 onClick={() => {
                   setOutcome(null);
-                  setAsking({ row: row.name, host, sequence });
+                  setAsking({ row: row.name, host });
                 }}
               >
                 {t("settings.hostPlugins.install", { host: HOST_NAME[host] })}
               </Button>
             ))}
           </SettingsRow>
-          {asking?.row === row.name && (
-            <div data-testid="host-install-consent" className="flex min-w-0 flex-col gap-2 pb-3 text-xs">
-              <span className="text-muted-foreground">{t("settings.hostPlugins.consent")}</span>
-              <ol className="flex min-w-0 flex-col gap-1">
-                {asking.sequence.steps.map((step, at) => (
-                  <li key={at} data-testid="host-install-line" className="font-mono break-all">
-                    {step.command}
-                  </li>
-                ))}
-              </ol>
-              {asking.host === "codex" && (
-                <span className="text-muted-foreground">{t("settings.hostPlugins.codexTrust")}</span>
-              )}
-              <div className="flex gap-2">
-                <Button size="sm" disabled={busy} onClick={() => run(asking.sequence)}>
-                  {t("settings.hostPlugins.run")}
-                </Button>
-                <Button size="sm" variant="ghost" disabled={running} onClick={() => setAsking(null)}>
-                  {t("settings.hostPlugins.cancel")}
-                </Button>
+          {(() => {
+            const offer = asking?.row === row.name ? offers(row, read).find((o) => o.host === asking.host) : undefined;
+            if (!offer) return null;
+            return (
+              <div data-testid="host-install-consent" className="flex min-w-0 flex-col gap-2 pb-3 text-xs">
+                <span className="text-muted-foreground">{t("settings.hostPlugins.consent")}</span>
+                <ol className="flex min-w-0 flex-col gap-1">
+                  {offer.sequence.steps.map((step, at) => (
+                    <li key={at} data-testid="host-install-line" className="font-mono break-all">
+                      {step.command}
+                    </li>
+                  ))}
+                </ol>
+                {offer.host === "codex" && (
+                  <span className="text-muted-foreground">{t("settings.hostPlugins.codexTrust")}</span>
+                )}
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => run(offer.sequence)}>
+                    {t("settings.hostPlugins.run")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>
+                    {t("settings.hostPlugins.cancel")}
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       ))}
       {outcome && (

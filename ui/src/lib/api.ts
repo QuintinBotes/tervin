@@ -3088,8 +3088,6 @@ export type HostAnswer =
 export interface HostReport {
   host: PluginHost;
   answer: HostAnswer;
-  /** The marketplace names the host has configured. */
-  marketplaces: string[];
 }
 
 /** One plugin as one host listed it. */

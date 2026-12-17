@@ -128,9 +128,27 @@ fn a_marketplace_from_github_is_named_by_its_git_url() {
         None,
         "a local path is not a URL"
     );
+}
 
-    let claude = read.hosts.iter().find(|h| h.host == Host::Claude).unwrap();
-    assert!(claude.marketplaces.iter().any(|m| m == "quintinbotes"));
+#[test]
+fn a_codex_source_that_codex_does_not_call_git_names_no_url() {
+    // Review finding 4: an https address is not a git marketplace because it looks like one.
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let listed = serde_json::json!({ "installed": [{
+        "name": "orbit",
+        "marketplaceName": "team",
+        "version": "1.0.0",
+        "enabled": true,
+        "marketplaceSource": { "sourceType": "local", "source": "https://example.org/catalog.json" },
+    }]});
+    std::fs::write(dir.path().join("list.json"), listed.to_string()).unwrap();
+    write_script(
+        dir.path(),
+        "codex",
+        &format!("cat '{}'", dir.path().join("list.json").display()),
+    );
+    let read = read(&[dir.path().to_path_buf()]);
+    assert_eq!(cells(&read, "orbit")[0].source_url, None);
 }
 
 #[test]

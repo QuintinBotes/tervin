@@ -23,8 +23,8 @@ function read(codexHas: boolean): api.HostPlugins {
   }
   return {
     hosts: [
-      { host: "claude", answer: { kind: "listed" }, marketplaces: ["quintinbotes"] },
-      { host: "codex", answer: { kind: "listed" }, marketplaces: [] },
+      { host: "claude", answer: { kind: "listed" } },
+      { host: "codex", answer: { kind: "listed" } },
     ],
     rows: [{ name: "orbit", cells }],
     read_at: "2026-12-17T09:41:07Z",
@@ -127,5 +127,19 @@ describe("install on a host", () => {
     const row = await view.findByTestId("host-plugin-orbit");
     expect(within(row).getAllByTestId("host-plugin-cell")).toHaveLength(2);
     expect(within(row).queryByRole("button", { name: "Install on Codex" })).toBeNull();
+  });
+
+  it("no_install_is_offered_while_the_hosts_are_read_again", async () => {
+    // Review finding 5: an offer drawn from the old answer must not be pressable while the
+    // new one, which may say the host has the plugin now, is on its way.
+    const { view, list } = await openInstall();
+    let answerAgain: (r: api.HostPlugins) => void = () => {};
+    list.mockReturnValue(new Promise((resolve) => (answerAgain = resolve)));
+    fireEvent.click(view.getByRole("button", { name: "Run" }));
+    await act(async () => finish({ kind: "completed" }));
+    const install = within(view.getByTestId("host-plugin-orbit")).getByRole("button", { name: "Install on Codex" });
+    expect((install as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => answerAgain(read(true)));
+    expect(within(view.getByTestId("host-plugin-orbit")).queryByRole("button", { name: "Install on Codex" })).toBeNull();
   });
 });

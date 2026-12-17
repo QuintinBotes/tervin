@@ -864,15 +864,18 @@ fn run_bounded_with(
     // thread started while the pipe was being made, because macOS marks it close-on-exec in
     // a second step (#423). Neither is this child running late, so what was read by then is
     // the answer.
+    let after_exit = std::time::Instant::now() + limit;
     let _ = ended.recv_timeout(limit);
     if past() {
         return Err(RunFailure::Overflow { limit: max_bytes });
     }
     let stdout = std::mem::take(&mut *lock(&read));
-    // The same bound as standard output's, for the same reason: a grandchild may hold it.
+    // Inside standard output's bound and not a second one after it: a grandchild that holds
+    // one pipe usually holds both.
     let stderr = kept
         .map(|(kept, ended)| {
-            let _ = ended.recv_timeout(limit);
+            let _ =
+                ended.recv_timeout(after_exit.saturating_duration_since(std::time::Instant::now()));
             std::mem::take(&mut *lock(&kept))
         })
         .unwrap_or_default();
@@ -1819,6 +1822,28 @@ mod tests {
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "took {:?}: the read did not stop at the bound",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_helper_holding_both_pipes_costs_one_wait_and_not_two() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        // Review finding 3: the program exits and leaves a helper holding standard output and
+        // standard error. Both are waited for within one bound, not one bound each.
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 5 & echo answered; echo said >&2"]);
+        let started = std::time::Instant::now();
+        let (_, stdout, stderr) =
+            run_bounded_keeping_stderr(&mut command, Duration::from_secs(1), 1024)
+                .expect("it exited");
+        assert_eq!(stdout, b"answered\n");
+        assert_eq!(stderr, b"said\n");
+        assert!(
+            started.elapsed() < Duration::from_millis(1800),
+            "took {:?}",
             started.elapsed()
         );
     }

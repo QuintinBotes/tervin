@@ -5,8 +5,8 @@
 //! because a host listed the plugin: Tervin infers nothing from a marketplace or a folder.
 //! Muse's half waits until the owner installs Muse (spec decision 003).
 //!
-//! Nothing here writes. The only verbs spawned are the two `list --json` commands per host
-//! and never `--available`, which reads marketplaces over the network. Skills are the
+//! Nothing here writes. The only verbs spawned are those lists and `claude plugin marketplace
+//! list --json`, never `--available`, which reads marketplaces over the network. Skills are the
 //! directory names under the `skills/` of the install path a host reports, read with
 //! `read_dir` and never opened, as `agent_runtime::instructions` reads names and never
 //! contents.
@@ -71,8 +71,6 @@ pub enum HostAnswer {
 pub struct HostReport {
     pub host: Host,
     pub answer: HostAnswer,
-    /// The marketplace names the host has configured, from its own marketplace list.
-    pub marketplaces: Vec<String>,
 }
 
 /// One plugin as one host listed it.
@@ -121,7 +119,6 @@ pub fn read_with(locate: &(dyn Fn(Host) -> Located + Sync), limit: Duration) -> 
                         answer: HostAnswer::Failed {
                             reason: "Tervin's reader stopped".to_string(),
                         },
-                        marketplaces: Vec::new(),
                     },
                     cells: Vec::new(),
                 })
@@ -152,8 +149,15 @@ pub fn read_with(locate: &(dyn Fn(Host) -> Located + Sync), limit: Duration) -> 
 }
 
 /// Read every host on this machine.
+///
+/// Without the login-shell probe, which sources the person's rc files: this command starts
+/// nothing but the hosts' lists. Before the probe has answered, a host off Tervin's own PATH
+/// is `Unproven`, never absent.
 pub fn read() -> HostPlugins {
-    read_with(&|host| binaries::locate(host.binary()), HOST_LIST_TIMEOUT)
+    read_with(
+        &|host| binaries::locate_without_probe(host.binary()),
+        HOST_LIST_TIMEOUT,
+    )
 }
 
 struct HostRead {
@@ -163,11 +167,7 @@ struct HostRead {
 
 fn read_host(host: Host, located: Located, limit: Duration) -> HostRead {
     let answered = |answer| HostRead {
-        report: HostReport {
-            host,
-            answer,
-            marketplaces: Vec::new(),
-        },
+        report: HostReport { host, answer },
         cells: Vec::new(),
     };
     let binary = match located {
@@ -176,23 +176,21 @@ fn read_host(host: Host, located: Located, limit: Duration) -> HostRead {
         Located::Unproven { reason } => return answered(HostAnswer::Unproven { reason }),
     };
 
+    // Claude's plugin list does not say where a marketplace came from; its marketplace list
+    // does. Codex's plugin list says it itself.
     let (plugins, marketplaces) = std::thread::scope(|scope| {
-        let marketplaces =
-            scope.spawn(|| list(&binary, &["plugin", "marketplace", "list", "--json"], limit));
+        let marketplaces = (host == Host::Claude).then(|| {
+            scope.spawn(|| list(&binary, &["plugin", "marketplace", "list", "--json"], limit))
+        });
         let plugins = list(&binary, &["plugin", "list", "--json"], limit);
-        (
-            plugins,
-            marketplaces.join().unwrap_or(Err(HostAnswer::TimedOut)),
-        )
+        let marketplaces = marketplaces.and_then(|thread| thread.join().ok());
+        (plugins, marketplaces)
     });
-    // The marketplace list only says which marketplaces exist and where they came from; when
-    // it fails the plugins are still what the host said.
+    // Only where a marketplace came from; when it fails the plugins are still what the host
+    // said, and no cell offers a URL.
     let marketplaces = marketplaces
-        .ok()
-        .map(|doc| match host {
-            Host::Claude => claude_marketplaces(&doc),
-            Host::Codex => codex_marketplaces(&doc),
-        })
+        .and_then(Result::ok)
+        .map(|doc| claude_marketplaces(&doc))
         .unwrap_or_default();
 
     let doc = match plugins {
@@ -219,7 +217,6 @@ fn read_host(host: Host, located: Located, limit: Duration) -> HostRead {
             } else {
                 HostAnswer::Listed
             },
-            marketplaces: marketplaces.into_iter().map(|(name, _)| name).collect(),
         },
         cells,
     }
@@ -276,16 +273,6 @@ fn claude_marketplaces(doc: &serde_json::Value) -> Vec<(String, Option<String>)>
         .collect()
 }
 
-/// `codex plugin marketplace list --json`: `{ marketplaces: [{ name, ... }] }`.
-fn codex_marketplaces(doc: &serde_json::Value) -> Vec<(String, Option<String>)> {
-    doc["marketplaces"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| Some((m["name"].as_str()?.to_string(), None)))
-        .collect()
-}
-
 /// `claude plugin list --json`: `[{ id: "<name>@<marketplace>", version, enabled,
 /// installPath? }]`, as 2.1.351 prints it.
 fn claude_plugins(
@@ -331,9 +318,13 @@ fn codex_plugins(doc: &serde_json::Value) -> Option<Vec<(String, PluginCell)>> {
         .as_array()?
         .iter()
         .map(|p| {
-            // Codex's own word for where the marketplace came from, when that word is a URL.
-            let source_url = p["marketplaceSource"]["source"]
-                .as_str()
+            // Only a source Codex itself calls git; an https address alone could be a catalog
+            // file. `"git"` is the word Codex 0.178.0's marketplace help uses, not yet
+            // seen in a list on this machine (fixtures/host-plugins/VERSIONS).
+            let source = &p["marketplaceSource"];
+            let source_url = (source["sourceType"].as_str() == Some("git"))
+                .then(|| source["source"].as_str())
+                .flatten()
                 .filter(|s| s.starts_with("https://"))
                 .map(str::to_string);
             Some((

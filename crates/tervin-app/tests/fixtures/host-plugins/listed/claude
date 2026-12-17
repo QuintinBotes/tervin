@@ -1,6 +1,6 @@
 #!/bin/sh
 # Replays what `claude` answered on 2026-12-17 (VERSIONS). Any other verb fails, so a test
-# that reads through this fixture also shows that nothing but the two lists was asked for.
+# that reads through this fixture also shows that nothing but the lists Tervin reads was asked for.
 here=$(dirname "$0")
 case "$*" in
   "plugin list --json") exec cat "$here/claude-plugin-list.json" ;;
