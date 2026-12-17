@@ -90,6 +90,9 @@
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
 //! that file's lines for the Tasks that are done.
+//! [`speckit_issues`] and [`speckit_issues_create`] read that file the same way and take no
+//! other path; what they reach is GitHub, through the person's own `gh` in the open project,
+//! under `crate::issues`' rules: each create passes Rules as the person's command.
 //! [`project_gates_list`], [`project_gates_save`] and [`task_gates_run`] take no path: a check
 //! runs where its Task's row says the launch cut a worktree, under `crate::gates`' rules.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
@@ -7972,9 +7975,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            41,
+            43,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             two spec-kit commands, the three check commands, the eight board Task \
+             four spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, three Run read \
              commands, insights_series, pr_compose and four pull request commands"
