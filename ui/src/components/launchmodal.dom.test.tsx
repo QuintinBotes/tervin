@@ -540,3 +540,37 @@ it("a_refresh_that_changes_the_tools_holds_launch_until_they_are_read", async ()
   fireEvent.click(button); await act(async () => {});
   expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-2" });
 });
+
+it("a_refresh_that_changes_only_the_permission_level_holds_launch_until_it_is_read", async () => {
+  // #720: the level widened in another window while docker's answer was outstanding; prompt
+  // and tool line unchanged, the permission note gone. Launch must not send the wider sandbox.
+  const reviewer = (permission: api.PermissionLevel) => ({ roles: [{ id: "reviewer", name: "Reviewer", colour: "#888888", glyph: "coder", default_mode: "single_agent" as const, permission }], role_id: "reviewer" });
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview")
+    .mockResolvedValueOnce(preview({ ...reviewer("plan"), permission_note: "Codex runs read-only." }))
+    .mockResolvedValue(preview({ ...reviewer("as_rules"), preview_id: "preview-2" }));
+  const launch = vi.spyOn(api, "taskLaunch").mockResolvedValue({} as api.Task);
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent)
+    .toBe("The permission level or isolation changed after this preview was drawn: Reviewer now runs as the rules say, in Worktree. Read them again before launching.");
+  fireEvent.click(screen.getByRole("button", { name: "Read the new restrictions" }));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-2" });
+});
+
+it("a_refresh_that_changes_the_isolation_holds_launch", async () => {
+  const answered = deferred<api.IsolationStatus>();
+  vi.spyOn(api, "isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api, "launchPreview")
+    .mockResolvedValueOnce(preview({ isolation: "container" }))
+    .mockResolvedValue(preview({ preview_id: "preview-2" }));
+  mount(); await flush();
+  await act(async () => { answered.resolve({} as api.IsolationStatus); }); await flush();
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Read the new restrictions" })).toBeTruthy();
+});

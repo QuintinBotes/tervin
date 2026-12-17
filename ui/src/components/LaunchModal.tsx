@@ -103,6 +103,17 @@ function detailRows(d: api.IsolationDetail): [string, string][] {
 }
 
 /** Each distinct reason a tier is unmet, once, prefixed with the tiers it holds back. */
+const chosenRole = (preview: api.LaunchPreview, draft: api.LaunchDraft) =>
+  preview.roles.find((entry) => entry.id === (draft.roleId ?? preview.role_id));
+
+// The Role picker's face shows only a name, so the sentence says what the level now is.
+function termsSentence(preview: api.LaunchPreview, draft: api.LaunchDraft): string {
+  const role = chosenRole(preview, draft);
+  const tier = preview.isolation_options.find((entry) => entry.value === preview.isolation)?.label ?? preview.isolation;
+  const held = role ? `${role.name} now runs ${levelWord(role.permission) ?? "as the rules say"}, in ${tier}` : `no Role, in ${tier}`;
+  return `The permission level or isolation changed after this preview was drawn: ${held}. Read them again before launching.`;
+}
+
 function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[] {
   const byReason = new Map<string, string[]>();
   for (const entry of options) {
@@ -127,7 +138,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const [promptChanged, setPromptChanged] = useState(false);
   // The same for the Role's tools (spec 012 T022): a refresh must not widen the set unread.
   const [toolsChanged, setToolsChanged] = useState(false);
-  const shown = useRef<{ key: string; prompt: string; tools: string } | null>(null);
+  // And for what bounds the agent besides its tools (#720): a level or tier changed in another
+  // window reaches the launch only through this refresh.
+  const [termsChanged, setTermsChanged] = useState(false);
+  const shown = useRef<{ key: string; prompt: string; tools: string; terms: string } | null>(null);
+  const termsView = useRef<HTMLDivElement>(null);
   const promptView = useRef<HTMLPreElement>(null);
   const toolsView = useRef<HTMLParagraphElement>(null);
   const generation = useRef(0);
@@ -144,6 +159,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     setLaunching(false);
     setPromptChanged(false);
     setToolsChanged(false);
+    setTermsChanged(false);
     submitting.current = false;
   }
   const active = taskId !== null && openedAt.scope === scope;
@@ -162,7 +178,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         if (mine !== generation.current) return;
         if (shown.current?.key === key && shown.current.prompt !== answer.prompt) setPromptChanged(true);
         if (shown.current?.key === key && shown.current.tools !== answer.tools.line) setToolsChanged(true);
-        shown.current = { key, prompt: answer.prompt, tools: answer.tools.line };
+        const terms = JSON.stringify([answer.profile_id, answer.role_id, chosenRole(answer, draft)?.permission ?? null,
+          answer.isolation, answer.permission_note, answer.limit_note]);
+        if (shown.current?.key === key && shown.current.terms !== terms) setTermsChanged(true);
+        shown.current = { key, prompt: answer.prompt, tools: answer.tools.line, terms };
         setPreview(answer);
         setPreviewKey(key);
         setProblem(null);
@@ -194,11 +213,12 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     setProblem(null);
     setPromptChanged(false);
     setToolsChanged(false);
+    setTermsChanged(false);
     setDraft((before) => ({ ...before, ...patch }));
   };
   const close = () => { if (!submitting.current) onClose(); };
   const launch = async () => {
-    if (!current || !preview || preview.launch_unmet || promptChanged || toolsChanged || submitting.current || !sameProject()) return;
+    if (!current || !preview || preview.launch_unmet || promptChanged || toolsChanged || termsChanged || submitting.current || !sameProject()) return;
     submitting.current = true;
     setLaunching(true);
     setProblem(null);
@@ -234,7 +254,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const unmet = launching ? "The launch attempt is still returning." :
     problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ??
       (promptChanged ? "The prompt changed after this preview was drawn. Read it again before launching." :
-        toolsChanged ? "The Role's tools changed after this preview was drawn. Read them again before launching." : null));
+        toolsChanged ? "The Role's tools changed after this preview was drawn. Read them again before launching." :
+          termsChanged && preview ? termsSentence(preview, draft) : null));
 
   return <Dialog open={active} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
@@ -252,7 +273,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
       {!preview && <TextField label="Base branch" value={draft.baseBranch ?? ""}
         onChange={(baseBranch) => change({ baseBranch })} placeholder="main or another local branch" />}
       {preview && <>
-        <div className="grid grid-cols-2 gap-4">
+        <div ref={termsView} className="grid grid-cols-2 gap-4">
           <Choice caption="Agent profile">
             <Picker label="Agent profile" placeholder="Select an agent profile" value={draft.profileId ?? preview.profile_id}
               groups={[{ label: "Profiles", rows: preview.profiles.map((entry) => ({
@@ -402,6 +423,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         toolsView.current?.scrollIntoView?.({ block: "nearest" });
         setToolsChanged(false);
       }}>Read the new tools</Button>}
+      {!promptChanged && !toolsChanged && termsChanged && current && <Button variant="outline" onClick={() => {
+        termsView.current?.scrollIntoView?.({ block: "nearest" });
+        setTermsChanged(false);
+      }}>Read the new restrictions</Button>}
       <Action variant="ghost" onClick={close} reason={launching ? "The launch attempt is still returning." : null}>Cancel</Action>
       {/* Launch creates an isolated attempt after this explicit review; it is not the
           Board's irreversible delete. The primary therefore marks the requested action,
