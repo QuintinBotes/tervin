@@ -1,0 +1,5 @@
+# orbit 0.4.1, recorded 2026-12-17 from the real binary in a scratch repository: orbit status --json --repo <repo>, after orbit init; exit 0
+{
+  "runs": [],
+  "controllers": []
+}

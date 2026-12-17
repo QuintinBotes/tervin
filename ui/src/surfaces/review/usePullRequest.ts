@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { clock } from "./useComments";
 
@@ -82,13 +83,15 @@ const threadState = (thread: api.PullRequestThread) =>
 const said = (thread: api.PullRequestThread) =>
   thread.comments.map((comment) => ({ author: comment.author ?? "a deleted account", body: comment.body }));
 
-export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
+export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitOverride }: {
   task: api.Task | null;
   here: string;
   sameProject: () => boolean;
   /** Whether a verdict is being recorded. */
   busy: boolean;
   onMerged: (taskId: string, line: string) => void;
+  /** The reason to merge over Orbit's failing verify: `null` while one is needed and empty. */
+  orbitOverride?: string | null;
 }) {
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const thread = useWorkspace((s) => task?.thread_id ? s.threads[task.thread_id] : undefined);
@@ -187,10 +190,10 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
   };
 
   const merge = () => {
-    if (!pr || pr.merge.kind !== "offered" || !view?.repo || taskId === null || !task) return;
+    if (!pr || pr.merge.kind !== "offered" || !view?.repo || taskId === null || !task || orbitOverride === null) return;
     const { repo } = view;
     void write("merge", async () => {
-      const done = await api.prMerge(taskId, { repo, number: pr.number, head: pr.head, base: pr.base });
+      const done = await api.prMerge(taskId, { repo, number: pr.number, head: pr.head, base: pr.base, orbit_override: orbitOverride });
       if (done.merged) {
         if (done.problem) pushNotice(`${task.key}: ${done.problem}`);
         if (sameProject()) onMerged(taskId, mergedLine(task.key, pr.number));
@@ -322,7 +325,10 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
         ? { line: "Runs this, with the title and text above:", command: view.create.command, onClick: create, disabled: writeOff }
         : null,
       createLine: view?.create && !held.draft ? "Draft the pull request to read it before creating it." : null,
-      merge: pr?.merge.kind === "offered" ? { command: pr.merge.command, onClick: merge, disabled: writeOff } : null,
+      merge: pr?.merge.kind === "offered" ? {
+        command: pr.merge.command, onClick: merge,
+        disabled: orbitOverride === null && !working ? off(t("orbit.override.required")) : writeOff,
+      } : null,
       mergeLine: pr?.merge.kind === "absent" ? `Merge is not offered. ${pr.merge.reason}` : null,
       said: held.said,
       failure: held.problem,

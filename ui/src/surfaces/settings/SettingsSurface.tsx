@@ -57,6 +57,7 @@ import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
 import { HostPluginRows } from "./hostplugins";
+import { OrbitDoctorRows } from "./orbit";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
@@ -578,6 +579,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
         <>
           <AgentTools />
           <HostPluginRows />
+          <OrbitDoctorRows key={s.environment?.project_root} />
         </>
       );
     case "advanced":

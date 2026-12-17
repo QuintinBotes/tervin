@@ -1,0 +1,2 @@
+# orbit 0.5.0 source at 76b34cf, NOT recorded: written from the types because only a person starts a run; src/cli/commands/decide.ts:110, orbit decide <run> <q> - --json
+{"run_id":"orb-20261217-044000-a1b2c3","question_id":"q-0a1b2c3d4e5f","answer":"disk","chosen_option":"disk","decision_id":"dec-0a1b2c3d4e5f","unblocks":["AC-1"],"baseline_exception":null,"amendment":null,"open_questions":[],"run_state":"BLOCKED"}

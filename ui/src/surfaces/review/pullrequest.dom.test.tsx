@@ -300,3 +300,25 @@ it("create_is_offered_only_once_the_draft_is_read_and_sends_what_was_drawn", asy
     { title: "TERV-1: Open the change", body: "Why\n", repo: "owner/repo", branch: "task/change", base: "main" }));
   await within(group).findByText("Opened https://github.com/owner/repo/pull/7.");
 });
+
+it("a_merge_over_a_later_orbit_fail_waits_for_a_reason_and_sends_it", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([{
+    task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "SUCCEEDED",
+    pill: "waiting_on_you", open_questions: [], cost_usd: null, problem: null, live: false, resume_offered: false,
+    verify: { verdict: "fail", sentence: "Orbit verify: FAIL on abc123, as reported by orbit", tree_hash: "abc123", reasons: [] },
+  }]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({
+    run_id: "orb-20261217-044000-a1b2c3", sub: "Orbit run", note: "", matched: [], own: 0, range: null, problem: null,
+  });
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ merge: { kind: "offered", command: "gh pr merge" } })));
+  vi.mocked(api.prMerge).mockResolvedValue({ merged: true, problem: null });
+  const { view, group } = await choose();
+  const reason = await view.findByLabelText("Reason to approve over Orbit's verify");
+  const merge = button(group, "Merge pull request");
+  fireEvent.click(merge);
+  expect(api.prMerge).not.toHaveBeenCalled();
+  fireEvent.change(reason, { target: { value: " Flaky on CI only " } });
+  fireEvent.click(merge);
+  await waitFor(() => expect(api.prMerge).toHaveBeenCalledExactlyOnceWith("task_a",
+    { repo: "owner/repo", number: 7, head: HEAD, base: "main", orbit_override: "Flaky on CI only" }));
+});
