@@ -824,10 +824,17 @@ the program may use the network and that Tervin does not watch it.
 **What it says on the socket is attributed by a nonce, not its word.** Each run is handed 32
 random bytes in `TERVIN_SIDECAR_TOKEN`, held in memory only and dead when the process exits. A
 request carrying a live one acts as `sidecar “<name>”` with the name from `sidecars.toml`; a dead
-one is refused whole rather than downgraded. A live nonce is also how a sidecar passes the default
-access mode: Tervin started it, not a pane, so the request is admitted without the parent walk and
-its `requested` row records "started by Tervin as sidecar <name>". The nonce proves possession, not identity: any
-process running as you that reads the sidecar's environment can use it while it lives. What a
+one is refused whole rather than downgraded. The nonce sits in the sidecar's environment, which
+any program running as you can read (`KERN_PROCARGS2`), so under the default access mode it is
+honoured only from the sidecar's own process or one descended from it: the walk the mode makes for
+a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
+that launch, matched by id and the start time read at the spawn, refusing at a process being
+debugged, and reading the caller again after the walk. A live nonce from anywhere else is refused,
+and the refusal is recorded as an audit pair under the sidecar's name, since the nonce was taken
+from it or handed on by it. An admitted request's `requested` row records "started by Tervin as
+sidecar <name>" and that its caller descends from it. Under *Any program running as you* the nonce
+attributes on possession, as that mode answers any such program anyway. Conceded: a program the
+sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field
 reaches an HTML sink, and none can place an approve, allow or merge control. A form's answer goes

@@ -117,6 +117,8 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use terminal_core::process::ChildProcess;
+
 use block_engine::Store;
 use rules_engine::{ActionContext, ApprovalOutcome, Decision, RulesEngine};
 use serde::{Deserialize, Serialize};
@@ -427,8 +429,9 @@ pub struct CtlDeps {
 /// Every live pane's child, or why they could not be listed.
 pub type PaneChildren = Arc<dyn Fn() -> Result<Vec<crate::peer::PaneChild>, String> + Send + Sync>;
 
-/// Which running sidecar, by name, a nonce was handed to; `None` when it is not live.
-pub type NonceLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Which running sidecar, by name, a nonce was handed to, with the process Tervin started for
+/// that launch if it could read it; `None` when the nonce is not live.
+pub type NonceLookup = Arc<dyn Fn(&str) -> Option<(String, Option<ChildProcess>)> + Send + Sync>;
 
 /// Keep the nonce with the name so a restart between lookup and handling cannot inherit a request.
 type SidecarRequest =
@@ -443,6 +446,8 @@ type SidecarRequest =
 pub struct Nonces {
     lookup: Option<NonceLookup>,
     sidecar: Option<(String, String)>,
+    /// The process the attributed launch was started as, which its caller must descend from.
+    launched: Option<ChildProcess>,
     request: Option<SidecarRequest>,
 }
 
@@ -458,7 +463,11 @@ impl Nonces {
     /// has ended, so an approval given afterwards is not an approval of anything running.
     pub(crate) fn retired(&self) -> Option<String> {
         let (name, nonce) = self.sidecar.as_ref()?;
-        let live = self.lookup.as_ref().and_then(|who| who(nonce));
+        let live = self
+            .lookup
+            .as_ref()
+            .and_then(|who| who(nonce))
+            .map(|(name, _)| name);
         (live.as_deref() != Some(name.as_str()))
             .then(|| format!("sidecar “{name}”, which asked, is no longer running"))
     }
@@ -549,7 +558,8 @@ impl CtlDeps {
             origin: None,
             nonces: {
                 let sidecars = Arc::clone(state);
-                let mut nonces = Nonces::new(Arc::new(move |nonce| sidecars.sidecars.who(nonce)));
+                let mut nonces =
+                    Nonces::new(Arc::new(move |nonce| sidecars.sidecars.launch(nonce)));
                 let state = Arc::clone(state);
                 nonces.request = Some(Arc::new(move |name, nonce, verb, fields| {
                     crate::sidecar::request(&state, name, nonce, verb, fields)
@@ -594,9 +604,10 @@ impl CtlDeps {
             return Ok(self.clone());
         };
         match self.nonces.lookup.as_ref().and_then(|who| who(nonce)) {
-            Some(name) => {
+            Some((name, launched)) => {
                 let mut deps = self.clone();
                 deps.nonces.sidecar = Some((name, nonce.to_string()));
+                deps.nonces.launched = launched;
                 Ok(deps)
             }
             None => Err(error(DEAD_NONCE)),
@@ -1092,6 +1103,60 @@ fn sidecar_origin(deps: &CtlDeps) -> String {
     )
 }
 
+/// Whether a request carrying a live nonce is answered (spec 040 T033, spec 041 T012).
+///
+/// The nonce sits in the sidecar's environment, which any program running as the person can
+/// read, so under the default mode it is honoured only from the process Tervin started for that
+/// launch or one descended from it: the walk `admit` makes, with that process (id and start time,
+/// read at the spawn) as the one it looks for. Under the wide mode any program is answered, and
+/// the nonce attributes on possession. A refusal is recorded, as the sidecar: the nonce was live,
+/// so it was read out of a running sidecar's hands or the sidecar handed it on.
+pub(crate) fn descends(
+    deps: &CtlDeps,
+    verb: &str,
+    peer: &dyn Fn() -> Result<u32, String>,
+) -> Result<String, String> {
+    use crate::peer::Origin;
+    let origin = sidecar_origin(deps);
+    let Some((name, _)) = deps.nonces.sidecar.as_ref() else {
+        return Ok(origin);
+    };
+    if Mode::read(&deps.store) == Mode::SameUser {
+        return Ok(format!(
+            "{origin}; answered because the access mode admits any program running as you"
+        ));
+    }
+    let launched = deps.nonces.launched;
+    let walked = crate::peer::judge(peer, &terminal_core::process::read_lineage, &|| {
+        Ok(vec![(name.clone(), launched)])
+    });
+    let refusal = match walked {
+        Origin::Descended { .. } => {
+            return Ok(format!(
+                "{origin}, and the caller's process descends from the one Tervin started for it"
+            ))
+        }
+        Origin::NotTraced { .. } if launched.is_none() => format!(
+            "The program that sent sidecar “{name}”'s nonce was not answered: Tervin could not \
+             read the process it started for that sidecar, so it cannot tell whether the program \
+             descends from it. {WIDEN}"
+        ),
+        Origin::NotTraced { .. } => format!(
+            "The program that sent sidecar “{name}”'s nonce does not descend from the process \
+             Tervin started for that sidecar, so it answered nothing: a sidecar's nonce is \
+             honoured only from the sidecar and the programs it starts. {WIDEN}"
+        ),
+        Origin::CouldNotEstablish { reason } => format!(
+            "The program that sent sidecar “{name}”'s nonce was not answered: Tervin could not \
+             establish whether it descends from the process Tervin started for that sidecar \
+             ({reason}). {WIDEN}"
+        ),
+    };
+    let actor = crate::sidecar::actor(name);
+    audit(deps, &actor, verb, "denied", &refusal);
+    Err(refusal)
+}
+
 pub(crate) fn admit(
     deps: &CtlDeps,
     peer: &dyn Fn() -> Result<u32, String>,
@@ -1271,7 +1336,21 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         // row per refused line would let any program running as the user fill the table.
         let fd = reader.get_ref().as_ref().as_raw_fd();
         let origin = match &attributed {
-            Some(theirs) => Ok(sidecar_origin(theirs)),
+            Some(theirs) => {
+                let judging = theirs.clone();
+                let verb = line
+                    .as_ref()
+                    .ok()
+                    .and_then(|fields| fields.get("verb"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("a request")
+                    .to_string();
+                tokio::task::spawn_blocking(move || {
+                    descends(&judging, &verb, &|| crate::peer::peer_pid(fd))
+                })
+                .await
+                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
+            }
             None => {
                 let judging = deps.clone();
                 tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
@@ -3105,7 +3184,7 @@ mod tests {
         let heard = Arc::clone(&said);
         deps.resolved = Arc::new(move |_, who| heard.lock().unwrap().push(who.to_string()));
         deps.nonces = Nonces::new(Arc::new(|token| {
-            (token == "live").then(|| "indexer".into())
+            (token == "live").then(|| ("indexer".into(), None))
         }));
         let attributed = deps.for_nonce(Some("live")).unwrap();
         super::answer(&attributed, "r1", Some("deny"), "build-helper");
@@ -3127,7 +3206,7 @@ mod tests {
         }
 
         deps.nonces = Nonces::new(Arc::new(|token| {
-            (token == "live").then(|| "indexer".into())
+            (token == "live").then(|| ("indexer".into(), None))
         }));
         deps.nonces.request = Some(Arc::new(|name, token, verb, fields| {
             assert_eq!((name, token), ("indexer", "live"));

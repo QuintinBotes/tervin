@@ -53,6 +53,10 @@ const ECHOES: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \
 /// Waits for `bin/go`, records its pid, then exits 1: a failure the test decides the moment of.
 const WAITS: &str = "#!/bin/sh\nwhile [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\necho $$ >> \"$(dirname \"$0\")/failed\"\nexit 1\n";
 /// Prints more than a log ring holds, then waits.
+/// Waits for `bin/pane`, then runs the real `tervin ctl send-text` there as a child of itself,
+/// which carries the nonce it inherits, and writes what came back to `bin/asked`.
+const ASKS: &str = "#!/bin/sh\nd=\"$(dirname \"$0\")\"\nwhile [ ! -f \"$d/pane\" ]; do sleep 0.05; done\n\"$TERVIN_FIXTURE_BIN\" ctl send-text --pane \"$(cat \"$d/pane\")\" --submit 'echo admitted-by-descent' > \"$d/asked.tmp\" 2>&1\necho \"exit $?\" >> \"$d/asked.tmp\"\nmv \"$d/asked.tmp\" \"$d/asked\"\nexec sleep 30\n";
+const ASKS_TOML: &str = "[[sidecar]]\nname = \"asks\"\ncommand = \"bin/asks.sh\"\n";
 const CHATTY: &str = "#!/bin/sh\ni=0\nwhile [ $i -lt 3000 ]; do echo \"line $i of what the chatty sidecar says\"; i=$((i+1)); done\necho 'last words' >&2\nexec sleep 30\n";
 
 /// A project on disk with `.tervin/sidecars.toml` and the scripts it names, under a home of
@@ -80,8 +84,11 @@ impl Project {
             ("chatty.sh", CHATTY),
             ("echoes.sh", ECHOES),
             ("waits.sh", WAITS),
+            ("asks.sh", ASKS),
         ] {
             let path = bin.join(name);
+            // The CLI's path is spelled into the script rather than handed in the environment.
+            let body = body.replace("$TERVIN_FIXTURE_BIN", env!("CARGO_BIN_EXE_tervin"));
             std::fs::write(&path, body).expect("could not write a script");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
                 .expect("could not make a script executable");
@@ -1556,49 +1563,67 @@ fn a_held_start_is_not_offered_again_and_says_where_to_answer() {
     project.reap();
 }
 
-// Spec 040 T033 with spec 041 T010/T012: the access mode's fourth origin.
+// Spec 040 T033 with spec 041 T010/T012: the access mode's fourth origin. A nonce is readable
+// from the sidecar's environment by any program running as the person, so under the default mode
+// it is honoured only from the sidecar's own process or one it started.
 
-#[test]
-fn a_sidecar_passes_the_default_access_mode_by_its_nonce_and_the_audit_says_so() {
-    let _lock = one_at_a_time();
-    let project = Project::with(SPEAKS_TOML);
+/// The default mode, which the fixture widens for the tests about verbs.
+fn spawned_mode(project: &Project) {
     project
         .state
         .store
         .kv_delete(tervin_app::state::ACCESS_MODE_KEY)
         .expect("could not restore the default mode");
+}
+
+#[test]
+fn a_program_outside_the_sidecars_tree_holding_its_live_nonce_is_refused_and_recorded() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    spawned_mode(&project);
     let (pane, output) = project.open_shell();
+    // The test process read the nonce out of the sidecar's hands: it is no child of the sidecar.
     let (nonce, mut client) = project.speaking();
 
-    // The same caller, without the nonce: the test process is no pane's program, so it is refused.
-    let bare = client.call(json!({ "verb": "list-panes" }));
-    assert_eq!(bare["ok"], json!(false), "{bare}");
-
     let reply = client.call(json!({
-        "verb": "send-text", "pane_id": pane, "text": "echo admitted-by-nonce",
+        "verb": "send-text", "pane_id": pane, "text": "echo taken-nonce",
         "submit": true, "nonce": nonce,
     }));
-    assert_eq!(reply["ok"], json!(true), "{reply}");
-    until("the line to reach the pane", || {
-        output
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let why = reply["error"].as_str().unwrap_or_default();
+    assert!(why.contains("sidecar “speaks”"), "{why}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !output
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .contains("admitted-by-nonce")
-    });
+            .contains("taken-nonce"),
+        "the pane was written to"
+    );
     let rows = project
         .state
         .store
         .recent_audit(50)
         .expect("could not read the audit table");
-    let requested = rows
-        .iter()
-        .find(|r| r.action == "echo admitted-by-nonce" && r.phase == "requested")
-        .expect("a requested row");
-    assert_eq!(requested.actor, "sidecar “speaks”");
-    let origin = requested.detail.as_deref().unwrap_or_default();
+    // Recorded as an audit pair: requested by the sidecar the nonce names, denied with why.
     assert!(
-        origin.contains("started by Tervin as sidecar “speaks”"),
-        "{origin}"
+        rows.iter().any(|r| r.actor == "sidecar “speaks”"
+            && r.action == "send-text"
+            && r.phase == "requested"),
+        "no requested row for the sidecar"
+    );
+    let refused = rows
+        .iter()
+        .find(|r| r.action == "send-text" && r.decision.as_deref() == Some("denied"))
+        .expect("a denied row for the nonce");
+    assert!(
+        refused
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("sent sidecar “speaks”'s nonce"),
+        "{:?}",
+        refused.detail
     );
 
     // A nonce that is not live is refused before any walk, never read as a self-report.
@@ -1607,6 +1632,47 @@ fn a_sidecar_passes_the_default_access_mode_by_its_nonce_and_the_audit_says_so()
         dead["error"].as_str().unwrap_or_default().contains("nonce"),
         "{dead}"
     );
+    project.reap();
+}
+
+#[test]
+fn a_program_the_sidecar_started_passes_the_default_access_mode_by_its_nonce() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ASKS_TOML);
+    spawned_mode(&project);
+    let (pane, output) = project.open_shell();
+    project.control_on();
+    project.allow_bin();
+    project.consent();
+    project.start("asks").expect("started");
+    std::fs::write(project.root.path().join("bin/pane"), &pane).expect("could not name the pane");
+    until("the sidecar's child to be answered", || {
+        !project.read("asked").is_empty()
+    });
+    let asked = project.read("asked");
+    assert!(asked.contains("exit 0"), "{asked}");
+    until("the line to reach the pane", || {
+        output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains("admitted-by-descent")
+    });
+    let rows = project
+        .state
+        .store
+        .recent_audit(50)
+        .expect("could not read the audit table");
+    let requested = rows
+        .iter()
+        .find(|r| r.action == "echo admitted-by-descent" && r.phase == "requested")
+        .expect("a requested row");
+    assert_eq!(requested.actor, "sidecar “asks”");
+    let origin = requested.detail.as_deref().unwrap_or_default();
+    assert!(
+        origin.contains("started by Tervin as sidecar “asks”"),
+        "{origin}"
+    );
+    assert!(origin.contains("descends from"), "{origin}");
     project.reap();
 }
 

@@ -1325,8 +1325,9 @@ nonce is attributed to the sidecar Tervin handed it to, and only such a request 
 By default the socket answers only a program started in one of Tervin's panes: on each request
 Tervin walks the caller's parent chain to the process it started in a pane, and refuses anything
 else in words naming Settings → Bridge, where *Any program running as you* widens it. A request
-carrying a live sidecar nonce is the one other caller admitted by default: Tervin started that
-sidecar itself, and the audit row says so. A script run
+carrying a live sidecar nonce is the one other caller admitted by default, and only from that
+sidecar's process or a program it started (the same parent walk, to the process Tervin started
+for it); the audit row says so. A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
 pane or change what a pane's shell reads at startup, and a connection two programs share is judged

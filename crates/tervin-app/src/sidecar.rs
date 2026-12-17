@@ -24,7 +24,8 @@
 //!
 //! **Identity.** Each launch is handed a fresh 32-byte nonce in `TERVIN_SIDECAR_TOKEN` and the
 //! socket path in `TERVIN_CTL_SOCKET`. A request carrying a live nonce came from the process Tervin
-//! started or from one it gave the nonce to, and nothing more is claimed. The nonce lives in memory
+//! started or from one it gave the nonce to; under the default access mode the socket also walks
+//! the caller up to the process recorded here at the spawn (`ctl::descends`). The nonce lives in memory
 //! only and is forgotten the moment its process is seen to exit.
 //!
 //! The process-group lifecycle (spawn, SIGTERM then SIGKILL to the group, reaping under one lock)
@@ -33,11 +34,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use terminal_core::process::ChildProcess;
 
 pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
@@ -273,10 +276,17 @@ impl Sidecars {
     /// The name of the running sidecar `nonce` was handed to, compared in constant time against
     /// every live one.
     pub fn who(&self, nonce: &str) -> Option<String> {
+        self.launch(nonce).map(|(name, _)| name)
+    }
+
+    /// [`Self::who`], with the process Tervin started for that launch as it read it at the
+    /// spawn (id and start time), or `None` when the kernel would not say.
+    pub fn launch(&self, nonce: &str) -> Option<(String, Option<ChildProcess>)> {
         let mut found = None;
         for shared in self.table.lock().values() {
-            if shared.session.lock().owns(nonce) {
-                found = Some(shared.name.clone());
+            let session = shared.session.lock();
+            if session.owns(nonce) {
+                found = Some((shared.name.clone(), session.process));
             }
         }
         found
@@ -1289,6 +1299,8 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
                 *group = child.id() as i32;
                 *shared.session.lock() = Session {
                     nonce: Some(token),
+                    // Read before anything can reap it: the socket walks a caller up to it.
+                    process: terminal_core::process::read(child.id()),
                     ..Session::default()
                 };
                 child
@@ -1739,6 +1751,7 @@ impl Group {
 #[derive(Default)]
 struct Session {
     nonce: Option<String>,
+    process: Option<ChildProcess>,
     group: Option<Group>,
     answers: VecDeque<(String, FormAnswer)>,
 }
