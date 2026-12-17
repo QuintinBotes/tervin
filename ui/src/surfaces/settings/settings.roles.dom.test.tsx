@@ -545,6 +545,18 @@ describe("the skills a Role names (spec 038, part A)", () => {
     expect(vi.mocked(api.roleSave).mock.calls[0]![0].skills).toEqual(["pdf"]);
   });
 
+  it("with_no_skill_of_yours_left_to_add_the_form_says_so_instead_of_a_dead_picker", async () => {
+    vi.spyOn(api, "skillsList").mockResolvedValue(found([skill("pdf", "user")]));
+    vi.mocked(api.roleList).mockResolvedValue([view({ skills: ["pdf"] })]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    await act(async () => {});
+    expect(rendered.queryByLabelText("Add a skill")).toBeNull();
+    expect(rendered.getByTestId("role-skills").textContent).toContain(
+      "No other skill of yours was found to add.",
+    );
+  });
+
   it("a_named_skill_not_on_disk_is_drawn_not_found", async () => {
     vi.spyOn(api, "skillsList").mockResolvedValue(found([skill("pdf", "user")]));
     vi.mocked(api.roleList).mockResolvedValue([view({ skills: ["pdf", "gone"] })]);

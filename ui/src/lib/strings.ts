@@ -2252,6 +2252,7 @@ export const STRINGS = {
   "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roleForm.instructions":
     "Composed into the launch prompt you consent to; the Ledger's sealed prompt is the record of what ran.",
+  "settings.roleForm.skillsNoneLeft": "No other skill of yours was found to add.",
   "settings.roleForm.skillsProject":
     "A project's skills are not offered: consent to their bytes is not built.",
   "settings.roleForm.skillsLaunch":

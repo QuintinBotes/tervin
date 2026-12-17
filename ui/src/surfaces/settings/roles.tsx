@@ -161,18 +161,23 @@ function RoleSkills({ names, onChange }: { names: string[]; onChange: (names: st
           </SettingsButton>
         </div>
       ))}
-      <select
-        className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        aria-label="Add a skill"
-        value=""
-        disabled={offered.length === 0}
-        onChange={(e) => onChange([...names, e.target.value])}
-      >
-        <option value="" disabled>Add a skill</option>
-        {offered.map((name) => (
-          <option key={name} value={name}>{name}</option>
-        ))}
-      </select>
+      {offered.length > 0 ? (
+        <select
+          className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          aria-label="Add a skill"
+          value=""
+          onChange={(e) => onChange([...names, e.target.value])}
+        >
+          <option value="" disabled>Add a skill</option>
+          {offered.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+      ) : (
+        found !== null && (
+          <span className="text-xs text-muted-foreground">{t("settings.roleForm.skillsNoneLeft")}</span>
+        )
+      )}
       {unread !== null && (
         <span className="text-xs text-foreground">{t("settings.agentSkills.unread", { reason: unread })}</span>
       )}
