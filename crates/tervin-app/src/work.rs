@@ -6682,7 +6682,9 @@ pub fn attempt_launch<T>(
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
         config.offered_mcp = prepared.offered_mcp.clone();
-        let mut config = config.with_port(Some(port));
+        let mut config = config
+            .with_port(Some(port))
+            .with_agent_marker(&prepared.profile.runtime_id);
         if let Some(plan) = plan {
             // On disk before the client is spawned, so a crash after the spawn leaves the
             // container findable (A1 part 7). Written or nothing is started.

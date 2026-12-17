@@ -1266,6 +1266,20 @@ agent also runs its own commands and writes its own files, which this argument d
 An agent that refuses version 1 outright is named with the versions it offered, and Tervin does
 not retry with one of them on its own.
 
+### `TERVIN_AGENT`, a marker on every Thread
+
+Every Thread Tervin launches, from the composer, from the Board or as a resume, carries
+`TERVIN_AGENT=<runtime id>` (`claude-code`, `codex`, ...) in its environment, written after the
+profile's own variables so a profile cannot clear or forge it, and every process the agent starts
+inherits it. A pane you type in never carries it, even in a Tervin started from inside a Thread.
+
+It is a marker, not a boundary: the agent can unset it, as it can unset `CLAUDECODE`. It exists
+so a tool with human-only verbs can tell a launched agent from you. Unknot is that tool, and
+Unknot does not read `TERVIN_AGENT` yet; until it does, a Codex or Muse Thread's shell is treated
+by Unknot as it treats any process, and what still stops an agent at `unknot approve` is Unknot's
+own check at your terminal. A host you start yourself by typing `codex` or `claude` into a pane
+carries no marker.
+
 ## Attachments
 
 Nothing reaches a provider that you did not attach. Attach a Block, a diff, a

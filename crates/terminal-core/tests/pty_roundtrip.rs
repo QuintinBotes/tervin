@@ -1070,6 +1070,29 @@ fn a_pane_is_not_a_continuation_of_an_agent_session() {
     );
 }
 
+#[test]
+fn a_pane_a_person_types_in_carries_no_tervin_agent() {
+    // Spec 021 US2: Tervin marks the Threads it launches with `TERVIN_AGENT`, and a Tervin
+    // started from inside one inherits it. A pane is a person's shell, never that agent's.
+    // SAFETY: as above; nothing else in this file reads `TERVIN_AGENT`.
+    unsafe {
+        std::env::set_var("TERVIN_AGENT", "codex");
+    }
+    let marker = only_in_output("agent-marker");
+    let collected = run(
+        &InProcess,
+        "/bin/sh",
+        &[],
+        &[&format!("echo {}${{TERVIN_AGENT:-none}}\n", marker)],
+        |text| text.contains("agent-marker"),
+    );
+    let text = collected.plain();
+    assert!(
+        text.contains("agent-markernone"),
+        "the pane carried the launching agent's marker:\n{text}"
+    );
+}
+
 // ------------------------------------------- a child that closes its terminal
 
 /// How long a pane whose child closed its descriptors is watched for end-of-file.

@@ -7190,7 +7190,7 @@ fn thread_launch_config(
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
-    config
+    config.with_agent_marker(&profile.runtime_id)
 }
 
 /// The common owner of a launched session: confinement, persistence, raw bodies,
@@ -7831,7 +7831,9 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .is_some_and(|tokens| tokens.limit.is_some());
     }
-    let config = config.with_port(launch.port);
+    let config = config
+        .with_port(launch.port)
+        .with_agent_marker(&profile.runtime_id);
     Ok(PreparedResume {
         thread,
         resolved,
