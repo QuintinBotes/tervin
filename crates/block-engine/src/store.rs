@@ -40,7 +40,11 @@ const PREVIEW_CHARS: usize = 2000;
 /// **Three is the ledger's recorded end (`runs_head`, #155)**, whose one-off step records
 /// the end of a ledger written before it. A trigger in the file moves it, so an older
 /// process that already had the file open moves it with each append as well.
-const SCHEMA_VERSION: i64 = 3;
+///
+/// **Four is spec 005's `runs.role_id` and `runs.role_name`**, inside the seal for two's
+/// reason: a schema-3 build that opened a file holding a Role row would reseal it without
+/// them and tell its user the ledger was tampered with. No step: the columns are `ADDED`.
+const SCHEMA_VERSION: i64 = 4;
 
 /// The version a database written before versioning existed is taken to be at.
 ///
@@ -611,7 +615,11 @@ impl Store {
                 -- refused by `append_run` rather than stored, because the seal can tell
                 -- the two apart and a reader cannot.
                 task_id     TEXT,
-                spec_hash   TEXT
+                spec_hash   TEXT,
+                -- Spec 005: the Role a Task launch ran under, by id and by the name it had
+                -- then. Inside the chain, pushed only where present, as the two above.
+                role_id     TEXT,
+                role_name   TEXT
             );
             -- The ledger is read newest-first and walked oldest-first to verify, so the
             -- one index serves both: SQLite reads an index backwards as happily as
@@ -791,6 +799,9 @@ impl Store {
             // the same shape in both.
             ("runs", "task_id", "TEXT"),
             ("runs", "spec_hash", "TEXT"),
+            // Spec 005, at the end for the same reason, and inside the seal.
+            ("runs", "role_id", "TEXT"),
+            ("runs", "role_name", "TEXT"),
             // #303. Not inside any seal, so an older writer leaving it NULL is harmless.
             ("audit", "call_id", "TEXT"),
         ];
@@ -2411,9 +2422,9 @@ impl Store {
             r#"INSERT INTO runs (id, seq, parent_id, actor_kind, actor_name, intent, cwd,
                                  repo_root, worktree, branch, started_at, ended_at,
                                  exit_code, outcome, gate, thread_id, block_id, cost,
-                                 prev_hash, hash, task_id, spec_hash)
+                                 prev_hash, hash, task_id, spec_hash, role_id, role_name)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                       ?16, ?17, ?18, ?19, ?20, ?21, ?22)"#,
+                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)"#,
             params![
                 run.id.as_str(),
                 seq,
@@ -2437,6 +2448,8 @@ impl Store {
                 hash,
                 run.task_id.as_ref().map(|t| t.as_str()),
                 run.spec_hash,
+                run.role_id.as_ref().map(|r| r.as_str()),
+                run.role_name,
             ],
         )?;
         tx.commit()?;
@@ -3187,7 +3200,7 @@ pub struct AuditRecord {
 /// be believed about.
 const RUN_COLUMNS: &str = "SELECT id, seq, parent_id, actor_kind, actor_name, intent, cwd, \
      repo_root, worktree, branch, started_at, ended_at, exit_code, outcome, gate, \
-     thread_id, block_id, cost, prev_hash, hash, task_id, spec_hash FROM runs";
+     thread_id, block_id, cost, prev_hash, hash, task_id, spec_hash, role_id, role_name FROM runs";
 
 /// The actual listing query is also what the planner tests inspect, so an index
 /// existing is not mistaken for SQLite using it. Optional predicates are omitted,
@@ -3282,6 +3295,11 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
             // can be stored rather than after.
             task_id: task.map(tervin_core::TaskId::from_external),
             spec_hash: r.get(21)?,
+            // Verbatim, for `task_id`'s reason.
+            role_id: r
+                .get::<_, Option<String>>(22)?
+                .map(tervin_core::RoleId::from),
+            role_name: r.get(23)?,
         },
         seq: r.get(1)?,
         prev_hash: r.get(18)?,
@@ -3695,6 +3713,8 @@ mod ledger_tests {
             cost_json: None,
             task_id: None,
             spec_hash: None,
+            role_id: None,
+            role_name: None,
         }
     }
 
@@ -4526,6 +4546,123 @@ mod ledger_tests {
         assert!(
             matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 7)
         );
+    }
+
+    /// A ledger as the build before spec 005's Role columns left it, at schema 3: the
+    /// archived fixture `tests/fixtures/schema/fixtures.toml` describes, whose rows name a
+    /// Task and a Spec inside the seal.
+    const LEDGER_SCHEMA_3: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/schema/v3.sqlite3"
+    );
+
+    #[test]
+    fn a_ledger_written_at_schema_three_verifies_intact_after_the_upgrade() {
+        // Spec 005 T010. The Role is pushed into the seal only where it is present, so the
+        // task-launch rows sealed before the field existed keep their bytes. This is a file
+        // that build wrote, opened by this one, not a row built here to look like one.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        std::fs::copy(LEDGER_SCHEMA_3, &path).unwrap();
+        {
+            let conn = Connection::open(&path).unwrap();
+            let version: i64 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 3, "the fixture was not written at schema 3");
+            let columns = conn
+                .prepare("SELECT name FROM pragma_table_info('runs')")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            for absent in ["role_id", "role_name"] {
+                assert!(
+                    !columns.contains(&absent.to_string()),
+                    "the fixture already has {absent}"
+                );
+            }
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            Store::schema_version(&store.conn.lock()).unwrap(),
+            SCHEMA_VERSION
+        );
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 3),
+            "a ledger written at schema 3 no longer verifies"
+        );
+        let rows = store.all_runs().unwrap();
+        assert!(rows[1].run.task_id.is_some() && rows[2].run.spec_hash.is_some());
+        assert!(rows
+            .iter()
+            .all(|r| r.run.role_id.is_none() && r.run.role_name.is_none()));
+
+        // A launch under a Role appends beside them without the chain noticing a seam, and
+        // reads back carrying its Role.
+        let launched = run("task launch")
+            .caused_by(Some(tervin_core::TaskId::from_external("task_four")), None)
+            .unwrap()
+            .launched_as(
+                Some(tervin_core::RoleId::from("role_t".to_string())),
+                Some("tester".to_string()),
+            )
+            .unwrap();
+        store.append_run(&launched).unwrap();
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 4)
+        );
+        let back = store.recent_runs(1).unwrap();
+        assert_eq!(
+            back[0].run.role_id.as_ref().map(|r| r.as_str()),
+            Some("role_t")
+        );
+        assert_eq!(back[0].run.role_name.as_deref(), Some("tester"));
+    }
+
+    #[test]
+    fn a_role_edited_in_the_file_breaks_the_seal_at_its_row() {
+        // Inside the chain, not beside it: a Run re-attributed to another Role, or stripped
+        // of one, in the database with nothing resealed is named at that row.
+        for edit in [
+            "UPDATE runs SET role_name = 'coder' WHERE seq = 1",
+            "UPDATE runs SET role_id = 'role_u' WHERE seq = 1",
+            "UPDATE runs SET role_id = NULL, role_name = NULL WHERE seq = 1",
+        ] {
+            let (store, _dir) = store();
+            let launched = run("task launch")
+                .launched_as(
+                    Some(tervin_core::RoleId::from("role_t".to_string())),
+                    Some("tester".to_string()),
+                )
+                .unwrap();
+            store.append_run(&launched).unwrap();
+            {
+                let conn = store.conn.lock();
+                conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                    .unwrap();
+                conn.execute_batch(edit).unwrap();
+            }
+            assert!(
+                matches!(
+                    store.verify_ledger().unwrap(),
+                    Verification::Broken { at_seq: 1, .. }
+                ),
+                "{edit} still verified"
+            );
+        }
+    }
+
+    #[test]
+    fn the_schema_is_four_so_a_schema_three_build_refuses_a_file_this_one_wrote() {
+        // The Role columns are inside the seal, so a schema-3 build that opened a file this
+        // one wrote would reseal a Role row without them and call the ledger tampered. The
+        // number is what stops it at open; the refusal itself is
+        // `a_database_from_a_newer_build_is_refused_rather_than_opened`. A schema-3 process
+        // already holding the file open is not stopped by it (spec 005 review).
+        assert_eq!(SCHEMA_VERSION, 4);
+        assert!(UPGRADES.iter().all(|(step, _)| *step <= SCHEMA_VERSION));
     }
 
     #[test]

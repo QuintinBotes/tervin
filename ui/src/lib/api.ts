@@ -1909,6 +1909,13 @@ export interface SealedRun {
    */
   task_id: string | null;
   spec_hash: string | null;
+  /**
+   * The Role a Task launch ran under, by id and by the name it had then (spec 005). Inside the
+   * chain as the two above, null on every row written before spec 005 and on every row with no
+   * Role behind it, and withheld by `disclosure::run_row` for the same reason.
+   */
+  role_id: string | null;
+  role_name: string | null;
   /** Position in the chain, from 1. */
   seq: number;
   prev_hash: string;
@@ -6127,7 +6134,8 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  * One command rather than a create and an update, which is `specSave`'s precedent: the
  * host's write is a single upsert over every column, and a second command would be free to
  * omit one. Refusals worth drawing: `role_name_taken`, `glyph_required`, `bad_colour`,
- * `empty_role_name`, `role_name_too_long`, `unknown_tool_kind`, `read_required`, and
+ * `empty_role_name`, `role_name_too_long`, `role_name_unrecordable` (a NUL, which the Ledger
+ * cannot seal), `unknown_tool_kind`, `read_required`, and
  * `no_such_role` for an id this project's board does not hold, and `role_changed` where another
  * save changed a field this edit changes too.
  */

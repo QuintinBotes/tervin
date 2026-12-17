@@ -587,6 +587,8 @@ fn run_of(
         cost_json: None,
         task_id: Some(task.id.clone()),
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     }
 }
 

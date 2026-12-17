@@ -79,7 +79,11 @@ export function RunsView({
                       <tr key={row.id} aria-selected={row.selected} className={cn("border-b align-top last:border-b-0", row.selected && "bg-accent")}>
                         <td className="px-3 py-2">
                           <button type="button" onClick={row.select} className="flex flex-col items-start gap-0.5 text-left">
-                            <span className="font-mono text-xs text-muted-foreground">{row.id}</span>
+                            <span className="flex flex-wrap gap-2">
+                              <span className="font-mono text-xs text-muted-foreground">{row.id}</span>
+                              {/* The Role sealed on the Run as it was named at launch (spec 005 T028). */}
+                              {row.role !== null && <span data-slot="run-role" className="text-xs">{row.role}</span>}
+                            </span>
                             <span className="[overflow-wrap:anywhere]">{row.intent}</span>
                             {row.task !== null && <span className="text-xs text-muted-foreground">Task {row.task}</span>}
                           </button>
@@ -217,7 +221,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
         {field("Started", run.started_at)}
         {field("Ended", run.ended_at)}
         {field("Exit code", run.exit_code ?? "No exit code was recorded.")}
-        {field("Role", "Role was not recorded on this Run; phase 5 adds role presentation.")}
+        {field("Role", run.role_name ?? "No Role was recorded on this Run.")}
         {field("Task", run.task_id !== null ? run.task_id : "Task linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.")}
         {field("Spec hash", run.spec_hash !== null ? run.spec_hash : "Spec linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.")}
         {field("Cost", run.cost_json !== null ? <pre className={PRE}>{run.cost_json}</pre> : "Cost was not recorded; phase 4 adds the cost basis.")}

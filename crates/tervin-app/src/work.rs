@@ -995,8 +995,14 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
         }
         text.push_str("Retention can remove Thread events while Runs and Blocks remain; absent events do not establish that nothing happened.\n");
     }
-    text.push_str("\nRole attribution is absent from Run records; roles belong to phase 5.\n\
-        Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
+    // The name is never printed in this prose: it is the person's own text, and only the
+    // fenced record below, where serde escapes it, carries it (spec 005 review, N4).
+    text.push_str(if run.role_name.is_some() {
+        "\nA Role was recorded at launch; its name is `role_name` in the record below.\n"
+    } else {
+        "\nNo Role was recorded on this Run.\n"
+    });
+    text.push_str("Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
     if run.task_id.is_none() {
         text.push_str("No Task attribution was recorded on this Run; phase 3 Task 12 records it for Board launch attempts.\n");
     }
@@ -4235,6 +4241,15 @@ fn checked_role_name(name: &str) -> Result<String> {
             ),
         ));
     }
+    // A launch seals the name into the Ledger, which refuses the byte it separates fields
+    // with; refused here so no preview offers a launch the Ledger would then refuse.
+    if trimmed.contains('\0') {
+        return Err(CommandError::new(
+            "role_name_unrecordable",
+            "A Role's name cannot hold a NUL character: the Ledger records the name a Task \
+             was launched under, and cannot record that one.",
+        ));
+    }
     Ok(trimmed.to_string())
 }
 
@@ -5472,11 +5487,14 @@ pub fn preview_launch(
     let decided =
         crate::isolation_defaults::tier(draft.isolation, task.isolation, &docker.defaults, root);
     let isolation = decided.tier;
-    let role_id = draft
-        .role_id
-        .as_deref()
-        .map(RoleId::from_external)
-        .or_else(|| task.role_id.clone());
+    let role_id = match draft.role_id.as_deref() {
+        // The modal's selected Role tile pressed off: no Role, and the launch records none on
+        // the Task, as picking another Role records that one. Absent still means the Task's
+        // own (spec 005 T016).
+        Some("") => None,
+        Some(id) => Some(RoleId::from_external(id)),
+        None => task.role_id.clone(),
+    };
     // The Task's own project and not `project_key(root)`, though `task_row` above looked
     // the card up by that and the two are the same string here. It is the value the Spec
     // was fetched with two statements up, and reading the scope off the row the picker is
@@ -5921,11 +5939,21 @@ pub fn attempt_launch<T>(
         cost_json: None,
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     }
     .caused_by(
         Some(prepared.task.id.clone()),
         prepared.approved_hash.clone(),
     )
+    // The Role the preview resolved and the person consented to, sealed as it was named
+    // then: a rename or a delete afterwards leaves the record as launched (spec 005 US3).
+    .and_then(|run| {
+        run.launched_as(
+            prepared.role.as_ref().map(|role| role.id.clone()),
+            prepared.role.as_ref().map(|role| role.name.clone()),
+        )
+    })
     .map_err(|refused| CommandError::new("refused_cause", refused))?;
     board
         .claim_task_launch(

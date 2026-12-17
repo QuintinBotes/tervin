@@ -360,7 +360,9 @@ pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
 /// its own ledger row has no use for either, they say nothing about what ran that
 /// `intent` does not, and the rule that nothing leaves this machine the user did not
 /// attach is easier to keep when the default is no. Adding one is a decision somebody
-/// makes on purpose, with a reason written beside it.
+/// makes on purpose, with a reason written beside it. Spec 005's `role_id` and `role_name`
+/// are left out for the same reasons: an id from this machine's board and the person's own
+/// words.
 ///
 /// **A task launch's `intent` is withheld whole (#254).** It is the JSON `attempt_launch`
 /// seals: the composed prompt, the launch error, which can be an adapter or docker echoing
@@ -1057,12 +1059,20 @@ mod tests {
             cost_json: None,
             task_id: None,
             spec_hash: None,
+            role_id: None,
+            role_name: None,
         }
         .caused_by(
             Some(tervin_core::TaskId::from_external("task_7f")),
             Some("c0ffee".to_string()),
         )
-        .expect("neither is empty");
+        .and_then(|run| {
+            run.launched_as(
+                Some(tervin_core::RoleId::from("role_9a".to_string())),
+                Some("tester".to_string()),
+            )
+        })
+        .expect("none is empty");
         SealedRun {
             run,
             seq: 1,
@@ -1079,12 +1089,15 @@ mod tests {
         // to this builder, and these two are not added. The row is built field by field
         // for exactly this reason, so a new field on `Run` cannot arrive here by itself.
         let row = run_row(&sealed());
-        for withheld in ["task_id", "spec_hash"] {
+        // Spec 005's Role, by id and name, for `task_id`'s reason: board bookkeeping and
+        // the person's own words.
+        for withheld in ["task_id", "spec_hash", "role_id", "role_name"] {
             assert!(
                 row.get(withheld).is_none(),
                 "{withheld} left the machine: {row}"
             );
         }
+        assert!(!row.to_string().contains("tester") && !row.to_string().contains("role_9a"));
         // The fields that are served, so this is not a test that would pass against an
         // empty object.
         assert_eq!(row["was_enforceable"], json!(true));

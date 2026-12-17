@@ -70,8 +70,14 @@ export interface GraphNodeInput {
    * the panel's own ink rather than the custom hue, which is a colour somebody chose.
    */
   role?: string;
-  /** The stored Role's glyph, which is how a role is told apart: the theme has no role hues. */
+  /** The stored Role's glyph, its shape. */
   glyph?: RoleGlyph;
+  /**
+   * The Role's own colour, the one its author chose (spec 005 T024, T029): the body's fill and
+   * the glyph's stroke. Absent with no Role, or a Role stored with none; never a theme token,
+   * and never the only statement of the Role, whose name is drawn under the node.
+   */
+  colour?: string;
   /** The task title in Trace, elapsed and state in Threads view, the task count in Roles view. */
   caption: string;
   /**
