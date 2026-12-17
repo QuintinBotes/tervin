@@ -11,6 +11,7 @@ members = [
     "crates/agent-runtime",
     "crates/rules-engine",
     "crates/tervin-work",
+    "crates/tervin-connect",
     "crates/tervin-app",
 ]
 
@@ -36,6 +37,7 @@ session-manager = { path = "crates/session-manager" }
 agent-runtime = { path = "crates/agent-runtime" }
 rules-engine = { path = "crates/rules-engine" }
 tervin-work = { path = "crates/tervin-work" }
+tervin-connect = { path = "crates/tervin-connect" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

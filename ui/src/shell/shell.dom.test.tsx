@@ -307,6 +307,33 @@ describe("the problem row", () => {
   });
 });
 
+describe("a delivery that failed", () => {
+  it("a_failed_delivery_is_a_problem_row_naming_the_channel_and_the_host", () => {
+    useWorkspace.setState({
+      surface: "board",
+      failedDelivery: {
+        id: 7,
+        event: "approval",
+        channel: "slack",
+        destination_host: "hooks.slack.com",
+        posted_at: "2026-12-17T09:41:00Z",
+        outcome: "hooks.slack.com answered 404: no_service",
+        ok: false,
+        thread_id: null,
+        task_id: null,
+      },
+    });
+    mountShell();
+    const row = screen.getByTestId("problem-row");
+    expect(row.textContent).toContain("slack");
+    expect(row.textContent).toContain("hooks.slack.com answered 404: no_service");
+    fireEvent.click(row);
+    expect(useWorkspace.getState().surface).toBe("settings");
+    // Looking is what answers it, as for logged errors.
+    expect(screen.queryByTestId("problem-row")).toBeNull();
+  });
+});
+
 describe("the rail, below a thousand pixels", () => {
   it("is_two_widths_from_one_constant_and_the_window_decides_below_the_breakpoint", () => {
     expect(SIDEBAR_W).toEqual({ rail: 64, full: 256 });

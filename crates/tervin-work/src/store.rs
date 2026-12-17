@@ -13,19 +13,19 @@
 //! same transaction as the steps so the two cannot disagree. What is *not* copied is
 //! `block-engine`'s `ADOPTED_VERSION`, and [`Store::version_to_upgrade_from`] says why.
 //!
-//! Five tables of spec section 8.3 are absent from this file, and their absence is the
-//! point: `notifications`, `identity` and `integrations` have no reader, and a table with
-//! no reader looks like a feature that exists. `knowledge_chunks` and `knowledge_vectors`
+//! Three tables of spec section 8.3 are absent from this file, and their absence is the
+//! point: `identity` has no reader, since team sign-in is not built, and a table with no
+//! reader looks like a feature that exists. `knowledge_chunks` and `knowledge_vectors`
 //! are spec 014's, whose index of a project's text is a file of its own.
 
 use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
 use crate::model::{
-    mint_id, note_text, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MemoryNote,
-    MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, Role, RoleGlyph, Spec,
-    SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts,
-    VerdictRecord, MOST_PROPOSED,
+    mint_id, note_text, Criterion, DeadlineKind, Delivery, GateAnswer, GateRequest, GateWaits,
+    Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor, NoteDecision, NoteState,
+    ProjectGate, Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest,
+    TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -38,7 +38,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Eleven since spec 001's `task_issues`, and it is its own number rather than a continuation of
+/// Twelve since spec 015's `integrations` and `notifications` (eleven was spec 001's
+/// `task_issues`), and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
@@ -55,7 +56,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 
 /// What one numbered step does.
 ///
@@ -248,6 +249,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (9, Upgrade::Shaped(memory_notes_step)),
     (10, Upgrade::Shaped(roles_skills_step)),
     (11, Upgrade::Shaped(task_issues_step)),
+    (12, Upgrade::Shaped(connect_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -377,6 +379,40 @@ fn memory_notes_step(conn: &Connection) -> Result<()> {
             reason       TEXT
         );
         CREATE INDEX IF NOT EXISTS memory_notes_project ON memory_notes(project_root, state);
+        "#,
+    )?;
+    Ok(())
+}
+
+/// Spec 015's two tables: what each connector observed, and every notification sent off
+/// this machine. New tables and nothing else, so one function the batch runs too; a renumber
+/// at a merge moves one line.
+///
+/// Neither has a column that can hold a secret. `variable` is a name, checked as one before
+/// it is written ([`Store::save_integration_variable`]); the words are the connector's own
+/// sentence about an answer, which never quotes a token or a webhook URL.
+fn connect_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS integrations (
+            kind            TEXT PRIMARY KEY,
+            variable        TEXT NOT NULL,
+            last_test_at    TEXT,
+            last_test_words TEXT,
+            last_test_ok    INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS notifications (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            event            TEXT NOT NULL,
+            channel          TEXT NOT NULL,
+            destination_host TEXT NOT NULL,
+            posted_at        TEXT NOT NULL,
+            outcome          TEXT NOT NULL,
+            ok               INTEGER NOT NULL,
+            thread_id        TEXT,
+            task_id          TEXT
+        );
+        CREATE INDEX IF NOT EXISTS notifications_posted ON notifications(posted_at);
         "#,
     )?;
     Ok(())
@@ -1228,6 +1264,7 @@ impl Store {
         Self::factory_tables(&tx)?;
         memory_notes_step(&tx)?;
         task_issues_step(&tx)?;
+        connect_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -3283,6 +3320,129 @@ impl Store {
             .collect()
     }
 
+    // -------------------------------------------------------------- connectors
+
+    /// Every connector a person saved a variable for, or tested.
+    pub fn integrations(&self) -> Result<Vec<Integration>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt = tx.prepare("SELECT * FROM integrations ORDER BY kind")?;
+        let rows = stmt.query_map([], |row| Ok(integration_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Name the variable `kind`'s secret is read from. Refused unless `variable` is a
+    /// variable's name: a value pasted here by mistake must never reach the file.
+    ///
+    /// Upper case only, which is narrower than the shell's grammar on purpose: a pasted
+    /// GitHub token (`ghp_...`, `github_pat_...`) is a valid identifier, and every such
+    /// token carries lower-case letters, while the names of secrets are written in capitals
+    /// by convention.
+    pub fn save_integration_variable(&self, kind: &str, variable: &str) -> Result<Integration> {
+        let mut chars = variable.chars();
+        let named = chars
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+            && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            && variable.len() <= 128;
+        if !named {
+            return Err(WorkError::Invalid(
+                "That is not a variable's name. Name the variable that holds the secret in capitals, such as GITHUB_TOKEN, and never the secret itself.".into(),
+            ));
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        // A different variable is a different secret, so the old observation is not its.
+        tx.execute(
+            "INSERT INTO integrations (kind, variable) VALUES (?1, ?2)
+             ON CONFLICT(kind) DO UPDATE SET variable = excluded.variable,
+                last_test_at = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_at END,
+                last_test_words = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_words END,
+                last_test_ok = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_ok END",
+            params![kind, variable],
+        )?;
+        let row = tx.query_row(
+            "SELECT * FROM integrations WHERE kind = ?1",
+            params![kind],
+            |row| Ok(integration_from_row(row)),
+        )??;
+        tx.commit()?;
+        Ok(row)
+    }
+
+    /// Record what a test of `kind` observed, against the variable it read. Refused when
+    /// another variable was saved while the test was out: its answer is not that one's.
+    pub fn record_integration_test(
+        &self,
+        kind: &str,
+        at: Timestamp,
+        words: &str,
+        ok: bool,
+        variable: &str,
+    ) -> Result<Integration> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let changed = tx.execute(
+            "UPDATE integrations SET last_test_at = ?2, last_test_words = ?3, last_test_ok = ?4
+              WHERE kind = ?1 AND variable = ?5",
+            params![kind, at.to_rfc3339(), words, ok, variable],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(format!(
+                "{kind}'s variable is no longer {variable}, so this test's answer is not recorded."
+            )));
+        }
+        let row = tx.query_row(
+            "SELECT * FROM integrations WHERE kind = ?1",
+            params![kind],
+            |row| Ok(integration_from_row(row)),
+        )??;
+        tx.commit()?;
+        Ok(row)
+    }
+
+    /// Record one notification sent off this machine.
+    pub fn record_delivery(&self, delivery: &Delivery) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        tx.execute(
+            "INSERT INTO notifications
+                (event, channel, destination_host, posted_at, outcome, ok, thread_id, task_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                delivery.event,
+                delivery.channel,
+                delivery.destination_host,
+                delivery.posted_at.to_rfc3339(),
+                delivery.outcome,
+                delivery.ok,
+                delivery.thread_id,
+                delivery.task_id,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The newest `limit` deliveries, newest first.
+    pub fn deliveries(&self, limit: u32) -> Result<Vec<Delivery>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt =
+            tx.prepare("SELECT * FROM notifications ORDER BY posted_at DESC, id DESC LIMIT ?1")?;
+        let rows = stmt.query_map(params![limit], |row| Ok(delivery_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
     // -------------------------------------------------------------- verdicts
 
     /// Decide the reviewed snapshot, answer its Pr gate and record its transition
@@ -4666,6 +4826,42 @@ fn rfc3339(ts: &Timestamp) -> String {
 /// transition's costs a Task history that says a move happened just now. Neither is
 /// reachable by anything this build writes, so the cost of refusing is nothing and the
 /// cost of guessing is a record that reads as true.
+fn integration_from_row(row: &Row<'_>) -> Result<Integration> {
+    let kind: String = row.get("kind")?;
+    let at: Option<String> = row.get("last_test_at")?;
+    let last_test = match at {
+        Some(raw) => Some(IntegrationTest {
+            at: parse_ts("integrations", "last_test_at", &kind, &raw)?,
+            words: row
+                .get::<_, Option<String>>("last_test_words")?
+                .unwrap_or_default(),
+            ok: row.get::<_, Option<bool>>("last_test_ok")?.unwrap_or(false),
+        }),
+        None => None,
+    };
+    Ok(Integration {
+        variable: row.get("variable")?,
+        kind,
+        last_test,
+    })
+}
+
+fn delivery_from_row(row: &Row<'_>) -> Result<Delivery> {
+    let id: i64 = row.get("id")?;
+    let raw: String = row.get("posted_at")?;
+    Ok(Delivery {
+        posted_at: parse_ts("notifications", "posted_at", &id.to_string(), &raw)?,
+        id,
+        event: row.get("event")?,
+        channel: row.get("channel")?,
+        destination_host: row.get("destination_host")?,
+        outcome: row.get("outcome")?,
+        ok: row.get("ok")?,
+        thread_id: row.get("thread_id")?,
+        task_id: row.get("task_id")?,
+    })
+}
+
 fn parse_ts(table: &'static str, column: &'static str, id: &str, raw: &str) -> Result<Timestamp> {
     DateTime::parse_from_rfc3339(raw)
         .map(|parsed| parsed.with_timezone(&Utc))
@@ -10390,6 +10586,153 @@ mod tests {
             ..TaskFilter::default()
         };
         assert_eq!(window.tasks(&filter).expect("tasks").len(), MOST_PROPOSED);
+    }
+
+    // ------------------------------------------------------------ spec 015: connect
+
+    #[test]
+    fn a_board_file_before_the_connect_step_upgrades_with_two_empty_tables() {
+        let (dir, first) = store();
+        let task = a_task("TSK-1", TaskStatus::Backlog);
+        first
+            .create_task(&task, &MoveActor::Person)
+            .expect("a task");
+        drop(first);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch(
+                "DROP TABLE IF EXISTS integrations; DROP TABLE IF EXISTS notifications; \
+                 PRAGMA user_version = 11;",
+            )
+            .expect("the shape an earlier build wrote");
+
+        let store = Store::open(&path).expect("the older file");
+        assert_eq!(store.integrations().expect("the integrations"), vec![]);
+        assert_eq!(store.deliveries(10).expect("the deliveries"), vec![]);
+        assert!(store.task(&task.id).expect("a read").is_some());
+    }
+
+    #[test]
+    fn an_integration_row_stores_variable_names_and_never_a_value() {
+        let (_dir, store) = store();
+        let saved = store
+            .save_integration_variable("github", "MY_GITHUB_TOKEN")
+            .expect("a name");
+        assert_eq!(saved.variable, "MY_GITHUB_TOKEN");
+        assert_eq!(saved.last_test, None, "saving a name tests nothing");
+        for value in [
+            "ghp_abc/def",
+            "https://hooks.slack.com/services/T/B/X",
+            "",
+            "1ABC",
+            "A B",
+            // A pasted GitHub token is an identifier, so the grammar alone would keep it
+            // (review finding 2): a name holds no lower-case letter.
+            "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "github_pat_11AAAA",
+            "my_token",
+        ] {
+            assert!(
+                store.save_integration_variable("github", value).is_err(),
+                "{value:?} was stored as a variable's name"
+            );
+        }
+        let columns: Vec<String> = {
+            let conn = store.conn.lock();
+            let mut stmt = conn
+                .prepare("SELECT name FROM pragma_table_info('integrations')")
+                .expect("the columns");
+            let names = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .expect("a query")
+                .map(|name| name.expect("a name"))
+                .collect();
+            names
+        };
+        assert_eq!(
+            columns,
+            [
+                "kind",
+                "variable",
+                "last_test_at",
+                "last_test_words",
+                "last_test_ok"
+            ],
+            "a column was added to integrations; say here why it cannot hold a secret"
+        );
+
+        let at = Utc::now();
+        let tested = store
+            .record_integration_test(
+                "github",
+                at,
+                "Reached o/r with MY_GITHUB_TOKEN.",
+                true,
+                "MY_GITHUB_TOKEN",
+            )
+            .expect("a test");
+        assert_eq!(tested.variable, "MY_GITHUB_TOKEN");
+        let observed = tested.last_test.clone().expect("the observation");
+        assert!(observed.ok);
+        assert_eq!(observed.words, "Reached o/r with MY_GITHUB_TOKEN.");
+        assert_eq!(store.integrations().expect("the rows"), vec![tested]);
+    }
+
+    #[test]
+    fn a_test_of_one_variable_is_never_recorded_against_another() {
+        // Review finding 10: a test of A that answers after B was saved must not mark B.
+        let (_dir, store) = store();
+        store
+            .save_integration_variable("slack", "HOOK_A")
+            .expect("A");
+        store
+            .save_integration_variable("slack", "HOOK_B")
+            .expect("B");
+        let late = store.record_integration_test("slack", Utc::now(), "answered", true, "HOOK_A");
+        assert!(late.is_err(), "A's answer was stored against B");
+        let row = store.integrations().expect("the rows").remove(0);
+        assert_eq!(row.variable, "HOOK_B");
+        assert_eq!(row.last_test, None);
+    }
+
+    #[test]
+    fn a_delivery_row_names_its_channel_host_time_and_outcome() {
+        let (_dir, store) = store();
+        let first = Utc::now();
+        let delivery = |event: &str, at, ok| Delivery {
+            id: 0,
+            event: event.into(),
+            channel: "slack".into(),
+            destination_host: "hooks.slack.com".into(),
+            posted_at: at,
+            outcome: if ok {
+                "hooks.slack.com answered".into()
+            } else {
+                "hooks.slack.com answered 404: no_service".into()
+            },
+            ok,
+            thread_id: Some("thread-1".into()),
+            task_id: None,
+        };
+        store
+            .record_delivery(&delivery("approval", first, true))
+            .expect("one");
+        store
+            .record_delivery(&delivery(
+                "run_failed",
+                first + chrono::Duration::seconds(1),
+                false,
+            ))
+            .expect("two");
+        let log = store.deliveries(10).expect("the log");
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].event, "run_failed", "newest first");
+        assert!(!log[0].ok);
+        assert_eq!(log[0].destination_host, "hooks.slack.com");
+        assert_eq!(log[1].channel, "slack");
+        assert_eq!(log[1].posted_at, first);
+        assert_eq!(store.deliveries(1).expect("one").len(), 1);
     }
 }
 

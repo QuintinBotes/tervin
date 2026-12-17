@@ -1852,6 +1852,51 @@ export const historyRetention = () => invoke<RetentionInfo>("history_retention")
 export const historySetRetention = (days: number) =>
   invoke<number>("history_set_retention", { days });
 
+/** Only a stored reply can establish that a connector worked. */
+export interface IntegrationTest {
+  at: string;
+  words: string;
+  ok: boolean;
+}
+
+/** Settings needs the variable's name and presence. Its value stays with the host. */
+export interface IntegrationRow {
+  kind: string;
+  display: string;
+  hosts: string[];
+  sends: string[];
+  variable: string;
+  variable_words: string;
+  variable_set: boolean;
+  last_test: IntegrationTest | null;
+  connected: boolean;
+  note: string;
+  proxy: string | null;
+}
+
+/** A failed post belongs in the log alongside successful deliveries. */
+export interface Delivery {
+  id: number;
+  event: string;
+  channel: string;
+  destination_host: string;
+  posted_at: string;
+  outcome: string;
+  ok: boolean;
+  thread_id: string | null;
+  task_id: string | null;
+}
+
+/** Sending command text requires a separate choice from sending the event. */
+export interface SlackCells {
+  approval: boolean;
+  runFailed: boolean;
+  gateRefused: boolean;
+  threadEnd: boolean;
+  longCommand: boolean;
+  includeCommand: boolean;
+}
+
 /**
  * Which system notifications Tervin posts.
  *
@@ -1874,6 +1919,11 @@ export interface NotificationPrefs {
    * notice rail shows every one either way.
    */
   program: boolean;
+  /**
+   * The Slack column (spec 015). Optional here only because a row stored before it existed
+   * has none; the host always sends it, every cell off until switched on.
+   */
+  slack?: SlackCells;
 }
 
 /**
@@ -1893,7 +1943,8 @@ export type NotificationAuthorisation = "notAsked" | "granted" | "refused" | "un
  * `systemNotice` is the half that keeps this from being three silent disabled controls.
  * Where macOS has been told to deliver nothing from Tervin, a switch here decides
  * nothing, and a surface that drew it anyway would be claiming a control it does not
- * have — the honesty rule pointed at a preference instead of at a capability.
+ * have — the honesty rule pointed at a preference instead of at a capability. It says
+ * nothing about Slack, whose cells are posted by Tervin itself.
  */
 export interface NotificationSettings {
   prefs: NotificationPrefs;
@@ -2128,15 +2179,28 @@ export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
 
 /**
- * Record all three switches together.
+ * Record every switch together, desktop and Slack.
  *
- * All three rather than one at a time, because the host stores them as one row: a
+ * All of them rather than one at a time, because the host stores them as one row: a
  * per-switch call would read, modify and write, and two of them racing would drop one of
  * the answers. Returns the settings as they now stand, so the caller renders what was
  * stored rather than what it sent.
  */
 export const notificationSettingsSave = (prefs: NotificationPrefs) =>
   invoke<NotificationSettings>("notification_settings_save", { prefs });
+
+/** Opening Settings must be able to show the last answer without sending a request. */
+export const integrationList = () => invoke<IntegrationRow[]>("integration_list");
+
+/** The host resolves the variable so its value never has to pass through the window. */
+export const integrationSave = (kind: string, variable: string) =>
+  invoke<IntegrationRow>("integration_save", { kind, variable });
+
+/** Only an explicit test press authorises a request to the connector's host. */
+export const integrationTest = (kind: string) => invoke<IntegrationRow>("integration_test", { kind });
+
+/** The log needs the host's record because an enabled switch cannot prove delivery. */
+export const notificationList = () => invoke<Delivery[]>("notification_list");
 
 /** One entry in a directory listing. */
 export interface DirEntry {

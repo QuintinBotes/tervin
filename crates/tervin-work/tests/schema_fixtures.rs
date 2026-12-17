@@ -22,6 +22,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (9, "v9.sqlite3"),
     (10, "v10.sqlite3"),
     (11, "v11.sqlite3"),
+    (12, "v12.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -101,6 +102,19 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             &[]
         };
         assert_eq!(role.skills, skills, "{name}");
+
+        // Step 12 adds the connectors' tables, empty for every older file.
+        let integrations = store.integrations().unwrap();
+        if version >= 12 {
+            assert_eq!(integrations.len(), 1, "{name}");
+            assert_eq!(integrations[0].variable, "FIXTURE_TOKEN", "{name}");
+            assert!(
+                integrations[0].last_test.as_ref().is_some_and(|t| t.ok),
+                "{name}"
+            );
+        } else {
+            assert!(integrations.is_empty(), "{name}");
+        }
 
         let gate = store
             .gate("fixture-gate")

@@ -1717,7 +1717,7 @@ function visiblePanes(state: WorkspaceState): string[] {
 function surfaceMove(
   state: WorkspaceState,
   surface: Surface,
-): Pick<WorkspaceState, "surface" | "panes" | "finishedBlocks" | "unseenLogErrors"> {
+): Pick<WorkspaceState, "surface" | "panes" | "finishedBlocks" | "unseenLogErrors" | "failedDelivery"> {
   // Coming back to the panes answers the markers that were only there because the
   // panes could not be seen — the same answer selecting a tab gives, arriving through
   // the other door. Without this a bell rung while History was open could only be
@@ -1736,6 +1736,8 @@ function surfaceMove(
     // errors you have not read to the bottom of would need a record of where you
     // read to, and there is no such record and no honest way to guess one.
     unseenLogErrors: surface === "diagnostics" ? 0 : state.unseenLogErrors,
+    // Settings holds the delivery log that names it, so arriving there answers it.
+    failedDelivery: surface === "settings" ? null : state.failedDelivery,
   };
 }
 
@@ -3041,6 +3043,13 @@ interface WorkspaceState {
    * the finished-Block markers are answered at.
    */
   unseenLogErrors: number;
+
+  /**
+   * The newest notification post that failed, from `notification://delivery` (spec 015),
+   * until a later post succeeds or Settings is opened. A send the person switched on that
+   * did not arrive is a problem they would otherwise never see.
+   */
+  failedDelivery: api.Delivery | null;
 
   /**
    * Notices the user has already dismissed, so the backend's list cannot re-deliver one.
@@ -5643,6 +5652,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   logLines: [],
   logAppended: 0,
   unseenLogErrors: 0,
+  failedDelivery: null,
   dismissedNotices: [],
 
   // ---------------------------------------------------------------- layout
@@ -9980,6 +9990,14 @@ export function problems(state: WorkspaceState): Problem[] {
       id: "daemon",
       sentence: t("problem.daemonLost", { reason: lost }),
       goTo: { surface: "diagnostics" },
+    });
+  }
+  if (state.failedDelivery) {
+    const failed = state.failedDelivery;
+    out.push({
+      id: `delivery:${failed.id}`,
+      sentence: t("problem.deliveryFailed", { channel: failed.channel, outcome: failed.outcome }),
+      goTo: { surface: "settings" },
     });
   }
   if (state.unseenLogErrors > 0) {
