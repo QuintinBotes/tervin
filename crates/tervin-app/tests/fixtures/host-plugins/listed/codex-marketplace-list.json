@@ -1,0 +1,24 @@
+{
+  "marketplaces": [
+    {
+      "name": "openai-primary-runtime",
+      "root": "/Users/dev/.cache/codex-runtimes/codex-primary-runtime/plugins/openai-primary-runtime",
+      "marketplaceSource": {
+        "sourceType": "local",
+        "source": "/Users/dev/.cache/codex-runtimes/codex-primary-runtime/plugins/openai-primary-runtime"
+      }
+    },
+    {
+      "name": "openai-bundled",
+      "root": "/Users/dev/.codex/.tmp/bundled-marketplaces/openai-bundled",
+      "marketplaceSource": {
+        "sourceType": "local",
+        "source": "/Users/dev/.codex/.tmp/bundled-marketplaces/openai-bundled"
+      }
+    },
+    {
+      "name": "openai-curated",
+      "root": "/Users/dev/.codex/.tmp/plugins"
+    }
+  ]
+}

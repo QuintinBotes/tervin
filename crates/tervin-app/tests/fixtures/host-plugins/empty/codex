@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$*" in
+  "plugin list --json") echo '{"installed":[],"available":[]}' ;;
+  "plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
+  *) echo "fixture codex: unexpected arguments: $*" >&2; exit 64 ;;
+esac

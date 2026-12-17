@@ -3073,6 +3073,51 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
+/** An agent host whose plugin list Tervin reads (spec 004). Muse waits until it is installed. */
+export type PluginHost = "claude" | "codex";
+
+/** What one host answered as a whole, from `host_plugins::HostAnswer`. */
+export type HostAnswer =
+  | { kind: "listed" }
+  | { kind: "no_plugins" }
+  | { kind: "not_installed" }
+  | { kind: "unproven"; reason: string }
+  | { kind: "failed"; reason: string }
+  | { kind: "timed_out" };
+
+export interface HostReport {
+  host: PluginHost;
+  answer: HostAnswer;
+  /** The marketplace names the host has configured. */
+  marketplaces: string[];
+}
+
+/** One plugin as one host listed it. */
+export interface PluginCell {
+  host: PluginHost;
+  version: string;
+  enabled: boolean;
+  marketplace: string | null;
+  /** The git URL the marketplace came from, when the host names one. */
+  source_url: string | null;
+  /** Directory names under the install path's `skills/`. */
+  skills: string[];
+}
+
+export interface HostPluginRow {
+  name: string;
+  cells: PluginCell[];
+}
+
+export interface HostPlugins {
+  hosts: HostReport[];
+  rows: HostPluginRow[];
+  /** RFC 3339. */
+  read_at: string;
+}
+
+export const hostPlugins = () => invoke<HostPlugins>("host_plugins");
+
 /** Settings, Model providers. Sends nothing and starts no process on the host (spec 009). */
 export const providersStatus = () => invoke<ProvidersStatus>("providers_status");
 

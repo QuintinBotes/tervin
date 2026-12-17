@@ -1,0 +1,87 @@
+{
+  "installed": [
+    {
+      "pluginId": "pdf@openai-primary-runtime",
+      "name": "pdf",
+      "marketplaceName": "openai-primary-runtime",
+      "version": "26.1216.10124",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "local",
+        "path": "/Users/dev/.cache/codex-runtimes/codex-primary-runtime/plugins/openai-primary-runtime/plugins/pdf"
+      },
+      "marketplaceSource": {
+        "sourceType": "local",
+        "source": "/Users/dev/.cache/codex-runtimes/codex-primary-runtime/plugins/openai-primary-runtime"
+      },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_USE"
+    },
+    {
+      "pluginId": "visualize@openai-bundled",
+      "name": "visualize",
+      "marketplaceName": "openai-bundled",
+      "version": "1.0.132",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "local",
+        "path": "/Users/dev/.codex/.tmp/bundled-marketplaces/openai-bundled/plugins/visualize"
+      },
+      "marketplaceSource": {
+        "sourceType": "local",
+        "source": "/Users/dev/.codex/.tmp/bundled-marketplaces/openai-bundled"
+      },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_INSTALL"
+    },
+    {
+      "pluginId": "gmail@openai-curated-remote",
+      "name": "gmail",
+      "marketplaceName": "openai-curated-remote",
+      "version": "0.1.10",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "remote",
+        "id": "plugin_connector_1p_95d39881713c8191931482a62d6edff9"
+      },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_INSTALL"
+    },
+    {
+      "pluginId": "visualize@openai-curated-remote",
+      "name": "visualize",
+      "marketplaceName": "openai-curated-remote",
+      "version": "1.1.0",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "remote",
+        "id": "plugin_connector_1p_e27075fa9af48191968b90b68ab08ba3"
+      },
+      "installPolicy": "INSTALLED_BY_DEFAULT",
+      "authPolicy": "ON_USE"
+    },
+    {
+      "pluginId": "review-voice@quintinbotes",
+      "name": "review-voice",
+      "marketplaceName": "quintinbotes",
+      "version": "1.29.0",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "local",
+        "path": "/Users/dev/.codex/.tmp/marketplaces/quintinbotes/plugins/review-voice"
+      },
+      "marketplaceSource": {
+        "sourceType": "git",
+        "source": "https://github.com/QuintinBotes/claude-plugins.git"
+      },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_USE"
+    }
+  ],
+  "available": []
+}

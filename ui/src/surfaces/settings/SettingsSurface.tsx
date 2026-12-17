@@ -52,6 +52,7 @@ import { MacosSection } from "./macos";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { SkillsSection } from "./skills";
+import { HostPluginRows } from "./hostplugins";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
@@ -560,7 +561,12 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
     case "readouts":
       return <ReadoutRows />;
     case "agentTools":
-      return <AgentTools />;
+      return (
+        <>
+          <AgentTools />
+          <HostPluginRows />
+        </>
+      );
     case "advanced":
       return (
         <>

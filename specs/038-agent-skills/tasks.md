@@ -105,7 +105,7 @@ unblocks it; `DEFERRED` with the reason and who takes it up.
 ## New tasks
 
 - [ ] T035 Read Codex's `skills/list` (app-server) as "reported by the host" for Codex Threads. DEFERRED: observed working (research.md) but no adapter calls it; a new app-server request and a new loadability arm, for whoever takes T014 and T016.
-- [ ] T036 Plugin skills (Claude Code's `<plugin>/skills/`, Gemini CLI's extensions). DEFERRED to spec 004 (plugin bundles): which plugin is enabled, and which skill directories its manifest names, is plugin configuration Tervin would have to interpret.
+- [ ] T036 Plugin skills (Claude Code's `<plugin>/skills/`, Gemini CLI's extensions). DEFERRED to spec 004 (plugin bundles): which plugin is enabled, and which skill directories its manifest names, is plugin configuration Tervin would have to interpret. **Claude half built in spec 004 (2026-12-17):** a Claude plugin's skills are the directory names under the install path `claude plugin list --json` reports, drawn in that plugin's row; Codex reports no install path, and Gemini CLI's extensions are not read.
 
 ---
 

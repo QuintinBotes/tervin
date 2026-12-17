@@ -1412,6 +1412,18 @@ sends nothing and spawns nothing: the endpoints come from the discovery the wind
 cached on `AppState`, a CLI from a lookup that never starts a login shell, and a variable from
 Tervin's own environment by name and presence. No field on the wire can hold a key.
 
+### A host's plugins are what the host says
+
+`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from `claude plugin list --json` and
+`codex plugin list --json`, with each host's `plugin marketplace list --json` for where a
+marketplace came from (spec 004). A row exists because a host listed the plugin and each cell names
+the host it came from; Tervin infers nothing from a cache or a marketplace folder. Each list is
+bounded by `HOST_LIST_TIMEOUT` and the hosts are read side by side. A skill is a directory name
+under the `skills/` of the install path a host reports, and nothing under it is opened. Nothing in
+it writes: installing on a host is `ui/src/lib/hostinstall.ts` composing a sequence the person
+reads in full and runs through the steprunner, and `hostinstall.scan.test.ts` holds that no other
+file names a host's install verb. Muse's half waits until Muse is installed.
+
 ### The hook client is the same binary
 
 Tervin's hook (on `PreToolUse`, and from Claude Code 2.1.325 on five more events registered beside

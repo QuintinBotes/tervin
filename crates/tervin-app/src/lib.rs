@@ -38,6 +38,7 @@ pub mod disclosure;
 pub mod drive;
 pub mod gates;
 pub mod handoff_snapshots;
+pub mod host_plugins;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
@@ -1318,6 +1319,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::agents_overview,
             commands::runtime_read_models,
             commands::agents_discovery,
+            commands::host_plugins,
             commands::providers_status,
             commands::provider_test,
             commands::agents_unclassified,
