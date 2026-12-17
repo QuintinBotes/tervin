@@ -46,7 +46,7 @@
 use crate::workspace_dir::hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tervin_core::{BlockId, RunId, TaskId, ThreadId, Timestamp};
+use tervin_core::{BlockId, RoleId, RunId, TaskId, ThreadId, Timestamp};
 
 /// Who asked for a run.
 ///
@@ -314,6 +314,15 @@ pub struct Run {
     /// Neither this nor `task_id` may be `Some("")` or carry a NUL; see
     /// [`Run::caused_by`].
     pub spec_hash: Option<String>,
+    /// The Role a Task launch ran under, by id and by the name it had then (spec 005).
+    ///
+    /// Inside the chain for `task_id`'s reason: a Run cannot be re-attributed to another
+    /// Role after the fact. The name is sealed beside the id because the board's Role can
+    /// be renamed or deleted, and the record is of the Role the person consented to.
+    /// Absent on every row written before spec 005 and on every row that is not a launch
+    /// under a Role. Neither may be `Some("")` or carry a NUL; see [`Run::launched_as`].
+    pub role_id: Option<RoleId>,
+    pub role_name: Option<String>,
 }
 
 /// Why the ledger will not record a row.
@@ -360,6 +369,17 @@ pub enum RefusedCause {
          sealed over a word it never held."
     )]
     UnreadableWord(&'static str),
+    #[error(
+        "a run's role id was set to an empty string, which the ledger seals as a Role \
+         whose id is nothing rather than as no Role at all. Pass None where there is no \
+         Role."
+    )]
+    EmptyRoleId,
+    #[error(
+        "a run's role name was set to an empty string, which the ledger seals as a Role \
+         named nothing rather than as no Role at all. Pass None where there is no Role."
+    )]
+    EmptyRoleName,
 }
 
 impl Run {
@@ -456,6 +476,14 @@ impl Run {
         if let Some(spec_hash) = &self.spec_hash {
             counted(&mut out, "spec_hash", spec_hash);
         }
+        // Spec 005's two, after the two above and in the same shape, so a row carrying
+        // neither seals to the bytes it sealed to before they existed.
+        if let Some(role_id) = &self.role_id {
+            counted(&mut out, "role_id", role_id.as_str());
+        }
+        if let Some(role_name) = &self.role_name {
+            counted(&mut out, "role_name", role_name);
+        }
         out
     }
 
@@ -494,6 +522,22 @@ impl Run {
         }
     }
 
+    /// Attach the Role a Task launch ran under, or say what was wrong.
+    ///
+    /// [`Run::caused_by`]'s construction point and its two refusals, for spec 005's pair.
+    pub fn launched_as(
+        mut self,
+        role_id: Option<RoleId>,
+        role_name: Option<String>,
+    ) -> Result<Self, RefusedCause> {
+        self.role_id = role_id;
+        self.role_name = role_name;
+        match self.refused_cause() {
+            Some(refused) => Err(refused),
+            None => Ok(self),
+        }
+    }
+
     /// Why the ledger would refuse this row, if it would.
     ///
     /// Separate from [`Run::caused_by`] so the rule has one implementation and several
@@ -505,6 +549,12 @@ impl Run {
         }
         if self.spec_hash.as_deref().is_some_and(str::is_empty) {
             return Some(RefusedCause::EmptySpecHash);
+        }
+        if self.role_id.as_ref().is_some_and(|r| r.as_str().is_empty()) {
+            return Some(RefusedCause::EmptyRoleId);
+        }
+        if self.role_name.as_deref().is_some_and(str::is_empty) {
+            return Some(RefusedCause::EmptyRoleName);
         }
         if let Some(field) = self.unreadable_field() {
             return Some(RefusedCause::UnreadableWord(field));
@@ -585,6 +635,12 @@ impl Run {
         }
         if self.spec_hash.as_deref().is_some_and(holds) {
             return Some("spec_hash");
+        }
+        if self.role_id.as_ref().is_some_and(|r| holds(r.as_str())) {
+            return Some("role_id");
+        }
+        if self.role_name.as_deref().is_some_and(holds) {
+            return Some("role_name");
         }
         None
     }
@@ -955,6 +1011,8 @@ mod tests {
             cost_json: None,
             task_id: None,
             spec_hash: None,
+            role_id: None,
+            role_name: None,
         }
     }
 
@@ -1224,41 +1282,158 @@ mod tests {
 
     #[test]
     fn no_two_states_of_the_two_new_fields_seal_alike_however_the_values_are_chosen() {
-        // **The whole family, in front of whoever changes `canonical` next.** Eight
-        // arrangements of two optional fields, four of them interesting only because
-        // the encoding has structure: a value that is a tag name, a value carrying the
-        // separator, a value carrying the separator and a plausible byte count, and the
-        // absence every legacy row is made of. Each has to produce its own bytes,
-        // because two rows with one hash is a row that can be swapped for the other
-        // with nothing resealed.
+        // **The whole family, in front of whoever changes `canonical` next**, now over the
+        // four optional fields (`task_id`, `spec_hash`, and spec 005's `role_id` and
+        // `role_name`). The arrangements that matter are the ones the encoding has
+        // structure for: a value that is another field's name, a value carrying the
+        // separator, a value carrying the separator and a plausible byte count, the same
+        // value in each slot, and the absence every legacy row is made of. Each has to
+        // produce its own bytes, because two rows with one hash is a row that can be
+        // swapped for the other with nothing resealed.
         //
-        // Built by assignment rather than through `Run::caused_by`, which refuses the
-        // NUL cases: the claim here is about the encoding standing on its own, so that
-        // the construction guard is a second line of defence rather than the only one.
+        // Built by assignment rather than through `Run::caused_by` or `Run::launched_as`,
+        // which refuse the NUL cases: the claim here is about the encoding standing on its
+        // own, so that the construction guard is a second line of defence rather than the
+        // only one.
+        type Four<'a> = (
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<&'a str>,
+        );
         let base = run("pnpm build");
-        let arrangements: [(Option<&str>, Option<&str>); 8] = [
-            (None, None),
-            (Some("task_x"), Some("abc")),
+        let arrangements: [Four; 20] = [
+            (None, None, None, None),
+            (Some("task_x"), Some("abc"), None, None),
             // The forgery an adversarial review found: one field impersonating two.
-            (Some("task_x\u{0}spec_hash\u{0}abc"), None),
+            (Some("task_x\u{0}spec_hash\u{0}abc"), None, None, None),
             // The same attempt, written against a counted encoding rather than a
             // tagged one.
-            (Some("task_x\u{0}spec_hash\u{0}3\u{0}abc"), None),
-            (Some("task_x"), None),
-            (None, Some("task_x")),
-            (Some("spec_hash"), None),
-            (None, Some("spec_hash")),
+            (Some("task_x\u{0}spec_hash\u{0}3\u{0}abc"), None, None, None),
+            (Some("task_x"), None, None, None),
+            (None, Some("task_x"), None, None),
+            (Some("spec_hash"), None, None, None),
+            (None, Some("spec_hash"), None, None),
+            // The same text in each of the four slots.
+            (None, None, Some("task_x"), None),
+            (None, None, None, Some("task_x")),
+            (None, None, Some("role_x"), Some("tester")),
+            (None, None, Some("tester"), Some("role_x")),
+            // A Role impersonated from inside the field in front of it, tagged and counted.
+            (
+                Some("task_x\u{0}role_id\u{0}6\u{0}role_x"),
+                None,
+                None,
+                None,
+            ),
+            (None, Some("abc\u{0}role_name\u{0}6\u{0}tester"), None, None),
+            (Some("task_x"), None, Some("role_x"), None),
+            // One Role field impersonating both.
+            (
+                None,
+                None,
+                Some("role_x\u{0}role_name\u{0}6\u{0}tester"),
+                None,
+            ),
+            (None, None, Some("role_x\u{0}role_name\u{0}tester"), None),
+            (None, None, Some("role_name"), None),
+            (None, None, None, Some("role_id")),
+            (Some("task_x"), Some("abc"), Some("role_x"), Some("tester")),
         ];
         let mut seals = std::collections::BTreeMap::new();
-        for (task_id, spec_hash) in arrangements {
+        for four @ (task_id, spec_hash, role_id, role_name) in arrangements {
             let mut row = base.clone();
             row.task_id = task_id.map(TaskId::from_external);
             row.spec_hash = spec_hash.map(str::to_string);
-            if let Some(other) = seals.insert(row.seal(GENESIS), (task_id, spec_hash)) {
-                panic!("{other:?} seals exactly as {:?} does", (task_id, spec_hash));
+            row.role_id = role_id.map(|id| RoleId::from(id.to_string()));
+            row.role_name = role_name.map(str::to_string);
+            if let Some(other) = seals.insert(row.seal(GENESIS), four) {
+                panic!("{other:?} seals exactly as {four:?} does");
             }
         }
         assert_eq!(seals.len(), arrangements.len());
+    }
+
+    #[test]
+    fn a_row_with_a_role_seals_to_different_bytes_than_the_same_row_without_one() {
+        // Spec 005 US3: the Role a launch ran under is inside the chain, so a Run cannot be
+        // re-attributed to another Role, or have its Role removed, after the fact.
+        let plain = run("pnpm build")
+            .caused_by(Some(TaskId::from_external("task_abc")), None)
+            .unwrap();
+        let tester = plain
+            .clone()
+            .launched_as(
+                Some(RoleId::from("role_t".to_string())),
+                Some("tester".to_string()),
+            )
+            .expect("a Role with an id and a name");
+        assert_ne!(plain.seal(GENESIS), tester.seal(GENESIS));
+        let renamed = plain
+            .clone()
+            .launched_as(
+                Some(RoleId::from("role_t".to_string())),
+                Some("coder".to_string()),
+            )
+            .unwrap();
+        assert_ne!(tester.seal(GENESIS), renamed.seal(GENESIS));
+        let other_id = plain
+            .clone()
+            .launched_as(
+                Some(RoleId::from("role_u".to_string())),
+                Some("tester".to_string()),
+            )
+            .unwrap();
+        assert_ne!(tester.seal(GENESIS), other_id.seal(GENESIS));
+        // Absent stays absent: the row with no Role seals as it did before the fields.
+        assert_eq!(
+            plain.clone().launched_as(None, None).unwrap().seal(GENESIS),
+            plain.seal(GENESIS)
+        );
+        // And the whole chain verifies with one, and breaks when it is edited away.
+        let mut sealed = chain(vec![tester]);
+        assert!(matches!(
+            verify(&sealed),
+            Verification::Intact { checked: 1, .. }
+        ));
+        sealed[0].run.role_name = None;
+        assert!(matches!(
+            verify(&sealed),
+            Verification::Broken { at_seq: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn a_role_field_that_is_empty_or_carries_the_separator_is_refused() {
+        let base = run("pnpm build");
+        let role = |id: &str| Some(RoleId::from(id.to_string()));
+        assert_eq!(
+            base.clone()
+                .launched_as(role(""), Some("tester".into()))
+                .unwrap_err(),
+            RefusedCause::EmptyRoleId
+        );
+        assert_eq!(
+            base.clone()
+                .launched_as(role("role_t"), Some(String::new()))
+                .unwrap_err(),
+            RefusedCause::EmptyRoleName
+        );
+        assert_eq!(
+            base.clone()
+                .launched_as(role("role_\u{0}t"), Some("tester".into()))
+                .unwrap_err(),
+            RefusedCause::SeparatorIn("role_id")
+        );
+        assert_eq!(
+            base.clone()
+                .launched_as(role("role_t"), Some("te\u{0}ster".into()))
+                .unwrap_err(),
+            RefusedCause::SeparatorIn("role_name")
+        );
+        for refused in [RefusedCause::EmptyRoleId, RefusedCause::EmptyRoleName] {
+            assert!(!refused.to_string().contains('\u{2014}'), "{refused:?}");
+        }
     }
 
     #[test]

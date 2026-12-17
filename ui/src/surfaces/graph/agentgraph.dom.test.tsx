@@ -346,6 +346,29 @@ describe("the inspector", () => {
     expect(useWorkspace.getState().activeThreadId).toBeNull();
   });
 
+  it("a_thread_launched_under_a_role_is_filled_and_inspected_in_that_roles_colour", () => {
+    // Spec 005 T029: the Role's own colour, mixed toward transparent rather than a hex with an
+    // alpha pasted on, and never the attention colour. The name stays in the ink beside it.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({ role: { id: "r1", name: "Coder", glyph: "coder", colour: "#4ade80" } }),
+        thr_two: thread({ id: "thr_two", title: "second" }),
+      },
+    });
+    const view = render(<GraphSurface />);
+    const coder = node(view, "Coder: fix the flaky auth test");
+    const body = (el: Element) => el.querySelector<SVGElement>('[data-slot="graph-node-body"]')!;
+    expect(body(coder).style.fill).toBe("color-mix(in srgb, rgb(74, 222, 128) 15%, transparent)");
+    expect(coder.querySelector<SVGElement>('[data-slot="graph-node-glyph"]')!.style.stroke).toBe("rgb(74, 222, 128)");
+    expect(body(node(view, "second")).style.fill).toBe("");
+    fireEvent.click(coder);
+    const role = [...inspector(view)!.querySelectorAll("dd")].find((cell) => cell.textContent === "Coder")!;
+    const swatch = role.querySelector<HTMLElement>('[data-slot="graph-inspector-swatch"]')!;
+    expect(swatch.style.backgroundColor).toBe("rgb(74, 222, 128)");
+    expect(swatch.getAttribute("aria-hidden")).toBe("true");
+    expect(role.className).not.toContain("text-muted-foreground");
+  });
+
   it("an_absence_in_the_inspector_is_said_in_the_muted_ink", () => {
     useWorkspace.setState({ threads: { thr_one: thread() } });
     const view = render(<GraphSurface />);

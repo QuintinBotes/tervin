@@ -485,7 +485,7 @@ describe("which Task a Thread is under", () => {
 });
 
 describe("what a node says about its Thread", () => {
-  it("a_role_is_named_and_drawn_by_the_glyph_it_was_launched_under_and_never_by_a_colour", () => {
+  it("a_role_is_named_drawn_by_its_glyph_and_filled_in_the_colour_it_was_launched_under", () => {
     // Spec 005, round 1 A2: the node reads the Thread's own record, so a Role re-drawn or
     // deleted since the launch leaves the node as it was launched, and no live list is read.
     const fleet = deriveFleet({
@@ -502,8 +502,11 @@ describe("what a node says about its Thread", () => {
     expect([node("thr_one").role, node("thr_one").glyph]).toEqual(["Coder", "coder"]);
     expect([node("thr_two").role, node("thr_two").glyph]).toEqual(["Reviewer", undefined]);
     expect([node("thr_three").role, node("thr_three").glyph]).toEqual([undefined, undefined]);
-    // The theme has no role hues, and the stored colour reaches nothing on the graph.
-    expect(JSON.stringify(fleet)).not.toContain("#ff00aa");
+    // T024 and T029: the Role's own colour, the one its author chose, is the node's fill; a
+    // Thread with no Role takes the panel's ink, and so does a Role stored with no colour.
+    expect([node("thr_one").colour, node("thr_two").colour, node("thr_three").colour]).toEqual(["#ff00aa", "#ff00aa", undefined]);
+    const blank = deriveFleet({ ...NONE, threads: [thread({ role: { id: "r", name: "Coder", glyph: "coder", colour: "" } })] });
+    expect(blank.nodes[0]!.colour).toBeUndefined();
   });
 
   it("a_failed_thread_is_drawn_failed_and_not_idle", () => {
