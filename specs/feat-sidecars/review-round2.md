@@ -163,3 +163,28 @@ A `waitid` error, including interruption, is interpreted as an observed exit. Ha
 The directory digest integration, typed Ledger actor, closed contribution parsing and ordinary single-answer settlement are useful foundations. The launch authorization gaps, cross-sidecar form state and retiring-process ownership remain release blockers. The earlier review resolutions are only partially implemented.
 
 **NO-GO**
+## Resolutions
+
+Each fix has a test. "Red" means the test was run and failed before the fix, or failed again with the fix switched off. "Compile-red" means the test could not compile before the fix existed.
+
+| Finding | What was done | Commit | Test |
+|---|---|---|---|
+| P1 stale authorization before spawn | The spawn re-reads project, digest, consent (and when it was given), external control, program, cwd and bound files under the group lock, after the stop check; a failure stops it without spawning. | b11f7ca9 | `turning_external_control_off_just_before_the_spawn_starts_nothing` (red) |
+| P1 restart runs a different launch | `still()` compares the re-resolved program and cwd with the launch being run; a change stops it. | b11f7ca9 | `a_restart_runs_only_the_program_and_directory_it_was_checked_for` (red) |
+| P1 files named in `--flag=./file`; relative PATH entries | The value after `=` in a `-`flag is a candidate file and is hashed; a program found through a relative PATH entry is refused. | b11f7ca9 | `a_file_named_after_an_equals_sign_in_a_flag_is_bound_and_its_change_stops_it` (red); `a_program_found_through_a_relative_path_entry_is_refused` (compile-red) |
+| P2 held launch across withdraw and regrant | A start keeps the `at` of the consent it rode on; consent given again is a new answer and stops it at the spawn. | 1fa9a997 | `a_held_launch_does_not_start_on_consent_withdrawn_and_given_again` (red with the guard off) |
+| P2 held socket request outlives its launch | Delivery of an approved request a sidecar made checks its nonce is still live for that name; otherwise "not sent" with the reason. | 1fa9a997 | `a_held_request_from_a_sidecar_that_has_exited_is_not_sent_when_approved` (red with the check off) |
+| P2 refusal toast names the tool | The notice names the resolved actor when a nonce attributed the request. | d343a1c0 | `a_sidecars_refusal_is_announced_as_the_sidecar_not_its_tool` (red with the fix off) |
+| P2 CLI drops attribution | `tervin ctl` adds `TERVIN_SIDECAR_TOKEN` to every request. | d343a1c0 | `every_request_from_inside_a_sidecar_carries_its_nonce` (compile-red) |
+| P1 unsaved answer crosses sidecars; P2 sheet outlives its form | Sheet keyed by form id and drawn only while its form is pending. | 6c5ccba2 | `does_not_carry_what_was_typed_for_one_sidecar_into_anothers_form`, `withdraws_the_sheet_when_its_form_is_gone` (red) |
+| P2 secret-field vocabulary | One check for both form sources, by name and label: password, passphrase, passcode, secret, token, api_key, apikey, credential, 2fa, and pin/otp as whole words. | 3813e39b | `a_field_that_asks_for_a_secret_by_name_or_label_is_refused` (compile-red) |
+| P2 choices and answers unbounded; MCP path skips limits | Shared limits: 12 fields, 50 choices of 80 characters, 80-character labels, 2000 characters per answer; a relayed message of at most 200 characters. | 3813e39b | `a_form_is_bounded_in_fields_options_and_answers` (compile-red), `a_relayed_form_is_bounded_like_a_sidecars_and_keeps_its_required_fields` (compile-red) |
+| P2 relay sends untouched values | Untouched fields are left out; a choice starts as "Not chosen". | 6c5ccba2 | `sends_only_the_fields_the_person_touched` (red) |
+| P2 required fields and integer truncation | `required` is kept from the schema, or declared by a sidecar; the host refuses an answer missing one, and the sheet refuses a fraction in a whole-number field instead of truncating it. | 6c5ccba2, 3813e39b | `refuses_a_fraction_in_a_whole_number_field_and_a_missing_required_answer` (red), `an_answer_without_a_required_field_or_with_a_fraction_for_a_whole_number_is_refused` (compile-red) |
+| P2 long relayed form unscrollable | The sheet is capped at 80vh and scrolls; the 12-field limit also applies to relayed forms. | 6c5ccba2 | covered by the bounds tests |
+| P2 replaced group escapes quit | Replaced entries whose group is still ending are kept, and `stop_all` reaches them; once quit begins, no start is allowed. | 0f23b30a | `once_tervin_is_quitting_no_sidecar_starts` (red). The retiring list itself has no deterministic test: the old supervisor's own grace kill lands within the same window. |
+| P2 Settings stale; held row offers Start | The group re-reads every 2 s while open; a held row lists "Waiting for your answer on the approval sheet." as unmet. | 6c5ccba2, 0f23b30a | `reads_the_rows_again_while_the_group_is_open` (red), `a_held_start_is_not_offered_again_and_says_where_to_answer` (red with the fix off) |
+| P3 waitid EINTR | Interrupted is not exited. | 0f23b30a | none |
+| P2 interrupt race with a new elicitation | Not changed. A form that arrives during an interrupt stays answerable until its 10-minute expiry, and Codex ignores an answer to a finished turn. | - | - |
+| P2 reused request id | Not changed. JSON-RPC ids are unique per connection, and the lifetime-wide duplicate rule predates this change for approvals. | - | - |
+| P2 quit waits on the event thread | Not changed, deliberately: waiting up to 3 s keeps a sidecar group from outliving Tervin. | - | - |
