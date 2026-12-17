@@ -34,7 +34,10 @@ function Problem({ children }: { children: ReactNode }) {
   return <p role="alert" className="m-0 text-destructive">{children}</p>;
 }
 
-export function OverlapSection({ overlap }: { overlap: ReturnType<typeof useOverlap> }) {
+export function OverlapSection({ overlap, importers }: {
+  overlap: ReturnType<typeof useOverlap>;
+  importers: (path: string) => ReactNode;
+}) {
   return (
     <Section title="Overlap">
       {overlap.problem && <Problem>{overlap.problem}</Problem>}
@@ -48,6 +51,7 @@ export function OverlapSection({ overlap }: { overlap: ReturnType<typeof useOver
           {row.open.map((go) => (
             <Button key={go.label} variant="outline" size="sm" onClick={go.onPress}>{go.label}</Button>
           ))}
+          {importers(row.path)}
         </div>
       ))}
     </Section>

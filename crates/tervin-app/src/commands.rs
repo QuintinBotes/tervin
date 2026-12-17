@@ -179,6 +179,9 @@
 //! - [`recent_directories`] — takes a query, not a path. It does stat the paths it
 //!   returns, to mark the ones that are gone, but those came from the shell hook
 //!   recording directories the user was actually in.
+//! - [`unknot_reach`] — `path` is a node name in Unknot's graph, never opened here. It is
+//!   made relative to the project or one of its Thread worktrees, refused with `..`, and
+//!   handed to `unknot` after `--`, so it cannot be read as a flag either.
 //!
 //! *Deliberately unconfined*, because a check would remove the feature rather than
 //! protect it:
@@ -2801,6 +2804,100 @@ pub async fn proofmesh_freshness(
         ))
     })
     .await
+}
+
+/// Unknot's map of the open project: its version, commit and staleness, campaigns and slices
+/// (spec 021). One `unknot --version` and one `unknot status`; nothing is written.
+#[tauri::command]
+pub async fn unknot_status(state: State<'_, Arc<AppState>>) -> Result<crate::unknot::UnknotStatus> {
+    let root = state.project_root();
+    blocking(move || crate::unknot::status(&root)).await
+}
+
+/// Who imports or calls `path`, per Unknot's map; `expand` names one importer whose provenance
+/// the person opened. `path` is made relative to the project root, or to the project's place in
+/// a worktree Tervin holds for a Thread; Unknot is always asked at the project root.
+#[tauri::command]
+pub async fn unknot_reach(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    expand: Option<String>,
+) -> Result<crate::unknot::UnknotReach> {
+    let root = state.project_root();
+    let checkouts: Vec<PathBuf> = state
+        .worktrees
+        .read()
+        .values()
+        .filter(|w| root.starts_with(&w.repo))
+        .map(|w| w.cwd.clone())
+        .collect();
+    blocking(move || crate::unknot::reach(&root, &checkouts, &path, expand.as_deref())).await
+}
+
+/// Unknot's hubs and cycles for the open project: reads, which start no Unknot run.
+#[tauri::command]
+pub async fn unknot_architecture(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::unknot::UnknotArchitecture> {
+    let root = state.project_root();
+    blocking(move || crate::unknot::architecture(&root)).await
+}
+
+/// `unknot explain <F-id>`: Unknot's ten answers about one finding, in its order.
+#[tauri::command]
+pub async fn unknot_explain(
+    state: State<'_, Arc<AppState>>,
+    finding: String,
+) -> Result<crate::unknot::UnknotExplain> {
+    let root = state.project_root();
+    blocking(move || crate::unknot::explain(&root, &finding)).await
+}
+
+/// `unknot diagnose`, on the person's press only: it starts and ends an Unknot run and records
+/// its findings in `.unknot/`.
+#[tauri::command]
+pub async fn unknot_diagnose(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::unknot::UnknotDiagnosis> {
+    let root = state.project_root();
+    blocking(move || crate::unknot::diagnose(&root)).await
+}
+
+/// An Unknot campaign, with the Tasks the plan gate would file for its slices.
+#[tauri::command]
+pub async fn unknot_campaign(
+    state: State<'_, Arc<AppState>>,
+    campaign: String,
+) -> Result<crate::unknot::UnknotCampaign> {
+    let root = state.project_root();
+    blocking(move || crate::unknot::campaign(&root, &campaign)).await
+}
+
+/// Write the campaign's Spec file, `.tervin/specs/<CMP-id>.md`, only where none is.
+#[tauri::command]
+pub async fn unknot_campaign_spec(
+    state: State<'_, Arc<AppState>>,
+    campaign: String,
+) -> Result<crate::work::SpecSummary> {
+    let root = state.project_root();
+    let board = state.work.clone();
+    blocking(move || {
+        let read = crate::unknot::campaign(&root, &campaign)?;
+        crate::work::write_campaign_spec(&board, &root, &read)
+    })
+    .await
+}
+
+/// The newest proof bundle Unknot's verifier wrote for a slice, recorded once in the ledger as
+/// Unknot's own report.
+#[tauri::command]
+pub async fn unknot_bundle(
+    state: State<'_, Arc<AppState>>,
+    slice: String,
+) -> Result<crate::unknot::UnknotBundle> {
+    let root = state.project_root();
+    let ledger = Arc::clone(&state.store);
+    blocking(move || crate::unknot::bundle(&root, &ledger, &slice)).await
 }
 
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).

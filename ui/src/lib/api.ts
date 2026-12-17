@@ -2608,6 +2608,152 @@ export interface ProofmeshReach {
 export const proofmeshReach = (root: string | null) =>
   invoke<ProofmeshReach>("proofmesh_reach", { root });
 
+/**
+ * Which map an Unknot answer was read from, and by which Unknot (spec 021). Mirrors
+ * `unknot::UnknotMap`. Every Unknot row draws "per unknot <version> at <mapped_commit>", and a
+ * stale map is drawn stale.
+ */
+export interface UnknotMap {
+  version: string;
+  mapped_commit: string | null;
+  head: string | null;
+  stale: boolean;
+}
+
+/** Mirrors `unknot::UnknotStatus`. */
+export interface UnknotStatus {
+  map: UnknotMap;
+  mode: string | null;
+  /** Unknot's own record of a run in progress; null when none is. */
+  active_run: unknown;
+  campaigns: { id: string; status: string; objective: string }[];
+  slices: { id: string; campaign_id: string; state: string; risk: string }[];
+}
+
+/** One fact's source, as `unknot graph node` printed it. */
+export interface UnknotProvenance {
+  source_type: string;
+  source_ref: string;
+  extractor: string;
+  confidence: string;
+}
+
+/** Mirrors `unknot::UnknotReach`: who imports or calls one path, per Unknot's map. */
+export interface UnknotReach {
+  map: UnknotMap;
+  path: string;
+  /** The map holds no node at this path. */
+  outside_map: boolean;
+  importers: string[];
+  edge_count: number;
+  /** Unknot cut the list at its `--limit` or its node cap. */
+  cut: boolean;
+  hub: { rank: number; listed: number; edge_type: string } | null;
+  /** The importer the person opened; `provenance` null where Unknot holds no such node. */
+  expanded: { id: string; provenance: UnknotProvenance[] | null } | null;
+}
+
+/** Mirrors `unknot::UnknotArchitecture`: hubs and cycles, reads that start no Unknot run. */
+export interface UnknotArchitecture {
+  map: UnknotMap;
+  edge_type: string;
+  hubs: { id: string; n: number }[];
+  /** As Unknot wrote them: `{size, members, cycles, cycles_truncated, cut}`. */
+  cycles: { size?: number; members?: string[]; cycles_truncated?: boolean; cut?: unknown }[];
+}
+
+/** Mirrors `unknot::UnknotExplain`: the ten answers under Unknot's own keys, in its order. */
+export interface UnknotExplain {
+  map: UnknotMap;
+  id: string;
+  answers: { key: string; answer: unknown }[];
+  alternatives: unknown;
+}
+
+/** Mirrors `unknot::UnknotFinding`. */
+export interface UnknotFinding {
+  id: string;
+  title: string;
+  kind: string;
+  risk: string;
+  priority: number | null;
+  evidence: { label: string; summary: string; source_ref: string | null }[];
+}
+
+/** Mirrors `unknot::UnknotDiagnosis`. */
+export interface UnknotDiagnosis {
+  map: UnknotMap;
+  ran_at: string;
+  findings: UnknotFinding[];
+}
+
+/** Mirrors `unknot::UnknotCampaign`: a campaign, and the Tasks the plan gate would file. */
+export interface UnknotCampaign {
+  map: UnknotMap;
+  id: string;
+  objective: string;
+  selected: unknown;
+  alternatives: unknown;
+  rationale: unknown;
+  slices: { id: string; state: string; risk: string; objective: string }[];
+  proposed: { title: string; body: string }[];
+  /** `unknot:<CMP-id>`, what makes approving twice file once. */
+  plan_id: string;
+}
+
+/** Mirrors `unknot::UnknotBundle`: a proof bundle Unknot's verifier wrote, as on disk. */
+export interface UnknotBundle {
+  run_id: string;
+  slice_id: string;
+  path: string;
+  diff: string;
+  obligations: {
+    id: string;
+    kind: string;
+    status: string;
+    evidence: unknown;
+    human: boolean;
+    description: string;
+  }[];
+  uncertainties: string;
+  recovery: string;
+  recorded: boolean;
+}
+
+/** Unknot's map of the open project. Two short processes; nothing is written. */
+export const unknotStatus = () => invoke<UnknotStatus>("unknot_status");
+
+/** Who imports `path`; `expand` opens one importer's provenance, on the person's click. */
+export const unknotReach = (path: string, expand: string | null = null) =>
+  invoke<UnknotReach>("unknot_reach", { path, expand });
+
+/** Unknot's hubs and cycles. */
+export const unknotArchitecture = () => invoke<UnknotArchitecture>("unknot_architecture");
+
+/** `unknot explain <F-id>`. */
+export const unknotExplain = (finding: string) =>
+  invoke<UnknotExplain>("unknot_explain", { finding });
+
+/** `unknot diagnose`: records a run in `.unknot/`, so only ever on a press. */
+export const unknotDiagnose = () => invoke<UnknotDiagnosis>("unknot_diagnose");
+
+/** An Unknot campaign with its slices and proposed Tasks. */
+export const unknotCampaign = (campaign: string) =>
+  invoke<UnknotCampaign>("unknot_campaign", { campaign });
+
+/** Write the campaign's Spec file, refused where one is already there. */
+export const unknotCampaignSpec = (campaign: string) =>
+  invoke<SpecSummary>("unknot_campaign_spec", { campaign });
+
+/** The newest proof bundle for a slice, recorded once in the ledger as Unknot's report. */
+export const unknotBundle = (slice: string) => invoke<UnknotBundle>("unknot_bundle", { slice });
+
+/** The slice a Task's body names in its first line, `From Unknot slice <id> of <CMP-id>`. */
+export function unknotSliceOf(body: string): { slice: string; campaign: string } | null {
+  const match = /^From Unknot slice (\S+) of (\S+)/.exec(body.split("\n", 1)[0] ?? "");
+  return match ? { slice: match[1]!, campaign: match[2]! } : null;
+}
+
 /** Mirrors `proofmesh_watch::Freshness`: how stale Proofmesh's snapshot is, and its watch (#343). */
 export interface ProofmeshFreshness {
   /** The project this describes; a Start names it back and is refused once another is open. */
@@ -6206,10 +6352,11 @@ export const prMerge = (taskId: string, shown: { repo: string; number: number; h
   invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
-export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head });
+/** `unknotOverride` is the person's reason for approving a slice Task Unknot has not accepted. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, unknotOverride?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, unknotOverride });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, unknotOverride?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, unknotOverride });
 
 // -------------------------------------------------------------- insights (spec 011)
 

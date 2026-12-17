@@ -25,6 +25,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
+import { status } from "@/design/unknot.testkit";
 import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
 import { ToastHost } from "../../shell/ToastHost";
@@ -101,6 +102,28 @@ describe("the four columns", () => {
     await open([card("a", "backlog")]);
     const headings = screen.getAllByTestId("board-column-title").map((el) => el.textContent);
     expect(headings).toEqual(["To do", "In progress", "In review", "Done"]);
+  });
+
+  it("a_slice_task_draws_its_unknot_state_as_a_chip_and_stays_in_its_column", async () => {
+    const read = vi.spyOn(api, "unknotStatus").mockResolvedValue(status({ slices: [
+      { id: "UK-0001", campaign_id: "CMP-1", risk: "low", state: "AWAITING_APPROVAL" },
+      { id: "UK-0002", campaign_id: "CMP-1", risk: "low", state: "REVIEW_READY" },
+    ] }));
+    const move = vi.spyOn(api, "taskMove");
+    (await open([card("plain", "backlog")])).unmount();
+    expect(read).not.toHaveBeenCalled();
+    await open([
+      card("a", "backlog", { body: "From Unknot slice UK-0001 of CMP-1" }),
+      card("b", "in_progress", { body: "From Unknot slice UK-0002 of CMP-1" }),
+    ]);
+    const first = screen.getByTestId("board-card-a");
+    await within(first).findByText("AWAITING_APPROVAL per unknot");
+    within(first).getByText("per unknot 0.4.0 at abc1234");
+    expect(first.getAttribute("data-task-status")).toBe("backlog");
+    expect(screen.getByTestId("board-column-backlog").contains(first)).toBe(true);
+    within(screen.getByTestId("board-column-in_progress")).getByText("REVIEW_READY per unknot");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(move).not.toHaveBeenCalled();
   });
 
   it("every_stored_task_is_in_one_of_the_four_columns", async () => {

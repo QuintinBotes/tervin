@@ -769,7 +769,8 @@ impl PtySession {
             cmd.env_remove(key);
         }
 
-        for (k, v) in &config.env {
+        // Not `TERVIN_AGENT` either: a pane is never a Thread, whoever asked for the pair.
+        for (k, v) in config.env.iter().filter(|(k, _)| k != "TERVIN_AGENT") {
             cmd.env(k, v);
         }
 

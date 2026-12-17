@@ -17,8 +17,10 @@
  * the question and can act on the answer.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
+import { t } from "../../lib/strings";
+import { useHostRead } from "../review/useHostRead";
 import { placementNote } from "../../lib/placement";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 
@@ -141,6 +143,17 @@ export function proposedPlan(
 
 /** What the surface reads and what it can do about it. */
 export interface SpecsView {
+  campaign: {
+    status: api.UnknotStatus | null;
+    selected: string | null;
+    choose: (id: string) => void;
+    plan: api.UnknotCampaign | null;
+    problem: string | null;
+    written: api.SpecSummary | null;
+    filed: boolean;
+    write: () => void;
+    file: () => void;
+  };
   /** Every Spec in the project, or the empty list once the read has answered. */
   specs: api.SpecSummary[];
   /** False until the first read has answered either way. Nothing is claimed before. */
@@ -251,6 +264,12 @@ export function useSpecs(): SpecsView {
    */
   const [filed, setFiled] = useState<ReadonlySet<string>>(() => new Set());
   const [roles, setRoles] = useState<api.Role[]>([]);
+  const status = useHostRead(api.unknotStatus);
+  const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [campaignProblem, setCampaignProblem] = useState<string | null>(null);
+  const [written, setWritten] = useState(new Map<string, api.SpecSummary>());
+  const readCampaign = useMemo(() => campaignId ? () => api.unknotCampaign(campaignId) : null, [campaignId]);
+  const campaign = useHostRead(readCampaign);
 
   // Like the Board, reset during render so no frame offers the previous project's
   // document for editing. The switch counter moves before the host is asked; the root
@@ -269,6 +288,9 @@ export function useSpecs(): SpecsView {
     setRefusal(null);
     setFiled(new Set());
     setRoles([]);
+    setCampaignId(null);
+    setWritten(new Map());
+    setCampaignProblem(null);
   }
 
   // A project switch is a new question, not a poll of a file somebody is editing.
@@ -484,6 +506,34 @@ export function useSpecs(): SpecsView {
     [adopt, currentProject, detail, failed, finished, pushNotice],
   );
 
+  // A Spec selected in the editor may belong to a different plan. Only a file this
+  // campaign wrote supplies an id to the gate, including after switching campaigns.
+  const plan = campaign.value;
+  const writtenSpec = plan ? written.get(plan.id) ?? null : null;
+  async function submitCampaign(action: "write" | "file") {
+    if (!plan || busy || !currentProject()) return;
+    setBusy(true);
+    setCampaignProblem(null);
+    try {
+      if (action === "write") {
+        const spec = await api.unknotCampaignSpec(plan.id);
+        if (!currentProject()) return;
+        setWritten((previous) => new Map(previous).set(plan.id, spec));
+        setSpecs((rows) => [...rows.filter((row) => row.id !== spec.id), spec]);
+      } else {
+        const tasks = plan.proposed.map(({ title, body }) => ({ title, body }));
+        const answer = await api.planGateApprove(plan.plan_id, writtenSpec?.id ?? null, tasks);
+        if (!currentProject()) return;
+        setFiled((previous) => new Set(previous).add(plan.plan_id));
+        pushNotice(answer.replayed ? t("unknot.replayed") : t("unknot.created", { n: answer.created.length }));
+      }
+    } catch (error) {
+      if (currentProject()) setCampaignProblem(describeError(error));
+    } finally {
+      finished();
+    }
+  }
+
   const revalidate = useCallback(() => {
     if (!currentProject() || !detail) return;
     const id = detail.summary.id;
@@ -574,6 +624,21 @@ export function useSpecs(): SpecsView {
   );
 
   return {
+    campaign: {
+      status: status.value,
+      selected: campaignId,
+      choose: (id) => {
+        if (busy || !currentProject()) return;
+        setCampaignId(id);
+        setCampaignProblem(null);
+      },
+      plan,
+      problem: status.problem ?? campaign.problem ?? campaignProblem,
+      written: writtenSpec,
+      filed: plan !== null && filed.has(plan.plan_id),
+      write: () => void submitCampaign("write"),
+      file: () => void submitCampaign("file"),
+    },
     specs,
     loaded,
     problem,

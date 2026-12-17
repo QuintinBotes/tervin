@@ -413,6 +413,11 @@ impl CheckedDir {
         })
     }
 
+    /// The path it was opened at, for naming it; what is read goes through the descriptor.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// `name` in it, opened for reading, refusing a symbolic link rather than reading what it
     /// names. Without blocking, so a FIFO put at the name is opened and can then be refused
     /// as not a regular file rather than waited on for a writer that never comes; a regular

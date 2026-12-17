@@ -29,6 +29,9 @@ import {
 import { SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { Previews } from "./Previews";
+import { unknotStatus } from "../../lib/api";
+import { MapHeader } from "../../design/tervin/UnknotMap";
+import { useHostRead } from "../review/useHostRead";
 import { useAgents } from "./useAgents";
 
 /**
@@ -45,6 +48,13 @@ const TASK_GLYPH_QUIET = { icon: CircleDashed, ink: "text-muted-foreground" };
 
 export function AgentsSurface() {
   const agents = useAgents();
+  const status = useHostRead(unknotStatus);
+  const run = status.value?.active_run != null && (
+    <div className="text-xs text-muted-foreground">
+      <MapHeader map={status.value.map} />
+      <div>{t("unknot.mcp")}</div>
+    </div>
+  );
 
   return (
     <SurfaceFrame
@@ -114,15 +124,16 @@ export function AgentsSurface() {
         ) : (
           <>
             {agents.decisions.map((request) => (
-              <DecisionCard key={request.id} request={request} />
+              <DecisionCard run={run} key={request.id} request={request} />
             ))}
             {agents.questions.map((question) => (
-              <QuestionCard key={question.id} question={question} />
+              <QuestionCard run={run} key={question.id} question={question} />
             ))}
           </>
         )}
       </section>
 
+      {status.problem && <p className="text-xs text-muted-foreground">{status.problem}</p>}
       {agents.timeline ? (
         // The timeline in the groups' place. It brings its own composer.
         <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border bg-card">
@@ -155,13 +166,13 @@ export function AgentsSurface() {
           {agents.running.length > 0 && (
             <>
               <GroupHeading label={t("agents.group.running")} count={agents.running.length} />
-              <AgentGroup rows={agents.running} label={t("agents.group.running")} />
+              <AgentGroup run={run} rows={agents.running} label={t("agents.group.running")} />
             </>
           )}
           {agents.finished.length > 0 && (
             <>
               <GroupHeading label={t("agents.group.finished")} count={agents.finished.length} />
-              <AgentGroup rows={agents.finished} label={t("agents.group.finished")} />
+              <AgentGroup run={run} rows={agents.finished} label={t("agents.group.finished")} />
             </>
           )}
 

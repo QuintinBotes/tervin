@@ -86,13 +86,16 @@ impl Fixture {
         }
     }
     fn task(&self, launched: bool) -> Task {
+        self.task_with_body(launched, "not a prompt")
+    }
+    fn task_with_body(&self, launched: bool, body: &str) -> Task {
         let mut task = work::create_task(
             &self.board,
             self.root().to_str().unwrap(),
             &TaskDraft {
                 spec_id: None,
                 title: "Review the change".into(),
-                body: "not a prompt".into(),
+                body: body.into(),
                 role_id: None,
                 execution_mode: None,
                 isolation: None,
@@ -1653,4 +1656,156 @@ fn a_gate_review_names_the_runtime_last_recorded_and_the_current_role() {
     let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
     assert_eq!(row.runtime_name.as_deref(), Some("Claude Code"));
     assert_eq!(row.runtime_source, Some(work::RuntimeSource::Thread));
+}
+
+// ------------------------------------------------- spec 021 T038: a slice Task and Unknot's state
+
+#[path = "support/unknot_fixture.rs"]
+mod unknot_fixture;
+
+/// The fixture's project mapped by the real `unknot` with one planned slice, `UK-0001`, which
+/// Unknot holds `AWAITING_APPROVAL`; `None` where Unknot does not resolve.
+fn planned(f: &Fixture) -> Option<()> {
+    let unknot = unknot_fixture::unknot()?;
+    let root = f.root();
+    // Unknot's directory is the person's to commit or ignore; untracked, it would hold the squash.
+    std::fs::write(root.join(".git/info/exclude"), ".unknot/\n").unwrap();
+    unknot_fixture::setup(&unknot, &root, &["init"]);
+    unknot_fixture::setup(&unknot, &root, &["map"]);
+    let scratch = tempfile::tempdir().unwrap();
+    let proposal = scratch.path().join("proposal.json");
+    std::fs::write(
+        &proposal,
+        r#"{"slices":[{"kind":"code","objective":"Tidy source","changes":[{"path":"source","operation":"modify","description":"tidy"}],"scope":{"include":["source"]},"budgets":{"max_diff_lines":40}}]}"#,
+    )
+    .unwrap();
+    unknot_fixture::setup(
+        &unknot,
+        &root,
+        &[
+            "plan",
+            "Tidy the source",
+            "--proposal",
+            proposal.to_str().unwrap(),
+        ],
+    );
+    Some(())
+}
+
+#[tokio::test]
+async fn approve_and_merge_on_a_slice_task_is_refused_until_unknot_says_accepted() {
+    let Some(f) = Fixture::new() else { return };
+    if planned(&f).is_none() {
+        return;
+    }
+    let task = f.task_with_body(true, "From Unknot slice UK-0001 of CMP-1\n");
+    let refused = f.decide(&task, Verdict::Approve, None).await.unwrap_err();
+    assert_eq!(refused.code, "unknot_not_accepted", "{}", refused.message);
+    assert!(refused.message.contains("UK-0001"), "{}", refused.message);
+    assert!(
+        refused.message.contains("AWAITING_APPROVAL"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        f.board.verdicts(&task.id).unwrap().is_empty(),
+        "a refused Approve was recorded"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("source")).unwrap(),
+        "base\n"
+    );
+    // Send back is not an Approve and merge, and is not held.
+    let sent = f
+        .decide(&task, Verdict::SendBack, Some("again"))
+        .await
+        .unwrap();
+    assert_eq!(sent.status, TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
+async fn an_override_approves_a_slice_task_and_records_the_reason() {
+    let Some(f) = Fixture::new() else { return };
+    if planned(&f).is_none() {
+        return;
+    }
+    let task = f.task_with_body(true, "From Unknot slice UK-0001 of CMP-1\n");
+    let blank = work::give_verdict_with(
+        f.host(),
+        &task.id,
+        None,
+        Verdict::Approve,
+        None,
+        None,
+        Some("  "),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        blank.code, "unknot_not_accepted",
+        "an empty reason is no reason"
+    );
+    let done = work::give_verdict_with(
+        f.host(),
+        &task.id,
+        None,
+        Verdict::Approve,
+        None,
+        None,
+        Some("the owner signed it off in person"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    let note = f.board.verdicts(&task.id).unwrap()[0].note.clone().unwrap();
+    assert!(note.contains("the owner signed it off in person"), "{note}");
+    assert!(
+        note.contains("UK-0001") && note.contains("AWAITING_APPROVAL"),
+        "{note}"
+    );
+}
+
+#[tokio::test]
+async fn a_gate_answer_carries_the_unknot_override_like_a_task_verdict() {
+    let Some(f) = Fixture::new() else { return };
+    if planned(&f).is_none() {
+        return;
+    }
+    let task = f.task_with_body(true, "From Unknot slice UK-0001 of CMP-1\n");
+    let gate = f
+        .board
+        .open_gates()
+        .unwrap()
+        .into_iter()
+        .find(|g| g.task_id.as_ref() == Some(&task.id))
+        .unwrap();
+    let held =
+        work::answer_review_gate_on(f.host(), &gate.id, GateAnswer::Approve, None, None, None)
+            .await
+            .unwrap_err();
+    assert_eq!(held.code, "unknot_not_accepted");
+    let done = work::answer_review_gate_on(
+        f.host(),
+        &gate.id,
+        GateAnswer::Approve,
+        None,
+        None,
+        Some("the owner signed it off in person"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    assert!(!f.board.gate(&gate.id).unwrap().unwrap().is_open());
+    let note = f.board.verdicts(&task.id).unwrap()[0].note.clone().unwrap();
+    assert!(note.contains("the owner signed it off in person"), "{note}");
+}
+
+#[tokio::test]
+async fn a_task_naming_no_slice_reads_no_unknot_and_approves_as_before() {
+    let Some(f) = Fixture::new() else { return };
+    // No `.unknot/` here: a Task that is not a slice's never asks Unknot.
+    let task = f.task(true);
+    let done = f.decide(&task, Verdict::Approve, None).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    assert!(!f.root().join(".unknot").exists());
 }

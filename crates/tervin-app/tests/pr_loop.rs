@@ -1110,3 +1110,48 @@ fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
         "a pull request is opened and merged by a person's press in Review, and nowhere else"
     );
 }
+
+// ------------------------------------------------- spec 021 T038: a slice's merge and Unknot
+
+#[path = "support/unknot_fixture.rs"]
+mod unknot_fixture;
+
+#[tokio::test]
+async fn a_slice_named_after_the_approve_is_held_at_merge_until_unknot_accepts_it() {
+    let Some(f) = Fixture::new() else { return };
+    let Some(unknot) = unknot_fixture::unknot() else {
+        return;
+    };
+    let root = f.root();
+    std::fs::write(root.join(".git/info/exclude"), ".unknot/\n").unwrap();
+    unknot_fixture::setup(&unknot, &root, &["init"]);
+    unknot_fixture::setup(&unknot, &root, &["map"]);
+    let scratch = tempfile::tempdir().unwrap();
+    let proposal = scratch.path().join("proposal.json");
+    std::fs::write(
+        &proposal,
+        r#"{"slices":[{"kind":"code","objective":"Tidy source","changes":[{"path":"source","operation":"modify","description":"tidy"}],"scope":{"include":["source"]},"budgets":{"max_diff_lines":40}}]}"#,
+    )
+    .unwrap();
+    unknot_fixture::setup(
+        &unknot,
+        &root,
+        &[
+            "plan",
+            "Tidy the source",
+            "--proposal",
+            proposal.to_str().unwrap(),
+        ],
+    );
+    f.open();
+    f.status().await;
+    // Approved while the body named no slice; then the body is edited to name one Unknot holds
+    // AWAITING_APPROVAL, at the same commit.
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    let mut task = f.board.task(&f.task.id).unwrap().unwrap();
+    task.body = "From Unknot slice UK-0001 of CMP-1\n".into();
+    f.board.update_task(&task).unwrap();
+    let refused = f.merge().await.unwrap_err();
+    assert_eq!(refused.code, "unknot_not_accepted", "{}", refused.message);
+    assert!(f.ran(["pr", "merge"]).is_empty(), "gh pr merge ran");
+}

@@ -49,6 +49,7 @@ import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView, applyTheme, type The
 import { ContextInspector } from "../../components/ContextInspector";
 import { ThreadPanel } from "../../components/ThreadPanel";
 import { AgentsSurface } from "./AgentsSurface";
+import { reach, status } from "@/design/unknot.testkit";
 import { PAGE_CSS } from "../../design/pagesheets.testkit";
 
 /** The two themes a window is drawn in. System resolves to one of them. */
@@ -687,6 +688,31 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
 
   const groupOf = (container: HTMLElement, name: string) =>
     container.querySelector(`section[aria-label="${name}"]`);
+
+  it("the_waiting_card_draws_the_reach_rows_from_the_same_read_as_the_approval_card", async () => {
+    const resolved = "/project/b.ts";
+    const read = vi.spyOn(api, "unknotReach").mockResolvedValue(reach(resolved));
+    const named: api.NamedPath[] = [{ text: "b.ts", resolved, reach: "inside_project", recursive: false }];
+    const view = show([agent("ask", { state: "waiting_for_permission" })], [
+      request({ blast: { named, widenings: [] } }),
+    ]);
+    const card = within(within(view).getByTestId("approval-inbox-row"));
+    await card.findByText("imported by module:a.ts");
+    card.getByText("per unknot 0.4.0 at abc1234");
+    expect(read.mock.calls).toEqual([[resolved]]);
+  });
+
+  it("an_active_unknot_run_names_unknots_mcp_rule_and_never_tervins", async () => {
+    const read = vi.spyOn(api, "unknotStatus").mockResolvedValue(status({ active_run: "run-1" }));
+    const view = show([agent("run"), agent("other"), agent("ask", { state: "waiting_for_permission" })], [request()]);
+    const sentence = "inside an Unknot run, MCP servers outside Unknot's mcp.allowed_servers are denied by Unknot's hooks";
+    for (const row of within(view).getAllByTestId("agents-row")) {
+      await within(row).findByText(sentence);
+      expect(row.textContent).not.toContain("denied by Tervin");
+    }
+    within(within(view).getByTestId("approval-inbox-row")).getByText(sentence);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 
   it("agents_are_grouped_as_waiting_running_and_finished", () => {
     const view = show(
