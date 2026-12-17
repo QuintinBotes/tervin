@@ -4698,9 +4698,13 @@ pub fn resolve_request(
             command,
             scope,
         } => {
+            // What the person alone was shown while it waited is not kept (044 D10).
+            let mut kept = request.risk.clone();
+            kept.reasons
+                .retain(|reason| !reason.starts_with(crate::ctl::SHOWN_NOT_KEPT));
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
-                risk: serde_json::to_string(&request.risk).ok(),
+                risk: serde_json::to_string(&kept).ok(),
                 detail: touch_id.then(|| TOUCH_ID_CONFIRMED.to_string()),
                 call_id: call.clone(),
                 ..audit_row(
@@ -4748,6 +4752,7 @@ pub fn resolve_request(
                     Some(UNDELIVERED),
                 )
             };
+            let browse = browse_approval(&request.action, request.kind);
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (rules, holds, waking, told) = (
                 Arc::clone(&state.rules),
@@ -4757,7 +4762,21 @@ pub fn resolve_request(
             );
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
-                let deliver = || holds.release(&waking, crate::state::HeldAnswer::Approved);
+                // A preview action is not done on an approval the audit does not hold (044 D10):
+                // the person's other approvals stand unrecorded (#587).
+                let unkept_browse = recorded.is_err() && browse;
+                let deliver = || {
+                    holds.release(
+                        &waking,
+                        if unkept_browse {
+                            crate::state::HeldAnswer::Denied {
+                                reason: BROWSE_NOT_RECORDED.to_string(),
+                            }
+                        } else {
+                            crate::state::HeldAnswer::Approved
+                        },
+                    )
+                };
                 // Where the adapter reports delivery, a grant waits for its word that the agent
                 // heard the approval (#687): owed before the agent is woken, so its report finds
                 // it, and taken back if the approval reached nobody, unless a quit wrote it.
@@ -4785,6 +4804,8 @@ pub fn resolve_request(
             });
             let outcome = recorded.wait();
             let answered = match &outcome {
+                // Released as denied in the job: nothing was done (044 D10).
+                Some(Err(_)) if browse => ("denied", None, None),
                 None => {
                     let reason = crate::recorder::NOT_RECORDED.to_string();
                     state
@@ -7321,6 +7342,9 @@ fn thread_launch_config(
     // The profile fully determines identity: ambient account variables are
     // cleared, then the profile's own applied.
     config.env = profile.resolved_env();
+    config
+        .env
+        .extend(crate::drive::thread_env(config.thread_id.as_str()));
     // And which executable runs, so two profiles can drive one adapter against
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
@@ -7954,6 +7978,12 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.permission_mode = launch.permission_mode.clone();
     config.task_title = Some(thread.task_title.clone());
     config.env = profile.resolved_env();
+    // A new token: a session the earlier launch held ends, and what was held in it with it.
+    state.previews.end_thread(
+        id.as_str(),
+        "Tervin, when the Thread was launched again with a new token",
+    );
+    config.env.extend(crate::drive::thread_env(id.as_str()));
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
     if let Some((level, task, role)) = &hold {
@@ -8291,6 +8321,18 @@ pub fn drive_sweep(state: &AppState) {
 /// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
+/// Why an approved preview action was not done: its approval could not be written down.
+/// Whether an approval is of a held `browser-act`, which is not done unrecorded (044 D10). The
+/// socket puts it as a tool call; a shell line that starts with the same word is a shell line,
+/// whose approval stands unrecorded as any other's (#587).
+fn browse_approval(action: &str, kind: rules_engine::ActionKind) -> bool {
+    kind == rules_engine::ActionKind::ToolCall
+        && action.starts_with(&format!("{} ", crate::cli::VERB_BROWSER_ACT))
+}
+
+pub const BROWSE_NOT_RECORDED: &str =
+    "Tervin could not write your approval to the audit log, so the preview was not told.";
+
 #[tauri::command]
 pub async fn drive_grant(
     state: State<'_, Arc<AppState>>,
@@ -11742,7 +11784,14 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// given a path by the person using Tervin, and the link was given one by whatever
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
+    let moved = *state.project_root.lock() != path;
     *state.project_root.lock() = path.to_path_buf();
+    // A preview was let to a Thread for the work of the project that was open (spec 044 D9).
+    if moved {
+        state
+            .previews
+            .stop_all("Tervin, when another project was opened");
+    }
     // A watch belongs to the project it was started for (#343).
     state.proofmesh_watch.keep_only(path);
     // And so do sidecars (spec 041).
@@ -16510,6 +16559,18 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_browser_act_request_is_held_to_its_approval_row() {
+        use rules_engine::ActionKind;
+        assert!(browse_approval(
+            "browser-act click at http://localhost:5173",
+            ActionKind::ToolCall
+        ));
+        // A shell line that happens to start with the verb's name is a shell line (#587).
+        assert!(!browse_approval("browser-act --help", ActionKind::Command));
+        assert!(!browse_approval("ls", ActionKind::ToolCall));
+    }
 
     /// A Codex app-server session as it resumes under a hold: read-only, and refusing wider.
     struct HeldCodex;
