@@ -135,8 +135,9 @@ caller is a `[UI: after 048 phase N]` task commits with it.
   - Done 2026-12-17 (`feat-001-008`): each Role row in the New task sheet's Role select draws its `RoleTile` before its name, and a Role with no glyph draws its name alone (`the_role_select_draws_each_roles_tile_beside_its_name` in `newtask.dom.test.tsx`).
 - [x] T038 [was BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.
   - Done by spec 012 T010 (`718dba81`), found 2026-12-17: the Specs view draws a Role per proposed row and files each with its `roleId`. This spec adds nothing to it.
-- [ ] T039 Use the loop on this repository (FR-013): import this tree's own `specs/` once T009 lands, and record what was imported and what was not in `specs/001-factory-pipeline/seen.md`.
+- [x] T039 Use the loop on this repository (FR-013): import this tree's own `specs/` once T009 lands, and record what was imported and what was not in `specs/001-factory-pipeline/seen.md`.
   - DEFERRED: needs T009; nothing imports. The parser's reading of this tree is held by T005's test.
+  - Done 2026-12-17 (`feat-001-008`): every feature of this tree imported once through `speckit::import` into a board in memory, and a second import filed nothing; `seen.md` records what was filed, what was not and why. The launch, checks and Approve on this repository are a live run and were not done.
 
 ---
 
