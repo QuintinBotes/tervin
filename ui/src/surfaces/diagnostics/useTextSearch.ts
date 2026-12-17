@@ -19,7 +19,7 @@ export function useTextSearch() {
   });
   const [read, setRead] = useState<Read>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const [found, setFound] = useState<api.KnowledgePassage[] | null>(null);
+  const [found, setFound] = useState<api.KnowledgeFound | null>(null);
   const turn = useRef(0);
   /** Which query's answer may still be drawn: a project change or a newer query ends one. */
   const asked = useRef(0);
@@ -43,6 +43,11 @@ export function useTextSearch() {
 
   const held = read !== null && "value" in read ? read.value : null;
 
+  /** Each press sends its one change and nothing it last read, which may be stale by then. */
+  function save(change: api.KnowledgeSettings) {
+    return press(api.knowledgeSettingsSave(held?.project ?? "", change));
+  }
+
   async function press(change: Promise<unknown>) {
     try {
       await change;
@@ -63,8 +68,15 @@ export function useTextSearch() {
     running: useWorkspace((s) => s.tasks.some((each) => each.kind === "knowledge_index" && each.state === "running")),
     switchTo: (on: boolean) => {
       if (!on) setFound(null);
-      return press(api.knowledgeSettingsSave(held?.project ?? "", on));
+      return save({ on });
     },
+    transcriptsTo: (transcripts: boolean) => {
+      // What was found was found under the old choice; a search still in flight is dropped.
+      asked.current += 1;
+      setFound(null);
+      return save({ transcripts });
+    },
+    chooseEmbedder: (embedder: api.KnowledgeEmbedder | null) => save({ embedder }),
     reindex: () => press(api.knowledgeReindex()),
     search: async (query: string) => {
       const mine = ++asked.current;

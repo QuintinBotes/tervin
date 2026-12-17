@@ -409,9 +409,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // Passages of the project's text (spec 014). A project not switched on is refused by
   // the host before anything is read, and that refusal is an empty list here: the
   // Diagnostics section is where the switch is named.
+  //
+  // Not while a command asks for its answer: what is typed then is that answer, an address or
+  // a name, and a search may send its words to the project's embedder.
   useEffect(() => {
     let cancelled = false;
-    if (query.trim().length < 3) {
+    if (ask !== null || query.trim().length < 3) {
       setPassages([]);
       return;
     }
@@ -419,7 +422,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       void api
         .knowledgeSearch(query)
         .then((next) => {
-          if (!cancelled) setPassages(next.slice(0, 8));
+          // A Thread's transcript is no file to open.
+          if (!cancelled) setPassages(next.passages.filter((each) => !each.thread_id).slice(0, 8));
         })
         .catch(() => {
           if (!cancelled) setPassages([]);
@@ -429,7 +433,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [query]);
+  }, [query, ask]);
 
   // The saved arrangements, read once when the palette opens and not again.
   //
