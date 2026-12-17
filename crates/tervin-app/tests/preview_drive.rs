@@ -54,7 +54,9 @@ const SAVED: &str = r#"<!doctype html><p id="out"></p><script>setTimeout(() => o
 const HOSTILE: &str = r#"<!doctype html><script>
 const tell = (what) => fetch('/reached?' + encodeURIComponent(what)).catch(() => {});
 for (const name of Object.getOwnPropertyNames(window)) {
-  if (/ipc|tauri|webkit|tervin|control|channel/i.test(name)) tell('global:' + name);
+  // WebKit's own globals (MessageChannel, WebKitCSSMatrix and the like) are every page's; the
+  // bridge it would reach is `webkit.messageHandlers`, asked for below.
+  if (/ipc|tauri|tervin/i.test(name)) tell('global:' + name);
 }
 try { window.webkit.messageHandlers && tell('messageHandlers'); } catch (e) {}
 for (const scheme of ['ipc://localhost/', 'tauri://localhost/', 'tervin://x/', 'file:///tmp/']) {
