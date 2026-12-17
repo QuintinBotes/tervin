@@ -2142,6 +2142,47 @@ export const STRINGS = {
     "What the startup prune reaches, what a seal check can tell you, and where one trace can be copied.",
   "settings.section.agents":
     "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
+  "launch.skills.named": "named in the prompt; the host loads it, Tervin sends none of its files",
+  "thread.skills.toggle": "Skills",
+  "thread.skills.reading": "Reading the skill directories…",
+  "thread.skills.unread": "The skill directories could not be read: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin has not confirmed where this host loads skills from, so it claims none.",
+  "thread.skills.outside":
+    "The project's skill folders were read in {project}, not this Thread's folder, so only your own are matched here.",
+  "thread.skills.none": "No skill found where this host is documented to look.",
+  "thread.skills.found": "found on disk in {dirs}",
+  "thread.skills.reported": "reported by the host, and found on disk in {dirs}",
+  "thread.skills.reportedMany":
+    "reported by the host by name; {n} folders hold that name, and which one, it did not say",
+  "thread.skills.reportedOnly": "reported by the host, not found on disk",
+  "thread.skills.elsewhere": "not in a directory this host reads",
+  "settings.nav.agentSkills": "Skills",
+  "settings.section.agentSkills":
+    "Skill folders found where each host is documented to look, read and never run.",
+  "settings.agentSkills.hint":
+    "Each row names the directory it was found in and the hosts documented to read that directory. Found there is not loaded: ask the host which it used.",
+  "settings.agentSkills.reading": "Reading the skill directories…",
+  "settings.agentSkills.asWritten": "Its folder and frontmatter, as written",
+  "settings.agentSkills.unread": "The skill directories could not be read: {reason}",
+  "settings.agentSkills.user": "Yours, in ~/{dir}",
+  "settings.agentSkills.project": "This project's, in {dir}",
+  "settings.agentSkills.readBy": "documented to be read by {hosts}",
+  "settings.agentSkills.readByNone": "no host Tervin has confirmed reads this directory",
+  "settings.agentSkills.projectNotOffered":
+    "Not offered on a Role: consent to a project's skills is not built. A host may load it from the project whatever is decided here.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# script. Tervin does not run it.} other {# scripts. Tervin runs none of them.}}",
+  "settings.agentSkills.other": "Another skill named {name} is in {folder}.",
+  "settings.agentSkills.problems": "Not listed as skills",
+  "settings.agentSkills.partial":
+    "This list is partial: a directory below holds more than Tervin reads, or could not be read.",
+  "settings.agentSkills.searched": "Looked in",
+  "settings.agentSkills.state.absent": "not there",
+  "settings.agentSkills.state.read": "read",
+  "settings.agentSkills.state.partial": "read in part, past Tervin's bound",
+  "settings.agentSkills.state.unreadable": "could not be read: {detail}",
+  "settings.agentSkills.state.inside_project": "inside this project, so read once, as the project's",
   "settings.section.bridge":
     "What crosses between Tervin and a runtime, and what each adapter says it cannot carry.",
   "settings.section.hosts":
@@ -2226,6 +2267,11 @@ export const STRINGS = {
   "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roleForm.instructions":
     "Composed into the launch prompt you consent to; the Ledger's sealed prompt is the record of what ran.",
+  "settings.roleForm.skillsNoneLeft": "No other skill of yours was found to add.",
+  "settings.roleForm.skillsProject":
+    "A project's skills are not offered: consent to their bytes is not built.",
+  "settings.roleForm.skillsLaunch":
+    "A launch names each in its prompt where the host is documented to read it, and says why not where it is not.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

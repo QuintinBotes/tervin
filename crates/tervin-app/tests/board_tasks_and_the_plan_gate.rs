@@ -86,6 +86,7 @@ impl Fixture {
             subagent_policy: String::new(),
             tools: ToolKind::ALL.into_iter().collect(),
             permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
             created_at: now,
             updated_at: now,
         };

@@ -69,6 +69,7 @@ impl Fixture {
             subagent_policy: "none".to_string(),
             tools: ToolKind::ALL.into_iter().collect(),
             permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
             created_at: now,
             updated_at: now,
         };
@@ -94,6 +95,7 @@ fn draft(name: &str) -> RoleDraft {
         subagent_policy: String::new(),
         tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
         permission: PermissionLevel::AsRules,
+        skills: Vec::new(),
     }
 }
 
@@ -239,6 +241,7 @@ fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
             subagent_policy: "one, for search".to_string(),
             tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
             permission: PermissionLevel::Plan,
+            skills: Vec::new(),
         },
         later,
     )
@@ -360,6 +363,7 @@ fn a_role_written_before_the_column_keeps_no_tile_through_a_rename_and_is_bound_
             subagent_policy: "none".to_string(),
             tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
             permission: PermissionLevel::AsRules,
+            skills: Vec::new(),
         },
         tervin_core::now(),
     )
@@ -568,6 +572,7 @@ fn edit_of(opened: &Role) -> RoleDraft {
             })
             .collect(),
         permission: opened.permission,
+        skills: opened.skills.clone(),
     }
 }
 
@@ -853,6 +858,87 @@ fn role_save_refuses_a_set_without_read_and_writes_nothing() {
     assert!(work::list_roles(&f.board, &project)
         .expect("a listing")
         .is_empty());
+}
+
+#[test]
+fn a_role_naming_a_skill_outside_tervins_rule_is_refused_by_name() {
+    // Spec 038, part A: a name is what a launch writes into a prompt line, so it is held to
+    // Tervin's rule, which is narrower than the specification's, and the refusal says whose.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let refused = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            skills: vec!["pdf".to_string(), "Café".to_string()],
+            ..draft("Reader")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a name outside the rule was saved");
+    assert_eq!(refused.code, "role_skills_refused");
+    assert!(refused.message.contains("Café"), "{}", refused.message);
+    assert!(refused.message.contains("Tervin"), "{}", refused.message);
+    assert!(f.board.roles(&project).expect("roles").is_empty());
+}
+
+#[test]
+fn a_role_naming_one_skill_twice_is_refused() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let refused = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            skills: vec!["pdf".to_string(), "review".to_string(), "pdf".to_string()],
+            ..draft("Reader")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a name twice was saved");
+    assert_eq!(refused.code, "role_skills_refused");
+    assert!(refused.message.contains("pdf"), "{}", refused.message);
+    let many = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            skills: (0..33).map(|n| format!("skill-{n}")).collect(),
+            ..draft("Reader")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("33 names were saved");
+    assert_eq!(many.code, "role_skills_refused");
+    let saved = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            skills: vec!["review".to_string(), "pdf".to_string()],
+            ..draft("Reader")
+        },
+        tervin_core::now(),
+    )
+    .expect("two names in the rule")
+    .role;
+    assert_eq!(saved.skills, ["review", "pdf"]);
+}
+
+#[test]
+fn a_draft_without_skills_is_refused_and_erases_nothing() {
+    // Required, with no default: a draft that never mentioned skills is not one that named
+    // none, and reading it as one would erase a Role's list on an ordinary save.
+    let mut wire = serde_json::json!({
+        "name": "Reader",
+        "colour": "#3CC9A7",
+        "glyph": "tester",
+        "defaultMode": "single_agent",
+        "tools": ALL_KINDS,
+        "permission": "as_rules",
+        "skills": ["pdf"],
+    });
+    serde_json::from_value::<RoleDraft>(wire.clone()).expect("the same draft with skills");
+    wire.as_object_mut().expect("an object").remove("skills");
+    assert!(serde_json::from_value::<RoleDraft>(wire).is_err());
 }
 
 #[test]

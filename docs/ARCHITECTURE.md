@@ -262,7 +262,8 @@ keeps its board handle and the stamp is checked when it opens, every Role read a
 the board-rule cascade, reads the stamp again first in its own transaction and refuses a file a
 later build has migrated since. The column is in the batch with no step yet, for `board_rules`'
 reason: a file an earlier build stamped 5 reads every Role as holding all six, and its first
-Role save adds the column with that default.
+Role save adds the column with that default. A Role also names skills (`roles.skills`, step 10),
+checked at save against Tervin's name rule and never against disk.
 
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
@@ -716,7 +717,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -1358,11 +1359,21 @@ lies or resolves inside the project, which is read as the project's. A `name` is
 Tervin's own, narrower than the specification's, because a name is what a launch would write into
 a prompt line.
 
-**Nothing calls it yet, and the capability says so.** The command that would list skills in
-Settings, the Role column that would name them and the consent to a project's bytes were each
-taken out at spec 038's review cap (`specs/038-agent-skills/plan.md`, "Review rounds"), so every
-runtime's `skills` capability is `Unsupported`, its reason naming the directories the table cites
-for that host.
+**Settings lists it, and the capability says no more than that.** `skills_list` hands the
+window discovery's answer, frontmatter included and no file's body, for the Skills group under
+Agent tools, which draws each folder's directory and the hosts documented to read it. So a host
+the table cites is `Partial`, its note naming those directories, and every other host is
+`Unsupported`: found where a host looks is not loaded. A user's link that resolves into the
+project lists the project's bytes and is labelled the project's. Consent to a project's bytes is
+not built (spec 038 T028), so a project's skill is offered nowhere.
+
+A Role names skills (`roles.skills`), and a launch writes one `Skills:` line naming only those
+that resolve: one of the user's own skills in a directory the launched host is documented to
+read, with no project folder of that name from the project up to the repository's top, and
+neither a container nor a profile that moves the host's home. The preview keeps each resolved
+folder's digest off the wire, and the launch resolves again before its claim and again in the
+checkout just before the agent starts; a difference is a stale preview. Unresolved names go to
+the Run's intent as `unresolved_skills`, which #254 withholds from MCP and `ctl` readers.
 
 ### A model endpoint is named by what answered, not by the port it was found on
 

@@ -98,6 +98,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
   readouts: [],
   agentTools: [
     { id: "agents", name: "Agents", line: t("settings.section.agents") },
+    // Spec 038: the skill folders each host is documented to read, listed and never run.
+    { id: "agentSkills", name: t("settings.nav.agentSkills"), line: t("settings.section.agentSkills") },
     // Spec 009: one row per provider the host returns, and a test only on a press. The
     // Local row carries Look again and Add a model endpoint.
     { id: "providers", name: t("settings.nav.providers"), line: t("settings.nav.providers.line") },
@@ -401,6 +403,7 @@ export interface RoleForm {
   /** The Role's tool kinds, in {@link ROLE_TOOL_KINDS}' order, `read` always among them. */
   tools: api.ToolKind[];
   permission: api.PermissionLevel;
+  skills: string[];
 }
 
 /** The three levels, each with what it does to a Thread launched under the Role (#100). */
@@ -488,6 +491,7 @@ export const EMPTY_ROLE_FORM: RoleForm = {
   // starts as wide as an existing one and narrowing is somebody's choice.
   tools: [...ROLE_TOOL_KINDS],
   permission: "as_rules",
+  skills: [],
 };
 
 /** A stored Role as the form shows it. */
@@ -503,6 +507,7 @@ export function roleFormOf(role: api.Role): RoleForm {
     subagentPolicy: role.subagent_policy,
     tools: ROLE_TOOL_KINDS.filter((kind) => role.tools.includes(kind)),
     permission: role.permission,
+    skills: [...role.skills],
   };
 }
 
@@ -541,6 +546,7 @@ export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { probl
       subagentPolicy: form.subagentPolicy.trim(),
       permission: form.permission,
       tools: form.tools,
+      skills: form.skills,
     },
   };
 }

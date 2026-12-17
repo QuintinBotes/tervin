@@ -281,3 +281,157 @@ Claude Code's reserved names), B5 (frontmatter as written; description counted a
 C4 (a link named relative to the project), C5 (a name on a Role is not consent; the launch
 re-reads), C6 (one command, in tasks.md too). Built in discovery, which is not protected, with a
 test per finding in `crates/agent-runtime/tests/skill_discovery.rs` and `skills.rs`.
+
+## Revisit, 2026-12-17 (branch `feat-skills`, against `3d75f993`)
+
+The owner's rule of 2026-12-10 replaces the three-round cap with one review of the built diff,
+and an earlier NO-GO no longer stops a part: its real findings are fixed and it is built. What
+held each part out has moved since round 3:
+
+- **Part A's P1** (an older editor overwrites a newer save) is closed by #292:
+  `Board::save_role_over` merges field by field against the Role as the editor opened it and
+  refuses `role_changed` when both changed one field. `skills` joins that merge like `tools`.
+- **Part A's A-1** (the draft field and the editor's support in one commit) is planned as one
+  commit here.
+- **The board is at schema 9 with numbered steps**, so the development-stamp shortcut above is
+  gone: `roles.skills` is **step 10**, `Upgrade::Shaped(roles_skills_step)`, one
+  `add_column_if_missing(conn, "roles", "skills", "TEXT NOT NULL DEFAULT '[]'")`, written into the
+  batch's `CREATE TABLE roles` too, and `SCHEMA_VERSION` rises to 10 in the same commit. No
+  `shortcut:` comments and no `InvalidColumnName` arm: every file this build opens has run the
+  step. An older build meets a file stamped 10 with its `FutureSchema` refusal, as at every step.
+- **The launch line's block** (spec 005's composition of the Role, and #254, a task launch's
+  prompt reaching MCP and `ctl` readers) is closed: 005 T004 and T005 are built and #254's fix
+  withholds a task launch's intent whole from those readers. So part D below is planned here.
+- **Part C stays out.** T028 was decided as its default: no consent sheet is built, so no
+  project skill is offered on a Role or named in a prompt.
+
+### Part B, as built now (T009 to T011)
+
+As planned above, with round 3's open findings answered:
+
+- **The byte bound is per scope** (round 3, P2): 64 MiB for the user's directories and 64 MiB for
+  the project's, so one listing reads at most 128 MiB. The module already says so; this gate now
+  says the same.
+- **`inside_project` is drawn** (round 3, P2): the TypeScript union carries every `DirState` and
+  the group draws a sentence for each, held by a DOM test with all five.
+- **A project switch reads again** (round 3, P2): the group is keyed by the project root, as
+  Roles, Board rules and Checks are in `GroupBody`, and the view carries `project_key`, compared
+  with the window's `environment.project_key` (not the abbreviated `project_root`) before it is
+  drawn, so the previous project's skills are never labelled this project's.
+- **The `skills` capability rises to `Partial`** for a runtime the table cites (FR-006), its note
+  naming the directories and the Settings group that lists them. A runtime with no row stays
+  `Unsupported`. `Supported` still waits on a host's report of a *use*.
+
+### Part A, as built now (T017, T018, T022, one commit)
+
+`Role.skills: Vec<String>`, `RoleDraft.skills: Vec<String>` **required** (no serde default),
+checked in `save_role` by `agent_runtime::skills::name_rule`, no name twice, at most 32
+(`MAX_ROLE_SKILLS`, with its reason), refused naming the first offender with
+`role_skills_refused`. Not checked against disk. `save_role_over` merges `skills` as it merges
+`tools`. `role_from_row` reads it with `serde_json`. The editor carries the stored list through
+`roleFromForm` and `opened`, a new Role starts with none, and a picker offers parsed skills from
+the user's own directories only; a stored name not found on disk is drawn "not found"; the note
+says a project's skills are not offered because consent to their bytes is not built.
+
+### Part D. The launch line and `LaunchPreview.skills` (T019 to T021)
+
+**What changes.** `LaunchPreview` gains `skills: Vec<LaunchSkill>`, one per name the launched
+Role names, in its order: `{ name, resolved: bool, reason: Option<String> }`. A name resolves
+when discovery, read for this preview, holds a **user-scope** skill of that name in a directory
+the launched profile's runtime is documented to read (`loadability == FoundInDocumentedDir`).
+Otherwise it is unresolved, with the first reason that holds: not found on this machine; found
+only in the project (a project's skills are not named until consent to their bytes is built);
+not in a directory this host reads; Tervin has not confirmed where this host loads skills from.
+
+`launch_prompt` gains one line, before the Role's instructions (which stay last), only when at
+least one name resolved: `Skills: ["pdf","review"]`, each name a JSON string as the Role's name
+is. No unresolved name is written into the prompt.
+
+**Launch anyway.** An unresolved name does not refuse the launch: the sheet says which and why,
+and the Run's intent gains `"unresolved_skills": [...]` beside `prompt`, a key written only when
+the list is not empty, so every other launch's row is the string it was. #254 withholds a task
+launch's intent whole from MCP and `ctl` readers, so the key reaches neither.
+
+**Stale.** `attempt_launch` reads discovery again before the claim, as it reads the approved
+notes again, and refuses `stale_preview` ("A skill this Role names changed since the preview.
+Preview again.") when the resolution differs from the preview's. A skill deleted after the
+preview is therefore never named, and the next preview reports it unresolved.
+
+**Where home comes from.** `LaunchIsolation` gains `skills_home: Option<PathBuf>`, set by
+`launch_isolation` from `dirs::home_dir()`; `None` (its default, which every test literal takes)
+reads no user directory, so every name is unresolved as not found. Tests pass a temporary home.
+
+**What it does not do.** Nothing is written, copied or linked under any host directory
+(`attaching_a_skill_writes_nothing_under_any_host_directory` compares the bytes and mtimes of a
+temporary home's skill directories before and after a real launch). No skill's contents enter the
+prompt; only names that pass `name_rule`, which a Role's save already enforced.
+
+**Tests first**: in `crates/tervin-app/tests/task_launch.rs`,
+`a_launch_naming_two_loadable_skills_carries_one_line_naming_both`,
+`a_launch_naming_a_skill_the_host_cannot_load_says_so_before_it_starts`,
+`a_launch_anyway_records_the_unresolved_name_in_the_run`,
+`a_skill_deleted_between_preview_and_launch_is_reported_unresolved`,
+`attaching_a_skill_writes_nothing_under_any_host_directory`; in the launch modal's DOM tests,
+`the_launch_lists_named_skills_and_each_unresolved_one_with_its_reason`.
+
+### T014, a host's own report (Claude Code's `init` `skills`)
+
+`SessionMetadata` gains `skills: Vec<String>` with `#[serde(default)]`, filled from Claude Code's
+`init` event's `skills` array (observed filled on 2.1.328, research.md), as `plugins` is. It
+crosses to the window with the rest of the metadata. The Thread inspector (T016) marks a listed
+skill of that name "reported by the host" and every other "found on disk". The report is of
+skills the host *found*, not used, so it does not raise the capability to `Supported`.
+
+### Revisit findings (`reviews/revisit-gate.md`) and what was done
+
+- **B-1 (P1)**, a user's skill folder, or a file in one, linked into the project listed as the
+  user's: a user skill whose folder or any file read resolves inside the project is labelled the
+  project's (`a_users_skill_folder_or_file_linked_into_the_project_is_never_the_users`).
+- **B-2 (P2)**, readership lost when ownership is corrected: `read_by` comes from the directory's
+  documented scope, ownership from where it lies
+  (`a_users_directory_inside_the_project_keeps_the_hosts_documented_to_read_it`).
+- **B-3 (P2)**, an entry that cannot be enumerated or looked at passed over silently: the
+  directory is `Partial`, or the entry a problem
+  (`an_entry_that_cannot_be_looked_at_makes_the_listing_not_whole`).
+- **B-4 (P3)**: the gate now names `project_key`. The one byte a growth check may read past a
+  scope's budget is left as it is.
+- **T014-1 (P2)**: the skills are read with `string_array`, not the plugin parser
+  (`init_skills_are_read_into_the_session_metadata_as_names_the_host_reported`).
+- **T014-2 (P2)**: the Thread's line says a report at the level of the name, and when two
+  folders hold it says the host did not say which
+  (`a_threads_inspector_lists_skills_its_host_can_load_and_says_how_tervin_knows`).
+- **A-1 (P2)**, an edit sent without `opened` writes every field whole, so it can erase a newer
+  skill list: **pre-existing, not introduced here.** #292 left `opened` optional, and the same
+  draft erases a newer `instructions`, `tools` or colour today; the window always sends
+  `opened`. Left as it is and reported.
+- **A-2**: answered by B-1.
+- **D-1 (P1)**, a Role's skills changed after the preview: the board's claim compares `skills`
+  with the rest of the Role (`a_role_whose_skills_changed_after_the_preview_is_a_stale_preview`).
+- **D-2 (P1)**, a personal name selecting a project's folder: any folder of that name in a project
+  directory the host reads, from the project to the repository's top, leaves the name unresolved;
+  the launch checks the checkout too, just before the agent starts
+  (`a_project_skill_of_the_same_name_leaves_the_name_unresolved`,
+  `a_project_skill_in_the_launch_base_refuses_the_name_before_the_agent_starts`).
+- **D-3 (P2)**, a launch with a different home: a container launch, or a profile setting `HOME`,
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, resolves no name
+  (`a_profile_that_moves_the_hosts_home_resolves_no_personal_skill`; the container arm is the
+  same branch, not driven by a test here).
+- **D-4 (P2)**, freshness: the preview keeps each resolved folder's digest privately and the
+  launch compares the whole resolution twice, before the claim and in the checkout as the last
+  step before `start` (`a_skill_replaced_between_preview_and_launch_is_a_stale_preview`). What is
+  left: a folder changed between that last read and the host's own read, which no check here can
+  close.
+
+## Diff review findings, 2026-12-17, and what was done
+
+One review of the built diff (`reviews/revisit-diff.md`): NO-GO, two P1 and six P2. Each fix has a test seen failing first.
+
+- **1 (P1) a loose `.gemini/skills/SKILL.md` in the project.** Fixed in b93814c9: a `SKILL.md` directly in a project directory the host reads, at the project or any ancestor up to the repository, shadows every name. `a_root_level_skill_file_in_a_project_directory_the_host_reads_shadows_every_name`.
+- **2 (P1) a personal link into the clone above a nested project.** Fixed in b93814c9 at the launch: a personal skill whose folder or a file resolves inside the repository is not named. `a_users_skill_linked_into_the_repository_above_a_nested_project_is_not_named`. Settings still judges ownership against the opened project, so the picker may offer such a skill; the launch is where it would be named, and refuses it.
+- **3 (P2) a base that differs from the working tree.** Fixed in b93814c9: the checkout check refuses only a name the prompt carries, and says what the base holds and what to do, rather than asking for a preview that would show the same. `an_untracked_project_skill_left_unresolved_in_the_preview_does_not_block_the_launch`, and the base test now asserts the reason.
+- **4 (P2) a pass-through `CLAUDE_CONFIG_DIR`.** Fixed in b93814c9: the check reads the profile's resolved environment, a removal included, and a variable it does not name as inherited. `a_home_moving_variable_passed_through_from_tervins_environment_moves_the_home` (unit test; the helper is new, so it was seen failing only against a stub).
+- **5 (P2) a project folder only another host reads.** Fixed in b93814c9: only a project skill this host reads shadows the name. `a_project_skill_only_another_host_reads_leaves_this_hosts_name_resolved`.
+- **6 (P2) a Thread in a worktree matched to the open project's folders.** Fixed in a52b1c7b: a Thread whose folder is outside the open project is matched only to the user's own skills and says why, and the list is keyed by Thread. `a_thread_outside_the_open_project_is_not_matched_against_its_project_skills`. Reading the Thread's own checkout would need the command to take a Thread; left for when that is wanted.
+- **7 (P2) frontmatter not shown.** Fixed in a52b1c7b: each row has a disclosure with its folder and frontmatter as written. `a_rows_frontmatter_and_folder_are_shown_as_written`.
+- **8 (P2) the last check precedes the checkpoint.** Not fixed. No check closes the window: the host reads the folder after it starts, whenever it loads the skill, so moving the check past the checkpoint narrows a gap that stays open. The digest says what the preview showed, not what the host will read.
+- **P3s.** A failed Thread read is now asked again on the next open (a52b1c7b, `a_failed_read_is_asked_again_on_the_next_open`). A relabelled skill's folder is now shown (finding 7). A Partial listing caused by an entry error still uses the bound's wording: left.

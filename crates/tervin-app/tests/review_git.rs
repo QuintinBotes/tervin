@@ -72,7 +72,7 @@ impl Fixture {
                 &self.board,
                 &self.root().display().to_string(),
                 &serde_json::from_value::<RoleDraft>(serde_json::json!({
-                    "name": name, "colour": "#4ade80", "glyph": "custom", "defaultMode": "single_agent", "tools": ["read"], "permission": "as_rules"
+                    "name": name, "colour": "#4ade80", "glyph": "custom", "defaultMode": "single_agent", "tools": ["read"], "skills": [], "permission": "as_rules"
                 }))
                 .unwrap(),
                 chrono::Utc::now(),

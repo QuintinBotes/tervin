@@ -61,6 +61,9 @@ pub struct Normalizer {
     pub slash_commands: Vec<String>,
     /// The plugins `init` names, which Claude Code lists in every session (research R13).
     pub plugins: Vec<String>,
+    /// The skills `init` names, as strings (spec 038 T014): what Claude Code found, not what it
+    /// used.
+    pub skills: Vec<String>,
     pub cost: CostSnapshot,
     /// Tokens of each message since the last `result`, by message id: the running total is
     /// only stated when a turn ends, and a turn can be long (#111). With whether a subagent
@@ -197,6 +200,7 @@ impl Normalizer {
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             plugins: Vec::new(),
+            skills: Vec::new(),
             cost: CostSnapshot::default(),
             unsettled: HashMap::new(),
             denials: Vec::new(),
@@ -411,6 +415,7 @@ impl Normalizer {
                     self.cwd = cwd.to_string();
                 }
                 self.tools = string_array(value.get("tools"));
+                self.skills = string_array(value.get("skills"));
                 self.plugins = value
                     .get("plugins")
                     .and_then(Value::as_array)
@@ -4151,6 +4156,17 @@ mod tests {
             )),
             _ => None,
         })
+    }
+
+    #[test]
+    fn init_skills_are_read_into_the_session_metadata_as_names_the_host_reported() {
+        // Spec 038 T014: the names Claude Code says it found, as strings, namespaced ones
+        // included. A report of what it found, not of what it used.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("init"));
+        assert_eq!(n.skills.len(), 19, "{:?}", n.skills);
+        assert_eq!(n.skills[0], "deep-research");
+        assert!(n.skills.iter().any(|s| s == "plugin-authoring"));
     }
 
     #[test]

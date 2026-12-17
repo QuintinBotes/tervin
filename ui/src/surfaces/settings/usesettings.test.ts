@@ -117,6 +117,7 @@ describe("the section model", () => {
     expect(filed.sort()).toEqual(
       [
         "about",
+        "agentSkills",
         "agents",
         "boardRules",
         "bridge",
@@ -376,6 +377,7 @@ function role(over: Partial<api.Role> = {}): api.Role {
     subagent_policy: "one, for search",
     tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
     permission: "as_rules",
+    skills: [],
     created_at: "2026-09-19T10:00:00Z",
     updated_at: "2026-09-19T10:00:00Z",
     ...over,
@@ -485,6 +487,7 @@ describe("the Role form, between the row and the host", () => {
       "name",
       "opened",
       "permission",
+      "skills",
       "subagentPolicy",
       "tools",
     ]);

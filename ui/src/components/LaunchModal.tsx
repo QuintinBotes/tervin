@@ -330,6 +330,19 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             )}
             {preview.permission_note && <p className="text-xs text-muted-foreground">{preview.permission_note}</p>}
             {preview.limit_note && <p className="text-xs text-muted-foreground">{preview.limit_note}</p>}
+            {/* Spec 038: a name left out of the prompt says why here, before the launch, and the
+                Run records it; it does not stop the launch. */}
+            {preview.skills.length > 0 && (
+              <ul data-testid="launch-skills" className="flex flex-col text-xs text-muted-foreground">
+                {preview.skills.map((skill) => (
+                  <li key={skill.name}>
+                    <span className="font-mono text-foreground">{skill.name}</span>
+                    {" · "}
+                    {skill.resolved ? t("launch.skills.named") : skill.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
           </Choice>
           <Choice caption="Base branch">
             <Picker label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}

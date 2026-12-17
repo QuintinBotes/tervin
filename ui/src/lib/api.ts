@@ -1016,6 +1016,65 @@ export interface McpAdoption {
   conflicts: boolean;
 }
 
+/** `agent_runtime::skills::Scope`: under the home, or under the project root. */
+export type SkillScope = "user" | "project";
+
+/** One row of `HOST_SKILL_DIRS`: a directory one host is documented to read, and where that was read. */
+export interface SkillHostDir {
+  runtime_id: string;
+  host: string;
+  scope: SkillScope;
+  dir: string;
+  source: string;
+  read: string;
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  folder: string;
+  scope: SkillScope;
+  dir: string;
+  /** The runtimes whose rows cover `dir`. */
+  read_by: string[];
+  files: { path: string; bytes: number }[];
+  /** Counted; Tervin runs none of them. */
+  script_count: number;
+  frontmatter: string;
+  digest: string;
+}
+
+export interface SkillProblem {
+  path: string;
+  scope: SkillScope;
+  reason: string;
+}
+
+/** `DirState`, flattened beside the directory: every state the host can send. */
+export type SkillSearched = { scope: SkillScope; dir: string } & (
+  | { state: "absent" }
+  | { state: "read" }
+  | { state: "partial" }
+  | { state: "unreadable"; detail: string }
+  | { state: "inside_project" }
+);
+
+export interface DiscoveredSkills {
+  skills: Skill[];
+  problems: SkillProblem[];
+  searched: SkillSearched[];
+  project_digest: string;
+  project_whole: boolean;
+}
+
+export interface SkillsView {
+  discovered: DiscoveredSkills;
+  hosts: SkillHostDir[];
+  project_root: string;
+  /** The project as `ShellEnvironment.project_key` names it. */
+  project_key: string;
+}
+
 export interface ProjectInstructions {
   discovered: DiscoveredInstructions;
   adoptable: McpAdoption[];
@@ -1093,6 +1152,8 @@ export interface SessionMetadata {
    * one waits on the owner. Absent from a host built before it was read.
    */
   plugins?: string[];
+  /** The skills the runtime says it found, by name (spec 038 T014): found, not used. */
+  skills?: string[];
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */
@@ -3043,6 +3104,12 @@ export const agentsUnclassified = () =>
  */
 export const eventRawPayload = (pointer: string) =>
   invoke<string | null>("event_raw_payload", { pointer });
+
+/**
+ * Every skill folder in the directories the host table names (spec 038). Read-only: the host
+ * writes, runs and sends nothing, and no file's contents past the frontmatter cross.
+ */
+export const skillsList = () => invoke<SkillsView>("skills_list");
 
 /** Instruction files and MCP config other tools already wrote into this project. */
 export const projectInstructions = () =>
@@ -6055,6 +6122,8 @@ export interface Role {
   tools: ToolKind[];
   /** Enforced by the host: a launch fixes it on the Thread. */
   permission: PermissionLevel;
+  /** Skill names in the order chosen, even if a folder has since moved. */
+  skills: string[];
   created_at: string;
   updated_at: string;
 }
@@ -6115,6 +6184,8 @@ export interface RoleDraft {
   /** The Role's tool kinds, `read` among them, held as `Role.tools` says. */
   tools: ToolKind[];
   permission: PermissionLevel;
+  /** Required because an empty list clears the Role's skill names. */
+  skills: string[];
 }
 
 /**
@@ -6883,6 +6954,8 @@ export interface LaunchPreview {
   tools: { kinds: ToolKind[]; lacks: ToolKind[]; line: string };
   /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
   proofmesh: { available: boolean; note: string; adds: string | null };
+  /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
+  skills: { name: string; resolved: boolean; reason: string | null }[];
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

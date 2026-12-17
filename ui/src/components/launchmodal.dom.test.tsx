@@ -15,7 +15,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
   tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
-  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, ...over,
+  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], ...over,
 });
 const reviewer = (permission: api.PermissionLevel): Partial<api.LaunchPreview> => ({ roles: [{ id: "reviewer", name: "Reviewer", colour: "#888888", glyph: "coder", default_mode: "single_agent", permission }], role_id: "reviewer" });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
@@ -491,6 +491,27 @@ it("a_refresh_with_the_same_prompt_holds_nothing", async()=>{
   await act(async()=>{answered.resolve({} as api.IsolationStatus);}); await flush();
   expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByRole("button",{name:"Read the new prompt"})).toBeNull();
+});
+
+it("the_launch_lists_named_skills_and_each_unresolved_one_with_its_reason", async()=>{
+  // Spec 038, T021: what the Role names, which the prompt carries, and why the rest are left
+  // out, before the person launches anyway.
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({ skills: [
+    { name: "pdf", resolved: true, reason: null },
+    { name: "deploy", resolved: false, reason: "Found in ~/.claude/skills, which is not a directory Codex reads." },
+  ] })); mount(); await flush();
+  const list = screen.getByTestId("launch-skills");
+  expect(list.textContent).toContain("pdf");
+  expect(list.textContent).toContain("named in the prompt");
+  expect(list.textContent).toContain("deploy");
+  expect(list.textContent).toContain("Found in ~/.claude/skills, which is not a directory Codex reads.");
+  // Unresolved names do not stop the launch.
+  expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("a_role_naming_no_skill_draws_no_skills_row", async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(screen.queryByTestId("launch-skills")).toBeNull();
 });
 
 it("the_pattern_sentence_is_drawn_beneath_the_runtime_and_route_lines_and_nothing_is_chosen", async () => {
