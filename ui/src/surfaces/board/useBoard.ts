@@ -38,7 +38,7 @@ import type { BoardDragTarget } from "../../lib/boarddrag";
 import { overlapLines } from "../../lib/overlap";
 import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
-import { announceVerdictRequest, pushVerbToast } from "../../lib/toastverbs";
+import { announceVerdictRequest, pushVerbToast, showThreadInTerminal } from "../../lib/toastverbs";
 import { t } from "../../lib/strings";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
@@ -135,6 +135,10 @@ export interface BoardCardView {
    * were the worktree.
    */
   openTerminal: (() => void) | null;
+  /** A click on the card's body: its Thread in the Terminal, or null where it only selects. */
+  openThread: (() => void) | null;
+  /** What that click does, as the card's title. */
+  clickWhy: string;
   /** Whether the card can be picked up. A finished card is moved by nothing on this board. */
   movable: boolean;
   kebab: KebabItem[];
@@ -915,6 +919,13 @@ export function useBoard(): BoardView {
         task.worktree === null
           ? null
           : () => void useWorkspace.getState().openTaskTab({ title: task.title, worktree: task.worktree! }),
+      // Only a Thread this window holds: one it does not would open an empty column.
+      openThread: thread === undefined ? null : () => {
+        if (stillThisProject()) showThreadInTerminal(thread.id);
+      },
+      clickWhy: thread === undefined
+        ? "No agent is on this Task here; a click selects it."
+        : "Click to open its Thread in the Terminal.",
       movable: ended === null,
       kebab: menuFor(entry),
       kebabReason: task.status === "in_review"

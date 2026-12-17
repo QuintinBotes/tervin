@@ -1367,6 +1367,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "says 'No agent Threads yet.', the Agents surface's own words, and offers no route: " +
       "the panel is a view beside the Terminal, and Start agent is on the surface it mirrors.",
   },
+  "surfaces/agents/Previews.tsx": {
+    sites: false,
+    because: "The group disappears when the last preview closes. Its sheet explains when Start is unavailable.",
+  },
   // Board's two, above: the empty project and the read that failed. `useBoard.ts` decides
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.

@@ -6,7 +6,12 @@ export const TOAST_VERBS = {
   agentLaunched: { tone: "good", verb: "View", opens: "terminal" },
   verdictRequested: { tone: "warn", verb: "Review", opens: "review" },
   approved: { tone: "good", verb: "Terminal", opens: "terminal" },
+  // Settings, because the audit log is drawn there; Decisions lists the Ledger's runs.
+  refused: { tone: "info", verb: "Audit log", opens: "settings" },
 } satisfies Record<string, { tone: ToastTone; verb: string; opens: Surface }>;
+
+/** Raised only where the host said the denial's audit row was written. */
+export const REFUSED_TEXT = "Refused. Recorded in the audit.";
 
 export function pushVerbToast(event: keyof typeof TOAST_VERBS, text: string, threadId?: string | null) {
   const { tone, verb, opens } = TOAST_VERBS[event];
@@ -21,15 +26,21 @@ export function pushVerbToast(event: keyof typeof TOAST_VERBS, text: string, thr
         state.dismissToast(id);
         if (threadId && state.projectSwitches === projectSwitches) {
           if (state.revealThreadPane(threadId)) return;
-          if (event === "agentLaunched") {
-            state.setActiveThread(threadId);
-            state.setTerminalColumn("threads", true);
-          }
+          if (event === "agentLaunched") return showThreadInTerminal(threadId);
         }
         state.setSurface(opens);
       },
     },
   });
+}
+
+/** A Thread this window holds, in its pane where it has one, else in the Threads column. */
+export function showThreadInTerminal(threadId: string) {
+  const state = useWorkspace.getState();
+  if (state.revealThreadPane(threadId)) return;
+  state.setActiveThread(threadId);
+  state.setTerminalColumn("threads", true);
+  state.setSurface("terminal");
 }
 
 // A move into Review stamps the Task and its new Pr gate in one transaction. Board

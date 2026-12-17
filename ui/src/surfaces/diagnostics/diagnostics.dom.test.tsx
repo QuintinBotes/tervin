@@ -43,10 +43,12 @@ function supervise(supervisor: api.SupervisorStatus) {
 
 describe("Diagnostics", () => {
   it("diagnostics_says_the_daemon_is_connected_owned_or_lost_in_words", async () => {
+    // Connected once the daemon answered this window's own question (spec 016 E7).
+    answers.daemon_status = { kind: "daemon", socket: "/tmp/tervin.sock", reachable: true, panes: [], error: null };
     supervise({ kind: "daemon", socket: "/tmp/tervin.sock", reason: null, lost: null });
     render(<DebugSurface />);
     const card = () => within(screen.getByTestId("diagnostics-daemon"));
-    expect(card().getByText("Connected")).toBeTruthy();
+    await waitFor(() => expect(card().getByText("Connected")).toBeTruthy());
     expect(screen.getByTestId("diagnostics-daemon").textContent).toContain("/tmp/tervin.sock");
 
     act(() => supervise({ kind: "window", socket: null, reason: "no daemon was running", lost: null }));

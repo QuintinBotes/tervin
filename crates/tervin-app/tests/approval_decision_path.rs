@@ -1247,7 +1247,7 @@ mod approval_decision_path {
         );
     }
 
-    /// A confirmed fingerprint changes nothing about the decision itself.
+    /// A confirmed fingerprint changes nothing about the decision itself, and its row says so.
     ///
     /// The gate is a check in front of the path, not a second path: once the sensor says
     /// yes, the row that lands in the audit table has to be the row the same decision
@@ -1272,6 +1272,16 @@ mod approval_decision_path {
         assert_eq!(answer["result"], "approved", "{answer}");
         let gated = ws.newest_decision(ELEVATED);
 
+        // The one difference is the fact itself (spec 016 E9), in the detail an approval
+        // otherwise leaves empty.
+        assert_eq!(
+            gated.detail.as_deref(),
+            Some(tervin_app::commands::TOUCH_ID_CONFIRMED)
+        );
+        let gated = AuditRecord {
+            detail: None,
+            ..gated
+        };
         assert_same_row(&gated, &ungated, "a confirmed fingerprint");
         assert_eq!(
             ws.decisions(ELEVATED).len(),
@@ -1531,6 +1541,91 @@ mod approval_decision_path {
                 "the framework said no and gave nothing to show for it"
             ),
         }
+    }
+
+    // ------------------------------------------------- spec 016 E9: what the row says
+
+    #[test]
+    fn a_decision_confirmed_by_touch_id_records_it_on_the_decided_row() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.require_touch_id();
+        let _sensor = scripted(Verdict::Confirmed);
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(answer["result"], "approved", "{answer}");
+        let row = ws.newest_decision(ELEVATED);
+        assert_eq!(row.decision.as_deref(), Some("approved"), "{row:?}");
+        assert_eq!(
+            row.detail.as_deref(),
+            Some(tervin_app::commands::TOUCH_ID_CONFIRMED),
+            "{row:?}"
+        );
+    }
+
+    #[test]
+    fn a_decision_without_confirmation_records_no_such_fact() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        // Off: an approval nobody was asked to confirm.
+        let _sensor = scripted(Verdict::Confirmed);
+        let request = ws.hold(ELEVATED);
+        resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(ws.newest_decision(ELEVATED).detail, None);
+        // On: a denial is never put to the sensor, so it never carries the fact.
+        ws.require_touch_id();
+        let request = ws.hold(ELEVATED);
+        resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Deny {
+                reason: Some(SHEET_DENY_REASON.to_string()),
+            },
+            "user",
+        );
+        assert_eq!(
+            ws.newest_decision(ELEVATED).detail.as_deref(),
+            Some(SHEET_DENY_REASON)
+        );
+    }
+
+    #[test]
+    fn a_denial_says_whether_its_row_was_written() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let deny = || ApprovalOutcome::Deny {
+            reason: Some(SHEET_DENY_REASON.to_string()),
+        };
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["recorded"], true, "{answer}");
+
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+            .unwrap();
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        // Still a denial: the refusal never waits on its row.
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["recorded"], false, "{answer}");
+
+        // A trigger that skips the row without an error has not recorded it either.
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER full;
+                 CREATE TRIGGER skip BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(IGNORE); END",
+            )
+            .unwrap();
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        assert_eq!(answer["recorded"], false, "{answer}");
     }
 }
 

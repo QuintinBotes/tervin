@@ -2341,12 +2341,11 @@ describe("The glass well, form A, measured", () => {
  * counted them twice, and it is why rows 3 to 6 below are worth taking rather than
  * inheriting.
  *
- * **Nothing here replaces form A, which ships.** `ui/src/terminal/wellc.ts`,
- * `WellColumn.tsx` and `wellc-probe.ts` are the whole of the prototype, nothing in the
- * shipped tree imports them, and the one line that reached them —
- * `import "./terminal/wellc-probe"` in `ui/src/main.tsx` — was reverted after the measured
- * run exactly as form A's and form B's instruments were. So on the tree as committed these
- * scenarios find no hook and record every row as not taken, naming it.
+ * **Nothing here replaces form A, which ships.** The prototype's column (`WellColumn.tsx`)
+ * and its instrument (`wellc-probe.ts`) were deleted with spec 049 (`16c465d2`); its buffer
+ * reader, `ui/src/terminal/wellc.ts`, stayed, as what the command cards read their rows
+ * through. So on the tree as committed these scenarios find no hook and record every row as
+ * not taken, naming it.
  *
  * Form A is read in the same loop, at the same populations, in the same run: what it holds
  * and what its frame costs is taken immediately before the column is built out of it and

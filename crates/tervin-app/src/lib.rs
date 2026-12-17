@@ -35,6 +35,7 @@ pub mod crash;
 pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
+pub mod drive;
 pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
@@ -49,6 +50,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod preview_control;
 pub mod preview_guard;
 #[cfg(target_os = "macos")]
 mod preview_window;
@@ -1010,6 +1012,16 @@ pub fn run() -> anyhow::Result<()> {
         state.notice(notice);
     }
 
+    // Spec 044 D9: a drive session ends when its Thread does or when it sits idle, whether
+    // or not the window is looking.
+    {
+        let state = Arc::clone(&state);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            commands::drive_sweep(&state);
+        });
+    }
+
     // Warm the alias cache off the startup path so the first window paint is not
     // waiting on the user's rc files.
     std::thread::spawn(|| {
@@ -1317,6 +1329,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_start,
             commands::thread_send,
             commands::thread_interrupt,
+            commands::preview_open,
+            commands::drive_list,
+            commands::drive_grant,
+            commands::drive_stop,
             commands::thread_set_permission_mode,
             commands::thread_answer_question,
             commands::thread_question_engaged,
@@ -1412,6 +1428,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
+            commands::daemon_status,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::aliases_reload,
