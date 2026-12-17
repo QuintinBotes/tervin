@@ -73,12 +73,14 @@
 //! They accept no filesystem path. The verdict table records the human decision;
 //! ruling AF deliberately adds nothing to the sealed command ledger.
 //!
-//! [`run_list`], [`run_trace`] and [`run_trace_markdown`] read the machine's ledger,
+//! [`run_list`], [`run_trace`], [`run_trace_markdown`] and [`run_trace_statement`] read the
+//! machine's ledger,
 //! like `ledger_recent`; their ids and optional Task/Spec filters are SQL values, never
 //! paths. Pages contain at most 200 Runs and a trace reads at most 1000 Thread event
 //! rows, stating the bound and undecodable count. No spill file, raw payload pointer,
-//! parent Run or mutable board row is followed. Markdown is returned to the window
-//! for an explicit clipboard copy, not sent to MCP or ctl.
+//! parent Run or mutable board row is followed. Markdown, and the same trace as an unsigned
+//! in-toto statement, are returned to the window for an explicit clipboard copy, not sent to
+//! MCP or ctl.
 //!
 //! [`pr_compose`] takes a Task id, never a path. It reads that Task's row, its Spec through
 //! [`spec_file`] as the Spec reads do, its newest Run's trace under the bounds above and the
@@ -93,7 +95,10 @@
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
 //! over the board's database and nothing else, which is why they are one line here rather
 //! than eight. What bounds them instead is the project scope below: the id they take
-//! names a row, and a row on another project's board is not found.
+//! names a row, and a row on another project's board is not found. The one exception is spec
+//! 023's link: when a criterion names a `spec_criterion`, [`task_create`], [`task_criteria_set`]
+//! and [`plan_gate_approve`] read the Task's Spec file through [`open_spec`], the route and
+//! bounds the Spec reads use, under the Spec operation lock, to refuse an id it does not write.
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
 //! that file's lines for the Tasks that are done.
@@ -3698,7 +3703,10 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
     findings.extend(undrawn_answers(board, &spec, &questions)?);
     findings.extend(differing_answers(&parsed, &questions));
-    findings.extend(traced);
+    // A file nobody could read says nothing about which criteria it writes.
+    if snapshot.problem.is_none() {
+        findings.extend(traced);
+    }
     Ok(SpecDetail {
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what
@@ -3742,14 +3750,18 @@ fn trace_rows(
     }
     let rows =
         tervin_work::traceability::rows(&parsed.requirement_rows, &parsed.criteria, &linked, &[]);
-    Ok((rows, traceability_findings(parsed, &linked)))
+    Ok((
+        rows,
+        traceability_findings(&parsed.requirement_rows, &parsed.criteria, &linked),
+    ))
 }
 
 /// One finding per traceability fact, none of which blocks approval. Only a file that writes
 /// an `R1:` is held to the convention; a Task link to a criterion the file no longer writes is
 /// reported whatever the file holds, because the board kept it.
-fn traceability_findings(
-    parsed: &block_engine::ParsedSpec,
+pub(crate) fn traceability_findings(
+    requirements: &[tervin_core::work::Requirement],
+    criteria: &[SpecCriterion],
     linked: &[(String, Criterion)],
 ) -> Vec<Finding> {
     let finding = |message: String| Finding {
@@ -3758,14 +3770,13 @@ fn traceability_findings(
         blocks_approval: false,
     };
     let mut out = Vec::new();
-    let written: Vec<&str> = parsed
-        .requirement_rows
+    let written: Vec<&str> = requirements
         .iter()
         .filter_map(|row| row.id.as_deref())
         .collect();
     let mut ids = HashSet::new();
     let mut counted = Vec::new();
-    for criterion in &parsed.criteria {
+    for criterion in criteria {
         match &criterion.id {
             None if !written.is_empty() => out.push(finding(format!(
                 "“{}” has no id, so no Task can name it",
@@ -4342,21 +4353,68 @@ fn checked_title(title: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
-/// The card a draft describes, before it has a key or a status.
-///
-/// Neither is here and neither is on [`TaskDraft`]: `Store::file` mints the key and
-/// `status_for` decides the status, both inside the transaction that writes the row.
-/// Drafts as the unmet criteria a filing writes, each `spec_criterion` checked first.
-fn new_criteria(
+/// A draft's `spec_criterion`, normalised: ids are upper-case in the file.
+fn link_of(draft: &CriterionDraft) -> Option<String> {
+    draft
+        .spec_criterion
+        .as_deref()
+        .map(|id| id.trim().to_ascii_uppercase())
+        .filter(|id| !id.is_empty())
+}
+
+/// The criterion ids a Spec's file writes, read once, and the Spec operation lock, which the
+/// caller holds until its write commits so a save cannot remove a criterion between the check
+/// and the link (spec 023 US3). Nothing is read or held when no draft names a link.
+fn spec_links(
     board: &Board,
     project: &str,
     spec: Option<&SpecId>,
+    linking: bool,
+) -> Result<(Option<SpecOperation>, HashSet<String>)> {
+    if !linking {
+        return Ok((None, HashSet::new()));
+    }
+    let Some(spec) = spec else {
+        return Err(CommandError::new(
+            "no_spec_for_criterion",
+            "This Task is under no Spec, so none of its criteria can name a Spec criterion.",
+        ));
+    };
+    let operation = spec_operation(board)?;
+    let (_, snapshot) = open_spec(board, Path::new(project), spec)?;
+    let written = snapshot
+        .parsed()
+        .criteria
+        .into_iter()
+        .filter_map(|criterion| criterion.id)
+        .collect();
+    Ok((Some(operation), written))
+}
+
+/// Each draft's link, or the refusal naming the first the file does not write. The file is
+/// the authority when the link is made; one removed later is a finding, not a refusal.
+fn checked_links(
     drafts: &[CriterionDraft],
+    written: &HashSet<String>,
+) -> Result<Vec<Option<String>>> {
+    let links: Vec<Option<String>> = drafts.iter().map(link_of).collect();
+    if let Some(missing) = links.iter().flatten().find(|id| !written.contains(*id)) {
+        return Err(CommandError::new(
+            "no_such_spec_criterion",
+            format!("This Spec writes no {missing}"),
+        ));
+    }
+    Ok(links)
+}
+
+/// Drafts as the unmet criteria a filing writes, their links already read from `written`.
+fn new_criteria(
+    drafts: &[CriterionDraft],
+    written: &HashSet<String>,
 ) -> Result<Vec<tervin_work::NewCriterion>> {
-    let links = checked_spec_criteria(board, project, spec, drafts)?;
     drafts
         .iter()
-        .zip(links)
+        .zip(checked_links(drafts, written)?)
         .map(|(criterion, spec_criterion)| {
             Ok(tervin_work::NewCriterion {
                 text: checked_criterion(&criterion.text)?,
@@ -4367,50 +4425,10 @@ fn new_criteria(
         .collect()
 }
 
-/// Each draft's `spec_criterion`, normalised, or the refusal naming the first the Spec's file
-/// does not write (spec 023 US3). The file is read here, so a link names a criterion that
-/// was in the document when it was made; one removed later is a finding, not a refusal.
-fn checked_spec_criteria(
-    board: &Board,
-    project: &str,
-    spec: Option<&SpecId>,
-    drafts: &[CriterionDraft],
-) -> Result<Vec<Option<String>>> {
-    let links: Vec<Option<String>> = drafts
-        .iter()
-        .map(|draft| {
-            draft
-                .spec_criterion
-                .as_deref()
-                .map(|id| id.trim().to_ascii_uppercase())
-                .filter(|id| !id.is_empty())
-        })
-        .collect();
-    if links.iter().all(Option::is_none) {
-        return Ok(links);
-    }
-    let Some(spec) = spec else {
-        return Err(CommandError::new(
-            "no_spec_for_criterion",
-            "This Task is under no Spec, so none of its criteria can name a Spec criterion.",
-        ));
-    };
-    let (_, snapshot) = open_spec(board, Path::new(project), spec)?;
-    let written: HashSet<String> = snapshot
-        .parsed()
-        .criteria
-        .into_iter()
-        .filter_map(|criterion| criterion.id)
-        .collect();
-    if let Some(missing) = links.iter().flatten().find(|id| !written.contains(*id)) {
-        return Err(CommandError::new(
-            "no_such_spec_criterion",
-            format!("This Spec writes no {missing}"),
-        ));
-    }
-    Ok(links)
-}
-
+/// The card a draft describes, before it has a key or a status.
+///
+/// Neither is here and neither is on [`TaskDraft`]: `Store::file` mints the key and
+/// `status_for` decides the status, both inside the transaction that writes the row.
 fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
     NewCard {
         title,
@@ -4523,7 +4541,9 @@ pub fn file_task(
 ) -> Result<TaskCard> {
     let title = checked_title(&draft.title)?;
     let spec = draft.spec_id.as_deref().map(SpecId::from_external);
-    let criteria = new_criteria(board, project, spec.as_ref(), criteria)?;
+    let linking = criteria.iter().any(|c| link_of(c).is_some());
+    let (_operation, written) = spec_links(board, project, spec.as_ref(), linking)?;
+    let criteria = new_criteria(criteria, &written)?;
     let cards = [NewCard {
         criteria,
         ..new_card(title, &draft.body, draft)
@@ -4697,7 +4717,9 @@ pub fn set_task_criteria(
     drafts: &[CriterionDraft],
 ) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
-    let links = checked_spec_criteria(board, project, task.spec_id.as_ref(), drafts)?;
+    let linking = drafts.iter().any(|d| link_of(d).is_some());
+    let (_operation, written) = spec_links(board, project, task.spec_id.as_ref(), linking)?;
+    let links = checked_links(drafts, &written)?;
     let existing = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
@@ -5172,6 +5194,17 @@ pub fn approve_plan_gate(
         execution_mode: None,
         isolation: None,
     };
+    // A replay files nothing and hands back the first filing's cards, so its links are not
+    // checked against a file that may have moved on since.
+    let replay = board
+        .plan_recorded(project, plan_id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let linking = !replay
+        && tasks
+            .iter()
+            .flat_map(|proposed| &proposed.criteria)
+            .any(|c| link_of(c).is_some());
+    let (_operation, written) = spec_links(board, project, spec_id, linking)?;
     let cards = tasks
         .iter()
         .map(|proposed| {
@@ -5179,7 +5212,11 @@ pub fn approve_plan_gate(
             Ok(NewCard {
                 // Checked by the store inside the filing, and applied only by a new one.
                 role_id: proposed.role_id.clone().map(RoleId::from_external),
-                criteria: new_criteria(board, project, spec_id, &proposed.criteria)?,
+                criteria: if replay {
+                    Vec::new()
+                } else {
+                    new_criteria(&proposed.criteria, &written)?
+                },
                 ..new_card(title, &proposed.body, &blank)
             })
         })
@@ -8516,11 +8553,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            52,
+            53,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
-             verdict commands, three Role commands, two board rule commands, three Run read \
+             verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, pr_compose, four pull request commands and the nine \
              Orbit commands"
         );

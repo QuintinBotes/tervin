@@ -7028,7 +7028,7 @@ export const speckitSaveTicks = (expectedProject: string, specId: string) =>
 export const taskCreate = (
   expectedProject: string,
   draft: TaskDraft,
-  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+  criteria: Pick<CriterionDraft, "text" | "testName" | "specCriterion">[] = [],
 ) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */

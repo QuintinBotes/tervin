@@ -64,7 +64,11 @@ pub fn rows(
         .collect();
     let mut observed = std::collections::BTreeMap::new();
     for answer in answers {
-        if let Some(id) = &answer.execution_id {
+        if let Some(id) = answer
+            .execution_id
+            .as_ref()
+            .filter(|id| !id.trim().is_empty())
+        {
             observed.entry(&answer.key).or_insert((answer, id));
         }
     }
@@ -76,15 +80,18 @@ pub fn rows(
         };
         let mut criterion_ids = Vec::new();
         let mut test_keys = Vec::new();
+        // Each criterion's own chain has to be whole: a test on one and a Task on another
+        // prove nothing together.
+        let mut untested = Vec::new();
         for &(id, criterion) in &criteria {
             if !criterion.req_refs.contains(requirement_id) {
                 continue;
             }
             criterion_ids.push(id.clone());
-            if let Some(key) = &criterion.test_name {
-                if !test_keys.contains(key) {
-                    test_keys.push(key.clone());
-                }
+            match &criterion.test_name {
+                Some(key) if !test_keys.contains(key) => test_keys.push(key.clone()),
+                Some(_) => {}
+                None => untested.push(id.clone()),
             }
         }
 
@@ -105,12 +112,21 @@ pub fn rows(
             latest = latest.max(criterion.met_at);
         }
 
+        let untasked: Vec<String> = criterion_ids
+            .iter()
+            .filter(|id| {
+                !tasks
+                    .iter()
+                    .any(|(_, c)| c.spec_criterion.as_ref() == Some(*id))
+            })
+            .cloned()
+            .collect();
         let (tag, sub) = if criterion_ids.is_empty() {
             (OPEN, format!("no criterion names {requirement_id}"))
-        } else if task_keys.is_empty() {
-            (OPEN, format!("no Task names {}", criterion_ids.join(", ")))
-        } else if test_keys.is_empty() {
-            (OPEN, format!("{} names no test", criterion_ids.join(", ")))
+        } else if !untasked.is_empty() {
+            (OPEN, format!("no Task names {}", untasked.join(", ")))
+        } else if !untested.is_empty() {
+            (OPEN, format!("{} names no test", untested.join(", ")))
         } else if let Some(&(answer, id)) = test_keys.iter().find_map(|key| observed.get(key)) {
             let mut sub = format!("per warden ingest {id}");
             if let Some(at) = answer.at {
@@ -314,6 +330,34 @@ mod tests {
         let rows = rows(&[req(None, "Prose"), req(Some("R1"), "One")], &[], &[], &[]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].requirement_id, "R1");
+    }
+
+    #[test]
+    fn a_test_on_one_criterion_and_a_met_task_on_another_are_open() {
+        let rows = rows(
+            &[req(Some("R1"), "One")],
+            &[crit("C1", &["R1"], Some(KEY)), crit("C2", &["R1"], None)],
+            &[task("TERV-1", "C2", Some(day(16)))],
+            &[],
+        );
+        assert_eq!(rows[0].tag, OPEN);
+        assert_eq!(rows[0].sub, "no Task names C1");
+    }
+
+    #[test]
+    fn an_empty_execution_id_is_no_observation() {
+        let rows = rows(
+            &[req(Some("R1"), "One")],
+            &[crit("C1", &["R1"], Some(KEY))],
+            &[task("TERV-1", "C1", None)],
+            &[TestAnswer {
+                key: KEY.into(),
+                word: "Observed passing".into(),
+                execution_id: Some(" ".into()),
+                at: None,
+            }],
+        );
+        assert_eq!(rows[0].tag, OPEN);
     }
 
     #[test]

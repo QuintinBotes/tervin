@@ -1437,3 +1437,37 @@ fn a_replayed_filing_keeps_the_first_filings_criteria() {
         Some("C1")
     );
 }
+
+#[test]
+fn a_replay_after_the_spec_dropped_a_linked_criterion_still_hands_back_the_cards() {
+    let f = Fixture::new();
+    let (root, project) = f.project("tervin");
+    let spec = spec_writing_c1_and_c2(&f, &root, &project);
+    let first = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@dropped",
+        Some(&spec),
+        &[proposed_with("Draw the row", "C1")],
+    )
+    .expect("filed");
+    std::fs::write(
+        root.join(".tervin/specs/traced.md"),
+        "## Requirements\n\n- R1: One.\n\n## Acceptance criteria\n\n- [ ] C2: Second (for: R1)\n",
+    )
+    .expect("C1 removed");
+    let again = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@dropped",
+        Some(&spec),
+        &[proposed_with("Draw the row", "C1")],
+    )
+    .expect("a replay, not a refusal");
+    assert!(again.replayed);
+    assert_eq!(again.created[0].task.id, first.created[0].task.id);
+    assert_eq!(
+        again.created[0].criteria[0].spec_criterion.as_deref(),
+        Some("C1")
+    );
+}

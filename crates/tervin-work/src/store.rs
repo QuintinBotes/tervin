@@ -3951,6 +3951,17 @@ impl Store {
         Ok(Some(gate))
     }
 
+    /// Whether `plan_id` has been filed on this project's board, so a second approval of it
+    /// is a replay. Read outside the filing's transaction; the filing decides again inside it.
+    pub fn plan_recorded(&self, project_root: &str, plan_id: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM plan_approvals WHERE id = ?1 AND project_root = ?2)",
+            params![plan_id, project_root],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Whether any plan has been approved under this Spec, which is what the coordinator
     /// reads to tell a supervised Spec's first launch, the one that proposes a plan, from
     /// the launches of the Tasks a plan filed (spec 012, IPC B2).

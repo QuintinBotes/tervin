@@ -417,8 +417,9 @@ fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     clippy::unwrap_used,
     reason = "literal pattern; see parse.rs's note on this shape"
 )]
-static TRAILING_MARK: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(?i)\((tests?|for):\s*([^()]*?)\s*\)\s*$").unwrap());
+static TRAILING_MARK: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\((tests?|for):\s*((?:[^()]|\([^()]*\))*?)\s*\)\s*$").unwrap()
+});
 
 #[allow(
     clippy::unwrap_used,
@@ -878,6 +879,17 @@ mod tests {
             assert_eq!(criteria[0].test_name.as_deref(), Some("a_name"), "{line}");
             assert_eq!(criteria[0].req_refs, vec!["R1".to_string()], "{line}");
         }
+    }
+
+    #[test]
+    fn a_test_name_holding_parentheses_is_still_read_beside_for() {
+        let criteria = criteria_of("- [ ] C1: Retry (for: R1) (test: suite::retry (offline))");
+        assert_eq!(criteria[0].text, "Retry");
+        assert_eq!(
+            criteria[0].test_name.as_deref(),
+            Some("suite::retry (offline)")
+        );
+        assert_eq!(criteria[0].req_refs, vec!["R1".to_string()]);
     }
 
     #[test]

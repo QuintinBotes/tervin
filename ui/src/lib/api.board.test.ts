@@ -187,7 +187,7 @@ describe("the board's wrappers", () => {
 
     calls.length = 0;
     await api.taskCriteriaSet("task_1", [
-      { id: "crit_1", text: "It is done", testName: "a_claim", met: true },
+      { id: "crit_1", text: "It is done", testName: "a_claim", met: true, specCriterion: "C1" },
     ]);
     const criteria = calls[0]!.args.criteria as object[];
     expect(Object.keys(criteria[0]!).sort()).toEqual(wireFields("CriterionDraft").sort());

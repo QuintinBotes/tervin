@@ -525,3 +525,26 @@ fn nothing_this_spec_adds_names_forge_cli_scf_cli_or_a_token_variable() {
         }
     }
 }
+
+#[test]
+fn an_unreadable_file_claims_no_link_was_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let id = f.spec(SPEC);
+    let task = f.task(Some(&id));
+    f.link(&task, "C1", false);
+    let path = f.root.join(".tervin/specs/t.md");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    if std::fs::read(&path).is_ok() {
+        // Running as a user who reads past the mode, which this claim cannot be tested as.
+        return;
+    }
+    let detail = f.read(&id);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    assert!(detail.read_problem.is_some());
+    assert!(
+        traceability(&detail).is_empty(),
+        "{:?}",
+        traceability(&detail)
+    );
+}

@@ -164,6 +164,11 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         );
     }
     let trace = tervin_work::traceability::rows(&requirement_rows, &criteria, &linked, &[]);
+    findings.extend(crate::work::traceability_findings(
+        &requirement_rows,
+        &criteria,
+        &linked,
+    ));
     Ok(SpecDetail {
         summary: feature.summary(),
         requirements: feature
@@ -206,6 +211,14 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
 fn requirement_ids(text: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for (at, _) in text.match_indices("FR-") {
+        // `NFR-001` names another kind of requirement, not FR-001.
+        if text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
         let digits: String = text[at + 3..]
             .chars()
             .take_while(char::is_ascii_digit)
