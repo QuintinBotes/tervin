@@ -6233,7 +6233,8 @@ fn launch_prompt(
 /// A runtime's launch failure as the command reports it. A container that could not be
 /// confirmed removed has its own code, because what may be released differs (008, A1 part 2).
 pub fn launch_error(error: agent_runtime::runtime::RuntimeError) -> CommandError {
-    let code = match error {
+    // Read under a failed send too: a container left unconfirmed there is still in use.
+    let code = match error.cause() {
         agent_runtime::runtime::RuntimeError::ContainerUnconfirmed { .. } => {
             "container_unconfirmed"
         }
@@ -7367,6 +7368,34 @@ pub async fn launch_prepared(
 
 #[cfg(test)]
 mod tests {
+    /// Round 7 of spec 040 Part C, finding 6: a container left unconfirmed under a failed send
+    /// is still a container left unconfirmed, so nothing it has mounted is released.
+    #[test]
+    fn a_container_unconfirmed_inside_a_failed_send_is_reported_as_unconfirmed() {
+        use agent_runtime::isolation::{ContainerIdentity, Destination, Docker};
+        use agent_runtime::runtime::RuntimeError;
+        let unconfirmed = RuntimeError::ContainerUnconfirmed {
+            container: Box::new(ContainerIdentity {
+                name: "tervin-launch-thr_1".into(),
+                thread: tervin_core::ThreadId::from_external("thr_1"),
+                docker: Docker {
+                    path: "/usr/local/bin/docker".into(),
+                    destination: Destination {
+                        socket: "/var/run/docker.sock".into(),
+                        daemon_id: "daemon-a".into(),
+                    },
+                },
+                record: "/r/task_1.thr_1.toml".into(),
+            }),
+            cause: "the client record could not be written".into(),
+            removal: "no answer within 10s".into(),
+        };
+        assert_eq!(
+            super::launch_error(RuntimeError::possibly_sent(unconfirmed)).code,
+            "container_unconfirmed"
+        );
+    }
+
     #[test]
     fn a_home_moving_variable_passed_through_from_tervins_environment_moves_the_home() {
         let ambient = |var: &str| (var == "CLAUDE_CONFIG_DIR").then(|| "/other".into());

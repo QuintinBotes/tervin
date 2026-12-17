@@ -3274,4 +3274,234 @@ mod tests {
         assert_eq!(reply["ok"], json!(false), "{reply}");
         assert_eq!(deps.origins.claim(&finished_at_once("pwd")), None);
     }
+
+    // ------------------------- round 7 of spec 040 Part C, the findings it left standing
+
+    fn row_at(id: &str, cwd: &Path) -> PaneRow {
+        PaneRow {
+            id: id.to_string(),
+            title: None,
+            cwd: cwd.display().to_string(),
+            alive: Some(true),
+            supervisor_lost: None,
+            window: "main".to_string(),
+            host: "local".to_string(),
+        }
+    }
+
+    fn control_rule(
+        request: &str,
+        effect: rules_engine::Effect,
+        within: Option<&Path>,
+    ) -> rules_engine::PolicyRule {
+        let mut rule = rules_engine::PolicyRule::new(
+            request,
+            rules_engine::Pattern::Control {
+                request: request.to_string(),
+            },
+            effect,
+        );
+        rule.within = within.map(|w| w.display().to_string());
+        rule
+    }
+
+    fn project() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let at = std::fs::canonicalize(dir.path()).unwrap();
+        (dir, at)
+    }
+
+    type Written = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+    fn writing(deps: &mut CtlDeps) -> Written {
+        let written: Written = Arc::default();
+        let into = Arc::clone(&written);
+        deps.pane_write = Arc::new(move |pane, bytes| {
+            into.lock()
+                .unwrap()
+                .push((pane.to_string(), bytes.to_vec()));
+            Ok(())
+        });
+        written
+    }
+
+    type Handed = Arc<Mutex<Vec<WindowAct>>>;
+
+    fn handing(deps: &mut CtlDeps) -> Handed {
+        let handed: Handed = Arc::default();
+        let into = Arc::clone(&handed);
+        deps.window = Arc::new(move |_, _, act| into.lock().unwrap().push(act.clone()));
+        handed
+    }
+
+    /// Round 7, finding 3: a close that ends what runs in a tab ends it in every pane of the
+    /// tab, so each pane's project must allow it, not only the one the request named.
+    #[test]
+    fn a_close_tab_ending_another_projects_pane_needs_that_projects_rule_too() {
+        let ((_a, a), (_b, b)) = (project(), project());
+        let (mut deps, _) = recording();
+        deps.rules.vouch_with(Arc::new(|_, _, _| true));
+        deps.rules.add_rule(control_rule(
+            "close-tab",
+            rules_engine::Effect::Allow,
+            Some(&a),
+        ));
+        let (p, q) = (row_at("p", &a), row_at("q", &b));
+        deps.panes = Arc::new(move || vec![p.clone(), q.clone()]);
+        deps.tab_of = Arc::new(|_| Some(vec!["p".to_string(), "q".to_string()]));
+        deps.occupied = Arc::new(|id| (id == "q").then(|| "a command runs in it".to_string()));
+        let handed = handing(&mut deps);
+        let close = || WindowAct::CloseTab {
+            ending: false,
+            panes: Vec::new(),
+        };
+
+        let reply = acting::window(&deps, "p", close(), "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(
+            handed.lock().unwrap().is_empty(),
+            "B's pane was ended on A's rule"
+        );
+        assert!(deps.rules.pending_requests().is_empty());
+
+        deps.rules.add_rule(control_rule(
+            "close-tab",
+            rules_engine::Effect::Allow,
+            Some(&b),
+        ));
+        let reply = acting::window(&deps, "p", close(), "agent-x");
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        assert!(matches!(
+            handed.lock().unwrap()[..],
+            [WindowAct::CloseTab { ending: true, .. }]
+        ));
+    }
+
+    /// Round 7, finding 4: a rule about one key is the pane's project's, read where the pane
+    /// stands: another project's deny does not refuse it, and the pane's own does on the first
+    /// request that meets that project.
+    #[test]
+    fn a_rule_about_one_key_is_read_where_the_pane_stands() {
+        let ((_a, a), (_b, b)) = (project(), project());
+        let (mut deps, _) = recording();
+        deps.rules.add_rule(control_rule(
+            "send-key ctrl-z",
+            rules_engine::Effect::Deny,
+            Some(&b),
+        ));
+        let p = row_at("p", &a);
+        deps.panes = Arc::new(move || vec![p.clone()]);
+        let written = writing(&mut deps);
+        let keys = ["up", "ctrl-z"].map(String::from);
+        let reply = acting::send_key(&deps, "p", &keys, "agent-x");
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        assert_eq!(written.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_rule_about_one_key_is_met_on_the_first_request_from_its_project() {
+        let (_a, a) = project();
+        let (mut deps, _) = recording();
+        let p = row_at("p", &a);
+        deps.panes = Arc::new(move || vec![p.clone()]);
+        let written = writing(&mut deps);
+        let keys = ["up", "ctrl-z"].map(String::from);
+        // The pane's project, met only once the pane is placed, as `meet` does.
+        let (engine, at) = (Arc::clone(&deps.rules), a.clone());
+        deps.ground = Arc::new(move |cwd| {
+            if engine.rules().is_empty() {
+                engine.add_rule(control_rule(
+                    "send-key ctrl-z",
+                    rules_engine::Effect::Deny,
+                    Some(&at),
+                ));
+            }
+            rules_engine::Ground {
+                cwd: cwd.to_string(),
+                ..Default::default()
+            }
+        });
+        let reply = acting::send_key(&deps, "p", &keys, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(written.lock().unwrap().is_empty(), "a denied key was sent");
+    }
+
+    /// Round 7, finding 5: the audit row can wait on SQLite, and a key allowed at once is not
+    /// sent to a pane that has since begun reading a password or moved.
+    #[test]
+    fn an_allowed_key_is_checked_again_after_its_audit_row() {
+        let (_a, a) = project();
+        let (_b, b) = project();
+        let (mut deps, _) = recording();
+        let p = row_at("p", &a);
+        deps.panes = Arc::new(move || vec![p.clone()]);
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        deps.secure_input =
+            Arc::new(move |_| count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0);
+        let written = writing(&mut deps);
+        let tab = ["tab".to_string()];
+        let reply = acting::send_key(&deps, "p", &tab, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(
+            written.lock().unwrap().is_empty(),
+            "sent to a password prompt"
+        );
+
+        deps.secure_input = Arc::new(|_| false);
+        let looked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (p, q) = (row_at("p", &a), row_at("p", &b));
+        deps.panes = Arc::new(move || {
+            let n = looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![if n == 0 { p.clone() } else { q.clone() }]
+        });
+        let reply = acting::send_key(&deps, "p", &tab, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(written.lock().unwrap().is_empty(), "sent to a moved shell");
+    }
+
+    /// Round 7, finding 8: a busy close is decided without holding, all the way through, so a
+    /// reader of the pending set never sees it, even when its rule is withdrawn in between.
+    #[test]
+    fn a_busy_close_never_passes_through_the_pending_set() {
+        let (_a, a) = project();
+        let (mut deps, _) = recording();
+        deps.rules.add_rule(control_rule(
+            "close-pane",
+            rules_engine::Effect::Allow,
+            Some(&a),
+        ));
+        // Vouched for at the first look and not at the second: the approval withdrawn between.
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        deps.rules.vouch_with(Arc::new(move |_, _, _| {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 0
+        }));
+        let p = row_at("p", &a);
+        deps.panes = Arc::new(move || vec![p.clone()]);
+        deps.occupied = Arc::new(|_| Some("a command runs in it".to_string()));
+        let handed = handing(&mut deps);
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let watcher = {
+            let (rules, done) = (Arc::clone(&deps.rules), Arc::clone(&done));
+            std::thread::spawn(move || {
+                let mut seen = false;
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    seen |= rules.pending_count() > 0;
+                }
+                seen
+            })
+        };
+        for _ in 0..300 {
+            let reply = acting::window(
+                &deps,
+                "p",
+                WindowAct::ClosePane { ending: false },
+                "agent-x",
+            );
+            assert_eq!(reply["ok"], json!(false), "{reply}");
+        }
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!watcher.join().unwrap(), "a busy close was seen pending");
+        assert!(handed.lock().unwrap().is_empty());
+    }
 }

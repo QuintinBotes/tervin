@@ -7,7 +7,7 @@
 //! the request path `send-text --submit` uses (#555): put to the person once-only, answered only
 //! in the window, and done on approval only if the pane can still take it.
 
-use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Effect, Subject};
+use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Subject};
 use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
@@ -144,6 +144,36 @@ pub(super) fn blocked(deps: &CtlDeps, pane: &PaneRow, act: &Act) -> Option<Strin
     }
 }
 
+/// Why `act`, allowed for the pane as it stood at `cwd` on `host`, cannot be done at `pane_id`
+/// now, or `None` when it can: asked again after the act's audit row, which can wait seconds for
+/// SQLite while the pane changes.
+pub(super) fn unfit(
+    deps: &CtlDeps,
+    pane_id: &str,
+    cwd: &str,
+    host: &str,
+    act: &Act,
+) -> Option<String> {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return Some(format!("pane {pane_id} is no longer open"));
+    };
+    if let Some(why) = blocked(deps, &pane, act) {
+        return Some(format!(
+            "pane {pane_id} could not take it: {}",
+            why.trim_end_matches('.')
+        ));
+    }
+    // A key answers the prompt it was decided for; a shell that has since moved directory has
+    // run something, and one on another host is not that prompt (#653).
+    let moved = pane.cwd != cwd || pane.host != host;
+    (matches!(act, Act::Keys { .. }) && moved).then(|| {
+        format!(
+            "the shell in pane {pane_id} moved to another directory or host, so its prompt is \
+             not the one the keys were decided for"
+        )
+    })
+}
+
 /// What a tab verb is told when the window has not said which panes share the tab.
 const NO_TAB: &str = "the window has not yet said which panes share that tab";
 
@@ -254,33 +284,44 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
     };
     if let Some(Some(why)) = &busy {
         // Asked without holding, placed and vouched as any decision is: a rule from another
-        // project does not decide it, and it is never put to the person.
+        // project does not decide it, and it is never put to the person. A tab's close ends what
+        // runs in each of its panes, so each pane's project is asked where that pane stands.
         let subject = Subject::Control {
             kind: act.verb(),
             effect: ControlEffect::Ends,
         };
-        match deps
-            .rules
-            .preview_subject(&action, ActionKind::ToolCall, &subject, &ctx)
-            .decision
-        {
-            // Said to the window, so it closes what runs rather than refusing on sight of it.
-            Decision::Allow {
-                matched_rule: Some(_),
-                ..
-            } => match &mut act {
-                WindowAct::ClosePane { ending } | WindowAct::CloseTab { ending, .. } => {
-                    *ending = true
+        let rows = (deps.panes)();
+        let ending = match &act {
+            WindowAct::CloseTab { panes, .. } => panes.clone(),
+            _ => vec![pane_id.to_string()],
+        };
+        for id in &ending {
+            let Some(row) = rows.iter().find(|p| &p.id == id) else {
+                return refuse(format!("Nothing was closed: {TAB_MOVED}."));
+            };
+            let there = submit_context(deps, tool, &row.cwd, &row.host);
+            match deps
+                .rules
+                .preview_subject(&action, ActionKind::ToolCall, &subject, &there)
+                .decision
+            {
+                Decision::Allow {
+                    matched_rule: Some(_),
+                    ..
+                } => {}
+                Decision::Deny { reason, .. } => return refuse(reason),
+                _ => {
+                    return refuse(format!(
+                        "Nothing was closed: {why}. Close it in Tervin, or write a rule that \
+                         allows `{action}` with `match: control` in the .tervin/policy.yaml of \
+                         the project of pane {id}."
+                    ))
                 }
-                _ => {}
-            },
-            Decision::Deny { reason, .. } => return refuse(reason),
-            _ => {
-                return refuse(format!(
-                    "Nothing was closed: {why}. Close it in Tervin, or write a rule that allows \
-                     `{action}` with `match: control` in the project's .tervin/policy.yaml."
-                ))
             }
+        }
+        // Said to the window, so it closes what runs rather than refusing on sight of it.
+        if let WindowAct::ClosePane { ending } | WindowAct::CloseTab { ending, .. } = &mut act {
+            *ending = true;
         }
     }
     let rated_idle = matches!(busy, Some(None));
@@ -356,22 +397,30 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
         stops_only: keys.iter().all(|k| k.effect == ControlEffect::Stops),
     };
     // A rule about one key holds inside a sequence too: `up ctrl-z` is not a way past a rule
-    // that denies `send-key ctrl-z`, or one that asks the person about it.
+    // that denies `send-key ctrl-z`, or one that asks the person about it. Asked where the pane
+    // stands, once its project's rules have been met, and holding nothing.
     if keys.len() > 1 {
+        let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
         for key in &keys {
             let alone = format!("{} {}", crate::cli::VERB_SEND_KEY, key.name);
-            let why = match deps.rules.rule_for(&alone) {
-                Some((Effect::Deny, reason)) => {
+            let subject = Subject::Control {
+                kind: crate::cli::VERB_SEND_KEY,
+                effect: key.effect,
+            };
+            let preview = deps
+                .rules
+                .preview_subject(&alone, ActionKind::ToolCall, &subject, &ctx);
+            let why = match (preview.decision, preview.rule) {
+                (Decision::Deny { reason, .. }, _) => {
                     format!("A rule denies `{alone}`: {reason} Nothing was sent.",)
                 }
-                Some((Effect::RequireApproval, _)) => format!(
+                (Decision::RequireApproval { .. }, Some(_)) => format!(
                     "A rule asks the person about `{alone}`, so it is not sent inside a sequence. \
                      Send it on its own. Nothing was sent."
                 ),
                 _ => continue,
             };
-            let actor = submit_context(deps, tool, &pane.cwd, &pane.host).actor;
-            audit(deps, &actor, &action, "denied", &at(&why, pane_id));
+            audit(deps, &ctx.actor, &action, "denied", &at(&why, pane_id));
             return error(why);
         }
     }
@@ -493,19 +542,35 @@ pub(super) fn acted(
     }
     let verb = action.split(' ').next().unwrap_or(action);
     let subject = Subject::Control { kind: verb, effect };
-    let (decision, held) = ask::evaluate(
-        deps,
-        &ctx,
-        action,
-        ActionKind::ToolCall,
-        Some(&subject),
-        act.on_approval(pane),
-    );
+    let (decision, held) = match act.on_approval(pane) {
+        Some(on_approval) => ask::evaluate(
+            deps,
+            &ctx,
+            action,
+            ActionKind::ToolCall,
+            Some(&subject),
+            Some(on_approval),
+        ),
+        // A close that would end something is never put to the person, so it is asked without
+        // holding: it never passes through the pending set, where a window could draw it.
+        None => (
+            deps.rules
+                .preview_subject(action, ActionKind::ToolCall, &subject, &ctx)
+                .decision,
+            None,
+        ),
+    };
     match decision {
         // Recorded before it is done, and not done unrecorded (#587): this is Tervin acting.
         Decision::Allow { reason, .. } => {
             if audit_pair(deps, &ctx.actor, action, "allowed", &at(&reason, &pane.id)).is_none() {
                 return error(crate::recorder::NOT_RECORDED);
+            }
+            // Asked again, as a held act is on approval: the pane can change during the write.
+            if let Some(why) = unfit(deps, &pane.id, &pane.cwd, &pane.host, &act) {
+                let why = format!("Tervin Rules allowed it, but {why}. Nothing was done.");
+                audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
+                return error(why);
             }
             match carry_out(deps, &pane.id, tool, &act) {
                 Ok(()) => json!({ "ok": true, "done": true, "detail": said }),
@@ -537,18 +602,11 @@ pub(super) fn acted(
                     what: What::Act(act),
                 },
             ),
-            // A close that would end something, which a rule allowed but the rules held anyway
-            // (a rule scoped where `rule_for` does not look): refused, not put to the person,
-            // and taken out of the pending set.
+            // A close that would end something, whose rule no longer decides it (an approval
+            // withdrawn since the first look): refused, not put to the person, and never held.
             None => {
-                let why = "Nothing was closed: Tervin Rules held it, and a close that ends \
+                let why = "Nothing was closed: no rule allows it now, and a close that ends \
                            something is decided by a rule, not put to the person.";
-                let _ = deps.rules.resolve(
-                    &request.id,
-                    rules_engine::ApprovalOutcome::Deny {
-                        reason: Some(why.to_string()),
-                    },
-                );
                 audit(deps, &ctx.actor, action, "denied", &at(why, &pane.id));
                 error(why)
             }

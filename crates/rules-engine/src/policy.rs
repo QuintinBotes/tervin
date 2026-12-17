@@ -895,8 +895,10 @@ pub struct RulesEngine {
     vouch: RwLock<Option<Vouch>>,
 }
 
-/// See [`RulesEngine::vouch_with`].
-pub type Vouch = std::sync::Arc<dyn Fn(&PolicyRule, &ActionContext) -> bool + Send + Sync>;
+/// See [`RulesEngine::vouch_with`]. The slice holds every rule of the allow's project, and of
+/// any other project an allow of this decision is from, as the decision read them.
+pub type Vouch =
+    std::sync::Arc<dyn Fn(&PolicyRule, &[PolicyRule], &ActionContext) -> bool + Send + Sync>;
 
 impl Default for RulesEngine {
     fn default() -> Self {
@@ -918,7 +920,8 @@ impl RulesEngine {
 
     /// Say how a project's allow rule ([`PolicyRule::within`]) is vouched for at the moment it
     /// would decide: asked for each one that matches, after the set is read and with no lock of
-    /// this engine's held.
+    /// this engine's held, and handed that project's rules as this decision read them, so an
+    /// approval is held to the set the decision was made against.
     pub fn vouch_with(&self, vouch: Vouch) {
         *self.vouch.write() = Some(vouch);
     }
@@ -1209,6 +1212,13 @@ impl RulesEngine {
             .filter(|r| r.allows(action, control))
             .cloned()
             .collect();
+        // The projects of those allows, whole, as this decision read them: a vouch that read the
+        // set again after the guard could find a deny this decision never met.
+        let projects: Vec<PolicyRule> = rules
+            .iter()
+            .filter(|r| r.within.is_some() && allowing.iter().any(|a| a.within == r.within))
+            .cloned()
+            .collect();
         // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
         // answering would be an approval nobody gave for this request.
         let answerable = forced_prompt.is_none() && !human_once;
@@ -1244,7 +1254,8 @@ impl RulesEngine {
             let critical =
                 !allowing.is_empty() && rate(&[]).level == tervin_core::RiskLevel::Critical;
             if let Some(rule) = allowing.iter().find(|r| {
-                r.within.is_none() || !critical && vouch.as_ref().is_some_and(|vouch| vouch(r, ctx))
+                r.within.is_none()
+                    || !critical && vouch.as_ref().is_some_and(|vouch| vouch(r, &projects, ctx))
             }) {
                 if critical {
                     overridden = Some(rule.name.clone());
@@ -1490,32 +1501,6 @@ impl RulesEngine {
     /// somebody answered it first.
     pub fn withdraw(&self, request_id: &RequestId) -> bool {
         self.pending.write().remove(request_id).is_some()
-    }
-
-    /// What a rule the person wrote says about `action` on its own, in the order
-    /// [`Self::evaluate`] reads them: a deny rule that holds it back, then a rule that asks,
-    /// then an allow rule that covers it, each with its reason. `None` where no enabled rule
-    /// speaks.
-    ///
-    /// For a caller that must learn this without putting a request in the pending set, where
-    /// a window or `list-approvals` could see it before it was taken back out.
-    ///
-    /// Read as a control request: an allow only from a [`Pattern::Control`] rule. Unlike
-    /// [`Self::preview_subject`] it neither places the action nor vouches for a project's
-    /// rule, so a deny or ask from any project answers here; use it only where that can hold
-    /// back more and never allow more.
-    pub fn rule_for(&self, action: &str) -> Option<(Effect, String)> {
-        let rules = self.rules.read();
-        let of = |effect| {
-            rules
-                .iter()
-                .filter(move |r| r.enabled && r.effect == effect)
-        };
-        of(Effect::Deny)
-            .find(|r| r.holds_back_in(action, true))
-            .or_else(|| of(Effect::RequireApproval).find(|r| r.holds_back_in(action, true)))
-            .or_else(|| of(Effect::Allow).find(|r| r.allows(action, true)))
-            .map(|r| (r.effect, r.reason.clone()))
     }
 
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
@@ -1809,46 +1794,6 @@ pub fn default_rules() -> Vec<PolicyRule> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn rule_for_answers_deny_before_ask_before_allow_and_puts_nothing_in_the_pending_set() {
-        let engine = RulesEngine::new();
-        assert!(engine.rule_for("close-pane").is_none());
-        let rule = |name: &str, effect| {
-            PolicyRule::new(
-                name,
-                Pattern::Exact {
-                    command: "close-pane".to_string(),
-                },
-                effect,
-            )
-        };
-        // Written for a command line, so it allows no socket request.
-        engine.add_rule(rule("command allow", Effect::Allow));
-        assert!(engine.rule_for("close-pane").is_none());
-        engine.add_rule(PolicyRule::new(
-            "allow",
-            Pattern::Control {
-                request: "close-pane".to_string(),
-            },
-            Effect::Allow,
-        ));
-        assert_eq!(
-            engine.rule_for("close-pane").map(|r| r.0),
-            Some(Effect::Allow)
-        );
-        engine.add_rule(rule("ask", Effect::RequireApproval));
-        assert_eq!(
-            engine.rule_for("close-pane").map(|r| r.0),
-            Some(Effect::RequireApproval)
-        );
-        engine.add_rule(rule("deny", Effect::Deny));
-        assert_eq!(
-            engine.rule_for("close-pane").map(|r| r.0),
-            Some(Effect::Deny)
-        );
-        assert!(engine.pending_requests().is_empty());
-    }
-
     const LAUNCH: &str = "launch-task task_1";
 
     fn launch(engine: &RulesEngine, action: &str) -> Preview {
@@ -4128,7 +4073,7 @@ mod tests {
         assert_eq!(decide(""), "deny");
 
         let e = engine();
-        e.vouch_with(std::sync::Arc::new(|_, _| true));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| true));
         e.add_rule(within(
             PolicyRule::new(
                 "rm build",
@@ -4199,13 +4144,13 @@ mod tests {
                 .rule,
             None
         );
-        e.vouch_with(std::sync::Arc::new(|_, _| false));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| false));
         assert_eq!(
             e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
                 .rule,
             None
         );
-        e.vouch_with(std::sync::Arc::new(|_, _| true));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| true));
         assert_eq!(
             e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
                 .rule
@@ -4235,7 +4180,7 @@ mod tests {
             project.path(),
             Effect::Allow,
         ));
-        e.vouch_with(std::sync::Arc::new(|_, _| panic!("asked the vouch")));
+        e.vouch_with(std::sync::Arc::new(|_, _, _| panic!("asked the vouch")));
         let held = require(e.evaluate("rm -rf /", ActionKind::Command, &here));
         assert!(!held.reason.contains("“Mine”"), "{}", held.reason);
         // An allow of the person's own is still named, with no vouch to ask.
