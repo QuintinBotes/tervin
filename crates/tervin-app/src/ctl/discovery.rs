@@ -124,7 +124,7 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     (
         "launch-task",
-        "Only where a rule the person wrote with match: control allows launch-task <task-id>, \
+        "Only where a rule the person wrote with match: control allows launch-task <task>, \
          in the open project; never put to the person. The launch is the Launch dialog's with \
          every field at its default, and its Run names your tool.",
     ),

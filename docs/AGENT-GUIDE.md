@@ -108,11 +108,11 @@ person wrote a rule that allows them, and you are told so. `notify` puts a notic
 titled with your tool's name, and `set-status` a line on its header under that name. Each is off when external control is off, and a rule the person
 writes can deny any of them.
 
-`launch-task <task-id>` starts an agent on a task of the open project, the launch the Launch
+`launch-task <task>` starts an agent on a task of the open project, the launch the Launch
 dialog composes with every field at its default. It is never put to the person: it happens only
 where the person wrote a rule allowing exactly that request (`match: control`, `request:
-launch-task <task-id>` in the project's `.tervin/policy.yaml`, approved in Settings), and is
-refused otherwise with the rule it would take. The Run names your tool as who launched it.
+launch-task <task>` in the project's `.tervin/policy.yaml`, approved in Settings), and is
+refused otherwise with the reason; with no rule, the reason names the one it would take. The Run names your tool as who launched it.
 
 ## What a person can do here, and what you do instead
 

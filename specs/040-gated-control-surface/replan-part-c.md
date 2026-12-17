@@ -201,3 +201,40 @@ One read-only review (`reviews/round6-replan-c.md`, NO-GO: four P1, seven P2, th
   control-socket request; only `match: control` does. It touches a `close-pane`/`close-tab`
   allowed to end a running pane, and `send-key enter` or `ctrl-d` allowed without a question, by
   an `exact` rule: each now needs `match: control` with the same text.
+
+## Review of the build (round 7) and what was done
+
+The one review of the built diff is `reviews/round7-build-c.md` (NO-GO: five P1, five P2, two
+P3). Each finding, whether this change introduced it, and what was done:
+
+1. P1, introduced: the project root could be a link moved between the decision and the launch.
+   Fixed: `launch_task` resolves the open project once, before the rules read it, and hands that
+   resolved directory to the launcher; the launch's own check compares against it
+   (`an_allowed_launch_task_launches_through_the_launcher_as_the_external_actor` asserts the
+   resolved root).
+2. P1, pre-existing: a second Tervin approving a revised policy (an added deny, the allow
+   unchanged) is not seen by an instance holding the older set, whose vouch still passes. Every
+   project allow, a command's included, has it. Not fixed; listed.
+3. P1, pre-existing, narrowed here: a `close-tab` allowed by one project's rule can end a pane of
+   another project in the same tab. Not fixed; listed.
+4. P1, pre-existing: `send-key`'s per-key check runs before the pane's project rules are first
+   read, and reads denies from any project. Not fixed; listed.
+5. P1, pre-existing: an allowed key is written without checking the pane again after the audit
+   write. Not fixed; listed.
+6. P2, introduced in the reply: a runtime start error (`launch`) can follow a first turn that was
+   sent. Fixed: `launch`, `launch_persistence` and `container_unconfirmed` answer `Unsure` and
+   write no refusal. The nested `ContainerUnconfirmed` inside a dispatch error, which the launch's
+   cleanup does not see, is pre-existing in the runtime and listed. No test: the production
+   launcher needs a Tauri app.
+7. P2, introduced: a launch fetching longer than the client's ten seconds. Fixed: the launcher
+   waits at most `LAUNCH_WAIT` (eight seconds) and then answers `Unsure` (`still_launching`);
+   the launch goes on in the app. No test, for 6's reason.
+8. P2, pre-existing, narrowed: a busy close allowed by the preview and held by the second
+   evaluation enters the pending set for a moment. Not fixed; listed.
+9. P2, introduced: an open Board kept a launched task as unassigned. Fixed: the Board reads
+   again on `thread://launched` (`read_the_board_again_when_an_agent_is_launched_from_outside_it`).
+10. P2, introduced in the docs: fixed. A command allow still covers `send-text --submit`, which is
+    a command line; the Docker look the dialog takes and the socket does not is said; a deny's
+    reply is its reason.
+11. P3: `rule_for`'s contract says it neither places nor vouches; `docs/AGENTS.md`'s verb list
+    names `set-status` and `launch-task`.

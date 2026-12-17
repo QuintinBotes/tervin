@@ -1344,6 +1344,8 @@ tervin ctl group-tab --pane <pane-id> <name>
 tervin ctl collapse-group --pane <pane-id>
 tervin ctl expand-group --pane <pane-id>
 tervin ctl notify [--pane <pane-id>] <text>
+tervin ctl set-status [--pane <pane-id>] <text>
+tervin ctl launch-task <task>
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>
@@ -1508,7 +1510,8 @@ rules:
 ```
 
 It allows exactly that request, byte for byte, and matches no command line; an allow written for a
-command line (`exact`, `prefix`, `program`, `regex`) allows no socket request, so a shell utility
+command line (`exact`, `prefix`, `program`, `regex`) allows no key, pane or tab verb and no launch
+(a line sent with `send-text --submit` is a command line, and is decided as one), so a shell utility
 that happens to share a verb's name is not a way in. A deny of any kind still refuses. A rule about one key holds
 inside a sequence: with `send-key ctrl-z` denied, `up ctrl-z` is refused whole. A held key is not
 sent once the shell has moved directory since it was asked. At a pane reading a password only a
@@ -1600,10 +1603,12 @@ and a rule can deny it.
 $ tervin ctl set-status "building"
 ```
 
-`launch-task <task-id>` starts an agent on a task of the open project: the launch the Launch
+`launch-task <task>` starts an agent on a task of the open project: the launch the Launch
 dialog composes for that task with every field at its default, through the same function, so every
 refusal a launch from the window meets is met here too, and the Run names the external tool as who
-launched it. By default it is refused and never put to you: from outside Tervin only a rule you
+launched it. One difference: the dialog looks at Docker again when it opens and the socket does
+not, so a container launch on a host Tervin has not yet looked at is refused rather than looked at
+first. By default it is refused and never put to you: from outside Tervin only a rule you
 wrote starts an agent. Allow one task's launch in the project's `.tervin/policy.yaml`, and approve
 the file in Settings:
 
@@ -1617,7 +1622,8 @@ rules:
 
 The rule allows that request byte for byte and nothing else, and only in its project. A launch
 that fails after it was allowed says so with the failure's code, never its text; one whose agent
-may have started before the failure says that too, and is not recorded as refused.
+may have started before the failure, or is still fetching after eight seconds, says that too and
+is not recorded as refused: look in Tervin before asking again.
 
 ```sh
 $ tervin ctl launch-task task_0123456789abcdef0123456789abcdef

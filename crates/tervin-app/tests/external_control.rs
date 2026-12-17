@@ -4759,11 +4759,12 @@ fn an_allowed_launch_task_launches_through_the_launcher_as_the_external_actor() 
     let reply = launch_task(&mut client, TASK);
     assert_eq!(reply["ok"], json!(true), "{reply}");
     assert_eq!(reply["thread_id"], json!("thr_x"), "{reply}");
-    // In the project whose rules were read, for this task, as the tool that asked.
+    // In the project whose rules were read, resolved once so a link moved later cannot point
+    // the launch at another project, for this task, as the tool that asked.
     assert_eq!(
         launched(&asked),
         vec![(
-            ws.state.project_root(),
+            ws.state.project_root().canonicalize().unwrap(),
             TASK.to_string(),
             "agent-x".to_string()
         )]

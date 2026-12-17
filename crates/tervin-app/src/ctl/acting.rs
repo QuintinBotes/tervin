@@ -388,8 +388,8 @@ const MOST_TASK_ID_BYTES: usize = 64;
 /// Decided by [`rules_engine::RulesEngine::preview_subject`], which holds nothing: the request is
 /// never put to the person, so nothing reaches the pending set for a window to draw. Rated
 /// [`ControlEffect::Starts`], High, so the classifier never allows it, and launched only on an
-/// allow that names a rule, which no grant gives. The project the rules read is the one the
-/// launcher is handed, and the launch refuses if the window has opened another since.
+/// allow that names a rule, which no grant gives. The project the rules read, resolved once, is
+/// the one the launcher is handed, and the launch refuses if the window has opened another since.
 pub(super) fn launch_task(deps: &CtlDeps, task_id: &str, tool: &str) -> Value {
     let verb = crate::cli::VERB_LAUNCH_TASK;
     let well_formed = !task_id.is_empty()
@@ -413,7 +413,19 @@ pub(super) fn launch_task(deps: &CtlDeps, task_id: &str, tool: &str) -> Value {
         );
     }
     let action = format!("{verb} {task_id}");
-    let root = (deps.project_root)();
+    // Resolved once, here: the rules, the launcher and the launch's own check all read this
+    // directory, not a spelling a moved link could later resolve to another project.
+    let root = match (deps.project_root)().canonicalize() {
+        Ok(root) => root,
+        Err(e) => {
+            return refused_unread(
+                deps,
+                tool,
+                &action,
+                format!("The open project could not be resolved ({e}). Nothing was launched."),
+            )
+        }
+    };
     let ctx = submit_context(deps, tool, &root.display().to_string(), "local");
     let subject = Subject::Control {
         kind: verb,

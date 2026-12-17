@@ -1499,6 +1499,11 @@ impl RulesEngine {
     ///
     /// For a caller that must learn this without putting a request in the pending set, where
     /// a window or `list-approvals` could see it before it was taken back out.
+    ///
+    /// Read as a control request: an allow only from a [`Pattern::Control`] rule. Unlike
+    /// [`Self::preview_subject`] it neither places the action nor vouches for a project's
+    /// rule, so a deny or ask from any project answers here; use it only where that can hold
+    /// back more and never allow more.
     pub fn rule_for(&self, action: &str) -> Option<(Effect, String)> {
         let rules = self.rules.read();
         let of = |effect| {

@@ -644,12 +644,12 @@ pub static CTL: WordSpec = WordSpec {
             verb: VERB_LAUNCH_TASK,
             flags: &[],
             operands: &[OperandSpec {
-                value: "<task-id>",
+                value: "<task>",
                 required: true,
             }],
             sentence: "start an agent on a task of the open project, the launch the Launch \
                        dialog composes with every field at its default, only where a rule the \
-                       person wrote with match: control allows launch-task <task-id>; it is \
+                       person wrote with match: control allows launch-task <task>; it is \
                        never put to the person, and the Run names the external tool",
         },
         VerbSpec {

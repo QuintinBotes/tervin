@@ -575,6 +575,10 @@ pub fn approval_resolved_emitter(app: tauri::AppHandle) -> Resolved {
     })
 }
 
+/// How long a `launch-task` reply waits for its launch: inside the client's [`REPLY_TIMEOUT`], so a
+/// launch still fetching is answered as unsure rather than read by the client as no answer.
+const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// The `launch_task` closure production uses: the launch the Launch dialog composes for a draft
 /// naming only the task, through [`crate::work::prepare_launch`] in the project the rules read and
 /// [`crate::work::launch_prepared`], the one launch path, the Run naming the tool.
@@ -600,18 +604,28 @@ pub fn task_launcher(app: tauri::AppHandle, state: Arc<AppState>) -> TaskLaunche
         tauri::async_runtime::spawn(async move {
             let _ = tx.send(crate::work::launch_prepared(state, app, prepared).await);
         });
-        match rx.recv() {
+        match rx.recv_timeout(LAUNCH_WAIT) {
             Ok(Ok(_)) => Launched::Started(thread),
             Ok(Err(e)) => {
                 tracing::warn!("launch-task {task_id}: {}", e.message);
                 match e.code.as_str() {
-                    // The agent may be running: the launch kept it and reported what it could not
-                    // record, or could not confirm a container was gone.
-                    "launch_persistence" | "container_unconfirmed" => Launched::Unsure(e.code),
+                    // The agent may be running: the runtime's start failed after it may have
+                    // sent the first turn, the launch kept an agent it could not record, or a
+                    // container's removal was not confirmed.
+                    "launch" | "launch_persistence" | "container_unconfirmed" => {
+                        Launched::Unsure(e.code)
+                    }
                     _ => Launched::NotStarted(e.code),
                 }
             }
-            Err(_) => Launched::Unsure("launch_lost".to_string()),
+            // Still fetching or starting: it goes on in the app, and the caller is not told a
+            // launch failed that may yet start.
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Launched::Unsure("still_launching".to_string())
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Launched::Unsure("launch_lost".to_string())
+            }
         }
     })
 }
