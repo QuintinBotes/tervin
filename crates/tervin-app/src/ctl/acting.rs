@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
 use super::{
-    audit, audit_pair, error, refused_unread, CtlDeps, PaneRow, WindowAct, SECURE_INPUT_REFUSAL,
+    audit, audit_pair, error, refused_unread, submit_context, CtlDeps, PaneRow, WindowAct,
+    SECURE_INPUT_REFUSAL,
 };
 
 /// One key `send-key` knows, the bytes a terminal sends for it, and what it does.
@@ -217,9 +218,10 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
             format!("No pane {pane_id} in this window."),
         );
     };
-    let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
+    // Where the pane stands, its host included: a project's rule speaks only on this machine.
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
     let refuse = |why: String| {
-        audit(deps, &actor, &action, "denied", &at(&why, pane_id));
+        audit(deps, &ctx.actor, &action, "denied", &at(&why, pane_id));
         error(why)
     };
     if let Some(why) = not_in_a_tab(&pane, &act) {
@@ -251,19 +253,32 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         Some(Some(_)) => ControlEffect::Ends,
     };
     if let Some(Some(why)) = &busy {
-        match deps.rules.rule_for(&action).map(|(effect, _)| effect) {
+        // Asked without holding, placed and vouched as any decision is: a rule from another
+        // project does not decide it, and it is never put to the person.
+        let subject = Subject::Control {
+            kind: act.verb(),
+            effect: ControlEffect::Ends,
+        };
+        match deps
+            .rules
+            .preview_subject(&action, ActionKind::ToolCall, &subject, &ctx)
+            .decision
+        {
             // Said to the window, so it closes what runs rather than refusing on sight of it.
-            Some(Effect::Allow) => match &mut act {
+            Decision::Allow {
+                matched_rule: Some(_),
+                ..
+            } => match &mut act {
                 WindowAct::ClosePane { ending } | WindowAct::CloseTab { ending, .. } => {
                     *ending = true
                 }
                 _ => {}
             },
-            Some(Effect::Deny) => {}
+            Decision::Deny { reason, .. } => return refuse(reason),
             _ => {
                 return refuse(format!(
                     "Nothing was closed: {why}. Close it in Tervin, or write a rule that allows \
-                     `{action}`."
+                     `{action}` with `match: control` in the project's .tervin/policy.yaml."
                 ))
             }
         }
@@ -355,7 +370,7 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
                 ),
                 _ => continue,
             };
-            let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
+            let actor = submit_context(deps, tool, &pane.cwd, &pane.host).actor;
             audit(deps, &actor, &action, "denied", &at(&why, pane_id));
             return error(why);
         }
@@ -374,7 +389,7 @@ pub(super) fn acted(
     act: Act,
     said: &str,
 ) -> Value {
-    let ctx = ActionContext::external(tool, pane.cwd.clone());
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
     if let Some(why) = blocked(deps, pane, &act) {
         audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
         return error(why);

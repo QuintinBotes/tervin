@@ -530,8 +530,12 @@ export type DraftPattern =
   | { match: "program"; program: string }
   | { match: "regex"; pattern: string };
 
-/** A built-in rule may instead be the classifier's own checks, with no pattern to show. */
-export type RulePattern = DraftPattern | { match: "classified" };
+/** A built-in rule may instead be the classifier's own checks, with no pattern to show; a
+ * project's rule may name one request over the control socket (spec 040 Part C). */
+export type RulePattern =
+  | DraftPattern
+  | { match: "classified" }
+  | { match: "control"; request: string };
 
 /** What a built-in rule is about, one Settings switch each (`rules_engine::RuleCategory`). */
 export type RuleCategory =

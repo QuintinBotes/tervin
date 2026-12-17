@@ -4649,6 +4649,8 @@ pub enum ControlEffect {
     /// Ends the input the pane's program reads, which at an empty prompt ends its shell:
     /// Ctrl-D.
     Ends,
+    /// Starts an agent on a task (spec 040 T020). Only a rule the person wrote answers it (T029).
+    Starts,
 }
 
 /// Rate a [`Subject`] from its kind. Pure: it reads its two arguments and nothing else.
@@ -4754,6 +4756,11 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
                     "ends what the pane's program reads, which at an empty prompt ends its \
                      shell, or closes something with a program still running in it",
                 ),
+                ControlEffect::Starts => (
+                    RiskLevel::High,
+                    "starts an agent on a task; what the agent then does is gated as far as its \
+                     runtime lets Tervin gate it",
+                ),
             };
             rated(level, Vec::new(), format!("`{kind}` {does}."))
         }
@@ -4794,12 +4801,16 @@ mod subject_tests {
             (ControlEffect::Discards, RiskLevel::Moderate),
             (ControlEffect::Runs, RiskLevel::High),
             (ControlEffect::Ends, RiskLevel::High),
+            (ControlEffect::Starts, RiskLevel::High),
         ] {
             let rated = rate(effect);
             assert_eq!(rated.level, level, "{effect:?}: {rated:?}");
             assert_eq!(
                 rated.requires_confirmation(),
-                matches!(effect, ControlEffect::Runs | ControlEffect::Ends)
+                matches!(
+                    effect,
+                    ControlEffect::Runs | ControlEffect::Ends | ControlEffect::Starts
+                )
             );
             assert!(rated.reasons[0].starts_with("`send-key`"), "{rated:?}");
         }

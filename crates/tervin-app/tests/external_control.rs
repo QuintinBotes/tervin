@@ -3757,16 +3757,30 @@ fn a_close_a_rule_allows_is_handed_to_the_window_with_something_running() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
     let (pane_id, _output) = ws.open_shell();
-    let rule = rules_engine::PolicyRule::new(
-        "Agents may close panes",
+    // Written for a command line, so it is not the person allowing the socket (spec 040 Part C).
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "A shell utility called close-pane",
         rules_engine::Pattern::Exact {
             command: "close-pane".to_string(),
         },
         rules_engine::Effect::Allow,
-    );
-    ws.state.rules.add_rule(rule);
+    ));
     let (mut client, record) = ws.serve_windowed();
+    let refused = on_pane(&mut client, "close-pane", &pane_id);
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert!(
+        handed(&record).is_empty(),
+        "a command's rule closed a busy pane"
+    );
+    assert!(ws.state.rules.pending_requests().is_empty());
 
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Agents may close panes",
+        rules_engine::Pattern::Control {
+            request: "close-pane".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    ));
     let reply = on_pane(&mut client, "close-pane", &pane_id);
     assert_eq!(reply["ok"], json!(true), "{reply}");
     // Told to the window, so it closes what runs there rather than refusing on sight of it.

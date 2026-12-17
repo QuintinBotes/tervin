@@ -959,6 +959,14 @@ set is replaced under `edit_rules` after a `project_rules_loaded` audit row, and
 finds other bytes deletes the approval first, with its audit row in the same transaction
 (`Store::record_settings_as`).
 
+A request over the control socket is rated as a `Subject::Control`, and `decide` is told so: it
+takes an allow for it only from a `Pattern::Control` rule (`match: control` in the file) whose
+`request` equals the action text byte for byte, and never from a rule of a command kind, which a
+person writes about a shell line; a `Control` rule matches no command line. Denies and asks of
+every kind still hold a control request back. `RulesEngine::preview_subject` runs the same body
+holding nothing, for a verb only a rule decides (`tervin ctl launch-task`, a close that would end
+something): nothing reaches the pending set, so no window can draw what was already refused.
+
 ### Git is read as an allowlist
 
 `rules-engine/src/git.rs` reads a git command against git 2.54.0's own option tables (spec 054),

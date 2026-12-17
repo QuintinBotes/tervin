@@ -143,6 +143,10 @@ describe("a rule as the table draws it", () => {
     expect(rulePattern({ match: "prefix", prefix: "git push --force" })).toBe("git push --force*");
     expect(rulePattern({ match: "program", program: "rm" })).toBe("rm (any use)");
     expect(rulePattern({ match: "regex", pattern: "^rm -rf /" })).toBe("/^rm -rf //");
+    // A request over the control socket, never a command line (spec 040 Part C).
+    expect(rulePattern({ match: "control", request: "launch-task task_1" })).toBe(
+      "launch-task task_1 (over the control socket)",
+    );
   });
 
   it("draws_a_pattern_this_build_does_not_know_as_it_arrived_rather_than_dropping_it", () => {

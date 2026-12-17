@@ -1736,7 +1736,7 @@ pub(crate) fn refused_unread(deps: &CtlDeps, tool: &str, action: &str, why: Stri
 
 /// Who a submitted line is put to the rules as, standing where it would run: one place, so
 /// `try-command` answers under the context `send-text --submit` is decided under.
-fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) -> ActionContext {
+pub(crate) fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) -> ActionContext {
     let mut ctx = ActionContext::external(tool, cwd);
     // A project's allow speaks only on this machine (#101); a remote pane is not on it.
     ctx.host = host.to_string();

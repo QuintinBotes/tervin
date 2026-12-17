@@ -1495,7 +1495,21 @@ $ tervin ctl send-key --pane <pane-id> enter
 ```
 
 A rule you write decides first, as for a command: a deny rule for the program `send-key` refuses
-every key, and an allow rule for `send-key enter` lets that one through. A rule about one key holds
+every key, and an allow rule for `send-key enter` lets that one through. An allow for the socket
+is a rule of its own kind, written in the project's `.tervin/policy.yaml` and in force once you
+approve the file in Settings:
+
+```yaml
+rules:
+  - name: Agents may press Return
+    match: control
+    request: send-key enter
+    effect: allow
+```
+
+It allows exactly that request, byte for byte, and matches no command line; an allow written for a
+command line (`exact`, `prefix`, `program`, `regex`) allows no socket request, so a shell utility
+that happens to share a verb's name is not a way in. A deny of any kind still refuses. A rule about one key holds
 inside a sequence: with `send-key ctrl-z` denied, `up ctrl-z` is refused whole. A held key is not
 sent once the shell has moved directory since it was asked. At a pane reading a password only a
 sequence of stopping keys is sent, since under ordinary terminal settings they interrupt the read
@@ -1514,7 +1528,7 @@ so a rule can deny one verb and leave the rest, and each leaves the two audit ro
 $ tervin ctl focus-pane --pane <pane-id>
 {"ok":true,"done":true,"detail":"Handed focus-pane for pane … to the window."}
 $ tervin ctl close-pane --pane <pane-id>
-tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane`.
+tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane` with `match: control` in the project's .tervin/policy.yaml.
 ```
 
 A focus or a rename runs nothing (Low) and is let through; a name has control characters and
