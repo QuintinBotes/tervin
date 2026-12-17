@@ -46,13 +46,13 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 - [ ] T007 [REVIEW] [US1] [BLOCKED: warden not available to check] Implement `warden_coverage` in `crates/tervin-app/src/warden.rs` over the CLI command T003 found, its JSON pinned by T006 and never reimplemented; `CoverageRow` in `ui/src/lib/api.ts`. Commits with T009. T006 passes.
 - [ ] T008 [US1] [UI: after 048 phase 4] [BLOCKED: spec 023] Failing tests in `ui/src/surfaces/specs/specs.traceability.dom.test.tsx`: `each_of_the_five_warden_words_is_drawn_with_its_tone_and_its_execution_id`, `a_criterion_with_no_test_reads_not_written_and_open`, `warden_not_found_is_drawn_once_and_the_hops_before_it_still_draw`, `met_at_is_a_sub_line_and_never_the_tag`, `with_no_criterion_naming_a_test_the_empty_sentence_names_the_key_form`. The R and C hops are 023 US1's, which has a spec only.
 - [ ] T009 [US1] [UI: after 048 phase 4] [BLOCKED: spec 023] Implement the test hop in 023's panel in the Specs view as 048 T061 redraws it; strings in `ui/src/lib/strings.ts`; `go` opens the pipeline Run whose `run.json` carries the execution id (T019), else no `go`. T008 passes.
-- [ ] T010 [US1] Failing then passing test in a new `ui/src/lib/warden-boundary.test.ts`: `satisfied_is_drawn_nowhere_in_ui_src` (SC-003), a source scan over `ui/src`.
+- [x] T010 [US1] Failing then passing test in a new `ui/src/lib/warden-boundary.test.ts`: `satisfied_is_drawn_nowhere_in_ui_src` (SC-003), a source scan over `ui/src`.
 
 ---
 
 ## Phase 4: User Story 2 - The gate is `evaluateGate`, never the snapshot (Priority: P1)
 
-- [ ] T011 [US2] Failing then passing test in `ui/src/lib/warden-boundary.test.ts`: `no_route_reads_the_dashboard_snapshot`, a scan of `crates/*/src` and `ui/src` for `data.json` and `snapshot.mjs` readers.
+- [x] T011 [US2] Failing then passing test in `ui/src/lib/warden-boundary.test.ts`: `no_route_reads_the_dashboard_snapshot`, a scan of `crates/*/src` and `ui/src` for `data.json` and `snapshot.mjs` readers.
 - [ ] T012 [REVIEW] [US2] [BLOCKED: warden not available to check] Failing tests in `crates/tervin-app/tests/warden_gate.rs` (after T002, T003), each against the real CLI and a CTRF directory: `one_failing_result_reads_block_with_wardens_reason`, `all_passing_reads_pass`, `zero_results_reads_warn_no_tests_ran_and_is_treated_as_a_stop`, `the_row_equals_evaluate_gate_over_the_same_three_fixtures` (SC-002), `with_no_cli_the_answer_names_the_path_and_is_never_a_pass`.
 - [ ] T013 [REVIEW] [US2] [BLOCKED: warden not available to check] Implement `warden_gate` in `crates/tervin-app/src/warden.rs`, answering `GateReport.gate` verbatim; `api.ts` type. Commits with T015. T012 passes.
 - [ ] T014 [REVIEW] [US2] [BLOCKED: spec 013 T003, T019] [BLOCKED: warden not available to check] The queue's Warden step, 013 T020's Warden third. Failing tests in `crates/tervin-app/tests/merge_queue.rs`: `a_queued_task_whose_vitest_fails_one_test_stops_at_block_and_nothing_merges`, `an_unlinked_line_stops_the_entry_and_the_gate_is_never_asked`, `with_no_cli_the_entry_stops_naming_the_path`, `the_row_records_tool_warden_the_execution_id_and_each_suites_observed_exit`. Then the step: `node scripts/warden.mjs --suite vitest,cargo,convert,ingest --artifacts-dir <data dir>/warden/<queue id>` in the rebased worktree, then T013's gate over its CTRF directory; a Run with `task_id`.
@@ -81,7 +81,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 7: User Story 5 and the Settings row (Priority: P3)
 
-- [ ] T025 [US5] Failing then passing test in `ui/src/lib/warden-boundary.test.ts`: `tervin_never_runs_report_aggregate`, a scan of `crates/*/src` and `ui/src`. The endpoint sentence itself is built (`names_the_endpoint_the_run_will_call_before_it_builds_anything`) and T016 carries it into `run.json`.
+- [x] T025 [US5] Failing then passing test in `ui/src/lib/warden-boundary.test.ts`: `tervin_never_runs_report_aggregate`, a scan of `crates/*/src` and `ui/src`. The endpoint sentence itself is built (`names_the_endpoint_the_run_will_call_before_it_builds_anything`) and T016 carries it into `run.json`.
 - [ ] T026 [REVIEW] [BLOCKED: warden not available to check] Failing tests in `crates/tervin-app/src/warden.rs`: `the_probe_runs_only_version_and_names_the_cli_path_and_the_store_path`, `with_no_cli_the_answer_is_not_found_with_the_build_sentence`, `the_probe_never_answers_connected`. Whether the CLI answers `--version` is T003's to find.
 - [ ] T027 [REVIEW] [BLOCKED: warden not available to check] Implement `warden_probe` and register it in `crates/tervin-app/src/lib.rs`; `api.ts` caller. Commits with T028. T026 passes.
 - [ ] T028 [UI: after 048 phase 6] The Warden row in Settings, Advanced (048 T091): sub = CLI path and store path, pill = the version or `not found`. Test in `ui/src/surfaces/settings/settings.dom.test.tsx`: `the_warden_row_names_the_cli_and_store_and_never_says_connected`.
