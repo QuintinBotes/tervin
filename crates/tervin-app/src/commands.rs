@@ -8718,6 +8718,8 @@ fn record_handoff_run(
         cost_json: None,
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     };
     store
         .append_run(&run)

@@ -4148,3 +4148,160 @@ fn attaching_a_skill_writes_nothing_under_any_host_directory() {
     launch_skills(&f, home.path(), &prepared).expect("launched");
     assert_eq!(snapshot(home.path()), before);
 }
+
+/// Launch the fixture's Task under `draft`, its agent answering with nothing.
+fn launch_quietly(f: &Fixture, draft: &LaunchDraft) {
+    let prepared = f.preview(draft);
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| Ok(String::new()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_launch_under_a_role_seals_its_id_and_name_on_the_run() {
+    // Spec 005 T011: the Run row names the Role inside the seal, beside `task_id`.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    let id = role_in(&f, "tester", Some(tervin_work::RoleGlyph::Tester), "");
+    draft.role_id = Some(id.clone());
+    launch_quietly(&f, &draft);
+    let runs = f.ledger.all_runs().unwrap();
+    assert_eq!(
+        runs[0].run.role_id.as_ref().map(|r| r.as_str()),
+        Some(id.as_str())
+    );
+    assert_eq!(runs[0].run.role_name.as_deref(), Some("tester"));
+    assert!(matches!(
+        f.ledger.verify_ledger().unwrap(),
+        block_engine::run::Verification::Intact { checked: 1, .. }
+    ));
+}
+
+#[test]
+fn a_launch_with_no_role_seals_neither_role_field() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    launch_quietly(&f, &f.draft());
+    let runs = f.ledger.all_runs().unwrap();
+    assert!(runs[0].run.task_id.is_some());
+    assert!(runs[0].run.role_id.is_none() && runs[0].run.role_name.is_none());
+}
+
+#[test]
+fn a_trace_of_a_launch_under_a_role_names_it() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.role_id = Some(role_in(
+        &f,
+        "tester",
+        Some(tervin_work::RoleGlyph::Tester),
+        "",
+    ));
+    launch_quietly(&f, &draft);
+    let id = f.ledger.all_runs().unwrap()[0].run.id.clone();
+    let trace = tervin_app::work::read_run_trace(&f.ledger, &id).unwrap();
+    assert_eq!(trace.run.run.role_name.as_deref(), Some("tester"));
+    let markdown = tervin_app::work::render_run_trace_markdown(&trace).unwrap();
+    assert!(
+        markdown.contains(
+            "A Role was recorded at launch; its name is `role_name` in the record below."
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("No Role was recorded on this Run."));
+    assert!(markdown.contains("\"role_name\": \"tester\""), "{markdown}");
+}
+
+#[test]
+fn a_deleted_role_is_still_named_on_its_run_and_trace() {
+    // The row is the record: the board's Role going away changes nothing sealed.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    let id = role_in(&f, "tester", Some(tervin_work::RoleGlyph::Tester), "");
+    draft.role_id = Some(id.clone());
+    launch_quietly(&f, &draft);
+    f.board
+        .delete_role(f.root().to_str().unwrap(), &id.clone().into())
+        .unwrap();
+    let run = f.ledger.all_runs().unwrap()[0].run.id.clone();
+    let trace = tervin_app::work::read_run_trace(&f.ledger, &run).unwrap();
+    assert_eq!(
+        trace.run.run.role_id.as_ref().map(|r| r.as_str()),
+        Some(id.as_str())
+    );
+    assert_eq!(trace.run.run.role_name.as_deref(), Some("tester"));
+    assert!(matches!(
+        f.ledger.verify_ledger().unwrap(),
+        block_engine::run::Verification::Intact { checked: 1, .. }
+    ));
+}
+
+#[test]
+fn a_draft_that_clears_the_role_launches_under_none_over_the_tasks_own() {
+    // Spec 005 T016: pressing the selected Role tile off sends an empty id, which is "no Role",
+    // recorded on the Task as the slot's caption says; an absent id still means the Task's own.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    let id = role_in(
+        &f,
+        "tester",
+        Some(tervin_work::RoleGlyph::Tester),
+        "Write tests first",
+    );
+    let task_id = tervin_core::TaskId::from_external(&draft.task_id);
+    let mut task = f.board.task(&task_id).unwrap().unwrap();
+    task.role_id = Some(id.clone().into());
+    f.board.update_task(&task).unwrap();
+
+    assert_eq!(
+        f.preview(&draft).view.role_id.as_ref().map(|r| r.as_str()),
+        Some(id.as_str())
+    );
+    draft.role_id = Some(String::new());
+    let prepared = f.preview(&draft);
+    assert_eq!(prepared.view.role_id, None);
+    assert!(
+        prepared.view.launch_unmet.is_none(),
+        "{:?}",
+        prepared.view.launch_unmet
+    );
+    assert!(
+        prepared.view.prompt.contains("\nRole: none\n"),
+        "{}",
+        prepared.view.prompt
+    );
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| Ok(String::new()),
+    )
+    .unwrap();
+    let runs = f.ledger.all_runs().unwrap();
+    assert!(runs[0].run.role_id.is_none() && runs[0].run.role_name.is_none());
+    assert_eq!(f.board.task(&task_id).unwrap().unwrap().role_id, None);
+}

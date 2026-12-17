@@ -175,7 +175,6 @@ it("each_selector_retires_the_approved_preview_until_its_own_answer_arrives", as
   for (const [label, choice, field, value] of [
     ["Model", "Model B", "model", "model-b"],
     ["Agent profile", "Other", "profileId", "other"],
-    ["Role", "Reviewer", "roleId", "reviewer"],
     ["Base branch", "develop", "baseBranch", "develop"],
   ] as const) {
     fireEvent.click(screen.getByRole("button", {name:label}));
@@ -184,6 +183,11 @@ it("each_selector_retires_the_approved_preview_until_its_own_answer_arrives", as
     const before=read.mock.calls.length; await flush(149); expect(read).toHaveBeenCalledTimes(before);
     await flush(1); expect(read.mock.lastCall?.[0]).toMatchObject({[field]:value});
   }
+  // The Role is a tile now, and retires the preview the same way.
+  fireEvent.click(screen.getByRole("button", {name:"Reviewer"}));
+  expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled,"Role kept stale launch consent").toBe(true);
+  const before=read.mock.calls.length; await flush(149); expect(read).toHaveBeenCalledTimes(before);
+  await flush(1); expect(read.mock.lastCall?.[0]).toMatchObject({roleId:"reviewer"});
 });
 
 it("an_unanswered_path_probe_keeps_the_hosts_uncertainty",async()=>{
@@ -208,22 +212,93 @@ it("two_presses_start_one_attempt_and_success_returns_the_host_task",async()=>{
   expect(done).toHaveBeenCalledExactlyOnceWith(task); expect(close).toHaveBeenCalledTimes(1);
 });
 
-it("each_role_row_draws_its_glyph_its_name_and_its_mode_word_and_one_with_no_glyph_draws_none",async()=>{
-  // Spec 005 part D: the preview carries each Role's glyph, so the picker can draw the shape
-  // beside the name; a Role written before glyphs were kept is its name alone, never `custom`.
-  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({roles:[
-    ...preview().roles,
-    {id:"legacy",name:"Legacy",colour:"#888888",glyph:null,default_mode:"supervised_multi_agent",permission:"plan"},
-  ]}));
+// Spec 005 T016: the Agent role slot is a row of tiles, one per Role, each a swatch in the
+// Role's own colour, its glyph where it has one, its name and its mode word.
+const tiles = () => [...document.querySelectorAll<HTMLElement>('[data-slot="role-tile"]')];
+const tile = (name: string) => screen.getByRole("button", { name });
+const twoRoles = () => preview({ roles: [
+  ...preview().roles,
+  { id: "legacy", name: "Legacy", colour: "#4ade80", glyph: null, default_mode: "supervised_multi_agent", permission: "plan" },
+] });
+
+it("two_roles_draw_two_tiles_with_a_swatch_a_name_and_a_mode_word", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(twoRoles());
   mount(); await flush();
-  fireEvent.click(screen.getByRole("button",{name:"Role"}));
-  const coder=screen.getByRole("option",{name:"Implementer"});
+  expect(tiles()).toHaveLength(2);
+  const coder = tile("Implementer");
+  expect(coder.querySelector<HTMLElement>('[data-slot="role-swatch"]')!.style.backgroundColor).toBe("rgb(136, 136, 136)");
   expect(coder.querySelector<HTMLElement>('[data-role="coder"]')!.style.color).toBe("rgb(136, 136, 136)");
   expect(coder.textContent).toContain("single agent");
-  const legacy=screen.getByRole("option",{name:"Legacy"});
-  expect(legacy.querySelector("[data-role]")).toBeNull();
-  expect(legacy.textContent).toContain("supervised · plan only");
   expect(coder.textContent).not.toContain("plan only");
+  // A Role written before glyphs were kept: its swatch and its name, never `custom`.
+  const legacy = tile("Legacy");
+  expect(legacy.querySelector("[data-role]")).toBeNull();
+  expect(legacy.querySelector<HTMLElement>('[data-slot="role-swatch"]')!.style.backgroundColor).toBe("rgb(74, 222, 128)");
+  expect(legacy.textContent).toContain("supervised · plan only");
+  // The level is the tile's accessible description, as the picker's note was.
+  expect(document.getElementById(legacy.getAttribute("aria-describedby")!)!.textContent).toBe("supervised · plan only");
+  // The picker it replaces is gone.
+  expect(screen.queryByRole("button", { name: "Role" })).toBeNull();
+});
+
+it("the_tasks_own_role_is_selected_when_the_modal_opens", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(twoRoles());
+  mount(); await flush();
+  expect(tile("Implementer").getAttribute("aria-pressed")).toBe("true");
+  expect(tile("Legacy").getAttribute("aria-pressed")).toBe("false");
+});
+
+it("pressing_another_tile_sends_its_role_id", async () => {
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(twoRoles());
+  mount(); await flush();
+  fireEvent.click(tile("Legacy"));
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(true);
+  await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ roleId: "legacy" });
+});
+
+it("pressing_the_selected_tile_clears_the_role", async () => {
+  // An empty id is the host's "no Role for this launch"; absent would mean the Task's own.
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(twoRoles());
+  mount(); await flush();
+  read.mockResolvedValue({ ...twoRoles(), role_id: null });
+  fireEvent.click(tile("Implementer"));
+  await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ roleId: "" });
+  expect(tile("Implementer").getAttribute("aria-pressed")).toBe("false");
+  expect(tile("Legacy").getAttribute("aria-pressed")).toBe("false");
+});
+
+it("with_no_roles_the_slot_says_so_and_launch_is_not_blocked", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ roles: [], role_id: null }));
+  mount(); await flush();
+  expect(tiles()).toHaveLength(0);
+  expect(screen.getByRole("dialog").textContent).toContain("No roles are defined in this project, so this launch records none.");
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("a_long_role_name_ellipsises_and_the_row_wraps", async () => {
+  const long = "A Role whose name goes on far longer than any tile is wide";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ roles: [{ ...preview().roles[0]!, name: long }] }));
+  mount(); await flush();
+  const one = tile(long);
+  expect(one.querySelector('[data-slot="role-name"]')!.className).toContain("text-ellipsis");
+  expect(one.querySelector<HTMLElement>('[data-slot="role-name"]')!.title).toBe(long);
+  expect(one.className).toMatch(/min-w-\[120px\]/);
+  expect(one.className).toContain("flex-1");
+  expect(one.closest('[data-slot="role-tiles"]')!.className).toContain("flex-wrap");
+});
+
+it("a_three_digit_accent_is_mixed_with_color_mix_not_concatenated", async () => {
+  // `#abc` + `22` is `#abc22`, a different colour; the tint is mixed instead.
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ roles: [
+    { ...preview().roles[0]!, colour: "#abc" },
+    { ...preview().roles[0]!, id: "other", name: "Other", colour: "#abc" },
+  ] }));
+  mount(); await flush();
+  expect(tile("Implementer").style.backgroundColor).toBe("color-mix(in srgb, rgb(170, 187, 204) 14%, transparent)");
+  expect(tile("Implementer").style.borderColor).toBe("color-mix(in srgb, rgb(170, 187, 204) 60%, transparent)");
+  expect(tile("Other").style.backgroundColor).toBe("color-mix(in srgb, rgb(170, 187, 204) 8%, transparent)");
 });
 
 it("says_what_a_strict_roles_level_and_a_token_limit_do_not_cover_on_this_runtime",async()=>{
