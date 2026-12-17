@@ -188,6 +188,10 @@ through `tervin-app`'s suites. Round 3's findings, open:
 
 ## Part C taken out: what `split-pane` needs before it is planned again
 
+**2026-12-17**: a new round was opened by the coordinating session. `replan-part-c.md` answers every
+finding below and the re-plan review's (`reviews/round6-replan-c.md`); its rule and `launch-task`
+are built on `feat-ctl-part-c`, and `split-pane` is designed there and not built (051 Q7).
+
 Taken out after round 2 rather than given more mechanism, under the review rule (a part with no GO
 is taken out). Round 2's findings stand open, and each is a design question for the next attempt:
 

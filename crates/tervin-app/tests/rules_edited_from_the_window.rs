@@ -843,6 +843,57 @@ fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_appr
         .any(|r| r.source == RuleSource::Project));
 }
 
+/// Round 7 of spec 040 Part C, finding 2: another Tervin approves a revision that adds a deny
+/// and keeps the allow where it was. This one has not read the revision, and its allow, approved
+/// as part of a set without that deny, decides nothing until it has.
+#[test]
+fn an_allow_from_a_set_another_tervin_revised_decides_nothing_here() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = ws.home.path().join("repo");
+    std::fs::create_dir_all(project.join(".tervin")).unwrap();
+    let project = std::fs::canonicalize(&project).unwrap();
+    let file = project.join(".tervin/policy.yaml");
+    std::fs::write(&file, PROJECT_FILE).unwrap();
+    let inside = project.display().to_string();
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    assert!(matches!(
+        decided_at(&ws, "rm -rf build", &inside),
+        Decision::Allow { .. }
+    ));
+
+    let other = ws.relaunch();
+    std::fs::write(
+        &file,
+        format!(
+            "{PROJECT_FILE}  - name: Not now\n    match: exact\n    command: rm -rf build\n    effect: deny\n"
+        ),
+    )
+    .unwrap();
+    let ProjectPolicy::Read { digest, .. } = reload(&other, &project) else {
+        panic!("the revision was not read");
+    };
+    answer(&other, &project, Some(&digest)).unwrap();
+
+    assert!(
+        !matches!(
+            decided_at(&ws, "rm -rf build", &inside),
+            Decision::Allow { .. }
+        ),
+        "the first Tervin's allow passed the revision's vouch"
+    );
+    // Read here, the revision's deny decides it.
+    reload(&ws.state, &project);
+    assert!(matches!(
+        decided_at(&ws, "rm -rf build", &inside),
+        Decision::Deny { .. }
+    ));
+}
+
 /// An approval answers for the project the window read, and a withdrawal stays withdrawn.
 #[test]
 fn an_answer_is_for_the_project_named_and_a_withdrawal_holds() {

@@ -4305,3 +4305,36 @@ fn a_draft_that_clears_the_role_launches_under_none_over_the_tasks_own() {
     assert!(runs[0].run.role_id.is_none() && runs[0].run.role_name.is_none());
     assert_eq!(f.board.task(&task_id).unwrap().unwrap().role_id, None);
 }
+
+/// Spec 040 T020: a launch asked over the control socket is the same launch, and the Run it
+/// writes names the tool that asked, never the person.
+#[test]
+fn the_run_names_the_external_actor_as_who_launched_it() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let preview = f.preview(&draft);
+    assert_eq!(preview.launched_by(), &block_engine::run::Actor::Human);
+    let preview = preview.launched_by_external("agent-x");
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        &fixture_options(),
+        &Default::default(),
+        |_| Ok(String::new()),
+    )
+    .unwrap();
+    let runs = f.ledger.all_runs().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(
+        runs[0].run.actor,
+        block_engine::run::Actor::External {
+            tool: "agent-x".into()
+        }
+    );
+    assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedAllow);
+}

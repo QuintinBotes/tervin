@@ -5665,6 +5665,24 @@ pub struct PreparedLaunch {
     /// Each saved extra mount's source as written, in the Plan's order after the worktree's,
     /// so the submit can resolve it again and refuse one that moved.
     mount_sources: Vec<PathBuf>,
+    /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020).
+    launched_by: block_engine::run::Actor,
+}
+
+impl PreparedLaunch {
+    /// Who the launch Run will name.
+    pub fn launched_by(&self) -> &block_engine::run::Actor {
+        &self.launched_by
+    }
+
+    /// The same launch, asked by a tool over the control socket: `tool` is its self-report.
+    #[must_use]
+    pub fn launched_by_external(mut self, tool: &str) -> Self {
+        self.launched_by = block_engine::run::Actor::External {
+            tool: tool.to_string(),
+        };
+        self
+    }
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -6160,7 +6178,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human })
 }
 
 #[allow(
@@ -6215,7 +6233,8 @@ fn launch_prompt(
 /// A runtime's launch failure as the command reports it. A container that could not be
 /// confirmed removed has its own code, because what may be released differs (008, A1 part 2).
 pub fn launch_error(error: agent_runtime::runtime::RuntimeError) -> CommandError {
-    let code = match error {
+    // Read under a failed send too: a container left unconfirmed there is still in use.
+    let code = match error.cause() {
         agent_runtime::runtime::RuntimeError::ContainerUnconfirmed { .. } => {
             "container_unconfirmed"
         }
@@ -6372,7 +6391,7 @@ pub fn attempt_launch<T>(
     let mut run = Run {
         id: tervin_core::RunId::new(),
         parent_id: None,
-        actor: Actor::Human,
+        actor: prepared.launched_by.clone(),
         intent: intent(&view.prompt, None),
         cwd: if prepared.project_subdir.as_os_str().is_empty() {
             view.worktree.clone()
@@ -6389,7 +6408,12 @@ pub fn attempt_launch<T>(
         ended_at: now,
         exit_code: None,
         outcome: Outcome::Failed,
-        gate: Gate::Ungated,
+        // A launch from outside happens only on a rule the person wrote (spec 040 T029), so the
+        // Run says a decision let it through; the person's own press is no gate.
+        gate: match prepared.launched_by {
+            Actor::External { .. } => Gate::EnforcedAllow,
+            _ => Gate::Ungated,
+        },
         thread_id: Some(prepared.thread_id.clone()),
         block_id: None,
         cost_json: None,
@@ -6768,8 +6792,24 @@ pub async fn launch_preview(
     draft: LaunchDraft,
 ) -> Result<LaunchPreview> {
     let state = state.inner().clone();
-    let root = state.project_root();
     blocking(move || {
+        let prepared = prepare_launch(&state, &state.project_root(), &draft)?;
+        let view = prepared.view.clone();
+        state.launches.remember(prepared);
+        Ok(view)
+    })
+    .await
+}
+
+/// The launch `draft` composes in project `root`, as the Launch modal's preview shows it: what
+/// [`launch_preview`] remembers for the person's submit, and what `tervin ctl launch-task`
+/// launches at once (spec 040 T020), in the project whose rules allowed it. Blocking.
+pub fn prepare_launch(
+    state: &Arc<AppState>,
+    root: &Path,
+    draft: &LaunchDraft,
+) -> Result<PreparedLaunch> {
+    {
         let profiles = state.profiles.read().profiles.clone();
         let runtimes: std::collections::HashMap<_, _> = profiles
             .iter()
@@ -6785,32 +6825,29 @@ pub async fn launch_preview(
             .iter()
             .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
             .collect();
-        let docker = launch_isolation(&state, &root);
+        let docker = launch_isolation(state, root);
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
-            &root,
+            root,
             &tervin_core::paths::worktrees_dir(),
             &profiles,
             &options,
-            &draft,
+            draft,
             &docker,
         )?;
         prepared.runtime = runtimes.get(&prepared.profile.runtime_id).cloned();
         let (row, offered) = proofmesh_row(
             &state.proofmesh,
-            &root,
+            root,
             prepared.view.isolation,
             prepared.runtime.as_deref(),
             draft.proofmesh,
         );
         prepared.view.proofmesh = row;
         prepared.offered_mcp = offered;
-        let view = prepared.view.clone();
-        state.launches.remember(prepared);
-        Ok(view)
-    })
-    .await
+        Ok(prepared)
+    }
 }
 
 /// Proofmesh's row for one launch (#339), and the server it gives the launch when chosen.
@@ -7182,6 +7219,24 @@ pub async fn task_launch(
 ) -> Result<Task> {
     let state = state.inner().clone();
     let prepared = state.launches.take(&draft, &state.project_root())?;
+    launch_prepared(state, app, prepared).await
+}
+
+/// Launch what [`prepare_launch`] composed: the one launch path, for the person's submit and for
+/// `tervin ctl launch-task` alike, the Run naming [`PreparedLaunch::launched_by`].
+pub async fn launch_prepared(
+    state: Arc<AppState>,
+    app: tauri::AppHandle,
+    prepared: PreparedLaunch,
+) -> Result<Task> {
+    // A launch prepared in one project is not carried out in another the window has switched to:
+    // the socket's was allowed by that project's rule, the person's was shown that project.
+    if prepared.task.project_root != project_key(&state.project_root()) {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The open project changed after this launch was prepared. Nothing was launched.",
+        ));
+    }
     crate::commands::refuse_another_program_on_a_built_in(&prepared.profile)?;
     let runtime = prepared.runtime.clone().ok_or_else(|| {
         CommandError::new(
@@ -7313,6 +7368,34 @@ pub async fn task_launch(
 
 #[cfg(test)]
 mod tests {
+    /// Round 7 of spec 040 Part C, finding 6: a container left unconfirmed under a failed send
+    /// is still a container left unconfirmed, so nothing it has mounted is released.
+    #[test]
+    fn a_container_unconfirmed_inside_a_failed_send_is_reported_as_unconfirmed() {
+        use agent_runtime::isolation::{ContainerIdentity, Destination, Docker};
+        use agent_runtime::runtime::RuntimeError;
+        let unconfirmed = RuntimeError::ContainerUnconfirmed {
+            container: Box::new(ContainerIdentity {
+                name: "tervin-launch-thr_1".into(),
+                thread: tervin_core::ThreadId::from_external("thr_1"),
+                docker: Docker {
+                    path: "/usr/local/bin/docker".into(),
+                    destination: Destination {
+                        socket: "/var/run/docker.sock".into(),
+                        daemon_id: "daemon-a".into(),
+                    },
+                },
+                record: "/r/task_1.thr_1.toml".into(),
+            }),
+            cause: "the client record could not be written".into(),
+            removal: "no answer within 10s".into(),
+        };
+        assert_eq!(
+            super::launch_error(RuntimeError::possibly_sent(unconfirmed)).code,
+            "container_unconfirmed"
+        );
+    }
+
     #[test]
     fn a_home_moving_variable_passed_through_from_tervins_environment_moves_the_home() {
         let ambient = |var: &str| (var == "CLAUDE_CONFIG_DIR").then(|| "/other".into());

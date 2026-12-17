@@ -53,6 +53,9 @@ struct Entry {
     program: Option<String>,
     #[serde(default)]
     pattern: Option<String>,
+    /// A request over the control socket, for `match: control` (spec 040 Part C).
+    #[serde(default)]
+    request: Option<String>,
     effect: Effect,
     #[serde(default)]
     reason: Option<String>,
@@ -65,13 +68,20 @@ impl Entry {
             "prefix" => (self.prefix.take(), |prefix| Pattern::Prefix { prefix }),
             "program" => (self.program.take(), |program| Pattern::Program { program }),
             "regex" => (self.pattern.take(), |pattern| Pattern::Regex { pattern }),
+            "control" => (self.request.take(), |request| Pattern::Control { request }),
             other => {
                 return Err(format!(
-                    "`match: {other}` is not one of exact, prefix, program or regex"
+                    "`match: {other}` is not one of exact, prefix, program, regex or control"
                 ))
             }
         };
-        let extra = [&self.command, &self.prefix, &self.program, &self.pattern];
+        let extra = [
+            &self.command,
+            &self.prefix,
+            &self.program,
+            &self.pattern,
+            &self.request,
+        ];
         if extra.iter().any(|v| v.is_some()) {
             return Err(format!("`match: {}` takes only its own key", self.kind));
         }
@@ -449,11 +459,13 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
 }
 
 /// Whether `rule`, a project's allow, may decide `ctx`'s action now: on this machine, in that
-/// project and not in another checkout inside it, and while the file on disk still holds the
-/// rule and the person's approval is of those bytes. Asked by the engine each time.
+/// project and not in another checkout inside it, and while the person's approval is of the
+/// file's bytes on disk and those bytes' rules are exactly the project's rules in `read`, the set
+/// the decision read. Asked by the engine each time.
 pub fn vouches(
     store: &block_engine::Store,
     rule: &PolicyRule,
+    read: &[PolicyRule],
     ctx: &rules_engine::ActionContext,
 ) -> bool {
     let Some(within) = rule.within.as_deref() else {
@@ -506,8 +518,12 @@ pub fn vouches(
     let Some(Ok((_, digest, rules))) = read_now(root, within) else {
         return false;
     };
+    // Another Tervin can approve a revision this one has not read: an allow it keeps is not
+    // approved as part of a set missing the revision's denies (spec 040 round 7, finding 2).
+    let decided_with: Vec<&PolicyRule> = read.iter().filter(|r| r.within == rule.within).collect();
     store.kv_get(&approval_key(root)).ok().flatten().as_deref() == Some(digest.as_str())
-        && rules.contains(rule)
+        && decided_with.len() == rules.len()
+        && rules.iter().all(|r| decided_with.contains(&r))
 }
 
 #[cfg(test)]
@@ -543,6 +559,32 @@ mod tests {
         assert!(parse(&format!("rules:\n{many}"), "/p").is_err());
         assert!(parse(
             "rules:\n  - name: x\n    match: classified\n    effect: deny\n",
+            "/p"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_control_rule_reads_its_request_and_takes_no_other_key() {
+        let rules = parse(
+            "rules:\n  - name: Launch\n    match: control\n    request: launch-task task_1\n    effect: allow\n",
+            "/p",
+        )
+        .unwrap();
+        assert_eq!(
+            rules[0].pattern,
+            Pattern::Control {
+                request: "launch-task task_1".to_string()
+            }
+        );
+        assert_eq!(rules[0].effect, Effect::Allow);
+        assert!(parse(
+            "rules:\n  - name: x\n    match: control\n    command: launch-task task_1\n    effect: allow\n",
+            "/p"
+        )
+        .is_err());
+        assert!(parse(
+            "rules:\n  - name: x\n    match: exact\n    command: ls\n    request: ls\n    effect: allow\n",
             "/p"
         )
         .is_err());
