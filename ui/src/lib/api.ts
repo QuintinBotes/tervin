@@ -6651,6 +6651,8 @@ export interface Criterion {
   /** The test that proves it, where the checklist item named one. */
   test_name: string | null;
   met_at: string | null;
+  /** The Spec criterion's id it proves, where somebody linked it (spec 023). */
+  spec_criterion?: string | null;
 }
 
 /**

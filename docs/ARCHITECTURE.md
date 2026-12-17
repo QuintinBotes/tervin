@@ -547,7 +547,9 @@ Three tables of section 8.3 are absent, and the absence is the point. `identity`
 since team sign-in is not built, and a table with no reader looks like a feature that exists;
 `knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text is a
 file of its own. `integrations` and `notifications` arrived with spec 015 at schema 12: what each
-connector's last test observed, and every notification sent off this machine. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+connector's last test observed, and every notification sent off this machine. Schema 13 is
+spec 023's `task_criteria.spec_criterion`: the id of the Spec criterion a Task criterion proves,
+empty on every criterion written before it, because nobody linked those. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -747,7 +749,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 12 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 13 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |

@@ -38,8 +38,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Twelve since spec 015's `integrations` and `notifications` (eleven was spec 001's
-/// `task_issues`), and it is its own number rather than a continuation of
+/// Thirteen since spec 023's `task_criteria.spec_criterion` (twelve was spec 015's
+/// `integrations` and `notifications`, eleven spec 001's `task_issues`), and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
@@ -56,7 +56,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 /// What one numbered step does.
 ///
@@ -250,6 +250,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (10, Upgrade::Shaped(roles_skills_step)),
     (11, Upgrade::Shaped(task_issues_step)),
     (12, Upgrade::Shaped(connect_step)),
+    (13, Upgrade::Shaped(spec_criterion_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -416,6 +417,25 @@ fn connect_step(conn: &Connection) -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+/// Spec 023 US3: the Spec criterion a Task criterion proves. Every criterion written before
+/// it names none, which is the truth: nobody linked it.
+fn spec_criterion_step(conn: &Connection) -> Result<()> {
+    // The table at the shape the batch held before this step, for step 5's reason: the steps
+    // run before the batch, and a file this old may not hold it yet.
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS task_criteria (
+            id        TEXT PRIMARY KEY,
+            task_id   TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            text      TEXT NOT NULL,
+            test_name TEXT,
+            met_at    TEXT
+        );
+        "#,
+    )?;
+    add_column_if_missing(conn, "task_criteria", "spec_criterion", "TEXT")
 }
 
 /// Spec 038 lets a Role name skills. Every Role written before it named none.
@@ -629,6 +649,8 @@ pub struct NewCard {
 pub struct NewCriterion {
     pub text: String,
     pub test_name: Option<String>,
+    /// The Spec criterion it proves, checked by the caller against the Spec's file.
+    pub spec_criterion: Option<String>,
 }
 
 /// One line of a spec-kit `tasks.md`, as the caller read it.
@@ -1130,7 +1152,9 @@ impl Store {
                 test_name TEXT,
                 -- A moment rather than a flag, so "when was this met" is answerable and
                 -- an unmet criterion is NULL rather than 0.
-                met_at    TEXT
+                met_at    TEXT,
+                -- The Spec criterion's id it proves (spec 023), NULL when nobody linked it.
+                spec_criterion TEXT
             );
             CREATE INDEX IF NOT EXISTS task_criteria_task ON task_criteria(task_id);
 
@@ -1924,6 +1948,7 @@ impl Store {
                         text: criterion.text.clone(),
                         test_name: criterion.test_name.clone(),
                         met_at: None,
+                        spec_criterion: criterion.spec_criterion.clone(),
                     },
                 )?;
             }
@@ -4383,14 +4408,15 @@ fn digest_of(cards: &[NewCard]) -> String {
 
 fn insert_criterion(conn: &Connection, task_id: &TaskId, criterion: &Criterion) -> Result<()> {
     conn.execute(
-        "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO task_criteria (id, task_id, text, test_name, met_at, spec_criterion)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             criterion.id,
             task_id.as_str(),
             criterion.text,
             criterion.test_name,
             criterion.met_at.as_ref().map(rfc3339),
+            criterion.spec_criterion,
         ],
     )?;
     Ok(())
@@ -5020,6 +5046,7 @@ fn criterion_from_row(row: &Row<'_>) -> Result<Criterion> {
         text: row.get("text")?,
         test_name: row.get("test_name")?,
         met_at: parse_ts_opt("task_criteria", "met_at", &id, row.get("met_at")?)?,
+        spec_criterion: row.get("spec_criterion")?,
         id,
     })
 }
@@ -7064,6 +7091,7 @@ mod tests {
             text: "It retries".into(),
             test_name: None,
             met_at: None,
+            spec_criterion: None,
         };
         store.set_criteria(&mine, &[criterion.clone()]).unwrap();
         criterion.task_id = mine.clone();
@@ -7253,6 +7281,7 @@ mod tests {
             .map(|text| NewCriterion {
                 text: text.into(),
                 test_name: None,
+                spec_criterion: None,
             })
             .to_vec();
         let filed = store.file(&Filing {
@@ -7998,6 +8027,7 @@ mod tests {
                         text: "A port is allocated".to_string(),
                         test_name: Some("a_port_is_allocated".to_string()),
                         met_at: Some(met),
+                        spec_criterion: None,
                     },
                     Criterion {
                         id: mint_id("crit"),
@@ -8005,6 +8035,7 @@ mod tests {
                         text: "The port is released".to_string(),
                         test_name: None,
                         met_at: None,
+                        spec_criterion: None,
                     },
                 ],
             )
@@ -8025,6 +8056,7 @@ mod tests {
                     text: "A port is allocated".to_string(),
                     test_name: None,
                     met_at: None,
+                    spec_criterion: None,
                 }],
             )
             .expect("one criterion");
@@ -8142,6 +8174,52 @@ mod tests {
         }
         store.note_pull_request(&task.id, None).expect("noted");
         assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_board_file_before_the_spec_criterion_step_upgrades_with_every_criterion_unlinked() {
+        let (dir, store) = store();
+        let task = a_task("T-TRACE", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch(&format!(
+                "ALTER TABLE task_criteria DROP COLUMN spec_criterion;
+                 INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
+                 VALUES ('crit_old', '{}', 'It retries', NULL, NULL);
+                 PRAGMA user_version = {};",
+                task.id.as_str(),
+                SCHEMA_VERSION - 1
+            ))
+            .expect("the shape the step before wrote");
+        drop(earlier);
+
+        let store = Store::open(&path).expect("the upgrade");
+        let read = store.criteria(&task.id).expect("a read");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].text, "It retries");
+        assert_eq!(read[0].spec_criterion, None);
+    }
+
+    #[test]
+    fn a_criterion_saved_with_a_spec_criterion_reads_back_with_it() {
+        let (_dir, store) = store();
+        let task = a_task("T-LINK", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let criterion = Criterion {
+            id: mint_id("crit"),
+            task_id: task.id.clone(),
+            text: "The row names the Task".into(),
+            test_name: Some("ui/src/x.test.ts::name".into()),
+            met_at: None,
+            spec_criterion: Some("C1".into()),
+        };
+        store
+            .set_criteria(&task.id, std::slice::from_ref(&criterion))
+            .expect("saved");
+        assert_eq!(store.criteria(&task.id).expect("a read"), [criterion]);
     }
 
     #[test]

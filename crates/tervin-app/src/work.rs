@@ -4057,6 +4057,7 @@ pub fn file_task(
             Ok(tervin_work::NewCriterion {
                 text: checked_criterion(&criterion.text)?,
                 test_name: criterion.test_name.clone(),
+                spec_criterion: None,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -4259,6 +4260,7 @@ pub fn set_task_criteria(
             text,
             test_name: draft.test_name.clone(),
             met_at,
+            spec_criterion: None,
         });
     }
 

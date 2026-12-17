@@ -23,6 +23,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (10, "v10.sqlite3"),
     (11, "v11.sqlite3"),
     (12, "v12.sqlite3"),
+    (13, "v13.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -254,6 +255,14 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
                 has_pull_request.then_some("fixture-head"),
                 "{name}"
             );
+        }
+        // Step 13 adds `spec_criterion` empty; v13 holds one criterion linked to C1.
+        let criteria = store.criteria(&first).unwrap();
+        if version >= 13 {
+            assert_eq!(criteria.len(), 1, "{name}");
+            assert_eq!(criteria[0].spec_criterion.as_deref(), Some("C1"), "{name}");
+        } else {
+            assert!(criteria.iter().all(|c| c.spec_criterion.is_none()), "{name}");
         }
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.
         assert_eq!(
