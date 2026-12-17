@@ -804,7 +804,7 @@ fn readers(scope: Scope, dir: &str, name: &str) -> Vec<&'static str> {
 
 /// Whether the folder, or any file read in it, resolves inside the project: a user's own link
 /// into a clone lists the clone's bytes, which are never the user's (038 revisit review, B-1).
-fn reaches_into(skill: &Skill, root: &Path) -> bool {
+pub fn reaches_into(skill: &Skill, root: &Path) -> bool {
     std::iter::once(skill.folder.clone())
         .chain(skill.files.iter().map(|f| skill.folder.join(&f.path)))
         .any(|at| std::fs::canonicalize(at).is_ok_and(|at| at.starts_with(root)))

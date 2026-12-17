@@ -5267,6 +5267,22 @@ type SkillsSeen = (Vec<LaunchSkill>, Vec<String>);
 /// one makes the home Tervin read the wrong one to vouch for.
 const MOVES_SKILLS_HOME: &[&str] = &["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 
+/// The variable that moves the host's home in the environment the agent will get: `env` is the
+/// profile's resolved environment, an empty value a removal, and a variable it does not name
+/// is inherited from `ambient` (diff review 4: a pass-through secret moves it too).
+fn moved_home_var(
+    env: &[(String, String)],
+    ambient: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<&'static str> {
+    MOVES_SKILLS_HOME.iter().copied().find(|var| {
+        match env.iter().rev().find(|(name, _)| name == var) {
+            Some((_, value)) => !value.is_empty(),
+            // HOME as inherited is the home Tervin read.
+            None => *var != "HOME" && ambient(var).is_some_and(|value| !value.is_empty()),
+        }
+    })
+}
+
 /// Resolve the skills a Role names for one host, from discovery under `home` and `project`.
 ///
 /// A name resolves only to the user's own skill in a directory the host is documented to read.
@@ -5282,9 +5298,9 @@ fn resolve_skills(
     project: &Path,
     top: &Path,
     contained: bool,
-    env: &std::collections::BTreeMap<String, String>,
+    env: &[(String, String)],
 ) -> SkillsSeen {
-    use agent_runtime::skills::{discover, Scope, HOST_SKILL_DIRS};
+    use agent_runtime::skills::{discover, reaches_into, Scope, HOST_SKILL_DIRS};
     if names.is_empty() {
         return (Vec::new(), Vec::new());
     }
@@ -5303,7 +5319,7 @@ fn resolve_skills(
              host will find it."
                 .to_string(),
         )
-    } else if let Some(var) = MOVES_SKILLS_HOME.iter().find(|var| env.contains_key(**var)) {
+    } else if let Some(var) = moved_home_var(env, |var: &str| std::env::var_os(var)) {
         Some(format!(
             "This profile sets {var}, so {host} may read skills from somewhere other than the \
              directories Tervin read."
@@ -5334,22 +5350,27 @@ fn resolve_skills(
             let (Some(found), None) = (&found, &blanket) else {
                 return unresolved(blanket.clone().unwrap_or_default());
             };
-            let in_project = found
-                .skills
-                .iter()
-                .any(|s| s.scope == Scope::Project && s.name == *name)
-                || found.problems.iter().any(|p| {
-                    p.scope == Scope::Project
-                        && p.path.file_name() == Some(std::ffi::OsStr::new(name))
-                })
-                || project
-                    .ancestors()
-                    .take_while(|at| at.starts_with(top))
-                    .any(|at| {
-                        project_dirs
-                            .iter()
-                            .any(|dir| std::fs::symlink_metadata(at.join(dir).join(name)).is_ok())
-                    });
+            // Only what this host reads (diff review 5), and a `SKILL.md` loose in such a
+            // directory under any name, since the host loads it under the name it declares
+            // (diff review 1).
+            let in_project = found.skills.iter().any(|s| {
+                s.scope == Scope::Project && s.name == *name && s.read_by.contains(&runtime_id)
+            }) || found.problems.iter().any(|p| {
+                p.scope == Scope::Project
+                    && p.path.file_name() == Some(std::ffi::OsStr::new(name))
+                    && p.path
+                        .parent()
+                        .is_some_and(|at| project_dirs.iter().any(|dir| at.ends_with(dir)))
+            }) || project
+                .ancestors()
+                .take_while(|at| at.starts_with(top))
+                .any(|at| {
+                    project_dirs.iter().any(|dir| {
+                        [name.as_str(), "SKILL.md"].iter().any(|entry| {
+                            std::fs::symlink_metadata(at.join(dir).join(entry)).is_ok()
+                        })
+                    })
+                });
             if in_project {
                 return unresolved(format!(
                     "This project holds a skill folder named {name:?}, which {host} may load in \
@@ -5366,6 +5387,14 @@ fn resolve_skills(
                 .iter()
                 .filter(|s| s.read_by.contains(&runtime_id))
                 .collect();
+            // Discovery judges against the opened project; a link into the clone above a nested
+            // one is the clone's file all the same (diff review 2).
+            if loadable.iter().any(|s| reaches_into(s, top)) {
+                return unresolved(format!(
+                    "Your {name:?} links into this repository, and a repository's files are \
+                     not named as yours."
+                ));
+            }
             if loadable.is_empty() {
                 return unresolved(match mine.first() {
                     Some(s) => format!(
@@ -5853,7 +5882,7 @@ pub fn preview_launch(
         &project,
         &repo,
         plan.is_some(),
-        &profile.env,
+        &profile.resolved_env(),
     );
     let review_note = board
         .verdicts(&task.id)?
@@ -6105,7 +6134,7 @@ pub fn attempt_launch<T>(
             project,
             top,
             prepared.plan.is_some(),
-            &prepared.profile.env,
+            &prepared.profile.resolved_env(),
         )
     };
     if skills_now(
@@ -6382,20 +6411,34 @@ pub fn attempt_launch<T>(
         // The checkout is the base commit, not the tree the preview read, and the last read
         // before the agent starts: a project folder of a named skill there, or a folder gone
         // since, is refused here rather than named (review D-2, D-4).
-        if skills_now(&worktree.cwd, &worktree.path) != prepared.skills {
+        // Only a name the prompt carries must still resolve; one the preview left out may
+        // resolve here and stays out (diff review 3).
+        let (here, digests) = skills_now(&worktree.cwd, &worktree.path);
+        let lost: Vec<String> = prepared
+            .skills
+            .0
+            .iter()
+            .filter(|shown| shown.resolved)
+            .filter_map(|shown| here.iter().find(|s| s.name == shown.name && !s.resolved))
+            .map(|s| format!("{}: {}", s.name, s.reason.as_deref().unwrap_or_default()))
+            .collect();
+        if !lost.is_empty() {
+            // The working tree the preview reads differs from the base, so a preview again
+            // shows the same: say what the base holds.
             return Err(CommandError::new(
                 "stale_preview",
                 format!(
-                    "The skills this Role names do not resolve in the launch checkout as the \
-                     preview showed ({}). Nothing was started; preview again.",
-                    prepared
-                        .skills
-                        .0
-                        .iter()
-                        .map(|s| s.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    "In the launch checkout, {} Nothing was started. Take the name off the \
+                     Role or launch from another base.",
+                    lost.join(" ")
                 ),
+            ));
+        }
+        if !prepared.skills.1.iter().all(|seen| digests.contains(seen)) {
+            return Err(CommandError::new(
+                "stale_preview",
+                "A skill this Role names changed since the preview. Nothing was started; \
+                 preview again.",
             ));
         }
         let launched = start(config)?;
@@ -7046,6 +7089,24 @@ pub async fn task_launch(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_home_moving_variable_passed_through_from_tervins_environment_moves_the_home() {
+        let ambient = |var: &str| (var == "CLAUDE_CONFIG_DIR").then(|| "/other".into());
+        let passed = [("CLAUDE_CONFIG_DIR".to_string(), "/other".to_string())];
+        assert_eq!(
+            super::moved_home_var(&passed, ambient),
+            Some("CLAUDE_CONFIG_DIR")
+        );
+        // The scrub's empty value is a removal.
+        let scrubbed = [("CLAUDE_CONFIG_DIR".to_string(), String::new())];
+        assert_eq!(super::moved_home_var(&scrubbed, ambient), None);
+        // Not named at all, it is inherited; HOME inherited is the home Tervin read.
+        let codex = |var: &str| matches!(var, "CODEX_HOME" | "HOME").then(|| "/other".into());
+        assert_eq!(super::moved_home_var(&[], codex), Some("CODEX_HOME"));
+        let home = |var: &str| (var == "HOME").then(|| "/home".into());
+        assert_eq!(super::moved_home_var(&[], home), None);
+    }
+
     use super::*;
 
     #[cfg(unix)]
