@@ -140,6 +140,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          spawn itself is `Command::new` on this answer.",
     ),
     (
+        "locate(\"orbit\")",
+        "resolving Orbit to start the person's own CLI, whose workers send the goal \
+         and repository to providers. The spawn uses the absolute path this returns.",
+    ),
+    (
         "\"fetch\"",
         "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
          from. `GitService::run` takes its program from one place and its verb from the \
@@ -173,7 +178,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Seventeen rows, eleven of which reach something. Two of them are the ones spec 19.5's survey
+/// Eighteen rows, twelve of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -214,6 +219,9 @@ struct Site {
 /// The seventeenth is spec 014's embedder, the one route that sends a project's file text:
 /// only to the embedder a person chose for that project, and to one off this machine only
 /// after they saw the folders it would be sent.
+///
+/// The eighteenth is spec 018's Orbit. A worker runs outside Tervin's hooks, so
+/// consent covers the goal and repository before the CLI starts the run.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -355,6 +363,16 @@ const OUTBOUND: &[Site] = &[
                   screen at the press, the body on stdin. On Merge, the number and the \
                   approved commit. `gh` adds its own token, which Tervin never reads. \
                   Nothing is pushed.",
+    },
+    Site {
+        path: "crates/tervin-app/src/orbit.rs",
+        constructs: &["locate(\"orbit\")"],
+        reaches: "Claude through Orbit's workers, and Codex only when .orbit/config.yaml \
+                  sets providers.codex.data_policy_eligible to true. At startup only \
+                  `orbit status` for a record whose child has no end. Run, resume, verify \
+                  and init each require a person's press through Tervin Rules.",
+        carries: "the repository path, the run id for an existing run, and the goal \
+                  on stdin for a new run. Orbit's workers have the repository.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -818,7 +836,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 18] = [
+    const NUMERAL: [&str; 19] = [
         "Zero",
         "One",
         "Two",
@@ -837,6 +855,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Fifteen",
         "Sixteen",
         "Seventeen",
+        "Eighteen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

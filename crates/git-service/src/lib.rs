@@ -128,6 +128,32 @@ pub enum GitError {
 /// shell and git completion group the names together.
 pub const THREAD_BRANCH_PREFIX: &str = "tervin/";
 
+/// Only full SHA-1 or SHA-256 object names. A revision supplied by a report must never
+/// become an option or resolve differently as the checkout changes.
+pub fn is_object_id(name: &str) -> bool {
+    matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl DiffMode {
+    fn revisions<'a>(&'a self, args: &mut Vec<&'a str>) -> Result<()> {
+        match self {
+            Self::Unstaged => {}
+            Self::Staged => args.push("--cached"),
+            Self::WorkingTree => args.push("HEAD"),
+            Self::Range { base, candidate } => {
+                if !is_object_id(base) || !is_object_id(candidate) {
+                    return Err(GitError::Refused(
+                        "A diff range needs two full commit ids.".into(),
+                    ));
+                }
+                args.push(base);
+                args.push(candidate);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A git-legal branch name under [`THREAD_BRANCH_PREFIX`].
 ///
 /// Thread labels are written by users and by agents, so they arrive with spaces,
@@ -862,16 +888,16 @@ impl GitService {
         let mut args = DIFF.to_vec();
         args.push("--find-renames");
         args.extend(REVIEW_DIFF);
-        match mode {
-            DiffMode::Unstaged => {}
-            DiffMode::Staged => args.push("--cached"),
-            DiffMode::WorkingTree => args.push("HEAD"),
-        }
+        mode.revisions(&mut args)?;
         let pathspec: &[&str] = if within.is_empty() {
             &[]
         } else {
             &["--", within]
         };
+        // Even a full object name can also name a file in the working tree.
+        if matches!(mode, DiffMode::Range { .. }) && pathspec.is_empty() {
+            args.push("--");
+        }
         args.extend_from_slice(pathspec);
         // A repository with no commits has no HEAD to diff against. Objects as stored, as
         // `apply_patch` reads them: a replacement ref would draw one old side and apply
@@ -879,9 +905,10 @@ impl GitService {
         let raw = match self.run_exact(root, &args) {
             Ok(raw) => raw,
             Err(GitError::CommandFailed { stderr, .. })
-                if stderr.contains("unknown revision")
-                    || stderr.contains("ambiguous argument 'HEAD'")
-                    || stderr.contains("bad revision 'HEAD'") =>
+                if mode == DiffMode::WorkingTree
+                    && (stderr.contains("unknown revision")
+                        || stderr.contains("ambiguous argument 'HEAD'")
+                        || stderr.contains("bad revision 'HEAD'")) =>
             {
                 self.run_exact(root, &[&DIFF[..], &REVIEW_DIFF[..], pathspec].concat())?
             }
@@ -897,12 +924,8 @@ impl GitService {
     /// Diff for one path only, which is what the review pane fetches on demand.
     pub fn diff_file(&self, root: &Path, mode: DiffMode, path: &str) -> Result<Option<FileDiff>> {
         let mut args = DIFF.to_vec();
-        match mode {
-            DiffMode::Unstaged => {}
-            DiffMode::Staged => args.push("--cached"),
-            DiffMode::WorkingTree => args.push("HEAD"),
-        }
         args.extend(REVIEW_DIFF);
+        mode.revisions(&mut args)?;
         args.push("--");
         args.push(path);
         let raw = self.run_exact(root, &args)?;
@@ -921,6 +944,11 @@ impl GitService {
         let spec = match mode {
             DiffMode::Unstaged => format!(":{path}"),
             DiffMode::Staged | DiffMode::WorkingTree => format!("HEAD:{path}"),
+            DiffMode::Range { .. } => {
+                return Err(GitError::Refused(
+                    "The deletion check needs a working tree or index diff.".into(),
+                ))
+            }
         };
         self.run_exact(root, &["cat-file", "blob", &spec])
     }
@@ -2145,6 +2173,52 @@ mod tests {
         assert_eq!(diffs[0].added_lines, 1);
         assert_eq!(diffs[0].removed_lines, 1);
         assert_eq!(diffs[0].hunks.len(), 1);
+    }
+
+    #[test]
+    fn a_range_diff_between_two_commits_lists_the_files_and_hunks_git_does() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\ntwo\nthree\n", "base");
+        let head = |repo: &TempRepo| {
+            let out = repo.git_output(&["rev-parse", "HEAD"]);
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let base = head(&repo);
+        repo.commit_file("a.txt", "one\nTWO\nthree\n", "candidate");
+        repo.commit_file("b.txt", "new\n", "candidate two");
+        let candidate = head(&repo);
+        // Uncommitted work is not in the range.
+        repo.write("a.txt", "dirty\n");
+
+        let diffs = svc()
+            .diff(
+                repo.path(),
+                DiffMode::Range {
+                    base: base.clone(),
+                    candidate: candidate.clone(),
+                },
+                "",
+            )
+            .unwrap();
+        let paths: Vec<&str> = diffs.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(paths, ["a.txt", "b.txt"]);
+        assert_eq!(diffs[0].added_lines, 1);
+        assert_eq!(diffs[0].removed_lines, 1);
+        assert_eq!(diffs[0].hunks.len(), 1);
+
+        // Only object names: anything else could be read by git as an option.
+        for (base, candidate) in [
+            ("--output=/tmp/x".to_string(), candidate.clone()),
+            (base.clone(), "HEAD".to_string()),
+            (base.clone(), String::new()),
+        ] {
+            assert!(svc()
+                .diff(repo.path(), DiffMode::Range { base, candidate }, "")
+                .is_err());
+        }
     }
 
     #[test]
@@ -4206,7 +4280,7 @@ mod tests {
         svc().status(repo.path()).unwrap();
         no_program_ran("status");
         for mode in [DiffMode::Unstaged, DiffMode::Staged, DiffMode::WorkingTree] {
-            svc().diff(repo.path(), mode, "").unwrap();
+            svc().diff(repo.path(), mode.clone(), "").unwrap();
             svc().diff_file(repo.path(), mode, "sub").unwrap();
         }
         svc().changed_paths(repo.path(), None).unwrap();

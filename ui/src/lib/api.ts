@@ -249,7 +249,11 @@ export interface FileDiff {
   raw_header: string[];
 }
 
-export type DiffMode = "unstaged" | "staged" | "working_tree";
+export type DiffMode =
+  | "unstaged"
+  | "staged"
+  | "working_tree"
+  | { range: { base: string; candidate: string } };
 
 export type RiskLevel = "low" | "moderate" | "high" | "critical";
 
@@ -2011,6 +2015,8 @@ export interface Trace {
   run: SealedRun;
   block: TraceBlock | null;
   events: TervinEvent[];
+  /** Orbit's own timeline is outside the seal and absent on older traces. */
+  reported?: OrbitTimelineLine[] | null;
   event_rows_read: number;
   event_limit: number;
   event_limit_reached: boolean;
@@ -6137,11 +6143,119 @@ export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_c
 export const prMerge = (taskId: string, shown: { repo: string; number: number; head: string; base: string }) =>
   invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
+export type OrbitMode = "supervised" | "autonomous";
+
+export interface OrbitDoctorCheck {
+  id: string;
+  area: string;
+  status: string;
+  summary: string;
+  missing: string | null;
+  fix: string | null;
+}
+
+export interface OrbitDoctorView {
+  version: string | null;
+  ok: boolean | null;
+  checks: OrbitDoctorCheck[];
+  failing: OrbitDoctorCheck[];
+  problem: string | null;
+}
+
+export interface OrbitInitView {
+  config: string;
+  exclude: string;
+  added: string[];
+  warnings: string[];
+}
+
+export interface OrbitSheet {
+  goal: string;
+  spec_path: string | null;
+  argv: string[];
+  line: string;
+  checks: { name: string; command: string }[];
+  install_command: string | null;
+  codex_eligible: boolean | null;
+  codex: string;
+  digest: string;
+  detach_offered: boolean;
+  leaves: string[];
+  mode: OrbitMode;
+}
+
+export interface OrbitShown {
+  mode: OrbitMode;
+  digest: string;
+  detach: boolean;
+  line: string;
+}
+
+export type OrbitTimelineLine =
+  | { kind: "raw"; value: string }
+  | {
+      kind: "entry";
+      value: {
+        key: string;
+        at: number;
+        time: string;
+        event: string;
+        category: string;
+        kind: string;
+        text: string;
+        event_id: number | null;
+        data: unknown;
+      };
+    };
+
+export interface OrbitVerifyView {
+  verdict: "pass" | "fail" | "incomplete" | "no_verdict";
+  sentence: string;
+  tree_hash: string | null;
+  reasons: string[];
+}
+
+export interface OrbitRunView {
+  task_id: string;
+  run_id: string;
+  mode: OrbitMode;
+  state: string | null;
+  pill: "running" | "waiting_on_you" | "paused" | "failed";
+  open_questions: string[];
+  cost_usd: number | null;
+  problem: string | null;
+  live: boolean;
+  resume_offered: boolean;
+  verify: OrbitVerifyView | null;
+}
+
+export interface OrbitReportView {
+  run_id: string;
+  sub: string;
+  note: string;
+  matched: { criterion_id: string; text: string; status: string; artifacts: number }[];
+  own: number;
+  range: string | null;
+  problem: string | null;
+}
+
+export const orbitDoctor = () => invoke<OrbitDoctorView>("orbit_doctor");
+export const orbitInit = () => invoke<OrbitInitView>("orbit_init");
+export const orbitPreview = (taskId: string, mode: OrbitMode, detach: boolean) =>
+  invoke<OrbitSheet>("orbit_preview", { taskId, mode, detach });
+export const orbitLaunch = (taskId: string, shown: OrbitShown) =>
+  invoke<{ run_id: string }>("orbit_launch", { taskId, shown });
+export const orbitResume = (taskId: string) => invoke<void>("orbit_resume", { taskId });
+export const orbitRefresh = (taskId: string) => invoke<OrbitRunView>("orbit_refresh", { taskId });
+export const orbitRuns = () => invoke<OrbitRunView[]>("orbit_runs");
+export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_report", { taskId });
+export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
+
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
-export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head });
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride });
 
 // -------------------------------------------------------------- insights (spec 011)
 

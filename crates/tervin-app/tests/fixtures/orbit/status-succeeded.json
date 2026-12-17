@@ -1,0 +1,2 @@
+# orbit 0.5.0 source at 76b34cf, NOT recorded: written from the types because only a person starts a run; src/cli/commands/status.ts, orbit status --json with one SUCCEEDED run
+{"runs":[{"id":"orb-20261217-044000-a1b2c3","state":"SUCCEEDED","paused":false,"cancel_requested":false,"mode":"supervised","goal":"Cache the reader","created_at":1797478800000,"last_progress_at":1797478903000}],"controllers":[]}

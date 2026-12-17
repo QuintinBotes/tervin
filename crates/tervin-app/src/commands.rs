@@ -2450,12 +2450,12 @@ pub fn review_diff(
     let Some((repo, within)) = review_scope(git, dir)? else {
         return Ok(Vec::new());
     };
-    // An untracked file is uncommitted, and every one of `git diff`'s three modes is
+    // An untracked file is uncommitted, and every one of `git diff`'s working-tree modes is
     // blind to it — so the two scopes that claim to cover uncommitted work say so
     // with the files in them. `Staged` is left alone: a file in the index is tracked
     // by definition, and adding untracked ones there would make the scope a lie in
-    // the other direction.
-    let untracked = !matches!(mode, DiffMode::Staged);
+    // the other direction. A range is two commits and holds nothing uncommitted.
+    let untracked = matches!(mode, DiffMode::Unstaged | DiffMode::WorkingTree);
     match path {
         Some(p) => {
             within_scope(&within, &p)?;
@@ -2567,6 +2567,12 @@ pub async fn git_apply_hunks(
     cached: bool,
     root: Option<String>,
 ) -> Result<()> {
+    if matches!(mode, DiffMode::Range { .. }) {
+        return Err(CommandError::new(
+            "range_read_only",
+            "Changes between two commits cannot be staged or discarded.",
+        ));
+    }
     let git = state.git.clone();
     let project = state.project_root();
     let threads = state.thread_worktrees();
@@ -2581,7 +2587,7 @@ pub async fn git_apply_hunks(
         };
         within_scope(&within, &path)?;
         let diff = git
-            .diff_file(&repo, mode, &path)
+            .diff_file(&repo, mode.clone(), &path)
             .map_err(CommandError::from)?
             .ok_or_else(|| CommandError::new("no_diff", "That file has no diff any more."))?;
         let selected = diff.select(&hunks).ok_or_else(|| {
@@ -3621,6 +3627,12 @@ pub async fn review_deletions(
     mode: DiffMode,
 ) -> Result<crate::deletions::Checked> {
     use crate::deletions::{Change, Checked, MOST_REMOVED, WITHIN};
+    if matches!(mode, DiffMode::Range { .. }) {
+        return Err(CommandError::new(
+            "range_read_only",
+            "The deletion check needs a working tree or index diff.",
+        ));
+    }
     let git = state.git.clone();
     let project = state.project_root();
     let threads = state.thread_worktrees();
@@ -3637,7 +3649,7 @@ pub async fn review_deletions(
         within_scope(&within, &path)?;
         // The diff Review draws, in the same mode, so a line here is a line there.
         let Some(diff) = git
-            .diff_file(&repo, mode, &path)
+            .diff_file(&repo, mode.clone(), &path)
             .map_err(CommandError::from)?
         else {
             return Ok(None);

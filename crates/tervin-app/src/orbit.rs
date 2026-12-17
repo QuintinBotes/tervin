@@ -461,6 +461,1494 @@ pub fn config_digest(bytes: &[u8]) -> String {
         .collect()
 }
 
+// ----------------------------------------------------------------------- transport
+
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
+use std::fs;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Arc, LazyLock};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use block_engine::run::{Actor, Gate, Run};
+use parking_lot::Mutex;
+use tervin_core::{binaries, paths, RunId, TaskId, Timestamp};
+use tervin_work::{MoveActor, TaskStatus};
+
+use crate::commands::{blocking, CommandError, Result as CommandResult};
+use crate::work::{project_key, task_row};
+
+// A report can include every criterion and artifact. As for gh, a larger answer needs
+// another reader. For a stream the bound applies to each line, never to the whole run.
+const MAX_ANSWER: u64 = 4 * 1024 * 1024;
+// A local read should be brief. Verify can run the project's checks, so it gets the
+// same half hour as a project check. Neither bound limits the work of a run.
+const READ: Duration = Duration::from_secs(30);
+const VERIFY: Duration = Duration::from_secs(30 * 60);
+// A foreground run can take hours, but Orbit owes its identity in the first minute.
+const START: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug)]
+pub struct Orbit {
+    program: PathBuf,
+    search: OsString,
+}
+
+impl Orbit {
+    pub fn find() -> Result<Self, String> {
+        Self::of(&binaries::locate("orbit"))
+    }
+
+    pub fn of(located: &binaries::Located) -> Result<Self, String> {
+        let program = located.path().filter(|p| p.is_absolute()).ok_or_else(|| {
+            located
+                .note("orbit")
+                .unwrap_or_else(|| "The Orbit binary Tervin found has a relative path.".into())
+        })?;
+        // A script has to find node even in a window opened from the Dock.
+        let dirs = binaries::search_dirs();
+        Ok(Self {
+            program: program.to_path_buf(),
+            search: std::env::join_paths(dirs.iter().filter(|d| d.is_absolute()))
+                .map_err(|e| e.to_string())?,
+        })
+    }
+
+    fn command(&self, root: &Path, args: &[String]) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .args(args)
+            .current_dir(root)
+            .env("PATH", &self.search)
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+}
+
+/// Tervin Rules' answer to a command a person pressed for.
+pub type Permit = Arc<dyn Fn(&str) -> CommandResult<Gate> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Host {
+    pub orbit: Result<Orbit, String>,
+    pub board: Arc<tervin_work::Store>,
+    pub store: Arc<block_engine::Store>,
+    pub root: PathBuf,
+    pub dir: PathBuf,
+    pub permit: Permit,
+    pub changed: Arc<dyn Fn() + Send + Sync>,
+}
+
+struct Answer {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+fn problem(why: impl std::fmt::Display) -> CommandError {
+    CommandError::new("orbit", why)
+}
+
+fn no_pipes() -> CommandError {
+    problem("Orbit started without its pipes.")
+}
+
+impl Answer {
+    fn success(self, version: &str) -> CommandResult<String> {
+        if let Some(why) = usage_sentence(self.code, version) {
+            return Err(problem(why));
+        }
+        if self.code != Some(0) {
+            return Err(problem(format!(
+                "Orbit {}. {}",
+                self.code.map_or_else(
+                    || "stopped without an exit code".into(),
+                    |code| format!("exited {code}")
+                ),
+                self.stderr.trim()
+            )));
+        }
+        Ok(self.stdout)
+    }
+}
+
+impl Host {
+    fn binary(&self) -> CommandResult<&Orbit> {
+        self.orbit
+            .as_ref()
+            .map_err(|why| CommandError::new("orbit_absent", why))
+    }
+
+    fn args(&self, words: &[&str], flags: &[&str]) -> Vec<String> {
+        let root = self.root.display().to_string();
+        words
+            .iter()
+            .copied()
+            .chain(["--repo", &root])
+            .chain(flags.iter().copied())
+            .chain(["--json"])
+            .map(String::from)
+            .collect()
+    }
+
+    async fn off_thread<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Host) -> CommandResult<T> + Send + 'static,
+    ) -> CommandResult<T> {
+        let host = self.clone();
+        blocking(move || f(&host)).await
+    }
+
+    async fn ask(&self, args: &[String]) -> CommandResult<Answer> {
+        use tokio::io::AsyncReadExt;
+        async fn read(pipe: impl tokio::io::AsyncRead + Unpin) -> CommandResult<String> {
+            let mut bytes = Vec::new();
+            pipe.take(MAX_ANSWER + 1).read_to_end(&mut bytes).await?;
+            if bytes.len() as u64 > MAX_ANSWER {
+                return Err(problem("Orbit printed more than Tervin reads."));
+            }
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
+        }
+        let limit = if args[0] == "verify" { VERIFY } else { READ };
+        let command = self.binary()?.command(&self.root, args);
+        let mut child = tokio::process::Command::from(command)
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| problem(format!("Orbit could not start: {e}")))?;
+        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+            return Err(no_pipes());
+        };
+        let talk = async {
+            let (stdout, stderr, status) = tokio::join!(read(stdout), read(stderr), child.wait());
+            Ok(Answer {
+                code: status?.code(),
+                stdout: stdout?,
+                stderr: stderr?,
+            })
+        };
+        tokio::time::timeout(limit, talk)
+            .await
+            .map_err(|_| problem(format!("Orbit did not answer in {} s.", limit.as_secs())))?
+    }
+
+    async fn version(&self) -> CommandResult<String> {
+        let answer = self.ask(&["--version".into()]).await?;
+        let version = answer.stdout.trim().to_owned();
+        answer.success(&version)?;
+        Ok(version)
+    }
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct DoctorView {
+    pub version: Option<String>,
+    pub ok: Option<bool>,
+    pub checks: Vec<DoctorCheck>,
+    pub failing: Vec<DoctorCheck>,
+    pub problem: Option<String>,
+}
+
+pub async fn doctor(host: &Host) -> DoctorView {
+    let mut view = DoctorView::default();
+    let read = async {
+        let version = host.version().await?;
+        view.version = Some(version.clone());
+        let answer = host.ask(&host.args(&["doctor"], &[])).await?;
+        // Exit 1 is the doctor answering that a check needs attention.
+        let text = if answer.code == Some(1) {
+            answer.stdout
+        } else {
+            answer.success(&version)?
+        };
+        parse_doctor(&text).map_err(problem)
+    };
+    match read.await {
+        Ok(reply) => {
+            view.ok = Some(reply.ok);
+            view.failing = reply.failing().into_iter().cloned().collect();
+            view.checks = reply.checks;
+        }
+        Err(e) => view.problem = Some(e.message),
+    }
+    view
+}
+
+#[derive(Debug, Serialize)]
+pub struct InitView {
+    pub config: String,
+    pub exclude: String,
+    pub added: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+pub async fn init(host: &Host) -> CommandResult<InitView> {
+    #[derive(Deserialize)]
+    struct File {
+        path: String,
+        #[serde(default)]
+        added: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        config: File,
+        exclude: File,
+        warnings: Vec<String>,
+    }
+
+    host.binary()?;
+    let args = host.args(&["init"], &[]);
+    let line = format!("orbit {}", args.join(" "));
+    host.off_thread(move |h| (h.permit)(&line)).await?;
+    let answer = host.ask(&args).await?;
+    let version = if answer.code == Some(2) {
+        host.version().await?
+    } else {
+        String::new()
+    };
+    let reply: Reply = serde_json::from_str(&answer.success(&version)?)?;
+    Ok(InitView {
+        config: reply.config.path,
+        exclude: reply.exclude.path,
+        added: reply.exclude.added,
+        warnings: reply.warnings,
+    })
+}
+
+// ------------------------------------------------------------------------- consent
+
+#[derive(Debug, Serialize)]
+pub struct SheetCheck {
+    pub name: String,
+    pub command: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Sheet {
+    pub goal: String,
+    pub spec_path: Option<String>,
+    pub argv: Vec<String>,
+    pub line: String,
+    pub checks: Vec<SheetCheck>,
+    pub install_command: Option<String>,
+    pub codex_eligible: Option<bool>,
+    pub codex: String,
+    pub digest: String,
+    pub detach_offered: bool,
+    pub leaves: Vec<String>,
+    pub mode: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shown {
+    pub mode: String,
+    pub digest: String,
+    pub detach: bool,
+    pub line: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Launched {
+    pub run_id: String,
+}
+
+#[derive(Deserialize)]
+struct Config {
+    #[serde(default)]
+    checks: BTreeMap<String, Check>,
+    dependencies: Option<Dependencies>,
+    providers: Option<Providers>,
+}
+
+#[derive(Deserialize)]
+struct Check {
+    command: CheckCommand,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CheckCommand {
+    Argv(Vec<String>),
+    Shell(String),
+}
+
+#[derive(Deserialize)]
+struct Dependencies {
+    install_command: Option<Vec<String>>,
+}
+#[derive(Deserialize)]
+struct Providers {
+    codex: Option<Codex>,
+}
+#[derive(Deserialize)]
+struct Codex {
+    data_policy_eligible: Option<bool>,
+}
+
+fn config_bytes(root: &Path) -> CommandResult<Vec<u8>> {
+    // Both names can come from a clone. Hold the directory and refuse a link or FIFO
+    // before ever treating a command from this file as something a person can consent to.
+    let read = || -> io::Result<Vec<u8>> {
+        let dir = paths::CheckedDir::open(root, &root.join(".orbit"))?;
+        let file = dir.open_file("config.yaml".as_ref())?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other("expected a regular file"));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_ANSWER + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_ANSWER {
+            return Err(io::Error::other("the file is too large to show"));
+        }
+        Ok(bytes)
+    };
+    read().map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => CommandError::new(
+            "orbit_no_config",
+            "There is no .orbit/config.yaml. “Initialise Orbit here” runs orbit init to write \
+             .orbit/config.yaml and update .git/info/exclude.",
+        ),
+        _ => unreadable(e),
+    })
+}
+
+fn unreadable(e: impl std::fmt::Display) -> CommandError {
+    CommandError::new(
+        "orbit_config_unreadable",
+        format!("Tervin cannot read .orbit/config.yaml: {e}"),
+    )
+}
+
+fn goal(host: &Host, id: &TaskId) -> CommandResult<(String, Option<String>)> {
+    let task = task_row(&host.board, &project_key(&host.root), id)?;
+    let spec = task
+        .spec_id
+        .as_ref()
+        .map(|id| host.board.spec(id))
+        .transpose()?
+        .flatten()
+        .filter(|s| s.project_root == task.project_root)
+        .map(|s| format!(".tervin/specs/{}.md", s.slug));
+    let mut goal = format!("{}: {}\n\n", task.key, task.title);
+    if !task.body.is_empty() {
+        goal.push_str(&task.body);
+        goal.push_str("\n\n");
+    }
+    goal.push_str("Criteria:");
+    for criterion in host.board.criteria(id)? {
+        goal.push_str(&format!("\n- {}", criterion.text));
+    }
+    goal.push_str(&format!("\n\nSpec: {}", spec.as_deref().unwrap_or("none")));
+    if goal.contains('\0') {
+        return Err(problem(
+            "Orbit's goal contains a NUL and cannot be recorded.",
+        ));
+    }
+    Ok((goal, spec))
+}
+
+pub async fn preview(host: &Host, id: &TaskId, mode: &str, detach: bool) -> CommandResult<Sheet> {
+    host.binary()?;
+    if !matches!(mode, "supervised" | "autonomous") {
+        return Err(CommandError::new(
+            "orbit_mode",
+            "Choose supervised or autonomous for Orbit.",
+        ));
+    }
+    let id = id.clone();
+    let (digest, config, (goal, spec_path)) = host
+        .off_thread(move |host| {
+            let bytes = config_bytes(&host.root)?;
+            let config: Config = serde_norway::from_slice(&bytes).map_err(unreadable)?;
+            Ok((config_digest(&bytes), config, goal(host, &id)?))
+        })
+        .await?;
+    let checks = config
+        .checks
+        .into_iter()
+        .map(|(name, check)| SheetCheck {
+            name,
+            command: match check.command {
+                CheckCommand::Shell(text) => text,
+                CheckCommand::Argv(argv) => argv.join(" "),
+            },
+        })
+        .collect();
+    let install_command = config
+        .dependencies
+        .and_then(|d| d.install_command)
+        .map(|a| a.join(" "));
+    let codex_eligible = config
+        .providers
+        .and_then(|p| p.codex)
+        .and_then(|c| c.data_policy_eligible);
+    let codex = if codex_eligible == Some(true) {
+        "Codex reviews and receives sanitized code and diffs because .orbit/config.yaml sets providers.codex.data_policy_eligible: true."
+    } else {
+        "Nothing goes to Codex because .orbit/config.yaml does not set providers.codex.data_policy_eligible: true."
+    };
+    let leaves = vec![
+        "The goal and the repository go to Claude through Orbit's workers; to Codex only if .orbit/config.yaml sets providers.codex.data_policy_eligible: true.".into(),
+        codex.into(),
+        "Orbit runs the checks and install command above on this machine.".into(),
+        "Orbit's own gap G39: its live demo has run only in part against real providers.".into(),
+    ];
+    let detach_offered = host
+        .ask(&host.args(&["service", "status"], &[]))
+        .await
+        .is_ok_and(|a| a.code == Some(0));
+    let attachment = if detach && detach_offered {
+        "--detach"
+    } else {
+        "--foreground"
+    };
+    let argv = host.args(&["run", "--goal", "-"], &["--mode", mode, attachment]);
+    Ok(Sheet {
+        goal,
+        spec_path,
+        line: format!("orbit {}", argv.join(" ")),
+        argv,
+        checks,
+        install_command,
+        codex_eligible,
+        codex: codex.into(),
+        digest,
+        detach_offered,
+        leaves,
+        mode: mode.into(),
+    })
+}
+
+// ------------------------------------------------------------- the local record
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyView {
+    pub verdict: VerifyVerdict,
+    pub sentence: String,
+    pub tree_hash: Option<String>,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunView {
+    pub task_id: TaskId,
+    pub run_id: String,
+    pub mode: String,
+    pub state: Option<String>,
+    pub pill: Pill,
+    pub open_questions: Vec<String>,
+    pub cost_usd: Option<f64>,
+    pub problem: Option<String>,
+    pub live: bool,
+    pub resume_offered: bool,
+    pub verify: Option<VerifyView>,
+}
+
+// Once a child ends its permanent record is the ledger's. Only the latest child
+// needs to survive here, including its row id in case the window closes after append.
+#[derive(Serialize, Deserialize)]
+struct Attempt {
+    row: RunId,
+    started_at: Timestamp,
+    line: String,
+    goal: Option<String>,
+    gate: Gate,
+    ended: bool,
+}
+
+impl Attempt {
+    fn new(line: String, goal: Option<String>, gate: Gate) -> Self {
+        Self {
+            row: RunId::new(),
+            started_at: tervin_core::now(),
+            line,
+            goal,
+            gate,
+            ended: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    root: PathBuf,
+    task_id: TaskId,
+    run_id: String,
+    mode: String,
+    version: String,
+    created_at: Timestamp,
+    child: Attempt,
+    state: Option<String>,
+    open_questions: Vec<String>,
+    cost_usd: Option<f64>,
+    problem: Option<String>,
+    verify: Option<VerifyView>,
+}
+
+fn record_path(dir: &Path, id: &str) -> CommandResult<PathBuf> {
+    // The same id will also be a positional argument to Orbit.
+    if !is_run_id(id) || id.starts_with('-') {
+        return Err(problem("Orbit gave a run id Tervin cannot use."));
+    }
+    Ok(dir.join(format!("{id}.json")))
+}
+
+impl Record {
+    fn read(dir: &Path, id: &str) -> CommandResult<Self> {
+        let path = record_path(dir, id)?;
+        let held = paths::CheckedDir::open(dir.parent().unwrap_or(dir), dir)?;
+        let file = held.open_file(format!("{id}.json").as_ref())?;
+        if !file.metadata()?.is_file() {
+            return Err(problem(format!(
+                "{} is not an Orbit record.",
+                path.display()
+            )));
+        }
+        let record: Self = serde_json::from_reader(BufReader::new(file))?;
+        if record.run_id != id {
+            return Err(problem(format!(
+                "Orbit record {} names another run.",
+                path.display()
+            )));
+        }
+        Ok(record)
+    }
+
+    fn save(&self, dir: &Path) -> CommandResult<()> {
+        let path = record_path(dir, &self.run_id)?;
+        paths::write_private_within(
+            dir.parent().unwrap_or(dir),
+            &path,
+            serde_json::to_vec(self)?,
+        )?;
+        Ok(())
+    }
+
+    fn view(self, host: &Host) -> RunView {
+        let live = LIVE
+            .lock()
+            .get(&(host.dir.clone(), self.task_id.clone()))
+            .is_some_and(|id| id == &self.run_id);
+        let state = self.state.as_deref().unwrap_or("CREATED");
+        let resume_offered = !live && state == "BLOCKED" && self.open_questions.is_empty();
+        RunView {
+            pill: pill(state, self.open_questions.len()),
+            live,
+            resume_offered,
+            task_id: self.task_id,
+            run_id: self.run_id,
+            mode: self.mode,
+            state: self.state,
+            open_questions: self.open_questions,
+            cost_usd: self.cost_usd,
+            problem: self.problem,
+            verify: self.verify,
+        }
+    }
+}
+
+fn records(dir: &Path) -> CommandResult<Vec<Record>> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        other => other?,
+    };
+    let mut records = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        if let Some(id) = name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".json"))
+            .filter(|id| is_run_id(id) && !id.starts_with('-'))
+        {
+            // One damaged file must not hide every other run, nor stop every Approve
+            // that reads this directory.
+            match Record::read(dir, id) {
+                Ok(record) => records.push(record),
+                Err(e) => tracing::warn!("Skipped Orbit record {id}: {}", e.message),
+            }
+        }
+    }
+    records.sort_by_key(|r| std::cmp::Reverse(r.created_at));
+    Ok(records)
+}
+
+pub fn runs(host: &Host) -> CommandResult<Vec<RunView>> {
+    Ok(records(&host.dir)?
+        .into_iter()
+        .filter(|r| r.root == host.root)
+        .map(|r| r.view(host))
+        .collect())
+}
+
+// Even looking up Orbit can start a login shell. A project with no interrupted
+// child needs neither that lookup nor a status read at startup.
+pub(crate) fn needs_reconcile(root: &Path) -> bool {
+    match records(&paths::data_dir().join("orbit")) {
+        Ok(records) => records.iter().any(|r| r.root == root && !r.child.ended),
+        Err(e) => {
+            tracing::warn!("Could not read Orbit records: {}", e.message);
+            false
+        }
+    }
+}
+
+impl Host {
+    async fn newest(&self, id: &TaskId) -> CommandResult<Record> {
+        let id = id.clone();
+        self.off_thread(move |host| {
+            task_row(&host.board, &project_key(&host.root), &id)?;
+            records(&host.dir)?
+                .into_iter()
+                .find(|r| r.root == host.root && r.task_id == id)
+                .ok_or_else(|| CommandError::new("orbit_no_run", "This Task has no Orbit run."))
+        })
+        .await
+    }
+
+    // The follower and the child can finish in either order. Never write a copy
+    // held across a CLI call over what the other learned in the meantime.
+    fn edit(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Record) -> CommandResult<()>,
+    ) -> CommandResult<Record> {
+        let record = {
+            let _lock = WRITER.lock();
+            let mut r = Record::read(&self.dir, id)?;
+            if r.root != self.root {
+                return Err(problem("This Orbit run belongs to another project."));
+            }
+            change(&mut r)?;
+            r.save(&self.dir)?;
+            r
+        };
+        (self.changed)();
+        Ok(record)
+    }
+
+    fn trouble(&self, id: &str, e: CommandError) {
+        let result = self.edit(id, |r| {
+            r.problem = Some(e.message);
+            Ok(())
+        });
+        if let Err(e) = result {
+            tracing::warn!("Could not update Orbit run {id}: {}", e.message);
+        }
+    }
+}
+
+static WRITER: Mutex<()> = Mutex::new(());
+// A second press can arrive before Orbit has even given the first one an id.
+// The directory scopes both registries to the store that owns the record.
+static LIVE: LazyLock<Mutex<HashMap<(PathBuf, TaskId), String>>> = LazyLock::new(Mutex::default);
+static THREADS: LazyLock<Mutex<HashMap<String, Vec<JoinHandle<()>>>>> =
+    LazyLock::new(Mutex::default);
+
+struct Claim {
+    key: (PathBuf, TaskId),
+    changed: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Claim {
+    fn take(host: &Host, task: &TaskId, id: &str) -> CommandResult<Self> {
+        let key = (host.dir.clone(), task.clone());
+        let mut live = LIVE.lock();
+        if live.contains_key(&key) {
+            return Err(CommandError::new(
+                "orbit_running",
+                "Orbit is already running for this Task.",
+            ));
+        }
+        live.insert(key.clone(), id.into());
+        Ok(Self {
+            key,
+            changed: host.changed.clone(),
+        })
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        LIVE.lock().remove(&self.key);
+        (self.changed)();
+    }
+}
+
+fn thread_key(host: &Host, id: &str) -> String {
+    format!("{}:{id}", host.dir.display())
+}
+
+pub fn settle(host: &Host, id: &str) {
+    let threads = THREADS
+        .lock()
+        .remove(&thread_key(host, id))
+        .unwrap_or_default();
+    for handle in threads {
+        if handle.join().is_err() {
+            tracing::warn!("A supervisor for Orbit run {id} stopped unexpectedly.");
+        }
+    }
+}
+
+fn seal(host: &Host, id: &str, exit_code: Option<i32>) -> CommandResult<()> {
+    host.edit(id, |record| {
+        let child = &mut record.child;
+        if child.ended {
+            return Ok(());
+        }
+        let mut intent = child.line.clone();
+        if let Some(goal) = &child.goal {
+            intent.push_str(&format!("\n\nGoal:\n{goal}"));
+        }
+        intent.push_str(&format!("\nTimeline: {id}.ndjson"));
+        let root = host.root.display().to_string();
+        if host.store.get_run(&child.row)?.is_none() {
+            host.store.append_run(&Run {
+                id: child.row.clone(),
+                parent_id: None,
+                actor: Actor::External {
+                    tool: "orbit".into(),
+                },
+                intent,
+                cwd: root.clone(),
+                repo_root: Some(root),
+                worktree: None,
+                branch: None,
+                started_at: child.started_at,
+                ended_at: tervin_core::now(),
+                exit_code,
+                outcome: outcome_for_exit(exit_code),
+                gate: child.gate,
+                thread_id: None,
+                block_id: None,
+                cost_json: None,
+                task_id: Some(record.task_id.clone()),
+                spec_hash: None,
+                role_id: None,
+                role_name: None,
+            })?;
+        }
+        child.ended = true;
+        if let Some(why) = usage_sentence(exit_code, &record.version) {
+            record.problem = Some(why);
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[doc(hidden)]
+pub fn forget_end(host: &Host, id: &str) -> CommandResult<()> {
+    host.edit(id, |record| {
+        // Model a child for which no row was ever written.
+        record.child.row = RunId::new();
+        record.child.ended = false;
+        Ok(())
+    })
+    .map(drop)
+}
+
+// ------------------------------------------------------------- launch and resume
+
+fn changed_config() -> CommandError {
+    CommandError::new(
+        "orbit_config_changed",
+        ".orbit/config.yaml changed. Read the Orbit sheet again.",
+    )
+}
+
+fn start_card(host: &Host, task: &TaskId, line: &str) -> CommandResult<Gate> {
+    let gate = (host.permit)(line)?;
+    host.board
+        .move_task(
+            task,
+            TaskStatus::InProgress,
+            &MoveActor::Person,
+            None,
+            tervin_core::now(),
+        )
+        .map_err(|e| CommandError::new("illegal_move", e))?;
+    (host.changed)();
+    Ok(gate)
+}
+
+pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandResult<Launched> {
+    let sheet = preview(host, task, &shown.mode, shown.detach).await?;
+    if sheet.digest != shown.digest {
+        return Err(changed_config());
+    }
+    if shown.detach && !sheet.detach_offered {
+        return Err(CommandError::new(
+            "orbit_detach_unavailable",
+            "Orbit's service is unavailable. Choose a foreground run.",
+        ));
+    }
+    if sheet.line != shown.line {
+        return Err(CommandError::new(
+            "orbit_line_changed",
+            "The Orbit command changed. Read the sheet again.",
+        ));
+    }
+    let claim = Claim::take(host, task, "")?;
+    let gate = host
+        .off_thread({
+            let line = sheet.line.clone();
+            let task = task.clone();
+            move |h| start_card(h, &task, &line)
+        })
+        .await?;
+    let version = host.version().await?;
+    let (host, task, detach) = (host.clone(), task.clone(), shown.detach);
+    blocking(move || {
+        // Rules and even --version can take time. Orbit reads the file again at launch.
+        if config_digest(&config_bytes(&host.root)?) != sheet.digest {
+            return Err(changed_config());
+        }
+        let attempt = Attempt::new(sheet.line, Some(sheet.goal), gate);
+        let mut process = Process::spawn(&host, &sheet.argv, attempt.goal.clone())?;
+        let (run_id, state) = process.started(detach, &version)?;
+        let record = Record {
+            root: host.root.clone(),
+            task_id: task,
+            run_id: run_id.clone(),
+            mode: sheet.mode,
+            version,
+            created_at: attempt.started_at,
+            child: attempt,
+            state,
+            open_questions: Vec::new(),
+            cost_usd: None,
+            problem: None,
+            verify: None,
+        };
+        supervise(host, record, claim, process, true)?;
+        Ok(Launched { run_id })
+    })
+    .await
+}
+
+pub async fn resume(host: &Arc<Host>, task: &TaskId) -> CommandResult<()> {
+    host.binary()?;
+    let record = host.newest(task).await?;
+    // The person can answer outside Tervin. Only Orbit can say what is still open.
+    let mut record = refresh_questions(host, &record).await?;
+    if !record.open_questions.is_empty() {
+        return Err(CommandError::new(
+            "orbit_open_questions",
+            "Answer Orbit's open questions before resuming.",
+        ));
+    }
+    let claim = Claim::take(host, task, &record.run_id)?;
+    if !record.child.ended {
+        return Err(problem(
+            "Orbit's previous child has no end in the ledger yet.",
+        ));
+    }
+    let args = host.args(&["resume", &record.run_id], &["--foreground"]);
+    let line = format!("orbit {}", args.join(" "));
+    let host = host.clone();
+    blocking(move || {
+        let gate = start_card(&host, &record.task_id, &line)?;
+        record.child = Attempt::new(line, None, gate);
+        record.problem = None;
+        record.state = None;
+        let process = Process::spawn(&host, &args, None)?;
+        supervise(host, record, claim, process, false)
+    })
+    .await
+}
+
+// A worker can inherit a pipe and keep it open after Orbit exits. Never wait for
+// that worker to hear the child's own exit or to return a startup refusal.
+const DRAIN: Duration = Duration::from_secs(2);
+
+fn stderr(pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut pipe = pipe.take(MAX_ANSWER);
+        let _ = pipe.read_to_end(&mut bytes);
+        let _ = tx.send(String::from_utf8_lossy(&bytes).trim().to_owned());
+        let _ = io::copy(&mut pipe.into_inner(), &mut io::sink());
+    });
+    rx
+}
+
+struct Process {
+    child: Child,
+    errors: mpsc::Receiver<String>,
+    first: mpsc::Receiver<io::Result<String>>,
+}
+
+impl Process {
+    fn spawn(host: &Host, args: &[String], goal: Option<String>) -> CommandResult<Self> {
+        let mut command = host.binary()?.command(&host.root, args);
+        if goal.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|e| CommandError::new("orbit_start", e))?;
+        let (Some(err), Some(out)) = (child.stderr.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(no_pipes());
+        };
+        let errors = stderr(err);
+        let stdin = child.stdin.take();
+        let mut out = BufReader::new(out);
+        let detach = args.iter().any(|a| a == "--detach");
+        let (tx, first) = mpsc::channel();
+        thread::spawn(move || {
+            // The deadline covers a child that never reads stdin too. Closing it is
+            // how Orbit knows the goal is complete.
+            if let (Some(mut input), Some(goal)) = (stdin, goal) {
+                let read = || {
+                    input.write_all(goal.as_bytes())?;
+                    drop(input);
+                    let mut line = String::new();
+                    let mut bounded = out.by_ref().take(MAX_ANSWER + 1);
+                    if detach {
+                        bounded.read_to_string(&mut line)?;
+                    } else {
+                        bounded.read_line(&mut line)?;
+                    }
+                    Ok(line)
+                };
+                let _ = tx.send(read());
+            }
+            // The timeline comes from the follower, but leaving this pipe full
+            // would stop a foreground run before it ever reached an exit.
+            let _ = io::copy(&mut out, &mut io::sink());
+        });
+        Ok(Self {
+            child,
+            errors,
+            first,
+        })
+    }
+
+    fn started(&mut self, detach: bool, version: &str) -> CommandResult<(String, Option<String>)> {
+        let why = match self.first.recv_timeout(START) {
+            Ok(Ok(line)) if line.len() as u64 > MAX_ANSWER => {
+                "Orbit's first answer was too large.".into()
+            }
+            Ok(Ok(line)) => {
+                let started = if detach {
+                    parse_detached(&line).map(|d| (d.run_id, Some(d.state)))
+                } else {
+                    parse_started(&line).map(|s| (s.run_id, None))
+                };
+                if let Some(started) = started {
+                    return Ok(started);
+                }
+                "Orbit did not return a run id.".into()
+            }
+            Ok(Err(e)) => format!("Tervin could not start the Orbit run: {e}."),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                format!("Orbit did not give a run id in {} s.", START.as_secs())
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => "Orbit's startup pipe closed.".into(),
+        };
+        let _ = self.child.kill();
+        let code = self.child.wait().ok().and_then(|s| s.code());
+        let why = usage_sentence(code, version).unwrap_or_else(|| {
+            let error = self.errors.recv_timeout(DRAIN).unwrap_or_default();
+            format!("{why} {error}").trim_end().to_string()
+        });
+        Err(CommandError::new("orbit_start", why))
+    }
+}
+
+// Until the supervisor takes responsibility, an error (including a record that
+// cannot be saved) must not leave the child running on its own.
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn supervise(
+    host: Arc<Host>,
+    mut record: Record,
+    claim: Claim,
+    mut process: Process,
+    new: bool,
+) -> CommandResult<()> {
+    let id = record.run_id.clone();
+    let claim = Arc::new(claim);
+    LIVE.lock().insert(claim.key.clone(), id.clone());
+    {
+        let _lock = WRITER.lock();
+        if new && record_path(&host.dir, &id)?.try_exists()? {
+            return Err(problem("Orbit returned a run id already on file."));
+        }
+        if !new {
+            // Verify may have finished while the person was waiting on Rules.
+            record.verify = Record::read(&host.dir, &id)?.verify;
+        }
+        record.save(&host.dir)?;
+    }
+    (host.changed)();
+    let key = thread_key(&host, &id);
+    let mut threads = THREADS.lock();
+    threads.retain(|_, jobs| jobs.iter().any(|job| !job.is_finished()));
+    let waiter = {
+        let (host, id, claim) = (host.clone(), id.clone(), claim.clone());
+        thread::spawn(move || {
+            let _claim = claim;
+            let code = process.child.wait().ok().and_then(|s| s.code());
+            if let Err(e) = seal(&host, &id, code) {
+                host.trouble(&id, e);
+            }
+        })
+    };
+    let follower = thread::spawn(move || {
+        let _claim = claim;
+        let mut asked = false;
+        if let Err(e) = follow(&host, &record, &mut asked) {
+            host.trouble(&id, e);
+        }
+        tauri::async_runtime::block_on(async {
+            if asked {
+                if let Err(e) = refresh_questions(&host, &record).await {
+                    host.trouble(&id, e);
+                }
+            }
+            if let Err(e) = status(&host, &record, true).await {
+                host.trouble(&id, e);
+            }
+        });
+    });
+    threads.insert(key, vec![waiter, follower]);
+    Ok(())
+}
+
+// --------------------------------------------------------------- Orbit's account
+
+fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
+    let id = &record.run_id;
+    let path = record_path(&host.dir, id)?.with_extension("ndjson");
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(problem("Orbit's timeline cannot be saved here."));
+    }
+    let args = host.args(&["timeline", id], &["--follow"]);
+    let mut child = host.binary()?.command(&host.root, &args).spawn()?;
+    let (Some(err), Some(out)) = (child.stderr.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(no_pipes());
+    };
+    let errors = stderr(err);
+    let mut output = BufReader::new(out);
+    let mut capture = || -> CommandResult<()> {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let n = output
+                .by_ref()
+                .take(MAX_ANSWER + 1)
+                .read_until(b'\n', &mut line)?;
+            if n == 0 {
+                break;
+            }
+            if n as u64 > MAX_ANSWER {
+                return Err(problem("Orbit printed a timeline line too long to read."));
+            }
+            file.write_all(&line)?;
+            if !line.ends_with(b"\n") {
+                file.write_all(b"\n")?;
+            }
+            let text = String::from_utf8_lossy(&line);
+            let TimelineLine::Entry(entry) =
+                parse_timeline_line(text.trim_end_matches(['\r', '\n']))
+            else {
+                continue;
+            };
+            *asked |= entry.category == "question";
+            if entry.category == "cost" {
+                if let Some(cost) = entry.data["cost_usd"].as_f64() {
+                    host.edit(id, |r| {
+                        r.cost_usd = Some(r.cost_usd.unwrap_or_default() + cost);
+                        Ok(())
+                    })?;
+                }
+            } else if entry.event == "state.transition" {
+                if let Some(state) = entry
+                    .text
+                    .split_once(" -> ")
+                    .and_then(|(_, to)| to.split([' ', ':']).next())
+                    .filter(|s| !s.is_empty())
+                {
+                    host.edit(id, |r| {
+                        r.state = Some(state.into());
+                        Ok(())
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    };
+    let result = capture();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let code = child.wait()?.code();
+    result?;
+    if code != Some(0) {
+        let why = usage_sentence(code, &record.version).unwrap_or_else(|| {
+            format!(
+                "Orbit's timeline stopped. {}",
+                errors.recv_timeout(DRAIN).unwrap_or_default()
+            )
+        });
+        return Err(problem(why));
+    }
+    Ok(())
+}
+
+async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<String>> {
+    let args = host.args(&["questions", &record.run_id], &[]);
+    let text = host.ask(&args).await?.success(&record.version)?;
+    Ok(parse_questions(&text)
+        .map_err(problem)?
+        .into_iter()
+        .filter(|q| q.run_id == record.run_id && q.status == "open")
+        .map(|q| q.id)
+        .collect())
+}
+
+async fn refresh_questions(host: &Host, record: &Record) -> CommandResult<Record> {
+    let open = questions(host, record).await?;
+    let id = record.run_id.clone();
+    host.off_thread(move |h| {
+        h.edit(&id, |r| {
+            r.open_questions = open;
+            Ok(())
+        })
+    })
+    .await
+}
+
+fn move_card(host: &Host, task: &TaskId, state: &str) -> CommandResult<()> {
+    let to = match state {
+        "BLOCKED" => TaskStatus::Blocked,
+        "SUCCEEDED" => TaskStatus::InReview,
+        _ => return Ok(()),
+    };
+    let actor = MoveActor::External {
+        tool: "orbit".into(),
+    };
+    let current = task_row(&host.board, &project_key(&host.root), task)?;
+    // Orbit can have resumed while the window was closed. There is no direct
+    // edge from Blocked to Review, and both moves belong to Orbit.
+    if current.status == TaskStatus::Blocked && to == TaskStatus::InReview {
+        host.board.move_task(
+            task,
+            TaskStatus::InProgress,
+            &actor,
+            None,
+            tervin_core::now(),
+        )?;
+    }
+    host.board
+        .move_task(task, to, &actor, None, tervin_core::now())?;
+    Ok(())
+}
+
+async fn status(host: &Host, record: &Record, move_task: bool) -> CommandResult<Record> {
+    #[derive(Deserialize)]
+    struct Status {
+        runs: Vec<State>,
+    }
+    #[derive(Deserialize)]
+    struct State {
+        id: String,
+        state: String,
+    }
+
+    let text = host
+        .ask(&host.args(&["status"], &[]))
+        .await?
+        .success(&record.version)?;
+    let status: Status = serde_json::from_str(&text)?;
+    let run = status
+        .runs
+        .into_iter()
+        .find(|r| r.id == record.run_id)
+        .ok_or_else(|| problem(format!("Orbit status did not include {}.", record.run_id)))?;
+    host.off_thread(move |h| {
+        h.edit(&run.id, |r| {
+            if move_task {
+                if let Err(e) = move_card(h, &r.task_id, &run.state) {
+                    r.problem = Some(e.message);
+                }
+            }
+            r.state = Some(run.state);
+            Ok(())
+        })
+    })
+    .await
+}
+
+pub async fn refresh(host: &Host, task: &TaskId) -> CommandResult<RunView> {
+    let record = host.newest(task).await?;
+    refresh_questions(host, &record).await?;
+    Ok(status(host, &record, false).await?.view(host))
+}
+
+pub fn reconcile(host: &Host) {
+    let records = match records(&host.dir) {
+        Ok(records) => records,
+        Err(e) => {
+            tracing::warn!("Could not read Orbit records: {}", e.message);
+            return;
+        }
+    };
+    for record in records
+        .into_iter()
+        .filter(|r| r.root == host.root && !r.child.ended)
+    {
+        let id = &record.run_id;
+        let Ok(_claim) = Claim::take(host, &record.task_id, id) else {
+            continue;
+        };
+        if let Err(e) = seal(host, id, None) {
+            host.trouble(id, e);
+            continue;
+        }
+        // A caller can already be in a runtime. Wait for the one status read on
+        // its own thread so no executor has to drive itself.
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                if let Err(e) = tauri::async_runtime::block_on(status(host, &record, true)) {
+                    host.trouble(id, e);
+                }
+            });
+        });
+    }
+}
+
+// ----------------------------------------------------------------------- Review
+
+#[derive(Debug, Serialize)]
+pub struct Matched {
+    pub criterion_id: String,
+    pub text: String,
+    pub status: String,
+    pub artifacts: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ReportView {
+    pub run_id: String,
+    pub sub: String,
+    pub note: String,
+    pub matched: Vec<Matched>,
+    pub own: usize,
+    pub range: Option<String>,
+    pub problem: Option<String>,
+}
+
+fn safe_branch(branch: &str) -> bool {
+    !branch.starts_with('-')
+        && !branch.ends_with('.')
+        && branch != "@"
+        && branch != "HEAD"
+        && !branch.contains("..")
+        && !branch.contains("@{")
+        && !branch
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
+        && branch
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
+}
+
+pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
+    let record = host.newest(task).await?;
+    let id = record.run_id;
+    let answer = host.ask(&host.args(&["report", &id], &[])).await?;
+    let mut view = ReportView::default();
+    if answer.code == Some(3) {
+        view.problem = Some(format!("Orbit's report for {id} was not found."));
+        return Ok(view);
+    }
+    if let Some(why) = usage_sentence(answer.code, &record.version) {
+        view.problem = Some(why);
+        return Ok(view);
+    }
+    let report = parse_report(&answer.success(&record.version)?).map_err(problem)?;
+    if report.run_id != id {
+        return Err(problem("Orbit's report names a different run."));
+    }
+    view.run_id = id.clone();
+    let review = report.reviews.first().map_or_else(
+        || "no review".into(),
+        |r| format!("review {} by {}", r.verdict, r.provider),
+    );
+    view.sub = format!(
+        "Orbit run {id}: {}, {}, {review} (as reported)",
+        report.outcome,
+        report.evidence_sentence()
+    );
+    view.note =
+        "Orbit's workers ran outside Tervin's hooks; Tervin held none of their actions.".into();
+    if report
+        .revision
+        .base
+        .as_deref()
+        .is_some_and(git_service::is_object_id)
+        && report
+            .revision
+            .candidate
+            .as_deref()
+            .is_some_and(git_service::is_object_id)
+    {
+        view.range = report.range();
+    }
+    let task = task.clone();
+    host.off_thread(move |host| {
+        let criteria = host.board.criteria(&task)?;
+        for item in report.criteria {
+            if let Some(c) = criteria.iter().find(|c| c.text == item.statement) {
+                view.matched.push(Matched {
+                    criterion_id: c.id.clone(),
+                    text: c.text.clone(),
+                    status: item.status,
+                    artifacts: item.artifacts.len(),
+                });
+            } else {
+                view.own += 1;
+            }
+        }
+        if let Some(branch) = report.revision.branch {
+            if safe_branch(&branch) {
+                // Re-read after the CLI has answered. Updating the Task read before
+                // the call would also write back a title or body since edited.
+                let mut row = task_row(&host.board, &project_key(&host.root), &task)?;
+                if row.branch.as_ref() != Some(&branch) {
+                    row.branch = Some(branch);
+                    row.updated_at = tervin_core::now();
+                    host.board.update_task(&row)?;
+                    (host.changed)();
+                }
+            } else {
+                view.problem = Some(
+                    "Orbit reported an unsafe branch name. The Task's branch is unchanged.".into(),
+                );
+            }
+        }
+        Ok(view)
+    })
+    .await
+}
+
+impl VerifyVerdict {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Pass => "PASS",
+            Self::Fail => "FAIL",
+            Self::Incomplete => "INCOMPLETE",
+            Self::NoVerdict => "NO VERDICT",
+        }
+    }
+}
+
+pub async fn verify(host: &Host, task: &TaskId) -> CommandResult<VerifyView> {
+    host.binary()?;
+    let record = host.newest(task).await?;
+    let id = record.run_id;
+    let args = host.args(&["verify", &id], &[]);
+    let line = format!("orbit {}", args.join(" "));
+    host.off_thread(move |h| (h.permit)(&line)).await?;
+    let answer = host.ask(&args).await?;
+    let verdict = verify_verdict(answer.code);
+    let mut reasons = Vec::new();
+    let mut tree_hash = None;
+    let sentence = if let Some(why) = usage_sentence(answer.code, &record.version) {
+        why
+    } else {
+        match parse_verify(&answer.stdout) {
+            Ok(reply) if reply.run_id == id => {
+                tree_hash = Some(reply.tree_hash);
+                reasons = reply.fail_reasons;
+                reasons.extend(reply.incomplete_reasons);
+            }
+            Ok(_) => return Err(problem("Orbit verify named a different run.")),
+            Err(why) if verdict == VerifyVerdict::Pass => return Err(problem(why)),
+            Err(why) => {
+                reasons.push(why);
+                if !answer.stderr.is_empty() {
+                    reasons.push(answer.stderr);
+                }
+            }
+        }
+        format!(
+            "Orbit verify: {} on {}, as reported by orbit",
+            verdict.word(),
+            tree_hash.as_deref().unwrap_or("an unknown tree")
+        )
+    };
+    let view = VerifyView {
+        verdict,
+        sentence,
+        tree_hash,
+        reasons,
+    };
+    host.off_thread(move |h| {
+        h.edit(&id, |r| {
+            r.verify = Some(view.clone());
+            Ok(())
+        })?;
+        Ok(view)
+    })
+    .await
+}
+
+pub fn approval(dir: &Path, task: &TaskId, reason: Option<&str>) -> CommandResult<Option<String>> {
+    let Some(verify) = records(dir)?
+        .into_iter()
+        .find(|r| r.task_id == *task)
+        .and_then(|r| r.verify)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        verify.verdict,
+        VerifyVerdict::Fail | VerifyVerdict::Incomplete
+    ) {
+        return Ok(None);
+    }
+    if let Some(reason) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(Some(format!(
+            "{}. Override reason: {reason}",
+            verify.sentence
+        )));
+    }
+    Err(CommandError::new(
+        "orbit_verify_refuses",
+        format!(
+            "{}.\n{}\nApprove needs a reason to override this Orbit verdict.",
+            verify.sentence,
+            verify.reasons.join("\n")
+        ),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,10 +2002,10 @@ mod tests {
         assert_eq!(entry.key, "u1");
         assert_eq!(entry.at, 1797478802000);
         assert_eq!(entry.time, "2026-12-17T04:40:02.000Z");
-        assert_eq!(entry.event, "usage");
+        assert_eq!(entry.event, "usage.recorded");
         assert_eq!(entry.category, "cost");
         assert_eq!(entry.kind, "usage");
-        assert_eq!(entry.text, "implementer spent 0.42 USD");
+        assert_eq!(entry.text, "w-1 claude/claude-opus-5-5 spent $0.42");
         assert_eq!(entry.event_id, None);
         assert_eq!(entry.data["cost_usd"], 0.42);
         assert!(known_category(&entry.category));

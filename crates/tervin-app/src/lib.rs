@@ -1098,6 +1098,7 @@ pub fn run() -> anyhow::Result<()> {
     let banner_state = Arc::clone(&state);
     let menu_bar_state = Arc::clone(&state);
     let task_state = Arc::clone(&state);
+    let orbit_state = Arc::clone(&state);
     let supervisor_state = Arc::clone(&state);
     let link_state = Arc::clone(&state);
     let services_state = Arc::clone(&state);
@@ -1217,6 +1218,14 @@ pub fn run() -> anyhow::Result<()> {
                 // the config watcher's emit is: the only failure this can have is that
                 // there is nothing left to tell.
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
+            });
+
+            let orbit_handle = handle.clone();
+            std::thread::spawn(move || {
+                if orbit::needs_reconcile(&orbit_state.project_root()) {
+                    let host = work::orbit_host(orbit_state, orbit_handle);
+                    orbit::reconcile(&host);
+                }
             });
 
             // Ask in one workspace only. Stop or expiry withdraws the same sheet
@@ -1429,6 +1438,15 @@ pub fn run() -> anyhow::Result<()> {
             work::run_list,
             work::run_trace,
             work::run_trace_markdown,
+            work::orbit_doctor,
+            work::orbit_init,
+            work::orbit_preview,
+            work::orbit_launch,
+            work::orbit_resume,
+            work::orbit_refresh,
+            work::orbit_runs,
+            work::orbit_report,
+            work::orbit_verify,
             work::pr_compose,
             work::pr_status,
             work::pr_create,

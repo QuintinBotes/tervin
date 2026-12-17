@@ -301,6 +301,7 @@
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
 use crate::commands::{blocking, CommandError, Expected, Result};
+use crate::orbit;
 use crate::pull_request::{
     CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
 };
@@ -866,6 +867,8 @@ pub struct Trace {
     pub event_limit_reached: bool,
     /// Row existence, not whether this build can decode the Thread's metadata.
     pub thread_present: bool,
+    /// The seal covers the name in the intent. The file is Orbit's own report.
+    pub reported: Option<Vec<orbit::TimelineLine>>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -911,6 +914,43 @@ pub fn list_runs(
 }
 
 pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> Result<Trace> {
+    read_run_trace_in(store, id, &tervin_core::paths::data_dir().join("orbit"))
+}
+
+fn reported_timeline(run: &block_engine::run::Run, dir: &Path) -> Option<Vec<orbit::TimelineLine>> {
+    use std::io::Read;
+    // Two full CLI answers fit in a trace. A run can last hours and the same
+    // assembly crosses IPC and is rendered as Markdown.
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    if !matches!(&run.actor, block_engine::run::Actor::External { tool } if tool == "orbit") {
+        return None;
+    }
+    let name = run.intent.lines().last()?.strip_prefix("Timeline: ")?;
+    if !orbit::is_run_id(name.strip_suffix(".ndjson")?) {
+        return None;
+    }
+    let file = tervin_core::paths::CheckedDir::open(dir.parent().unwrap_or(dir), dir)
+        .ok()?
+        .open_file(name.as_ref())
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT).read_to_end(&mut bytes).ok()?;
+    Some(
+        String::from_utf8_lossy(&bytes)
+            .lines()
+            .map(orbit::parse_timeline_line)
+            .collect(),
+    )
+}
+
+pub fn read_run_trace_in(
+    store: &block_engine::Store,
+    id: &tervin_core::RunId,
+    orbit_dir: &Path,
+) -> Result<Trace> {
     let run = store.get_run(id)?.ok_or_else(|| {
         CommandError::new("no_such_run", format!("There is no recorded Run {id}."))
     })?;
@@ -931,6 +971,7 @@ pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> R
         None => (Vec::new(), 0, false),
     };
     Ok(Trace {
+        reported: reported_timeline(&run.run, orbit_dir),
         run,
         block,
         events,
@@ -1017,6 +1058,9 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     }
     if run.cost_json.is_none() {
         text.push_str("No cost was recorded on this Run; pricing belongs to phase 4.\n");
+    }
+    if trace.reported.is_some() {
+        text.push_str("The timeline lines are Orbit's report, outside the seal. This read includes at most the first 8 MiB.\n");
     }
     text.push_str("\nSeals are included, not verified by this read. They cover the Run row, not the attached Block or events.\n\
         The ledger is tamper-evident, not signed; someone who can write the database can reseal it.\n\
@@ -1243,6 +1287,126 @@ pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
             ))
         }
     }
+}
+
+pub(crate) fn orbit_host(state: Arc<AppState>, app: tauri::AppHandle) -> Arc<orbit::Host> {
+    use tauri::Emitter;
+    let root = state.project_root();
+    let project = root.clone();
+    Arc::new(orbit::Host {
+        orbit: orbit::Orbit::find(),
+        root,
+        dir: tervin_core::paths::data_dir().join("orbit"),
+        board: state.work.clone(),
+        store: state.store.clone(),
+        permit: Arc::new(move |line| {
+            if project != state.project_root() {
+                return Err(CommandError::new(
+                    "orbit_project_changed",
+                    "The project changed. Open the Orbit sheet again.",
+                ));
+            }
+            permit(&state, line)
+        }),
+        changed: Arc::new(move || {
+            let _ = app.emit("board://orbit", ());
+        }),
+    })
+}
+
+async fn orbit_for(state: &Arc<AppState>, app: tauri::AppHandle) -> Result<Arc<orbit::Host>> {
+    let state = state.clone();
+    blocking(move || Ok(orbit_host(state, app))).await
+}
+
+#[tauri::command]
+pub async fn orbit_doctor(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+) -> Result<orbit::DoctorView> {
+    let host = orbit_for(&state, app).await?;
+    Ok(orbit::doctor(&host).await)
+}
+
+#[tauri::command]
+pub async fn orbit_init(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+) -> Result<orbit::InitView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::init(&host).await
+}
+
+#[tauri::command]
+pub async fn orbit_preview(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    mode: String,
+    detach: bool,
+) -> Result<orbit::Sheet> {
+    let host = orbit_for(&state, app).await?;
+    orbit::preview(&host, &TaskId::from_external(task_id), &mode, detach).await
+}
+
+#[tauri::command]
+pub async fn orbit_launch(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    shown: orbit::Shown,
+) -> Result<orbit::Launched> {
+    let host = orbit_for(&state, app).await?;
+    orbit::launch(&host, &TaskId::from_external(task_id), &shown).await
+}
+
+#[tauri::command]
+pub async fn orbit_resume(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<()> {
+    let host = orbit_for(&state, app).await?;
+    orbit::resume(&host, &TaskId::from_external(task_id)).await
+}
+
+#[tauri::command]
+pub async fn orbit_refresh(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<orbit::RunView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::refresh(&host, &TaskId::from_external(task_id)).await
+}
+
+#[tauri::command]
+pub async fn orbit_runs(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+) -> Result<Vec<orbit::RunView>> {
+    let host = orbit_for(&state, app).await?;
+    blocking(move || orbit::runs(&host)).await
+}
+
+#[tauri::command]
+pub async fn orbit_report(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<orbit::ReportView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::report(&host, &TaskId::from_external(task_id)).await
+}
+
+#[tauri::command]
+pub async fn orbit_verify(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<orbit::VerifyView> {
+    let host = orbit_for(&state, app).await?;
+    orbit::verify(&host, &TaskId::from_external(task_id)).await
 }
 
 /// Read a Task's pull request through `gh`.
@@ -1752,6 +1916,8 @@ pub struct VerdictHost<'a> {
     /// The reaper whose directory holds the container records a releasing verdict reads
     /// first (008, A1 part 7), and which takes a removal a stop could not confirm.
     pub containers: &'a crate::containers::Reaper,
+    /// Where Orbit's run records are, whose last `orbit verify` an Approve reads (018 T032).
+    pub orbit: PathBuf,
 }
 
 pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
@@ -1763,6 +1929,7 @@ pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
         worktrees: &state.worktrees,
         serial: &state.verdicts,
         containers: &state.containers,
+        orbit: tervin_core::paths::data_dir().join("orbit"),
     }
 }
 
@@ -1850,14 +2017,16 @@ pub async fn task_verdict(
     verdict: Verdict,
     note: Option<String>,
     head: Option<String>,
+    orbit_override: Option<String>,
 ) -> Result<Task> {
-    give_verdict_on(
+    decide_verdict(
         verdict_host(&state),
         &TaskId::from_external(task_id),
         None,
         verdict,
         note.as_deref(),
         head.as_deref(),
+        orbit_override.as_deref(),
     )
     .await
 }
@@ -1869,13 +2038,15 @@ pub async fn gate_answer(
     outcome: GateAnswer,
     note: Option<String>,
     head: Option<String>,
+    orbit_override: Option<String>,
 ) -> Result<Task> {
-    answer_review_gate_on(
+    decide_gate(
         verdict_host(&state),
         &id,
         outcome,
         note.as_deref(),
         head.as_deref(),
+        orbit_override.as_deref(),
     )
     .await
 }
@@ -2204,6 +2375,17 @@ pub async fn answer_review_gate_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
+    decide_gate(host, id, outcome, note, head, None).await
+}
+
+async fn decide_gate(
+    host: VerdictHost<'_>,
+    id: &str,
+    outcome: GateAnswer,
+    note: Option<&str>,
+    head: Option<&str>,
+    orbit_override: Option<&str>,
+) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
     let gate_id = id.to_owned();
@@ -2216,7 +2398,7 @@ pub async fn answer_review_gate_on(
             .ok_or_else(|| CommandError::new("gate_kind", "A Pr gate takes approve, send_back or reject. Approved belongs to a Spec or Plan review."))?;
         Ok((task.clone(), verdict))
     }).await?;
-    give_verdict_on(host, &task, Some(id), verdict, note, head).await
+    decide_verdict(host, &task, Some(id), verdict, note, head, orbit_override).await
 }
 
 /// Apply the decision once, then perform the effects that cannot be in SQLite.
@@ -2248,12 +2430,28 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
+    decide_verdict(host, id, gate_id, verdict, note, head, None).await
+}
+
+/// [`give_verdict_on`], with the reason a person gave to Approve over Orbit's last
+/// `orbit verify` FAIL or INCOMPLETE (018 T032). The reason is recorded in the note.
+pub async fn decide_verdict(
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    gate_id: Option<&str>,
+    verdict: Verdict,
+    note: Option<&str>,
+    head: Option<&str>,
+    orbit_override: Option<&str>,
+) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
     let project = project_key(&host.root);
     let task_id = id.clone();
     let requested_gate = gate_id.map(str::to_owned);
-    let task = blocking(move || {
+    let reason = orbit_override.map(str::to_owned);
+    let orbit_dir = host.orbit.clone();
+    let (task, override_line) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -2269,13 +2467,26 @@ pub async fn give_verdict_on(
                 ));
             }
         }
-        Ok(task)
+        // Both ways of answering a Pr gate must ask before even a commit-only
+        // Approve can be recorded. A general verdict note is never an override.
+        let line = if verdict == Verdict::Approve {
+            orbit::approval(&orbit_dir, &task_id, reason.as_deref())?
+        } else {
+            None
+        };
+        Ok((task, line))
     })
     .await?;
-    let note = note
+    let mut note = note
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    if let Some(line) = override_line {
+        note = Some(match note {
+            Some(body) => format!("{body}\n{line}"),
+            None => line,
+        });
+    }
     if verdict != Verdict::Approve && note.is_none() {
         return Err(CommandError::new(
             "verdict_note",

