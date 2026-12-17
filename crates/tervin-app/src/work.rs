@@ -6594,6 +6594,9 @@ pub fn attempt_launch<T>(
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
+        config
+            .env
+            .extend(crate::drive::thread_env(prepared.thread_id.as_str()));
         config.binary = view
             .profiles
             .iter()

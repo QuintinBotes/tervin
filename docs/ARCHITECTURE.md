@@ -3164,9 +3164,25 @@ recorded as an audit pair, and a grant that cannot be recorded is not taken. A s
 seconds ends a session whose Thread has stopped running or that has sat idle for thirty minutes.
 While one stands, the preview draws a bar of Tervin's own above the page, views of the window's and
 outside the web view's frame, naming the Thread and carrying Stop; Stop, there or in the main window,
-ends the session and closes the window. In this step a session can be granted, listed and stopped,
-and nothing an agent can call acts through it: `browser-act` (044 T013) is to be its one caller,
-behind Rules and the audit pair.
+ends the session and closes the window. A project switch ends every session.
+
+**An agent acts through `tervin ctl browser-act`, and only there** (spec 044 T013,
+`tervin-app/src/ctl/browse.rs`). A Thread Tervin launches is started with `TERVIN_DRIVE_TOKEN`,
+256 random bits kept in `drive.rs`'s memory; the verb's client reads it from its own environment
+and the socket admits a request carrying a live one without the parent-chain walk, since an
+agent's tools run outside every pane. The token reaches only the session the person granted that
+Thread, and nothing on this side opens, grants or extends one. Each action is a
+`Subject::Control` decided by `RulesEngine`: `ControlEffect::Browses` (a click, a wait, a read)
+allowed by default, `ControlEffect::Sends` (typed text, an address the agent gives) decided as
+`Answering::HumanOnce`, so only a deny rule or the person answers it; a held one goes through the
+same pending set and window sheet as `send-text --submit`, and is sent on approval only to the
+session it was asked in (`Previews::act_in`). The audit pair is written before the preview is
+told, with an address as its site and typed text as its length. In the preview, a click and a key
+are native `NSEvent`s handed to the web view, and what finds an element, focuses it and reads a
+field's declared type runs in a `WKContentWorld` of Tervin's own, which page script cannot see;
+the console rows come from a page-world wrapper and are the page's word, as everything read is.
+Every answer carries the document it was given on, which a click or typing must name back, so an
+action aimed at a page that has since changed is refused as stale.
 
 **Traffic is held by three walls, because each misses something** (spec 044's security design,
 watched in its `spikes.md`). `preview_guard.rs` is a proxy on loopback that carries a page to its own

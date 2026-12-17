@@ -4844,3 +4844,395 @@ fn an_allowed_launch_that_failed_says_whether_an_agent_may_be_running() {
     // Not recorded as refused: the agent may be running.
     assert_eq!(rows_for(&ws, &action).last(), Some(&by_tervin("allowed")));
 }
+
+// ------------------------------------------------------------------ browser-act (spec 044)
+
+/// A stand-in for `tervin preview`: it writes every line it is told to `log` and answers each
+/// action as dispatched on document 1, except typing into `#pw`, which it refuses as the real
+/// preview refuses a password field. What reached it is what the preview was told.
+fn stand_in_preview(dir: &std::path::Path, log: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = dir.join("tervin");
+    let script = format!(
+        r##"#!/bin/bash
+fd=$5
+echo '{{"said":"ready"}}' >&$fd
+while read -r line <&$fd; do
+  printf '%s\n' "$line" >> '{log}'
+  [[ $line =~ \"kind\":\"driving\" ]] && continue
+  [[ $line =~ \"seq\":([0-9]+) ]] && seq=${{BASH_REMATCH[1]}}
+  [[ $line =~ \"session\":([0-9]+) ]] && session=${{BASH_REMATCH[1]}}
+  if [[ $line =~ \"target\":\"#pw\" ]]; then
+    reply='{{"reply":"refused","reason":"that field is yours to type in"}}'
+  else
+    reply='{{"reply":"dispatched"}}'
+  fi
+  echo "{{\"said\":\"reply\",\"session\":$session,\"seq\":$seq,\"reply\":$reply,\"document\":1}}" >&$fd
+done
+"##,
+        log = log.display()
+    );
+    std::fs::write(&exe, script).unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    exe
+}
+
+/// A preview the person let Thread `thread` drive, and the socket serving `browser-act`.
+struct Browsing {
+    client: Client,
+    previews: Arc<tervin_app::drive::Previews>,
+    token: String,
+    log: std::path::PathBuf,
+    site: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Browsing {
+    fn act(&mut self, act: Value, document: Option<u64>) -> Value {
+        let token = self.token.clone();
+        self.act_holding(act, document, &token)
+    }
+
+    fn act_holding(&mut self, act: Value, document: Option<u64>, token: &str) -> Value {
+        self.client.call(json!({
+            "verb": "browser-act",
+            "act": act,
+            "document": document,
+            "drive_token": token,
+            "tool": "agent-x",
+        }))
+    }
+
+    /// What the preview was told after the grant, one line each.
+    fn told(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.contains("\"driving\""))
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+impl Drop for Browsing {
+    fn drop(&mut self) {
+        for row in self.previews.list() {
+            unsafe { libc::kill(row.pid as libc::pid_t, libc::SIGKILL) };
+        }
+    }
+}
+
+const DRIVER: &str = "Claude Code · Thread thr_driv";
+
+impl Workspace {
+    fn serve_browsing(&self, thread: &str) -> Browsing {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("told.log");
+        let exe = stand_in_preview(dir.path(), &log);
+        let previews = Arc::new(tervin_app::drive::Previews::new(
+            exe,
+            Arc::new(|_: &tervin_app::drive::Record| Ok(())),
+        ));
+        let opened = previews
+            .open_with("http://localhost:5173/app", std::process::Stdio::null())
+            .unwrap();
+        previews.grant_session(opened.id, thread, DRIVER).unwrap();
+        let mut deps = self.deps();
+        deps.previews = Arc::clone(&previews);
+        ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
+        Browsing {
+            client: Client::connect(),
+            previews,
+            token: tervin_app::drive::token_for(thread).unwrap(),
+            log,
+            site: "http://localhost:5173".to_string(),
+            _dir: dir,
+        }
+    }
+}
+
+fn by_token(phase: &str) -> (String, String, Option<String>) {
+    (
+        format!("a program holding the token of {DRIVER}"),
+        phase.to_string(),
+        None,
+    )
+}
+
+#[test]
+fn every_action_leaves_one_audit_pair_naming_the_thread_the_address_and_the_action() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_rows");
+
+    let click = b.act(json!({ "kind": "click", "target": "#b" }), Some(1));
+    assert_eq!(click["ok"], json!(true), "{click}");
+    assert_eq!(click["document"], json!(1), "{click}");
+    assert!(
+        click["detail"].as_str().unwrap().contains("Dispatched"),
+        "{click}"
+    );
+    let read = b.act(json!({ "kind": "console" }), None);
+    assert_eq!(read["ok"], json!(true), "{read}");
+
+    let site = b.site.clone();
+    assert_eq!(
+        rows_for(&ws, &format!("browser-act click #b at {site}")),
+        vec![by_token("requested"), by_tervin("allowed")]
+    );
+    assert_eq!(
+        rows_for(&ws, &format!("browser-act console at {site}")),
+        vec![by_token("requested"), by_tervin("allowed")]
+    );
+    // The row says the token was held, never that the Thread was proven to ask.
+    let origin = ws
+        .state
+        .store
+        .recent_audit(1000)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.action == format!("browser-act click #b at {site}") && r.phase == "requested")
+        .and_then(|r| r.detail)
+        .unwrap_or_default();
+    assert!(
+        origin.contains("held Thread thr_drive_rows's token"),
+        "{origin}"
+    );
+    assert_eq!(b.told().len(), 2, "{:?}", b.told());
+}
+
+#[test]
+fn a_denied_click_does_not_reach_the_page_and_the_agent_is_told_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "No clicks in previews",
+        rules_engine::Pattern::Prefix {
+            prefix: "browser-act click".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let mut b = ws.serve_browsing("thr_drive_deny");
+    let reply = b.act(json!({ "kind": "click", "target": "#b" }), Some(1));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("No clicks in previews"),
+        "{reply}"
+    );
+    assert!(b.told().is_empty(), "the preview was told: {:?}", b.told());
+    let site = b.site.clone();
+    assert_eq!(
+        rows_for(&ws, &format!("browser-act click #b at {site}")),
+        vec![by_token("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn typing_and_an_address_the_agent_gives_are_put_to_the_person_even_where_a_rule_allows_them() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_held");
+    let site = b.site.clone();
+    // A rule written to let it through does not answer for the person (D11).
+    ws.rule(
+        "Typing allowed",
+        rules_engine::Pattern::Control {
+            request: format!("browser-act type into #name (6 bytes) at {site}"),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let typed = b.act(
+        json!({ "kind": "type", "target": "#name", "text": "secret" }),
+        Some(1),
+    );
+    assert_eq!(typed["held"], json!(true), "{typed}");
+    let request_id = typed["request_id"].as_str().unwrap().to_string();
+    let held = pending(&ws, &request_id).expect("the request is waiting on the person");
+    // The audit and the list keep its length; the person is shown the whole of it.
+    assert_eq!(
+        held.action,
+        format!("browser-act type into #name (6 bytes) at {site}")
+    );
+    assert!(held.risk.reasons.join(" ").contains("“secret”"), "{held:?}");
+    assert_eq!(
+        held.available_scopes,
+        vec![rules_engine::ApprovalScope::Once]
+    );
+    assert!(b.told().is_empty(), "sent before an answer: {:?}", b.told());
+
+    let gone = b.act(
+        json!({ "kind": "navigate", "to": "http://localhost:5173/next?q=x" }),
+        None,
+    );
+    assert_eq!(gone["held"], json!(true), "{gone}");
+    let navigate = pending(&ws, gone["request_id"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        navigate.action,
+        format!("browser-act navigate to http://localhost:5173 at {site}")
+    );
+    assert!(
+        navigate
+            .risk
+            .reasons
+            .join(" ")
+            .contains("http://localhost:5173/next?q=x"),
+        "{navigate:?}"
+    );
+
+    // Approved in the window, it is sent once, to the session it was asked in.
+    approve(&ws, &request_id);
+    let done = wait_for_state(&mut b.client, &request_id, "allowed");
+    assert_eq!(done["sent"], json!(true), "{done}");
+    let told = b.told();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("\"text\":\"secret\""), "{told:?}");
+    assert!(!ws
+        .state
+        .store
+        .recent_audit(1000)
+        .unwrap()
+        .iter()
+        .any(
+            |r| r.action.contains("secret") || r.detail.as_deref().unwrap_or("").contains("secret")
+        ));
+}
+
+#[test]
+fn an_approval_after_the_session_ended_sends_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_late");
+    let typed = b.act(
+        json!({ "kind": "type", "target": "#name", "text": "a" }),
+        Some(1),
+    );
+    let request_id = typed["request_id"].as_str().unwrap().to_string();
+    let preview = b.previews.driven_by("thr_drive_late").unwrap().preview;
+    b.previews
+        .stop(preview, "the person, in the main window")
+        .unwrap();
+    approve(&ws, &request_id);
+    let done = wait_for_state(&mut b.client, &request_id, "allowed");
+    assert_eq!(done["sent"], json!(false), "{done}");
+    assert!(b.told().is_empty(), "{:?}", b.told());
+}
+
+#[test]
+fn navigate_off_this_machine_is_refused_before_the_preview_is_told() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_off");
+    for to in ["https://example.com/", "http://me:pw@localhost:5173/"] {
+        let reply = b.act(json!({ "kind": "navigate", "to": to }), None);
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(reply["held"].is_null(), "{reply}");
+    }
+    assert!(ws.state.rules.pending_requests().is_empty());
+    assert!(b.told().is_empty(), "{:?}", b.told());
+}
+
+#[test]
+fn a_click_that_names_no_document_is_refused_before_the_preview_is_told() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_doc");
+    let reply = b.act(json!({ "kind": "click", "target": "#b" }), None);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"].as_str().unwrap().contains("--document"),
+        "{reply}"
+    );
+    assert!(b.told().is_empty(), "{:?}", b.told());
+}
+
+#[test]
+fn a_wrong_token_is_refused_and_recorded_and_reaches_no_preview() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let mut b = ws.serve_browsing("thr_drive_token");
+    let reply = b.act_holding(json!({ "kind": "console" }), None, "not-a-token");
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("not one Tervin handed"),
+        "{reply}"
+    );
+    assert_eq!(
+        rows_for(&ws, "browser-act console"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+    // Another Thread's token reaches nothing that Thread was not let drive.
+    let other = tervin_app::drive::token_for("thr_drive_other").unwrap();
+    let reply = b.act_holding(json!({ "kind": "console" }), None, &other);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"].as_str().unwrap().contains("No preview"),
+        "{reply}"
+    );
+    assert!(b.told().is_empty(), "{:?}", b.told());
+    // And the Thread's own token is answered under the default access mode, from outside every
+    // pane, which is where an agent's tools run.
+    let reply = b.act(json!({ "kind": "console" }), None);
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+}
+
+#[test]
+fn an_agents_type_into_a_password_field_is_refused_and_recorded() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_pw");
+    let typed = b.act(
+        json!({ "kind": "type", "target": "#pw", "text": "hunter2" }),
+        Some(1),
+    );
+    let request_id = typed["request_id"].as_str().unwrap().to_string();
+    approve(&ws, &request_id);
+    let done = wait_for_state(&mut b.client, &request_id, "allowed");
+    assert_eq!(done["sent"], json!(false), "{done}");
+    assert!(
+        done["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("yours to type in"),
+        "{done}"
+    );
+}
+
+#[test]
+fn tervin_ctl_browser_act_reads_its_token_from_its_environment() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let b = ws.serve_browsing("thr_drive_cli");
+    let out = std::process::Command::new(tervin())
+        .args(["ctl", "browser-act", "console"])
+        .env("HOME", ws.home())
+        .env(tervin_app::drive::TOKEN_VAR, &b.token)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(said["site"], json!(b.site), "{said}");
+    // Without it, nothing is sent and the program is told where the token lives.
+    let out = std::process::Command::new(tervin())
+        .args(["ctl", "browser-act", "console"])
+        .env("HOME", ws.home())
+        .env_remove(tervin_app::drive::TOKEN_VAR)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(tervin_app::drive::TOKEN_VAR),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(b.told().len(), 1, "{:?}", b.told());
+}

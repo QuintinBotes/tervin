@@ -787,6 +787,7 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                             session: told.session,
                             seq: told.seq,
                             reply,
+                            document: Some(generation),
                         },
                     );
                 }
@@ -798,6 +799,7 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                         session: 0,
                         seq: 0,
                         reply,
+                        document: None,
                     },
                 );
             }

@@ -92,6 +92,8 @@ pub enum Reply {
         reason: String,
     },
     TimedOut,
+    /// The text waited for is on the page now. Never the text itself (FR-008).
+    Found,
     PageText {
         observer: Observer,
         untrusted_page_text: String,
@@ -104,6 +106,12 @@ pub enum Reply {
         /// Rows past [`MOST_ROWS`] that were not handed over.
         left_out: usize,
     },
+    /// A picture of the page as the preview drew it, taken by the preview and written to
+    /// `path`, a file only this user can read. What it shows is the page's.
+    Picture {
+        observer: Observer,
+        path: String,
+    },
 }
 
 /// What the preview tells the app, one a line.
@@ -114,11 +122,14 @@ pub enum Said {
     Ready,
     /// The window could not be opened, and why; the process ends after saying it.
     Failed { reason: String },
-    /// The answer to message `seq` of `session`.
+    /// The answer to message `seq` of `session`, and the document shown when it was given,
+    /// which an action on an element must name.
     Reply {
         session: u64,
         seq: u64,
         reply: Reply,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document: Option<u64>,
     },
     /// The person pressed Stop in the preview's own bar.
     StoppedHere { session: u64 },
@@ -323,6 +334,7 @@ mod tests {
                 reason: "no".into(),
             },
             Reply::TimedOut,
+            Reply::Found,
             Reply::PageText {
                 observer: Observer::Page,
                 untrusted_page_text: "hi".into(),
@@ -333,6 +345,10 @@ mod tests {
                 rows: vec!["GET /".into()],
                 left_out: 0,
             },
+            Reply::Picture {
+                observer: Observer::Page,
+                path: "/tmp/page.png".into(),
+            },
         ];
         let mut all: Vec<Said> = replies
             .into_iter()
@@ -341,13 +357,16 @@ mod tests {
                     Reply::Dispatched
                     | Reply::Refused { .. }
                     | Reply::TimedOut
+                    | Reply::Found
                     | Reply::PageText { .. }
-                    | Reply::PageRows { .. } => {}
+                    | Reply::PageRows { .. }
+                    | Reply::Picture { .. } => {}
                 }
                 Said::Reply {
                     session: 1,
                     seq: 1,
                     reply,
+                    document: Some(2),
                 }
             })
             .collect();

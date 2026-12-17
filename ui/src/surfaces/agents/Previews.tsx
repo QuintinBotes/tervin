@@ -31,7 +31,7 @@ export function Previews() {
     <>
       <GroupHeading label="Previews" count={rows.length} />
       <section aria-label="Previews" className="flex flex-col rounded-xl border bg-card text-card-foreground">
-        {rows.map(({ id, opened, driving }) => (
+        {rows.map(({ id, opened, driving, last }) => (
           <div
             key={id}
             role="group"
@@ -43,6 +43,7 @@ export function Previews() {
               <span className="text-xs text-muted-foreground">
                 {driving ? `${driving.name} is driving this page` : "No agent is driving this page"}
               </span>
+              {driving && last && <span className="text-xs text-muted-foreground">Last action: {last}</span>}
             </div>
             {driving ? (
               <Button

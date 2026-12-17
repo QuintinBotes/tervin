@@ -131,6 +131,7 @@ use crate::state::{AppState, CTL_KEY};
 
 mod acting;
 mod ask;
+mod browse;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub mod discovery;
 pub mod parity;
@@ -442,6 +443,9 @@ pub struct CtlDeps {
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
+    /// The previews the person opened, which `browser-act` reaches only through the session the
+    /// person let its Thread hold (spec 044).
+    pub previews: Arc<crate::drive::Previews>,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -575,6 +579,7 @@ impl CtlDeps {
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
+            previews: Arc::clone(&state.previews),
             nonces: {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
@@ -949,6 +954,17 @@ enum Request {
     },
     LaunchTask {
         task_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    BrowserAct {
+        act: browse::Act,
+        /// The document a click or typing was addressed to, from an earlier answer.
+        #[serde(default)]
+        document: Option<u64>,
+        /// The asking Thread's token, which the client reads from its environment (D8).
+        #[serde(default)]
+        drive_token: Option<String>,
         #[serde(default)]
         tool: Option<String>,
     },
@@ -1436,7 +1452,19 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         // is off the server's one worker. No audit row for a refusal: nothing was read, and a
         // row per refused line would let any program running as the user fill the table.
         let fd = reader.get_ref().as_ref().as_raw_fd();
+        // A `browser-act` carrying a token Tervin handed a Thread is that Thread's (spec 044 D8),
+        // wherever it runs: an agent's tools run outside every pane. The verb says so in its
+        // rows. One with a token Tervin never handed is refused and recorded there too.
+        let drive_token = line.as_ref().ok().and_then(|fields| {
+            (fields.get("verb").and_then(Value::as_str) == Some(crate::cli::VERB_BROWSER_ACT))
+                .then(|| fields.get("drive_token").and_then(Value::as_str))
+                .flatten()
+                .filter(|token| !token.is_empty())
+        });
         let origin = match &attributed {
+            None if drive_token.is_some() => {
+                Ok("origin: a drive token, judged by `browser-act`".to_string())
+            }
             Some(theirs) => {
                 let judging = theirs.clone();
                 let verb = line
@@ -1676,6 +1704,18 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::LaunchTask { task_id, tool } => {
             acting::launch_task(deps, &task_id, &clean(tool.as_deref().unwrap_or("")))
         }
+        Request::BrowserAct {
+            act,
+            document,
+            drive_token,
+            tool,
+        } => browse::act(
+            deps,
+            act,
+            document,
+            drive_token.as_deref(),
+            &clean(tool.as_deref().unwrap_or("")),
+        ),
         Request::Answer {
             request_id,
             outcome,
@@ -2627,6 +2667,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LAUNCH_TASK
             )));
         }
+        Some(crate::cli::VERB_BROWSER_ACT) => match browser_act_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_READ_BLOCK) if rest.len() == 2 => {
             json!({ "verb": crate::cli::VERB_READ_BLOCK, "block_id": rest[1] })
         }
@@ -3017,6 +3061,57 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl browser-act`'s remaining words ask for: one act, its operands, and the document a
+/// click or typing was addressed to. The token is read from this process's environment and
+/// never from its arguments, which other programs on this Mac can read (spec 044 D8).
+fn browser_act_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_BROWSER_ACT;
+    let mut document: Option<u64> = None;
+    let mut seconds: Option<u64> = None;
+    let mut operands: Vec<&str> = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        let number = |flag: &str, value: Option<&String>| {
+            value
+                .and_then(|v| v.parse::<u64>().ok())
+                .ok_or_else(|| format!("{flag} takes a whole number"))
+        };
+        match word.as_str() {
+            crate::cli::DOCUMENT_FLAG => {
+                document = Some(number(crate::cli::DOCUMENT_FLAG, words.next())?)
+            }
+            crate::cli::SECONDS_FLAG => {
+                seconds = Some(number(crate::cli::SECONDS_FLAG, words.next())?)
+            }
+            _ => operands.push(word),
+        }
+    }
+    let act = match operands.as_slice() {
+        ["navigate", to] => json!({ "kind": "navigate", "to": to }),
+        ["click", target] => json!({ "kind": "click", "target": target }),
+        ["type", target, text] => json!({ "kind": "type", "target": target, "text": text }),
+        ["wait-for-text", text] => json!({ "kind": "wait-for-text", "text": text, "seconds": seconds }),
+        [kind @ ("console" | "network" | "capture")] => json!({ "kind": kind }),
+        _ => {
+            return Err(format!(
+                "`{verb}` takes navigate <address>, click <selector>, type <selector> <text>,                  wait-for-text <text>, console, network or capture"
+            ))
+        }
+    };
+    let mut request = json!({
+        "verb": verb,
+        "act": act,
+        "document": document,
+        "tool": CLI_TOOL,
+        // The preview's answer can take its longest wait and a little more.
+        "timeout_s": crate::preview_control::LONGEST_WAIT.as_secs() + 10,
+    });
+    if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+        request["drive_token"] = json!(token);
+    }
+    Ok(request)
+}
+
 /// What `ctl try-command`'s remaining words ask for. Anything else is refused by name.
 fn try_command_request(rest: &[String]) -> Result<Value, String> {
     let mut pane: Option<&str> = None;
@@ -3276,6 +3371,10 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
+            previews: Arc::new(crate::drive::Previews::new(
+                PathBuf::new(),
+                Arc::new(|_: &crate::drive::Record| Ok(())),
+            )),
             origin: None,
         };
         (deps, calls)

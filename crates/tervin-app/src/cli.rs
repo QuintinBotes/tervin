@@ -96,6 +96,8 @@ pub const VERB_NOTIFY: &str = "notify";
 pub const VERB_SET_STATUS: &str = "set-status";
 /// Start an agent on a task, only where a rule the person wrote allows it (spec 040 T020).
 pub const VERB_LAUNCH_TASK: &str = "launch-task";
+/// One act in the preview the person let the asking Thread drive (spec 044 T013).
+pub const VERB_BROWSER_ACT: &str = "browser-act";
 
 /// What this surface offers and what is off (#560), and the stream of what happened (#559).
 pub const VERB_CAPABILITIES: &str = "capabilities";
@@ -141,6 +143,10 @@ pub fn ctl_acting() -> Vec<&'static str> {
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
 pub const SUBMIT_FLAG: &str = "--submit";
+/// The document `ctl browser-act`'s click or typing was addressed to, from an earlier answer.
+pub const DOCUMENT_FLAG: &str = "--document";
+/// How long `ctl browser-act wait-for-text` waits, at most thirty seconds.
+pub const SECONDS_FLAG: &str = "--seconds";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
 /// How long `ctl wait-block` waits, in seconds.
@@ -657,6 +663,36 @@ pub static CTL: WordSpec = WordSpec {
                        dialog composes with every field at its default, only where a rule the \
                        person wrote with match: control allows launch-task <task>; it is \
                        never put to the person, and the Run names the external tool",
+        },
+        VerbSpec {
+            verb: VERB_BROWSER_ACT,
+            flags: &[
+                FlagSpec {
+                    flag: DOCUMENT_FLAG,
+                    value: "<n>",
+                    required: false,
+                    sentence: "which document a click or typing was aimed at; one that has                                changed since is refused as stale",
+                    grammar: "the document number the last browser-act answered with",
+                },
+                FlagSpec {
+                    flag: SECONDS_FLAG,
+                    value: "<n>",
+                    required: false,
+                    sentence: "how long wait-for-text waits",
+                    grammar: "a whole number of seconds, at most 30",
+                },
+            ],
+            operands: &[
+                OperandSpec {
+                    value: "<act>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<operand>...",
+                    required: false,
+                },
+            ],
+            sentence: "act in the one preview the person let this Thread use, as Tervin Rules                        decide: navigate <address>, click <selector>, type <selector> <text>,                        wait-for-text <text>, console, network or capture; only a Thread Tervin                        launched can, by the token in TERVIN_DRIVE_TOKEN; typing and an address                        you give are always put to the person, and what comes back is the                        page's word",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
@@ -1833,6 +1869,7 @@ mod tests {
                 VERB_NOTIFY,
                 VERB_SET_STATUS,
                 VERB_LAUNCH_TASK,
+                VERB_BROWSER_ACT,
                 VERB_CAPABILITIES,
                 VERB_WATCH,
                 VERB_CONTRIBUTE,

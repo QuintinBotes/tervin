@@ -281,42 +281,59 @@ pub(super) fn evaluate(
     subject: Option<&Subject<'_>>,
     on_approval: Option<String>,
 ) -> (Decision, Option<Held>) {
-    let mut held = None;
-    let mut recorded = true;
-    let decision = deps.rules.evaluate_waiting(
+    evaluate_as(
+        deps,
+        ctx,
         effective,
         kind,
         subject,
-        ctx,
+        on_approval,
         tervin_core::Answering::Policy,
-        |request| {
-            let Some(on_approval) = on_approval else {
-                return;
-            };
-            let lifetime = deps.asks.lifetime;
-            let until = tokio::time::Instant::now() + lifetime;
-            let expires_at = tervin_core::now()
-                + chrono::Duration::from_std(lifetime).unwrap_or(chrono::Duration::MAX);
-            // An approval from the window runs this line, exactly, once: no grant is made for a
-            // name any caller can give itself, and no edit can turn it into another line.
-            request.once_only = true;
-            request.available_scopes = vec![ApprovalScope::Once];
-            request.holds_until = Some(expires_at);
-            request.risk.reasons.push(on_approval);
-            held = Some(Held {
-                answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
-                until,
-                expires_at,
+    )
+}
+
+/// [`evaluate`], answered as `answering` says: `HumanOnce` lets no rule or earlier grant say
+/// yes for the person, and a rule that denies still denies (spec 044 D11).
+pub(super) fn evaluate_as(
+    deps: &CtlDeps,
+    ctx: &ActionContext,
+    effective: &str,
+    kind: ActionKind,
+    subject: Option<&Subject<'_>>,
+    on_approval: Option<String>,
+    answering: tervin_core::Answering,
+) -> (Decision, Option<Held>) {
+    let mut held = None;
+    let mut recorded = true;
+    let decision =
+        deps.rules
+            .evaluate_waiting(effective, kind, subject, ctx, answering, |request| {
+                let Some(on_approval) = on_approval else {
+                    return;
+                };
+                let lifetime = deps.asks.lifetime;
+                let until = tokio::time::Instant::now() + lifetime;
+                let expires_at = tervin_core::now()
+                    + chrono::Duration::from_std(lifetime).unwrap_or(chrono::Duration::MAX);
+                // An approval from the window runs this line, exactly, once: no grant is made for a
+                // name any caller can give itself, and no edit can turn it into another line.
+                request.once_only = true;
+                request.available_scopes = vec![ApprovalScope::Once];
+                request.holds_until = Some(expires_at);
+                request.risk.reasons.push(on_approval);
+                held = Some(Held {
+                    answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
+                    until,
+                    expires_at,
+                });
+                recorded = audit(
+                    deps,
+                    &ctx.actor,
+                    effective,
+                    "held",
+                    &format!("Held for a person: {}", request.reason),
+                );
             });
-            recorded = audit(
-                deps,
-                &ctx.actor,
-                effective,
-                "held",
-                &format!("Held for a person: {}", request.reason),
-            );
-        },
-    );
     // A hold whose rows were not written is not put to the person: they would be answering a
     // request the audit has no record of, or of who asked it.
     if let (false, Decision::RequireApproval { request }) = (recorded, &decision) {
@@ -365,6 +382,14 @@ pub(super) enum What {
     Line { text: String },
     /// Keys, or an act on the window (#556).
     Act(super::acting::Act),
+    /// An action in the preview a Thread was let drive (spec 044), sent only to the session it
+    /// was asked in.
+    Browse {
+        preview: u64,
+        session: u64,
+        document: Option<u64>,
+        message: crate::preview_control::Message,
+    },
 }
 
 /// Refuse a request the rules have just put in the pending set, through the one decision path,
@@ -504,6 +529,24 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
     };
     let text = match &d.what {
+        What::Browse {
+            preview,
+            session,
+            document,
+            message,
+        } => {
+            if decided(&deps.store, &d.action, "allowed", "Approved in Tervin.").is_none() {
+                return not_sent("Tervin could not write it to the audit log".to_string());
+            }
+            match super::browse::deliver(deps, *preview, *session, *document, message) {
+                Ok(said) => {
+                    deps.asks
+                        .settle(id, State::Sending, State::Sent, Some(said));
+                }
+                Err(why) => not_sent(why),
+            }
+            return;
+        }
         What::Line { text } => text,
         What::Act(act) => {
             if let Some(why) = deps.nonces.retired() {
@@ -676,6 +719,10 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
+            previews: Arc::new(crate::drive::Previews::new(
+                std::path::PathBuf::new(),
+                Arc::new(|_: &crate::drive::Record| Ok(())),
+            )),
             origin: None,
         };
         (deps, writes)

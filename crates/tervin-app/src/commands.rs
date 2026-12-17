@@ -7153,6 +7153,9 @@ fn thread_launch_config(
     // The profile fully determines identity: ambient account variables are
     // cleared, then the profile's own applied.
     config.env = profile.resolved_env();
+    config
+        .env
+        .extend(crate::drive::thread_env(config.thread_id.as_str()));
     // And which executable runs, so two profiles can drive one adapter against
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
@@ -7786,6 +7789,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.permission_mode = launch.permission_mode.clone();
     config.task_title = Some(thread.task_title.clone());
     config.env = profile.resolved_env();
+    config.env.extend(crate::drive::thread_env(id.as_str()));
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
     if let Some((level, task, role)) = &hold {
@@ -11572,7 +11576,14 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// given a path by the person using Tervin, and the link was given one by whatever
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
+    let moved = *state.project_root.lock() != path;
     *state.project_root.lock() = path.to_path_buf();
+    // A preview was let to a Thread for the work of the project that was open (spec 044 D9).
+    if moved {
+        state
+            .previews
+            .stop_all("Tervin, when another project was opened");
+    }
     // A watch belongs to the project it was started for (#343).
     state.proofmesh_watch.keep_only(path);
     // And so do sidecars (spec 041).
