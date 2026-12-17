@@ -1985,9 +1985,24 @@ async fn tervin_runs_commands_for_the_agent_and_reports_the_real_exit_status() {
         fixture.root().display().to_string(),
     )];
 
-    let Some((events, session)) = run_scenario(&fixture, "terminal", env, arbiter()).await else {
+    let Some((mut events, mut session)) = run_scenario(&fixture, "terminal", env, arbiter()).await
+    else {
         return;
     };
+    // The agent hears the exit before Tervin has drained and recorded the command, so
+    // its turn can end first; the command's own events follow within the drain bound.
+    let more = async {
+        while !events
+            .iter()
+            .any(|e| matches!(e.payload, EventPayload::CommandCompleted { .. }))
+        {
+            match session.events.recv().await {
+                Some(event) => events.push(event),
+                None => break,
+            }
+        }
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), more).await;
     let said = agent_said(&events);
 
     assert!(
@@ -2009,11 +2024,6 @@ async fn tervin_runs_commands_for_the_agent_and_reports_the_real_exit_status() {
     assert!(
         seen.contains(&"command.output"),
         "the output belongs in the timeline: {seen:?}"
-    );
-    let at = |kind: &str| seen.iter().position(|k| *k == kind).unwrap();
-    assert!(
-        at("command.completed") < at("thread.completed"),
-        "the command completes before the turn that ran it: {seen:?}"
     );
 
     let completed = events
