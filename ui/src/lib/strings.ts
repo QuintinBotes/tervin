@@ -102,7 +102,7 @@ export const STRINGS = {
   "pane.waiting": "waiting on you",
   "app.tabProgramBlocked": "A program in this tab says it is waiting for input",
   "pane.programWaiting": "a program here says it is waiting for input",
-  "pane.head.externalStatus": "{text} · reported by {actor}",
+  "pane.head.externalStatus": "reported by {actor}: {text}",
   "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
   // OSC 7501. Each word is the protocol's own name for the state, and none of them is
   // drawn without `program.reportedBy` beside it: the claim is the program's.

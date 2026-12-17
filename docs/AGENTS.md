@@ -1541,8 +1541,9 @@ $ tervin ctl notify "tests passed"
 {"ok":true,"done":true,"detail":"Handed notify for pane … to the window."}
 ```
 
-`set-status` puts one line on a pane's header, beside the pane's name, drawn as `<text> · reported
-by external tool “<name>”` so it is never read as Tervin's own. The pane is `TERVIN_PANE` unless
+`set-status` puts one line on a pane's header, beside the pane's name, drawn as `reported by
+external tool “<name>”: <text>` so it is never read as Tervin's own; a narrow pane cuts the text,
+never the name. The pane is `TERVIN_PANE` unless
 `--pane` names another; the text is cleaned as a notice's is and cut at 80 characters, and `""`
 takes it away. It raises no notice and changes no Thread. It is audited as `set-status <text>`,
 and a rule can deny it.

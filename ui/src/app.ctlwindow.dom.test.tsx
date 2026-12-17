@@ -216,8 +216,10 @@ describe("a pane or tab verb from outside", () => {
       `[data-pane-id="${second}"] [data-testid="pane-head-external-status"]`,
     ) ?? document.querySelector('[data-testid="pane-head-external-status"]');
     expect(drawn?.textContent).toContain("building");
-    // In the program's words and under its own name, never as Tervin's.
-    expect(drawn?.textContent).toContain("reported by external tool “agent-x”");
+    // In the program's words and under its own name, never as Tervin's. The name comes first,
+    // so a narrow pane that clips the line clips the claim and never the attribution.
+    expect(drawn?.textContent?.startsWith("reported by external tool “agent-x”")).toBe(true);
+    expect(drawn?.getAttribute("title")).toContain("reported by external tool “agent-x”");
 
     await fromTheHost("set-status", secondBackend, "");
     expect(useWorkspace.getState().panes[second]?.externalStatus).toBeUndefined();

@@ -6980,8 +6980,13 @@ function PaneHead({
           <>
             {externalStatus && (
               // An outside tool's claim, under its name as the host recorded it, never as
-              // Tervin's.
-              <span data-testid="pane-head-external-status" title={externalStatus.text}>
+              // Tervin's. The name leads and the line is cut at the end, so a narrow pane
+              // loses the claim before it loses who made it.
+              <span
+                data-testid="pane-head-external-status"
+                className="min-w-0 truncate"
+                title={t("pane.head.externalStatus", externalStatus)}
+              >
                 {t("pane.head.externalStatus", externalStatus)}
               </span>
             )}
