@@ -2392,11 +2392,12 @@ function describeCarried(bundle: api.ContextBundle): string | null {
  * when the two come apart.
  *
  * `unattributed` has no phrase over there, because it exists for a line that matched
- * neither — so this one is written here alone, and says the absence rather than picking
+ * none — so this one is written here alone, and says the absence rather than picking
  * a gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
   tervin_rules: t("thread.refusedBy.rules"),
+  role: t("thread.refusedBy.role"),
   runtime: t("thread.refusedBy.runtime"),
   unattributed: t("thread.refusedBy.unattributed"),
 };
@@ -2508,7 +2509,9 @@ function PreparedBriefing({
 
       {refusals.length > 0 && (
         <div className="flex min-w-0 flex-col gap-0.5" data-testid="briefing-refusals">
-          <div className={META}>{t("thread.briefing.refusals", { n: refusals.length })}</div>
+          <div className={META}>
+            {t(refusals.some((r) => r.by === "role") ? "thread.briefing.refusalsRefused" : "thread.briefing.refusals", { n: refusals.length })}
+          </div>
           {shown.map((refusal, i) => (
             // The index, because the same action can be refused twice and two rows with
             // one key is one row drawn. The list is fixed for the life of a prepared

@@ -205,6 +205,22 @@ describe("the packet waiting in the handoff window", () => {
     expect(api.threadStart).not.toHaveBeenCalled();
   });
 
+  it("a_role_refusal_is_counted_as_refused_and_never_as_stopped", async () => {
+    // Build review P1: a Role's refusal on Claude's hook can be recorded before Tervin
+    // knows the agent heard it, so the heading over a list holding one does not say stopped.
+    answersWith({
+      origin: "claude-code",
+      carried_from: null,
+      refusals: [{ action: "Edit", by: "role", reason: "Outside the Reviewer role's tools (edit).", carried_from: null }],
+    });
+    await handOff();
+
+    const said = text("briefing-refusals");
+    expect(said).toContain("One action was refused");
+    expect(said).not.toContain("was stopped");
+    expect(said).toContain("refused under the role it was working under");
+  });
+
   it("names_each_refused_action_the_gate_that_stopped_it_and_the_agent_it_happened_to", async () => {
     answersWith({
       origin: "codex",
@@ -328,17 +344,18 @@ describe("the words a refusal is named with", () => {
       join(REPO, "crates/agent-runtime/src/handoff.rs"),
       "utf8",
     );
-    // Read out of `phrase()` rather than out of the file at large: these two literals
-    // are also what the reader matches, so a copy of them somewhere else in that file
-    // would not be the pair this table has to agree with.
+    // Read out of `phrase()` rather than out of the file at large: these literals are
+    // also what the reader matches, so a copy of them somewhere else in that file would
+    // not be the set this table has to agree with.
     const phrases = [...handoff.matchAll(/Self::(\w+) => Some\("([^"]+)"\)/g)];
-    expect(phrases.length, "handoff.rs no longer writes gate phrases the way this reads them").toBe(2);
+    expect(phrases.length, "handoff.rs no longer writes gate phrases the way this reads them").toBe(3);
 
     const rust = new Map(phrases.map(([, variant, phrase]) => [variant, phrase]));
     expect(REFUSED_BY.tervin_rules).toBe(rust.get("TervinRules"));
+    expect(REFUSED_BY.role).toBe(rust.get("Role"));
     expect(REFUSED_BY.runtime).toBe(rust.get("Runtime"));
-    // The third has no phrase over there, on purpose: it exists for a line that matched
-    // neither, so this side names the absence rather than picking a gate.
+    // The fourth has no phrase over there, on purpose: it exists for a line that matched
+    // no gate, so this side names the absence rather than picking one.
     expect(handoff).toContain("Self::Unattributed => None");
     expect(REFUSED_BY.unattributed).toBe("stopped by a gate the briefing did not name");
   });

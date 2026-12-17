@@ -252,9 +252,11 @@ a board schema step that has not been taken, so the module has no store and no c
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
-and shown and **not enforced**: the arbiter check that would refuse a call outside the set was
-deferred at 012's review cap, so nothing reads it to decide anything, and every surface that
-draws a Role's tools says they are not enforced yet. A seventh word is a board schema step of
+and shown, and **held where the agent asks Tervin**: the arbiter refuses a call outside the set
+before Tervin Rules are read (`state.rs`, `RoleHold`), Claude Code is also passed the lacked
+built-in tools as `--disallowed-tools`, and Codex is kept in its read-only sandbox for a Role with
+neither `edit` nor `shell`. What an agent does without asking is not checked, and the launch
+preview's tool line says how each agent holds the set. A seventh word is a board schema step of
 its own, so an older build meets it only in a file stamped above its own. Because a window
 keeps its board handle and the stamp is checked when it opens, every Role read and write, and
 the board-rule cascade, reads the stamp again first in its own transaction and refuses a file a

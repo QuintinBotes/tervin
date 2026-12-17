@@ -484,7 +484,13 @@ impl Normalizer {
     ///
     /// Attributed to Tervin because under ACP the gate is real: the agent was
     /// waiting for this answer and honours it.
-    pub fn decided(&mut self, action: &str, allowed: bool, reason: &str) -> Vec<TervinEvent> {
+    pub fn decided(
+        &mut self,
+        action: &str,
+        allowed: bool,
+        reason: &str,
+        role: Option<String>,
+    ) -> Vec<TervinEvent> {
         if !allowed {
             self.denials.push(action.to_string());
         }
@@ -505,6 +511,7 @@ impl Normalizer {
                     request_id: None,
                     action: action.to_string(),
                     authority: DecisionAuthority::Tervin,
+                    role,
                     reason: Some(reason.to_string()),
                 },
             )
@@ -1294,7 +1301,7 @@ mod tests {
     #[test]
     fn decisions_are_attributed_to_tervin() {
         let mut n = normalizer();
-        match &n.decided("rm -rf /", false, "Denied by Tervin Rules")[0].payload {
+        match &n.decided("rm -rf /", false, "Denied by Tervin Rules", None)[0].payload {
             EventPayload::PermissionDenied { authority, .. } => {
                 assert_eq!(*authority, DecisionAuthority::Tervin)
             }
