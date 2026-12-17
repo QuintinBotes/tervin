@@ -896,8 +896,7 @@ impl Mode {
 const WIDEN: &str = "To let any program running as you use it, choose Any program running as \
                      you under External control in Settings, Bridge.";
 
-/// Judge a caller under the mode in force: the origin its audit rows carry and whether its
-/// chain passed a pane, or the refusal.
+/// Judge a caller under the mode in force: the origin its audit rows carry, or the refusal.
 ///
 /// `peer` names the caller's process each time it is asked, and fails once it cannot. Every
 /// sentence says what the walk read and no more: "not traced" is not "outside", because a
@@ -905,7 +904,7 @@ const WIDEN: &str = "To let any program running as you use it, choose Any progra
 pub(crate) fn admit(
     deps: &CtlDeps,
     peer: &dyn Fn() -> Result<u32, String>,
-) -> Result<(String, bool), String> {
+) -> Result<String, String> {
     use crate::peer::Origin;
     let origin = crate::peer::judge(
         peer,
@@ -914,20 +913,16 @@ pub(crate) fn admit(
     );
     let widened = "answered because the access mode admits any program running as you";
     match (Mode::read(&deps.store), origin) {
-        (_, Origin::Descended { pane_id }) => Ok((
-            format!(
-                "origin: the caller's process descends, as its parent chain stood when the \
-                 request was read, from pane {pane_id}'s process"
-            ),
-            true,
+        (_, Origin::Descended { pane_id }) => Ok(format!(
+            "origin: the caller's process descends, as its parent chain stood when the request \
+             was read, from pane {pane_id}'s process"
         )),
         (Mode::SameUser, Origin::NotTraced { .. }) => {
-            Ok((format!("origin: not traced to a pane; {widened}"), false))
+            Ok(format!("origin: not traced to a pane; {widened}"))
         }
-        (Mode::SameUser, Origin::CouldNotEstablish { reason }) => Ok((
-            format!("origin: could not establish ({reason}); {widened}"),
-            false,
-        )),
+        (Mode::SameUser, Origin::CouldNotEstablish { reason }) => {
+            Ok(format!("origin: could not establish ({reason}); {widened}"))
+        }
         (Mode::Spawned, Origin::NotTraced { unrecorded }) => {
             let unread = match unrecorded {
                 0 => String::new(),
@@ -1055,7 +1050,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
                 .await
                 .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()));
-        let (origin, traced) = match admitted {
+        let origin = match admitted {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 if respond(&mut write, &error(refusal)).await.is_err() {
@@ -1069,9 +1064,11 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
             // admitted only because it was wide ends when the mode is narrowed.
             Ok(Request::Watch) => {
-                let store = Arc::clone(&deps.store);
-                let still = move || traced || Mode::read(&store) == Mode::SameUser;
-                return watch::serve(&mut reader, &mut write, &deps.blocks.events, &still).await;
+                let judging = deps.clone();
+                // The fd stays this connection's for as long as the watch is served.
+                let still =
+                    Arc::new(move || admit(&judging, &|| crate::peer::peer_pid(fd)).is_ok());
+                return watch::serve(&mut reader, &mut write, &deps.blocks.events, still).await;
             }
             Ok(request) => {
                 let mut deps = deps.clone();

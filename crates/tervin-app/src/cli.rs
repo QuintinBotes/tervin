@@ -629,7 +629,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "show one line of status on the header of a pane, as reported by the external \
+            sentence:
+                "show one line of status on the header of a pane, as reported by the external \
                        tool, cleaned of control and bidi characters and cut at 80 characters; \
                        an empty text takes it away; it changes no Thread",
         },

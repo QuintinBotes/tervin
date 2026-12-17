@@ -927,7 +927,7 @@ fn apple_event_admitted(
     deps: &ctl::CtlDeps,
     sender: Option<&peer::AuditToken>,
 ) -> Result<ctl::CtlDeps, String> {
-    let (origin, _) = match sender {
+    let origin = match sender {
         Some(token) => ctl::admit(deps, &|| peer::token_pid(token)),
         None => ctl::admit(deps, &|| Err("the Apple event named no sender".to_string())),
     }?;

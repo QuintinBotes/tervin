@@ -4310,6 +4310,53 @@ fn a_double_forked_child_reparented_to_launchd_is_refused() {
 }
 
 #[test]
+fn a_watch_ends_once_its_caller_no_longer_descends_from_a_pane() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let _client = ws.serve();
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let out = scratch.path().join("watching");
+    // Admitted while the pane's shell is its parent; the shell then exits, so the watch is
+    // reparented to launchd and a fresh request from it would be refused. The ignored hangup
+    // is inherited, and keeps it alive past the pane's.
+    let script = format!(
+        "trap '' HUP; {} & until grep -q watching '{}'; do sleep 0.1; done; exit 0",
+        ctl_line(&ws, "watch", &out),
+        out.display()
+    );
+    let (pane_id, _output) = ws.open_shell_running(&script);
+    let ack = wait_for_file(&out);
+    assert!(ack.contains("\"ok\":true"), "{ack}");
+    let deadline = Instant::now() + TIMEOUT;
+    while ws
+        .state
+        .terminals
+        .pane_children()
+        .expect("the panes")
+        .iter()
+        .any(|(id, _)| *id == pane_id.to_string())
+    {
+        assert!(Instant::now() < deadline, "the pane's shell did not exit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let said = loop {
+        ws.state.blocks.events.pane_exited("pane-gone", Some(0));
+        let said = std::fs::read_to_string(&out).unwrap_or_default();
+        if said.lines().count() > 1 {
+            break said;
+        }
+        assert!(Instant::now() < deadline, "the watch went on: {said}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let next = said.lines().nth(1).expect("a second line");
+    assert!(
+        next.contains("\"ok\":false"),
+        "an event reached a caller no longer in a pane: {said}"
+    );
+}
+
+#[test]
 fn an_acting_request_naming_no_pane_is_still_recorded_with_its_origin() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
