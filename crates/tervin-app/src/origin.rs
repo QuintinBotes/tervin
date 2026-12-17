@@ -198,8 +198,8 @@ struct Origin {
     id: u64,
     /// Who asked, in the ledger's own vocabulary.
     ///
-    /// Only ever [`Actor::Trigger`], [`Actor::External`] or [`Actor::Human`]: the three
-    /// constructors below are the whole of the way in, and none of them can be handed an
+    /// Only ever [`Actor::Trigger`], [`Actor::External`], [`Actor::Sidecar`] or [`Actor::Human`]:
+    /// the constructors below are the whole of the way in, and none of them can be handed an
     /// actor. A route free to name its own would be a route that could file a command as
     /// an agent's, which is the mis-attribution this module exists to end rather than to
     /// move.
@@ -446,6 +446,29 @@ impl PendingOrigins {
         )
     }
 
+    /// [`Self::dispatched_by_external`], for a request that carried a live sidecar nonce: filed
+    /// under the name Tervin gave the nonce (spec 041).
+    pub fn dispatched_by_sidecar(
+        &self,
+        name: &str,
+        command: &str,
+        cwd: &str,
+        pane_id: &str,
+        decision: Option<&str>,
+        at: Timestamp,
+    ) -> u64 {
+        self.record(
+            Actor::Sidecar {
+                name: name.to_string(),
+            },
+            command,
+            cwd,
+            Some(pane_id.to_string()),
+            decision,
+            at,
+        )
+    }
+
     /// Held while one dispatch is filed, written and settled, so no other is filed between.
     pub fn in_order(&self) -> parking_lot::MutexGuard<'_, ()> {
         self.order.lock()
@@ -536,7 +559,7 @@ impl PendingOrigins {
             }
         }
         // Only a control-socket submit is filed before its write; the others once written.
-        let writing = matches!(actor, Actor::External { .. });
+        let writing = matches!(actor, Actor::External { .. } | Actor::Sidecar { .. });
         origins.push_back(Origin {
             id,
             actor,
@@ -575,10 +598,10 @@ impl PendingOrigins {
     /// socket filed, which the renderer did not write, and for one already gone.
     pub fn not_run(&self, id: u64) -> bool {
         let mut origins = self.origins.lock();
-        let Some(origin) = origins
-            .iter_mut()
-            .find(|origin| origin.id == id && !matches!(origin.actor, Actor::External { .. }))
-        else {
+        let Some(origin) = origins.iter_mut().find(|origin| {
+            origin.id == id
+                && !matches!(origin.actor, Actor::External { .. } | Actor::Sidecar { .. })
+        }) else {
             return false;
         };
         origin.retired = true;

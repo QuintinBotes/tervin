@@ -70,6 +70,7 @@ const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
   saved_commands: t("workspace.member.savedCommands"),
   layout: t("workspace.member.layout"),
   triggers: t("workspace.member.triggers"),
+  sidecars: t("workspace.member.sidecars"),
 };
 
 export function WorkspaceDirectory() {
@@ -437,6 +438,8 @@ function reach(entry: api.WorkspaceEntry): string | null {
       // the two actions that leave the pane, and that a command a trigger runs still
       // goes to Tervin Rules.
       return t("workspace.reach.triggers");
+    case "sidecars":
+      return t("workspace.reach.sidecars");
   }
 }
 
