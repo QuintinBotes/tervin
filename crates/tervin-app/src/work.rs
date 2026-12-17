@@ -871,6 +871,9 @@ pub struct Trace {
     pub event_limit_reached: bool,
     /// Row existence, not whether this build can decode the Thread's metadata.
     pub thread_present: bool,
+    /// Present only for a Block that ran `scripts/warden.mjs` (spec 019 US3): the steps its
+    /// `run.json` wrote, or where it was looked for when it was not joined.
+    pub warden: Option<crate::warden::PipelineTrace>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -935,6 +938,7 @@ pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> R
         }
         None => (Vec::new(), 0, false),
     };
+    let warden = block.as_ref().and_then(crate::warden::pipeline_trace);
     Ok(Trace {
         run,
         block,
@@ -943,6 +947,7 @@ pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> R
         event_limit: TRACE_EVENT_LIMIT,
         event_limit_reached: event_rows_read == TRACE_EVENT_LIMIT,
         thread_present,
+        warden,
     })
 }
 

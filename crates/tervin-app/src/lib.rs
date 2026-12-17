@@ -80,6 +80,7 @@ pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
 pub mod verification;
+pub mod warden;
 pub mod window;
 pub mod work;
 
@@ -1349,6 +1350,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::overlap_report,
             commands::proofmesh_reach,
             commands::proofmesh_freshness,
+            commands::warden_probe,
             commands::proofmesh_watch_start,
             commands::sidecar_list,
             commands::sidecar_start,

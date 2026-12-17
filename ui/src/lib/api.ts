@@ -2070,6 +2070,24 @@ export interface Trace {
   event_limit: number;
   event_limit_reached: boolean;
   thread_present: boolean;
+  /**
+   * Present only when the Block ran `scripts/warden.mjs` (spec 019 US3): the steps the script
+   * wrote into `run.json`, or `run: null` with the path it was looked for at.
+   */
+  warden: {
+    looked_at: string;
+    run: {
+      endpoint_sentence: string | null;
+      steps: {
+        name: string;
+        argv: string[] | null;
+        exit: number | null;
+        last_line: string;
+        duration_ms: number | null;
+        refused_because: string | null;
+      }[];
+    } | null;
+  } | null;
 }
 
 export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
@@ -6455,6 +6473,20 @@ export interface NoteChange {
 }
 
 export const memoryList = () => invoke<ProjectNotes>("memory_list");
+
+/**
+ * The Warden row in Settings (spec 019): where the CLI and the pipeline's store are. `shown`,
+ * the CLI path the row showed, is sent by its press: the host then runs `node <cli> --version`
+ * and nothing else, if that is still the path it resolves. With `null`, no process.
+ */
+export interface WardenProbe {
+  cli: string;
+  found: boolean;
+  store: string;
+  version: string | null;
+  note: string | null;
+}
+export const wardenProbe = (shown: string | null) => invoke<WardenProbe>("warden_probe", { shown });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });

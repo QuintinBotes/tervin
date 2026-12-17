@@ -87,6 +87,36 @@ thread_present }` (`crates/tervin-app/src/work.rs:784`); `Block.project`
 (`crates/block-engine/src/model.rs:189`); `UNBUILT` holding `insights`; no `merge_gate_results`, no
 `Satisfied` and no Warden reader anywhere under `crates/*/src` or `ui/src`.
 
+### The Warden CLI, read on 2026-12-17 (T003)
+
+A checkout now exists at `../warden` (`/Users/quintinbotes/projects/warden`), so
+`DEFAULT_WARDEN_CLI` resolves from this repository. It is on branch `release-0.4.2` at `0de8b07`
+("release: v0.4.2 - Locked Down", 2026-12-10); `node packages/cli/dist/bin/warden.js --version`
+answers `0.4.2`. Local branches: `main` (`dcc20f7`), `gate-and-hardening`, `product-grade`,
+`security-fixes`, `release-0.4.2`; neither `tervin-reality` nor `webdriver-engine` is here, local or
+remote (T032 stands).
+
+`packages/cli/src/program.ts` registers `analyze`, `run`, `agent`, `report aggregate`,
+`visual approve`, `plan` and `init`, on every one of those branches. **Warden lacks `coverage`,
+`gate`, `ingest` and `convert`.** So:
+
+- T006, T007, T023, T024: warden lacks `coverage`.
+- T012, T013, T014: warden lacks `gate` (and T014's pipeline needs `convert` and `ingest`).
+- T022: warden lacks `ingest`, so there is no `as EXEC-...` line to record. `execution_id` in
+  `run.json` stays null.
+- T033: a full pipeline run needs `convert` and `ingest`; this checkout's CLI cannot run them.
+- `scripts/warden.mjs`'s own `convert` and `ingest` steps fail against this checkout for the same
+  reason; they were written against `tervin-reality`.
+
+What does exist and matches the spec's quotes: `GateReport { gate: { decision: 'PASS' | 'WARN' |
+'BLOCK', reason }, reportPath?, summary?: { total, passed, failed }, failures? }`
+(`packages/core/src/gate-report.ts`); `evaluateGate(results, policy)`
+(`packages/core/src/gate-policy.ts:61`) answering `WARN "no tests ran"`, `BLOCK "{n} critical (P1)
+test(s) failed"`, `BLOCK "{n} high-priority (P2) test(s) failed, above the threshold of {k}"`,
+`BLOCK "{n} test(s) failed"`, `BLOCK "{n} test(s) did not finish"`, a pass-rate decision, and
+`WARN "{n} test(s) flaky"`; `CoverageStatus` is `PASSED | FAILED | NOT_TESTED | PARTIAL`
+(`packages/core/src/schema.ts:34`). `--version` exists, so the probe (T026, T027) is not blocked.
+
 ### Already built
 
 - **The pipeline**: all seven steps, `--suite`, `--dry-run`, the three exit codes, the endpoint

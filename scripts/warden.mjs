@@ -263,34 +263,40 @@ async function main(argv) {
   // twenty minutes on `cargo test` and then discovers it has no Warden CLI, or no model
   // key for the step it was started for, has wasted the twenty minutes and told the person
   // nothing they could not have been told at the start.
-  if (plan.some((name) => NEEDS_WARDEN.includes(name)) && !fs.existsSync(args.warden)) {
-    console.error(
-      paragraph(
-        `warden: there is no Warden CLI at ${args.warden}. @warden/cli is not on npm, so ` +
-          `there is nothing to install: it is built from the owner's warden checkout. ` +
-          `Clone it beside this repository and run \`pnpm install --frozen-lockfile\` and ` +
-          `\`pnpm -w build\` there, or point --warden (or $WARDEN_CLI) at the ` +
-          `packages/cli/dist/bin/warden.js an existing checkout already built.`,
-      ),
-    );
+  const started = new Date().toISOString();
+  // A refusal is written to the summary too: a pane nobody watched still leaves the
+  // sentence that says why nothing ran.
+  const refuse = (name, sentence) => {
+    console.error(paragraph(`warden: ${sentence}`));
+    stepRows.push(refusedRow(name, sentence));
+    writeSummary(args, started, plan.includes("agent") ? modelSentence(args) : null, 2);
     return 2;
+  };
+  const needsWarden = plan.find((name) => NEEDS_WARDEN.includes(name));
+  if (needsWarden !== undefined && !fs.existsSync(args.warden)) {
+    return refuse(
+      needsWarden,
+      `there is no Warden CLI at ${args.warden}. @warden/cli is not on npm, so ` +
+        `there is nothing to install: it is built from the owner's warden checkout. ` +
+        `Clone it beside this repository and run \`pnpm install --frozen-lockfile\` and ` +
+        `\`pnpm -w build\` there, or point --warden (or $WARDEN_CLI) at the ` +
+        `packages/cli/dist/bin/warden.js an existing checkout already built.`,
+    );
   }
 
   const model = modelFromEnvironment(args);
   if (plan.includes("agent")) {
     if (model === null) {
-      console.error(
-        paragraph(
-          `warden: the agent step needs a model and no key is set. Export ANTHROPIC_API_KEY; ` +
-            `or OPENAI_API_KEY on its own for the OpenAI cloud; or OPENAI_API_KEY with ` +
-            `OPENAI_BASE_URL and --agent-provider openai --agent-model <id> for a local ` +
-            `OpenAI-compatible server such as LM Studio. ` +
-            `Warden's --stub-provider is deliberately not used here: it calls no model and ` +
-            `writes a report anyway, and that report reaches the dashboard's findings panel ` +
-            `looking exactly like a run where an agent looked and found nothing.`,
-        ),
+      return refuse(
+        "agent",
+        `the agent step needs a model and no key is set. Export ANTHROPIC_API_KEY; ` +
+          `or OPENAI_API_KEY on its own for the OpenAI cloud; or OPENAI_API_KEY with ` +
+          `OPENAI_BASE_URL and --agent-provider openai --agent-model <id> for a local ` +
+          `OpenAI-compatible server such as LM Studio. ` +
+          `Warden's --stub-provider is deliberately not used here: it calls no model and ` +
+          `writes a report anyway, and that report reaches the dashboard's findings panel ` +
+          `looking exactly like a run where an agent looked and found nothing.`,
       );
-      return 2;
     }
     // Printed here, before the first suite and so before anything is built, because which
     // endpoint the run will call is the one preflight answer a person cannot get back
@@ -309,21 +315,29 @@ async function main(argv) {
 
   for (const name of plan) {
     console.log(`\n${"=".repeat(WRAP)}\n${name}\n${"=".repeat(WRAP)}`);
+    const spawned = stepRows.length;
+    let why;
     try {
-      record(name, await STEPS[name](args, model));
+      why = await STEPS[name](args, model);
     } catch (e) {
       // Caught rather than allowed to reject, because a step that throws is one step. An
       // unhandled rejection here would abandon the steps after it and, worse, leave the
       // window the agent step launched running with the WebDriver port still bound.
-      record(name, `threw: ${e?.stack ?? e?.message ?? String(e)}`);
+      why = `threw: ${e?.stack ?? e?.message ?? String(e)}`;
     }
+    record(name, why);
+    // A step that spawned nothing has no exit code to show, only the sentence it stopped on.
+    if (why !== null && stepRows.length === spawned) stepRows.push(refusedRow(name, why));
   }
+  const endpoint = plan.includes("agent") ? modelSentence(args) : null;
 
   if (failures.length === 0) {
     console.log(`\n${paragraph(`All ${plan.length} steps succeeded.`)}`);
     if (plan.includes("snapshot")) console.log(`\n${howToSeeIt(args)}`);
+    writeSummary(args, started, endpoint, 0);
     return 0;
   }
+  writeSummary(args, started, endpoint, 1);
 
   // The clause about suites is conditional because it is a claim: a run whose only
   // failure was the snapshot has no red suite to explain, and saying so anyway would be a
@@ -1023,6 +1037,8 @@ async function unpinRenderer(port) {
  */
 function run(name, command, argv, options = {}) {
   const shown = [command, ...argv].join(" ");
+  const row = { name, argv: [command, ...argv], exit: null, last_line: "", started: new Date().toISOString(), ended: null, refused_because: null };
+  stepRows.push(row);
   console.log(`  $ ${shown}`);
   if (options.log) console.log(`  log ${short(options.log)}`);
 
@@ -1046,6 +1062,9 @@ function run(name, command, argv, options = {}) {
 
     const finish = (code) => {
       const last = lastLine(text);
+      Object.assign(row, { exit: code, last_line: last, ended: new Date().toISOString() });
+      // Nothing started, so there is no exit to show: the 127 stays this script's own signal.
+      if (unstarted !== null) Object.assign(row, { exit: null, refused_because: unstarted });
       console.log(`  ${name}: exit ${code}${last === "" ? "" : `, last line: ${last}`}`);
       if (log) log.end(() => resolve({ code, text }));
       else resolve({ code, text });
@@ -1059,7 +1078,9 @@ function run(name, command, argv, options = {}) {
       done = true;
       finish(code);
     };
+    let unstarted = null;
     child.on("error", (e) => {
+      if (child.pid === undefined) unstarted = `could not start ${command}: ${e.message}`;
       text += `${e.message}\n`;
       once(127);
     });
@@ -1067,9 +1088,56 @@ function run(name, command, argv, options = {}) {
   });
 }
 
+/**
+ * Every process this run spawned, in order, and every step that stopped before spawning one.
+ *
+ * Collected by `run` itself rather than by each step, so a row cannot be missed by a step
+ * that forgot to report one; `run.json` is these rows.
+ */
+const stepRows = [];
+
+function refusedRow(name, sentence) {
+  const now = new Date().toISOString();
+  return { name, argv: null, exit: null, last_line: "", started: now, ended: now, refused_because: sentence };
+}
+
+/**
+ * `run.json` beside the logs (spec 019 FR-001), the step summary a Run's trace draws.
+ *
+ * Never written by `--dry-run`, which returns before this is reachable: a plan is not a run.
+ * `execution_id` stays null until it is parsed from `ingest`'s output, which needs a Warden
+ * CLI that has `ingest` to check the line against.
+ */
+function writeSummary(args, started, endpoint, exit) {
+  const summary = {
+    schema: "tervin.warden-run/1",
+    started,
+    ended: new Date().toISOString(),
+    exit,
+    endpoint_sentence: endpoint,
+    store: args.db,
+    execution_id: null,
+    steps: stepRows,
+  };
+  // A summary that cannot be written is said and the run's exit kept: the steps happened
+  // whether or not their record did. Written beside and renamed over, so a reader never sees
+  // half a file and a link at `run.json` is replaced rather than written through.
+  const file = path.join(args.out, "run.json");
+  const partial = `${file}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(args.out, { recursive: true });
+    fs.writeFileSync(partial, `${JSON.stringify(summary, null, 2)}\n`, { flag: "wx" });
+    fs.renameSync(partial, file);
+  } catch (e) {
+    fs.rmSync(partial, { force: true });
+    console.error(paragraph(`warden: the step summary could not be written to ${file}: ${e.message}`));
+  }
+}
+
 /** The JSON files the WebdriverIO reporter leaves, one per spec, in a stable order. */
 function wdioReports() {
-  const dir = path.join(repoRoot, "artifacts", "e2e", "warden");
+  // WARDEN_E2E_REPORTS lets a test name an empty folder instead of this checkout's own.
+  const dir = process.env.WARDEN_E2E_REPORTS || path.join(repoRoot, "artifacts", "e2e", "warden");
   try {
     return fs
       .readdirSync(dir)

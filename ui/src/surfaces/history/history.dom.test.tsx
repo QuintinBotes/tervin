@@ -29,7 +29,7 @@ function sealed(seq: number, intent: string, gate: LedgerGate): SealedRun {
 function trace(run: SealedRun): Trace {
   return {
     run, block: null, thread_present: false, events: [], event_rows_read: 0,
-    event_limit: 500, event_limit_reached: false,
+    event_limit: 500, event_limit_reached: false, warden: null,
   } as unknown as Trace;
 }
 
