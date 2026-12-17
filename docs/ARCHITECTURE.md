@@ -361,6 +361,12 @@ the person's own command, each carries what was on screen and is refused when th
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
 
+`tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
+NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
+read is kept as printed, and a category word it does not know is kept as written. Everything read
+there is Orbit's report of what Orbit did, so nothing drawn from it calls an action gated or
+observed.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub

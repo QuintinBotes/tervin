@@ -47,6 +47,7 @@ pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
 pub mod open_files;
+pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
 pub mod peer;
