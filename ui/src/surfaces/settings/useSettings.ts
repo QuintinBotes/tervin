@@ -428,12 +428,15 @@ export const ROLE_TOOL_KINDS: api.ToolKind[] = ["read", "edit", "shell", "web", 
 /**
  * Under the switches. Spec 012 T019 checks a call against these only where the agent asks
  * Tervin, so the group says where rather than reading as a gate everywhere: CLAUDE.md, never
- * present an observation as a gate.
+ * present an observation as a gate. TodoWrite and ExitPlanMode stay refused (#721):
+ * ExitPlanMode would take a Claude Code launched in plan mode out of it.
  */
 export const ROLE_TOOLS_NOTE =
   "Checked where the agent asks Tervin before acting: a call outside these is refused before " +
   "Tervin Rules are read. What an agent does without asking is not checked, and that differs " +
-  "by agent: the launch preview says how its agent holds them.";
+  "by agent: the launch preview says how its agent holds them. With any kind off, a call " +
+  "Tervin cannot sort into one of these is refused too, Claude Code's TodoWrite and " +
+  "ExitPlanMode among them.";
 
 /** A status as a board rule's sentence names it. */
 const RULE_STATUS: Record<api.TaskStatus, string> = {

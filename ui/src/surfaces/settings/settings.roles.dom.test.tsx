@@ -377,6 +377,9 @@ describe("a Role's tools, and where they are held", () => {
     expect(note).not.toContain("Not enforced yet");
     expect(note).toContain("where the agent asks Tervin");
     expect(note).toContain("the launch preview says how");
+    // #721: allowing them would let ExitPlanMode take Claude Code out of plan mode, so they
+    // stay refused under a narrower set, and the editor says so.
+    expect(note).toContain("With any kind off, a call Tervin cannot sort into one of these is refused too, Claude Code's TodoWrite and ExitPlanMode among them");
     const subagent = rendered.getByTestId("role-subagent-note").textContent ?? "";
     expect(subagent).toContain("read by nothing");
     expect(subagent).not.toContain("which it does not yet");
