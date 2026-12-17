@@ -461,9 +461,37 @@ per transport and verb.
 inheriting them. `the_control_socket_is_owner_only_in_an_owner_only_directory` removes that
 directory after the workspace has opened and before the socket is served, so the modes it reads
 back can only have been set by the bind. That establishes two sets of permission bits and not a
-claim about the machine: anything running as your user can connect, and the `tool` a request names
+claim about the machine: anything running as your user can connect (the access mode below decides
+which of those are answered), and the `tool` a request names
 is a self-report the socket cannot check, so `ActionContext::external` frames every one of them
 and an honest name can never read as you or as an agent in the audit table.
+
+**Who the socket answers: by default, only programs started in a Tervin pane** (spec 040 Part A).
+On every request line, before it is parsed, Tervin reads the id of the process on the connection
+(`LOCAL_PEERPID`), then that process, then the process it started in each of its panes as recorded
+when the pane was spawned (id and start time), then walks the caller's parent chain upward. Only a
+chain that passes one of those pane processes is answered; anything else is refused in words naming
+Settings › Bridge, and the line reaches no verb and writes no audit row. After the walk the peer and
+its process are read again, and a caller that left the connection, or whose id now names a process
+that started at another time, is refused, so a request left by a client that has gone is not judged
+as whoever holds its id now. A process a debugger is attached to is not walked through, since its
+parent is its debugger. Choosing *Any program running as you* answers everything the socket's file
+modes admit, as before. The two AppleScript verbs follow the same rule, walking from the event
+sender's audit token, and `proc_pidpath_audittoken` checks that token before and after the walk.
+Every acting request's `requested` audit row records how its caller was judged: descended from a
+named pane, not traced to one, or could not be established, and why; this includes a request naming
+a pane Tervin does not have, and `answer`.
+
+**This is a narrowing and not a boundary.** A program already running as you can type into a pane
+through System Events, edit what a pane's shell reads at startup, or write the mode into the
+workspace database. Conceded and not closed: a connection two processes share is judged by
+whichever used it last, so a pane program that hands its connection to another program vouches for
+every line on it; and a writer that exits while another holder (a process, or a descriptor in
+flight in a message) keeps the connection open leaves a moment in which its id can be reused before
+Tervin first reads it. `ENOTCONN` from `LOCAL_PEERPID` means the endpoint is no longer connected,
+not that no process could hold it. The tests are `a_caller_outside_every_pane_is_refused_in_the_default_mode_and_told_where_to_change_it`,
+`a_caller_started_in_a_pane_is_answered_and_the_audit_row_names_the_pane`,
+`a_double_forked_child_reparented_to_launchd_is_refused` and the units in `tervin-app/src/peer.rs`.
 
 **Two verbs are ungated because a gate would change nothing.** `list-panes` and `read-block`
 disclose and cannot act, and what they disclose is already on disk under your account: a caller

@@ -48,6 +48,7 @@ pub mod mcp_server;
 pub mod open_files;
 pub mod origin;
 pub mod pane_agents;
+pub mod peer;
 pub mod ports;
 pub mod preview;
 pub mod preview_control;
@@ -846,9 +847,9 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     let root_state = Arc::clone(state);
 
     let installed = scripting::install(scripting::Deps {
-        new_tab: Arc::new(move |cwd| scripting_new_tab(&tab_deps, cwd)),
-        run_workflow: Arc::new(move |name| {
-            scripting_run_workflow(&workflow_deps, name, &|found| {
+        new_tab: Arc::new(move |cwd, sender| scripting_new_tab(&tab_deps, cwd, sender)),
+        run_workflow: Arc::new(move |name, sender| {
+            scripting_run_workflow(&workflow_deps, name, sender, &|found| {
                 // Dropped rather than logged when the window is gone: the only
                 // failure an emit has is that there is nothing left to tell.
                 let _ = workflow_app.emit_to(
@@ -886,7 +887,11 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
 /// make "external control is off" a claim with nothing behind it. Nothing is
 /// canonicalised first: the containment rule belongs to the verb, and a switched-off
 /// door should not be touching the disk to answer.
-pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), String> {
+pub fn scripting_new_tab(
+    deps: &ctl::CtlDeps,
+    cwd: Option<&str>,
+    sender: Option<&peer::AuditToken>,
+) -> Result<(), String> {
     use macos::scripting;
 
     if !ctl::is_enabled(&deps.store) {
@@ -901,6 +906,7 @@ pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), S
         ctl::audit(deps, &ctx.actor, &action, "denied", ctl::SWITCHED_OFF);
         return Err(ctl::SWITCHED_OFF.to_string());
     }
+    let deps = &apple_event_admitted(deps, sender)?;
 
     let reply = ctl::open_tab(deps, cwd, scripting::TOOL);
     if reply["ok"].as_bool() == Some(true) {
@@ -915,6 +921,42 @@ pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), S
     }
 }
 
+/// The access mode in front of the two Apple event verbs (spec 040 T031): the event's sender,
+/// walked as a socket caller is, through its audit token, so a sender that exited and whose id
+/// was given to a pane's program is not read as that program. A refusal writes no audit row,
+/// as the socket's does not. The deps returned carry the origin their audit rows record.
+fn apple_event_admitted(
+    deps: &ctl::CtlDeps,
+    sender: Option<&peer::AuditToken>,
+) -> Result<ctl::CtlDeps, String> {
+    // Judged on a thread of its own and waited for briefly: this runs on Cocoa's event
+    // handler, and a daemon that stopped answering would hold it for the list's whole patience.
+    // shortcut: a judgment past the wait is refused, not resumed; suspend the script command
+    // (NSScriptCommand suspendExecution) if a slow daemon is ever ordinary.
+    let (judging, token) = (deps.clone(), sender.copied());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(match token {
+            Some(token) => ctl::admit(&judging, &|| peer::token_pid(&token)),
+            None => ctl::admit(&judging, &|| {
+                Err("the Apple event named no sender".to_string())
+            }),
+        });
+    });
+    let origin = rx
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "Tervin could not establish in time whether this program was started in one \
+                 of its panes, so it answered nothing. {}",
+                ctl::WIDEN
+            ))
+        })?;
+    let mut admitted = deps.clone();
+    admitted.origin = Some(origin);
+    Ok(admitted)
+}
+
 /// `run workflow`, decided: the switch, then the name against the project's `.tervin/`.
 ///
 /// `ask_window` is the one thing only a window can do, taken as a closure for the reason
@@ -927,6 +969,7 @@ pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), S
 pub fn scripting_run_workflow(
     deps: &ctl::CtlDeps,
     name: &str,
+    sender: Option<&peer::AuditToken>,
     ask_window: &dyn Fn(&macos::scripting::FoundWorkflow),
 ) -> Result<String, String> {
     use macos::scripting;
@@ -944,6 +987,7 @@ pub fn scripting_run_workflow(
         );
         return Err(ctl::SWITCHED_OFF.to_string());
     }
+    let deps = &apple_event_admitted(deps, sender)?;
 
     match scripting::workflow_named(&root, name) {
         Err(reason) => {
@@ -1200,7 +1244,8 @@ pub fn run() -> anyhow::Result<()> {
                 // leave the reader believing nothing outside can reach Tervin.
                 Err(e) => ctl_state.notice(format!(
                     "The external control socket could not be started: {e}. External \
-                     control is still on, so the two AppleScript verbs still answer and \
+                     control is still on, so the two AppleScript verbs still answer the programs \
+                     the access mode admits, and \
                      the tervin ctl command has nothing to connect to; switch it off in \
                      Settings, in Bridge, or toggle it there to try the socket again."
                 )),

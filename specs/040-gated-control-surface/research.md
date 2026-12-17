@@ -15,8 +15,10 @@ directory and real child processes. Not taken from memory. The Rust unit tests i
 | This process connected, then a forked child wrote on the inherited descriptor | the forked child's id | the forked child's id |
 
 So the id names the process that last used the connection, which is the connecting process at
-accept. Once no process holds the other end, the call fails rather than naming an id that may have
-been reused. A connection that another process still holds keeps answering with the last user's id
+accept. Once the endpoint is no longer connected the call fails rather than naming an id that may
+have been reused; an endpoint stays connected while any descriptor for it exists, in another process
+or in flight in an `SCM_RIGHTS` message (review round 3), so a failure says the connection is gone
+and never that no process could hold it. A connection that another process still holds keeps answering with the last user's id
 even after that process has exited, so its id can be reused while it is still named (review round 2;
 the plan concedes that race in review-gate.md A.7). tokio's `UnixStream::peer_cred()` asks `LOCAL_PEEREPID`, the effective id a delegated
 socket can carry; the plan asks `LOCAL_PEERPID` directly, because the question is which process
@@ -48,5 +50,6 @@ Revised after review round 1 (start times move with the calendar clock, so the o
 proves nothing) and round 2: the parent-older-than-child guard is gone. Each parent is read, then the
 child again, and the child's parent must be unchanged, since a parent that exits reparents its child
 to launchd at once. The pane child's match still compares start times, but as two copies of one
-stored kernel value, which no clock change alters. The first link has no guard: R1 shows the call
-fails once nothing holds the connection, and the case where something still does is conceded.
+stored kernel value, which no clock change alters. The first link is guarded since the re-plan
+(`replan-part-a.md`, item 3.5): the peer and its process are read again after the walk, so a sole
+client that left is refused; the case where another holder keeps the connection is conceded.

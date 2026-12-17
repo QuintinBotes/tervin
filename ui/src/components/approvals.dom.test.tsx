@@ -462,14 +462,14 @@ describe("what the sheet says before a decision is taken", () => {
     // route claimed before the host answered would be a guess about who can refuse this.
     const status = vi
       .spyOn(api, "ctlStatus")
-      .mockResolvedValue({ enabled: false, listening: false, socket: null });
+      .mockResolvedValue({ enabled: false, listening: false, socket: null, mode: "spawned" });
     const off = render(<ApprovalSheet />);
     await waitFor(() => expect(status).toHaveBeenCalled());
     await act(async () => {});
     expect(fact(off.container, "Answerable from")).toBe("this window");
     cleanup();
 
-    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock" });
+    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock", mode: "spawned" });
     const on = render(<ApprovalSheet />);
     await waitFor(() =>
       expect(fact(on.container, "Answerable from")).toBe(
@@ -483,7 +483,7 @@ describe("what the sheet says before a decision is taken", () => {
     // answer` cannot connect, so naming it would claim a route that cannot reach this request.
     const status = vi
       .spyOn(api, "ctlStatus")
-      .mockResolvedValue({ enabled: true, listening: false, socket: null });
+      .mockResolvedValue({ enabled: true, listening: false, socket: null, mode: "spawned" });
     const { container } = render(<ApprovalSheet />);
     await waitFor(() => expect(status).toHaveBeenCalled());
     await act(async () => {});

@@ -670,8 +670,9 @@ spawn, so a reader can tell that process from a later one holding the same id: i
 copies of one stored kernel value, which no clock change alters. `None` for a pane the daemon holds
 only the exit of, or whose child it could not read. Version 6 was taken for it (spec 040, Part B): a
 version 6 app on a version 5 daemon would see no child in any pane, which is about the daemon's
-build and not the panes. Nothing in the window reads it yet; its consumer is spec 040's access mode
-(Part A), which is held. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
+build and not the panes. Its consumer is spec 040's access mode (Part A): `tervin-app/src/peer.rs`
+walks a control-socket caller's parent chain to one of these, asking the daemon on a connection of
+its own so a slow answer cannot end the one carrying the panes' bytes. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
 ### A lost connection is not an exit
@@ -3209,6 +3210,9 @@ kill-line, because the gate reads one line and the audit records that line: with
 runs the allowed command appended to whatever was already at the prompt, and the record names
 something that never ran. An approval it would need is resolved as a refusal rather than left
 pending, because the caller is a script that will not be there when a person answers.
+Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
+chain walked to the process Tervin started in a pane, and both read again after the walk, so by
+default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
 Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,

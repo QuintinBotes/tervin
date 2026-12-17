@@ -157,6 +157,9 @@ Verified by symbol at `5049452`: verb constants `VERB_LIST_PANES` to `VERB_DISCL
 
 ## Part A taken out after round 3: what the access mode needs before it is reviewed again
 
+**2026-12-17**: a new round was opened by the coordinating session. `replan-part-a.md` answers every
+finding below and the re-plan review's (`reviews/round4-replan.md`); it is built on `feat-access-mode`.
+
 The owner's decision stands (one rule for every verb, processes started in a Tervin pane by
 default); what was taken out is this design of it, after three NO-GO rounds. Built on
 `wave-6-040-access-mode-held`: `terminal_core::process`, `PtySession::child_process`, protocol 6,
