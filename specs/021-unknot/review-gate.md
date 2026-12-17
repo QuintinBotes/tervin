@@ -66,3 +66,23 @@ Every finding below was introduced by this change unless marked pre-existing. Te
 | P2-11 | A timeout kills the `unknot` shim, not its node grandchild | **pre-existing** in `binaries::run_bounded` (it kills the child it spawned, no process group); not changed here | none |
 | P2-12 | T027 (Shared launch for a slice Task, `/unknot:apply` prompt) is missing | taken out: Board launch always makes an isolated worktree, and a Shared mode reaches launch, merge and records broadly | none |
 | P3 | Verb check was a `debug_assert`; `slice_of` unvalidated; no per-call time budget across several spawns | the first two fixed; the third left (each spawn has its own bound) | unit tests on ids and the verb table |
+
+## Each fix's test, seen failing with that fix alone reverted (2026-12-17)
+
+The coordinator asked for this for the tests written after their fixes. I reverted one fix at a time in the working tree (not committed), ran its test, then restored the file with `git checkout`.
+
+| # | Fix reverted | Test | With the fix reverted |
+|---|---|---|---|
+| P1-1 | `write_campaign_spec`'s `spec_by_slug` refusal | `a_spec_row_the_board_still_holds_is_refused_and_lends_the_campaign_nothing` | FAILED (unknot_campaign.rs:124) |
+| P1-2a | `Program::find`'s check for `<root>/.unknot` | `a_project_inside_another_unknot_project_is_not_initialized` | FAILED (unknot_reach.rs:106) |
+| P1-2b | `approval_hold`'s `campaign_id` match | unit test `an_accepted_slice_of_another_campaign_does_not_release_the_approve` | FAILED (unknot.rs:1259) |
+| P2-6 | `status --read-only` | `tervin_writes_nothing_under_dot_unknot` | **still passed**: the fixture had no run left open by an exited owner, so a plain `status` had nothing to end. Strengthened by the new test `status_leaves_a_run_whose_owner_exited_open`, which reopens such a run and FAILED (unknot_campaign.rs:286) |
+| P2-7 | counting `pass` as passed | `a_bundle_whose_obligations_all_pass_as_unknot_spells_it_is_sealed_ok` | FAILED (unknot_campaign.rs:145) |
+| P2-8 | dedupe on `project_key` | `two_spellings_of_one_project_record_one_bundle_once` | FAILED (unknot_campaign.rs:161) |
+| P2-9 | the root check, `roots == [module:<path>]` | `a_path_named_like_a_mapped_file_elsewhere_is_outside_the_map` | FAILED (unknot_reach.rs:127) |
+
+All seven pass with their fixes restored.
+
+P1-3 has no test. The swap would have to happen between two system calls in the same function, and a test has no way to pause there without a test-only hook added to the containment code. The symlink tests cover a link that is already in place.
+
+What is still open, and belongs to Unknot, not Tervin: in 0.5.1, `graph`, `plan` and `explain` have no read-only mode. Each of them ends a run left open by an exited owner, marking it abandoned. Only `status` can be asked not to.

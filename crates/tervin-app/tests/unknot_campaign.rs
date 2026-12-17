@@ -263,6 +263,30 @@ fn tervin_writes_nothing_under_dot_unknot() {
 }
 
 #[test]
+fn status_leaves_a_run_whose_owner_exited_open() {
+    let Some((f, _)) = planned_fixture() else {
+        return;
+    };
+    let root = f.root();
+    // The newest finished command run, reopened: its owner process has exited, so a plain
+    // `unknot status` would end it as abandoned, a write. `graph`, `plan` and `explain` have no
+    // read-only mode and end it too; only `status` can be asked not to.
+    let reopen = std::process::Command::new("/usr/bin/sqlite3")
+        .arg(root.join(".unknot/state/unknot.db"))
+        .arg(
+            "UPDATE runs SET ended_at = NULL, outcome = NULL WHERE id = (SELECT id FROM runs \
+             WHERE json_extract(owner, '$.kind') = 'process' ORDER BY started_at DESC LIMIT 1); \
+             SELECT changes();",
+        )
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&reopen.stdout).trim(), "1", "{reopen:?}");
+    let before = unknot_tree(&root);
+    let _ = unknot::status(&root).unwrap();
+    assert_eq!(unknot_tree(&root), before);
+}
+
+#[test]
 fn the_chip_reads_awaiting_approval_per_unknot_and_the_task_status_is_unchanged() {
     let Some((f, id)) = planned_fixture() else {
         return;
