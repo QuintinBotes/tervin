@@ -117,6 +117,7 @@ import {
 // the window is: the sidebar, the surface area beside it and the toast host.
 import { Shell } from "./shell/Shell";
 import { ApprovalSheet } from "./components/ApprovalSheet";
+import { ThreadForms } from "./components/ThreadForms";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
@@ -1435,6 +1436,8 @@ export default function App() {
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
       {approvalSheetOpen(s) && <ApprovalSheet />}
+      {/* Spec 041: an MCP server's question an agent's host relayed; never the approval sheet. */}
+      <ThreadForms />
       {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
     </>
   );

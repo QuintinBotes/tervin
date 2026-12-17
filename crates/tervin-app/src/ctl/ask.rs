@@ -490,6 +490,9 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
     let unfit = || {
+        if let Some(why) = deps.nonces.retired() {
+            return Some(why);
+        }
         let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
             return Some(format!("pane {} is no longer open", d.pane_id));
         };
@@ -502,7 +505,12 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     };
     let text = match &d.what {
         What::Line { text } => text,
-        What::Act(act) => return deliver_act(deps, id, d, act, not_sent),
+        What::Act(act) => {
+            if let Some(why) = deps.nonces.retired() {
+                return not_sent(why);
+            }
+            return deliver_act(deps, id, d, act, not_sent);
+        }
     };
     if let Some(why) = unfit() {
         return not_sent(why);
@@ -529,14 +537,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             return not_sent(why);
         }
         let at = tervin_core::now();
-        let dispatch = deps.origins.dispatched_by_external(
-            &d.tool,
-            text,
-            &d.cwd,
-            &d.pane_id,
-            Some(&recorded),
-            at,
-        );
+        let dispatch = deps.dispatched(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
         let wrote = (deps.pane_write)(&d.pane_id, &bytes);
         let withdrawn = match wrote {
             Ok(()) => {
@@ -656,6 +657,7 @@ mod tests {
             open_tab: Arc::new(|_| {}),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            nonces: super::super::Nonces::default(),
             deny: Arc::new(|_, _| json!({ "result": "unknown" })),
             resolved: Arc::new(|_, _| {}),
             asks: Arc::new(Asks::new(

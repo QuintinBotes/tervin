@@ -117,6 +117,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
     { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
     { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
+    // Spec 041: programs a project's `.tervin/sidecars.toml` asks Tervin to keep running.
+    { id: "sidecars", name: "Sidecars", line: t("settings.section.sidecars") },
     { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
     { id: "macos", name: "macOS", line: t("settings.section.macos") },
     { id: "about", name: "About", line: t("settings.section.about") },

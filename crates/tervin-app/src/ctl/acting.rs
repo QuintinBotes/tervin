@@ -7,7 +7,7 @@
 //! the request path `send-text --submit` uses (#555): put to the person once-only, answered only
 //! in the window, and done on approval only if the pane can still take it.
 
-use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Subject};
+use rules_engine::{ActionKind, ControlEffect, Decision, Subject};
 use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
@@ -215,7 +215,7 @@ pub(super) fn carry_out(
     match act {
         Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
         Act::Window { act, .. } => {
-            (deps.window)(pane_id, &ActionContext::external(tool, "").actor, act);
+            (deps.window)(pane_id, &deps.context(tool, "").actor, act);
             Ok(())
         }
     }

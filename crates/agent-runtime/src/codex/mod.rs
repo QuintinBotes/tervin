@@ -2,8 +2,9 @@
 //!
 //! A Thread, new or resumed, is held open over the app-server ([`app_server`]), which
 //! asks its client before acting outside its sandbox. That path is gated: a command Codex
-//! asks to run goes to a person through Tervin Rules, everything else it asks for is
-//! declined, and what its sandbox allows is observed.
+//! asks to run goes to a person through Tervin Rules, other approvals are declined,
+//! and what its sandbox allows is observed. A window can also answer flat MCP forms
+//! relayed by the app-server, exercised against the test peer only.
 //!
 //! `codex exec` is the path a binary that does not answer as an app-server takes, and
 //! the one `permission_mode: "exec"` selects. It is observed only. It prints structured JSONL, which makes it a Tier 1 integration for *reading*:

@@ -68,6 +68,7 @@ const EVERY_KIND = [
   "subagent.finished",
   "runtime.unclassified",
   "handoff.received",
+  "form.requested",
   "question.asked",
   "question.answered",
   "question.closed",

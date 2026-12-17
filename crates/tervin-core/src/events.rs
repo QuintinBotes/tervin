@@ -257,6 +257,29 @@ pub struct PlanStep {
     pub touches: Vec<String>,
 }
 
+/// The window draws the same flat fields for a sidecar and a question relayed by a host.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FormField {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(flatten)]
+    pub kind: FormFieldKind,
+    /// The asker needs an answer here before the form can be sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum FormFieldKind {
+    String,
+    Number,
+    Integer,
+    Boolean,
+    OneOf { options: Vec<String> },
+}
+
 /// The event payloads, tagged with the exact specified wire names.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -612,6 +635,16 @@ pub enum EventPayload {
         from_thread: Option<ThreadId>,
     },
 
+    /// What the host asked on a server's behalf. The answer travels only on the
+    /// waiting request's channel and is never part of this event.
+    #[serde(rename = "form.requested")]
+    FormRequested {
+        form_id: String,
+        server: String,
+        message: String,
+        fields: Vec<FormField>,
+    },
+
     /// A question an agent put to the person, one per question in what it asked.
     ///
     /// `options` are the labels an answer selects by, verbatim, and `selection` is the
@@ -679,6 +712,7 @@ impl EventPayload {
             Self::SubagentFinished { .. } => "subagent.finished",
             Self::RuntimeUnclassified { .. } => "runtime.unclassified",
             Self::HandoffReceived { .. } => "handoff.received",
+            Self::FormRequested { .. } => "form.requested",
             Self::QuestionAsked { .. } => "question.asked",
             Self::QuestionAnswered { .. } => "question.answered",
             Self::QuestionClosed { .. } => "question.closed",
@@ -716,6 +750,7 @@ impl EventPayload {
         matches!(
             self,
             Self::PermissionRequested { .. }
+                | Self::FormRequested { .. }
                 | Self::QuestionAsked { .. }
                 | Self::ThreadFailed { .. }
                 | Self::ThreadCompleted { .. }
