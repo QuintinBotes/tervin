@@ -90,10 +90,15 @@ sandbox, the request reached the sheet, was denied, and Codex stopped without wr
 The gate reads as unproven in each session until Codex confirms a request you answered, and until
 then the session's own permission line says the gate is installed and not yet confirmed.
 
-Three more things Codex can ask are refused rather than left holding the turn, because Tervin has
-no form to put them to you on yet: a request for wider permissions is answered with none granted
-and the timeline says so, an MCP server's question is declined, and a question from a tool is
-refused with the reason. The last two are kept on the timeline whole, as unclassified.
+When Codex relays an MCP server's question, a window that can draw it opens the same form sheet
+as a sidecar, titled `<server> asks` with the name Codex reported. Send returns your values to
+that server through Codex. Decline refuses the question. Closing the sheet, stopping the turn or
+leaving the question unanswered for ten minutes cancels it. Tervin declines a question it cannot
+draw and names any nested field in the Thread. The whole question stays on the timeline.
+This relay has been exercised against the test peer and has not been observed with live Codex.
+
+A request for wider permissions is answered with none granted and the timeline says so.
+A tool's own question is refused with the reason and kept whole as unclassified.
 
 A prompt sent while a turn runs is steered into that turn with `turn/steer`. When Codex cannot
 steer it, the composer shows Codex's own refusal and nothing is queued. Stop cancels any question

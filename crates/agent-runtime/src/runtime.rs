@@ -757,6 +757,79 @@ pub trait PermissionArbiter: Send + Sync {
     }
 }
 
+pub use tervin_core::events::{FormField, FormFieldKind};
+
+/// A host may relay a server's question without asking permission to act.
+/// Dropping the future withdraws the question when the turn stops.
+#[async_trait]
+pub trait FormAsker: Send + Sync {
+    async fn ask(&self, request: FormRequest) -> FormReply;
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FormRequest {
+    pub thread_id: ThreadId,
+    /// Issued by the adapter. Two processes may use the same JSON-RPC id.
+    pub form_id: String,
+    pub server: String,
+    pub message: String,
+    pub fields: Vec<FormField>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(
+    tag = "state",
+    content = "values",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum FormReply {
+    Answered(serde_json::Map<String, serde_json::Value>),
+    Declined,
+    Cancelled,
+}
+
+impl FormReply {
+    /// The window can answer only the fields it was shown. Optional fields may be absent.
+    pub fn check(&self, fields: &[FormField]) -> std::result::Result<(), String> {
+        let Self::Answered(values) = self else {
+            return Ok(());
+        };
+        for (name, value) in values {
+            let Some(field) = fields.iter().find(|f| f.name == *name) else {
+                return Err(format!("The form has no field named “{name}”."));
+            };
+            let fits = match &field.kind {
+                FormFieldKind::String => value.is_string(),
+                FormFieldKind::Number => value.is_number(),
+                FormFieldKind::Integer => value.is_i64() || value.is_u64(),
+                FormFieldKind::Boolean => value.is_boolean(),
+                FormFieldKind::OneOf { options } => value
+                    .as_str()
+                    .is_some_and(|s| options.iter().any(|o| o == s)),
+            };
+            if !fits {
+                return Err(format!("The answer to “{name}” does not fit that field."));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Neither kind of form has a place to type a secret (spec 041 FR-010).
+pub fn check_form_field_name(name: &str) -> std::result::Result<(), String> {
+    let lower = name.to_ascii_lowercase();
+    if ["password", "secret", "token", "passphrase", "api_key"]
+        .iter()
+        .any(|s| lower.contains(s))
+    {
+        return Err(format!(
+            "The field “{name}” asks for a secret, so Tervin refused the form."
+        ));
+    }
+    Ok(())
+}
+
 /// What a runtime's hooks ask of Tervin beyond a permission, answered from app state this
 /// crate cannot see (spec 029 R7).
 #[async_trait]

@@ -208,6 +208,14 @@ def turn():
                             "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
         "ask-elicitation": (701, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
                             "message": "Which branch?", "requestedSchema": {}}),
+        "ask-elicitation-flat": (703, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
+                            "message": "Which branch?", "requestedSchema": {"type": "object",
+                            "properties": {"branch": {"type": "string", "title": "Branch"}, "depth": {"type": "integer"},
+                                           "mode": {"type": "string", "enum": ["fast", "full"]}, "fresh": {"type": "boolean"}},
+                            "required": ["branch"]}}),
+        "ask-elicitation-nested": (704, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
+                            "message": "Where?", "requestedSchema": {"type": "object",
+                            "properties": {"place": {"type": "object", "properties": {"x": {"type": "string"}}}}}}),
         "ask-input": (702, "item/tool/requestUserInput", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "q1",
                       "questions": [{"id": "a", "question": "Which?"}]}),
     }
@@ -2513,6 +2521,134 @@ async fn a_mode_change_mid_session_takes_effect_on_the_next_turn_and_is_reported
     assert!(
         turns[2]["params"].get("sandboxPolicy").is_none(),
         "sent once, on the turn that changes it"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+// Spec 041 T017: an MCP server's question, relayed by Codex, drawn with Tervin's form sheet.
+
+/// Answers every form it is asked with `reply`, and keeps what it was asked.
+struct TestForms {
+    reply: agent_runtime::runtime::FormReply,
+    asked: std::sync::Mutex<Vec<agent_runtime::runtime::FormRequest>>,
+}
+
+#[async_trait::async_trait]
+impl agent_runtime::runtime::FormAsker for TestForms {
+    async fn ask(
+        &self,
+        request: agent_runtime::runtime::FormRequest,
+    ) -> agent_runtime::runtime::FormReply {
+        self.asked.lock().unwrap().push(request);
+        self.reply.clone()
+    }
+}
+
+async fn with_forms(
+    peer: &Peer,
+    scenario: &str,
+    reply: agent_runtime::runtime::FormReply,
+) -> (LaunchedSession, Arc<TestForms>) {
+    let forms = Arc::new(TestForms {
+        reply,
+        asked: std::sync::Mutex::new(Vec::new()),
+    });
+    let runtime =
+        CodexRuntime::new().with_forms(forms.clone() as Arc<dyn agent_runtime::runtime::FormAsker>);
+    let launched = tokio::time::timeout(TIMEOUT, runtime.launch(peer.config(scenario)))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    (launched, forms)
+}
+
+#[tokio::test]
+async fn a_relayed_elicitation_becomes_a_form_request_titled_with_the_servers_name_as_reported() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, forms) = with_forms(
+        &peer,
+        "ask-elicitation-flat",
+        agent_runtime::runtime::FormReply::Cancelled,
+    )
+    .await;
+    let events = drain(&mut launched).await;
+    let asked = forms.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].server, "docs");
+    assert_eq!(asked[0].message, "Which branch?");
+    let mut names: Vec<&str> = asked[0].fields.iter().map(|f| f.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["branch", "depth", "fresh", "mode"]);
+    assert!(
+        kinds(&events).contains(&"form.requested"),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn an_answered_form_is_replied_on_the_app_server_channel_with_the_values_typed() {
+    let Some(peer) = Peer::new() else { return };
+    let mut values = serde_json::Map::new();
+    values.insert("branch".into(), serde_json::json!("main"));
+    values.insert("depth".into(), serde_json::json!(3));
+    let (mut launched, _forms) = with_forms(
+        &peer,
+        "ask-elicitation-flat",
+        agent_runtime::runtime::FormReply::Answered(values),
+    )
+    .await;
+    drain(&mut launched).await;
+    let replies = replies_to(&peer, 703);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"],
+        serde_json::json!({ "action": "accept", "content": { "branch": "main", "depth": 3 } })
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_declined_or_closed_form_replies_decline_or_cancel() {
+    for (reply, action) in [
+        (agent_runtime::runtime::FormReply::Declined, "decline"),
+        (agent_runtime::runtime::FormReply::Cancelled, "cancel"),
+    ] {
+        let Some(peer) = Peer::new() else { return };
+        let (mut launched, _forms) = with_forms(&peer, "ask-elicitation-flat", reply).await;
+        drain(&mut launched).await;
+        let replies = replies_to(&peer, 703);
+        assert_eq!(replies.len(), 1, "{replies:?}");
+        assert_eq!(
+            replies[0]["result"],
+            serde_json::json!({ "action": action })
+        );
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn an_elicitation_with_a_nested_field_is_declined_and_the_thread_says_why() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, forms) = with_forms(
+        &peer,
+        "ask-elicitation-nested",
+        agent_runtime::runtime::FormReply::Cancelled,
+    )
+    .await;
+    let events = drain(&mut launched).await;
+    assert!(forms.asked.lock().unwrap().is_empty(), "nobody is asked");
+    let replies = replies_to(&peer, 704);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"],
+        serde_json::json!({ "action": "decline" })
+    );
+    let said = serde_json::to_string(&events).expect("events serialise");
+    assert!(
+        said.contains("“place”") && said.contains("flat"),
+        "the thread names the field and why: {said}"
     );
     let _ = launched.session.shutdown_and_wait().await;
 }

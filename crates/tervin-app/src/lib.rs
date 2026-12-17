@@ -1161,6 +1161,20 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
 
+            // Ask in one workspace only. Stop or expiry withdraws the same sheet
+            // even if the person has since moved to another window.
+            let forms = handle.clone();
+            ctl_state.thread_forms.show_with(Box::new(move |request| {
+                let window = window::front_workspace(&forms);
+                forms.get_webview_window(&window)?;
+                forms.emit_to(&window, "thread://form", request).ok()?;
+                let id = request.form_id.clone();
+                let forms = forms.clone();
+                Some(Box::new(move || {
+                    let _ = forms.emit_to(window, "thread://form-closed", id);
+                }))
+            }));
+
             // The external control socket, exactly when the stored setting says on —
             // which a fresh profile never does. Started here rather than in
             // `AppState::with_terminals` because `open-tab` needs a window to hand
@@ -1280,6 +1294,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::sidecar_log,
             commands::sidecar_contributions,
             commands::form_answer,
+            commands::thread_form_answer,
             commands::proofmesh_watch_stop,
             commands::proofmesh_recipe,
             commands::proofmesh_recipe_run,

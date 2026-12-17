@@ -71,7 +71,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 36 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -1121,6 +1121,12 @@ a message the adapter does not know is `runtime.unclassified` with its whole bod
 event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
+
+The app-server also relays MCP elicitation. Tervin keeps the raw question and emits
+`form.requested` for a flat form a window can draw. The window receives `thread://form` and
+returns the answer through `thread_form_answer` using the adapter's form id. Only the question
+is recorded. Waiting runs off the protocol reader, and Stop and a press share the same lock
+so only one reply reaches Codex. This path has been exercised with the fixture peer only.
 
 Usage (spec 011) reads cost snapshots already loaded in the window. Codex exec reads the
 `usage` object on `turn.completed`, which is scoped to one turn. Codex app-server reads

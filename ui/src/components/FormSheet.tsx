@@ -24,10 +24,14 @@ export function FormSheet({
   sidecar,
   form,
   onDone,
+  send: deliver = (reply) => api.formAnswer(sidecar, form.form_id, reply),
 }: {
+  /** Who asks: a sidecar's name from its nonce, or an MCP server's name as its host reported it. */
   sidecar: string;
   form: api.SidecarForm;
   onDone: () => void;
+  /** Where the answer goes; a sidecar's form by default. */
+  send?: (reply: api.FormReply) => Promise<void>;
 }) {
   const [values, setValues] = useState<Record<string, Value | undefined>>(() =>
     Object.fromEntries(form.fields.map((f) => [f.name, initial(f)])),
@@ -35,7 +39,7 @@ export function FormSheet({
   const [failed, setFailed] = useState<string | null>(null);
 
   const send = (answer: api.FormReply) =>
-    api.formAnswer(sidecar, form.form_id, answer).then(onDone, (e: unknown) => setFailed(describeError(e)));
+    deliver(answer).then(onDone, (e: unknown) => setFailed(describeError(e)));
 
   const submit = () => {
     const typed: Record<string, Value> = {};
@@ -83,6 +87,7 @@ export function FormSheet({
               <input
                 id={id}
                 type="text"
+                autoFocus={field === form.fields[0]}
                 autoComplete="off"
                 value={String(value ?? "")}
                 onChange={(e) => set(field.name, e.target.value)}

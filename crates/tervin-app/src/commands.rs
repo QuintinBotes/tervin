@@ -2837,6 +2837,19 @@ pub async fn form_answer(
     .await
 }
 
+/// The host is waiting on this id alone. The window never supplies a destination.
+#[tauri::command]
+pub fn thread_form_answer(
+    state: State<'_, Arc<AppState>>,
+    form_id: String,
+    answer: agent_runtime::runtime::FormReply,
+) -> Result<()> {
+    state
+        .thread_forms
+        .answer(&form_id, answer)
+        .map_err(|e| CommandError::new("thread_form", e))
+}
+
 /// Start `proofmesh watch` for the open project, on the person's press (#343). The project is
 /// the one open in Tervin, never a path the window names: `expected` is the project the window
 /// showed the row for, compared and never used, so a press is refused once the project moved.

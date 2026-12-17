@@ -764,9 +764,13 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             ..
         } => json!({
             "severity": severity,
-            // The compiler's own sentence, which is a fact about the code and not a copy
-            // of it. It is what a reader asking "what went wrong" came for.
-            "message": message,
+            // A refused form names the server and field in the host's words. Keep
+            // those behind the same switch as the fields of a form we can draw.
+            "message": if source.as_deref() == Some("codex/mcp") && !disclosure.allows(Wider::AgentMessages) {
+                withheld(message, Wider::AgentMessages)
+            } else {
+                json!(message)
+            },
             "path": path,
             "line": line,
             "source": source,
@@ -879,6 +883,23 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "snapshot_built_at": snapshot_built_at,
             "from_thread": from_thread,
         }),
+
+        // The server, labels and choices can repeat the prompt just as the question can.
+        EventPayload::FormRequested {
+            form_id,
+            server,
+            message,
+            fields,
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "server": server, "message": message, "fields": fields })
+            } else {
+                withheld(message, Wider::AgentMessages)
+            };
+            row["form_id"] = json!(form_id);
+            row["field_count"] = json!(fields.len());
+            row
+        }
 
         // A question is the agent's words and its answer a choice among them, so both are
         // governed as the agent's messages are; the id, the count and the ending are facts
@@ -1156,6 +1177,32 @@ mod tests {
     fn served(disclosure: &Disclosure, payload: EventPayload) -> Value {
         let event = TervinEvent::new(tervin_core::AgentIdentity::tervin(), "summary", payload);
         event_row(disclosure, &event)
+    }
+
+    #[test]
+    fn a_relayed_forms_words_and_choices_are_held_with_agent_messages() {
+        let form = EventPayload::FormRequested {
+            form_id: "one".into(),
+            server: "private server".into(),
+            message: "private question".into(),
+            fields: vec![tervin_core::events::FormField {
+                name: "private field".into(),
+                label: None,
+                kind: tervin_core::events::FormFieldKind::OneOf {
+                    options: vec!["private choice".into()],
+                },
+            }],
+        };
+        let row = served(&Disclosure::floor(), form.clone());
+        assert_eq!(row["kind"], "form.requested");
+        assert_eq!(row["detail"]["field_count"], 1);
+        assert!(!row.to_string().contains("private"));
+        let mut wide = Disclosure::floor();
+        wide.wider.insert("disclosure.agent_messages");
+        assert_eq!(
+            served(&wide, form)["detail"]["fields"][0]["options"][0],
+            "private choice"
+        );
     }
 
     #[test]

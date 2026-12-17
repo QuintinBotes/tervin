@@ -39,6 +39,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use agent_runtime::runtime::FormReply as FormAnswer;
+use agent_runtime::runtime::{
+    check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
+};
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
@@ -1364,53 +1368,6 @@ struct Form {
     fields: Vec<Field>,
 }
 
-#[derive(Clone, Serialize)]
-struct Field {
-    name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    label: Option<String>,
-    #[serde(flatten)]
-    kind: FieldKind,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "type", rename_all = "kebab-case")]
-enum FieldKind {
-    String,
-    Number,
-    Integer,
-    Boolean,
-    OneOf { options: Vec<String> },
-}
-
-impl FieldKind {
-    fn accepts(&self, value: &Value) -> bool {
-        match self {
-            Self::String => value.is_string(),
-            Self::Number => value.is_number(),
-            Self::Integer => value.is_i64() || value.is_u64(),
-            Self::Boolean => value.is_boolean(),
-            Self::OneOf { options } => value
-                .as_str()
-                .is_some_and(|s| options.iter().any(|o| o == s)),
-        }
-    }
-}
-
-/// Values are the person's own, checked against the fields that were on the sheet.
-#[derive(Deserialize)]
-#[serde(
-    tag = "state",
-    content = "values",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum FormAnswer {
-    Answered(Map<String, Value>),
-    Declined,
-    Cancelled,
-}
-
 /// Parse and check a whole contribution before replacing anything the person can see.
 enum ContributionKind {
     Status(Status),
@@ -1467,23 +1424,15 @@ fn limited(raw: &str, key: &str, cap: usize) -> Result<String, String> {
     Ok(text)
 }
 
-impl Field {
-    fn read(value: &Value) -> Result<Self, String> {
+impl Form {
+    fn read_field(value: &Value) -> Result<Field, String> {
         let field = Fields(
             value
                 .as_object()
                 .ok_or("Each form field needs a name and a type.")?,
         );
         let name = field.text("name", LABEL_CHARS)?;
-        let lower = name.to_ascii_lowercase();
-        if ["password", "secret", "token", "passphrase", "api_key"]
-            .iter()
-            .any(|s| lower.contains(s))
-        {
-            return Err(format!(
-                "The field “{name}” asks for a secret, so Tervin refused the form."
-            ));
-        }
+        check_form_field_name(&name)?;
         let kind = field
             .word("type")
             .map_err(|_| format!("The field “{name}” needs a type."))?;
@@ -1520,15 +1469,13 @@ impl Field {
                 ))
             }
         };
-        Ok(Self {
+        Ok(Field {
             name,
             label: field.optional("label", LABEL_CHARS)?,
             kind,
         })
     }
-}
 
-impl Form {
     fn read(input: &Fields<'_>) -> Result<Self, String> {
         input.only(&["kind", "title", "fields"])?;
         let title = input.text("title", LABEL_CHARS)?;
@@ -1538,7 +1485,7 @@ impl Form {
         }
         let mut fields: Vec<Field> = Vec::new();
         for entry in entries {
-            let field = Field::read(entry)?;
+            let field = Self::read_field(entry)?;
             if fields.iter().any(|f| f.name == field.name) {
                 return Err(format!(
                     "The field “{}” appears twice in this form.",
@@ -1555,20 +1502,6 @@ impl Form {
             title,
             fields,
         })
-    }
-
-    fn check(&self, answer: &FormAnswer) -> Result<(), String> {
-        if let FormAnswer::Answered(values) = answer {
-            for (name, value) in values {
-                let Some(field) = self.fields.iter().find(|f| f.name == *name) else {
-                    return Err(format!("The form has no field named “{name}”."));
-                };
-                if !field.kind.accepts(value) {
-                    return Err(format!("The answer to “{name}” does not fit that field."));
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -1758,7 +1691,7 @@ impl Session {
             .first()
             .filter(|f| f.form_id == id)
             .ok_or_else(missing)?;
-        form.check(&answer)?;
+        answer.check(&form.fields)?;
         group.forms.clear();
         if self.answers.len() >= KEPT_ANSWERS {
             self.answers.pop_front();

@@ -2560,6 +2560,19 @@ export const sidecarContributions = () => invoke<SidecarGroup[]>("sidecar_contri
 export const formAnswer = (sidecar: string, formId: string, answer: FormReply) =>
   invoke<void>("form_answer", { sidecar, formId, answer });
 
+/** A host relays the question. Only the adapter that issued the id receives the answer. */
+export interface ThreadFormRequest {
+  thread_id: string;
+  form_id: string;
+  server: string;
+  message: string;
+  fields: SidecarFormField[];
+}
+export const THREAD_FORM_EVENT = "thread://form";
+export const THREAD_FORM_CLOSED_EVENT = "thread://form-closed";
+export const threadFormAnswer = (formId: string, answer: FormReply) =>
+  invoke<void>("thread_form_answer", { formId, answer });
+
 /** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
 export interface ProofmeshRecipe {
   id: string;

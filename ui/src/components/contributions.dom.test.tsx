@@ -13,6 +13,7 @@ import { join } from "node:path";
 import * as api from "../lib/api";
 import { ContributionsPanel } from "./ContributionsPanel";
 import { FormSheet } from "./FormSheet";
+import { ThreadForms } from "./ThreadForms";
 
 function group(over: Partial<api.SidecarGroup> = {}): api.SidecarGroup {
   return {
@@ -171,7 +172,7 @@ describe("contributions", () => {
   });
 
   it("no_contribution_field_reaches_an_html_sink", () => {
-    for (const file of ["ContributionsPanel.tsx", "FormSheet.tsx"]) {
+    for (const file of ["ContributionsPanel.tsx", "FormSheet.tsx", "ThreadForms.tsx"]) {
       const path = [join("ui/src/components", file), join("src/components", file)].find((p) =>
         existsSync(p),
       );
@@ -181,5 +182,33 @@ describe("contributions", () => {
       expect(source, `${file} builds a style from a value`).not.toMatch(/style=\{/);
       expect(source).not.toMatch(/href=|src=/);
     }
+  });
+});
+
+describe("a relayed MCP form", () => {
+  it("is_drawn_with_the_same_sheet_titled_with_the_server_and_answered_on_the_threads_channel", async () => {
+    let deliver!: (r: api.ThreadFormRequest) => void;
+    vi.spyOn(api, "on").mockImplementation(((_event: string, handler: (r: api.ThreadFormRequest) => void) => {
+      deliver = handler;
+      return Promise.resolve(() => {});
+    }) as typeof api.on);
+    const answer = vi.spyOn(api, "threadFormAnswer").mockResolvedValue(undefined);
+    render(<ThreadForms />);
+    await act(async () => {
+      deliver({
+        thread_id: "t1",
+        form_id: "f9",
+        server: "docs",
+        message: "Which branch?",
+        fields: [{ name: "branch", type: "string" }],
+      });
+    });
+    const sheet = screen.getByRole("dialog", { name: "docs asks" });
+    expect(sheet.textContent).toContain("Do not type a password here. This goes to docs.");
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "Decline" }));
+    });
+    expect(answer).toHaveBeenCalledWith("f9", { state: "declined" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

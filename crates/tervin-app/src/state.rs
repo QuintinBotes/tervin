@@ -8,7 +8,8 @@
 use crate::commands::{DELIVERED, UNDELIVERED, UNDELIVERED_APPROVAL};
 use crate::recorder::{audit_row, Recorder};
 use agent_runtime::runtime::{
-    AgentSession, ArbiterDecision, ArbiterRequest, Delivery, PermissionArbiter,
+    AgentSession, ArbiterDecision, ArbiterRequest, Delivery, FormAsker, FormField, FormReply,
+    FormRequest, PermissionArbiter,
 };
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
@@ -1034,6 +1035,8 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// A form answers only the host request that opened it. It grants no permission.
+    pub(crate) thread_forms: Arc<ThreadForms>,
     /// What each Thread launched for a Task is held to. See [`LaunchTerms`].
     launch_terms: Arc<RwLock<LaunchTerms>>,
     /// Held while a Task's limit moves between the board and `launch_terms`, so the two
@@ -1408,6 +1411,7 @@ impl AppState {
         crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
+            thread_forms: Arc::default(),
             launch_terms: Arc::default(),
             token_limits: Mutex::default(),
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
@@ -1545,8 +1549,11 @@ impl AppState {
             board: Arc::clone(&state.work),
             recorder: Arc::clone(&state.recorder),
         });
-        *state.agents.write() =
-            RuntimeRegistry::with_host_hooks(Some(arbiter.clone()), Some(tasks));
+        *state.agents.write() = RuntimeRegistry::with_forms(
+            Some(arbiter.clone()),
+            Some(tasks),
+            Some(state.thread_forms.clone()),
+        );
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
         // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
@@ -3780,6 +3787,103 @@ impl<F: FnOnce(Option<HeldReceiver>, Option<DeliveryReceiver>)> Drop for Waiting
     }
 }
 
+/// The workspace that drew the form may no longer be in front when Stop withdraws it.
+type DismissForm = Box<dyn FnOnce() + Send>;
+type ShowForm = Box<dyn Fn(&FormRequest) -> Option<DismissForm> + Send + Sync>;
+
+#[derive(Default)]
+pub(crate) struct ThreadForms {
+    show: std::sync::OnceLock<ShowForm>,
+    waiting: Mutex<HashMap<String, PendingForm>>,
+}
+
+struct PendingForm {
+    fields: Vec<FormField>,
+    until: tokio::time::Instant,
+    answer: tokio::sync::oneshot::Sender<FormReply>,
+}
+
+/// Stop drops the asking future. Clean up then too, even if nobody presses a button.
+struct OpenForm<'a> {
+    forms: &'a ThreadForms,
+    id: &'a str,
+    dismiss: Option<DismissForm>,
+}
+
+impl Drop for OpenForm<'_> {
+    fn drop(&mut self) {
+        let pending = self.forms.waiting.lock().remove(self.id);
+        if pending.is_some() {
+            if let Some(dismiss) = self.dismiss.take() {
+                dismiss();
+            }
+        }
+    }
+}
+
+impl ThreadForms {
+    pub(crate) fn show_with(&self, show: ShowForm) {
+        let _ = self.show.set(show);
+    }
+
+    pub(crate) fn answer(&self, id: &str, answer: FormReply) -> Result<(), String> {
+        let closed = "This form is no longer waiting for an answer.";
+        let mut waiting = self.waiting.lock();
+        let std::collections::hash_map::Entry::Occupied(entry) = waiting.entry(id.to_owned())
+        else {
+            return Err(closed.into());
+        };
+        // A bad answer leaves the sheet open for a correction. The deadline still
+        // applies if the worker that will wake on the timer has not run yet.
+        answer.check(&entry.get().fields)?;
+        if tokio::time::Instant::now() >= entry.get().until {
+            return Err(closed.into());
+        }
+        entry
+            .remove()
+            .answer
+            .send(answer)
+            .map_err(|_| closed.into())
+    }
+
+    async fn ask_until(&self, request: FormRequest, until: tokio::time::Instant) -> FormReply {
+        let Some(show) = self.show.get() else {
+            return FormReply::Declined;
+        };
+        // Register before emitting so even an immediate answer has a receiver.
+        let (answer, received) = tokio::sync::oneshot::channel();
+        self.waiting.lock().insert(
+            request.form_id.clone(),
+            PendingForm {
+                fields: request.fields.clone(),
+                until,
+                answer,
+            },
+        );
+        let open = OpenForm {
+            forms: self,
+            id: &request.form_id,
+            dismiss: show(&request),
+        };
+        if open.dismiss.is_none() {
+            return FormReply::Declined;
+        }
+        match tokio::time::timeout_at(until, received).await {
+            Ok(Ok(reply)) => reply,
+            _ => FormReply::Cancelled,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FormAsker for ThreadForms {
+    async fn ask(&self, request: FormRequest) -> FormReply {
+        // A lost window must not leave the host waiting for the life of the Thread.
+        let until = tokio::time::Instant::now() + Duration::from_secs(10 * 60);
+        self.ask_until(request, until).await
+    }
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -4488,6 +4592,82 @@ mod tests {
     use super::*;
     use agent_runtime::runtime::PermissionArbiter;
     use tervin_core::RiskLevel;
+
+    fn thread_form() -> FormRequest {
+        FormRequest {
+            thread_id: ThreadId::new(),
+            form_id: "one".into(),
+            server: "docs".into(),
+            message: "Which mode?".into(),
+            fields: vec![FormField {
+                name: "mode".into(),
+                label: None,
+                kind: agent_runtime::runtime::FormFieldKind::OneOf {
+                    options: vec!["fast".into(), "full".into()],
+                },
+            }],
+        }
+    }
+
+    #[tokio::test]
+    async fn a_thread_form_accepts_only_one_answer_that_fits_what_was_shown() {
+        use serde_json::json;
+        let forms = Arc::new(ThreadForms::default());
+        assert!(matches!(
+            forms.ask(thread_form()).await,
+            FormReply::Declined
+        ));
+        let window = Arc::downgrade(&forms);
+        forms.show_with(Box::new(move |request| {
+            let forms = window.upgrade().unwrap();
+            let id = &request.form_id;
+            let answer = |values| {
+                serde_json::from_value(json!({"state":"answered","values":values})).unwrap()
+            };
+            assert!(forms.answer("other", FormReply::Cancelled).is_err());
+            for values in [
+                json!({"other":"fast"}),
+                json!({"mode":1}),
+                json!({"mode":"slow"}),
+            ] {
+                assert!(forms.answer(id, answer(values)).is_err());
+            }
+            forms.answer(id, answer(json!({"mode":"full"}))).unwrap();
+            assert!(forms.answer(id, FormReply::Declined).is_err());
+            Some(Box::new(|| panic!("The window already closed the form.")))
+        }));
+        let reply = forms.ask(thread_form()).await;
+        assert!(matches!(reply, FormReply::Answered(values) if values["mode"] == "full"));
+        assert!(forms.waiting.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn expiry_and_stop_both_withdraw_the_thread_form_and_forget_its_waiter() {
+        let forms = ThreadForms::default();
+        let dismissed = Arc::new(AtomicUsize::new(0));
+        let count = dismissed.clone();
+        forms.show_with(Box::new(move |_| {
+            let count = count.clone();
+            Some(Box::new(move || {
+                count.fetch_add(1, Ordering::Relaxed);
+            }))
+        }));
+        let expired = forms
+            .ask_until(thread_form(), tokio::time::Instant::now())
+            .await;
+        assert!(matches!(expired, FormReply::Cancelled));
+        assert!(forms.waiting.lock().is_empty());
+
+        // As in the adapter, Stop wins the select and drops the open question.
+        tokio::select! {
+            biased;
+            _ = forms.ask(thread_form()) => panic!("Nobody answered the form."),
+            () = std::future::ready(()) => {}
+        }
+        assert!(forms.waiting.lock().is_empty());
+        assert!(forms.answer("one", FormReply::Declined).is_err());
+        assert_eq!(dismissed.load(Ordering::Relaxed), 2);
+    }
 
     /// The arbiter as the application wires it: the real rules engine, the default
     /// rule set, and a real database for the audit rows.

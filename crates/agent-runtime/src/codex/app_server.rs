@@ -6,9 +6,10 @@
 //! path that can be gated. This module is that path's transport and session.
 //!
 //! **What is gated and what is not.** A command Codex asks to run outside its sandbox is
-//! put to a person through the arbiter, to allow once or deny. Everything else Codex can
-//! ask for is declined unread, each with its reason ([`declined_unread`]), and with no
-//! arbiter every request is declined. What the sandbox allows never reaches Tervin as a
+//! put to a person through the arbiter, to allow once or deny. Other approvals are
+//! declined unread, each with its reason ([`declined_unread`]), and with no arbiter every
+//! approval is declined. A relayed MCP form is a separate question, answered only by a
+//! window that can draw it. What the sandbox allows never reaches Tervin as a
 //! question: it is observed. The session calls the gate proven only after Codex confirms
 //! a request Tervin decided, because an installed arbiter is configuration.
 //!
@@ -20,7 +21,8 @@ use super::normalize::CodexNormalizer;
 use super::runtime::codex_capabilities;
 use crate::acp::protocol::{classify, Incoming};
 use crate::runtime::{
-    AgentSession, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
+    check_form_field_name, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, FormAsker,
+    FormField, FormFieldKind, FormReply, FormRequest, LaunchConfig, LaunchedSession,
     PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
     SessionMetadata,
 };
@@ -179,7 +181,8 @@ struct Shared {
     running: AtomicBool,
     stopped: AtomicBool,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
-    /// Approval requests admitted and not yet answered, by their JSON-RPC id. Held across
+    forms: Option<Arc<dyn FormAsker>>,
+    /// Approvals and forms admitted and not yet answered, by their JSON-RPC id. Held across
     /// the write that answers one, so the arbiter's answer, Stop and shutdown cannot both
     /// answer it, and shutdown cannot miss one that arrived while it closed.
     requests: tokio::sync::Mutex<ServerRequests>,
@@ -197,10 +200,10 @@ struct Shared {
     collab_seen: AtomicBool,
     /// Set when Codex accepted a `turn/steer` into the turn it named, in this session.
     steered: AtomicBool,
-    /// Every approval id ever admitted. A duplicate is ignored rather than answered again.
+    /// Every request id ever admitted. A duplicate is ignored rather than answered again.
     ///
     /// shortcut: this and the item sets grow for the life of the session, one short string
-    /// per approval Codex asked about, which is a person's answers and so a few hundred at
+    /// per question Codex asked, which is a person's answers and so a few hundred at
     /// most; bound them if sessions ever answer requests automatically.
     seen: Mutex<HashSet<String>>,
     /// Items Tervin declined a command for, and items it accepted one for: Codex's own
@@ -213,11 +216,36 @@ struct Shared {
 
 #[derive(Default)]
 struct ServerRequests {
-    open: HashMap<String, Value>,
+    open: HashMap<String, (Value, RequestKind)>,
     closed: bool,
 }
 
-/// How an attempt to answer an approval request ended.
+/// Stop must answer in the vocabulary of the request that is still open.
+enum RequestKind {
+    Approval,
+    Form,
+}
+
+impl RequestKind {
+    fn cancel(self) -> Value {
+        match self {
+            Self::Approval => Decision::Cancel.result(),
+            Self::Form => form_result(FormReply::Cancelled),
+        }
+    }
+}
+
+/// Only an approval can be evidence for the permission bridge or a decision on an item.
+enum ServerAnswer<'a> {
+    Approval {
+        decision: Decision,
+        decided: bool,
+        item: Option<(&'a str, bool)>,
+    },
+    Form(FormReply),
+}
+
+/// How an attempt to answer a request ended.
 enum Settled {
     Delivered,
     /// The pipe refused the write.
@@ -227,19 +255,19 @@ enum Settled {
 }
 
 impl Shared {
-    /// Take an approval request in. A session that is closing answers it `cancel` at once,
+    /// Take a request in. A session that is closing answers it `cancel` at once,
     /// if the pipe is still there to answer on; a duplicate id is not answered again.
-    async fn admit(&self, id: &Value) -> bool {
+    async fn admit(&self, id: &Value, kind: RequestKind) -> bool {
         let mut requests = self.requests.lock().await;
         if !self.seen.lock().insert(id.to_string()) {
             return false;
         }
         if requests.closed {
             // After shutdown closed the pipe nothing can be sent, and the process is going.
-            let _ = self.reply(id, Decision::Cancel.result()).await;
+            let _ = self.reply(id, kind.cancel()).await;
             return false;
         }
-        requests.open.insert(id.to_string(), id.clone());
+        requests.open.insert(id.to_string(), (id.clone(), kind));
         true
     }
 
@@ -250,13 +278,15 @@ impl Shared {
     /// `item` is the item the answer is about and whether Tervin allowed it, recorded
     /// before the write for the same reason: Codex's `item/completed` for it can arrive
     /// the moment the answer lands, and has to find who decided already written down.
-    async fn settle(
-        &self,
-        id: &Value,
-        decision: Decision,
-        decided: bool,
-        item: Option<(&str, bool)>,
-    ) -> Settled {
+    async fn settle(&self, id: &Value, answer: ServerAnswer<'_>) -> Settled {
+        let (result, decided, item) = match answer {
+            ServerAnswer::Approval {
+                decision,
+                decided,
+                item,
+            } => (decision.result(), decided, item),
+            ServerAnswer::Form(reply) => (form_result(reply), false, None),
+        };
         let mut requests = self.requests.lock().await;
         if requests.open.remove(&id.to_string()).is_none() {
             return Settled::NotOpen;
@@ -272,7 +302,7 @@ impl Shared {
             };
             (set, item.to_string(), set.lock().insert(item.to_string()))
         });
-        let delivered = self.reply(id, decision.result()).await;
+        let delivered = self.reply(id, result).await;
         drop(requests);
         if delivered {
             Settled::Delivered
@@ -287,13 +317,14 @@ impl Shared {
         }
     }
 
-    /// Answer every open request `cancel` without closing admission, for an interrupt.
-    /// Returns whether every one reached the pipe.
-    async fn cancel_open(&self) -> bool {
+    /// An interrupt leaves admission open for the next turn. Shutdown closes it
+    /// under the same lock, before stdin goes.
+    async fn cancel_open(&self, closing: bool) -> bool {
         let mut requests = self.requests.lock().await;
+        requests.closed |= closing;
         let mut delivered = true;
-        for (_, id) in requests.open.drain() {
-            delivered &= self.reply(&id, Decision::Cancel.result()).await;
+        for (_, (id, kind)) in requests.open.drain() {
+            delivered &= self.reply(&id, kind.cancel()).await;
         }
         self.cancelled.notify_waiters();
         delivered
@@ -318,7 +349,7 @@ impl Shared {
     /// which Tervin can no longer say what Codex was told.
     async fn terminate(&self) {
         self.stopped.store(true, Ordering::SeqCst);
-        self.close_requests().await;
+        self.cancel_open(true).await;
         drop(self.stdin.lock().await.take());
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
@@ -345,16 +376,6 @@ impl Shared {
         };
         self.emit(events);
         self.terminate().await;
-    }
-
-    /// Close admission and answer every open request `cancel`, before stdin goes.
-    async fn close_requests(&self) {
-        let mut requests = self.requests.lock().await;
-        requests.closed = true;
-        for (_, id) in requests.open.drain() {
-            let _ = self.reply(&id, Decision::Cancel.result()).await;
-        }
-        self.cancelled.notify_waiters();
     }
 
     fn emit(&self, events: Vec<TervinEvent>) {
@@ -473,6 +494,7 @@ pub async fn open(
     binary: &str,
     program: &str,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
+    forms: Option<Arc<dyn FormAsker>>,
     resume: Option<&str>,
 ) -> Result<Opened> {
     let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
@@ -551,6 +573,7 @@ pub async fn open(
         running: AtomicBool::new(true),
         stopped: AtomicBool::new(false),
         arbiter,
+        forms,
         requests: tokio::sync::Mutex::new(ServerRequests::default()),
         cancelled: tokio::sync::Notify::new(),
         decided: Mutex::new(HashSet::new()),
@@ -968,7 +991,7 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                     let shared = shared.clone();
                     tokio::spawn(async move { approval(shared, id, method, params).await });
                 } else {
-                    answer_server_request(&shared, &id, &method, &params).await;
+                    answer_server_request(&shared, id, &method, params).await;
                 }
             }
             None => {}
@@ -976,6 +999,8 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     }
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
+    // EOF can be the first sign the session ended. Release any waiting window too.
+    shared.cancel_open(true).await;
 }
 
 /// One directory, however it is spelled: Codex records an absolute path it does not
@@ -994,13 +1019,13 @@ fn numeric_id(id: &Value) -> Option<u64> {
 }
 
 /// Answer one request from Codex, exactly once.
-async fn answer_server_request(shared: &Shared, id: &Value, method: &str, params: &Value) {
+async fn answer_server_request(shared: &Arc<Shared>, id: Value, method: &str, params: Value) {
     match method {
         // Granting nothing is the answer that widens nothing. It is still a refusal, and
         // it is said: a turn that stalls on permissions nobody saw refused reads as broken.
         "item/permissions/requestApproval" => {
             if shared
-                .reply(id, json!({ "permissions": {}, "scope": "turn" }))
+                .reply(&id, json!({ "permissions": {}, "scope": "turn" }))
                 .await
             {
                 emit_decided(
@@ -1011,28 +1036,149 @@ async fn answer_server_request(shared: &Shared, id: &Value, method: &str, params
                 );
             }
         }
-        // Declined, and kept whole: an MCP server's question has no row of its own yet.
+        // Keep the whole question even when the window can draw its fields.
         "mcpServer/elicitation/request" => {
             let events = shared
                 .normalizer
                 .lock()
-                .app_server_notification(method, params);
+                .app_server_notification(method, &params);
             shared.emit(events);
-            shared.reply(id, json!({ "action": "decline" })).await;
+            // Admit before publishing the form so Stop cannot miss it. The reader
+            // must keep serving notices and interrupt replies while a person answers.
+            if shared.admit(&id, RequestKind::Form).await {
+                tokio::spawn(elicitation(shared.clone(), id, params));
+            }
         }
         _ => {
             let events = shared
                 .normalizer
                 .lock()
-                .app_server_notification(method, params);
+                .app_server_notification(method, &params);
             shared.emit(events);
             let message = if method == "item/tool/requestUserInput" {
                 "Tervin has no form for this question yet."
             } else {
                 "Unsupported server request."
             };
-            shared.reply_error(id, ERR_NO_METHOD, message).await;
+            shared.reply_error(&id, ERR_NO_METHOD, message).await;
         }
+    }
+}
+
+/// A choice must preserve every option. Dropping one the sheet cannot draw would
+/// change the question, as would accepting an arbitrary string in its place.
+fn field_kind(schema: &Value) -> Option<FormFieldKind> {
+    match (schema.get("type")?.as_str()?, schema.get("enum")) {
+        ("string", None) => Some(FormFieldKind::String),
+        ("string", Some(Value::Array(choices))) if !choices.is_empty() => {
+            let options = choices
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?;
+            Some(FormFieldKind::OneOf { options })
+        }
+        ("number", None) => Some(FormFieldKind::Number),
+        ("integer", None) => Some(FormFieldKind::Integer),
+        ("boolean", None) => Some(FormFieldKind::Boolean),
+        _ => None,
+    }
+}
+
+fn form_request(
+    thread_id: &tervin_core::ThreadId,
+    params: &Value,
+) -> std::result::Result<FormRequest, String> {
+    let server = params["serverName"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("Tervin declined a question because Codex did not name the server.")?;
+    let schema = &params["requestedSchema"];
+    let unsupported = || {
+        format!("Tervin declined the question from {server} because Tervin draws only forms with flat fields.")
+    };
+    if params.get("mode").is_some_and(|mode| mode != "form") || schema["type"] != "object" {
+        return Err(unsupported());
+    }
+    let message = params["message"].as_str().ok_or_else(unsupported)?;
+    let properties = schema["properties"].as_object().ok_or_else(unsupported)?;
+    let mut fields = Vec::with_capacity(properties.len());
+    for (name, property) in properties {
+        let kind = field_kind(property).ok_or_else(|| format!(
+            "Tervin declined the question from {server}: its field “{name}” is not a flat string, number or boolean, and Tervin draws only flat fields."
+        ))?;
+        check_form_field_name(name)?;
+        fields.push(FormField {
+            name: name.clone(),
+            label: property["title"].as_str().map(str::to_owned),
+            kind,
+        });
+    }
+    Ok(FormRequest {
+        thread_id: thread_id.clone(),
+        form_id: uuid::Uuid::new_v4().to_string(),
+        server: server.to_owned(),
+        message: message.to_owned(),
+        fields,
+    })
+}
+
+fn form_result(reply: FormReply) -> Value {
+    match reply {
+        FormReply::Answered(values) => {
+            json!({ "action": Decision::Accept.wire(), "content": values })
+        }
+        FormReply::Declined => json!({ "action": Decision::Decline.wire() }),
+        FormReply::Cancelled => json!({ "action": Decision::Cancel.wire() }),
+    }
+}
+
+async fn ask_form(shared: &Shared, params: &Value) -> std::result::Result<FormReply, String> {
+    let Some(asker) = &shared.forms else {
+        return Ok(FormReply::Declined);
+    };
+    let request = form_request(&shared.tervin_thread, params)?;
+    let event = shared.normalizer.lock().event(
+        format!("{} asks: {}", request.server, request.message),
+        EventPayload::FormRequested {
+            form_id: request.form_id.clone(),
+            server: request.server.clone(),
+            message: request.message.clone(),
+            fields: request.fields.clone(),
+        },
+    );
+    shared.emit(vec![event]);
+    let reply = asker.ask(request.clone()).await;
+    // A window checks before accepting a press. Hold any other asker to the same fields.
+    reply.check(&request.fields)?;
+    Ok(reply)
+}
+
+async fn elicitation(shared: Arc<Shared>, id: Value, params: Value) {
+    let asked = tokio::select! {
+        biased;
+        () = shared.until_cancelled(&id) => return,
+        reply = ask_form(&shared, &params) => reply,
+    };
+    let reply = match asked {
+        Ok(reply) => reply,
+        Err(message) => {
+            let event = shared.normalizer.lock().event(
+                message.clone(),
+                EventPayload::DiagnosticDetected {
+                    diagnostic_id: tervin_core::DiagnosticId::new(),
+                    severity: Severity::Warning,
+                    message,
+                    path: None,
+                    line: None,
+                    source: Some("codex/mcp".into()),
+                },
+            );
+            shared.emit(vec![event]);
+            FormReply::Declined
+        }
+    };
+    if let Settled::Failed = shared.settle(&id, ServerAnswer::Form(reply)).await {
+        shared.delivery_failed("an MCP server's question").await;
     }
 }
 
@@ -1080,7 +1226,7 @@ fn declined_unread(method: &str, params: &Value, has_arbiter: bool) -> Option<St
 
 /// One approval request, from admission to its single answer.
 async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value) {
-    if !shared.admit(&id).await {
+    if !shared.admit(&id, RequestKind::Approval).await {
         return;
     }
     let command = params
@@ -1106,9 +1252,11 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         match shared
             .settle(
                 &id,
-                Decision::Decline,
-                false,
-                item.as_deref().map(|i| (i, false)),
+                ServerAnswer::Approval {
+                    decision: Decision::Decline,
+                    decided: false,
+                    item: item.as_deref().map(|i| (i, false)),
+                },
             )
             .await
         {
@@ -1183,8 +1331,12 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         ArbiterDecision::Deny { reason } => (Decision::Decline, Some(false), reason),
         ArbiterDecision::Unanswered { .. } => (Decision::Cancel, None, String::new()),
     };
-    let marked = item.as_deref().zip(allowed);
-    match shared.settle(&id, answer, allowed.is_some(), marked).await {
+    let answer = ServerAnswer::Approval {
+        decision: answer,
+        decided: allowed.is_some(),
+        item: item.as_deref().zip(allowed),
+    };
+    match shared.settle(&id, answer).await {
         Settled::Delivered => {
             if let Some(allowed) = allowed {
                 emit_decided(&shared, &action, allowed, &said);
@@ -1468,6 +1620,9 @@ fn gate_capabilities(
     caps.hooks = CapabilityLevel::partial(
         "Codex runs its own hooks and reports them as `hook/started` and `hook/completed`. Tervin lists each run and credits a blocking one to Codex's hook; it installs none of its own on Codex. Exercised against Tervin's test peer; no real Codex hook run has been observed.",
     );
+    caps.mcp = CapabilityLevel::partial(
+        "Codex loads MCP servers from its own config. Tervin relays an MCP question when a window can draw its flat fields and declines it otherwise. This was exercised against the test peer and has not been observed with live Codex.",
+    );
     caps.plan_mode = CapabilityLevel::partial(
         "Codex reports a plan when it makes one, with `turn/plan/updated`. Tervin does not ask Codex for plan mode.",
     );
@@ -1538,7 +1693,7 @@ impl AgentSession for AppServerSession {
         // so a person answering it later decides nothing.
         // A cancel that could not be delivered leaves Codex waiting on an answer Tervin
         // can no longer give.
-        if !self.shared.cancel_open().await {
+        if !self.shared.cancel_open(false).await {
             self.shared
                 .delivery_failed("cancelling an open question")
                 .await;
@@ -1702,6 +1857,55 @@ impl AgentSession for AppServerSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relayed_form_preserves_labels_and_choices_and_has_its_own_id() {
+        let thread = tervin_core::ThreadId::new();
+        let params = json!({
+            "mode": "form", "serverName": "Docs (local)", "message": "Which branch?",
+            "requestedSchema": {"type": "object", "properties": {
+                "branch": {"type": "string", "title": "Branch"},
+                "ratio": {"type": "number"},
+                "mode": {"type": "string", "enum": ["fast", "full"]}
+            }}
+        });
+        let request = form_request(&thread, &params).unwrap();
+        assert_eq!(request.thread_id, thread);
+        assert_ne!(
+            request.form_id,
+            form_request(&thread, &params).unwrap().form_id
+        );
+        assert_eq!(request.server, "Docs (local)");
+        let fields = serde_json::to_value(&request.fields).unwrap();
+        let fields = fields.as_array().unwrap();
+        assert!(fields.contains(&json!({"name":"branch","label":"Branch","type":"string"})));
+        assert!(fields.contains(&json!({"name":"ratio","type":"number"})));
+        assert!(fields.contains(&json!({"name":"mode","type":"one-of","options":["fast","full"]})));
+    }
+
+    #[test]
+    fn a_field_the_sheet_cannot_represent_refuses_the_whole_question() {
+        for field in [
+            json!({"type":"array"}),
+            json!({"type":"string", "enum": ["fast", 3]}),
+            json!({"type":"string", "enum": []}),
+            json!({"type":["boolean","null"]}),
+            json!({}),
+        ] {
+            let params = json!({
+                "mode": "form", "serverName": "docs", "message": "Which?",
+                "requestedSchema": {"type": "object", "properties": {
+                    "branch": {"type":"string"}, "bad": field
+                }}
+            });
+            let reason = form_request(&tervin_core::ThreadId::new(), &params).unwrap_err();
+            assert!(
+                reason.contains("“bad”") && reason.contains("flat"),
+                "{reason}"
+            );
+        }
+        assert_eq!(RequestKind::Form.cancel(), json!({"action":"cancel"}));
+    }
 
     #[test]
     fn only_the_two_sandboxes_that_keep_codex_asking_are_accepted() {
