@@ -4384,6 +4384,31 @@ fn a_watch_ends_once_its_caller_no_longer_descends_from_a_pane() {
 }
 
 #[test]
+fn a_malformed_acting_request_is_refused_and_recorded_with_its_origin() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    for request in [
+        json!({ "verb": "set-status", "pane_id": "pane-a", "tool": "agent-x" }),
+        json!({ "verb": "send-key", "pane_id": "pane-a", "keys": "tab" }),
+    ] {
+        let verb = request["verb"].as_str().unwrap().to_string();
+        let reply = client.call(request);
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let rows = requested_rows(&ws, &verb);
+        let detail = rows
+            .first()
+            .and_then(|row| row.detail.clone())
+            .unwrap_or_else(|| panic!("{verb}: no requested row"));
+        assert!(detail.starts_with("origin: "), "{detail}");
+    }
+    // Not an acting verb, and not a request: refused with no row, as before.
+    let reply = client.call(json!({ "verb": "no-such-verb" }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(requested_rows(&ws, "no-such-verb").is_empty());
+}
+
+#[test]
 fn an_acting_request_naming_no_pane_is_still_recorded_with_its_origin() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();

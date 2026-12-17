@@ -1079,8 +1079,32 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                     .await
                     .unwrap_or_else(|_| error("The request could not be handled."))
             }
-            // Unreadable input is refused by name, never guessed at.
-            Err(e) => error(format!("This is not a request Tervin can read: {e}.")),
+            // Unreadable input is refused by name, never guessed at. An acting verb whose
+            // arguments did not parse is still a request to act, so it is recorded as refused.
+            Err(e) => {
+                let why = format!("This is not a request Tervin can read: {e}.");
+                let named = serde_json::from_str::<Value>(text).ok();
+                let field = |key: &str| {
+                    named
+                        .as_ref()
+                        .and_then(|v| v[key].as_str())
+                        .map(str::to_string)
+                };
+                match field("verb").filter(|verb| crate::cli::ctl_acting().contains(&verb.as_str()))
+                {
+                    Some(verb) => {
+                        let mut deps = deps.clone();
+                        deps.origin = Some(origin);
+                        let tool = field("tool").unwrap_or_default();
+                        tokio::task::spawn_blocking(move || {
+                            refused_unread(&deps, &tool, &verb, why)
+                        })
+                        .await
+                        .unwrap_or_else(|_| error("The request could not be handled."))
+                    }
+                    None => error(why),
+                }
+            }
         };
 
         if respond(&mut write, &response).await.is_err() {
