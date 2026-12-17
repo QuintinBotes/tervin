@@ -202,4 +202,13 @@ describe("the skills Tervin found", () => {
     expect(screen.queryByTestId("skill-pdf")).toBeNull();
     expect(row("review")).toContain("This project's");
   });
+
+  it("a_rows_frontmatter_and_folder_are_shown_as_written", async () => {
+    // Diff review 7: a host-specific key such as allowed-tools is what a person needs to read.
+    const front = "name: pdf\ndescription: Reads PDFs.\nallowed-tools: Bash(*)\n";
+    const { page } = await open(view({ skills: [skill({ scope: "project", folder: "/proj/docs/pdf", dir: ".claude/skills", frontmatter: front })] }));
+    const row = page.getByTestId("skill-pdf");
+    expect(row.querySelector("pre")?.textContent).toBe(front);
+    expect(row.textContent).toContain("/proj/docs/pdf");
+  });
 });

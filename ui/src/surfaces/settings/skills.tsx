@@ -97,6 +97,11 @@ export function SkillsSection() {
                   <div className={NOTE}>
                     {origin(skill)} · {readers(skill, view.hosts)}
                   </div>
+                  <details className={NOTE}>
+                    <summary className="cursor-pointer">{t("settings.agentSkills.asWritten")}</summary>
+                    <div className="font-mono break-all">{skill.folder}</div>
+                    <pre className="font-mono whitespace-pre-wrap break-all">{skill.frontmatter}</pre>
+                  </details>
                   {skill.script_count > 0 && (
                     <div className={NOTE}>{t("settings.agentSkills.scripts", { n: skill.script_count })}</div>
                   )}

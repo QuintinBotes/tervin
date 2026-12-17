@@ -50,7 +50,7 @@ const VIEW: api.SkillsView = {
   project_key: "/p",
 };
 
-function mount(runtimeId: string, reported: string[] = []) {
+function mount(runtimeId: string, reported: string[] = [], cwd = "/p", view = VIEW) {
   const threadInfo = {
     thread_id: "thr_s",
     profile_id: "p",
@@ -59,12 +59,12 @@ function mount(runtimeId: string, reported: string[] = []) {
     accepts_input: true,
     turn_active: false,
     capabilities: null,
-    metadata: { hook_runs: [], modes: [], tervin_hook_events: [], skills: reported },
+    metadata: { hook_runs: [], modes: [], tervin_hook_events: [], skills: reported, cwd },
     permissions: null,
     diagnostics: [],
   } as unknown as api.ThreadInfo;
   vi.spyOn(api, "threadInfo").mockResolvedValue(threadInfo);
-  const list = vi.spyOn(api, "skillsList").mockResolvedValue(VIEW);
+  const list = vi.spyOn(api, "skillsList").mockResolvedValue(view);
   useWorkspace.setState({
     activeThreadId: "thr_s",
     environment: { project_root: "/p", project_key: "/p" } as api.ShellEnvironment,
@@ -130,6 +130,31 @@ beforeEach(() => {
 });
 
 describe("a Thread's skills", () => {
+  it("a_thread_outside_the_open_project_is_not_matched_against_its_project_skills", async () => {
+    // Diff review 6: the list is read in the open project, and this Thread runs in a
+    // worktree from its base, so the project's folders there are not this Thread's.
+    const inProject = { ...skill("plan", ".claude/skills", ["claude-code"], "/p/.claude/skills/plan"), scope: "project" as const };
+    mount("claude-code", [], "/worktrees/thr_s", {
+      ...VIEW,
+      discovered: { ...VIEW.discovered, skills: [...VIEW.discovered.skills, inProject] },
+    });
+    await openSkills();
+    expect(rowFor("plan")).toEqual([]);
+    expect(rowFor("pdf")[0]!.textContent).toContain("found on disk");
+    expect(screen.getByTestId("thread-skills").textContent).toContain("not this Thread's folder");
+  });
+
+  it("a_failed_read_is_asked_again_on_the_next_open", async () => {
+    const list = mount("claude-code");
+    list.mockRejectedValueOnce(new Error("busy"));
+    await openSkills();
+    expect(screen.getByTestId("thread-skills").textContent).toContain("could not be read");
+    await openSkills();
+    await openSkills();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(rowFor("pdf")[0]!.textContent).toContain("found on disk");
+  });
+
   it("a_threads_inspector_lists_skills_its_host_can_load_and_says_how_tervin_knows", async () => {
     const list = mount("claude-code", ["pdf", "review", "simplify"]);
     // Read on a press, not on every Thread drawn.

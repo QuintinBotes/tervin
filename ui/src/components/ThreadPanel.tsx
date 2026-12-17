@@ -1114,7 +1114,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             runs={thread.info?.metadata?.hook_runs ?? []}
             events={thread.info?.metadata?.tervin_hook_events ?? []}
           />
-          <ThreadSkills runtimeId={thread.runtimeId} reported={thread.info?.metadata?.skills ?? []} />
+          <ThreadSkills
+            key={thread.id}
+            runtimeId={thread.runtimeId}
+            reported={thread.info?.metadata?.skills ?? []}
+            cwd={thread.info?.metadata?.cwd ?? null}
+          />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
@@ -2940,22 +2945,36 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
  * every Thread drawn. "Reported" is the host's own session report, which names a skill and no
  * folder, so two folders of one name are said to be two.
  */
-function ThreadSkills({ runtimeId, reported }: { runtimeId: string; reported: string[] }) {
+function ThreadSkills({
+  runtimeId,
+  reported,
+  cwd,
+}: {
+  runtimeId: string;
+  reported: string[];
+  cwd: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<api.SkillsView | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const toggle = () => {
     setOpen(!open);
     if (open || view) return;
+    setUnread(null);
     api.skillsList().then(setView, (e) => setUnread(describeError(e)));
   };
   const body = (): ReactNode => {
     if (unread !== null) return t("thread.skills.unread", { reason: unread });
     if (view === null) return t("thread.skills.reading");
     if (!view.hosts.some((h) => h.runtime_id === runtimeId)) return t("thread.skills.unconfirmed");
+    // The list is read in the open project; a Thread elsewhere (a worktree from its base) has
+    // other project folders, so only the user's own are matched to it.
+    const key = view.project_key;
+    const inProject = cwd === null || cwd === key || cwd.startsWith(key.endsWith("/") ? key : `${key}/`);
     const byName = new Map<string, api.Skill[]>();
     const elsewhere = new Set<string>();
     for (const skill of view.discovered.skills) {
+      if (!inProject && skill.scope === "project") continue;
       if (skill.read_by.includes(runtimeId)) byName.set(skill.name, [...(byName.get(skill.name) ?? []), skill]);
       else elsewhere.add(skill.name);
     }
@@ -2970,13 +2989,19 @@ function ThreadSkills({ runtimeId, reported }: { runtimeId: string; reported: st
     });
     for (const name of reported) if (!byName.has(name)) rows.push([name, t("thread.skills.reportedOnly")]);
     for (const name of elsewhere) if (!byName.has(name) && !reported.includes(name)) rows.push([name, t("thread.skills.elsewhere")]);
-    if (rows.length === 0) return t("thread.skills.none");
-    return rows.map(([name, said]) => (
-      <div key={name} data-testid="thread-skill" className="flex min-w-0 gap-2">
-        <span className="font-mono">{name}</span>
-        <span className="min-w-0">{said}</span>
-      </div>
-    ));
+    const outside = inProject ? null : (
+      <div key="outside">{t("thread.skills.outside", { project: view.project_root })}</div>
+    );
+    if (rows.length === 0) return [outside, t("thread.skills.none")];
+    return [
+      outside,
+      ...rows.map(([name, said]) => (
+        <div key={name} data-testid="thread-skill" className="flex min-w-0 gap-2">
+          <span className="font-mono">{name}</span>
+          <span className="min-w-0">{said}</span>
+        </div>
+      )),
+    ];
   };
   return (
     <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")} data-testid="thread-skills">

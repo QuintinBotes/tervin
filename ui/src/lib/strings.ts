@@ -2136,6 +2136,8 @@ export const STRINGS = {
   "thread.skills.unread": "The skill directories could not be read: {reason}",
   "thread.skills.unconfirmed":
     "Tervin has not confirmed where this host loads skills from, so it claims none.",
+  "thread.skills.outside":
+    "The project's skill folders were read in {project}, not this Thread's folder, so only your own are matched here.",
   "thread.skills.none": "No skill found where this host is documented to look.",
   "thread.skills.found": "found on disk in {dirs}",
   "thread.skills.reported": "reported by the host, and found on disk in {dirs}",
@@ -2149,6 +2151,7 @@ export const STRINGS = {
   "settings.agentSkills.hint":
     "Each row names the directory it was found in and the hosts documented to read that directory. Found there is not loaded: ask the host which it used.",
   "settings.agentSkills.reading": "Reading the skill directories…",
+  "settings.agentSkills.asWritten": "Its folder and frontmatter, as written",
   "settings.agentSkills.unread": "The skill directories could not be read: {reason}",
   "settings.agentSkills.user": "Yours, in ~/{dir}",
   "settings.agentSkills.project": "This project's, in {dir}",
