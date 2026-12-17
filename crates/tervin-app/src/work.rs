@@ -6920,6 +6920,9 @@ pub fn attempt_launch<T>(
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
+        config
+            .env
+            .extend(crate::drive::thread_env(prepared.thread_id.as_str()));
         // Not into a container, whose agent sees the checkout at another path; and not where
         // the profile names a feature itself (`SPECIFY_FEATURE` or either of ours), which is the
         // person's own choice and would otherwise be a second feature for spec-kit to report.

@@ -190,3 +190,11 @@ it("a_list_that_cannot_be_read_says_so_even_with_no_preview_shown", async () => 
   render(<AgentsSurface />);
   expect((await screen.findByRole("alert")).textContent).toBe("The previews could not be listed.");
 });
+
+it("the_last_action_is_drawn_as_dispatched_refused_or_timed_out", async () => {
+  const refused = "refused: that field is yours to type in";
+  vi.mocked(api.driveList).mockResolvedValue([{ ...driven, last: refused }]);
+  render(<AgentsSurface />);
+  const group = within(await screen.findByRole("region", { name: "Previews" }));
+  expect(group.getByText(`Last action: ${refused}`)).toBeTruthy();
+});

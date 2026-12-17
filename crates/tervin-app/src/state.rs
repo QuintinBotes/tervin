@@ -1112,7 +1112,7 @@ pub struct AppState {
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
-    pub previews: crate::drive::Previews,
+    pub previews: Arc<crate::drive::Previews>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1554,7 +1554,7 @@ impl AppState {
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
             // This binary, which answers `tervin preview` before it starts the app.
-            previews: crate::drive::Previews::new(
+            previews: Arc::new(crate::drive::Previews::new(
                 std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),
                 {
                     let store = Arc::clone(&store);
@@ -1562,7 +1562,7 @@ impl AppState {
                         crate::drive::audit(&store, record)
                     })
                 },
-            ),
+            )),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -1805,12 +1805,42 @@ impl AppState {
         Ok(())
     }
 
-    /// The token limit this Thread's Task has reached, counting first what its runtime has
     /// Stop holding a Thread whose agent did not start, as [`Self::hold_to`] held it.
     pub fn release_hold(&self, thread_id: &ThreadId) {
         self.launch_terms.write().threads.remove(thread_id);
     }
 
+    /// How an action of a Thread driving a preview is judged (spec 044), while the Thread runs:
+    /// as its other actions are, with its permission level and its Task's token limit, here
+    /// where every agent's context is made. `actor` says who held its token.
+    pub fn drive_context(&self, thread_id: &str, actor: String) -> Option<ActionContext> {
+        let id = ThreadId::from_external(thread_id.to_string());
+        let running = self
+            .threads
+            .read()
+            .get(&id)
+            .is_some_and(|thread| thread.session.is_running());
+        if !running {
+            return None;
+        }
+        let terms = rules_engine::Terms {
+            level: self
+                .launch_terms
+                .read()
+                .threads
+                .get(&id)
+                .map(|launched| launched.level)
+                .unwrap_or_default(),
+            limit: self.at_token_limit(&id),
+            ..Default::default()
+        };
+        let cwd = self.project_root().display().to_string();
+        let mut ctx = ActionContext::agent(actor, cwd.clone(), id, true, terms);
+        ctx.ground = self.ground_at(&cwd);
+        Some(ctx)
+    }
+
+    /// The token limit this Thread's Task has reached, counting first what its runtime has
     /// reported since the last look.
     ///
     /// From memory, and the board is written to elsewhere: this is asked on the way to every

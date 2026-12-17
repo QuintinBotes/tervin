@@ -131,7 +131,9 @@ use crate::state::{AppState, CTL_KEY};
 
 mod acting;
 mod ask;
+mod browse;
 pub use ask::{Asks, News, Notify, Withdraw};
+pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;
 pub mod parity;
 pub mod screen;
@@ -378,6 +380,10 @@ pub type Deny = Arc<dyn Fn(&str, &str) -> Value + Send + Sync>;
 /// the refusal is shown as coming from.
 pub type Resolved = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+/// How a driving Thread's action is judged, given who held its token, or `None` once the
+/// Thread is not running (spec 044). Made by `AppState::drive_context`.
+pub type Driver = Arc<dyn Fn(&str, String) -> Option<ActionContext> + Send + Sync>;
+
 /// Everything the server needs, as the narrowest thing that answers each question.
 ///
 /// Closures rather than `Arc<AppState>` so the integration test can serve a real
@@ -442,6 +448,11 @@ pub struct CtlDeps {
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
+    /// The previews the person opened, which `browser-act` reaches only through the session the
+    /// person let its Thread hold (spec 044).
+    pub previews: Arc<crate::drive::Previews>,
+    /// How a Thread's `browser-act` is judged while it runs; `None` once it is not.
+    pub driver: Driver,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -575,6 +586,11 @@ impl CtlDeps {
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
+            previews: Arc::clone(&state.previews),
+            driver: {
+                let state = Arc::clone(state);
+                Arc::new(move |thread, actor| state.drive_context(thread, actor))
+            },
             nonces: {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
@@ -952,6 +968,17 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    BrowserAct {
+        act: browse::Act,
+        /// The document a click or typing was addressed to, from an earlier answer.
+        #[serde(default)]
+        document: Option<u64>,
+        /// The asking Thread's token, which the client reads from its environment (D8).
+        #[serde(default)]
+        drive_token: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
     SendKey {
         pane_id: String,
         keys: Vec<String>,
@@ -1002,6 +1029,19 @@ impl CtlServer {
         }
         // A stale socket from a crashed session would make `bind` fail.
         let _ = std::fs::remove_file(&socket);
+        // A held `browser-act` ends with its session, however that ends (044 D9). Weak, so a
+        // socket stopped and started again leaves only a watcher that does nothing.
+        let (asks, told) = (Arc::downgrade(&deps.asks), Arc::clone(&deps.notify));
+        deps.previews.watch(Arc::new(move |record| {
+            let asks = asks.upgrade().ok_or("the socket has stopped")?;
+            if let crate::drive::Record::Ended { driver, why, .. } = record {
+                // The window takes the sheet down, and says why.
+                if let Some(sentence) = asks.end_session(driver.session, why) {
+                    told(News::Ended(&sentence));
+                }
+            }
+            Ok(())
+        }));
 
         // One worker: this is a control surface for scripts, not a byte pump, and a
         // second thread would be capacity for a load that must never exist here.
@@ -1436,7 +1476,27 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         // is off the server's one worker. No audit row for a refusal: nothing was read, and a
         // row per refused line would let any program running as the user fill the table.
         let fd = reader.get_ref().as_ref().as_raw_fd();
+        // A `browser-act` carrying a token Tervin handed a Thread is that Thread's (spec 044 D8),
+        // wherever it runs: an agent's tools run outside every pane. The verb says so in its
+        // rows. One with a token Tervin never handed is refused and recorded there too. The
+        // same Thread may follow what it asked with `request-status`, by a token it was handed.
+        let drive_token = line.as_ref().ok().and_then(|fields| {
+            let token = fields
+                .get("drive_token")
+                .and_then(Value::as_str)
+                .filter(|token| !token.is_empty())?;
+            match fields.get("verb").and_then(Value::as_str) {
+                Some(crate::cli::VERB_BROWSER_ACT) => Some(token),
+                Some(crate::cli::VERB_REQUEST_STATUS) => {
+                    crate::drive::thread_holding(token).map(|_| token)
+                }
+                _ => None,
+            }
+        });
         let origin = match &attributed {
+            None if drive_token.is_some() => {
+                Ok("origin: a drive token, judged by `browser-act`".to_string())
+            }
             Some(theirs) => {
                 let judging = theirs.clone();
                 let verb = line
@@ -1676,6 +1736,18 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::LaunchTask { task_id, tool } => {
             acting::launch_task(deps, &task_id, &clean(tool.as_deref().unwrap_or("")))
         }
+        Request::BrowserAct {
+            act,
+            document,
+            drive_token,
+            tool,
+        } => browse::act(
+            deps,
+            act,
+            document,
+            drive_token.as_deref(),
+            &clean(tool.as_deref().unwrap_or("")),
+        ),
         Request::Answer {
             request_id,
             outcome,
@@ -2627,6 +2699,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LAUNCH_TASK
             )));
         }
+        Some(crate::cli::VERB_BROWSER_ACT) => match browser_act_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_READ_BLOCK) if rest.len() == 2 => {
             json!({ "verb": crate::cli::VERB_READ_BLOCK, "block_id": rest[1] })
         }
@@ -2755,10 +2831,17 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_APPROVALS
             )));
         }
-        Some(crate::cli::VERB_REQUEST_STATUS) if rest.len() == 2 => json!({
-            "verb": crate::cli::VERB_REQUEST_STATUS,
-            "request_id": rest[1],
-        }),
+        Some(crate::cli::VERB_REQUEST_STATUS) if rest.len() == 2 => {
+            let mut request = json!({
+                "verb": crate::cli::VERB_REQUEST_STATUS,
+                "request_id": rest[1],
+            });
+            // A Thread follows what its `browser-act` put to the person by the same token.
+            if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+                request["drive_token"] = json!(token);
+            }
+            request
+        }
         Some(crate::cli::VERB_REQUEST_STATUS) => {
             return Some(refused(&format!(
                 "`{}` takes the request id `{} --submit` answered with",
@@ -3017,6 +3100,88 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl browser-act`'s remaining words ask for: one act, its operands, and the document a
+/// click or typing was addressed to. The token is read from this process's environment and
+/// never from its arguments, which other programs on this Mac can read (spec 044 D8).
+fn browser_act_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_BROWSER_ACT;
+    let usage = || {
+        format!(
+            "`{verb}` takes navigate <address>, click <selector>, type <selector> <text>, \
+             wait-for-text <text>, console, network or capture, then its flags"
+        )
+    };
+    // Flags go before the act or after its words, never among them: the act's words are taken
+    // by count, so text that looks like a flag is text.
+    let mut document: Option<u64> = None;
+    let mut seconds: Option<u64> = None;
+    let mut flag = |flag: &str, value: Option<&String>| -> Result<(), String> {
+        let slot = match flag {
+            crate::cli::DOCUMENT_FLAG => &mut document,
+            crate::cli::SECONDS_FLAG => &mut seconds,
+            _ => return Err(usage()),
+        };
+        if slot.is_some() {
+            return Err(format!("{flag} is given once"));
+        }
+        *slot = Some(
+            value
+                .and_then(|v| v.parse::<u64>().ok())
+                .ok_or_else(|| format!("{flag} takes a whole number"))?,
+        );
+        Ok(())
+    };
+    let mut at = 0;
+    while rest.get(at).is_some_and(|w| w.starts_with("--")) {
+        flag(&rest[at], rest.get(at + 1))?;
+        at += 2;
+    }
+    let rest = &rest[at.min(rest.len())..];
+    let taken = match rest.first().map(String::as_str) {
+        Some("navigate" | "click" | "wait-for-text") => 2,
+        Some("type") => 3,
+        Some("console" | "network" | "capture") => 1,
+        _ => return Err(usage()),
+    };
+    if rest.len() < taken {
+        return Err(usage());
+    }
+    let (words, flags) = rest.split_at(taken);
+    let mut flags = flags.iter();
+    while let Some(name) = flags.next() {
+        flag(name, flags.next())?;
+    }
+    if seconds.is_some() && words[0] != "wait-for-text" {
+        return Err(format!(
+            "{} is for wait-for-text alone",
+            crate::cli::SECONDS_FLAG
+        ));
+    }
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let act = match words.as_slice() {
+        ["navigate", to] => json!({ "kind": "navigate", "to": to }),
+        ["click", target] => json!({ "kind": "click", "target": target }),
+        ["type", target, text] => json!({ "kind": "type", "target": target, "text": text }),
+        ["wait-for-text", text] => {
+            json!({ "kind": "wait-for-text", "text": text, "seconds": seconds })
+        }
+        [kind] => json!({ "kind": kind }),
+        _ => return Err(usage()),
+    };
+    let mut request = json!({
+        "verb": verb,
+        "act": act,
+        "document": document,
+        "tool": CLI_TOOL,
+        // The preview's answer can take its longest wait and a little more.
+        "timeout_s": crate::preview_control::LONGEST_WAIT.as_secs() + 10,
+    });
+    if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+        request["drive_token"] = json!(token);
+    }
+    Ok(request)
+}
+
 /// What `ctl try-command`'s remaining words ask for. Anything else is refused by name.
 fn try_command_request(rest: &[String]) -> Result<Value, String> {
     let mut pane: Option<&str> = None;
@@ -3232,6 +3397,26 @@ fn call(request: &Value) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_act_reads_its_flags_only_after_the_acts_own_words() {
+        let words =
+            |w: &[&str]| browser_act_request(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        // Typed text and waited-for text that look like flags are text.
+        let typed = words(&["type", "#q", "--document", "--document", "7"]).unwrap();
+        assert_eq!(typed["act"]["text"], "--document", "{typed}");
+        assert_eq!(typed["document"], 7, "{typed}");
+        let waited = words(&["wait-for-text", "--seconds", "--seconds", "3"]).unwrap();
+        assert_eq!(waited["act"]["text"], "--seconds", "{waited}");
+        assert_eq!(waited["act"]["seconds"], 3, "{waited}");
+        // A flag goes before the act or after its words, once, and only where it means something.
+        let before = words(&["--document", "7", "click", "#b"]).unwrap();
+        assert_eq!(before["document"], 7, "{before}");
+        assert!(words(&["click", "#b", "--document", "7", "extra"]).is_err());
+        assert!(words(&["click", "#b", "--document", "7", "--document", "8"]).is_err());
+        assert!(words(&["click", "#b", "--seconds", "3"]).is_err());
+        assert!(words(&["console", "--document", "7"]).is_ok());
+    }
     use std::sync::Mutex;
 
     type Calls = Arc<Mutex<Vec<(String, String)>>>;
@@ -3276,6 +3461,11 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
+            driver: Arc::new(|_, _| None),
+            previews: Arc::new(crate::drive::Previews::new(
+                PathBuf::new(),
+                Arc::new(|_: &crate::drive::Record| Ok(())),
+            )),
             origin: None,
         };
         (deps, calls)
