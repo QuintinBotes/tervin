@@ -1635,8 +1635,14 @@ fn a_program_outside_the_sidecars_tree_holding_its_live_nonce_is_refused_and_rec
         .store
         .recent_audit(50)
         .expect("could not read the audit table");
-    assert!(!rows.iter().any(|r| r.action == long), "the line's verb was stored");
-    assert!(rows.iter().any(|r| r.action == "a request"), "no row for the refusal");
+    assert!(
+        !rows.iter().any(|r| r.action == long),
+        "the line's verb was stored"
+    );
+    assert!(
+        rows.iter().any(|r| r.action == "a request"),
+        "no row for the refusal"
+    );
 
     // A nonce that is not live is refused before any walk, never read as a self-report.
     let dead = client.call(json!({ "verb": "list-panes", "nonce": "0".repeat(64) }));
