@@ -7886,6 +7886,92 @@ fn session_for(state: &AppState, thread_id: &str) -> Result<Arc<dyn agent_runtim
         .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))
 }
 
+/// Spec 034 FR-006, `browser_open` there: the person opens a preview from the palette, as
+/// this app's child with a channel to it (044 T008). Nothing an agent can call reaches this.
+/// Answers once the window is up, or with why it could not be.
+#[tauri::command]
+pub async fn preview_open(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<crate::drive::PreviewRow> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        state
+            .previews
+            .open(&address)
+            .map_err(|e| CommandError::new("preview", e))
+    })
+    .await
+}
+
+/// The previews this app opened, and who is driving each.
+#[tauri::command]
+pub fn drive_list(state: State<'_, Arc<AppState>>) -> Vec<crate::drive::PreviewRow> {
+    state.previews.list()
+}
+
+/// Whether a Thread is one this Tervin launched and is running now: the one test of who may
+/// be granted a session and whose session stands (D8).
+fn thread_is_running(state: &AppState, thread_id: &str) -> bool {
+    let id = ThreadId::from_external(thread_id.to_string());
+    state
+        .threads
+        .read()
+        .get(&id)
+        .is_some_and(|thread| thread.session.is_running())
+}
+
+/// End the sessions whose Thread has stopped or that have sat idle (D9). Called on a timer
+/// the app starts, so it does not wait for the window to look.
+pub fn drive_sweep(state: &AppState) {
+    state.previews.sweep(
+        |thread| thread_is_running(state, thread),
+        crate::drive::IDLE_END,
+    );
+}
+
+/// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
+/// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
+/// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
+/// records it before it takes effect, and refuses it if it cannot (D10).
+#[tauri::command]
+pub async fn drive_grant(
+    state: State<'_, Arc<AppState>>,
+    preview_id: u64,
+    thread_id: String,
+) -> Result<crate::drive::PreviewRow> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let running = thread_is_running(&state, &thread_id);
+        // A Thread this Tervin launched and is running: its name is Tervin's to give.
+        let name = state
+            .threads
+            .read()
+            .get(&ThreadId::from_external(thread_id.clone()))
+            .filter(|_| running)
+            .map(|thread| {
+                let short: String = thread_id.chars().take(8).collect();
+                format!("{} · Thread {short}", thread.identity.display_name)
+            })
+            .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
+        state
+            .previews
+            .grant_session(preview_id, &thread_id, &name)
+            .map_err(|e| CommandError::new("drive", e))
+    })
+    .await
+}
+
+/// The person's Stop in the main window: the session ends and the preview closes (D9).
+/// `drive.rs` records the end, and never holds Stop back for want of the row.
+#[tauri::command]
+pub fn drive_stop(state: State<'_, Arc<AppState>>, preview_id: u64) -> Result<()> {
+    state
+        .previews
+        .stop(preview_id, "the person, in the main window")
+        .map_err(|e| CommandError::new("drive", e))
+}
+
 #[derive(Debug, Serialize)]
 pub struct ThreadInfo {
     pub thread_id: String,

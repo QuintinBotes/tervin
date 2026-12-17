@@ -13,6 +13,8 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::ffi::{c_char, CStr, CString};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -20,14 +22,14 @@ use std::time::{Duration, Instant};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
     define_class, msg_send, sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_foundation::{
-    ns_string, NSArray, NSDate, NSError, NSRunLoop, NSString, NSURLAuthenticationChallenge,
-    NSURLAuthenticationMethodServerTrust, NSURLCredential, NSURLSessionAuthChallengeDisposition,
-    NSURL,
+    ns_string, NSArray, NSDate, NSError, NSPoint, NSRect, NSRunLoop, NSSize, NSString,
+    NSURLAuthenticationChallenge, NSURLAuthenticationMethodServerTrust, NSURLCredential,
+    NSURLSessionAuthChallengeDisposition, NSURL,
 };
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKFrameInfo, WKMediaCaptureType, WKNavigation,
@@ -40,12 +42,17 @@ use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tauri::Url;
 use wry::{DragDropEvent, WebViewBuilderExtMacos, WebViewExtMacOS};
 
-use crate::preview::{may_navigate, on_this_machine, refusal, title, Site};
+use crate::preview::{bar, may_navigate, on_this_machine, refusal, title, Site};
+use crate::preview_control::{self as control, Message, Reply, Said};
 use crate::preview_guard::{self, Guard};
 
 /// The first frame. Wide enough for a desktop layout's first breakpoint (1024) with a
 /// scrollbar, and short enough to sit on a 13-inch screen beside the Dock.
 const FIRST_SIZE: (f64, f64) = (1100.0, 760.0);
+
+/// The height of Tervin's own bar above the page, in points: one line of the system's text
+/// and a button, as a window's toolbar is.
+const BAR_HEIGHT: f64 = 32.0;
 
 /// How long WebKit may take to compile a handful of rules.
 const RULES_WAIT: Duration = Duration::from_secs(10);
@@ -67,6 +74,14 @@ enum Told {
     At(String),
     /// Something the page asked for was refused.
     Refused(String),
+    /// A line from the main app's channel, read.
+    Control(control::Told),
+    /// A line from the channel that is none of its kinds, and the refusal to send back.
+    Unreadable(Reply),
+    /// The main app's end of the channel closed: it has exited, or let the preview go.
+    ChannelEnded,
+    /// The person pressed Stop in the bar.
+    StopPressed,
 }
 
 /// The guard stopped. A local page's own loads do not pass through it, so nothing but this
@@ -211,6 +226,13 @@ define_class!(
     }
 
     impl Delegate {
+        /// The bar's Stop, pressed by the person. A view of the window's own and not the
+        /// page's, so no script can press it.
+        #[unsafe(method(stopDriving:))]
+        fn stop_pressed(&self, _sender: Option<&NSObject>) {
+            self.tell(Told::StopPressed);
+        }
+
         /// What the rules refused, which the page sees only as a load that failed. WebKit's
         /// own and private: where it is not called, the refusal stands and goes unsaid.
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
@@ -463,6 +485,63 @@ struct Ready {
     /// The view holds both of its delegates weakly.
     _delegate: Retained<Delegate>,
     guarded: bool,
+    /// Only a preview the main app opened has one: there is nobody else to name.
+    bar: Option<Bar>,
+}
+
+/// Tervin's own bar above the page (spec 044 FR-011): who is driving it, and Stop. Views
+/// of the window's, outside the web view's frame, so the page can neither draw over them
+/// nor press them (`plan.md`, T003's fourth answer). The window holds both.
+struct Bar {
+    said: *mut AnyObject,
+    stop: *mut AnyObject,
+}
+
+impl Bar {
+    /// A label and a button along the top of the window's content view, kept there as it
+    /// is resized. The page's view was made below them.
+    fn put(window: &tao::window::Window, target: &Delegate) -> Result<Bar, String> {
+        use tao::platform::macos::WindowExtMacOS;
+        let class = |name: &CStr| AnyClass::get(name).ok_or("AppKit has no such view");
+        unsafe {
+            let content: *mut AnyObject =
+                msg_send![window.ns_window() as *mut AnyObject, contentView];
+            if content.is_null() {
+                return Err("the window has no content view".to_string());
+            }
+            let whole: NSRect = msg_send![content, bounds];
+            let top = whole.size.height - BAR_HEIGHT;
+            let said: *mut AnyObject = msg_send![class(c"NSTextField")?, labelWithString: &*NSString::from_str(&bar(None))];
+            let stop: *mut AnyObject = msg_send![
+                class(c"NSButton")?,
+                buttonWithTitle: ns_string!("Stop"),
+                target: target,
+                action: sel!(stopDriving:)
+            ];
+            if said.is_null() || stop.is_null() {
+                return Err("could not make the bar".to_string());
+            }
+            // Width-sizable and pinned to the top; the button also to the right edge.
+            const WIDE: usize = 2;
+            const FROM_RIGHT: usize = 1;
+            const FROM_TOP: usize = 8;
+            let () = msg_send![said, setFrame: NSRect::new(NSPoint::new(12.0, top + 7.0), NSSize::new(whole.size.width - 120.0, 18.0))];
+            let () = msg_send![said, setAutoresizingMask: WIDE | FROM_TOP];
+            let () = msg_send![stop, setFrame: NSRect::new(NSPoint::new(whole.size.width - 96.0, top + 3.0), NSSize::new(84.0, 26.0))];
+            let () = msg_send![stop, setAutoresizingMask: FROM_RIGHT | FROM_TOP];
+            let () = msg_send![stop, setHidden: true];
+            let () = msg_send![content, addSubview: said];
+            let () = msg_send![content, addSubview: stop];
+            Ok(Bar { said, stop })
+        }
+    }
+
+    fn say(&self, words: &str, stop: bool) {
+        unsafe {
+            let () = msg_send![self.said, setStringValue: &*NSString::from_str(words)];
+            let () = msg_send![self.stop, setHidden: !stop];
+        }
+    }
 }
 
 fn prepare(
@@ -470,6 +549,7 @@ fn prepare(
     url: &Url,
     sites: Vec<Site>,
     tell: EventLoopProxy<Told>,
+    with_bar: bool,
 ) -> Result<Ready, String> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
@@ -504,13 +584,28 @@ fn prepare(
         .map_err(|e| format!("could not open a window: {e}"))?;
     // No `with_ipc_handler` and no custom protocol, on purpose: see `preview.rs`'s head.
     // And no address: nothing loads before the delegates below are in.
-    let view = wry::WebViewBuilder::new()
+    let builder = wry::WebViewBuilder::new()
         .with_webview_configuration(configuration)
         // A file let go over the page is an upload with no chooser, and one promised by
         // another app arrives with no path at all, so every drag is kept from WebKit.
-        .with_drag_drop_handler(|_: DragDropEvent| true)
-        .build(&window)
-        .map_err(|e| format!("could not make the page's view: {e}"))?;
+        .with_drag_drop_handler(|_: DragDropEvent| true);
+    let view = if with_bar {
+        // Below the bar, and resized with the window as a whole-window view is.
+        let below = builder
+            .with_bounds(wry::Rect {
+                position: tao::dpi::LogicalPosition::new(0.0, BAR_HEIGHT).into(),
+                size: tao::dpi::LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1 - BAR_HEIGHT).into(),
+            })
+            .build_as_child(&window);
+        if let Ok(view) = &below {
+            const SIZABLE: usize = 2 | 16;
+            let () = unsafe { msg_send![&*view.webview(), setAutoresizingMask: SIZABLE] };
+        }
+        below
+    } else {
+        builder.build(&window)
+    }
+    .map_err(|e| format!("could not make the page's view: {e}"))?;
 
     let delegate = Delegate::new(Walls { sites, tell }, mtm);
     let (ui, navigation) = (
@@ -533,16 +628,75 @@ fn prepare(
             return Err("the view would not take the preview's delegates".to_string());
         }
     }
+    let bar = with_bar.then(|| Bar::put(&window, &delegate)).transpose()?;
     Ok(Ready {
         window,
         view,
         _delegate: delegate,
         guarded,
+        bar,
     })
 }
 
-/// Open the page and stay until its window closes.
-pub fn show(url: Url, sites: Vec<Site>) -> i32 {
+/// Read the main app's channel on a thread of its own, and hand each line to the loop.
+fn listen(channel: &UnixStream, tell: EventLoopProxy<Told>) -> Result<(), String> {
+    let reading = channel
+        .try_clone()
+        .map_err(|e| format!("could not read the channel: {e}"))?;
+    std::thread::spawn(move || {
+        for line in BufReader::new(reading).lines() {
+            let Ok(line) = line else { break };
+            let told = match control::read(&line) {
+                Ok(told) => Told::Control(told),
+                Err(refused) => Told::Unreadable(refused),
+            };
+            if tell.send_event(told).is_err() {
+                return;
+            }
+        }
+        let _ = tell.send_event(Told::ChannelEnded);
+    });
+    Ok(())
+}
+
+/// One line to the main app. A channel that will not take it has closed, which the reader
+/// hears too.
+fn say(channel: &mut Option<UnixStream>, said: &Said) {
+    if let (Some(channel), Ok(mut line)) = (channel.as_mut(), serde_json::to_vec(said)) {
+        line.push(b'\n');
+        let _ = channel.write_all(&line);
+    }
+}
+
+/// What the preview does with one message of the session now driving it.
+fn act(view: &wry::WebView, sites: &[Site], told: &control::Told, generation: u64) -> Reply {
+    if let Err(refused) = control::check(told, generation) {
+        return refused;
+    }
+    match &told.message {
+        // The address as `check` read it, so what was checked is what is loaded.
+        Message::Navigate { to } => match control::destination(to) {
+            Ok(to) if may_navigate(to.as_str(), sites) => match view.load_url(to.as_str()) {
+                Ok(()) => Reply::Dispatched,
+                Err(e) => Reply::Refused {
+                    reason: format!("the page could not be asked to go there: {e}"),
+                },
+            },
+            Ok(to) => Reply::Refused {
+                reason: refusal(to.as_str()),
+            },
+            Err(refused) => refused,
+        },
+        // 044 T013 to T018 build these, each behind Rules in the main app.
+        _ => Reply::Refused {
+            reason: "this preview does not do that yet".to_string(),
+        },
+    }
+}
+
+/// Open the page and stay until its window closes. `control` is the main app's channel,
+/// when the app opened it.
+pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
     #[cfg_attr(
         not(debug_assertions),
         allow(unused_mut, reason = "only a rehearsal changes it")
@@ -551,24 +705,36 @@ pub fn show(url: Url, sites: Vec<Site>) -> i32 {
     #[cfg(debug_assertions)]
     rehearsal::stay_behind(&mut event_loop);
     let tell = event_loop.create_proxy();
-    let opened = prepare(&event_loop, &url, sites, tell).and_then(|ready| {
-        ready
-            .view
-            .load_url(url.as_str())
-            .map_err(|e| format!("could not open the page: {e}"))?;
-        Ok(ready)
-    });
+    let reach = sites.clone();
+    let opened =
+        prepare(&event_loop, &url, sites, tell.clone(), control.is_some()).and_then(|ready| {
+            if let Some(channel) = &control {
+                listen(channel, tell)?;
+            }
+            ready
+                .view
+                .load_url(url.as_str())
+                .map_err(|e| format!("could not open the page: {e}"))?;
+            Ok(ready)
+        });
+    let mut channel = control;
     let ready = match opened {
         Ok(ready) => ready,
         Err(problem) => {
             eprintln!("tervin preview: {problem}");
+            // The app that opened it is waiting to hear, and tells the person why.
+            say(&mut channel, &Said::Failed { reason: problem });
             return crate::cli::EXIT_FAILED;
         }
     };
     ready.window.set_visible(true);
+    say(&mut channel, &Said::Ready);
 
     let mut shown = url;
     let mut said = HashSet::new();
+    // The session driving this window, and the document now shown: a navigation counts one.
+    let mut driving: Option<u64> = None;
+    let mut generation = 0u64;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -577,6 +743,7 @@ pub fn show(url: Url, sites: Vec<Site>) -> i32 {
                 ..
             } => *control_flow = ControlFlow::Exit,
             Event::UserEvent(Told::At(at)) => {
+                generation += 1;
                 if let Ok(at) = Url::parse(&at) {
                     if on_this_machine(&at) {
                         shown = at;
@@ -594,6 +761,60 @@ pub fn show(url: Url, sites: Vec<Site>) -> i32 {
                     eprintln!("tervin preview: refused: {refused}");
                     said.insert(refused);
                 }
+            }
+            Event::UserEvent(Told::Control(told)) => match (&told.message, driving) {
+                (Message::Driving { by: Some(by) }, None) => {
+                    driving = Some(told.session);
+                    if let Some(shown) = &ready.bar {
+                        shown.say(&bar(Some(by)), true);
+                    }
+                }
+                // What is not from the session driving it is from one that has ended.
+                (_, now) if now != Some(told.session) => {}
+                (Message::Driving { by: None }, _) => {
+                    driving = None;
+                    if let Some(shown) = &ready.bar {
+                        shown.say(&bar(None), false);
+                    }
+                }
+                // The window closes, and with it whatever the agent set going in the page.
+                (Message::Stop, _) => *control_flow = ControlFlow::Exit,
+                _ => {
+                    let reply = act(&ready.view, &reach, &told, generation);
+                    say(
+                        &mut channel,
+                        &Said::Reply {
+                            session: told.session,
+                            seq: told.seq,
+                            reply,
+                        },
+                    );
+                }
+            },
+            Event::UserEvent(Told::Unreadable(reply)) => {
+                say(
+                    &mut channel,
+                    &Said::Reply {
+                        session: 0,
+                        seq: 0,
+                        reply,
+                    },
+                );
+            }
+            Event::UserEvent(Told::StopPressed) => {
+                if let Some(session) = driving {
+                    say(&mut channel, &Said::StoppedHere { session });
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(Told::ChannelEnded) => {
+                channel = None;
+                driving = None;
+                let gone = "Tervin has closed, so no agent can drive this page";
+                if let Some(shown) = &ready.bar {
+                    shown.say(gone, false);
+                }
+                eprintln!("tervin preview: {gone}.");
             }
             _ => {}
         }
