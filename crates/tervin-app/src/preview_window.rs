@@ -1101,7 +1101,8 @@ fn click(view: &WKWebView, at: NSPoint) -> Result<Reply, String> {
 
 /// T003 saw keyDown: and keyUp: reach the page as trusted events even behind another
 /// window. Use that route alone so a key WebKit inserts is never inserted twice.
-fn type_text(view: &WKWebView, text: &str) -> Result<Reply, String> {
+/// Stops at `deadline_ms`: what was typed by then is said as done, so a late answer records it.
+fn type_text(view: &WKWebView, text: &str, deadline_ms: Option<u64>) -> Result<Reply, String> {
     let number = window_number(view)?;
     let event = |kind: NSEventType, key: &NSString| -> Result<Retained<NSEvent>, String> {
         let event: Option<Retained<NSEvent>> = unsafe {
@@ -1120,7 +1121,13 @@ fn type_text(view: &WKWebView, text: &str) -> Result<Reply, String> {
         };
         event.ok_or_else(|| "could not make the key event".into())
     };
-    for character in text.chars() {
+    for (typed, character) in text.chars().enumerate() {
+        if control::past(deadline_ms) {
+            if typed == 0 {
+                return Err(control::TOO_LATE.into());
+            }
+            break;
+        }
         let key = NSString::from_str(character.encode_utf8(&mut [0; 4]));
         let down = event(NSEventType::KeyDown, &key)?;
         let up = event(NSEventType::KeyUp, &key)?;
@@ -1131,7 +1138,12 @@ fn type_text(view: &WKWebView, text: &str) -> Result<Reply, String> {
 }
 
 impl Finish {
-    fn apply(self, view: &WKWebView, retry: impl FnOnce(Finish) + 'static) -> Option<Reply> {
+    fn apply(
+        self,
+        view: &WKWebView,
+        deadline_ms: Option<u64>,
+        retry: impl FnOnce(Finish) + 'static,
+    ) -> Option<Reply> {
         let result = match self {
             Self::Click { at: Some(at), .. } => click(view, at),
             Self::Type {
@@ -1144,7 +1156,7 @@ impl Finish {
                 } else if !field.focused {
                     Err(format!("could not focus {target}"))
                 } else {
-                    type_text(view, &text)
+                    type_text(view, &text, deadline_ms)
                 }
             }
             Self::Click { target, at: None }
@@ -1196,6 +1208,9 @@ fn act(
         return Some(refused);
     }
     if let Message::Navigate { to } = &told.message {
+        if control::past(told.deadline_ms) {
+            return Some(refused(control::TOO_LATE));
+        }
         // The address as `check` read it, so what was checked is what is loaded.
         return Some(match control::destination(to) {
             Ok(to) if may_navigate(to.as_str(), sites) => match view.load_url(to.as_str()) {
@@ -1349,16 +1364,16 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                     // Answered already, when its document went.
                     return;
                 };
-                let acts = matches!(finish, Finish::Click { .. } | Finish::Type { .. });
                 if driving != Some(session) || document.is_some_and(|d| d != generation) {
                     pending.remove(at);
                     answer(session, seq, refused("the action names a stale document"));
-                } else if acts && control::past(deadline_ms) {
+                } else if control::past(deadline_ms) {
+                    // Nobody waits for it: not done, nor a picture written (044 D9).
                     pending.remove(at);
                     answer(session, seq, refused(control::TOO_LATE));
                 } else {
                     let retry = report(&tell, session, seq, document, deadline_ms);
-                    if let Some(reply) = finish.apply(&ready.view.webview(), retry) {
+                    if let Some(reply) = finish.apply(&ready.view.webview(), deadline_ms, retry) {
                         pending.remove(at);
                         answer(session, seq, reply);
                     }

@@ -1031,12 +1031,14 @@ impl CtlServer {
         let _ = std::fs::remove_file(&socket);
         // A held `browser-act` ends with its session, however that ends (044 D9). Weak, so a
         // socket stopped and started again leaves only a watcher that does nothing.
-        let asks = Arc::downgrade(&deps.asks);
+        let (asks, told) = (Arc::downgrade(&deps.asks), Arc::clone(&deps.notify));
         deps.previews.watch(Arc::new(move |record| {
-            if let (Some(asks), crate::drive::Record::Ended { driver, why, .. }) =
-                (asks.upgrade(), record)
-            {
-                asks.end_session(driver.session, why);
+            let asks = asks.upgrade().ok_or("the socket has stopped")?;
+            if let crate::drive::Record::Ended { driver, why, .. } = record {
+                // The window takes the sheet down, and says why.
+                if let Some(sentence) = asks.end_session(driver.session, why) {
+                    told(News::Ended(&sentence));
+                }
             }
             Ok(())
         }));
@@ -3109,7 +3111,32 @@ fn browser_act_request(rest: &[String]) -> Result<Value, String> {
              wait-for-text <text>, console, network or capture, then its flags"
         )
     };
-    // The act's own words first, by count, so text that looks like a flag is text; then flags.
+    // Flags go before the act or after its words, never among them: the act's words are taken
+    // by count, so text that looks like a flag is text.
+    let mut document: Option<u64> = None;
+    let mut seconds: Option<u64> = None;
+    let mut flag = |flag: &str, value: Option<&String>| -> Result<(), String> {
+        let slot = match flag {
+            crate::cli::DOCUMENT_FLAG => &mut document,
+            crate::cli::SECONDS_FLAG => &mut seconds,
+            _ => return Err(usage()),
+        };
+        if slot.is_some() {
+            return Err(format!("{flag} is given once"));
+        }
+        *slot = Some(
+            value
+                .and_then(|v| v.parse::<u64>().ok())
+                .ok_or_else(|| format!("{flag} takes a whole number"))?,
+        );
+        Ok(())
+    };
+    let mut at = 0;
+    while rest.get(at).is_some_and(|w| w.starts_with("--")) {
+        flag(&rest[at], rest.get(at + 1))?;
+        at += 2;
+    }
+    let rest = &rest[at.min(rest.len())..];
     let taken = match rest.first().map(String::as_str) {
         Some("navigate" | "click" | "wait-for-text") => 2,
         Some("type") => 3,
@@ -3120,20 +3147,15 @@ fn browser_act_request(rest: &[String]) -> Result<Value, String> {
         return Err(usage());
     }
     let (words, flags) = rest.split_at(taken);
-    let mut document: Option<u64> = None;
-    let mut seconds: Option<u64> = None;
     let mut flags = flags.iter();
-    while let Some(flag) = flags.next() {
-        let number = |value: Option<&String>| {
-            value
-                .and_then(|v| v.parse::<u64>().ok())
-                .ok_or_else(|| format!("{flag} takes a whole number"))
-        };
-        match flag.as_str() {
-            crate::cli::DOCUMENT_FLAG => document = Some(number(flags.next())?),
-            crate::cli::SECONDS_FLAG => seconds = Some(number(flags.next())?),
-            _ => return Err(usage()),
-        }
+    while let Some(name) = flags.next() {
+        flag(name, flags.next())?;
+    }
+    if seconds.is_some() && words[0] != "wait-for-text" {
+        return Err(format!(
+            "{} is for wait-for-text alone",
+            crate::cli::SECONDS_FLAG
+        ));
     }
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let act = match words.as_slice() {
@@ -3387,9 +3409,12 @@ mod tests {
         let waited = words(&["wait-for-text", "--seconds", "--seconds", "3"]).unwrap();
         assert_eq!(waited["act"]["text"], "--seconds", "{waited}");
         assert_eq!(waited["act"]["seconds"], 3, "{waited}");
-        // A flag goes after the act's words, and nothing else does.
-        assert!(words(&["--document", "7", "click", "#b"]).is_err());
+        // A flag goes before the act or after its words, once, and only where it means something.
+        let before = words(&["--document", "7", "click", "#b"]).unwrap();
+        assert_eq!(before["document"], 7, "{before}");
         assert!(words(&["click", "#b", "--document", "7", "extra"]).is_err());
+        assert!(words(&["click", "#b", "--document", "7", "--document", "8"]).is_err());
+        assert!(words(&["click", "#b", "--seconds", "3"]).is_err());
         assert!(words(&["console", "--document", "7"]).is_ok());
     }
     use std::sync::Mutex;

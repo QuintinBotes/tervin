@@ -310,6 +310,7 @@ pub(super) fn act(
             answering,
         )
     };
+    let waits = matches!(act, Act::WaitForText { .. });
     let message = act.message();
     match decision {
         // Recorded before the preview is told, and not told unrecorded (D10).
@@ -333,6 +334,16 @@ pub(super) fn act(
                             "Tervin Rules allowed it, but the preview refused it.",
                         );
                     }
+                    // Waiting for text that never came is an answer; any other act unanswered
+                    // was not done: the preview was told when to stop trying, and a late "done"
+                    // is recorded on its own.
+                    if answered.reply == Reply::TimedOut && !waits {
+                        let why =
+                            "Tervin Rules allowed it, but the preview did not answer in time, \
+                                   so it was not done.";
+                        audit(deps, &ctx.actor, &action, "denied", why);
+                        return error(why.to_string());
+                    }
                     answer(&answered.reply, &site, answered.document)
                 }
                 Err(why) => refuse(format!("Tervin Rules allowed it, but {why}")),
@@ -340,25 +351,38 @@ pub(super) fn act(
         }
         Decision::Deny { reason, .. } => refuse(reason),
         Decision::RequireApproval { request } => match held {
-            Some(held) => ask::put_to_person(
-                deps,
-                &request,
-                held,
-                Delivery {
-                    pane_id: String::new(),
-                    action: action.clone(),
-                    tool: tool.to_string(),
-                    cwd: String::new(),
-                    host: String::new(),
-                    what: What::Browse {
-                        thread: thread.clone(),
-                        preview: driven.preview,
-                        session: driven.session,
-                        document,
-                        message,
+            Some(held) => {
+                let put = ask::put_to_person(
+                    deps,
+                    &request,
+                    held,
+                    Delivery {
+                        pane_id: String::new(),
+                        action: action.clone(),
+                        tool: tool.to_string(),
+                        cwd: String::new(),
+                        host: String::new(),
+                        what: What::Browse {
+                            thread: thread.clone(),
+                            preview: driven.preview,
+                            session: driven.session,
+                            document,
+                            message,
+                        },
                     },
-                },
-            ),
+                );
+                // A session that ended between its lookup and the question being put ended
+                // before the question could be watched for it: end it here.
+                if deps.previews.driven_by(&thread).map(|d| d.session) != Some(driven.session) {
+                    if let Some(why) = deps
+                        .asks
+                        .end_session(driven.session, "Tervin, as it was asked")
+                    {
+                        (deps.notify)(ask::News::Ended(&why));
+                    }
+                }
+                put
+            }
             None => refuse(format!(
                 "A rule asks the person about `{action}`, and a read is not put to the person. \
                  Nothing was read."

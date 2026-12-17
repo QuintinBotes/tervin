@@ -4862,6 +4862,7 @@ while read -r line <&$fd; do
   [[ $line =~ \"kind\":\"driving\" ]] && continue
   [[ $line =~ \"seq\":([0-9]+) ]] && seq=${{BASH_REMATCH[1]}}
   [[ $line =~ \"session\":([0-9]+) ]] && session=${{BASH_REMATCH[1]}}
+  [[ $line =~ \"target\":\"#slow\" ]] && continue
   if [[ $line =~ \"target\":\"#pw ]]; then
     reply='{{"reply":"refused","reason":"that field is yours to type in"}}'
   else
@@ -4884,6 +4885,8 @@ struct Browsing {
     token: String,
     log: std::path::PathBuf,
     site: String,
+    /// What the window was told had ended, one sentence each.
+    ended: Arc<Mutex<Vec<String>>>,
     _dir: tempfile::TempDir,
 }
 
@@ -4957,6 +4960,15 @@ impl Workspace {
         let mut deps = self.deps();
         deps.previews = Arc::clone(&previews);
         deps.driver = driver;
+        let ended = Arc::new(Mutex::new(Vec::new()));
+        deps.notify = {
+            let ended = Arc::clone(&ended);
+            Arc::new(move |news| {
+                if let ctl::News::Ended(sentence) = news {
+                    ended.lock().unwrap().push(sentence.to_string());
+                }
+            })
+        };
         ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
         Browsing {
             client: Client::connect(),
@@ -4964,6 +4976,7 @@ impl Workspace {
             token: tervin_app::drive::token_for(thread).unwrap(),
             log,
             site: "http://localhost:5173".to_string(),
+            ended,
             _dir: dir,
         }
     }
@@ -5373,6 +5386,11 @@ fn a_held_action_ends_with_its_session_and_says_so() {
             .contains("another project"),
         "{status}"
     );
+    // The window is told, so it takes the sheet down.
+    assert!(
+        !b.ended.lock().unwrap().is_empty(),
+        "the window was not told"
+    );
     assert!(pending(&ws, &first).is_none(), "the sheet still asks");
     approve(&ws, &first);
     assert!(b.told().is_empty(), "{:?}", b.told());
@@ -5419,9 +5437,62 @@ fn an_approval_whose_row_cannot_be_written_is_not_done() {
              BEGIN SELECT RAISE(ABORT, 'no room'); END",
         )
         .unwrap();
-    approve(&ws, &id);
+    let answer = approve(&ws, &id);
+    assert_ne!(answer["result"], json!("approved"), "{answer}");
     let status = wait_for_state(&mut b.client, &id, "denied");
     assert_eq!(status["sent"], json!(false), "{status}");
     std::thread::sleep(GRACE);
     assert!(b.told().is_empty(), "sent unrecorded: {:?}", b.told());
+}
+
+#[test]
+fn a_question_held_as_its_session_ends_is_ended_too() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    // The session ends between the lookup and the question being put: here, as the Thread's
+    // terms are read.
+    let previews: Arc<Mutex<Option<Arc<tervin_app::drive::Previews>>>> = Arc::default();
+    let reach = Arc::clone(&previews);
+    let mut b = ws.serve_browsing_as(
+        "thr_drive_race",
+        Arc::new(move |thread: &str, actor: String| {
+            if let Some(previews) = reach.lock().unwrap().as_ref() {
+                previews.stop_all("Tervin, when another project was opened");
+            }
+            Some(rules_engine::ActionContext::agent(
+                actor,
+                "/proj",
+                tervin_core::ThreadId::from_external(thread.to_string()),
+                true,
+                rules_engine::Terms::default(),
+            ))
+        }),
+    );
+    *previews.lock().unwrap() = Some(Arc::clone(&b.previews));
+    let held = b.act(
+        json!({ "kind": "type", "target": "#name", "text": "ada" }),
+        Some(1),
+    );
+    let id = held["request_id"].as_str().unwrap().to_string();
+    let status = wait_for_state(&mut b.client, &id, "ended");
+    assert_eq!(status["sent"], json!(false), "{status}");
+    assert!(pending(&ws, &id).is_none(), "the sheet still asks");
+}
+
+#[test]
+fn an_action_the_preview_never_answers_is_recorded_as_not_done() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_drive_slow");
+    b.previews.wait_at_most(Duration::from_secs(1));
+    let reply = b.act(json!({ "kind": "click", "target": "#slow" }), Some(1));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        ws.state.store.recent_audit(1000).unwrap().iter().any(|r| r
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("did not answer in time")),
+        "no row says it timed out"
+    );
 }

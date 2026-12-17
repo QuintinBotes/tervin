@@ -371,7 +371,12 @@ refuses. A click is refused when another element covers the target's centre. Lim
 field declared `type="text"` is not caught; the page runs in its own process, so it can change a
 field or move focus between that check and the keys; and an agent that calls `tervin ctl
 browser-act` through its shell tool has the whole command line, typed text included, recorded as
-that tool call by the hook that gates it.
+that tool call by the hook that gates it. An action carries the moment Tervin stops waiting for
+it; the preview does nothing after it, typing stops at it, and the agent is told the action was
+not done. If the preview says otherwise later, the audit records that late answer. The moment is
+the Mac's clock, so a clock set back during an action can let it run late, and then the late
+answer is what records it. A question put to you ends with the session it was asked in, and an
+approval of one that cannot be recorded is not carried out.
 
 **What a session sends to the agent's runtime**, and from there to whatever that runtime talks
 to: what the agent reads from the page, which is the page's console lines, the page's own list of

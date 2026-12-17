@@ -203,7 +203,7 @@ pub fn now_ms() -> u64 {
 
 /// Whether an action carrying `deadline_ms` is too late to do now.
 pub fn past(deadline_ms: Option<u64>) -> bool {
-    deadline_ms.is_some_and(|deadline| now_ms() > deadline)
+    deadline_ms.is_some_and(|deadline| now_ms() >= deadline)
 }
 
 /// What the preview says of a click or typing it did not do because the app had stopped waiting.

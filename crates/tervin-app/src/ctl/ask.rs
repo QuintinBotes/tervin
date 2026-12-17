@@ -47,6 +47,10 @@ pub const EXPIRED: &str =
 pub const WITHDRAWN: &str = "External control was switched off while it waited, so it was \
      withdrawn. Nothing was sent.";
 const LATE: &str = "It was answered after it expired, so nothing was sent.";
+/// A held browser action answered just as its session ended.
+const ENDED_LATE: &str =
+    "It was answered, but its session ended before it could be sent, so it was not sent.";
+
 const WITHDRAWN_LATE: &str = "It was answered, but external control was switched off before it \
      was sent. Nothing was sent.";
 const ALIASED: &str = "This command needs an approval, and an alias makes it a different line \
@@ -246,8 +250,9 @@ impl Asks {
     }
 
     /// End every request still waiting that was asked in drive session `session`, which `who`
-    /// has ended: the sheet is taken back, and the request says why (044 D9).
-    pub fn end_session(&self, session: u64, who: &str) {
+    /// has ended: the sheet is taken back, and the request says why (044 D9). Says why, if
+    /// any was waiting, for the window to tell the person.
+    pub fn end_session(&self, session: u64, who: &str) -> Option<String> {
         let waiting: Vec<(String, String)> = self
             .table
             .lock()
@@ -257,13 +262,15 @@ impl Asks {
             .map(|(id, a)| (id.clone(), a.action.clone()))
             .collect();
         let why = format!("The session it was asked in was ended by {who}. Nothing was sent.");
+        let any = !waiting.is_empty();
         for (id, action) in waiting {
             if self.settle(&id, State::Waiting, State::Ended, Some(why.clone()))
                 && !(self.withdraw)(&id, &why)
             {
-                decided(&self.store, &action, "withdrawn", WITHDRAWN_LATE);
+                decided(&self.store, &action, "withdrawn", ENDED_LATE);
             }
         }
+        any.then_some(why)
     }
 
     fn status(&self, id: &str) -> Option<Value> {

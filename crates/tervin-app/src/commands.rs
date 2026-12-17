@@ -4617,9 +4617,7 @@ pub fn resolve_request(
                     Some(UNDELIVERED),
                 )
             };
-            let browse = request
-                .action
-                .starts_with(&format!("{} ", crate::cli::VERB_BROWSER_ACT));
+            let browse = browse_approval(&request.action, request.kind);
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (rules, holds, waking, told) = (
                 Arc::clone(&state.rules),
@@ -4671,6 +4669,8 @@ pub fn resolve_request(
             });
             let outcome = recorded.wait();
             let answered = match &outcome {
+                // Released as denied in the job: nothing was done (044 D10).
+                Some(Err(_)) if browse => ("denied", None, None),
                 None => {
                     let reason = crate::recorder::NOT_RECORDED.to_string();
                     state
@@ -8185,6 +8185,14 @@ pub fn drive_sweep(state: &AppState) {
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
 /// Why an approved preview action was not done: its approval could not be written down.
+/// Whether an approval is of a held `browser-act`, which is not done unrecorded (044 D10). The
+/// socket puts it as a tool call; a shell line that starts with the same word is a shell line,
+/// whose approval stands unrecorded as any other's (#587).
+fn browse_approval(action: &str, kind: rules_engine::ActionKind) -> bool {
+    kind == rules_engine::ActionKind::ToolCall
+        && action.starts_with(&format!("{} ", crate::cli::VERB_BROWSER_ACT))
+}
+
 pub const BROWSE_NOT_RECORDED: &str =
     "Tervin could not write your approval to the audit log, so the preview was not told.";
 
@@ -16411,6 +16419,18 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_browser_act_request_is_held_to_its_approval_row() {
+        use rules_engine::ActionKind;
+        assert!(browse_approval(
+            "browser-act click at http://localhost:5173",
+            ActionKind::ToolCall
+        ));
+        // A shell line that happens to start with the verb's name is a shell line (#587).
+        assert!(!browse_approval("browser-act --help", ActionKind::Command));
+        assert!(!browse_approval("ls", ActionKind::ToolCall));
+    }
 
     /// A Codex app-server session as it resumes under a hold: read-only, and refusing wider.
     struct HeldCodex;

@@ -765,9 +765,47 @@ fn a_click_past_its_deadline_is_not_pressed() {
     let click = Message::Click {
         target: "#b".into(),
     };
-    let _ = act(&previews, &granted, document, click);
+    let reply = act(&previews, &granted, document, click);
+    assert_eq!(reply, Reply::TimedOut);
     std::thread::sleep(Duration::from_secs(2));
     close(&row);
     close(&granted);
-    assert!(!pages.was_asked("/clicked"), "pressed after Tervin gave up");
+    let asked = pages.asked.lock().unwrap().clone();
+    assert!(
+        !pages.was_asked("/clicked"),
+        "pressed after Tervin gave up: {reply:?} {asked:?}"
+    );
+}
+
+#[test]
+fn a_capture_past_its_deadline_writes_no_picture() {
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let (row, granted, document) = driving(&previews, &pages, "/");
+    let captures = || {
+        std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("tervin-capture-")
+            })
+            .count()
+    };
+    let before = captures();
+    previews.wait_at_most(Duration::ZERO);
+    assert_eq!(
+        act(&previews, &granted, document, Message::Capture),
+        Reply::TimedOut
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    close(&row);
+    close(&granted);
+    assert_eq!(
+        captures(),
+        before,
+        "a picture was written after Tervin gave up"
+    );
 }
