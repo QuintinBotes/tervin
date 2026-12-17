@@ -4544,7 +4544,7 @@ fn an_allowed_set_status_is_handed_to_the_window_cleaned_capped_and_attributed()
     let reply = client.call(json!({
         "verb": "set-status",
         "pane_id": pane_id.as_str(),
-        "text": format!("building\u{202E}\u{7} {long}"),
+        "text": format!("build\u{200F}ing\u{202E}\u{061C}\u{7}\u{200E} {long}"),
         "tool": "agent-x",
     }));
     assert_eq!(reply["ok"], json!(true), "{reply}");
@@ -4556,10 +4556,9 @@ fn an_allowed_set_status_is_handed_to_the_window_cleaned_capped_and_attributed()
     };
     assert!(text.starts_with("building x"), "{text}");
     assert_eq!(text.chars().count(), ctl::MOST_STATUS_CHARS, "{text}");
-    assert!(
-        !text.chars().any(|c| c.is_control() || c == '\u{202E}'),
-        "{text}"
-    );
+    // Every Bidi_Control code point, the marks included, not only the overrides.
+    let bidi = |c: char| matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    assert!(!text.chars().any(|c| c.is_control() || bidi(c)), "{text:?}");
     let action = format!("set-status {text}");
     assert_eq!(
         rows_for(&ws, &action),

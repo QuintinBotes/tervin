@@ -2292,8 +2292,8 @@ pub mod notify {
         ///
         /// C0 and C1 controls go, because a banner has no use for an escape or a bell
         /// and a stray one renders as a box. The bidi overrides and isolates (U+202A to
-        /// U+202E, U+2066 to U+2069) go, because they let text display in an order other
-        /// than the one it was written in, which is how a program would make its body
+        /// U+202E, U+2066 to U+2069) and the marks (U+061C, U+200E, U+200F) go, because
+        /// they let text display in an order other than the one it was written in, which is how a program would make its body
         /// read as something Tervin said. Line breaks, including U+2028 and U+2029,
         /// become spaces, so a program cannot start a line of its own under Tervin's.
         pub fn clean(text: &str) -> String {
@@ -2307,7 +2307,14 @@ pub mod notify {
                 .map(|c| if c.is_whitespace() { ' ' } else { c })
                 .filter(|c| {
                     !c.is_control()
-                        && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                        && !matches!(
+                            c,
+                            '\u{061C}'
+                                | '\u{200E}'
+                                | '\u{200F}'
+                                | '\u{202A}'..='\u{202E}'
+                                | '\u{2066}'..='\u{2069}'
+                        )
                 })
                 .collect();
             let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
