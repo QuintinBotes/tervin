@@ -23,7 +23,7 @@ T012 here builds the sidecar origin 040 T033 defaults to.
 
 ## Phase 1: Setup
 
-- [ ] T001 Fixtures, no behaviour: a new `crates/tervin-app/tests/sidecars.rs` with a temporary project holding `.tervin/sidecars.toml` and `/bin/sh` scripts as sidecars (one that writes a marker file on start, one that exits 1 at once, one that forks and exits, one that speaks to the socket with `$TERVIN_SIDECAR_TOKEN`), and a real control socket served as `external_control.rs` serves it. Compiles with zero tests.
+- [x] T001 Fixtures, no behaviour: a new `crates/tervin-app/tests/sidecars.rs` with a temporary project holding `.tervin/sidecars.toml` and `/bin/sh` scripts as sidecars (one that writes a marker file on start, one that exits 1 at once, one that forks and exits, one that speaks to the socket with `$TERVIN_SIDECAR_TOKEN`), and a real control socket served as `external_control.rs` serves it. Compiles with zero tests.
 
 ## Phase 2: Foundational
 
