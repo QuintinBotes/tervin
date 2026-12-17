@@ -1326,6 +1326,27 @@ pub(crate) fn orbit_host(state: Arc<AppState>, app: tauri::AppHandle) -> Arc<orb
     })
 }
 
+/// The window's handle, for reconciling Orbit runs off a command (set once at start-up).
+pub(crate) static ORBIT_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Reconcile the open project's Orbit runs, once per project and process, off this thread.
+/// Looking Orbit up can start a login shell, so a project with nothing to reconcile skips it.
+pub(crate) fn orbit_opened(state: &Arc<AppState>) {
+    let (state, root) = (state.clone(), state.project_root());
+    let Some(app) = ORBIT_APP.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if orbit::needs_reconcile(&root) {
+            let host = orbit_host(state, app);
+            // The window can have moved on while Orbit was looked up.
+            if host.root == root {
+                orbit::opened(&host);
+            }
+        }
+    });
+}
+
 async fn orbit_for(state: &Arc<AppState>, app: tauri::AppHandle) -> Result<Arc<orbit::Host>> {
     let state = state.clone();
     blocking(move || Ok(orbit_host(state, app))).await
@@ -1538,6 +1559,18 @@ pub async fn merge_pull_request(
     shown: &MergeShown,
 ) -> Result<Merged> {
     let _serial = host.serial.lock().await;
+    // Orbit can verify again after the Approve; a merge asks what Approve would.
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let (dir, reason) = (host.orbit.clone(), shown.orbit_override.clone());
+    blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let root = Path::new(&task.project_root);
+        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_deref())? {
+            orbit::note_override(&dir, root, &of, &line)?;
+        }
+        Ok(())
+    })
+    .await?;
     let mut merged = requests.merge(id, shown).await?;
     if merged.merged {
         if let Err(e) = finish_merged(&host, id).await {

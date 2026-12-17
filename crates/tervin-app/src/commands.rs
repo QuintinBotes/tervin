@@ -11639,6 +11639,9 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     // command may be dispatched is a separate question, asked when one fires.
     state.reload_project_triggers();
 
+    // Orbit runs of this project that ended, or went on, while it was not open (018).
+    crate::work::orbit_opened(state);
+
     path.display().to_string()
 }
 

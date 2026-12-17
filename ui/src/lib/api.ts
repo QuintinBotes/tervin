@@ -6208,7 +6208,10 @@ export const prCreate = (taskId: string, draft: { title: string; body: string; r
 /** The end of a failed check's log. */
 export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
 /** Merge the pull request shown, at the commit shown, and finish the Task. */
-export const prMerge = (taskId: string, shown: { repo: string; number: number; head: string; base: string }) =>
+export const prMerge = (
+  taskId: string,
+  shown: { repo: string; number: number; head: string; base: string; orbit_override?: string },
+) =>
   invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
 export type OrbitMode = "supervised" | "autonomous";

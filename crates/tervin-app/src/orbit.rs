@@ -1051,7 +1051,7 @@ pub struct RunView {
 
 // Once a child ends its permanent record is the ledger's. Only the latest child
 // needs to survive here, including its row id in case the window closes after append.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Attempt {
     row: RunId,
     started_at: Timestamp,
@@ -1089,6 +1089,84 @@ struct Record {
     cost_usd: Option<f64>,
     problem: Option<String>,
     verify: Option<VerifyView>,
+    /// Orbit's own word that the run is paused, from the last status read.
+    #[serde(default)]
+    paused: bool,
+    /// Every reason given to merge over this run's failing verify.
+    #[serde(default)]
+    overrides: Vec<String>,
+}
+
+/// Orbit's states after which a run does nothing more by itself.
+fn settled(state: &str) -> bool {
+    matches!(
+        state,
+        "SUCCEEDED" | "EXHAUSTED" | "IMPOSSIBLE" | "CANCELLED"
+    )
+}
+
+/// Whether a run whose child ended may still be going on in Orbit, as a detached one does.
+fn moving(state: Option<&str>) -> bool {
+    state.is_none_or(|s| !settled(s) && s != "BLOCKED")
+}
+
+// The attempt is on file before its child starts, so a window that closes before the
+// run's own record is saved still leaves it to be found, sealed and the card moved back.
+#[derive(Serialize, Deserialize)]
+struct Pending {
+    root: PathBuf,
+    task_id: TaskId,
+    before: TaskStatus,
+    child: Attempt,
+}
+
+impl Pending {
+    fn name(row: &RunId) -> CommandResult<String> {
+        if !is_run_id(row.as_str()) {
+            return Err(problem("A ledger row id cannot name a file here."));
+        }
+        Ok(format!("{}.pending", row.as_str()))
+    }
+
+    fn save(&self, dir: &Path) -> CommandResult<()> {
+        paths::write_private_within(
+            dir.parent().unwrap_or(dir),
+            &dir.join(Self::name(&self.child.row)?),
+            serde_json::to_vec(self)?,
+        )?;
+        Ok(())
+    }
+
+    fn remove(dir: &Path, row: &RunId) {
+        let removed = Self::name(row).and_then(|name| Ok(fs::remove_file(dir.join(name))?));
+        if let Err(e) = removed {
+            tracing::warn!("Could not remove Orbit attempt {row}: {}", e.message);
+        }
+    }
+
+    fn all(dir: &Path) -> Vec<Self> {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let read = |name: &std::ffi::OsStr| -> CommandResult<Self> {
+            let held = paths::CheckedDir::open(dir.parent().unwrap_or(dir), dir)?;
+            let file = held.open_file(name.as_ref())?;
+            if !file.metadata()?.is_file() {
+                return Err(problem("Not an Orbit attempt."));
+            }
+            Ok(serde_json::from_reader(BufReader::new(file))?)
+        };
+        entries
+            .flatten()
+            .map(|e| e.file_name())
+            .filter(|n| n.to_str().is_some_and(|n| n.ends_with(".pending")))
+            .filter_map(|n| {
+                read(&n)
+                    .map_err(|e| tracing::warn!("Skipped Orbit attempt {n:?}: {}", e.message))
+                    .ok()
+            })
+            .collect()
+    }
 }
 
 fn record_path(dir: &Path, id: &str) -> CommandResult<PathBuf> {
@@ -1137,8 +1215,16 @@ impl Record {
             .is_some_and(|id| id == &self.run_id);
         let state = self.state.as_deref().unwrap_or("CREATED");
         let resume_offered = !live && state == "BLOCKED" && self.open_questions.is_empty();
+        // A run nothing of Tervin's is running or following has stopped, whatever its last
+        // state said. A detached run is Orbit's service's to run.
+        let detached = self.child.line.contains(" --detach");
+        let stopped = !live && !detached && state != "BLOCKED";
         RunView {
-            pill: pill(state, self.open_questions.len()),
+            pill: if (self.paused || stopped) && !settled(state) {
+                Pill::Paused
+            } else {
+                pill(state, self.open_questions.len())
+            },
             live,
             resume_offered,
             task_id: self.task_id,
@@ -1186,11 +1272,18 @@ pub fn runs(host: &Host) -> CommandResult<Vec<RunView>> {
         .collect())
 }
 
-// Even looking up Orbit can start a login shell. A project with no interrupted
-// child needs neither that lookup nor a status read at startup.
+// Even looking up Orbit can start a login shell. A project with no interrupted child
+// and no unfinished run needs neither that lookup nor a status read at startup.
 pub(crate) fn needs_reconcile(root: &Path) -> bool {
     match records(&paths::data_dir().join("orbit")) {
-        Ok(records) => records.iter().any(|r| r.root == root && !r.child.ended),
+        Ok(records) => {
+            records
+                .iter()
+                .any(|r| r.root == root && (!r.child.ended || moving(r.state.as_deref())))
+                || Pending::all(&paths::data_dir().join("orbit"))
+                    .iter()
+                    .any(|p| p.root == root)
+        }
         Err(e) => {
             tracing::warn!("Could not read Orbit records: {}", e.message);
             false
@@ -1360,6 +1453,10 @@ fn already_sealed(host: &Host, task: &TaskId, row: &RunId) -> CommandResult<bool
 }
 
 fn seal(host: &Host, id: &str, exit_code: Option<i32>) -> CommandResult<()> {
+    seal_as(host, id, exit_code, outcome_for_exit(exit_code))
+}
+
+fn seal_as(host: &Host, id: &str, exit_code: Option<i32>, outcome: Outcome) -> CommandResult<()> {
     host.edit(id, |record| {
         if record.child.ended {
             return Ok(());
@@ -1371,7 +1468,7 @@ fn seal(host: &Host, id: &str, exit_code: Option<i32>) -> CommandResult<()> {
                 &record.child,
                 Some(id),
                 exit_code,
-                outcome_for_exit(exit_code),
+                outcome,
             ))?;
         }
         let child = &mut record.child;
@@ -1482,40 +1579,63 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
             return Err(current.err().unwrap_or_else(changed_config));
         }
         let attempt = Attempt::new(sheet.line, Some(sheet.goal), gate);
+        let pending = Pending {
+            root: host.root.clone(),
+            task_id: task.clone(),
+            before,
+            child: attempt.clone(),
+        };
+        if let Err(e) = pending.save(&host.dir) {
+            undo_card(&host, &task, before);
+            return Err(e);
+        }
+        // Nothing Orbit was asked to do is running: the ledger holds the attempt as failed.
+        // Once Orbit gave a run id, Tervin cannot say what became of it.
+        let abandon = |e: CommandError, code: Option<i32>, run: Option<&str>| {
+            let outcome = if run.is_some() {
+                Outcome::Unobserved
+            } else {
+                Outcome::Failed
+            };
+            let row = ledger_row(&host, &task, &attempt, run, code, outcome);
+            if let Err(sealed) = host.store.append_run(&row) {
+                tracing::warn!("Could not seal Orbit's refused start: {sealed}");
+            } else {
+                Pending::remove(&host.dir, &attempt.row);
+            }
+            undo_card(&host, &task, before);
+            e
+        };
         let mut process = match Process::spawn(&host, &sheet.argv, attempt.goal.clone()) {
             Ok(process) => process,
-            Err(e) => {
-                undo_card(&host, &task, before);
-                return Err(e);
-            }
+            Err(e) => return Err(abandon(e, None, None)),
         };
         let (run_id, state) = match process.started(detach, &version) {
             Ok(started) => started,
-            Err((e, code)) => {
-                // A child ran and ended with no run: the ledger still holds its row.
-                let row = ledger_row(&host, &task, &attempt, None, code, Outcome::Failed);
-                if let Err(sealed) = host.store.append_run(&row) {
-                    tracing::warn!("Could not seal Orbit's refused start: {sealed}");
-                }
-                undo_card(&host, &task, before);
-                return Err(e);
-            }
+            Err((e, code)) => return Err(abandon(e, code, None)),
         };
         let record = Record {
             root: host.root.clone(),
-            task_id: task,
+            task_id: task.clone(),
             run_id: run_id.clone(),
             mode: sheet.mode,
             version,
             created_at: attempt.started_at,
-            child: attempt,
+            child: attempt.clone(),
             state,
             open_questions: Vec::new(),
             cost_usd: None,
             problem: None,
             verify: None,
+            paused: false,
+            overrides: Vec::new(),
         };
-        supervise(host, record, claim, process, true)?;
+        // Until the record is saved, dropping the process stops the child; a detached
+        // run can go on in Orbit's service.
+        if let Err(e) = supervise(host.clone(), record, claim, process, true, detach) {
+            return Err(abandon(e, None, Some(&run_id)));
+        }
+        Pending::remove(&host.dir, &attempt.row);
         Ok(Launched { run_id })
     })
     .await
@@ -1525,7 +1645,7 @@ pub async fn resume(host: &Arc<Host>, task: &TaskId) -> CommandResult<()> {
     host.binary()?;
     let record = host.newest(task).await?;
     // The person can answer outside Tervin. Only Orbit can say what is still open.
-    let mut record = refresh_questions(host, &record).await?;
+    let record = refresh_questions(host, &record).await?;
     if !record.open_questions.is_empty() {
         return Err(CommandError::new(
             "orbit_open_questions",
@@ -1543,17 +1663,47 @@ pub async fn resume(host: &Arc<Host>, task: &TaskId) -> CommandResult<()> {
     let host = host.clone();
     blocking(move || {
         let (gate, before) = start_card(&host, &record.task_id, &line)?;
-        record.child = Attempt::new(line, None, gate);
-        record.problem = None;
-        record.state = None;
-        let process = match Process::spawn(&host, &args, None) {
-            Ok(process) => process,
+        let child = Attempt::new(line, None, gate);
+        let (state, paused) = (record.state.clone(), record.paused);
+        // On file before the child starts, so a crash leaves an attempt with no end to seal.
+        let saved = host.edit(&record.run_id, |r| {
+            if !r.child.ended {
+                return Err(problem(
+                    "Orbit's previous child has no end in the ledger yet.",
+                ));
+            }
+            r.child = child;
+            r.problem = None;
+            r.state = None;
+            r.paused = false;
+            Ok(())
+        });
+        let record = match saved {
+            Ok(record) => record,
             Err(e) => {
                 undo_card(&host, &record.task_id, before);
                 return Err(e);
             }
         };
-        supervise(host, record, claim, process, false)
+        let process = match Process::spawn(&host, &args, None) {
+            Ok(process) => process,
+            Err(e) => {
+                if let Err(sealed) = seal_as(&host, &record.run_id, None, Outcome::Failed) {
+                    host.trouble(&record.run_id, sealed);
+                }
+                // The run is where it was, so Resume stays offered.
+                let back = host.edit(&record.run_id, |r| {
+                    (r.state, r.paused) = (state, paused);
+                    Ok(())
+                });
+                if let Err(back) = back {
+                    host.trouble(&record.run_id, back);
+                }
+                undo_card(&host, &record.task_id, before);
+                return Err(e);
+            }
+        };
+        supervise(host, record, claim, process, false, false)
     })
     .await
 }
@@ -1679,6 +1829,7 @@ fn supervise(
     claim: Claim,
     mut process: Process,
     new: bool,
+    detached: bool,
 ) -> CommandResult<()> {
     let id = record.run_id.clone();
     let claim = Arc::new(claim);
@@ -1696,42 +1847,107 @@ fn supervise(
     }
     (host.changed)();
     let key = thread_key(&host, &id);
-    let mut threads = THREADS.lock();
-    threads.retain(|_, jobs| jobs.iter().any(|job| !job.is_finished()));
-    let waiter = {
-        let (host, id, claim) = (host.clone(), id.clone(), claim.clone());
-        thread::spawn(move || {
-            let _claim = claim;
-            let code = process.child.wait().ok().and_then(|s| s.code());
-            if let Err(e) = seal(&host, &id, code) {
-                host.trouble(&id, e);
-            }
-        })
-    };
-    let follower = thread::spawn(move || {
+    let timeline: Timeline = Arc::default();
+    let (done, followed) = mpsc::channel();
+    let follower = follower(host.clone(), record, claim.clone(), timeline.clone(), {
+        // A detached launcher exits at once; the follow, not the child, sees the run end.
+        (!detached).then_some(done)
+    });
+    let waiter = thread::spawn(move || {
         let _claim = claim;
-        let mut asked = false;
-        if let Err(e) = follow(&host, &record, &mut asked) {
+        let code = process.child.wait().ok().and_then(|s| s.code());
+        if let Err(e) = seal(&host, &id, code) {
             host.trouble(&id, e);
         }
-        tauri::async_runtime::block_on(async {
-            if asked {
-                if let Err(e) = refresh_questions(&host, &record).await {
-                    host.trouble(&id, e);
+        if detached {
+            return;
+        }
+        // Orbit's follow ends only at a final or BLOCKED state, so it outlives a child
+        // that paused. Stop that follow, by the handle this process holds, after a grace.
+        let asked = match followed.recv_timeout(GRACE) {
+            Ok(asked) => asked,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let held = {
+                    let mut slot = timeline.lock();
+                    slot.1 = true;
+                    slot.0.take()
+                };
+                if let Some(mut child) = held {
+                    let _ = child.kill();
+                    let _ = child.wait();
                 }
+                followed.recv_timeout(DRAIN).unwrap_or(false)
             }
-            if let Err(e) = status(&host, &record, true).await {
-                host.trouble(&id, e);
-            }
-        });
+            Err(mpsc::RecvTimeoutError::Disconnected) => false,
+        };
+        // Read only now: Orbit can leave BLOCKED as the child ends, after the follow did.
+        read_back(&host, &id, asked);
     });
+    let mut threads = THREADS.lock();
+    threads.retain(|_, jobs| jobs.iter().any(|job| !job.is_finished()));
     threads.insert(key, vec![waiter, follower]);
     Ok(())
 }
 
+// How long a follow may go on after a foreground child ends before it is stopped.
+const GRACE: Duration = Duration::from_secs(5);
+
+/// The follow's `timeline` child, and whether the waiter has stopped the follow. A follow
+/// stopped before it started its child does not start one.
+type Timeline = Arc<Mutex<(Option<Child>, bool)>>;
+
+/// Follow the run's timeline. With `done`, the follow's end and whether a question came are
+/// sent there; without, the follow reads the run's questions and state itself.
+fn follower(
+    host: Arc<Host>,
+    record: Record,
+    claim: Arc<Claim>,
+    timeline: Timeline,
+    done: Option<mpsc::Sender<bool>>,
+) -> JoinHandle<()> {
+    thread::spawn(move || {
+        let _claim = claim;
+        let mut asked = false;
+        if let Err(e) = follow(&host, &record, &mut asked, &timeline) {
+            host.trouble(&record.run_id, e);
+        }
+        match done {
+            Some(done) => drop(done.send(asked)),
+            None => read_back(&host, &record.run_id, asked),
+        }
+    })
+}
+
+fn read_back(host: &Host, id: &str, asked: bool) {
+    let record = match Record::read(&host.dir, id) {
+        Ok(record) => record,
+        Err(e) => return host.trouble(id, e),
+    };
+    tauri::async_runtime::block_on(async {
+        let state = match status(host, &record, true).await {
+            Ok(now) => now.state,
+            Err(e) => {
+                host.trouble(id, e);
+                None
+            }
+        };
+        // A run that blocked again may ask what the follow never saw.
+        if asked || state.as_deref() == Some("BLOCKED") {
+            if let Err(e) = refresh_questions(host, &record).await {
+                host.trouble(id, e);
+            }
+        }
+    });
+}
+
 // --------------------------------------------------------------- Orbit's account
 
-fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
+fn follow(
+    host: &Host,
+    record: &Record,
+    asked: &mut bool,
+    timeline: &Mutex<(Option<Child>, bool)>,
+) -> CommandResult<()> {
     let id = &record.run_id;
     let path = record_path(&host.dir, id)?.with_extension("ndjson");
     let mut file = fs::OpenOptions::new()
@@ -1760,6 +1976,15 @@ fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
         return Err(no_pipes());
     };
     let errors = stderr(err);
+    {
+        let mut slot = timeline.lock();
+        if slot.1 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(());
+        }
+        slot.0 = Some(child);
+    }
     let mut output = BufReader::new(out);
     let mut capture = || -> CommandResult<()> {
         let mut line = Vec::new();
@@ -1814,6 +2039,10 @@ fn follow(host: &Host, record: &Record, asked: &mut bool) -> CommandResult<()> {
         Ok(())
     };
     let result = capture();
+    let Some(mut child) = timeline.lock().0.take() else {
+        // The waiter stopped a follow that outlived its child.
+        return result;
+    };
     if result.is_err() {
         let _ = child.kill();
     }
@@ -1869,6 +2098,9 @@ fn move_card(host: &Host, task: &TaskId, state: &str) -> CommandResult<()> {
         tool: "orbit".into(),
     };
     let current = task_row(&host.board, &project_key(&host.root), task)?;
+    if current.status == to {
+        return Ok(());
+    }
     // Orbit can have resumed while the window was closed. There is no direct
     // edge from Blocked to Review, and both moves belong to Orbit.
     if current.status == TaskStatus::Blocked && to == TaskStatus::InReview {
@@ -1890,6 +2122,8 @@ async fn status(host: &Host, record: &Record, move_task: bool) -> CommandResult<
     struct State {
         id: String,
         state: String,
+        #[serde(default)]
+        paused: bool,
     }
 
     // Unqualified, status lists only the ten newest runs.
@@ -1912,6 +2146,7 @@ async fn status(host: &Host, record: &Record, move_task: bool) -> CommandResult<
                 }
             }
             r.state = Some(run.state);
+            r.paused = run.paused;
             Ok(())
         })
     })
@@ -1924,36 +2159,182 @@ pub async fn refresh(host: &Host, task: &TaskId) -> CommandResult<RunView> {
     Ok(status(host, &record, false).await?.view(host))
 }
 
-pub fn reconcile(host: &Host) {
+static OPENED: LazyLock<Mutex<std::collections::HashSet<(PathBuf, PathBuf)>>> =
+    LazyLock::new(Mutex::default);
+
+/// Reconcile a project's runs the first time this process opens it, not only the project
+/// open at start-up.
+pub fn opened(host: &Arc<Host>) {
+    let key = (host.dir.clone(), host.root.clone());
+    // One that could not read a run leaves the project for the next open to try again.
+    if OPENED.lock().insert(key.clone()) && !reconcile(host) {
+        OPENED.lock().remove(&key);
+    }
+}
+
+// A caller can already be in a runtime. Wait for a status read on its own thread so no
+// executor has to drive itself.
+fn status_now(host: &Host, record: &Record) -> Option<Record> {
+    thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                tauri::async_runtime::block_on(async {
+                    let now = status(host, record, true).await?;
+                    if now.state.as_deref() == Some("BLOCKED") {
+                        return refresh_questions(host, &now).await;
+                    }
+                    Ok(now)
+                })
+            })
+            .join()
+            .ok()
+    })
+    .and_then(|read| read.map_err(|e| host.trouble(&record.run_id, e)).ok())
+}
+
+/// Whether every run that needed it was sealed and read.
+pub fn reconcile(host: &Arc<Host>) -> bool {
+    let mut complete = true;
+    for pending in Pending::all(&host.dir)
+        .into_iter()
+        .filter(|p| p.root == host.root)
+    {
+        let Ok(_claim) = Claim::take(host, &pending.task_id, "") else {
+            continue;
+        };
+        let (task, row) = (&pending.task_id, &pending.child.row);
+        // A run whose record was saved is reconciled from that record below. Read under
+        // the claim: a launch saves its record before it lets the claim go.
+        let Ok(now) = records(&host.dir) else {
+            complete = false;
+            continue;
+        };
+        if !now.iter().any(|r| &r.child.row == row) {
+            let sealed = already_sealed(host, task, row).and_then(|done| {
+                if !done {
+                    let child = &pending.child;
+                    let run = ledger_row(host, task, child, None, None, Outcome::Unobserved);
+                    host.store.append_run(&run)?;
+                }
+                Ok(())
+            });
+            if let Err(e) = sealed {
+                tracing::warn!("Could not seal Orbit attempt {row}: {}", e.message);
+                complete = false;
+                continue;
+            }
+            let at = task_row(&host.board, &project_key(&host.root), task).map(|t| t.status);
+            if at.ok() == Some(TaskStatus::InProgress) {
+                undo_card(host, task, pending.before);
+            }
+        }
+        Pending::remove(&host.dir, row);
+    }
     let records = match records(&host.dir) {
         Ok(records) => records,
         Err(e) => {
             tracing::warn!("Could not read Orbit records: {}", e.message);
-            return;
+            return false;
         }
     };
-    for record in records
-        .into_iter()
-        .filter(|r| r.root == host.root && !r.child.ended)
-    {
-        let id = &record.run_id;
-        let Ok(_claim) = Claim::take(host, &record.task_id, id) else {
-            continue;
-        };
-        if let Err(e) = seal(host, id, None) {
-            host.trouble(id, e);
+    let mut newest = std::collections::HashSet::new();
+    for record in records.into_iter().filter(|r| r.root == host.root) {
+        // Every child with no end is sealed; only each Task's newest run can still move.
+        let newest = newest.insert(record.task_id.clone());
+        let watch = newest && moving(record.state.as_deref());
+        if record.child.ended && !watch {
             continue;
         }
-        // A caller can already be in a runtime. Wait for the one status read on
-        // its own thread so no executor has to drive itself.
-        thread::scope(|scope| {
-            scope.spawn(|| {
-                if let Err(e) = tauri::async_runtime::block_on(status(host, &record, true)) {
-                    host.trouble(id, e);
-                }
+        let id = record.run_id.clone();
+        let Ok(claim) = Claim::take(host, &record.task_id, &id) else {
+            continue;
+        };
+        if !record.child.ended {
+            if let Err(e) = seal(host, &id, None) {
+                host.trouble(&id, e);
+                complete = false;
+                continue;
+            }
+        }
+        if !newest {
+            continue;
+        }
+        let Some(now) = status_now(host, &record) else {
+            complete = false;
+            continue;
+        };
+        // A detached run goes on in Orbit's service after its launcher exits: follow it,
+        // while that service runs. Orbit's follow ends only when the run does.
+        if now.child.line.contains(" --detach") && !now.paused && moving(now.state.as_deref()) {
+            let serving = thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        let args = host.args(&["service", "status"], &[]);
+                        tauri::async_runtime::block_on(host.ask(&args))
+                    })
+                    .join()
+                    .is_ok_and(|a| a.is_ok_and(|a| a.code == Some(0)))
             });
-        });
+            if !serving {
+                host.trouble(
+                    &id,
+                    problem("Orbit's service is not running, so Tervin is not following this run."),
+                );
+                continue;
+            }
+            let handle = follower(host.clone(), now, Arc::new(claim), Arc::default(), None);
+            THREADS
+                .lock()
+                .entry(thread_key(host, &id))
+                .or_default()
+                .push(handle);
+        }
     }
+    complete
+}
+
+/// Keep the reason a merge went over this Task's failing Orbit verify with its newest run.
+pub fn note_override(dir: &Path, root: &Path, task: &TaskId, line: &str) -> CommandResult<()> {
+    let _lock = WRITER.lock();
+    let Some(mut record) = records(dir)?
+        .into_iter()
+        .find(|r| same_root(&r.root, root) && r.task_id == *task)
+    else {
+        return Ok(());
+    };
+    record.overrides.push(line.into());
+    record.save(dir)
+}
+
+/// A record of a run whose `orbit verify` gave `verify`, as a later verify leaves it.
+#[doc(hidden)]
+pub fn record_verified(
+    dir: &Path,
+    root: &Path,
+    task: &TaskId,
+    verify: VerifyView,
+) -> CommandResult<()> {
+    fs::create_dir_all(dir)?;
+    Record {
+        root: root.into(),
+        task_id: task.clone(),
+        run_id: "orb-20261217-000000-000000".into(),
+        mode: "supervised".into(),
+        version: String::new(),
+        created_at: tervin_core::now(),
+        child: Attempt {
+            ended: true,
+            ..Attempt::new("orbit run".into(), None, Gate::Ungated)
+        },
+        state: Some("SUCCEEDED".into()),
+        open_questions: Vec::new(),
+        cost_usd: None,
+        problem: None,
+        verify: Some(verify),
+        paused: false,
+        overrides: Vec::new(),
+    }
+    .save(dir)
 }
 
 // ----------------------------------------------------------------------- Review
@@ -2146,6 +2527,11 @@ pub async fn verify(host: &Host, task: &TaskId) -> CommandResult<VerifyView> {
     .await
 }
 
+// A record keeps the project root as it was opened; a Task keeps its canonical form.
+fn same_root(record: &Path, root: &Path) -> bool {
+    record == root || project_key(record) == project_key(root)
+}
+
 pub fn approval(
     dir: &Path,
     root: &Path,
@@ -2156,7 +2542,7 @@ pub fn approval(
     // about a candidate this one replaced.
     let Some(verify) = records(dir)?
         .into_iter()
-        .find(|r| r.root == root && r.task_id == *task)
+        .find(|r| same_root(&r.root, root) && r.task_id == *task)
         .and_then(|r| r.verify)
     else {
         return Ok(None);
@@ -2189,7 +2575,7 @@ pub fn approval(
 pub fn candidate(dir: &Path, root: &Path, task: &TaskId, checkout: bool) -> CommandResult<()> {
     let ran = records(dir)?
         .iter()
-        .any(|r| r.root == root && r.task_id == *task);
+        .any(|r| same_root(&r.root, root) && r.task_id == *task);
     if ran && !checkout {
         return Err(CommandError::new(
             "orbit_candidate_unmerged",

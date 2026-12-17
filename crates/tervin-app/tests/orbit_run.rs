@@ -120,7 +120,7 @@ impl Fixture {
                 ],
             )
             .unwrap();
-        for sub in ["calls", "seen", "answers"] {
+        for sub in ["calls", "seen", "answers", "kept"] {
             std::fs::create_dir(dir.path().join(sub)).unwrap();
         }
         let here = dir.path().display();
@@ -137,9 +137,16 @@ impl Fixture {
                  printf '%s\\n' \"$@\" > \"$d/calls/$n.args\"\n\
                  /bin/cat > \"$d/calls/$n.stdin\"\n\
                  k=0; until /bin/mkdir \"$d/seen/$verb.$k\" 2>/dev/null; do k=$((k+1)); done\n\
+                 /bin/ls \"$d/data/orbit\" > \"$d/calls/$n.ls\" 2>/dev/null\n\
+                 /bin/mkdir \"$d/kept/$n\"; for f in \"$d\"/data/orbit/*.json \"$d\"/data/orbit/*.pending; do [ -f \"$f\" ] && /bin/cp \"$f\" \"$d/kept/$n/\"; done\n\
                  out=\"$d/answers/$verb.$k.out\"; [ -f \"$out\" ] || out=\"$d/answers/$verb.out\"\n\
                  code=\"$d/answers/$verb.$k.code\"; [ -f \"$code\" ] || code=\"$d/answers/$verb.code\"\n\
+                 [ -f \"$d/answers/$verb.unlink\" ] && /bin/rm -f \"$0\"\n\
+                 w=\"$d/answers/$verb.when\"; [ -f \"$w\" ] && [ -f \"$d/$(/bin/cat \"$w\")\" ] && out=\"$d/answers/$verb.when.out\"\n\
                  [ -f \"$out\" ] && /bin/cat \"$out\"\n\
+                 s=\"$d/answers/$verb.sleep\"; t=\"$d/answers/$verb.touch\"\n\
+                 if [ -f \"$t\" ]; then [ -f \"$s\" ] && /bin/sleep \"$(/bin/cat \"$s\")\"; /usr/bin/touch \"$d/$(/bin/cat \"$t\")\";\n\
+                 elif [ -f \"$s\" ]; then exec /bin/sleep \"$(/bin/cat \"$s\")\"; fi\n\
                  [ -f \"$code\" ] && exit \"$(/bin/cat \"$code\")\"\n\
                  exit 0\n"
             ),
@@ -179,6 +186,22 @@ impl Fixture {
         let at = self.dir.path().join("answers");
         std::fs::write(at.join(format!("{verb}.out")), out).unwrap();
         std::fs::write(at.join(format!("{verb}.code")), code.to_string()).unwrap();
+    }
+
+    /// The attempt file on disk when the `n`th call of the stand-in began.
+    fn pending_at(&self, verb: &str) -> std::path::PathBuf {
+        let n = self.calls().iter().position(|c| c.args[0] == verb).unwrap();
+        std::fs::read_dir(self.dir.path().join(format!("kept/{n}")))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.extension().is_some_and(|e| e == "pending"))
+            .unwrap()
+    }
+
+    /// Write one more control file for `verb` (`sleep`, `touch`, `when`, `when.out`, `unlink`).
+    fn control(&self, verb: &str, what: &str, text: &str) {
+        let at = self.dir.path().join("answers");
+        std::fs::write(at.join(format!("{verb}.{what}")), text).unwrap();
     }
 
     /// Answer the `n`th call of `verb`, counted from 0.
@@ -1524,4 +1547,257 @@ async fn the_report_names_the_review_of_the_reported_tree_and_not_the_first() {
     let view = orbit::report(&f.host, &f.task).await.unwrap();
     assert!(view.sub.contains("review approve by codex"), "{}", view.sub);
     assert!(!view.sub.contains("request_changes"), "{}", view.sub);
+}
+
+// ------------------------------------------------- after review round 1 (coordinator)
+
+#[tokio::test]
+async fn the_attempt_is_on_file_before_orbit_starts_and_a_crash_after_the_spawn_is_found() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let run_call = f.calls().iter().position(|c| c.args[0] == "run").unwrap();
+    let listed =
+        std::fs::read_to_string(f.dir.path().join(format!("calls/{run_call}.ls"))).unwrap();
+    assert!(listed.lines().any(|l| l.ends_with(".pending")), "{listed}");
+    // Model the window closing after the spawn: the attempt the child saw is back on file.
+    let pending = f.pending_at("run");
+    std::fs::copy(&pending, f.host.dir.join(pending.file_name().unwrap())).unwrap();
+    let before = f.host.store.recent_runs(10).unwrap().len();
+    orbit::reconcile(&f.host);
+    let rows = f.host.store.recent_runs(10).unwrap();
+    // The launch's own row is already sealed, so the leftover attempt is found, not doubled.
+    assert_eq!(rows.len(), before, "{rows:?}");
+    assert!(!std::fs::read_dir(&f.host.dir).unwrap().any(|e| e
+        .unwrap()
+        .path()
+        .extension()
+        .is_some_and(|x| x == "pending")));
+}
+
+#[tokio::test]
+async fn an_attempt_whose_window_closed_before_any_run_is_sealed_unobserved_and_the_card_goes_back()
+{
+    let Some(f) = Fixture::new() else { return };
+    // Orbit is slow to print its first line; the attempt is captured while it waits.
+    f.answer("run", "", 1);
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    orbit::launch(&f.host, &f.task, &shown(&sheet))
+        .await
+        .unwrap_err();
+    let pending = f.pending_at("run");
+    // A second store: the refused start's row is from the run that did not crash.
+    let fresh = Arc::new(block_engine::Store::open_in_memory().unwrap());
+    let host = Arc::new(Host {
+        orbit: f.host.orbit.clone(),
+        board: f.host.board.clone(),
+        store: fresh.clone(),
+        root: f.host.root.clone(),
+        dir: f.host.dir.clone(),
+        permit: f.host.permit.clone(),
+        changed: f.host.changed.clone(),
+    });
+    std::fs::copy(&pending, f.host.dir.join(pending.file_name().unwrap())).unwrap();
+    f.host
+        .board
+        .move_task(
+            &f.task,
+            TaskStatus::InProgress,
+            &MoveActor::Person,
+            None,
+            tervin_core::now(),
+        )
+        .unwrap();
+    orbit::reconcile(&host);
+    let rows = fresh.recent_runs(10).unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
+    assert_eq!(
+        rows[0].run.actor,
+        Actor::External {
+            tool: "orbit".into()
+        }
+    );
+    assert_eq!(f.status(), TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
+async fn a_resume_whose_child_cannot_start_is_sealed_failed_and_the_card_goes_back() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("questions", "[]", 0);
+    // The stand-in removes itself as it answers, so the resume child cannot start.
+    f.control("questions", "unlink", "");
+    let before = f.host.store.recent_runs(10).unwrap().len();
+    orbit::resume(&f.host, &f.task).await.unwrap_err();
+    let rows = f.host.store.recent_runs(10).unwrap();
+    assert_eq!(rows.len(), before + 1, "{rows:?}");
+    assert_eq!(rows[0].run.outcome, Outcome::Failed);
+    assert!(
+        rows[0]
+            .run
+            .intent
+            .starts_with(&format!("orbit resume {RUN}")),
+        "{}",
+        rows[0].run.intent
+    );
+    assert_eq!(f.status(), TaskStatus::Blocked);
+    // The run is where the failed press found it, so Resume is still offered.
+    assert!(orbit::runs(&f.host).unwrap()[0].resume_offered);
+    // The attempt has its end, so nothing waits for a reconcile.
+    let before = f.host.store.recent_runs(10).unwrap().len();
+    orbit::reconcile(&f.host);
+    assert_eq!(f.host.store.recent_runs(10).unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn opening_a_project_reconciles_its_runs_once() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    orbit::forget_end(&f.host, RUN).unwrap();
+    f.answer("status", &fixture("status-succeeded.json"), 0);
+    let before = f.host.store.recent_runs(10).unwrap().len();
+    orbit::opened(&f.host);
+    assert_eq!(f.host.store.recent_runs(10).unwrap().len(), before + 1);
+    assert_eq!(f.status(), TaskStatus::InReview);
+    // A second open of the same project in this process asks Orbit nothing more.
+    let asked = f.calls().len();
+    orbit::opened(&f.host);
+    assert_eq!(f.calls().len(), asked);
+}
+
+#[tokio::test]
+async fn a_detached_run_is_read_again_after_its_launcher_exits_and_tervin_restarts() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer("service-status", &fixture("service-status.json"), 0);
+    f.answer("run", &fixture("run-detached.json"), 0);
+    f.answer("timeline", "", 0);
+    f.answer("questions", "[]", 0);
+    let running = fixture("status-blocked.json").replace("BLOCKED", "RUNNING");
+    f.answer("status", &running, 0);
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", true)
+        .await
+        .unwrap();
+    let mut seen = shown(&sheet);
+    seen.detach = true;
+    let launched = orbit::launch(&f.host, &f.task, &seen).await.unwrap();
+    orbit::settle(&f.host, &launched.run_id);
+    assert_eq!(f.status(), TaskStatus::InProgress);
+    // Tervin restarts with the run still going in Orbit's service: it is followed again
+    // to its end, and only then read as finished.
+    f.answer_nth("status", 2, &fixture("status-succeeded.json"), 0);
+    orbit::reconcile(&f.host);
+    orbit::settle(&f.host, &launched.run_id);
+    let timelines = f.calls().iter().filter(|c| c.args[0] == "timeline").count();
+    assert_eq!(timelines, 2);
+    assert_eq!(f.status(), TaskStatus::InReview);
+}
+
+#[tokio::test]
+async fn a_paused_run_says_paused_and_does_not_hold_the_task() {
+    let Some(f) = Fixture::new() else { return };
+    f.answer("run", &fixture("run-started.ndjson"), 20);
+    // Orbit's follow polls until a terminal state, which a paused run never reaches.
+    f.answer("timeline", &fixture("timeline.ndjson"), 0);
+    f.control("timeline", "sleep", "60");
+    let paused = fixture("status-blocked.json")
+        .replace("BLOCKED", "RUNNING")
+        .replace("\"paused\":false", "\"paused\":true");
+    f.answer("status", &paused, 0);
+    let started = std::time::Instant::now();
+    f.launch().await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+    let view = orbit::runs(&f.host).unwrap();
+    assert_eq!(view[0].pill, Pill::Paused);
+    assert!(!view[0].live);
+    assert_eq!(view[0].state.as_deref(), Some("RUNNING"));
+}
+
+#[tokio::test]
+async fn status_is_read_after_the_resume_child_exits_so_the_card_leaves_blocked() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    assert_eq!(f.status(), TaskStatus::Blocked);
+    f.answer("questions", "[]", 0);
+    // The follow ends at once on the old BLOCKED; Orbit clears it only as resume ends.
+    f.answer_nth("timeline", 1, "", 0);
+    f.answer_nth("status", 1, &fixture("status-blocked.json"), 0);
+    f.control("status", "when", "resumed");
+    f.control("status", "when.out", &fixture("status-succeeded.json"));
+    f.control("resume", "sleep", "1");
+    f.control("resume", "touch", "resumed");
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    assert_eq!(f.status(), TaskStatus::InReview);
+}
+
+// ------------------------------------------------- after review round 2
+
+#[tokio::test]
+async fn an_older_run_with_no_end_is_sealed_even_when_a_newer_run_of_the_task_exists() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    orbit::forget_end(&f.host, RUN).unwrap();
+    // A later run of the same Task, which settled.
+    let verify = orbit::VerifyView {
+        verdict: orbit::VerifyVerdict::Pass,
+        sentence: "Orbit verify: PASS".into(),
+        tree_hash: None,
+        reasons: Vec::new(),
+    };
+    orbit::record_verified(&f.host.dir, &f.host.root, &f.task, verify).unwrap();
+    let before = f.host.store.recent_runs(10).unwrap().len();
+    orbit::reconcile(&f.host);
+    let rows = f.host.store.recent_runs(10).unwrap();
+    assert_eq!(rows.len(), before + 1, "{rows:?}");
+    assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
+}
+
+#[tokio::test]
+async fn a_resume_that_blocks_again_brings_the_new_question_the_follow_did_not_see() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    // Open questions are read three times: after the launch, before the resume, and
+    // after the resumed child ends.
+    f.answer_nth("questions", 1, "[]", 0);
+    f.answer_nth("timeline", 1, "", 0);
+    f.answer_nth("status", 1, &fixture("status-blocked.json"), 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    let view = orbit::runs(&f.host).unwrap();
+    assert!(!view[0].open_questions.is_empty());
+    assert!(!view[0].resume_offered);
+    assert_eq!(view[0].pill, Pill::WaitingOnYou);
+}
+
+#[tokio::test]
+async fn a_run_orbit_accepted_whose_record_cannot_be_kept_is_unobserved_not_failed() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    // Orbit answers a second launch with the id already on file.
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    orbit::launch(&f.host, &f.task, &shown(&sheet))
+        .await
+        .unwrap_err();
+    let row = f.host.store.recent_runs(1).unwrap().remove(0);
+    assert_eq!(row.run.outcome, Outcome::Unobserved);
+    assert!(
+        row.run.intent.contains(&format!("Timeline: {RUN}.ndjson")),
+        "{}",
+        row.run.intent
+    );
 }

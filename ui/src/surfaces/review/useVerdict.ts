@@ -153,6 +153,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   }
   const github = usePullRequest({
     task: chosen?.task ?? null, here, sameProject, busy,
+    orbitOverride: orbit?.needsReason ? orbit.reason.trim() || null : undefined,
     onMerged: (id, line) => {
       pushNotice(line);
       if (selection.current === id) {

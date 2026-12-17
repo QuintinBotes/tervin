@@ -1223,13 +1223,9 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
 
-            let orbit_handle = handle.clone();
-            std::thread::spawn(move || {
-                if orbit::needs_reconcile(&orbit_state.project_root()) {
-                    let host = work::orbit_host(orbit_state, orbit_handle);
-                    orbit::reconcile(&host);
-                }
-            });
+            // Every project opened from now on is reconciled too (`open_project`).
+            let _ = work::ORBIT_APP.set(handle.clone());
+            work::orbit_opened(&orbit_state);
 
             // Ask in one workspace only. Stop or expiry withdraws the same sheet
             // even if the person has since moved to another window.

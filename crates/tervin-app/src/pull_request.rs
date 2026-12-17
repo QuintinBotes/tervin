@@ -673,6 +673,9 @@ pub struct MergeShown {
     pub number: u32,
     pub head: String,
     pub base: String,
+    /// The reason to merge over a failing Orbit verify that came after the Approve.
+    #[serde(default)]
+    pub orbit_override: Option<String>,
 }
 
 /// What the person was shown when they pressed Create.
