@@ -1176,6 +1176,15 @@ pub fn run() -> anyhow::Result<()> {
                 handle.clone(),
                 ctl_state.store.clone(),
             ));
+            // A held sidecar launch goes on the approval sheet, and contributions to the
+            // window, through the same events the socket uses (spec 041).
+            {
+                use tauri::Emitter;
+                let tell = handle.clone();
+                ctl_state.sidecars.set_tell(Arc::new(move |event, payload| {
+                    let _ = tell.emit(event, payload);
+                }));
+            }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",
@@ -1265,6 +1274,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::proofmesh_reach,
             commands::proofmesh_freshness,
             commands::proofmesh_watch_start,
+            commands::sidecar_list,
+            commands::sidecar_start,
+            commands::sidecar_stop,
+            commands::sidecar_log,
             commands::proofmesh_watch_stop,
             commands::proofmesh_recipe,
             commands::proofmesh_recipe_run,

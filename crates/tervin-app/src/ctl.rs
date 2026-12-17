@@ -398,6 +398,9 @@ pub struct CtlDeps {
     pub nonces: Nonces,
 }
 
+/// Which running sidecar, by name, a nonce was handed to; `None` when it is not live.
+pub type NonceLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// The sidecar nonces the socket honours (spec 041), and whose a request carried.
 ///
 /// A request with a `nonce` Tervin handed a running sidecar acts as `sidecar “<name>”`, with the
@@ -405,12 +408,12 @@ pub struct CtlDeps {
 /// refused whole, never downgraded to a self-report. One with none is as it always was.
 #[derive(Clone, Default)]
 pub struct Nonces {
-    lookup: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    lookup: Option<NonceLookup>,
     sidecar: Option<String>,
 }
 
 impl Nonces {
-    pub fn new(lookup: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>) -> Self {
+    pub fn new(lookup: NonceLookup) -> Self {
         Self {
             lookup: Some(lookup),
             sidecar: None,

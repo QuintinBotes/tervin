@@ -2770,6 +2770,48 @@ pub async fn proofmesh_freshness(
     .await
 }
 
+/// The open project's sidecars, each with where it stands and what it waits on (spec 041).
+#[tauri::command]
+pub async fn sidecar_list(state: State<'_, Arc<AppState>>) -> Result<crate::sidecar::SidecarList> {
+    let app = Arc::clone(&state);
+    // A `.tervin/` walk, a hash of each file a command line names and a database read.
+    blocking(move || Ok(crate::sidecar::list(&app))).await
+}
+
+/// Start a sidecar on the person's press, for exactly what `shown` says the row showed: the
+/// project, the `.tervin/` digest and the repository files. Returns at once; a hold waits on the
+/// approval sheet.
+#[tauri::command]
+pub async fn sidecar_start(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    shown: crate::sidecar::Shown,
+) -> Result<crate::sidecar::Started> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::sidecar::start(&app, &name, &shown).map_err(|e| CommandError::new("sidecar", e))
+    })
+    .await
+}
+
+/// Stop a sidecar of the open project.
+#[tauri::command]
+pub async fn sidecar_stop(state: State<'_, Arc<AppState>>, name: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::sidecar::stop(&app, &name);
+        Ok(())
+    })
+    .await
+}
+
+/// What a sidecar of the open project printed, kept in its 64 KiB ring, as its own words.
+#[tauri::command]
+pub async fn sidecar_log(state: State<'_, Arc<AppState>>, name: String) -> Result<Option<String>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::log(&app, &name))).await
+}
+
 /// Start `proofmesh watch` for the open project, on the person's press (#343). The project is
 /// the one open in Tervin, never a path the window names: `expected` is the project the window
 /// showed the row for, compared and never used, so a press is refused once the project moved.

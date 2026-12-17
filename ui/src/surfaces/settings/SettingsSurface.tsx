@@ -42,6 +42,7 @@ import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from ".
 import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
+import { SidecarsSection } from "./sidecars";
 import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
 import { ChecksSection } from "./checks";
@@ -108,6 +109,8 @@ function GroupBody({ id }: { id: string }) {
       return <ConnectionsPanel editing />;
     case "ledger":
       return <LedgerSection />;
+    case "sidecars":
+      return <SidecarsSection key={projectRoot} />;
     case "macos":
       // The capability rows. The Notification Center rows are under Notifications, so no
       // row is listed in two places.

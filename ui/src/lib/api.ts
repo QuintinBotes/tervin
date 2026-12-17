@@ -2484,6 +2484,49 @@ export const proofmeshWatchStart = (expected: string) =>
   invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
 
+/** Mirrors `sidecar::BoundFile`: a repository file a sidecar's command line names, and its hash. */
+export interface SidecarFile {
+  path: string;
+  sha256: string;
+}
+/** Mirrors `sidecar::SidecarRow` (spec 041). */
+export interface SidecarRow {
+  name: string;
+  /** The whole command line, as Tervin Rules read it. */
+  command: string;
+  cwd: string | null;
+  restart: "never" | "on_failure";
+  running: boolean;
+  note: string;
+  stopped: string | null;
+  /** Each condition for a start that does not hold now, in Tervin's words. */
+  unmet: string[];
+  files: SidecarFile[];
+}
+/** Mirrors `sidecar::SidecarList`. */
+export interface SidecarList {
+  project: string;
+  shown: string;
+  digest: string;
+  problem: string | null;
+  rows: SidecarRow[];
+  capability: string;
+  not_covered: string;
+}
+export type SidecarStarted = { state: "running" } | { state: "held"; request_id: string };
+
+/** The open project's sidecars. Starts nothing. */
+export const sidecarList = () => invoke<SidecarList>("sidecar_list");
+/** Start one, for exactly what the listing showed; a hold goes to the approval sheet. */
+export const sidecarStart = (list: SidecarList, row: SidecarRow) =>
+  invoke<SidecarStarted>("sidecar_start", {
+    name: row.name,
+    shown: { project: list.project, digest: list.digest, files: row.files },
+  });
+export const sidecarStop = (name: string) => invoke<void>("sidecar_stop", { name });
+/** What it printed, as its own words, or null when Tervin has not started it. */
+export const sidecarLog = (name: string) => invoke<string | null>("sidecar_log", { name });
+
 /** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
 export interface ProofmeshRecipe {
   id: string;
