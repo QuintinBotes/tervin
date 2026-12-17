@@ -7002,6 +7002,7 @@ mod migration_tests {
             glyph: Some(tervin_core::RoleGlyph::Tester),
             colour: "#4ADE80".into(),
             permission: tervin_core::PermissionLevel::Ask,
+            tools: None,
         });
         store.upsert_thread(&launched).unwrap();
         store

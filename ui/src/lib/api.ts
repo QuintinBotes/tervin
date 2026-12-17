@@ -3068,15 +3068,16 @@ export const agentsSaveProfiles = (
  * real permission gate — without Tervin knowing anything about it in advance.
  */
 /**
- * Who stopped an action, in the only three forms a bundle can honestly report.
+ * Who stopped an action, in the only four forms a bundle can honestly report.
  *
  * `tervin_rules` is Tervin's own gate, which is in front of whoever picks the work up
- * as well — one arbiter serves every adapter. `runtime` is the agent's own permission
+ * as well — one arbiter serves every adapter. `role` is the tool set of the Role the
+ * agent was working under, which can change on handoff. `runtime` is the agent's own permission
  * system, which says nothing at all about the next agent's. `unattributed` is a refusal
  * read back out of a briefing somebody edited: still a refusal, with no gate named, and
  * kept rather than guessed at.
  */
-export type RefusedBy = "tervin_rules" | "runtime" | "unattributed";
+export type RefusedBy = "tervin_rules" | "role" | "runtime" | "unattributed";
 
 /** One action that did not run, and what the next agent needs to know about why. */
 export interface Refusal {
@@ -6009,6 +6010,8 @@ export interface ThreadRole {
   colour: string;
   /** Absent on a Thread stored before levels, which ran as the rules say. */
   permission?: PermissionLevel;
+  /** The tools it was launched with, which a resume holds again; absent before spec 012 T019. */
+  tools?: ToolKind[];
 }
 
 /**
@@ -6052,9 +6055,9 @@ export interface Role {
    * The kinds of action this Role's Thread may take, `read` always among them; all six for a
    * Role written before Tervin kept them.
    *
-   * **Stored and shown, and not enforced.** The check that would refuse a call outside the
-   * set was deferred at spec 012's review cap (plan.md D17), so every surface that draws
-   * these says they are not enforced yet, and none implies a gate.
+   * **Held where the agent asks Tervin** (spec 012 T019): a call outside the set is refused
+   * before Tervin Rules; what an agent does without asking is not checked, and the launch
+   * preview's tool line says how each agent holds them.
    */
   tools: ToolKind[];
   /** Enforced by the host: a launch fixes it on the Thread. */
@@ -6088,6 +6091,8 @@ export interface RoleUsage {
 export interface RoleView {
   role: Role;
   usage: RoleUsage;
+  /** Each handoff rule line the coordinator cannot read, in the words it quotes back. */
+  unreadable_rules: string[];
 }
 
 /** What the editor sends. The host owns the project, the creation time and the id. */
@@ -6114,7 +6119,7 @@ export interface RoleDraft {
   instructions: string;
   handoffRules: string[];
   subagentPolicy: string;
-  /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
+  /** The Role's tool kinds, `read` among them, held as `Role.tools` says. */
   tools: ToolKind[];
   permission: PermissionLevel;
 }
@@ -6814,6 +6819,8 @@ export interface LaunchProfile {
   note: string | null;
   conversational: boolean;
   lifecycle_unmet: string | null;
+  /** The profile's configured permission mode, which sets the runtime's own sandbox. */
+  permission_mode: string | null;
 }
 
 export interface LaunchRole {
@@ -6880,6 +6887,8 @@ export interface LaunchPreview {
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
+  /** The Role's tools and how this runtime holds them (spec 012 T021): one host-composed sentence. */
+  tools: { kinds: ToolKind[]; lacks: ToolKind[]; line: string };
   /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
   proofmesh: { available: boolean; note: string; adds: string | null };
 }

@@ -7391,9 +7391,9 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     } = prepared;
     let held = hold.is_some();
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
-    if let Some((level, task)) = hold {
+    if let Some((level, task, role)) = hold {
         state
-            .hold_to(id, level, task)
+            .hold_to(id, level, task, role)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
     }
     if let Some(worktree) = placement.worktree() {
@@ -7452,7 +7452,19 @@ async fn resumed_as_launched(
                 .into(),
         );
     }
-    let Some(want) = want else { return Ok(()) };
+    // A Codex Thread held read-only by its Role ran read-only whatever its record asked for,
+    // and the adapter refuses anything wider, so the hold is the mode it is resumed in.
+    let held_read_only = thread.agent.runtime_id == "codex"
+        && thread.role.as_ref().is_some_and(|role| {
+            role.permission != tervin_core::PermissionLevel::AsRules
+                || role.tools.as_ref().is_some_and(|tools| {
+                    !tools.contains(&tervin_core::ToolKind::Edit)
+                        && !tools.contains(&tervin_core::ToolKind::Shell)
+                })
+        });
+    let Some(want) = want.filter(|_| !held_read_only) else {
+        return Ok(());
+    };
     if now.as_deref() == Some(want.as_str()) {
         return Ok(());
     }
@@ -7471,7 +7483,11 @@ struct PreparedResume {
     placement: ThreadPlacement,
     config: LaunchConfig,
     resume_id: String,
-    hold: Option<(tervin_core::PermissionLevel, tervin_core::TaskId)>,
+    hold: Option<(
+        tervin_core::PermissionLevel,
+        tervin_core::TaskId,
+        Option<crate::state::RoleHold>,
+    )>,
 }
 
 /// Every check a resume makes before anything starts, each refusal a sentence a person can
@@ -7603,7 +7619,16 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
                         .into(),
                 ));
             }
-            Some((level, task.id))
+            // The tools the launch fixed, held again; a Thread stored before Tervin kept them
+            // is not checked (spec 012).
+            let role = thread.role.as_ref().and_then(|r| {
+                Some(crate::state::RoleHold {
+                    id: r.id.as_str().to_string(),
+                    name: r.name.clone(),
+                    tools: r.tools.clone()?,
+                })
+            });
+            Some((level, task.id, role))
         }
     };
 
@@ -7616,8 +7641,10 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.env = profile.resolved_env();
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
-    if let Some((level, task)) = &hold {
+    if let Some((level, task, role)) = &hold {
         config.permission_level = *level;
+        // Codex's sandbox is chosen from these, so a resume is held as the launch was.
+        config.role_tools = role.as_ref().map(|role| role.tools.clone());
         config.token_limited = state
             .work
             .token_use(task)
@@ -16142,6 +16169,106 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Codex app-server session as it resumes under a hold: read-only, and refusing wider.
+    struct HeldCodex;
+
+    #[async_trait::async_trait]
+    impl agent_runtime::AgentSession for HeldCodex {
+        async fn send_input(
+            &self,
+            _: String,
+            _: Vec<agent_runtime::Attachment>,
+        ) -> std::result::Result<agent_runtime::runtime::Sent, agent_runtime::RuntimeError>
+        {
+            Err(agent_runtime::RuntimeError::SessionEnded)
+        }
+        async fn interrupt(&self) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            Ok(())
+        }
+        async fn set_permission_mode(
+            &self,
+            mode: &str,
+        ) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            Err(agent_runtime::RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: format!("{mode}: a wider sandbox on this Thread"),
+            })
+        }
+        fn session_metadata(&self) -> agent_runtime::SessionMetadata {
+            agent_runtime::SessionMetadata {
+                permission_mode: Some("read-only".into()),
+                ..Default::default()
+            }
+        }
+        fn permissions(&self) -> agent_runtime::runtime::PermissionState {
+            agent_runtime::runtime::PermissionState {
+                mode: "read-only".into(),
+                tervin_can_intercept: true,
+                explanation: String::new(),
+                denials: Vec::new(),
+            }
+        }
+        fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> tervin_core::Capabilities {
+            tervin_core::Capabilities::unknown(tervin_core::Tier::Structured)
+        }
+        fn is_running(&self) -> bool {
+            true
+        }
+        async fn shutdown(&self) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_codex_thread_held_read_only_resumes_read_only_though_it_asked_for_workspace_write() {
+        // Build review P2: launched under a Role with neither edit nor shell, the record keeps
+        // the profile's `workspace-write`; restoring it on resume was refused by the hold and
+        // the resumed session stopped. The hold is what it ran in, so nothing is restored.
+        let held = |tools: &[tervin_core::ToolKind], level| {
+            let mut thread = launched_thread(
+                tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+                ThreadId::new(),
+                "/w".into(),
+                "t".into(),
+                Some(tervin_core::ThreadRole {
+                    id: tervin_core::RoleId::new(),
+                    name: "Reviewer".into(),
+                    glyph: None,
+                    colour: "#000000".into(),
+                    permission: level,
+                    tools: Some(tools.iter().copied().collect()),
+                }),
+            );
+            thread.launch = Some(tervin_core::thread::LaunchRecord {
+                profile_id: "codex".into(),
+                identity: String::new(),
+                model: None,
+                effort: None,
+                permission_mode: Some("workspace-write".into()),
+                project: None,
+                repo: None,
+                commit: None,
+                tier: Default::default(),
+                task_id: None,
+                port: None,
+            });
+            thread
+        };
+        use tervin_core::{PermissionLevel, ToolKind::*};
+        for thread in [
+            held(&[Read], PermissionLevel::AsRules),
+            held(&tervin_core::ToolKind::ALL, PermissionLevel::Plan),
+        ] {
+            assert_eq!(resumed_as_launched(&thread, &HeldCodex).await, Ok(()));
+        }
+        // A Thread that could write is still put back in the mode it ran in.
+        let open = held(&[Read, Shell], PermissionLevel::AsRules);
+        assert!(resumed_as_launched(&open, &HeldCodex).await.is_err());
+    }
     use std::cell::RefCell;
 
     #[test]

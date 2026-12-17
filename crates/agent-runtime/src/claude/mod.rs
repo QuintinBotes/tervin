@@ -59,6 +59,49 @@ use tokio::sync::{mpsc, oneshot};
 /// copy that drifted would attribute a decision to a runtime that is not running.
 pub const RUNTIME_ID: &str = "claude-code";
 
+/// The kind of action a Claude Code tool name is, for a Role's tool set (spec 012 T018).
+///
+/// Only the names whose effect is fixed: `TodoWrite`, `ExitPlanMode` and any other name are
+/// `None`, which a Role narrower than all six refuses rather than guesses at (plan.md D3).
+pub fn tool_kind(name: &str) -> Option<tervin_core::ToolKind> {
+    use tervin_core::ToolKind::*;
+    if name.starts_with("mcp__") {
+        return Some(Mcp);
+    }
+    CLAUDE_TOOLS
+        .iter()
+        .find(|(_, names)| names.contains(&name))
+        .map(|(kind, _)| *kind)
+}
+
+/// Claude Code's built-in tool names of each kind. `mcp` has none: its calls are `mcp__…`.
+const CLAUDE_TOOLS: &[(tervin_core::ToolKind, &[&str])] = &[
+    (
+        tervin_core::ToolKind::Read,
+        &["Read", "Glob", "Grep", "LS", "NotebookRead"],
+    ),
+    (
+        tervin_core::ToolKind::Edit,
+        &["Edit", "Write", "MultiEdit", "NotebookEdit"],
+    ),
+    (
+        tervin_core::ToolKind::Shell,
+        &["Bash", "BashOutput", "KillShell"],
+    ),
+    (tervin_core::ToolKind::Web, &["WebFetch", "WebSearch"]),
+    (tervin_core::ToolKind::Subagent, &["Task", "Agent"]),
+];
+
+/// The built-in names of every kind `tools` lacks, which a launch passes as
+/// `--disallowed-tools` (T017). `mcp` is left to the hook: `--help` names no wildcard.
+fn lacked_names(tools: &std::collections::BTreeSet<tervin_core::ToolKind>) -> Vec<String> {
+    CLAUDE_TOOLS
+        .iter()
+        .filter(|(kind, _)| !tools.contains(kind))
+        .flat_map(|(_, names)| names.iter().map(|name| name.to_string()))
+        .collect()
+}
+
 /// Upper bound on a single protocol line.
 ///
 /// A malformed or hostile stream must not be able to grow the read buffer without
@@ -548,14 +591,14 @@ impl ClaudeCodeRuntime {
         let handler = Arc::new(
             handler
                 .holding(hooks::hold_budget(fails_closed))
-                .observed_by(Box::new(move |request, decision| {
+                .observed_by(Box::new(move |request, decision, role| {
                     for event in gate_events(
                         &identity,
                         &thread_id,
                         &project,
                         &cwd,
                         request,
-                        decision,
+                        (decision, role),
                         fails_closed,
                     ) {
                         let _ = events.send(event);
@@ -641,9 +684,14 @@ impl ClaudeCodeRuntime {
             args.push("--allowed-tools".into());
             args.push(config.allowed_tools.join(" "));
         }
-        if !config.disallowed_tools.is_empty() {
+        // A second hold on a Role's set, beside the hook (spec 012 T017).
+        let mut disallowed = config.disallowed_tools.clone();
+        if let Some(tools) = &config.role_tools {
+            disallowed.extend(lacked_names(tools));
+        }
+        if !disallowed.is_empty() {
             args.push("--disallowed-tools".into());
-            args.push(config.disallowed_tools.join(" "));
+            args.push(disallowed.join(" "));
         }
 
         // `--settings` loads *additional* settings, so this adds Tervin's gate
@@ -746,6 +794,22 @@ impl ClaudeCodeRuntime {
                 None => "no Tervin Rules gate is installed for this session.",
             };
             return refuse(why);
+        }
+        // Under a Role narrower than all six the hook is the only check on Claude's calls,
+        // MCP tools included, so a session it would not run under holds nothing (replan-us3).
+        if gate.is_none() && config.role_is_narrowed() {
+            let why = match gate_notes.first() {
+                Some(note) => note.as_str(),
+                None if contained => "Tervin has no gate inside a container.",
+                None => "no Tervin gate is installed for this session.",
+            };
+            return Err(RuntimeError::Unsupported {
+                runtime: "Claude Code".into(),
+                feature: format!(
+                    "a Role that holds fewer than all six kinds of tool here: {why} Its hook is \
+                     what holds the Role's tools. Launch it under another Role, or another way."
+                ),
+            });
         }
         if gate.is_some() && !fails_closed {
             gate_notes.push(match &version {
@@ -1504,16 +1568,17 @@ async fn handle_inbound_control(
             // fail closed.
             None => ArbiterDecision::Deny {
                 reason: "No Tervin Rules arbiter is configured for this session.".to_string(),
+                role: None,
             },
         };
 
-        let (behavior, message, allowed) = match &decision {
-            ArbiterDecision::Allow => ("allow", String::new(), true),
-            ArbiterDecision::Deny { reason } => ("deny", reason.clone(), false),
+        let (behavior, message, allowed, role) = match decision {
+            ArbiterDecision::Allow => ("allow", String::new(), true, None),
+            ArbiterDecision::Deny { reason, role } => ("deny", reason, false, role),
             // Unreachable while `wait` is `None` above, and written out for the reason
             // the ACP arm gives. `deny` is the behaviour word the runtime understands;
             // the message is what says a person did not decide this.
-            ArbiterDecision::Unanswered { reason } => ("deny", reason.clone(), false),
+            ArbiterDecision::Unanswered { reason } => ("deny", reason, false, None),
         };
 
         shared.publish(|n| {
@@ -1525,6 +1590,7 @@ async fn handle_inbound_control(
                 } else {
                     &message
                 },
+                role,
             )
         });
 
@@ -1568,7 +1634,7 @@ fn gate_events(
     project: &Option<String>,
     cwd: &str,
     request: &hooks::HookRequest,
-    decision: &hooks::HookDecision,
+    (decision, role): (&hooks::HookDecision, Option<&str>),
     fails_closed: bool,
 ) -> Vec<TervinEvent> {
     let hooks::HookDecision::Deny { reason } = decision else {
@@ -1589,6 +1655,7 @@ fn gate_events(
                 request_id: None,
                 action,
                 authority: tervin_core::events::DecisionAuthority::Tervin,
+                role: None,
                 reason: Some(reason.clone()),
             },
         )];
@@ -1625,6 +1692,7 @@ fn gate_events(
                 request_id: Some(request_id),
                 action,
                 authority: tervin_core::events::DecisionAuthority::Tervin,
+                role: role.map(str::to_string),
                 reason: Some(reason.clone()),
             },
         ),
@@ -1940,6 +2008,50 @@ cat > /dev/null
             .launch(config)
             .await
             .expect("no limit, no refusal");
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_narrower_role_is_refused_where_no_hook_is_installed_and_launched_where_one_is() {
+        // Replan-us3 (review P1): under a Role narrower than all six the hook is the only
+        // check on Claude, so a launch it would not run under is refused, as a strict Role's
+        // is. A hook that fails open is still installed, and the preview says so.
+        let narrow = || Some([tervin_core::ToolKind::Read].into_iter().collect());
+        let ungated = ClaudeCodeRuntime {
+            arbiter: None,
+            ..gating_runtime()
+        };
+        for (rt, isolation) in [
+            (ungated, tervin_core::Isolation::Worktree),
+            (gating_runtime(), tervin_core::Isolation::Container),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut config, log) = wrapped_launch(dir.path(), false);
+            config.isolation = isolation;
+            config.role_tools = narrow();
+            let refused = rt.launch(config).await;
+            assert!(
+                refused.is_err_and(|e| e
+                    .to_string()
+                    .contains("a Role that holds fewer than all six kinds of tool")),
+                "{isolation:?}"
+            );
+            let ran = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(!ran.contains("stream-json"), "an agent was started: {ran}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (mut config, _log) = wrapped_launch(dir.path(), false);
+        let program = dir.path().join("docker");
+        let script = std::fs::read_to_string(&program)
+            .unwrap()
+            .replace("2.1.318", "2.1.294");
+        std::fs::write(&program, script).unwrap();
+        config.isolation = tervin_core::Isolation::Worktree;
+        config.role_tools = narrow();
+        let launched = gating_runtime()
+            .launch(config)
+            .await
+            .expect("a hook is installed, so the Role is held");
         let _ = launched.session.shutdown().await;
     }
 
@@ -2271,6 +2383,63 @@ HELP",
     }
 
     #[test]
+    fn every_name_the_table_holds_maps_to_one_kind_and_mcp_names_to_mcp() {
+        use tervin_core::ToolKind::*;
+        for (name, kind) in [
+            ("Read", Read),
+            ("Glob", Read),
+            ("Grep", Read),
+            ("LS", Read),
+            ("NotebookRead", Read),
+            ("Edit", Edit),
+            ("Write", Edit),
+            ("MultiEdit", Edit),
+            ("NotebookEdit", Edit),
+            ("Bash", Shell),
+            ("BashOutput", Shell),
+            ("KillShell", Shell),
+            ("WebFetch", Web),
+            ("WebSearch", Web),
+            ("Task", Subagent),
+            ("Agent", Subagent),
+            ("mcp__github__create_issue", Mcp),
+        ] {
+            assert_eq!(tool_kind(name), Some(kind), "{name}");
+        }
+        for unclassified in ["TodoWrite", "ExitPlanMode", "read", "mcp_", ""] {
+            assert_eq!(tool_kind(unclassified), None, "{unclassified}");
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (_, names) in CLAUDE_TOOLS {
+            for name in *names {
+                assert!(seen.insert(*name), "{name} is in two kinds");
+            }
+        }
+    }
+
+    #[test]
+    fn a_role_without_a_kind_passes_its_tool_names_as_disallowed() {
+        use tervin_core::ToolKind::*;
+        let rt = ClaudeCodeRuntime::new();
+        let mut cfg = config();
+        cfg.disallowed_tools = vec!["Bash(rm *)".into()];
+        cfg.role_tools = Some([Read, Shell, Mcp].into_iter().collect());
+        let args = rt.build_args(&cfg, None, None).unwrap();
+        let j = args.iter().position(|a| a == "--disallowed-tools").unwrap();
+        assert_eq!(
+            args[j + 1],
+            "Bash(rm *) Edit Write MultiEdit NotebookEdit WebFetch WebSearch Task Agent"
+        );
+        // Every kind held, or no Role: nothing added.
+        for tools in [Some(tervin_core::ToolKind::ALL.into_iter().collect()), None] {
+            cfg.disallowed_tools.clear();
+            cfg.role_tools = tools;
+            let args = rt.build_args(&cfg, None, None).unwrap();
+            assert!(!args.iter().any(|a| a == "--disallowed-tools"));
+        }
+    }
+
+    #[test]
     fn policy_is_pushed_down_to_the_runtime() {
         // Rules must apply before an action runs, not only after Tervin sees it.
         let rt = ClaudeCodeRuntime::new();
@@ -2570,7 +2739,7 @@ HELP",
             &Some("proj".into()),
             "/Users/dev/proj",
             &request,
-            &decision,
+            (&decision, None),
             true,
         );
         let kinds: Vec<&str> = events.iter().map(|e| e.kind()).collect();
@@ -2640,7 +2809,7 @@ HELP",
                 &None,
                 "/tmp",
                 &request,
-                &decision,
+                (&decision, None),
                 fails_closed,
             )[1]
             .summary
@@ -2664,9 +2833,12 @@ HELP",
                 task_subject: "Retry the charge".into(),
                 ..Default::default()
             },
-            &hooks::HookDecision::Deny {
-                reason: reason.into(),
-            },
+            (
+                &hooks::HookDecision::Deny {
+                    reason: reason.into(),
+                },
+                None,
+            ),
             false,
         );
         assert_eq!(events.len(), 1);
@@ -2700,7 +2872,7 @@ HELP",
                 tool_input: json!({ "file_path": "/tmp/a.rs" }),
                 ..Default::default()
             },
-            &hooks::HookDecision::NoObjection,
+            (&hooks::HookDecision::NoObjection, None),
             true,
         );
         assert!(events.is_empty());

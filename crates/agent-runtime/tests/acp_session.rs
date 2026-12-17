@@ -791,11 +791,13 @@ impl PermissionArbiter for TestArbiter {
         if input.to_string().contains("DENY-ME") {
             return ArbiterDecision::Deny {
                 reason: "Denied by test policy".into(),
+                role: None,
             };
         }
         if self.deny_writes && tool_name == "fs/write_text_file" {
             return ArbiterDecision::Deny {
                 reason: "Writes are not permitted by test policy".into(),
+                role: None,
             };
         }
         if let Some(command) = input.get("command").and_then(Value::as_str) {
@@ -803,6 +805,7 @@ impl PermissionArbiter for TestArbiter {
             if risk.level.always_confirm() {
                 return ArbiterDecision::Deny {
                     reason: format!("{} risk: {}", risk.level.label(), risk.reasons.join("; ")),
+                    role: None,
                 };
             }
         }
@@ -1252,6 +1255,78 @@ async fn a_refusal_never_selects_a_standing_rejection() {
 }
 
 #[tokio::test]
+async fn an_option_id_two_options_share_is_never_selected() {
+    // Re-plan US3 review, P1: a refusal selected `once` as the reject option, and the peer
+    // could read the same id as its allow. An id two options share says neither, so the
+    // request is cancelled, in both directions.
+    let options = serde_json::json!([
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "once", "name": "Reject", "kind": "reject_once"},
+    ]);
+    for scenario in ["deny", "allow"] {
+        let Some((said, decisions, notes)) =
+            answered_with_options(scenario, options.clone(), arbiter()).await
+        else {
+            return;
+        };
+        assert!(said.contains("OUTCOME=cancelled"), "{scenario}: {said}");
+        assert!(!said.contains("OPTION=once"), "{scenario}: {said}");
+        let (granted, reason) = the_decision(&decisions);
+        assert!(!granted, "{scenario}");
+        assert!(
+            reason.contains("under an id another option shares"),
+            "{scenario}: {reason}"
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("under an id another option shares")),
+            "{scenario}: {notes:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn options_sharing_an_id_are_answered_only_by_a_refusal_and_never_held_for_a_person() {
+    // Build review P2: found after the decision, an allowance was already recorded and a
+    // person could be asked. Any two options sharing an id, the chosen one's or not, make
+    // the request one only a refusal answers, decided before anyone is asked.
+    let options = serde_json::json!([
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+        {"optionId": "no", "name": "Always reject", "kind": "reject_always"},
+    ]);
+    let answering = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RulesWithNobodyHome {
+        rules: rules_engine::RulesEngine::new(),
+        answering: Arc::clone(&answering),
+    });
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter.clone()).await
+    else {
+        return;
+    };
+    assert_eq!(
+        answering.lock().unwrap().as_slice(),
+        [tervin_core::Answering::RefuseOnly]
+    );
+    assert!(
+        arbiter.rules.pending_requests().is_empty(),
+        "it was held for a person"
+    );
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        !said.contains("OPTION=once") && !said.contains("OPTION=no"),
+        "{said}"
+    );
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted);
+    assert!(
+        reason.contains("under an id another option shares"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
 async fn the_filesystem_capability_is_confined_to_the_project() {
     let fixture = Fixture::new();
     let root = fixture.root();
@@ -1501,6 +1576,130 @@ async fn answers(
 
 const READ: &str = "fs/read_text_file";
 const WRITE: &str = "fs/write_text_file";
+
+#[tokio::test]
+async fn a_role_refusal_says_tervin_declined_and_names_the_role_on_the_event() {
+    struct Reviewer;
+
+    #[async_trait]
+    impl PermissionArbiter for Reviewer {
+        async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+            ArbiterDecision::Deny {
+                reason: "Outside the Reviewer role's tools.".into(),
+                role: Some("Reviewer".into()),
+            }
+        }
+    }
+
+    let fixture = Fixture::new();
+    let target = fixture.root().join("notes.md");
+    let requests = json!([
+        [1, WRITE, { "path": target, "content": "change" }],
+        [2, "terminal/create", { "command": "pwd" }],
+        [3, "session/request_permission", {
+            "sessionId": "fake-session-1",
+            "toolCall": { "title": "Run pwd", "kind": "execute", "rawInput": {"command": "pwd"} },
+            "options": [{ "optionId": "no", "name": "Reject", "kind": "reject_once" }],
+        }],
+    ]);
+    let env = vec![("FAKE_REQUESTS".into(), requests.to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "requests", env, Arc::new(Reviewer)).await
+    else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    let message = "Tervin declined: Outside the Reviewer role's tools.";
+    assert_eq!(said.matches(message).count(), 2, "{said}");
+    assert!(!target.exists());
+    let denials: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionDenied { role, reason, .. } => {
+                Some((role.as_deref(), reason.as_deref()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        denials,
+        [
+            (Some("Reviewer"), Some(message)),
+            (Some("Reviewer"), Some(message)),
+            (Some("Reviewer"), Some("Outside the Reviewer role's tools.")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_command_given_as_argv_is_asked_about_as_a_command_and_an_unreadable_one_is_refused() {
+    // #719: `as_str` dropped an argv array, so `search` with `["rg", ...]` reached the gate
+    // as a read and a Role without shell could be asked to approve a command.
+    struct Recorder(Arc<Mutex<Vec<(String, Value)>>>);
+
+    #[async_trait]
+    impl PermissionArbiter for Recorder {
+        async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+            let command = request.input.get("command").cloned().unwrap_or(Value::Null);
+            self.0
+                .lock()
+                .unwrap()
+                .push((request.tool_name.to_string(), command));
+            ArbiterDecision::Deny {
+                reason: "no".into(),
+                role: None,
+            }
+        }
+    }
+
+    let options = json!([
+        { "optionId": "yes", "name": "Allow", "kind": "allow_once" },
+        { "optionId": "no", "name": "Reject", "kind": "reject_once" },
+    ]);
+    let ask = |command: Value| {
+        json!({
+            "sessionId": "fake-session-1",
+            "toolCall": { "title": "Search", "kind": "search", "rawInput": { "command": command } },
+            "options": options,
+        })
+    };
+    let requests = json!([
+        [
+            1,
+            "session/request_permission",
+            ask(json!(["rg", "needle", "my dir"]))
+        ],
+        [2, "session/request_permission", ask(json!(["rg", 7]))],
+        [
+            3,
+            "session/request_permission",
+            ask(json!({ "program": "rg" }))
+        ],
+    ]);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let fixture = Fixture::new();
+    let Some((replies, session)) =
+        answers(&fixture, requests, Arc::new(Recorder(Arc::clone(&asked)))).await
+    else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(
+        asked.lock().unwrap().as_slice(),
+        [("execute".to_string(), json!("rg needle 'my dir'"))],
+        "the argv was not asked about as the command it is"
+    );
+    assert_eq!(
+        replies[0]["result"]["outcome"]["optionId"], "no",
+        "{replies:?}"
+    );
+    for reply in &replies[1..] {
+        assert!(
+            reply.get("error").is_some(),
+            "unreadable command answered: {reply}"
+        );
+    }
+}
 
 #[tokio::test]
 async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
@@ -2411,6 +2610,7 @@ impl PermissionArbiter for Reported {
     async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
         ArbiterDecision::Deny {
             reason: "asked without a report of delivery".into(),
+            role: None,
         }
     }
 
@@ -2429,6 +2629,7 @@ impl PermissionArbiter for Reported {
         } else {
             ArbiterDecision::Deny {
                 reason: "Denied by test policy".into(),
+                role: None,
             }
         }
     }
@@ -2589,7 +2790,9 @@ impl PermissionArbiter for RulesWithNobodyHome {
             request.answering,
         ) {
             rules_engine::Decision::Allow { .. } => ArbiterDecision::Allow,
-            rules_engine::Decision::Deny { reason, .. } => ArbiterDecision::Deny { reason },
+            rules_engine::Decision::Deny { reason, .. } => {
+                ArbiterDecision::Deny { reason, role: None }
+            }
             rules_engine::Decision::RequireApproval { .. } => ArbiterDecision::Unanswered {
                 reason: "nobody was at the window".into(),
             },
@@ -2692,6 +2895,7 @@ impl PermissionArbiter for RecordsFiles {
         self.0.lock().unwrap().push(request.files.to_vec());
         ArbiterDecision::Deny {
             reason: "test".into(),
+            role: None,
         }
     }
 }

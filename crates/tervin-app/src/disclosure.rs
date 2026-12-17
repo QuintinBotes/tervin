@@ -782,18 +782,25 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             request_id,
             action,
             authority,
+            role,
             reason,
-        } => json!({
-            "request_id": request_id.as_ref().map(|r| r.as_str()),
-            "action": action,
-            "authority": authority,
-            "reason": match (reason, authority) {
-                (Some(text), tervin_core::events::DecisionAuthority::ProviderNative) => {
-                    runtime_words(disclosure, text)
-                }
-                _ => json!(reason),
-            },
-        }),
+        } => {
+            let mut row = json!({
+                "request_id": request_id.as_ref().map(|r| r.as_str()),
+                "action": action,
+                "authority": authority,
+                "reason": match (reason, authority) {
+                    (Some(text), tervin_core::events::DecisionAuthority::ProviderNative) => {
+                        runtime_words(disclosure, text)
+                    }
+                    _ => json!(reason),
+                },
+            });
+            if let Some(role) = role {
+                row["role"] = json!(role);
+            }
+            row
+        }
 
         EventPayload::ArtifactCreated { path, byte_len, .. } => {
             json!({ "path": path, "byte_len": byte_len })
@@ -1146,6 +1153,26 @@ mod tests {
     }
 
     #[test]
+    fn a_role_refusal_names_the_role_beside_the_authority_only_when_present() {
+        let refusal = |role| {
+            served(
+                &Disclosure::floor(),
+                EventPayload::PermissionDenied {
+                    request_id: None,
+                    action: "Edit".into(),
+                    authority: tervin_core::events::DecisionAuthority::Tervin,
+                    role,
+                    reason: None,
+                },
+            )
+        };
+        let row = refusal(Some("Reviewer".into()));
+        assert_eq!(row["detail"]["authority"], "tervin");
+        assert_eq!(row["detail"]["role"], "Reviewer");
+        assert!(refusal(None)["detail"].get("role").is_none());
+    }
+
+    #[test]
     fn a_runtimes_own_words_that_can_echo_the_prompt_are_withheld_with_the_prompt() {
         // #701: a Codex app-server turn that fails echoes what it was sent, Role
         // instructions included, and a hook's stderr or a raw item can carry the same text.
@@ -1164,6 +1191,7 @@ mod tests {
                     request_id: None,
                     action: "UserPromptSubmit".to_string(),
                     authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                    role: None,
                     reason: Some(format!("hook refused: {prompt}")),
                 },
             ),
@@ -1198,6 +1226,7 @@ mod tests {
                 request_id: None,
                 action: "rm -rf /".to_string(),
                 authority: tervin_core::events::DecisionAuthority::Tervin,
+                role: None,
                 reason: Some("Deletes outside the worktree.".to_string()),
             },
         );

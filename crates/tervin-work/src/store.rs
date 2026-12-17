@@ -2108,6 +2108,7 @@ impl Store {
         }
         // The Role whose name and instructions the prompt carries, in the scope `Self::role`
         // reads. A tightened level is a change; a loosened one launches at the level shown.
+        // So is a kind of tool taken away: the launch holds the set shown (spec 012 T020).
         if let Some(shown) = role {
             let stored = tx
                 .query_row(
@@ -2119,6 +2120,7 @@ impl Store {
                 .transpose()?
                 .ok_or_else(|| WorkError::Invalid("The selected role no longer exists.".into()))?;
             if stored.permission > shown.permission
+                || !stored.tools.is_superset(&shown.tools)
                 || (
                     &stored.name,
                     &stored.instructions,
