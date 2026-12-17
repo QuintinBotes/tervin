@@ -261,6 +261,14 @@ without it gains it when the stamp rises to 6. Settings, Advanced, Board rules r
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
 
+`traceability.rs` is spec 023's rows, one per requirement with an id: the criteria whose
+`(for: R1)` names it, the Tasks whose criterion's `spec_criterion` names one of those, and the
+tests those criteria name. It is pure, so the Specs panel and the findings read one answer. The
+tag is `Open` unless every hop has a link and either a person recorded every linked Task
+criterion met (`Met`, the sub naming `task_criteria_set` and the date) or Warden answered for the
+test with an execution id (019's word). SCF's `satisfied`, which counts a planned test path as
+proof, is not ported.
+
 `findings.rs` is spec 043's one findings shape, `tervin.findings/v1`, as a pure reader of what an
 outside reviewer printed. Three shapes existed and disagreed (stack-partner's, review-voice's
 `ReviewReport`, spec 026's lane rows), and each reads into this one without losing a field;
