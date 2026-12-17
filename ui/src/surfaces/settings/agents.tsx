@@ -745,6 +745,13 @@ function ExternalControl() {
       .then(setStatus)
       .catch((e) => setProblem(describeError(e)));
   }, []);
+  // Another window can change the mode; read it again when this one comes forward, so the
+  // row never shows a narrower answer than the host gives. A failed re-read keeps the last.
+  useEffect(() => {
+    const reread = () => void api.ctlStatus().then(setStatus, () => {});
+    window.addEventListener("focus", reread);
+    return () => window.removeEventListener("focus", reread);
+  }, []);
 
   async function setEnabled(enabled: boolean) {
     try {
@@ -755,10 +762,12 @@ function ExternalControl() {
   }
 
   // Drawn from what the host reads back, not from the press: the host reads the row on every
-  // request, and a row that did not take is the mode it still enforces.
+  // request, and a row that did not take is the mode it still enforces. A row that did take
+  // is drawn even if the read back fails, since the host enforces it from then on.
   async function setMode(mode: api.CtlMode) {
     try {
       await api.settingsSet(api.CTL_MODE_KEY, mode);
+      setStatus((was) => (was ? { ...was, mode } : was));
       setStatus(await api.ctlStatus());
     } catch (e) {
       useWorkspace.getState().pushNotice(describeError(e));

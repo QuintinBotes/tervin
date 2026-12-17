@@ -598,6 +598,35 @@ describe("who external control answers (spec 040 Part A)", () => {
       "true",
     );
   });
+
+  it("a_written_mode_is_drawn_even_when_reading_it_back_fails", async () => {
+    vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+    const view = await section("bridge");
+    vi.mocked(api.ctlStatus).mockRejectedValue(new Error("no read"));
+    await act(async () => {
+      fireEvent.click(modeOption(view, /^Any program running as you/));
+    });
+    // The write took, so the host now answers wide; the narrow option would claim otherwise.
+    expect(modeOption(view, /^Any program running as you/).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("a_mode_changed_in_another_window_is_drawn_when_this_one_is_focused", async () => {
+    const view = await section("bridge");
+    vi.mocked(api.ctlStatus).mockResolvedValue({
+      enabled: true,
+      listening: true,
+      socket: "/tmp/ctl.sock",
+      mode: "same-user",
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(modeOption(view, /^Any program running as you/).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
 });
 
 describe("external control, off by default and switched in Bridge", () => {
