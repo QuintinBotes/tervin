@@ -3726,6 +3726,11 @@ impl Holds {
         self.waiting.lock().remove(id);
     }
 
+    /// How many requests are registered here, answered or not: what a leak would grow.
+    pub fn entries(&self) -> usize {
+        self.waiting.lock().len()
+    }
+
     /// How many agents are blocked on a person right now.
     ///
     /// Not the same number as `RulesEngine::pending_count`, and the difference is worth

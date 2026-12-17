@@ -2896,6 +2896,33 @@ fn ran_nothing(output: &Arc<Mutex<String>>) {
 }
 
 #[test]
+fn a_hold_whose_held_row_cannot_be_written_is_refused_and_leaves_nothing_waiting() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+    rusqlite::Connection::open(tervin_core::paths::workspace_db())
+        .and_then(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.decision = 'held'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+        })
+        .expect("a trigger");
+    let before = ws.state.holds.entries();
+
+    let reply = submit_asked(&mut client, &pane_id, "agent-x");
+    assert_ne!(reply["held"], json!(true), "{reply}");
+    assert_eq!(
+        ws.state.holds.entries(),
+        before,
+        "a refused hold stayed registered"
+    );
+    ran_nothing(&output);
+}
+
+#[test]
 fn a_submit_that_needs_approval_is_put_to_the_person_and_runs_as_shown_once_approved() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();

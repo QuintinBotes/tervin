@@ -320,6 +320,8 @@ pub(super) fn evaluate(
     // A hold whose rows were not written is not put to the person: they would be answering a
     // request the audit has no record of, or of who asked it.
     if let (false, Decision::RequireApproval { request }) = (recorded, &decision) {
+        // Registered before the row was tried, and nothing will ever answer it now.
+        deps.asks.holds.abandon(&request.id);
         let _ = deps.rules.resolve(
             &request.id,
             ApprovalOutcome::Deny {
