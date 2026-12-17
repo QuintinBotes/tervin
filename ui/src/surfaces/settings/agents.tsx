@@ -17,7 +17,7 @@ import { ProjectInstructions } from "../../components/ProjectInstructions";
 import { t } from "../../lib/strings";
 import { tierLabel, tierRung } from "../../lib/threadstate";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
-import { Group, NAME_COLUMN, SHELL_COLUMN, SettingRow, SwitchRow } from "./controls";
+import { ChoiceRow, Group, NAME_COLUMN, SHELL_COLUMN, SettingRow, SwitchRow } from "./controls";
 import { capabilityNote, discoveryKey } from "./useSettings";
 
 /** The dot's word for a discovered row, from the pair and never from one field alone. */
@@ -754,6 +754,17 @@ function ExternalControl() {
     }
   }
 
+  // Drawn from what the host reads back, not from the press: the host reads the row on every
+  // request, and a row that did not take is the mode it still enforces.
+  async function setMode(mode: api.CtlMode) {
+    try {
+      await api.settingsSet(api.CTL_MODE_KEY, mode);
+      setStatus(await api.ctlStatus());
+    } catch (e) {
+      useWorkspace.getState().pushNotice(describeError(e));
+    }
+  }
+
   return (
     <Group
       label={t("settings.label.externalControl")}
@@ -797,10 +808,24 @@ function ExternalControl() {
             // reach Tervin" while a script opens tabs.
             <div className="text-xs text-foreground" data-testid="ctl-no-socket">
               No socket is bound, so tervin ctl has nothing to connect to. The two
-              AppleScript verbs still answer. Switch this off to close them, or off and
-              on again to retry the socket.
+              AppleScript verbs still answer the programs the choice below admits. Switch
+              this off to close them, or off and on again to retry the socket.
             </div>
           )}
+          <ChoiceRow
+            label={t("settings.label.ctlMode")}
+            options={[
+              { id: "spawned" as const, label: t("settings.ctlMode.spawned") },
+              { id: "same-user" as const, label: t("settings.ctlMode.sameUser") },
+            ]}
+            value={status.mode}
+            onChange={(mode) => void setMode(mode)}
+            why={
+              status.mode === "same-user"
+                ? t("settings.ctlMode.sameUser.why")
+                : t("settings.ctlMode.spawned.why")
+            }
+          />
         </div>
       )}
     </Group>

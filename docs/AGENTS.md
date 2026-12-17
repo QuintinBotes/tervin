@@ -1278,8 +1278,16 @@ Tervin serves only while Settings → Bridge → External control is on. It is o
 default, and off means there is no socket — not a socket that answers no.
 
 Any CLI speaks it. Claude Code, Codex and a shell script you wrote this afternoon reach
-the same verbs and get the same answers; no runtime has a path of its own, and nothing
-here asks who is calling except to write the self-reported name into the audit row.
+the same verbs and get the same answers; no runtime has a path of its own, and the name a
+caller gives is written into the audit row as its own claim.
+
+By default the socket answers only a program started in one of Tervin's panes: on each request
+Tervin walks the caller's parent chain to the process it started in a pane, and refuses anything
+else in words naming Settings → Bridge, where *Any program running as you* widens it. A script run
+from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
+was judged. It is a narrowing, not a boundary: a program already running as you can type into a
+pane or change what a pane's shell reads at startup, and a connection two programs share is judged
+by whichever used it last.
 
 ```sh
 tervin ctl list-panes

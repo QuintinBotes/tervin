@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use block_engine::BlockBuilder;
 use serde_json::{json, Value};
-use tervin_app::state::{AppState, PaneState, CTL_KEY};
+use tervin_app::state::{AppState, PaneState, ACCESS_MODE_KEY, CTL_KEY};
 use tervin_app::{cli, ctl};
 use tervin_core::{PaneId, SessionId};
 
@@ -80,11 +80,27 @@ impl Workspace {
         let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
+        // These tests speak to the socket from the test process, which no pane started. The
+        // narrow default is what the access-mode tests below hold; everything else here is
+        // about what a verb does once a caller is answered, so it widens the mode first.
+        state
+            .store
+            .kv_set(ACCESS_MODE_KEY, "same-user")
+            .expect("could not widen the access mode");
         Self {
             home,
             state,
             resolved: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// The same workspace, under the default access mode.
+    fn narrow(self) -> Self {
+        self.state
+            .store
+            .kv_delete(ACCESS_MODE_KEY)
+            .expect("could not clear the access mode");
+        self
     }
 
     fn resolved_recorder(&self) -> ctl::Resolved {
@@ -1407,7 +1423,8 @@ fn what_settings_draws_is_the_switch_the_apple_verbs_consult() {
         }),
         ws.resolved_recorder(),
     );
-    tervin_app::scripting_new_tab(&deps, None).expect("a script was refused while the row said on");
+    tervin_app::scripting_new_tab(&deps, None, None)
+        .expect("a script was refused while the row said on");
     assert_eq!(
         opened.lock().unwrap_or_else(|e| e.into_inner()).len(),
         1,
@@ -1424,7 +1441,7 @@ fn what_settings_draws_is_the_switch_the_apple_verbs_consult() {
     // gate, and writing it is what shuts the verbs.
     let off = ctl::apply(&ws.state, ws.deps(), false).expect("could not switch it off");
     assert!(!off.enabled && !off.listening);
-    let refused = tervin_app::scripting_new_tab(&deps, None)
+    let refused = tervin_app::scripting_new_tab(&deps, None, None)
         .expect_err("a script opened a tab after the switch was turned off");
     assert_eq!(refused, ctl::SWITCHED_OFF);
 
@@ -3467,7 +3484,19 @@ fn a_key_send_key_does_not_know_is_refused_by_name_and_nothing_is_asked() {
         error.contains("`ctrl-o`") && error.contains("ctrl-c"),
         "{error}"
     );
-    assert!(rows_for(&ws, "send-key ctrl-c ctrl-o").is_empty());
+    // Refused before the rules, so never held for the person; recorded as refused all the same,
+    // since every acting request an admitted caller makes leaves its rows (spec 040 SC-002).
+    let phases: Vec<(String, Option<String>)> = rows_for(&ws, "send-key ctrl-c ctrl-o")
+        .into_iter()
+        .map(|(_, phase, decision)| (phase, decision))
+        .collect();
+    assert_eq!(
+        phases,
+        vec![
+            ("requested".to_string(), None),
+            ("decided".to_string(), Some("denied".to_string()))
+        ]
+    );
 }
 
 #[test]
@@ -4105,4 +4134,300 @@ fn tervin_ctl_read_screen_prints_the_attached_screen_from_the_real_binary() {
     assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
     let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
     assert_eq!(reply["screen"]["lines"][0], json!("$ echo 漢字"), "{reply}");
+}
+
+// ------------------------------------------------------------- who the socket answers
+//
+// Spec 040 Part A (`specs/040-gated-control-surface/replan-part-a.md`): by default the socket
+// answers only a program whose parent chain passes the process Tervin started in one of its
+// panes. The caller here is the real `tervin` binary, started either by the test process or
+// inside a real `/bin/sh` on a real PTY.
+
+/// The sentence every refusal by the mode ends with: where the person widens it.
+const WIDEN: &str = "under External control in Settings, Bridge";
+
+/// Wait for `path` to hold a whole line, and return what it holds.
+fn wait_for_file(path: &std::path::Path) -> String {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if text.ends_with('\n') {
+                return text;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "nothing was written to {} in time",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A `sh` line that runs `tervin ctl <args>` against this workspace and writes its answer,
+/// both streams, to `out`.
+fn ctl_line(ws: &Workspace, args: &str, out: &std::path::Path) -> String {
+    format!(
+        "HOME='{}' '{}' ctl {args} > '{}' 2>&1",
+        ws.home().display(),
+        tervin().display(),
+        out.display()
+    )
+}
+
+fn requested_rows(ws: &Workspace, action: &str) -> Vec<block_engine::AuditRecord> {
+    ws.state
+        .store
+        .recent_audit(1000)
+        .expect("could not read the audit table")
+        .into_iter()
+        .filter(|row| row.phase == "requested" && row.action == action)
+        .collect()
+}
+
+#[test]
+fn a_caller_outside_every_pane_is_refused_in_the_default_mode_and_told_where_to_change_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let mut client = ws.serve();
+    let before = ws.state.store.recent_audit(1000).expect("the audit").len();
+
+    let refused = client.call(json!({ "verb": "list-panes" }));
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    let said = refused["error"].as_str().expect("a refusal says why");
+    assert!(said.contains("started in one of its panes"), "{said}");
+    assert!(said.contains(WIDEN), "{said}");
+    assert!(!said.contains("not allowed"), "{said}");
+    assert!(refused.get("panes").is_none(), "{refused}");
+    // Nothing was read, so nothing is recorded.
+    assert_eq!(
+        ws.state.store.recent_audit(1000).expect("the audit").len(),
+        before
+    );
+
+    // The mode is read on every line: widened, the same connection is answered.
+    ws.state
+        .store
+        .kv_set(ACCESS_MODE_KEY, "same-user")
+        .expect("could not widen the access mode");
+    let answered = client.call(json!({ "verb": "list-panes" }));
+    assert_eq!(answered["ok"], json!(true), "{answered}");
+}
+
+#[test]
+fn every_verb_is_refused_from_outside_in_the_default_mode() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let mut client = ws.serve();
+    for verb in cli::CTL.verbs {
+        let reply = client.call(json!({ "verb": verb.verb }));
+        assert_eq!(reply["ok"], json!(false), "{}: {reply}", verb.verb);
+        assert!(
+            reply["error"].as_str().is_some_and(|e| e.contains(WIDEN)),
+            "{} was not refused by the mode: {reply}",
+            verb.verb
+        );
+    }
+}
+
+#[test]
+fn a_caller_started_in_a_pane_is_answered_and_the_audit_row_names_the_pane() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let _client = ws.serve();
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let listed = scratch.path().join("listed");
+    let opened = scratch.path().join("opened");
+    let tab = ws.home().join("work");
+    std::fs::create_dir_all(&tab).expect("a directory to open a tab in");
+
+    let script = format!(
+        "{}; {}; sleep 30",
+        ctl_line(&ws, "list-panes", &listed),
+        ctl_line(&ws, &format!("open-tab '{}'", tab.display()), &opened)
+    );
+    let (pane_id, _output) = ws.open_shell_running(&script);
+
+    let listed: Value =
+        serde_json::from_str(wait_for_file(&listed).trim()).expect("list-panes printed JSON");
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    let opened: Value =
+        serde_json::from_str(wait_for_file(&opened).trim()).expect("open-tab printed JSON");
+    assert_eq!(opened["ok"], json!(true), "{opened}");
+
+    let resolved = tab.canonicalize().expect("the tab's directory");
+    let rows = requested_rows(&ws, &format!("open-tab {}", resolved.display()));
+    let detail = rows
+        .first()
+        .and_then(|row| row.detail.clone())
+        .expect("the requested row carries the origin");
+    assert!(
+        detail.contains(&format!("from pane {pane_id}'s process")),
+        "{detail}"
+    );
+}
+
+#[test]
+fn same_user_mode_answers_a_caller_outside_every_pane_and_says_it_was_not_traced() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    let answered = client.call(json!({ "verb": "open-tab" }));
+    assert_eq!(answered["ok"], json!(true), "{answered}");
+    let detail = requested_rows(&ws, "open-tab")
+        .first()
+        .and_then(|row| row.detail.clone())
+        .expect("the requested row carries the origin");
+    // Not "outside": a program that detached from a pane reads the same. A chain that passes
+    // a process of another user (`login`, for a shell in Terminal.app) could not be read past
+    // it, and says that instead.
+    assert!(
+        detail.starts_with("origin: not traced to a pane")
+            || detail.starts_with("origin: could not establish"),
+        "{detail}"
+    );
+    assert!(!detail.contains("from pane"), "{detail}");
+    assert!(detail.contains("any program running as you"), "{detail}");
+}
+
+#[test]
+fn a_double_forked_child_reparented_to_launchd_is_refused() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let _client = ws.serve();
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let out = scratch.path().join("detached");
+    // The subshell exits at once, so the `sh` it left running is reparented to launchd before
+    // it asks; its parent chain no longer passes the pane.
+    let script = format!(
+        "( sh -c \"sleep 1; {}\" & ); sleep 30",
+        ctl_line(&ws, "list-panes", &out).replace('"', "\\\"")
+    );
+    let (_pane_id, _output) = ws.open_shell_running(&script);
+    let said = wait_for_file(&out);
+    assert!(said.contains("started in one of its panes"), "{said}");
+    assert!(said.contains("detached from a pane"), "{said}");
+}
+
+#[test]
+fn an_acting_request_naming_no_pane_is_still_recorded_with_its_origin() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    for (request, action) in [
+        (
+            json!({ "verb": "send-text", "pane_id": "gone", "text": "hello" }),
+            "hello".to_string(),
+        ),
+        (
+            json!({ "verb": "close-pane", "pane_id": "gone" }),
+            "close-pane".to_string(),
+        ),
+        (
+            json!({ "verb": "send-key", "pane_id": "gone", "keys": ["tab"] }),
+            "send-key tab".to_string(),
+        ),
+        (
+            json!({ "verb": "answer", "request_id": "r-1", "outcome": "allow_once" }),
+            "answer r-1".to_string(),
+        ),
+    ] {
+        let reply = client.call(request.clone());
+        assert_eq!(reply["ok"], json!(false), "{request}: {reply}");
+        let rows = requested_rows(&ws, &action);
+        let detail = rows
+            .first()
+            .and_then(|row| row.detail.clone())
+            .unwrap_or_else(|| panic!("{request} left no requested row"));
+        assert!(detail.starts_with("origin: "), "{detail}");
+    }
+}
+
+#[test]
+fn an_answer_that_denies_records_who_asked_and_how_they_were_judged() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    let reply = client.call(json!({ "verb": "answer", "request_id": "r-9", "outcome": "deny" }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    let detail = requested_rows(&ws, "answer r-9")
+        .first()
+        .and_then(|row| row.detail.clone())
+        .expect("the answer left no requested row");
+    assert!(detail.starts_with("origin: "), "{detail}");
+}
+
+#[test]
+fn an_act_whose_requested_row_cannot_be_written_is_not_done() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let asked: Arc<Mutex<usize>> = Arc::new(Mutex::new(0));
+    let counter = Arc::clone(&asked);
+    let mut client = ws.serve_with(Arc::new(move |_| {
+        *counter.lock().unwrap_or_else(|e| e.into_inner()) += 1
+    }));
+    // The row that names who asked is refused, as a full disk refuses it; the `decided` row
+    // after it would still go in.
+    rusqlite::Connection::open(tervin_core::paths::workspace_db())
+        .and_then(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.phase = 'requested'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+        })
+        .expect("a trigger");
+    let reply = client.call(json!({ "verb": "open-tab" }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert_eq!(*asked.lock().unwrap_or_else(|e| e.into_inner()), 0);
+    let decided = ws
+        .state
+        .store
+        .recent_audit(1000)
+        .expect("the audit")
+        .into_iter()
+        .filter(|row| row.action == "open-tab")
+        .count();
+    assert_eq!(
+        decided, 0,
+        "a decided row was written without its requested row"
+    );
+}
+
+#[test]
+fn disclosure_names_the_access_mode_and_every_acting_verb_this_build_has() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    let reply = client.call(json!({ "verb": "disclosure" }));
+    assert_eq!(reply["access_mode"], json!("same-user"), "{reply}");
+    let acting: Vec<&str> = reply["acting_verbs"]
+        .as_array()
+        .expect("acting_verbs is a list")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for verb in [
+        "send-text",
+        "open-tab",
+        "answer",
+        "send-key",
+        "close-pane",
+        "notify",
+    ] {
+        assert!(
+            acting.contains(&verb),
+            "{verb} is not listed as acting: {acting:?}"
+        );
+    }
+    for verb in ["list-panes", "read-block", "disclosure", "watch"] {
+        assert!(
+            !acting.contains(&verb),
+            "{verb} is listed as acting: {acting:?}"
+        );
+    }
+    // Every name in the reading list is a verb the table has.
+    let verbs: Vec<&str> = cli::CTL.verbs.iter().map(|v| v.verb).collect();
+    for verb in cli::CTL_READING {
+        assert!(verbs.contains(verb), "{verb}");
+    }
 }

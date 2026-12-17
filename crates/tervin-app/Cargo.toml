@@ -144,7 +144,7 @@ objc2 = "0.6.4"
 # `NSScriptCommand` and `NSDictionary` are slice 32.2's: the AppleScript verbs arrive
 # as command objects whose arguments are a dictionary, and both classes were already in
 # the linked Foundation — this names them, it does not add a framework.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. Nothing here draws anything: Tervin's

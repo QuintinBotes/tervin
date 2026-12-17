@@ -97,6 +97,36 @@ pub const VERB_NOTIFY: &str = "notify";
 pub const VERB_CAPABILITIES: &str = "capabilities";
 pub const VERB_WATCH: &str = "watch";
 
+/// The `ctl` verbs that only answer: nothing they do reaches a pane, the window or a request.
+/// Every other verb in [`CTL`] acts, and `disclosure` names those (spec 040 FR-009), so a verb
+/// added to the table reads as acting until it is named here.
+pub const CTL_READING: &[&str] = &[
+    VERB_LIST_PANES,
+    VERB_READ_BLOCK,
+    VERB_WAIT_BLOCK,
+    VERB_LIST_BLOCKS,
+    VERB_READ_SCREEN,
+    VERB_TRY_COMMAND,
+    VERB_LIST_THREADS,
+    VERB_READ_THREAD,
+    VERB_READ_PLAN,
+    VERB_LIST_RUNS,
+    VERB_DISCLOSURE,
+    VERB_LIST_APPROVALS,
+    VERB_REQUEST_STATUS,
+    VERB_CAPABILITIES,
+    VERB_WATCH,
+];
+
+/// The `ctl` verbs that act, in the table's order: [`CTL`] less [`CTL_READING`].
+pub fn ctl_acting() -> Vec<&'static str> {
+    CTL.verbs
+        .iter()
+        .map(|verb| verb.verb)
+        .filter(|verb| !CTL_READING.contains(verb))
+        .collect()
+}
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.

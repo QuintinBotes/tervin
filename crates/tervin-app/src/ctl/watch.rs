@@ -139,6 +139,10 @@ impl Events {
     }
 }
 
+/// Said when the access mode was narrowed under a watch it had admitted only while wide.
+pub const NARROWED: &str = "The access mode was narrowed to programs started in a Tervin pane, \
+                            so this watch has ended.";
+
 /// Serve one `watch` on a connection until the caller hangs up or the server stops.
 ///
 /// The connection carries nothing else afterwards: a watch is a stream, and a second
@@ -147,6 +151,7 @@ pub(super) async fn serve<R: AsyncReadExt + Unpin>(
     read: &mut R,
     write: &mut tokio::net::unix::OwnedWriteHalf,
     events: &Events,
+    admitted: &(dyn Fn() -> bool + Send + Sync),
 ) {
     let Some(mut watcher) = events.watch() else {
         let _ = respond(write, &error(TOO_MANY)).await;
@@ -169,6 +174,12 @@ pub(super) async fn serve<R: AsyncReadExt + Unpin>(
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 };
+                // Asked at each event rather than once: a watch admitted under the wide mode
+                // is not served past the person narrowing it.
+                if !admitted() {
+                    let _ = respond(write, &error(NARROWED)).await;
+                    return;
+                }
                 if respond(write, &line).await.is_err() {
                     return;
                 }

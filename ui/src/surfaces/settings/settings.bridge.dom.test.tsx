@@ -218,7 +218,12 @@ beforeEach(() => {
   vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
   // What a fresh profile answers: nothing is listening. Off by default is one of the
   // claims under test below, so the stub is the backend's honest default, not a blank.
-  vi.spyOn(api, "ctlStatus").mockResolvedValue({ enabled: false, listening: false, socket: null });
+  vi.spyOn(api, "ctlStatus").mockResolvedValue({
+    enabled: false,
+    listening: false,
+    socket: null,
+    mode: "spawned",
+  });
 });
 
 afterEach(cleanup);
@@ -539,6 +544,62 @@ function ctlOn(view: ReturnType<typeof render>): boolean {
   return ctlSwitch(view).getAttribute("aria-checked") === "true";
 }
 
+describe("who external control answers (spec 040 Part A)", () => {
+  /** The option of the access-mode row whose label starts `name`. */
+  function modeOption(view: ReturnType<typeof render>, name: RegExp): HTMLElement {
+    const group = view.getByRole("group", { name: "Who external control answers" });
+    const option = [...group.querySelectorAll("button")].find((b) => name.test(b.textContent ?? ""));
+    if (!option) throw new Error(`no option ${name}`);
+    return option;
+  }
+
+  it("the_mode_defaults_to_processes_started_in_a_tervin_pane", async () => {
+    const view = await section("bridge");
+    expect(modeOption(view, /^Programs started in a Tervin pane/).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("the_mode_says_it_is_a_narrowing_and_not_a_boundary", async () => {
+    const view = await section("bridge");
+    const text = view.getByRole("group", { name: "Who external control answers" }).parentElement
+      ?.textContent;
+    expect(text).toContain("a narrowing, not a boundary");
+    expect(text).toContain("new tab and run workflow");
+  });
+
+  it("the_wider_mode_says_it_includes_every_program_you_run", async () => {
+    vi.mocked(api.ctlStatus).mockResolvedValue({
+      enabled: true,
+      listening: true,
+      socket: "/tmp/ctl.sock",
+      mode: "same-user",
+    });
+    const view = await section("bridge");
+    const text = view.getByRole("group", { name: "Who external control answers" }).parentElement
+      ?.textContent;
+    expect(text).toContain("every program you run");
+  });
+
+  it("choosing_a_mode_writes_it_and_draws_what_the_host_reads_back", async () => {
+    const set = vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+    const view = await section("bridge");
+    vi.mocked(api.ctlStatus).mockResolvedValue({
+      enabled: false,
+      listening: false,
+      socket: null,
+      mode: "same-user",
+    });
+    await act(async () => {
+      fireEvent.click(modeOption(view, /^Any program running as you/));
+    });
+    expect(set).toHaveBeenCalledWith("ctl.mode", "same-user");
+    expect(modeOption(view, /^Any program running as you/).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+});
+
 describe("external control, off by default and switched in Bridge", () => {
   it("renders_the_toggle_off_by_default_with_the_copy_naming_the_gate", async () => {
     const view = await section("bridge");
@@ -565,7 +626,12 @@ describe("external control, off by default and switched in Bridge", () => {
     // verbs refuse in words, while `osascript ... new tab` opened a tab with a login
     // shell in it. The Rust half of the repair is `external_control.rs`'s
     // `what_settings_draws_is_the_switch_the_apple_verbs_consult`.
-    vi.mocked(api.ctlStatus).mockResolvedValue({ enabled: true, listening: false, socket: null });
+    vi.mocked(api.ctlStatus).mockResolvedValue({
+      enabled: true,
+      listening: false,
+      socket: null,
+      mode: "spawned",
+    });
 
     const view = await section("bridge");
 
@@ -639,6 +705,7 @@ describe("external control, off by default and switched in Bridge", () => {
       enabled,
       listening: enabled,
       socket: enabled ? "/Users/dev/Library/Application Support/tervin/sock/ctl.sock" : null,
+      mode: "spawned" as const,
     }));
 
     const view = await section("bridge");
