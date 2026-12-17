@@ -11,7 +11,7 @@ it describes the tree rather than a plan.
 
 The review priced this gap as "every capability must be first-party forever; triggers are
 data, not extensibility." The first half needs a more precise sentence, because behaviour
-already arrives from outside the binary along four routes:
+already arrives from outside the binary along five routes:
 
 - **Triggers**: a regex over every line a pane produces, whose
   actions are rows of data — notify, capture to the Block, run a command, start a Thread;
@@ -31,7 +31,7 @@ already arrives from outside the binary along four routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is twenty-nine
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is thirty-one
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -53,6 +53,16 @@ already arrives from outside the binary along four routes:
   self-reported name. `set-status` (spec 040 T017) promises that a pane's header line from
   outside is drawn under the tool's name and changes no Thread. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
   on the person's attach from that pane's menu, one read each time, never the scrollback.
+- **Sidecars** (spec 041): a program a project's `.tervin/sidecars.toml` names, which Tervin
+  starts only on the person's press, after they consented to the digest of the directory's
+  bytes and to the SHA-256 of every file in the repository the command line names, after
+  Tervin Rules allowed the command line, and only while external control is on. The bar is
+  unchanged: it speaks over the same socket as any caller, its nonce makes it attributable
+  as `sidecar “<name>”` rather than self-reported, and what it shows is a closed vocabulary
+  (`contribute`: a status, badges, rows, a flat form; `read-form`) that Tervin draws with its
+  own components under the name it gave the nonce. That vocabulary is not a stable surface
+  (owner decision, 2026-12-10), so the first condition for calling this an extension point a
+  third party can build on is unmet: a sidecar written today may need changing tomorrow.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

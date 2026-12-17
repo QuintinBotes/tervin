@@ -741,6 +741,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
     "Model providers draws no literal clause: each row's sentence is composed from the " +
     "host's answer by `useProviders.ts`, where `useproviders.test.ts` holds every one, and a " +
     "scan of literals would measure nothing here.",
+  "surfaces/settings/sidecars.tsx":
+    "Sidecars draws no literal clause: each row's sentences (its note, why it stopped, each " +
+    "unmet condition, the capability) are the host's `sidecar::list`, which `sidecars.rs` holds.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",

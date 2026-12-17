@@ -1910,6 +1910,8 @@ export type LedgerActor =
   | { kind: "agent"; runtime_id: string }
   | { kind: "trigger"; name: string }
   | { kind: "external"; tool: string }
+  /** A `.tervin/sidecars.toml` program Tervin started, named by the nonce it was handed (spec 041). */
+  | { kind: "sidecar"; name: string }
   /** Run in a pane opened for a Thread, and matched to no dispatch (#307). Names nobody. */
   | { kind: "unresolved" }
   /** A kind this build cannot read (#304). Never drawn as a known actor. */
@@ -2553,6 +2555,95 @@ export const proofmeshFreshness = () => invoke<ProofmeshFreshness>("proofmesh_fr
 export const proofmeshWatchStart = (expected: string) =>
   invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
+
+/** Mirrors `sidecar::BoundFile`: a repository file a sidecar's command line names, and its hash. */
+export interface SidecarFile {
+  path: string;
+  sha256: string;
+}
+/** Mirrors `sidecar::SidecarRow` (spec 041). */
+export interface SidecarRow {
+  name: string;
+  /** The whole command line, as Tervin Rules read it. */
+  command: string;
+  cwd: string | null;
+  restart: "never" | "on_failure";
+  running: boolean;
+  note: string;
+  stopped: string | null;
+  /** Each condition for a start that does not hold now, in Tervin's words. */
+  unmet: string[];
+  files: SidecarFile[];
+}
+/** Mirrors `sidecar::SidecarList`. */
+export interface SidecarList {
+  project: string;
+  shown: string;
+  digest: string;
+  problem: string | null;
+  rows: SidecarRow[];
+  capability: string;
+  not_covered: string;
+}
+export type SidecarStarted = { state: "running" } | { state: "held"; request_id: string };
+
+/** The open project's sidecars. Starts nothing. */
+export const sidecarList = () => invoke<SidecarList>("sidecar_list");
+/** Start one, for exactly what the listing showed; a hold goes to the approval sheet. */
+export const sidecarStart = (list: SidecarList, row: SidecarRow) =>
+  invoke<SidecarStarted>("sidecar_start", {
+    name: row.name,
+    shown: { project: list.project, digest: list.digest, files: row.files },
+  });
+export const sidecarStop = (name: string) => invoke<void>("sidecar_stop", { name });
+/** What it printed, as its own words, or null when Tervin has not started it. */
+export const sidecarLog = (name: string) => invoke<string | null>("sidecar_log", { name });
+
+export interface SidecarBadge {
+  target: string;
+  text: string;
+  tone: "neutral" | "info" | "warn";
+}
+export type SidecarFormField = { name: string; label?: string; required?: boolean } & (
+  | { type: "string" | "number" | "integer" | "boolean" }
+  | { type: "one-of"; options: string[] }
+);
+export interface SidecarForm {
+  form_id: string;
+  title: string;
+  fields: SidecarFormField[];
+}
+/** What Tervin can draw for one sidecar. Only pending forms reach the window. */
+export interface SidecarGroup {
+  sidecar: string;
+  status: { text: string; done: number | null; unit: string | null } | null;
+  badges: SidecarBadge[];
+  rows: { list: string; id: string; main: string; sub: string | null; tag: string | null }[];
+  forms: SidecarForm[];
+  ended: string | null;
+}
+export type FormReply =
+  | { state: "answered"; values: Record<string, string | number | boolean> }
+  | { state: "declined" }
+  | { state: "cancelled" };
+
+export const SIDECAR_CONTRIBUTIONS_EVENT = "sidecar://contributions";
+export const sidecarContributions = () => invoke<SidecarGroup[]>("sidecar_contributions");
+export const formAnswer = (sidecar: string, formId: string, answer: FormReply) =>
+  invoke<void>("form_answer", { sidecar, formId, answer });
+
+/** A host relays the question. Only the adapter that issued the id receives the answer. */
+export interface ThreadFormRequest {
+  thread_id: string;
+  form_id: string;
+  server: string;
+  message: string;
+  fields: SidecarFormField[];
+}
+export const THREAD_FORM_EVENT = "thread://form";
+export const THREAD_FORM_CLOSED_EVENT = "thread://form-closed";
+export const threadFormAnswer = (formId: string, answer: FormReply) =>
+  invoke<void>("thread_form_answer", { formId, answer });
 
 /** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
 export interface ProofmeshRecipe {
@@ -4084,7 +4175,8 @@ export type WorkspaceMember =
   | "notebook"
   | "saved_commands"
   | "layout"
-  | "triggers";
+  | "triggers"
+  | "sidecars";
 
 /** One command line a file would run, with the name its author gave it. */
 export interface WorkspaceCommand {

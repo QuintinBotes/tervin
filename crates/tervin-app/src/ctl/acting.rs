@@ -7,7 +7,7 @@
 //! the request path `send-text --submit` uses (#555): put to the person once-only, answered only
 //! in the window, and done on approval only if the pane can still take it.
 
-use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Effect, Subject};
+use rules_engine::{ActionKind, ControlEffect, Decision, Effect, Subject};
 use serde_json::{json, Value};
 
 use super::ask::{self, Delivery, What};
@@ -184,7 +184,7 @@ pub(super) fn carry_out(
     match act {
         Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
         Act::Window { act, .. } => {
-            (deps.window)(pane_id, &ActionContext::external(tool, "").actor, act);
+            (deps.window)(pane_id, &deps.context(tool, "").actor, act);
             Ok(())
         }
     }
@@ -217,7 +217,7 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
             format!("No pane {pane_id} in this window."),
         );
     };
-    let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
+    let actor = deps.context(tool, pane.cwd.clone()).actor;
     let refuse = |why: String| {
         audit(deps, &actor, &action, "denied", &at(&why, pane_id));
         error(why)
@@ -355,7 +355,7 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
                 ),
                 _ => continue,
             };
-            let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
+            let actor = deps.context(tool, pane.cwd.clone()).actor;
             audit(deps, &actor, &action, "denied", &at(&why, pane_id));
             return error(why);
         }
@@ -374,7 +374,7 @@ pub(super) fn acted(
     act: Act,
     said: &str,
 ) -> Value {
-    let ctx = ActionContext::external(tool, pane.cwd.clone());
+    let ctx = deps.context(tool, pane.cwd.clone());
     if let Some(why) = blocked(deps, pane, &act) {
         audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
         return error(why);

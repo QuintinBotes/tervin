@@ -784,6 +784,167 @@ pub trait PermissionArbiter: Send + Sync {
     }
 }
 
+pub use tervin_core::events::{FormField, FormFieldKind};
+
+/// A host may relay a server's question without asking permission to act.
+/// Dropping the future withdraws the question when the turn stops.
+#[async_trait]
+pub trait FormAsker: Send + Sync {
+    async fn ask(&self, request: FormRequest) -> FormReply;
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FormRequest {
+    pub thread_id: ThreadId,
+    /// Issued by the adapter. Two processes may use the same JSON-RPC id.
+    pub form_id: String,
+    pub server: String,
+    pub message: String,
+    pub fields: Vec<FormField>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(
+    tag = "state",
+    content = "values",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum FormReply {
+    Answered(serde_json::Map<String, serde_json::Value>),
+    Declined,
+    Cancelled,
+}
+
+impl FormReply {
+    /// The window can answer only the fields it was shown. Optional fields may be absent.
+    pub fn check(&self, fields: &[FormField]) -> std::result::Result<(), String> {
+        let Self::Answered(values) = self else {
+            return Ok(());
+        };
+        if let Some(missing) = fields
+            .iter()
+            .find(|f| f.required && !values.contains_key(&f.name))
+        {
+            return Err(format!(
+                "“{}” needs an answer before the form can be sent.",
+                missing.name
+            ));
+        }
+        for (name, value) in values {
+            if value
+                .as_str()
+                .is_some_and(|s| s.chars().count() > MOST_ANSWER_CHARS)
+            {
+                return Err(format!(
+                    "The answer to “{name}” is longer than the {MOST_ANSWER_CHARS} characters a form field takes."
+                ));
+            }
+            let Some(field) = fields.iter().find(|f| f.name == *name) else {
+                return Err(format!("The form has no field named “{name}”."));
+            };
+            let fits = match &field.kind {
+                FormFieldKind::String => value.is_string(),
+                FormFieldKind::Number => value.is_number(),
+                FormFieldKind::Integer => value.is_i64() || value.is_u64(),
+                FormFieldKind::Boolean => value.is_boolean(),
+                FormFieldKind::OneOf { options } => value
+                    .as_str()
+                    .is_some_and(|s| options.iter().any(|o| o == s)),
+            };
+            if !fits {
+                return Err(format!("The answer to “{name}” does not fit that field."));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Most fields a form may have: what one sheet shows without scrolling twice (spec 041 FR-007).
+pub const MOST_FORM_FIELDS: usize = 12;
+/// Most choices one field may offer, and how long each may be: a list a person can read.
+pub const MOST_OPTIONS: usize = 50;
+pub const OPTION_CHARS: usize = 80;
+/// A label is one line beside its field.
+pub const LABEL_CHARS: usize = 80;
+/// Most characters one typed answer may hold: a paste of a page is not an answer to a field.
+pub const MOST_ANSWER_CHARS: usize = 2000;
+
+/// Words that ask for a secret wherever they appear in a field's name or label.
+const SECRET_WORDS: [&str; 9] = [
+    "password",
+    "passphrase",
+    "passcode",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "credential",
+    "2fa",
+];
+/// Words that ask for a secret only as a whole word: `pin` is a PIN, `spinner` is not.
+const SECRET_WHOLE_WORDS: [&str; 2] = ["pin", "otp"];
+
+fn asks_for_a_secret(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    SECRET_WORDS.iter().any(|w| lower.contains(w))
+        || lower
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| SECRET_WHOLE_WORDS.contains(&word))
+}
+
+/// Neither kind of form has a place to type a secret (spec 041 FR-010).
+pub fn check_form_field_name(name: &str) -> std::result::Result<(), String> {
+    if asks_for_a_secret(name) {
+        return Err(format!(
+            "The field “{name}” asks for a secret, so Tervin refused the form."
+        ));
+    }
+    Ok(())
+}
+
+/// The same bounds for a sidecar's form and a question a host relayed: how many fields, which
+/// may ask for a secret by name or by label, and how many choices one may offer.
+pub fn check_form(fields: &[FormField]) -> std::result::Result<(), String> {
+    if fields.len() > MOST_FORM_FIELDS {
+        return Err(format!(
+            "A form can have at most {MOST_FORM_FIELDS} fields."
+        ));
+    }
+    for field in fields {
+        check_form_field_name(&field.name)?;
+        if let Some(label) = &field.label {
+            if asks_for_a_secret(label) {
+                return Err(format!(
+                    "The field “{}” is labelled as a secret, so Tervin refused the form.",
+                    field.name
+                ));
+            }
+            if label.chars().count() > LABEL_CHARS {
+                return Err(format!(
+                    "The label of “{}” is longer than {LABEL_CHARS} characters.",
+                    field.name
+                ));
+            }
+        }
+        if let FormFieldKind::OneOf { options } = &field.kind {
+            if options.len() > MOST_OPTIONS {
+                return Err(format!(
+                    "The field “{}” offers more than {MOST_OPTIONS} choices.",
+                    field.name
+                ));
+            }
+            if options.iter().any(|o| o.chars().count() > OPTION_CHARS) {
+                return Err(format!(
+                    "A choice in “{}” is longer than {OPTION_CHARS} characters.",
+                    field.name
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What a runtime's hooks ask of Tervin beyond a permission, answered from app state this
 /// crate cannot see (spec 029 R7).
 #[async_trait]
@@ -1678,5 +1839,85 @@ mod tests {
             assert_eq!(serde_json::to_value(&presence).unwrap(), wire);
             assert_eq!(serde_json::from_value::<Presence>(wire).unwrap(), presence);
         }
+    }
+}
+
+#[cfg(test)]
+mod form_checks {
+    use super::*;
+    use serde_json::json;
+
+    fn field(name: &str, label: Option<&str>, kind: FormFieldKind, required: bool) -> FormField {
+        FormField {
+            name: name.into(),
+            label: label.map(Into::into),
+            kind,
+            required,
+        }
+    }
+
+    #[test]
+    fn a_field_that_asks_for_a_secret_by_name_or_label_is_refused() {
+        for name in [
+            "pin",
+            "user_pin",
+            "otp",
+            "credential",
+            "passcode",
+            "apikey",
+            "2fa_code",
+        ] {
+            let one = [field(name, None, FormFieldKind::String, false)];
+            assert!(check_form(&one).unwrap_err().contains(name), "{name}");
+        }
+        let labelled = [field(
+            "value",
+            Some("Password"),
+            FormFieldKind::String,
+            false,
+        )];
+        assert!(check_form(&labelled).is_err());
+        let fine = [field(
+            "spinner",
+            Some("Pinned branch"),
+            FormFieldKind::String,
+            false,
+        )];
+        assert!(check_form(&fine).is_ok(), "pin inside a word is not a PIN");
+    }
+
+    #[test]
+    fn a_form_is_bounded_in_fields_options_and_answers() {
+        let many: Vec<_> = (0..13)
+            .map(|i| field(&format!("f{i}"), None, FormFieldKind::Boolean, false))
+            .collect();
+        assert!(check_form(&many).unwrap_err().contains("12"));
+        let options = (0..51).map(|i| format!("o{i}")).collect();
+        let wide = [field("mode", None, FormFieldKind::OneOf { options }, false)];
+        assert!(check_form(&wide).unwrap_err().contains("50"));
+        let long = [field("note", None, FormFieldKind::String, false)];
+        let mut values = serde_json::Map::new();
+        values.insert("note".into(), json!("x".repeat(2001)));
+        assert!(FormReply::Answered(values)
+            .check(&long)
+            .unwrap_err()
+            .contains("2000"));
+    }
+
+    #[test]
+    fn an_answer_without_a_required_field_or_with_a_fraction_for_a_whole_number_is_refused() {
+        let fields = [
+            field("branch", None, FormFieldKind::String, true),
+            field("depth", None, FormFieldKind::Integer, false),
+        ];
+        let mut values = serde_json::Map::new();
+        values.insert("depth".into(), json!(2));
+        assert!(FormReply::Answered(values.clone())
+            .check(&fields)
+            .unwrap_err()
+            .contains("branch"));
+        values.insert("branch".into(), json!("main"));
+        values.insert("depth".into(), json!(2.5));
+        assert!(FormReply::Answered(values).check(&fields).is_err());
     }
 }

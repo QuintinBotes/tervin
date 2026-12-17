@@ -99,6 +99,10 @@ pub const VERB_SET_STATUS: &str = "set-status";
 pub const VERB_CAPABILITIES: &str = "capabilities";
 pub const VERB_WATCH: &str = "watch";
 
+/// Only a sidecar holding the nonce of its current launch can use these (spec 041).
+pub const VERB_CONTRIBUTE: &str = "contribute";
+pub const VERB_READ_FORM: &str = "read-form";
+
 /// The `ctl` verbs that only answer: nothing they do reaches a pane, the window or a request.
 /// Every other verb in [`CTL`] acts, and `disclosure` names those (spec 040 FR-009), so a verb
 /// added to the table reads as acting until it is named here.
@@ -118,6 +122,8 @@ pub const CTL_READING: &[&str] = &[
     VERB_REQUEST_STATUS,
     VERB_CAPABILITIES,
     VERB_WATCH,
+    // A sidecar reading the answer to its own form; `contribute` draws in the window, so it acts.
+    VERB_READ_FORM,
 ];
 
 /// The `ctl` verbs that act, in the table's order: [`CTL`] less [`CTL_READING`].
@@ -653,6 +659,27 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "print one JSON line for each approval answered, Block finished and \
                        pane exited, until Tervin quits or external control goes off; facts \
                        only, never what a command printed",
+        },
+        VerbSpec {
+            verb: VERB_CONTRIBUTE,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<json>",
+                required: true,
+            }],
+            sentence: "offer a JSON object with kind status, badge, row or form for Tervin to \
+                       draw under the sidecar name, using TERVIN_SIDECAR_TOKEN \
+                       (unstable: may change without notice)",
+        },
+        VerbSpec {
+            verb: VERB_READ_FORM,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<form-id>",
+                required: true,
+            }],
+            sentence: "read the state and any answer to a form this sidecar asked for, using \
+                       TERVIN_SIDECAR_TOKEN (unstable: may change without notice)",
         },
     ],
 };
@@ -1792,7 +1819,9 @@ mod tests {
                 VERB_NOTIFY,
                 VERB_SET_STATUS,
                 VERB_CAPABILITIES,
-                VERB_WATCH
+                VERB_WATCH,
+                VERB_CONTRIBUTE,
+                VERB_READ_FORM
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();
