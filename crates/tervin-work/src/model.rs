@@ -509,6 +509,9 @@ pub struct Role {
     pub tools: BTreeSet<ToolKind>,
     /// How much stricter than the rules a Thread launched with this Role is held.
     pub permission: PermissionLevel,
+    /// Skill names in the order chosen, for the launch to read. A folder can move after
+    /// a save, so the Role keeps only names and saving never checks them against disk.
+    pub skills: Vec<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -972,6 +972,7 @@ fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]
         subagent_policy: String::new(),
         tools: tools.iter().copied().collect(),
         permission: tervin_core::PermissionLevel::AsRules,
+        skills: Vec::new(),
         created_at: now,
         updated_at: now,
     };
@@ -3034,6 +3035,7 @@ fn role_in(
                 .map(|w| w.to_string())
                 .collect(),
             permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
         },
         chrono::Utc::now(),
     )
@@ -3133,6 +3135,7 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
         subagent_policy: String::new(),
         tools: vec!["read".into()],
         permission: tervin_core::PermissionLevel::AsRules,
+        skills: Vec::new(),
     };
     tervin_app::work::save_role(
         &f.board,

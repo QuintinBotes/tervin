@@ -2251,6 +2251,9 @@ export const STRINGS = {
   "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roleForm.instructions":
     "Composed into the launch prompt you consent to; the Ledger's sealed prompt is the record of what ran.",
+  "settings.roleForm.skillsProject":
+    "A project's skills are not offered: consent to their bytes is not built.",
+  "settings.roleForm.skillsLaunch": "Named on this Role. Not written into a launch prompt yet.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

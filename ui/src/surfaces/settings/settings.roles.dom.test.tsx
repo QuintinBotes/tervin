@@ -35,6 +35,7 @@ function view(over: Partial<api.Role> = {}, usage: api.RoleUsage = { live: 0, ar
       subagent_policy: "none",
       tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
       permission: "as_rules",
+      skills: [],
       created_at: "2026-09-19T10:00:00Z",
       updated_at: "2026-09-19T10:00:00Z",
       ...over,
@@ -169,6 +170,8 @@ describe("creating and editing a Role", () => {
       // A new Role starts with every kind, as a Role written before tools existed holds.
       tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
       permission: "as_rules",
+      // A new Role names no skill until somebody picks one.
+      skills: [],
     });
     expect("id" in sent).toBe(false);
     expect("opened" in sent).toBe(false);
@@ -481,5 +484,75 @@ describe("the editor's four defects (spec 005, US5)", () => {
     expect(rendered.getByRole("group", { name: "Default mode" })).toBeTruthy();
     expect(rendered.getByRole("group", { name: "Tools" })).toBeTruthy();
     expect(rendered.getByRole("textbox", { name: /^Instructions/ })).toBeTruthy();
+  });
+});
+
+describe("the skills a Role names (spec 038, part A)", () => {
+  function skill(name: string, scope: api.SkillScope): api.Skill {
+    return {
+      name,
+      description: `The ${name} skill.`,
+      folder: scope === "user" ? `/h/.claude/skills/${name}` : `/p/.claude/skills/${name}`,
+      scope,
+      dir: ".claude/skills",
+      read_by: ["claude-code"],
+      files: [],
+      script_count: 0,
+      frontmatter: "",
+      digest: "",
+    };
+  }
+  const found = (skills: api.Skill[]): api.SkillsView => ({
+    discovered: { skills, problems: [], searched: [], project_digest: "", project_whole: true },
+    hosts: [],
+    project_root: "/p",
+    project_key: "/p",
+  });
+
+  it("saving_a_roles_colour_keeps_the_skills_it_names", async () => {
+    // Round 2, A-1: the field is required, so the form sends what it read, a name whose
+    // folder has gone included.
+    vi.spyOn(api, "skillsList").mockResolvedValue(found([skill("pdf", "user")]));
+    vi.mocked(api.roleList).mockResolvedValue([view({ skills: ["pdf", "gone"] })]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    await act(async () => {});
+    fireEvent.change(rendered.getByTestId("role-colour"), { target: { value: "#7C5CFF" } });
+    fireEvent.click(rendered.getByTestId("role-save"));
+    await waitFor(() => expect(api.roleSave).toHaveBeenCalled());
+    expect(vi.mocked(api.roleSave).mock.calls[0]![0].skills).toEqual(["pdf", "gone"]);
+  });
+
+  it("the_picker_offers_the_users_own_skills_and_no_project_skill", async () => {
+    vi.spyOn(api, "skillsList").mockResolvedValue(
+      found([skill("pdf", "user"), skill("review", "user"), skill("deploy", "project")]),
+    );
+    vi.mocked(api.roleList).mockResolvedValue([view({ skills: ["review"] })]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    await act(async () => {});
+    const picker = rendered.getByLabelText("Add a skill") as HTMLSelectElement;
+    const offered = [...picker.options].map((o) => o.value).filter(Boolean);
+    // Yours, and not one already named; never the project's.
+    expect(offered).toEqual(["pdf"]);
+    expect(rendered.getByTestId("role-skills").textContent).toContain(
+      "A project's skills are not offered",
+    );
+    fireEvent.change(picker, { target: { value: "pdf" } });
+    fireEvent.click(rendered.getByRole("button", { name: "Remove review" }));
+    fireEvent.click(rendered.getByTestId("role-save"));
+    await waitFor(() => expect(api.roleSave).toHaveBeenCalled());
+    expect(vi.mocked(api.roleSave).mock.calls[0]![0].skills).toEqual(["pdf"]);
+  });
+
+  it("a_named_skill_not_on_disk_is_drawn_not_found", async () => {
+    vi.spyOn(api, "skillsList").mockResolvedValue(found([skill("pdf", "user")]));
+    vi.mocked(api.roleList).mockResolvedValue([view({ skills: ["pdf", "gone"] })]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    await act(async () => {});
+    const named = within(rendered.getByTestId("role-skills"));
+    expect(named.getByTestId("role-skill-gone").textContent).toContain("not found");
+    expect(named.getByTestId("role-skill-pdf").textContent).not.toContain("not found");
   });
 });

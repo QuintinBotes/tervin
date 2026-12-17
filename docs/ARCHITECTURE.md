@@ -260,7 +260,8 @@ keeps its board handle and the stamp is checked when it opens, every Role read a
 the board-rule cascade, reads the stamp again first in its own transaction and refuses a file a
 later build has migrated since. The column is in the batch with no step yet, for `board_rules`'
 reason: a file an earlier build stamped 5 reads every Role as holding all six, and its first
-Role save adds the column with that default.
+Role save adds the column with that default. A Role also names skills (`roles.skills`, step 10),
+checked at save against Tervin's name rule and never against disk.
 
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
@@ -714,7 +715,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 10 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |

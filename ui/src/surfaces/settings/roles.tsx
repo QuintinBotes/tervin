@@ -36,7 +36,7 @@
  * gives: a sentence composed in a component is one no unit test can put a value into.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
 import { levelWord } from "../../lib/rolelevel";
@@ -118,6 +118,68 @@ function Swatch({ colour }: { colour: string }) {
       className="size-3.5 flex-none rounded-sm border"
       style={{ background: colour }}
     />
+  );
+}
+
+function RoleSkills({ names, onChange }: { names: string[]; onChange: (names: string[]) => void }) {
+  const [found, setFound] = useState<string[] | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  // Discovery reads the files in each folder, so even under StrictMode ask once per form.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    async function read() {
+      try {
+        const { discovered } = await api.skillsList();
+        const yours = discovered.skills.filter((s) => s.scope === "user").map((s) => s.name);
+        setFound([...new Set(yours)].sort());
+      } catch (e) {
+        setUnread(describeError(e));
+      }
+    }
+    void read();
+  }, []);
+
+  const offered = found?.filter((name) => !names.includes(name)) ?? [];
+  return (
+    <div className="flex flex-col gap-1" data-testid="role-skills" role="group" aria-label="Skills">
+      <span className="text-xs font-medium text-muted-foreground">Skills</span>
+      {names.map((name) => (
+        <div key={name} data-testid={`role-skill-${name}`} className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 font-mono break-all">{name}</span>
+          {found && !found.includes(name) && (
+            <span className="text-xs text-muted-foreground">not found</span>
+          )}
+          <SettingsButton
+            variant="ghost"
+            size="band"
+            label={`Remove ${name}`}
+            onClick={() => onChange(names.filter((n) => n !== name))}
+          >
+            Remove
+          </SettingsButton>
+        </div>
+      ))}
+      <select
+        className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        aria-label="Add a skill"
+        value=""
+        disabled={offered.length === 0}
+        onChange={(e) => onChange([...names, e.target.value])}
+      >
+        <option value="" disabled>Add a skill</option>
+        {offered.map((name) => (
+          <option key={name} value={name}>{name}</option>
+        ))}
+      </select>
+      {unread !== null && (
+        <span className="text-xs text-foreground">{t("settings.agentSkills.unread", { reason: unread })}</span>
+      )}
+      <span className="text-xs text-muted-foreground">
+        {t("settings.roleForm.skillsProject")} {t("settings.roleForm.skillsLaunch")}
+      </span>
+    </div>
   );
 }
 
@@ -497,6 +559,12 @@ export function RolesSection() {
                 {ROLE_TOOLS_NOTE}
               </span>
             </div>
+
+            <RoleSkills
+              key={form.editing?.id}
+              names={form.skills}
+              onChange={(skills) => setForm({ ...form, skills })}
+            />
 
             <label className="flex flex-col gap-1">
               <span className="text-xs font-medium text-muted-foreground">Instructions</span>

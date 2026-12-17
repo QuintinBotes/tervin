@@ -796,6 +796,9 @@ pub struct RoleDraft {
     /// How much stricter than the rules this Role's Threads are held. Required, so a caller
     /// that forgot it is refused rather than loosening the Role.
     pub permission: PermissionLevel,
+    /// Required for the same reason as `tools`. An empty list clears the Role's skills,
+    /// while an omitted list says nothing about them.
+    pub skills: Vec<String>,
 }
 
 /// One Task a plan proposed.
@@ -4305,6 +4308,40 @@ fn checked_tools(words: &[String]) -> Result<BTreeSet<ToolKind>> {
     Ok(tools)
 }
 
+/// A Role naming more skills than a host's whole catalogue budget holds is a list nobody
+/// chose by hand. Codex keeps its list to 8,000 characters and a listing is about 100 tokens.
+pub const MAX_ROLE_SKILLS: usize = 32;
+
+fn checked_skills(names: &[String]) -> Result<Vec<String>> {
+    let mut seen = HashSet::new();
+    for name in names {
+        if let Some(rule) = agent_runtime::skills::name_rule(name) {
+            return Err(CommandError::new(
+                "role_skills_refused",
+                format!(
+                    "The skill name {name:?} {rule}. Tervin's name rule is narrower than \
+                     the Agent Skills specification."
+                ),
+            ));
+        }
+        if !seen.insert(name) {
+            return Err(CommandError::new(
+                "role_skills_refused",
+                format!("This Role names the skill {name:?} twice."),
+            ));
+        }
+        if seen.len() > MAX_ROLE_SKILLS {
+            return Err(CommandError::new(
+                "role_skills_refused",
+                format!(
+                    "Adding {name:?} would take this Role over its limit of {MAX_ROLE_SKILLS} skills."
+                ),
+            ));
+        }
+    }
+    Ok(names.to_vec())
+}
+
 /// The glyph a save may write, or the refusal.
 ///
 /// **A new Role must name one of the five, and a Role that has one never loses it.** The
@@ -4425,6 +4462,7 @@ pub fn save_role(
     };
     let glyph = checked_glyph(draft.glyph, existing.as_ref())?;
     let tools = checked_tools(&draft.tools)?;
+    let skills = checked_skills(&draft.skills)?;
 
     let role = Role {
         id: existing
@@ -4447,6 +4485,7 @@ pub fn save_role(
         subagent_policy: draft.subagent_policy.clone(),
         tools,
         permission: draft.permission,
+        skills,
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };

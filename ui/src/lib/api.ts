@@ -6054,6 +6054,8 @@ export interface Role {
   tools: ToolKind[];
   /** Enforced by the host: a launch fixes it on the Thread. */
   permission: PermissionLevel;
+  /** Skill names in the order chosen, even if a folder has since moved. */
+  skills: string[];
   created_at: string;
   updated_at: string;
 }
@@ -6112,6 +6114,8 @@ export interface RoleDraft {
   /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
   tools: ToolKind[];
   permission: PermissionLevel;
+  /** Required because an empty list clears the Role's skill names. */
+  skills: string[];
 }
 
 /**

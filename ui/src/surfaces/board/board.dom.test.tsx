@@ -365,7 +365,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
         role: {
           id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
           default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
-          tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+          tools: ["read"], permission: "as_rules", skills: [], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
       },

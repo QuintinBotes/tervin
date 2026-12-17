@@ -38,7 +38,7 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Nine since spec 014's `memory_notes`, and it is its own number rather than a continuation of
+/// Ten since spec 038's `roles.skills`, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
@@ -55,7 +55,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 
 /// What one numbered step does.
 ///
@@ -246,6 +246,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (6, Upgrade::Shaped(pull_request_step)),
     (8, Upgrade::Shaped(roles_and_limits_step)),
     (9, Upgrade::Shaped(memory_notes_step)),
+    (10, Upgrade::Shaped(roles_skills_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -378,6 +379,11 @@ fn memory_notes_step(conn: &Connection) -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+/// Spec 038 lets a Role name skills. Every Role written before it named none.
+fn roles_skills_step(conn: &Connection) -> Result<()> {
+    add_column_if_missing(conn, "roles", "skills", "TEXT NOT NULL DEFAULT '[]'")
 }
 
 /// Add `column` to `table` unless it is already there.
@@ -1121,6 +1127,7 @@ impl Store {
                 tools           TEXT NOT NULL DEFAULT '["read","edit","shell","web","mcp","subagent"]',
                 -- `PermissionLevel`'s word. Enforced: the launch fixes it on the Thread.
                 permission      TEXT NOT NULL DEFAULT 'as_rules',
+                skills          TEXT NOT NULL DEFAULT '[]',
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL
             );
@@ -2884,6 +2891,7 @@ impl Store {
                 &stored.permission,
                 &mut clash,
             ),
+            skills: take(&role.skills, &opened.skills, &stored.skills, &mut clash),
             created_at: stored.created_at,
             updated_at: role.updated_at,
         };
@@ -4812,8 +4820,8 @@ fn write_role(tx: &rusqlite::Transaction<'_>, role: &Role) -> Result<()> {
     tx.execute(
         "INSERT INTO roles
                 (id, project_root, name, colour, glyph, default_mode, instructions,
-                 handoff_rules, subagent_policy, tools, permission, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?13, ?10, ?11)
+                 handoff_rules, subagent_policy, tools, permission, skills, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?13, ?14, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 project_root = excluded.project_root,
                 name = excluded.name,
@@ -4825,6 +4833,7 @@ fn write_role(tx: &rusqlite::Transaction<'_>, role: &Role) -> Result<()> {
                 subagent_policy = excluded.subagent_policy,
                 tools = excluded.tools,
                 permission = excluded.permission,
+                skills = excluded.skills,
                 updated_at = excluded.updated_at",
         params![
             role.id.as_str(),
@@ -4840,6 +4849,7 @@ fn write_role(tx: &rusqlite::Transaction<'_>, role: &Role) -> Result<()> {
             rfc3339(&role.updated_at),
             serde_json::to_string(&role.tools)?,
             wire(role.permission)?,
+            serde_json::to_string(&role.skills)?,
         ],
     )
     .map_err(|error| {
@@ -4896,6 +4906,7 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
             &id,
             &row.get::<_, String>("permission")?,
         )?,
+        skills: serde_json::from_str::<Vec<String>>(&row.get::<_, String>("skills")?)?,
         created_at: parse_ts(
             "roles",
             "created_at",
@@ -5127,6 +5138,7 @@ mod tests {
             subagent_policy: "none".to_string(),
             tools: ToolKind::ALL.into_iter().collect(),
             permission: PermissionLevel::AsRules,
+            skills: Vec::new(),
             created_at: now,
             updated_at: now,
         }
@@ -8671,6 +8683,89 @@ mod tests {
                 column: "permission",
                 ..
             })
+        ));
+    }
+
+    #[test]
+    fn a_role_keeps_the_skills_it_names_across_a_reopen() {
+        // Spec 038, part A: in the order the person chose them.
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("work.sqlite3");
+        let role = Role {
+            skills: vec!["review".to_string(), "pdf".to_string()],
+            ..a_role("Reviewer")
+        };
+        Store::open(&path)
+            .expect("a fresh board")
+            .save_role(&role)
+            .expect("saved");
+        let reopened = Store::open(&path).expect("the same board again");
+        assert_eq!(
+            reopened
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+                .skills,
+            ["review", "pdf"]
+        );
+    }
+
+    #[test]
+    fn a_board_file_before_the_skills_column_reads_every_role_as_naming_none() {
+        // Step 10 on a file stamped 9: the column arrives empty for every Role there.
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("work.sqlite3");
+        let role = a_role("Coder");
+        Store::open(&path)
+            .expect("a fresh board")
+            .save_role(&role)
+            .expect("saved");
+        {
+            let conn = Connection::open(&path).expect("the board");
+            conn.execute_batch("ALTER TABLE roles DROP COLUMN skills;")
+                .expect("back to the schema-9 shape");
+            conn.pragma_update(None, "user_version", 9)
+                .expect("stamped 9");
+        }
+        let store = Store::open(&path).expect("brought forward");
+        let read = store
+            .role("/proj", &role.id)
+            .expect("a read")
+            .expect("the role");
+        assert!(read.skills.is_empty(), "{:?}", read.skills);
+        assert_eq!(read.tools, role.tools);
+    }
+
+    #[test]
+    fn a_role_edit_that_left_skills_alone_keeps_another_windows_save_of_them() {
+        // #292's merge reaches the new field: an editor that opened the Role before another
+        // window named a skill, and changed only the colour, keeps the skill.
+        let (_dir, store) = store();
+        let opened = a_role("Reviewer");
+        store.save_role(&opened).expect("saved");
+        let named = Role {
+            skills: vec!["pdf".to_string()],
+            ..opened.clone()
+        };
+        store
+            .save_role_over(&named, &opened)
+            .expect("the other window");
+        let recoloured = Role {
+            colour: "#ff0000".to_string(),
+            ..opened.clone()
+        };
+        let merged = store
+            .save_role_over(&recoloured, &opened)
+            .expect("this window");
+        assert_eq!(merged.skills, ["pdf"]);
+        assert_eq!(merged.colour, "#ff0000");
+        let both = Role {
+            skills: vec!["review".to_string()],
+            ..opened.clone()
+        };
+        assert!(matches!(
+            store.save_role_over(&both, &opened),
+            Err(WorkError::RoleChanged)
         ));
     }
 

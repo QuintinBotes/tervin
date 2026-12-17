@@ -400,3 +400,8 @@ skills the host *found*, not used, so it does not raise the capability to `Suppo
 - **T014-2 (P2)**: the Thread's line says a report at the level of the name, and when two
   folders hold it says the host did not say which
   (`a_threads_inspector_lists_skills_its_host_can_load_and_says_how_tervin_knows`).
+- **A-1 (P2)**, an edit sent without `opened` writes every field whole, so it can erase a newer
+  skill list: **pre-existing, not introduced here.** #292 left `opened` optional, and the same
+  draft erases a newer `instructions`, `tools` or colour today; the window always sends
+  `opened`. Left as it is and reported.
+- **A-2**: answered by B-1.
