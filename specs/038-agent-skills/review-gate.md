@@ -421,3 +421,17 @@ skills the host *found*, not used, so it does not raise the capability to `Suppo
   step before `start` (`a_skill_replaced_between_preview_and_launch_is_a_stale_preview`). What is
   left: a folder changed between that last read and the host's own read, which no check here can
   close.
+
+## Diff review findings, 2026-12-17, and what was done
+
+One review of the built diff (`reviews/revisit-diff.md`): NO-GO, two P1 and six P2. Each fix has a test seen failing first.
+
+- **1 (P1) a loose `.gemini/skills/SKILL.md` in the project.** Fixed in b93814c9: a `SKILL.md` directly in a project directory the host reads, at the project or any ancestor up to the repository, shadows every name. `a_root_level_skill_file_in_a_project_directory_the_host_reads_shadows_every_name`.
+- **2 (P1) a personal link into the clone above a nested project.** Fixed in b93814c9 at the launch: a personal skill whose folder or a file resolves inside the repository is not named. `a_users_skill_linked_into_the_repository_above_a_nested_project_is_not_named`. Settings still judges ownership against the opened project, so the picker may offer such a skill; the launch is where it would be named, and refuses it.
+- **3 (P2) a base that differs from the working tree.** Fixed in b93814c9: the checkout check refuses only a name the prompt carries, and says what the base holds and what to do, rather than asking for a preview that would show the same. `an_untracked_project_skill_left_unresolved_in_the_preview_does_not_block_the_launch`, and the base test now asserts the reason.
+- **4 (P2) a pass-through `CLAUDE_CONFIG_DIR`.** Fixed in b93814c9: the check reads the profile's resolved environment, a removal included, and a variable it does not name as inherited. `a_home_moving_variable_passed_through_from_tervins_environment_moves_the_home` (unit test; the helper is new, so it was seen failing only against a stub).
+- **5 (P2) a project folder only another host reads.** Fixed in b93814c9: only a project skill this host reads shadows the name. `a_project_skill_only_another_host_reads_leaves_this_hosts_name_resolved`.
+- **6 (P2) a Thread in a worktree matched to the open project's folders.** Fixed in a52b1c7b: a Thread whose folder is outside the open project is matched only to the user's own skills and says why, and the list is keyed by Thread. `a_thread_outside_the_open_project_is_not_matched_against_its_project_skills`. Reading the Thread's own checkout would need the command to take a Thread; left for when that is wanted.
+- **7 (P2) frontmatter not shown.** Fixed in a52b1c7b: each row has a disclosure with its folder and frontmatter as written. `a_rows_frontmatter_and_folder_are_shown_as_written`.
+- **8 (P2) the last check precedes the checkpoint.** Not fixed. No check closes the window: the host reads the folder after it starts, whenever it loads the skill, so moving the check past the checkpoint narrows a gap that stays open. The digest says what the preview showed, not what the host will read.
+- **P3s.** A failed Thread read is now asked again on the next open (a52b1c7b, `a_failed_read_is_asked_again_on_the_next_open`). A relabelled skill's folder is now shown (finding 7). A Partial listing caused by an entry error still uses the bound's wording: left.
