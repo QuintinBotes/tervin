@@ -169,6 +169,8 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         task_count: held.len(),
         tasks_md,
         text: feature.text,
+        requirement_rows: Vec::new(),
+        trace: Vec::new(),
     })
 }
 

@@ -116,6 +116,7 @@ export function RunsView({
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button variant="outline" onClick={runs.copy}>Copy as Markdown</Button>
+                    <Button variant="outline" onClick={runs.copyStatement}>Copy as in-toto statement</Button>
                     {runs.copying && <span className={MUTED} role="status">Copying the selected trace…</span>}
                   </div>
                   {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}

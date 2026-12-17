@@ -98,6 +98,7 @@ impl Fixture {
 /// A proposed row, with the Role somebody chose on it in the Specs view.
 fn row(title: &str, role: Option<&RoleId>) -> ProposedTask {
     ProposedTask {
+        criteria: Vec::new(),
         title: title.to_string(),
         body: String::new(),
         role_id: role.map(|id| id.as_str().to_string()),
@@ -132,6 +133,7 @@ fn nothing_running() -> HashSet<ThreadId> {
 /// A criterion as the New task sheet sends one.
 fn criterion(text: &str) -> CriterionDraft {
     CriterionDraft {
+        spec_criterion: None,
         id: None,
         text: text.to_string(),
         test_name: None,
@@ -505,12 +507,14 @@ fn a_criterion_that_was_already_met_keeps_the_moment_it_was_met_at() {
         &id,
         &[
             CriterionDraft {
+                spec_criterion: None,
                 id: None,
                 text: "The mirror and the table agree".to_string(),
                 test_name: Some("the_transition_table_is_one_table".to_string()),
                 met: true,
             },
             CriterionDraft {
+                spec_criterion: None,
                 id: None,
                 text: "A refused drop says which statuses were legal".to_string(),
                 test_name: None,
@@ -532,6 +536,7 @@ fn a_criterion_that_was_already_met_keeps_the_moment_it_was_met_at() {
             .criteria
             .iter()
             .map(|row| CriterionDraft {
+                spec_criterion: None,
                 id: Some(row.id.clone()),
                 text: row.text.clone(),
                 test_name: row.test_name.clone(),
@@ -566,6 +571,7 @@ fn a_criterion_that_was_already_met_keeps_the_moment_it_was_met_at() {
         &project,
         &id,
         &[CriterionDraft {
+            spec_criterion: None,
             id: None,
             text: "   ".to_string(),
             test_name: None,
@@ -639,6 +645,7 @@ fn an_archived_card_leaves_the_board_and_keeps_everything_it_recorded() {
         &project,
         &card.task.id,
         &[CriterionDraft {
+            spec_criterion: None,
             id: None,
             text: "It is done".to_string(),
             test_name: None,
@@ -680,11 +687,13 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
 
     let proposed = vec![
         ProposedTask {
+            criteria: Vec::new(),
             title: "Mirror the transition table".to_string(),
             body: "ui/src/lib/board.ts".to_string(),
             role_id: None,
         },
         ProposedTask {
+            criteria: Vec::new(),
             title: "Write the drag".to_string(),
             body: String::new(),
             role_id: None,
@@ -727,6 +736,7 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
         "thr_1@two",
         Some(&approved),
         &[ProposedTask {
+            criteria: Vec::new(),
             title: "Compose the launch".to_string(),
             body: String::new(),
             role_id: None,
@@ -743,6 +753,7 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
         "thr_1@three",
         None,
         &[ProposedTask {
+            criteria: Vec::new(),
             title: "Allocate the port".to_string(),
             body: String::new(),
             role_id: None,
@@ -763,11 +774,13 @@ fn approving_one_plan_twice_files_it_once_and_hands_back_the_cards_it_filed() {
     let (_, project) = f.project("tervin");
     let proposed = vec![
         ProposedTask {
+            criteria: Vec::new(),
             title: "Mirror the transition table".to_string(),
             body: String::new(),
             role_id: None,
         },
         ProposedTask {
+            criteria: Vec::new(),
             title: "Write the drag".to_string(),
             body: String::new(),
             role_id: None,
@@ -807,6 +820,7 @@ fn approving_one_plan_twice_files_it_once_and_hands_back_the_cards_it_filed() {
         proposed[0].clone(),
         proposed[1].clone(),
         ProposedTask {
+            criteria: Vec::new(),
             title: "Re-run the suite".to_string(),
             body: String::new(),
             role_id: None,
@@ -908,11 +922,13 @@ fn a_plan_with_nothing_in_it_or_a_blank_title_in_it_files_no_cards_at_all() {
         None,
         &[
             ProposedTask {
+                criteria: Vec::new(),
                 title: "Mirror the transition table".to_string(),
                 body: String::new(),
                 role_id: None,
             },
             ProposedTask {
+                criteria: Vec::new(),
                 title: "   ".to_string(),
                 body: String::new(),
                 role_id: None,
@@ -966,6 +982,7 @@ fn approving_a_plan_answers_the_plan_gate_that_was_waiting_on_it() {
         "thr_1@gate",
         Some(&spec),
         &[ProposedTask {
+            criteria: Vec::new(),
             title: "Mirror the transition table".to_string(),
             body: String::new(),
             role_id: None,
@@ -1072,6 +1089,7 @@ fn a_card_carries_its_criteria_so_the_board_draws_a_bar_without_a_second_round_t
             &project,
             &card.task.id,
             &[CriterionDraft {
+                spec_criterion: None,
                 id: None,
                 text: format!("criterion {index}"),
                 test_name: None,
@@ -1323,5 +1341,99 @@ fn a_replay_is_answered_even_when_a_role_in_the_stale_request_was_deleted() {
     assert_eq!(
         again.created[0].task.role_id, None,
         "not the cards as they stand"
+    );
+}
+
+// ------------------------------------------------- spec 023 US3: criteria filed with the card
+
+/// A Spec row whose file writes `C1` and `C2`.
+fn spec_writing_c1_and_c2(f: &Fixture, root: &Path, project: &str) -> SpecId {
+    std::fs::create_dir_all(root.join(".tervin/specs")).expect("the specs directory");
+    std::fs::write(
+        root.join(".tervin/specs/traced.md"),
+        "## Requirements\n\n- R1: One.\n\n## Acceptance criteria\n\n\
+         - [ ] C1: First (for: R1)\n- [ ] C2: Second (for: R1)\n",
+    )
+    .expect("the spec file");
+    f.spec(project, "traced", SpecStatus::Clarifying)
+}
+
+fn proposed_with(title: &str, spec_criterion: &str) -> ProposedTask {
+    ProposedTask {
+        criteria: vec![CriterionDraft {
+            spec_criterion: Some(spec_criterion.to_string()),
+            ..criterion("It is proved")
+        }],
+        ..row(title, None)
+    }
+}
+
+#[test]
+fn a_proposed_rows_criteria_are_filed_with_the_card_and_keep_their_spec_criterion() {
+    let f = Fixture::new();
+    let (root, project) = f.project("tervin");
+    let spec = spec_writing_c1_and_c2(&f, &root, &project);
+    let filed = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@trace",
+        Some(&spec),
+        &[proposed_with("Draw the row", "C2")],
+    )
+    .expect("the plan is filed");
+    let criteria = &filed.created[0].criteria;
+    assert_eq!(criteria.len(), 1);
+    assert_eq!(criteria[0].spec_criterion.as_deref(), Some("C2"));
+    assert_eq!(
+        criteria[0].met_at, None,
+        "a card nobody started has met nothing"
+    );
+}
+
+#[test]
+fn a_draft_naming_c9_refuses_the_whole_filing_and_files_no_card() {
+    let f = Fixture::new();
+    let (root, project) = f.project("tervin");
+    let spec = spec_writing_c1_and_c2(&f, &root, &project);
+    let refused = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@bad",
+        Some(&spec),
+        &[proposed_with("Fine", "C1"), proposed_with("Not fine", "C9")],
+    )
+    .expect_err("refused");
+    assert_eq!(refused.message, "This Spec writes no C9");
+    assert!(work::list_tasks(&f.board, &project, &TaskQuery::default())
+        .expect("a listing")
+        .is_empty());
+}
+
+#[test]
+fn a_replayed_filing_keeps_the_first_filings_criteria() {
+    let f = Fixture::new();
+    let (root, project) = f.project("tervin");
+    let spec = spec_writing_c1_and_c2(&f, &root, &project);
+    let first = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@again",
+        Some(&spec),
+        &[proposed_with("Draw the row", "C1")],
+    )
+    .expect("filed");
+    let again = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@again",
+        Some(&spec),
+        &[proposed_with("Draw the row", "C2")],
+    )
+    .expect("replayed");
+    assert!(again.replayed);
+    assert_eq!(again.created[0].task.id, first.created[0].task.id);
+    assert_eq!(
+        again.created[0].criteria[0].spec_criterion.as_deref(),
+        Some("C1")
     );
 }

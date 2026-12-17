@@ -516,6 +516,8 @@ pub struct SpecDetail {
     /// the file could not be read, with `read_problem` saying why.
     pub text: String,
     pub requirements: String,
+    /// The same section a line at a time, with the ids `R1:` gives (spec 023).
+    pub requirement_rows: Vec<tervin_core::work::Requirement>,
     pub criteria: Vec<SpecCriterion>,
     pub questions: Vec<SpecQuestionView>,
     pub constraints: String,
@@ -538,6 +540,9 @@ pub struct SpecDetail {
     pub task_count: usize,
     /// The `tasks.md` of a spec-kit feature that has one. `None` for Tervin's own Specs.
     pub tasks_md: Option<crate::speckit::TasksMd>,
+    /// One row per requirement with an id: the criterion, Task and test hops that exist
+    /// (spec 023 US1), from the same read as `findings`.
+    pub trace: Vec<tervin_work::traceability::TraceRow>,
 }
 
 /// Something validation found, and whether it stands between this Spec and approval.
@@ -550,7 +555,8 @@ pub struct SpecDetail {
 #[derive(Debug, Clone, Serialize)]
 pub struct Finding {
     /// A short stable word the surface can group on: `frontmatter`, `section`,
-    /// `question`, `file`, `identity`.
+    /// `question`, `file`, `identity`, `template`, and `traceability` (spec 023), which
+    /// never blocks approval.
     pub kind: String,
     pub message: String,
     pub blocks_approval: bool,
@@ -700,6 +706,10 @@ pub struct CriterionDraft {
     /// a criterion already met keeps the timestamp it was met at.
     #[serde(default)]
     pub met: bool,
+    /// The id of the Spec criterion it proves (spec 023). Refused unless the Task's Spec
+    /// writes that id.
+    #[serde(default)]
+    pub spec_criterion: Option<String>,
 }
 
 /// One of this project's Roles, and what deleting it would cost.
@@ -805,10 +815,8 @@ pub struct RoleDraft {
 
 /// One Task a plan proposed.
 ///
-/// A title, a body and the Role the person chose for the row. Criteria are named in section
-/// 7's description of the plan gate and are carried by no event in this tree, so a field for
-/// them would be one nothing fills: [`task_criteria_set`] writes criteria once the card
-/// exists.
+/// A title, a body, the Role the person chose for the row, and the criteria it is judged by
+/// (spec 023 US3), filed with the card in one transaction.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposedTask {
@@ -820,6 +828,10 @@ pub struct ProposedTask {
     /// back the cards as they stand and applies no Role.
     #[serde(default)]
     pub role_id: Option<String>,
+    /// Written unmet with the card; each `spec_criterion` is checked against the Spec's file
+    /// first, and one it does not write refuses the whole filing.
+    #[serde(default)]
+    pub criteria: Vec<CriterionDraft>,
 }
 
 /// What approving a plan filed.
@@ -1030,6 +1042,29 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     Ok(text)
 }
 
+/// The same trace as an in-toto v1 Statement (spec 023 US4): the sealed row's hash, and the
+/// Spec's where the row carries one, as subjects, and the trace the Markdown copy fences as
+/// the predicate. No envelope and no key: the ledger is tamper-evident and nothing here
+/// vouches for it, which is what the Runs view says beside the copy.
+pub fn render_run_trace_statement(trace: &Trace) -> Result<String> {
+    let mut subject = vec![serde_json::json!({
+        "name": format!("tervin:run:{}", trace.run.run.id),
+        "digest": { "sha256": trace.run.hash },
+    })];
+    if let Some(spec_hash) = &trace.run.run.spec_hash {
+        subject.push(serde_json::json!({
+            "name": "tervin:spec",
+            "digest": { "sha256": spec_hash },
+        }));
+    }
+    Ok(serde_json::to_string_pretty(&serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": subject,
+        "predicateType": "urn:tervin:run-trace:1",
+        "predicate": trace,
+    }))?)
+}
+
 // ===================================================================== commands
 
 /// Read one bounded page of the machine's ledger, newest sequence first.
@@ -1056,6 +1091,17 @@ pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> 
     blocking(move || {
         let trace = read_run_trace(&store, &tervin_core::RunId::from_external(id))?;
         render_run_trace_markdown(&trace)
+    })
+    .await
+}
+
+/// Copy one trace as an in-toto statement, locally, beside `run_trace_markdown`.
+#[tauri::command]
+pub async fn run_trace_statement(state: State<'_, Arc<AppState>>, id: String) -> Result<String> {
+    let store = state.store.clone();
+    blocking(move || {
+        let trace = read_run_trace(&store, &tervin_core::RunId::from_external(id))?;
+        render_run_trace_statement(&trace)
     })
     .await
 }
@@ -3380,19 +3426,21 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     let parsed = snapshot.parsed();
     let now = chrono::Utc::now();
     let questions = questions_for(board, &spec, &parsed, now)?;
-    let task_count = board
+    let tasks = board
         .tasks(&TaskFilter {
             project_root: Some(spec.project_root.clone()),
             spec_id: Some(spec.id.clone()),
             ..TaskFilter::default()
         })
-        .map_err(|e| CommandError::new("board_unreadable", e))?
-        .len();
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let task_count = tasks.len();
+    let (trace, traced) = trace_rows(board, &tasks, &parsed)?;
 
     let clashing = clashing_slugs(board, &spec, &parsed)?;
     let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
     findings.extend(undrawn_answers(board, &spec, &questions)?);
     findings.extend(differing_answers(&parsed, &questions));
+    findings.extend(traced);
     Ok(SpecDetail {
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what
@@ -3409,7 +3457,107 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         findings,
         task_count,
         tasks_md: None,
+        requirement_rows: parsed.requirement_rows.clone(),
+        trace,
     })
+}
+
+/// A Spec's traceability rows, and the findings read from the same inputs, so a row's `no
+/// criterion` and the finding naming it cannot disagree (spec 023 FR-005). Built from the file
+/// and the board alone: no Warden reader exists yet (019), so no row carries a test answer.
+fn trace_rows(
+    board: &Board,
+    tasks: &[Task],
+    parsed: &block_engine::ParsedSpec,
+) -> Result<(Vec<tervin_work::traceability::TraceRow>, Vec<Finding>)> {
+    let mut linked = Vec::new();
+    for task in tasks {
+        let criteria = board
+            .criteria(&task.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        linked.extend(
+            criteria
+                .into_iter()
+                .filter(|criterion| criterion.spec_criterion.is_some())
+                .map(|criterion| (task.key.clone(), criterion)),
+        );
+    }
+    let rows =
+        tervin_work::traceability::rows(&parsed.requirement_rows, &parsed.criteria, &linked, &[]);
+    Ok((rows, traceability_findings(parsed, &linked)))
+}
+
+/// One finding per traceability fact, none of which blocks approval. Only a file that writes
+/// an `R1:` is held to the convention; a Task link to a criterion the file no longer writes is
+/// reported whatever the file holds, because the board kept it.
+fn traceability_findings(
+    parsed: &block_engine::ParsedSpec,
+    linked: &[(String, Criterion)],
+) -> Vec<Finding> {
+    let finding = |message: String| Finding {
+        kind: "traceability".to_string(),
+        message,
+        blocks_approval: false,
+    };
+    let mut out = Vec::new();
+    let written: Vec<&str> = parsed
+        .requirement_rows
+        .iter()
+        .filter_map(|row| row.id.as_deref())
+        .collect();
+    let mut ids = HashSet::new();
+    let mut counted = Vec::new();
+    for criterion in &parsed.criteria {
+        match &criterion.id {
+            None if !written.is_empty() => out.push(finding(format!(
+                "“{}” has no id, so no Task can name it",
+                criterion.text
+            ))),
+            None => {}
+            Some(id) if !ids.insert(id.as_str()) => {
+                if !written.is_empty() {
+                    out.push(finding(format!(
+                        "Two criteria are both {id}; the second is ignored"
+                    )));
+                }
+            }
+            Some(id) => {
+                counted.push(criterion);
+                if written.is_empty() {
+                    continue;
+                }
+                for named in criterion
+                    .req_refs
+                    .iter()
+                    .filter(|r| !written.contains(&r.as_str()))
+                {
+                    out.push(finding(format!(
+                        "{id} names {named}, which this file does not write"
+                    )));
+                }
+            }
+        }
+    }
+    for requirement in &written {
+        if !counted
+            .iter()
+            .any(|criterion| criterion.req_refs.iter().any(|r| r == requirement))
+        {
+            out.push(finding(format!("{requirement} has no criterion naming it")));
+        }
+    }
+    for (key, criterion) in linked {
+        if let Some(id) = criterion
+            .spec_criterion
+            .as_deref()
+            .filter(|id| !ids.contains(id))
+        {
+            out.push(finding(format!(
+                "Task {key} names {id}, which this file no longer writes"
+            )));
+        }
+    }
+    out
 }
 
 /// The other files in this project whose frontmatter claims this one's id.
@@ -3940,6 +4088,71 @@ fn checked_title(title: &str) -> Result<String> {
 ///
 /// Neither is here and neither is on [`TaskDraft`]: `Store::file` mints the key and
 /// `status_for` decides the status, both inside the transaction that writes the row.
+/// Drafts as the unmet criteria a filing writes, each `spec_criterion` checked first.
+fn new_criteria(
+    board: &Board,
+    project: &str,
+    spec: Option<&SpecId>,
+    drafts: &[CriterionDraft],
+) -> Result<Vec<tervin_work::NewCriterion>> {
+    let links = checked_spec_criteria(board, project, spec, drafts)?;
+    drafts
+        .iter()
+        .zip(links)
+        .map(|(criterion, spec_criterion)| {
+            Ok(tervin_work::NewCriterion {
+                text: checked_criterion(&criterion.text)?,
+                test_name: criterion.test_name.clone(),
+                spec_criterion,
+            })
+        })
+        .collect()
+}
+
+/// Each draft's `spec_criterion`, normalised, or the refusal naming the first the Spec's file
+/// does not write (spec 023 US3). The file is read here, so a link names a criterion that
+/// was in the document when it was made; one removed later is a finding, not a refusal.
+fn checked_spec_criteria(
+    board: &Board,
+    project: &str,
+    spec: Option<&SpecId>,
+    drafts: &[CriterionDraft],
+) -> Result<Vec<Option<String>>> {
+    let links: Vec<Option<String>> = drafts
+        .iter()
+        .map(|draft| {
+            draft
+                .spec_criterion
+                .as_deref()
+                .map(|id| id.trim().to_ascii_uppercase())
+                .filter(|id| !id.is_empty())
+        })
+        .collect();
+    if links.iter().all(Option::is_none) {
+        return Ok(links);
+    }
+    let Some(spec) = spec else {
+        return Err(CommandError::new(
+            "no_spec_for_criterion",
+            "This Task is under no Spec, so none of its criteria can name a Spec criterion.",
+        ));
+    };
+    let (_, snapshot) = open_spec(board, Path::new(project), spec)?;
+    let written: HashSet<String> = snapshot
+        .parsed()
+        .criteria
+        .into_iter()
+        .filter_map(|criterion| criterion.id)
+        .collect();
+    if let Some(missing) = links.iter().flatten().find(|id| !written.contains(*id)) {
+        return Err(CommandError::new(
+            "no_such_spec_criterion",
+            format!("This Spec writes no {missing}"),
+        ));
+    }
+    Ok(links)
+}
+
 fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
     NewCard {
         title,
@@ -4051,17 +4264,8 @@ pub fn file_task(
     criteria: &[CriterionDraft],
 ) -> Result<TaskCard> {
     let title = checked_title(&draft.title)?;
-    let criteria = criteria
-        .iter()
-        .map(|criterion| {
-            Ok(tervin_work::NewCriterion {
-                text: checked_criterion(&criterion.text)?,
-                test_name: criterion.test_name.clone(),
-                spec_criterion: None,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
     let spec = draft.spec_id.as_deref().map(SpecId::from_external);
+    let criteria = new_criteria(board, project, spec.as_ref(), criteria)?;
     let cards = [NewCard {
         criteria,
         ..new_card(title, &draft.body, draft)
@@ -4235,13 +4439,14 @@ pub fn set_task_criteria(
     drafts: &[CriterionDraft],
 ) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
+    let links = checked_spec_criteria(board, project, task.spec_id.as_ref(), drafts)?;
     let existing = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     let now = chrono::Utc::now();
 
     let mut rows = Vec::with_capacity(drafts.len());
-    for draft in drafts {
+    for (draft, spec_criterion) in drafts.iter().zip(links) {
         let text = checked_criterion(&draft.text)?;
         let row_id = draft
             .id
@@ -4260,7 +4465,7 @@ pub fn set_task_criteria(
             text,
             test_name: draft.test_name.clone(),
             met_at,
-            spec_criterion: None,
+            spec_criterion,
         });
     }
 
@@ -4712,9 +4917,11 @@ pub fn approve_plan_gate(
     let cards = tasks
         .iter()
         .map(|proposed| {
-            checked_title(&proposed.title).map(|title| NewCard {
+            let title = checked_title(&proposed.title)?;
+            Ok(NewCard {
                 // Checked by the store inside the filing, and applied only by a new one.
                 role_id: proposed.role_id.clone().map(RoleId::from_external),
+                criteria: new_criteria(board, project, spec_id, &proposed.criteria)?,
                 ..new_card(title, &proposed.body, &blank)
             })
         })

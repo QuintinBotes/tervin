@@ -151,6 +151,8 @@ describe("the Specs hook", () => {
       frontmatter_problem: null,
       findings: [],
       task_count: 0,
+      requirement_rows: [],
+      trace: [],
     };
     vi.spyOn(api, "specList").mockResolvedValue([row]);
     vi.spyOn(api, "specRead").mockResolvedValue(detail);
@@ -289,6 +291,8 @@ function detailOf(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
     frontmatter_problem: null,
     findings: [],
     task_count: 0,
+    requirement_rows: [],
+    trace: [],
     ...over,
   };
 }

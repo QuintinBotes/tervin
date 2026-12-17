@@ -311,12 +311,7 @@ mod tests {
 
     #[test]
     fn a_requirement_without_an_id_has_no_row() {
-        let rows = rows(
-            &[req(None, "Prose"), req(Some("R1"), "One")],
-            &[],
-            &[],
-            &[],
-        );
+        let rows = rows(&[req(None, "Prose"), req(Some("R1"), "One")], &[], &[], &[]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].requirement_id, "R1");
     }

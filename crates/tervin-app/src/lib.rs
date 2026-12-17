@@ -1434,6 +1434,7 @@ pub fn run() -> anyhow::Result<()> {
             work::run_list,
             work::run_trace,
             work::run_trace_markdown,
+            work::run_trace_statement,
             work::pr_compose,
             work::pr_status,
             work::pr_create,

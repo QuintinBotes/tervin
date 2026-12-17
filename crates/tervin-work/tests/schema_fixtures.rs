@@ -262,7 +262,10 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             assert_eq!(criteria.len(), 1, "{name}");
             assert_eq!(criteria[0].spec_criterion.as_deref(), Some("C1"), "{name}");
         } else {
-            assert!(criteria.iter().all(|c| c.spec_criterion.is_none()), "{name}");
+            assert!(
+                criteria.iter().all(|c| c.spec_criterion.is_none()),
+                "{name}"
+            );
         }
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.
         assert_eq!(

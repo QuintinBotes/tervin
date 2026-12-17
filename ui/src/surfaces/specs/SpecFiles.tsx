@@ -39,7 +39,7 @@ import { Empty } from "@/design/tervin/Empty";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import { IssuesSheet } from "./IssuesSheet";
-import { SPEC_STATUS_WORD, type ProposedPlan, type SpecsView } from "./useSpecs";
+import { SPEC_STATUS_WORD, TRACE_EMPTY, traceLine, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 /** The inset a line under a row starts at, to line up with the row's own text. */
 const LINE_INSET = "px-3";
@@ -426,6 +426,26 @@ function SpecDetailPanel({
           ))}
         </div>
       )}
+
+      {/* Spec 023: each hop drawn only where a link exists, the tag the last hop's state. */}
+      <div data-testid="spec-trace" className="flex min-w-0 flex-col gap-2">
+        <div className={`${LABEL} ${LINE_INSET}`}>Traceability</div>
+        {detail.trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY}</p>}
+        {detail.trace.map((row) => {
+          const drawn = traceLine(row);
+          return (
+            <div key={row.requirement_id} data-testid="trace-row" className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}>
+              <Badge variant="outline" className={drawn.met ? "text-success" : "text-muted-foreground"}>
+                {drawn.tag}
+              </Badge>
+              <div className="flex min-w-0 flex-col">
+                <span className="font-mono text-xs whitespace-pre-wrap select-text">{drawn.line}</span>
+                <span className={NOTE}>{drawn.sub}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       {detail.questions.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">

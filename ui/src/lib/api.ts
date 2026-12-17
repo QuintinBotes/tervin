@@ -2093,6 +2093,8 @@ export interface Trace {
 export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
 export const runTrace = (id: string) => invoke<Trace>("run_trace", { id });
 export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdown", { id });
+/** The same trace as an unsigned in-toto v1 Statement (spec 023 US4); copied, never sent. */
+export const runTraceStatement = (id: string) => invoke<string>("run_trace_statement", { id });
 
 /**
  * What a verification pass found.
@@ -5916,7 +5918,7 @@ export interface SpecQuestion {
  * stops nobody, and an unresolved question stops everybody.
  */
 export interface SpecFinding {
-  /** `frontmatter`, `section`, `question`, `file`, `identity`. */
+  /** `frontmatter`, `section`, `question`, `file`, `identity`, `template`, `traceability`. */
   kind: string;
   message: string;
   blocks_approval: boolean;
@@ -5946,6 +5948,31 @@ export interface SpecDetail {
   task_count: number;
   /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
   tasks_md?: TasksMd | null;
+  /** The Requirements section a line at a time, with the ids `R1:` gives (spec 023). */
+  requirement_rows: Requirement[];
+  /** One row per requirement with an id, each hop drawn only where a link exists. */
+  trace: TraceRow[];
+}
+
+/** One requirement line, with the id an `R1:` prefix gave it. */
+export interface Requirement {
+  id: string | null;
+  text: string;
+}
+
+/**
+ * A requirement and the hops a link exists for (spec 023 US1). An empty list is a hop with no
+ * link. `tag` is `Open`, `Met`, or Warden's word for the test's latest execution, which the
+ * host gives only with the execution named in `sub`.
+ */
+export interface TraceRow {
+  requirement_id: string;
+  text: string;
+  criterion_ids: string[];
+  task_keys: string[];
+  test_keys: string[];
+  tag: string;
+  sub: string;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -6746,9 +6773,11 @@ export interface CriterionDraft {
   text: string;
   testName?: string;
   met?: boolean;
+  /** The Spec criterion it proves (spec 023); refused unless the Task's Spec writes it. */
+  specCriterion?: string;
 }
 
-/** One Task a plan proposed, with the Role chosen on its row. Criteria are set after the card exists. */
+/** One Task a plan proposed, with the Role chosen on its row and the criteria filed with it. */
 export interface ProposedTask {
   title: string;
   body?: string;
@@ -6758,6 +6787,8 @@ export interface ProposedTask {
    * applies no Role, so the Specs view says the Roles chosen were not applied.
    */
   roleId?: string;
+  /** Filed unmet with the card; a `specCriterion` the Spec does not write refuses the filing. */
+  criteria?: CriterionDraft[];
 }
 
 /** What approving a plan filed. */
