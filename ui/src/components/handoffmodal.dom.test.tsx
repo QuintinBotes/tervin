@@ -39,6 +39,8 @@ function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
     tokens_estimate: 0,
     over_ceiling_by: null,
     received_from_tervin: null,
+    left_out: [],
+    ask_of_next: "Continue from where it got to.",
     ...over,
   };
 }
@@ -175,6 +177,15 @@ async function press(button: HTMLElement | undefined): Promise<void> {
   });
 }
 
+const ask = () => document.querySelector<HTMLInputElement>('[data-testid="handoff-ask"]');
+const leftOut = () => document.querySelector<HTMLTextAreaElement>('[data-testid="handoff-left-out"]');
+
+async function change(field: HTMLInputElement | HTMLTextAreaElement | null, value: string): Promise<void> {
+  await act(async () => {
+    fireEvent.change(field!, { target: { value } });
+  });
+}
+
 async function type(value: string): Promise<void> {
   await act(async () => {
     fireEvent.change(box()!, { target: { value } });
@@ -207,7 +218,7 @@ describe("the handoff window", () => {
     vi.spyOn(api, "threadHandoff").mockResolvedValue(prepared({ prompt: long, over_ceiling_by: 100 }));
     await openWindow();
     expect(text("handoff-over")).toBe(
-      "over the ceiling by about 100 tokens; refusals, tests, the carried history and what was left out are never cut",
+      "over the ceiling by about 100 tokens; refusals, tests, the carried history, what was left out and the ask of next are never cut",
     );
   });
 
@@ -584,6 +595,10 @@ describe("the handoff window", () => {
       handoff: prepared({ snapshot_id: "b".repeat(32) }),
       from: { id: OTHER, title: "the lexer work" },
       text: "my edits to the other packet",
+      ask: "Continue from where it got to.",
+      askOwn: false,
+      leftOut: "",
+      builtWith: { ask: "Continue from where it got to.", leftOut: "" },
       target: null,
       sending: false,
       problem: null,
@@ -605,5 +620,116 @@ describe("the handoff window", () => {
     expect(send).not.toHaveBeenCalled();
     expect(api.threadStart).not.toHaveBeenCalled();
     expect(api.threadSend).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Spec 028 US3 (T031): the ask of the next agent and what was left out are the person's to set,
+ * and the packet is built again with them, so the box still holds every byte that goes.
+ */
+describe("the ask of next and what was left out", () => {
+  it("the_ask_row_is_prefilled_with_the_proposed_ask", async () => {
+    await openWindow();
+    expect(ask()!.value).toBe("Continue from where it got to.");
+    expect(leftOut()!.value).toBe("");
+  });
+
+  it("a_blank_ask_is_refused_beside_the_press_and_nothing_is_sent", async () => {
+    await openWindow();
+    const asked = vi.mocked(api.threadHandoff).mock.calls.length;
+    await change(ask(), "   ");
+    await press(primary());
+    expect(send).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("Write one instruction for the next agent.");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(vi.mocked(api.threadHandoff).mock.calls.length).toBe(asked);
+  });
+
+  it("a_changed_ask_or_typed_lines_prepare_the_packet_again_and_the_box_shows_it", async () => {
+    await openWindow();
+    const rebuilt = `${PACKET}\n## Left out\n\n- the benches\n\n## Ask of next\n\nRead the test first.\n`;
+    const again = vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({
+        prompt: rebuilt,
+        snapshot_id: "b".repeat(32),
+        bundle: bundle({ ask_of_next: "Read the test first.", left_out: ["the benches"] }),
+      }),
+    );
+    await change(ask(), "Read the test first.");
+    await change(leftOut(), "the benches\n\n");
+    // Until the new packet is back, the press waits for it rather than sending the old one.
+    await press(primary());
+    expect(send).not.toHaveBeenCalled();
+    await waitFor(() => expect(box()!.value).toBe(rebuilt));
+    expect(again).toHaveBeenLastCalledWith(FROM, "Read the test first.", ["the benches"]);
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("b".repeat(32), rebuilt, expect.objectContaining({ kind: "launch" }));
+    // A rebuilt packet is not an edited one.
+    expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();
+  });
+
+  it("an_edited_box_is_never_rebuilt_under_the_person", async () => {
+    await openWindow();
+    await type(`${PACKET}my own words`);
+    expect(ask()!.readOnly).toBe(true);
+    expect(leftOut()!.readOnly).toBe(true);
+    const asked = vi.mocked(api.threadHandoff).mock.calls.length;
+    await change(ask(), "Something else.");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(vi.mocked(api.threadHandoff).mock.calls.length).toBe(asked);
+    expect(box()!.value).toBe(`${PACKET}my own words`);
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("a".repeat(32), `${PACKET}my own words`, expect.anything());
+  });
+
+  it("the_box_is_locked_while_a_change_to_the_ask_is_built_in", async () => {
+    await openWindow();
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({ prompt: `${PACKET}rebuilt`, snapshot_id: "b".repeat(32),
+        bundle: bundle({ ask_of_next: "Review only." }) }),
+    );
+    await change(ask(), "Review only.");
+    // An edit now would lock the ask out of the packet while it still shows on screen.
+    expect(box()!.readOnly).toBe(true);
+    await waitFor(() => expect(box()!.value).toBe(`${PACKET}rebuilt`));
+    expect(box()!.readOnly).toBe(false);
+  });
+
+  it("a_late_rebuild_never_replaces_the_packet_after_its_fields_changed_back_or_a_send", async () => {
+    await openWindow();
+    let late!: (value: api.HandoffResponse) => void;
+    vi.spyOn(api, "threadHandoff").mockReturnValue(new Promise((resolve) => { late = resolve; }));
+    send.mockRejectedValue({ code: "handoff_possibly_sent", message: "The send failed partway." });
+    await change(ask(), "Review only.");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    await change(ask(), "Continue from where it got to.");
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("a".repeat(32), PACKET, expect.anything());
+    await act(async () => {
+      late(prepared({ prompt: "a later packet", snapshot_id: "c".repeat(32) }));
+    });
+    expect(box()!.value).toBe(PACKET);
+    expect(dialog()?.textContent).toContain("This packet is used up.");
+  });
+
+  it("an_untouched_proposed_ask_is_proposed_again_by_the_host", async () => {
+    await openWindow();
+    const again = vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({ prompt: `${PACKET}rebuilt`, snapshot_id: "b".repeat(32),
+        bundle: bundle({ ask_of_next: "Continue the task; check its last edits first." }) }),
+    );
+    await change(leftOut(), "the docs");
+    await waitFor(() => expect(box()!.value).toBe(`${PACKET}rebuilt`));
+    expect(again).toHaveBeenLastCalledWith(FROM, undefined, ["the docs"]);
+    expect(ask()!.value).toBe("Continue the task; check its last edits first.");
+    expect(ask()!.maxLength).toBe(400);
+  });
+
+  it("the_strip_calls_what_tervin_did_not_carry_not_included", async () => {
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({ bundle: bundle({ omissions: ["terminal scrollback"] }) }),
+    );
+    await openWindow();
+    expect(text("briefing-omissions")).toBe("Not included: terminal scrollback.");
   });
 });
