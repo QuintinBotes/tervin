@@ -8921,6 +8921,7 @@ mod tests {
             "collapse-group",
             "expand-group",
             "notify",
+            "set-status",
             // Rated again by the socket, after the person's attach.
             "read-screen",
             // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.

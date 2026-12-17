@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 
 use block_engine::Store;
 use parking_lot::Mutex;
-use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision, Subject};
+use rules_engine::{
+    ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope, Decision, Subject,
+};
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
@@ -280,6 +282,7 @@ pub(super) fn evaluate(
     on_approval: Option<String>,
 ) -> (Decision, Option<Held>) {
     let mut held = None;
+    let mut recorded = true;
     let decision = deps.rules.evaluate_waiting(
         effective,
         kind,
@@ -305,7 +308,7 @@ pub(super) fn evaluate(
                 until,
                 expires_at,
             });
-            audit(
+            recorded = audit(
                 deps,
                 &ctx.actor,
                 effective,
@@ -314,6 +317,23 @@ pub(super) fn evaluate(
             );
         },
     );
+    // A hold whose rows were not written is not put to the person: they would be answering a
+    // request the audit has no record of, or of who asked it.
+    if let (false, Decision::RequireApproval { request }) = (recorded, &decision) {
+        // Registered before the row was tried, and nothing will ever answer it now.
+        deps.asks.holds.abandon(&request.id);
+        let _ = deps.rules.resolve(
+            &request.id,
+            ApprovalOutcome::Deny {
+                reason: Some(crate::recorder::NOT_RECORDED.to_string()),
+            },
+        );
+        let refused = Decision::Deny {
+            reason: crate::recorder::NOT_RECORDED.to_string(),
+            matched_rule: None,
+        };
+        return (refused, None);
+    }
     (decision, held)
 }
 
@@ -675,6 +695,8 @@ mod tests {
                 ..Default::default()
             }),
             screens: Arc::default(),
+            pane_children: Arc::new(|| Ok(Vec::new())),
+            origin: None,
         };
         (deps, writes)
     }

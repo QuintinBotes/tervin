@@ -143,6 +143,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const [termsChanged, setTermsChanged] = useState(false);
   const shown = useRef<{ key: string; prompt: string; tools: string; terms: string } | null>(null);
   const termsView = useRef<HTMLDivElement>(null);
+  const tileNote = useId();
   const promptView = useRef<HTMLPreElement>(null);
   const toolsView = useRef<HTMLParagraphElement>(null);
   const generation = useRef(0);
@@ -250,6 +251,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   };
   const profile = preview?.profiles.find((entry) => entry.id === (draft.profileId ?? preview.profile_id));
   const model = draft.model ?? preview?.model ?? null;
+  const roleId = draft.roleId ?? preview?.role_id ?? "";
   const efforts = effortsFor(profile, model);
   // Which list applies cannot be known before a model is named, and only then is there a
   // sentence to say; a runtime with no levels anywhere draws no row at all.
@@ -320,13 +322,30 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
               // is the route that fills it.
               <p className="text-xs text-muted-foreground">No roles are defined in this project, so this launch records none. Settings → Advanced → Roles defines one.</p>
             ) : (
-              <Picker label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
-                groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({
-                  id: entry.id, label: entry.name, note: [MODE_WORD[entry.default_mode], levelWord(entry.permission)].filter(Boolean).join(" · "),
-                  // A Role written before glyphs were kept is its name alone, never `custom`.
-                  icon: entry.glyph ? <RoleIcon role={entry.glyph} colour={entry.colour} size={14} /> : undefined,
-                })) }]}
-                onChange={(roleId) => change({ roleId })} />
+              <ToggleGroup aria-label="Role" data-slot="role-tiles" value={roleId ? [roleId] : []}
+                className="flex flex-wrap gap-2 w-full"
+                onValueChange={(next) => {
+                  // "" and not undefined: the host reads an absent id as the Task's own Role, "" as none, which the launch records on the Task.
+                  change({ roleId: next[0] ?? "" });
+                }}>
+                {preview.roles.map((entry) => {
+                  const selected = entry.id === roleId;
+                  return <ToggleGroupItem key={entry.id} value={entry.id} aria-label={entry.name} aria-describedby={`${tileNote}-${entry.id}`} data-slot="role-tile"
+                    className="h-11 min-w-[120px] flex-1 justify-start gap-2 border px-2"
+                    style={entry.colour ? {
+                      backgroundColor: `color-mix(in srgb, ${entry.colour} ${selected ? 14 : 8}%, transparent)`,
+                      borderColor: selected ? `color-mix(in srgb, ${entry.colour} 60%, transparent)` : undefined,
+                    } : undefined}>
+                    <span data-slot="role-swatch" aria-hidden className="size-3 flex-none rounded-sm" style={{ backgroundColor: entry.colour }} />
+                    {entry.glyph !== null && <RoleIcon role={entry.glyph} colour={entry.colour} size={14} />}
+                    <span className="flex min-w-0 flex-col text-left">
+                      <span data-slot="role-name" className="overflow-hidden text-xs font-medium text-ellipsis whitespace-nowrap" title={entry.name}>{entry.name}</span>
+                      {/* The tile's description, so a screen reader hears the level beside the name. */}
+                      <span id={`${tileNote}-${entry.id}`} className="overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">{[MODE_WORD[entry.default_mode], levelWord(entry.permission)].filter(Boolean).join(" · ")}</span>
+                    </span>
+                  </ToggleGroupItem>;
+                })}
+              </ToggleGroup>
             )}
             {preview.permission_note && <p className="text-xs text-muted-foreground">{preview.permission_note}</p>}
             {preview.limit_note && <p className="text-xs text-muted-foreground">{preview.limit_note}</p>}

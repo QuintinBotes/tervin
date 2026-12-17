@@ -2292,8 +2292,8 @@ pub mod notify {
         ///
         /// C0 and C1 controls go, because a banner has no use for an escape or a bell
         /// and a stray one renders as a box. The bidi overrides and isolates (U+202A to
-        /// U+202E, U+2066 to U+2069) go, because they let text display in an order other
-        /// than the one it was written in, which is how a program would make its body
+        /// U+202E, U+2066 to U+2069) and the marks (U+061C, U+200E, U+200F) go, because
+        /// they let text display in an order other than the one it was written in, which is how a program would make its body
         /// read as something Tervin said. Line breaks, including U+2028 and U+2029,
         /// become spaces, so a program cannot start a line of its own under Tervin's.
         pub fn clean(text: &str) -> String {
@@ -2317,7 +2317,14 @@ pub mod notify {
                 .map(|c| if c.is_whitespace() { ' ' } else { c })
                 .filter(|c| {
                     !c.is_control()
-                        && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                        && !matches!(
+                            c,
+                            '\u{061C}'
+                                | '\u{200E}'
+                                | '\u{200F}'
+                                | '\u{202A}'..='\u{202E}'
+                                | '\u{2066}'..='\u{2069}'
+                        )
                 })
                 .collect();
             kept.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -3820,10 +3827,16 @@ pub mod scripting {
 
     /// Open a tab, or say why not. `Ok` claims only "handed to the window" — the
     /// same epistemics as the socket's `open-tab` reply.
-    pub type NewTab = Arc<dyn Fn(Option<&str>) -> Result<(), String> + Send + Sync>;
+    ///
+    /// Both take the event's sender as its audit token, `None` where the event carried none,
+    /// for the access mode (spec 040 T031).
+    pub type NewTab = Arc<
+        dyn Fn(Option<&str>, Option<&crate::peer::AuditToken>) -> Result<(), String> + Send + Sync,
+    >;
     /// Ask the window for a workflow's consent surface, or say why not. `Ok` carries
     /// the sentence the script gets back, which claims asking and never opening.
-    pub type RunWorkflow = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+    pub type RunWorkflow =
+        Arc<dyn Fn(&str, Option<&crate::peer::AuditToken>) -> Result<String, String> + Send + Sync>;
 
     /// Everything the handlers need, as closures for [`notify`]'s reason one module
     /// up: the Objective-C below can stay ignorant of `AppState`, and the deciding
@@ -3965,10 +3978,11 @@ pub mod scripting {
         use super::{Deps, Installed};
         use objc2::rc::Retained;
         use objc2::runtime::{AnyClass, AnyObject, Sel};
-        use objc2::{define_class, sel, ClassType, MainThreadMarker};
+        use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker};
         use objc2_app_kit::NSApplication;
         use objc2_foundation::{
-            ns_string, NSArgumentsWrongScriptError, NSBundle, NSInteger, NSScriptCommand, NSString,
+            ns_string, NSAppleEventDescriptor, NSArgumentsWrongScriptError, NSBundle, NSInteger,
+            NSScriptCommand, NSString,
         };
         use std::sync::OnceLock;
 
@@ -3993,6 +4007,29 @@ pub mod scripting {
         /// `NSAppleScriptEnabled` makes an Apple event arrive here at all.
         fn is_bundled() -> bool {
             NSBundle::mainBundle().bundleIdentifier().is_some()
+        }
+
+        /// `keySenderAuditTokenAttr`, `'tokn'`: the sender's audit token, which the kernel
+        /// stamped on the event when it was sent.
+        const SENDER_AUDIT_TOKEN: u32 = u32::from_be_bytes(*b"tokn");
+
+        /// The audit token of the process that sent the command's event, or `None` where the
+        /// event carried none of the right size.
+        fn sender(command: &NSScriptCommand) -> Option<crate::peer::AuditToken> {
+            let event = command.appleEvent()?;
+            // SAFETY: `attributeDescriptorForKeyword:` takes an `AEKeyword` (a `u32`) and
+            // returns a descriptor or nil.
+            let attribute: Option<Retained<NSAppleEventDescriptor>> =
+                unsafe { msg_send![&*event, attributeDescriptorForKeyword: SENDER_AUDIT_TOKEN] };
+            let bytes: [u8; 32] = attribute?.data().to_vec().try_into().ok()?;
+            Some(std::array::from_fn(|i| {
+                u32::from_ne_bytes([
+                    bytes[4 * i],
+                    bytes[4 * i + 1],
+                    bytes[4 * i + 2],
+                    bytes[4 * i + 3],
+                ])
+            }))
         }
 
         /// Refuse the current command, with the number that says which kind of no.
@@ -4058,7 +4095,7 @@ pub mod scripting {
                     },
                 };
 
-                if let Err(reason) = (deps.new_tab)(cwd.as_deref()) {
+                if let Err(reason) = (deps.new_tab)(cwd.as_deref(), sender(self).as_ref()) {
                     refuse(self, REFUSED, &reason);
                 }
                 None
@@ -4101,7 +4138,7 @@ pub mod scripting {
                     }
                 };
 
-                match (deps.run_workflow)(&name) {
+                match (deps.run_workflow)(&name, sender(self).as_ref()) {
                     // The sentence says what was done — asked, not opened — and
                     // it is the command's result so the script can read it back.
                     Ok(sentence) => Some(Retained::into_super(Retained::into_super(

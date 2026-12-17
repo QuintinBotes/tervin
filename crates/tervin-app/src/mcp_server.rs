@@ -716,6 +716,8 @@ fn record(store: &Store, intent: &str, cwd: &str) {
         // actor is recorded as a self-report.
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     };
     if let Err(e) = store.append_run(&run) {
         tracing::warn!("an MCP call could not be recorded in the ledger: {e}");
@@ -1036,6 +1038,8 @@ mod tests {
                 cost_json: None,
                 task_id: None,
                 spec_hash: None,
+                role_id: None,
+                role_name: None,
             })
             .unwrap();
     }

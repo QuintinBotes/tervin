@@ -130,7 +130,7 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
 
       {/* The legend, the view's note and its filter, in one row under the flag row (T037, the
           owner's default for T001): legend left, filter right, at the stock control height. A
-          role is told apart by its glyph and its name, never a hue. */}
+          role is told apart here by its glyph and its name. */}
       <div data-slot="graph-legend" className="flex min-w-0 flex-none items-center gap-3 border-b px-3 py-1">
         {fleet.legend.length > 0 && (
           <ul aria-label={fleet.legendLabel} className="flex flex-none items-center gap-3 text-xs">
@@ -210,7 +210,17 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
               {fleet.inspector.rows.map((row) => (
                 <div key={row.label} className="contents">
                   <dt className="text-muted-foreground">{row.label}</dt>
-                  <dd className={cn(row.absent && "text-muted-foreground")}>{row.value}</dd>
+                  <dd className={cn(row.absent && "text-muted-foreground", row.colour && "flex items-center gap-1.5")}>
+                    {row.colour && (
+                      <span
+                        data-slot="graph-inspector-swatch"
+                        aria-hidden
+                        className="size-2.5 flex-none rounded-full"
+                        style={{ backgroundColor: row.colour }}
+                      />
+                    )}
+                    {row.value}
+                  </dd>
                 </div>
               ))}
             </dl>

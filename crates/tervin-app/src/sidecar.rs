@@ -734,6 +734,8 @@ fn seal(
         cost_json: None,
         task_id: None,
         spec_hash: None,
+        role_id: None,
+        role_name: None,
     };
     if let Err(e) = state.store.append_run(&run) {
         shared.note(&format!(

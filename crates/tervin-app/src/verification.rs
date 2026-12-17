@@ -200,6 +200,8 @@ pub fn approve_and_run(
             cost_json: None,
             task_id: None,
             spec_hash: None,
+            role_id: None,
+            role_name: None,
         };
         let unrecorded = record(&run)
             .err()

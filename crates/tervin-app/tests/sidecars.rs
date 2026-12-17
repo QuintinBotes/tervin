@@ -92,6 +92,14 @@ impl Project {
             root,
             state: AppState::new().expect("could not build application state"),
         };
+        // Most of these speak to the socket without a nonce too, from the test process, which no
+        // pane started; they are about what a verb does once a caller is answered, so the mode is
+        // widened. The default mode is held by its own test below.
+        project
+            .state
+            .store
+            .kv_set(tervin_app::state::ACCESS_MODE_KEY, "same-user")
+            .expect("could not widen the access mode");
         project.write_sidecars(toml);
         *project.state.project_root.lock() = project.root();
         project
@@ -1540,5 +1548,53 @@ fn a_held_start_is_not_offered_again_and_says_where_to_answer() {
         "{:?}",
         row.unmet
     );
+    project.reap();
+}
+
+// Spec 040 T033 with spec 041 T010/T012: the access mode's fourth origin.
+
+#[test]
+fn a_sidecar_passes_the_default_access_mode_by_its_nonce_and_the_audit_says_so() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    project
+        .state
+        .store
+        .kv_delete(tervin_app::state::ACCESS_MODE_KEY)
+        .expect("could not restore the default mode");
+    let (pane, output) = project.open_shell();
+    let (nonce, mut client) = project.speaking();
+
+    // The same caller, without the nonce: the test process is no pane's program, so it is refused.
+    let bare = client.call(json!({ "verb": "list-panes" }));
+    assert_eq!(bare["ok"], json!(false), "{bare}");
+
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane, "text": "echo admitted-by-nonce",
+        "submit": true, "nonce": nonce,
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    until("the line to reach the pane", || {
+        output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains("admitted-by-nonce")
+    });
+    let rows = project
+        .state
+        .store
+        .recent_audit(50)
+        .expect("could not read the audit table");
+    let requested = rows
+        .iter()
+        .find(|r| r.action == "echo admitted-by-nonce" && r.phase == "requested")
+        .expect("a requested row");
+    assert_eq!(requested.actor, "sidecar “speaks”");
+    let origin = requested.detail.as_deref().unwrap_or_default();
+    assert!(origin.contains("started by Tervin as sidecar “speaks”"), "{origin}");
+
+    // A nonce that is not live is refused before any walk, never read as a self-report.
+    let dead = client.call(json!({ "verb": "list-panes", "nonce": "0".repeat(64) }));
+    assert!(dead["error"].as_str().unwrap_or_default().contains("nonce"), "{dead}");
     project.reap();
 }

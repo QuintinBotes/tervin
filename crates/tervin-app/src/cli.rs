@@ -92,6 +92,8 @@ pub const VERB_COLLAPSE_GROUP: &str = "collapse-group";
 pub const VERB_EXPAND_GROUP: &str = "expand-group";
 /// A notice on a pane, through the path a program's OSC 777 takes (#558).
 pub const VERB_NOTIFY: &str = "notify";
+/// A line of status on a pane's header, in the tool's words and under its name (spec 040 T017).
+pub const VERB_SET_STATUS: &str = "set-status";
 
 /// What this surface offers and what is off (#560), and the stream of what happened (#559).
 pub const VERB_CAPABILITIES: &str = "capabilities";
@@ -100,6 +102,38 @@ pub const VERB_WATCH: &str = "watch";
 /// Only a sidecar holding the nonce of its current launch can use these (spec 041).
 pub const VERB_CONTRIBUTE: &str = "contribute";
 pub const VERB_READ_FORM: &str = "read-form";
+
+/// The `ctl` verbs that only answer: nothing they do reaches a pane, the window or a request.
+/// Every other verb in [`CTL`] acts, and `disclosure` names those (spec 040 FR-009), so a verb
+/// added to the table reads as acting until it is named here.
+pub const CTL_READING: &[&str] = &[
+    VERB_LIST_PANES,
+    VERB_READ_BLOCK,
+    VERB_WAIT_BLOCK,
+    VERB_LIST_BLOCKS,
+    VERB_READ_SCREEN,
+    VERB_TRY_COMMAND,
+    VERB_LIST_THREADS,
+    VERB_READ_THREAD,
+    VERB_READ_PLAN,
+    VERB_LIST_RUNS,
+    VERB_DISCLOSURE,
+    VERB_LIST_APPROVALS,
+    VERB_REQUEST_STATUS,
+    VERB_CAPABILITIES,
+    VERB_WATCH,
+    // A sidecar reading the answer to its own form; `contribute` draws in the window, so it acts.
+    VERB_READ_FORM,
+];
+
+/// The `ctl` verbs that act, in the table's order: [`CTL`] less [`CTL_READING`].
+pub fn ctl_acting() -> Vec<&'static str> {
+    CTL.verbs
+        .iter()
+        .map(|verb| verb.verb)
+        .filter(|verb| !CTL_READING.contains(verb))
+        .collect()
+}
 
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
@@ -591,6 +625,24 @@ pub static CTL: WordSpec = WordSpec {
                 "raise a notice on a pane, titled with the name of the external tool, on the \
                        notice rail and as a banner only if your switch for program \
                        notifications is on, exactly as OSC 777 from a program is",
+        },
+        VerbSpec {
+            verb: VERB_SET_STATUS,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane whose header shows it",
+                grammar: "an id exactly as list-panes prints it; TERVIN_PANE when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<text>",
+                required: true,
+            }],
+            sentence:
+                "show one line of status on the header of a pane, as reported by the external \
+                       tool, cleaned of control and bidi characters and cut at 80 characters; \
+                       an empty text takes it away; it changes no Thread",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
@@ -1765,6 +1817,7 @@ mod tests {
                 VERB_COLLAPSE_GROUP,
                 VERB_EXPAND_GROUP,
                 VERB_NOTIFY,
+                VERB_SET_STATUS,
                 VERB_CAPABILITIES,
                 VERB_WATCH,
                 VERB_CONTRIBUTE,

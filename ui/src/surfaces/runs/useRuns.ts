@@ -179,7 +179,7 @@ export function useRuns() {
       gate: GATE_LABEL[run.gate],
       // Unknown, not "no", for a gate this build cannot read.
       enforceable: run.gate === "unreadable" ? null : gateWasEnforceable(run.gate),
-      started: run.started_at, duration: duration(run), task: run.task_id,
+      started: run.started_at, duration: duration(run), task: run.task_id, role: run.role_name,
       selected: run.id === selectedId, select: () => { void select(run.id); },
     })),
     count: `${runs.length} rows read, newest first${runs.length === PAGE_SIZE ? "; this page reached its limit, so more may remain" : ""}.`,

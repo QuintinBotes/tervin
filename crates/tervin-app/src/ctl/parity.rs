@@ -239,6 +239,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("read-form <form-id> (only the sidecar that asked)"),
     },
     Row {
+        person: "Read a program's status on its pane's header",
+        actions: &[],
+        agent: Agent::Verb("set-status"),
+    },
+    Row {
         person: "Send what is typed to every pane in the tab",
         actions: &["input.broadcast"],
         agent: Agent::Refused(

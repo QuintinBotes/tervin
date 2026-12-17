@@ -13,6 +13,7 @@ function run(id: string, seq: number): SealedRun {
     started_at: "2026-09-18T09:00:00Z", ended_at: "2026-09-18T09:01:00Z",
     exit_code: 0, outcome: "ok", gate: "observed", thread_id: `thread-${id}`,
     block_id: `block-${id}`, cost_json: null, task_id: null, spec_hash: null,
+    role_id: null, role_name: null,
     hash: "a".repeat(64), prev_hash: "0".repeat(64),
   };
 }
@@ -105,6 +106,28 @@ describe("Runs and the observed trace", () => {
     const view = await show();
     expect(view.getByText("intent alpha").closest("tr")!.textContent).toContain("Task task-alpha");
     expect(view.getByText("intent beta").closest("tr")!.textContent).not.toContain("task-alpha");
+  });
+
+  it("a_run_row_names_the_role_it_was_launched_under", async () => {
+    // Spec 005 T028: the sealed `role_name`, beside the Run's id; nothing where none was recorded.
+    listing = () => [{ ...run("alpha", 2), role_id: "role_t", role_name: "tester" }, run("beta", 1)];
+    const view = await show();
+    const launched = view.getByText("intent alpha").closest("tr")!;
+    expect(launched.querySelector('[data-slot="run-role"]')!.textContent).toBe("tester");
+    expect(launched.textContent).toContain("alphatester");
+    expect(view.getByText("intent beta").closest("tr")!.querySelector('[data-slot="run-role"]')).toBeNull();
+  });
+
+  it("a_run_with_a_role_names_it_and_an_older_one_says_none_was_recorded", async () => {
+    traces.alpha = { ...trace("alpha", 2), run: { ...run("alpha", 2), role_id: "role_t", role_name: "tester" } };
+    const view = await show();
+    await select(view);
+    const named = view.getByTestId("run-trace").textContent!;
+    expect(named).toContain("Roletester");
+    expect(named).not.toContain("No Role was recorded on this Run.");
+    await select(view, "beta");
+    await view.findByText("command beta");
+    expect(view.getByTestId("run-trace").textContent).toContain("No Role was recorded on this Run.");
   });
 
   it("calls_an_uninterceptable_permission_observed_even_when_its_risk_says_enforceable", async () => {
@@ -286,7 +309,7 @@ describe("Runs and the observed trace", () => {
     expect(content).toContain("1000 stored event rows read");
     expect(content).toContain("999 could not be decoded");
     expect(content).toContain("The read reached its limit; more Thread events may remain.");
-    expect(content).toContain("Role was not recorded on this Run; phase 5 adds role presentation.");
+    expect(content).toContain("No Role was recorded on this Run.");
     expect(content).toContain("Task linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.");
     expect(content).toContain("Spec linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.");
     expect(content).toContain("Cost was not recorded; phase 4 adds the cost basis.");

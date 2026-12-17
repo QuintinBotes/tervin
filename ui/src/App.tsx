@@ -853,6 +853,11 @@ export default function App() {
         const s = store();
         const tab = s.tabs.find((each) => each.root && listPanes(each.root).includes(paneId));
         if (!tab) return;
+        // A status is not something done to the person's window, so it raises no notice.
+        if (p.verb === "set-status") {
+          s.setExternalStatus(paneId, p.actor, p.name ?? "");
+          return;
+        }
         if (p.verb === "focus-pane" || p.verb === "focus-tab") {
           s.setActiveTab(tab.id);
           if (p.verb === "focus-pane") s.setActivePane(paneId);

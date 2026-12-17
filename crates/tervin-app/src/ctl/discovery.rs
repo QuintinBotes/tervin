@@ -126,6 +126,11 @@ const LIMITS: &[(&str, &str)] = &[
         "read-form",
         "Only the nonce of the launch that asked for the form can read its answer.",
     ),
+    (
+        "set-status",
+        "One line per pane, cut at 80 characters and drawn under your tool's name; it is \
+         not a Thread's status and changes nothing the person decides.",
+    ),
 ];
 
 /// The `capabilities` answer: every `tervin ctl` verb, whether it is answered now and why

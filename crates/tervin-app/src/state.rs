@@ -892,6 +892,33 @@ impl Terminals {
         }
     }
 
+    /// Every live pane's child as it was recorded at spawn, or `None` where it could not be read:
+    /// what the control socket's access check walks a caller's parent chain to.
+    ///
+    /// A daemon is asked on a connection of its own, so a slow answer that ends that connection
+    /// leaves the one carrying the panes' bytes alone.
+    pub fn pane_children(&self) -> Result<Vec<crate::peer::PaneChild>, String> {
+        match self {
+            Self::InProcess { registry, .. } => Ok(registry
+                .pane_ids()
+                .into_iter()
+                .filter_map(|id| registry.get(&id).map(|session| (id, session)))
+                .filter(|(_, session)| session.is_alive())
+                .map(|(id, session)| (id.to_string(), session.child_process()))
+                .collect()),
+            Self::Daemon(daemon) => DaemonClient::connect(&daemon.socket)
+                .and_then(|client| client.list())
+                .map(|panes| {
+                    panes
+                        .into_iter()
+                        .filter(|pane| pane.alive)
+                        .map(|pane| (pane.pane_id.to_string(), pane.child))
+                        .collect()
+                })
+                .map_err(|e| format!("Tervin's daemon did not list its panes: {e}")),
+        }
+    }
+
     /// Be told whenever this window loses its connection to the daemon.
     ///
     /// A no-op for the in-process arm, and not because it is unimplemented there: a
@@ -2792,6 +2819,12 @@ pub const TRIGGERS_KEY: &str = "triggers.global";
 /// state is the one that must never be reached by accident.
 pub const CTL_KEY: &str = "ctl.enabled";
 
+/// Who the external control surface answers (spec 040 Part A): `same-user` for any program
+/// running as this user, and anything else, an absent row included, for only programs started
+/// in one of Tervin's panes. Read on every request, so the narrow mode is what a failed read
+/// gives too. See [`crate::ctl::Mode`].
+pub const ACCESS_MODE_KEY: &str = "ctl.mode";
+
 /// One trigger match that asked to run something, as [`AppState::match_refusal`] checks it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchedTrigger {
@@ -3811,6 +3844,11 @@ impl Holds {
     /// Forget `id` without answering it, for a request answered somewhere that wakes nothing.
     pub fn abandon(&self, id: &RequestId) {
         self.waiting.lock().remove(id);
+    }
+
+    /// How many requests are registered here, answered or not: what a leak would grow.
+    pub fn entries(&self) -> usize {
+        self.waiting.lock().len()
     }
 
     /// How many agents are blocked on a person right now.

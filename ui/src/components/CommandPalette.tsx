@@ -710,6 +710,24 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.setSurface("agents");
       },
     });
+    // One row per Thread this window holds, hinted with the Role its launch recorded (spec 005
+    // T023): the record's name, never a stand-in, so a Thread with none has no hint.
+    for (const thread of Object.values(s.threads)) {
+      out.push({
+        id: `thread.open.${thread.id}`,
+        label: `Open Thread, ${thread.title}`,
+        category: "Agents",
+        hint: thread.role?.name,
+        run: () => {
+          // As the Agents row's own press: a row read back from the database has no events
+          // until it is opened, and a Role filter that leaves this Thread out would hide it.
+          if (thread.storedOnly) void s.openStoredThread(thread.id).catch((error) => s.pushNotice(describeError(error)));
+          else s.setActiveThread(thread.id);
+          if (s.agentsRoleFilter && s.agentsRoleFilter.id !== thread.role?.id) s.setAgentsRoleFilter(null);
+          s.setSurface("agents");
+        },
+      });
+    }
     // One entry per named terminal, so opening a profile is a search rather than a
     // trip through Settings. Nothing is added when the user has none.
     for (const profile of s.terminalProfiles?.profiles ?? []) {

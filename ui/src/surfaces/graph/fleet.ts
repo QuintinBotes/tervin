@@ -8,8 +8,8 @@
  * **Nothing is joined unless a record names both ends.** A Thread is under a Task only where a
  * sealed Run carries both ids: `Task.thread_id` holds only the current Thread, a relaunch
  * overwrites it and a Send back clears it, so it is not a record of what was launched from
- * where. A Role is named and given its glyph and never its colour, because the theme has no
- * role hues (`design/tervin/roles.tsx`).
+ * where. A Role is named, given its glyph, and filled in its own colour, the one its author
+ * chose (spec 005 T029); the theme still has no role hues, and the name is always drawn.
  */
 
 import type * as api from "../../lib/api";
@@ -377,6 +377,7 @@ function foldRoles(
       // Named by its role and its count, "Coder: 2 agents", which the caption already is.
       role: role.name,
       glyph: role.glyph ?? undefined,
+      colour: role.colour || undefined,
       caption: [t("graph.role.agents", { n: mine.length }), waiting > 0 && t("graph.role.waiting", { n: waiting })]
         .filter(Boolean)
         .join(" · "),
@@ -487,6 +488,7 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
     // record (spec 005), so a Role re-drawn or deleted since leaves the node as launched.
     role: thread.role?.name,
     glyph: thread.role?.glyph ?? undefined,
+    colour: thread.role?.colour || undefined,
     // The Threads view captions a Thread with how long it has run and in what state (D:1090),
     // and names it by its title; Trace's column head is its title.
     ...(view === "threads"
@@ -551,6 +553,8 @@ export interface InspectorRow {
   value: string;
   /** Drawn in the muted ink: nothing reported it, which is not the same as a value. */
   absent?: boolean;
+  /** A swatch beside the value in this colour: the Role row's, in the Role's own (T029). */
+  colour?: string;
 }
 
 /** A row whose value nothing reported: the sentence, in the muted ink. */
@@ -643,7 +647,7 @@ function recordRows(
     { label: t("graph.inspector.runtime"), value: thread.runtimeId },
     { label: t("graph.inspector.state"), value: thread.state.replace(/_/g, " ") },
     thread.role
-      ? { label: t("graph.inspector.role"), value: thread.role.name }
+      ? { label: t("graph.inspector.role"), value: thread.role.name, colour: thread.role.colour || undefined }
       : { label: t("graph.inspector.role"), value: t("graph.inspector.role.none"), absent: true },
     task
       ? { label: t("graph.inspector.task"), value: task }
