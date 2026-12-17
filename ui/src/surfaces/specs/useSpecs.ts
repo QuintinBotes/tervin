@@ -65,6 +65,32 @@ export function specsHeader(
   return { title: thread?.title ?? "Specs", line: provenance };
 }
 
+/** What the Traceability panel draws when no requirement carries an id (spec 023). */
+export const TRACE_EMPTY =
+  "No requirement in this file carries an id. Write `R1:` before a requirement and `(for: R1)` on the criterion that proves it.";
+
+/**
+ * One Traceability row as drawn: the hops, the tag and the sub (spec 023 US1).
+ *
+ * A Warden word is drawn only beside the execution that observed it; without one in the sub
+ * the row is `Open`, because a word nothing observed is the claim this panel exists to refuse.
+ */
+export function traceLine(row: api.TraceRow): { line: string; tag: string; sub: string; met: boolean } {
+  const hop = (items: string[], none: string) => (items.length > 0 ? items.join(", ") : none);
+  const observed = row.tag === "Open" || row.tag === "Met" || row.sub.startsWith("per warden ingest ");
+  return {
+    line: [
+      `${row.requirement_id} ${row.text}`,
+      hop(row.criterion_ids, "no criterion"),
+      row.task_keys.length > 0 ? `Task ${row.task_keys.join(", ")}` : "no Task",
+      hop(row.test_keys, "not written"),
+    ].join("  ->  "),
+    tag: observed ? row.tag : "Open",
+    sub: row.sub,
+    met: observed && row.tag === "Met",
+  };
+}
+
 /**
  * One proposed plan: what it is, and the Tasks it would file.
  *

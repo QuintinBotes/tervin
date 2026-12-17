@@ -174,6 +174,12 @@ BoardCard { id, spec_id, column: backlog|in_progress|review,
 
 This mirrors Forge's existing `forge_spec`, `forge_coordinator`, and `forge_board` package boundaries, with `Thread` as the client-side projection of a Forge agent run bridged through Tervin's existing local Thread concept.
 ## 9. API Contract Sketch
+
+> **Retired (spec 023, FR-010).** These paths are not SCF's: its real routes, envelope and
+> auth are cited in `specs/042-forge-connected/spec.md`, which is where Tervin reads SCF when
+> it is connected. What Tervin took from SCF's designs without connecting to it (traceability,
+> the unsigned in-toto statement) is `specs/023-forge/spec.md`. The sketch is kept as written.
+
 ```
 POST /api/runs
   body: { spec_id, role, model, isolation, require_approval }

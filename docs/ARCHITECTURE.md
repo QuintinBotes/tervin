@@ -193,7 +193,9 @@ goes.
 
 `tervin-core/src/work.rs` is the vocabulary phase 3's work model compiles against: `SpecId`,
 `TaskId` and `RoleId`, prefixed ids in the shape `ids.rs` already uses; `SpecStatus`;
-`ExecutionMode`; `Isolation`; `GateKind`; `Verdict`. `TaskId` is the plain name because phase 3
+`ExecutionMode`; `Isolation`; `GateKind`; `Verdict`; and `SpecCriterion` and `Requirement`, a
+Spec file's criterion and requirement lines with the ids spec 023's `C1:` and `R1:` give them, here
+because `tervin-work` builds the traceability rows from them and reads no other crate. `TaskId` is the plain name because phase 3
 retired the terminal surface that noun used to belong to; the progress row a background walk or
 a retention prune leaves in the window kept the name `BackgroundTaskId` in `ids.rs`, and it is a
 different thing before it is a different word, durable and moved through a legal-transition
@@ -258,6 +260,14 @@ without it gains it when the stamp rises to 6. Settings, Advanced, Board rules r
 `board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
+
+`traceability.rs` is spec 023's rows, one per requirement with an id: the criteria whose
+`(for: R1)` names it, the Tasks whose criterion's `spec_criterion` names one of those, and the
+tests those criteria name. It is pure, so the Specs panel and the findings read one answer. The
+tag is `Open` unless every hop has a link and either a person recorded every linked Task
+criterion met (`Met`, the sub naming `task_criteria_set` and the date) or Warden answered for the
+test with an execution id (019's word). SCF's `satisfied`, which counts a planned test path as
+proof, is not ported.
 
 `findings.rs` is spec 043's one findings shape, `tervin.findings/v1`, as a pure reader of what an
 outside reviewer printed. Three shapes existed and disagreed (stack-partner's, review-voice's
@@ -564,7 +574,9 @@ Three tables of section 8.3 are absent, and the absence is the point. `identity`
 since team sign-in is not built, and a table with no reader looks like a feature that exists;
 `knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text is a
 file of its own. `integrations` and `notifications` arrived with spec 015 at schema 12: what each
-connector's last test observed, and every notification sent off this machine. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+connector's last test observed, and every notification sent off this machine. Schema 13 is
+spec 023's `task_criteria.spec_criterion`: the id of the Spec criterion a Task criterion proves,
+empty on every criterion written before it, because nobody linked those. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -764,7 +776,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 12 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 13 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |

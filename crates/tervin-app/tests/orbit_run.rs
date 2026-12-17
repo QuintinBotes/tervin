@@ -297,6 +297,7 @@ fn criterion(task: &TaskId, id: &str, text: &str) -> Criterion {
         text: text.into(),
         test_name: None,
         met_at: None,
+        spec_criterion: None,
     }
 }
 
