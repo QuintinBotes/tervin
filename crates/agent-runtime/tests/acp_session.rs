@@ -1287,6 +1287,46 @@ async fn an_option_id_two_options_share_is_never_selected() {
 }
 
 #[tokio::test]
+async fn options_sharing_an_id_are_answered_only_by_a_refusal_and_never_held_for_a_person() {
+    // Build review P2: found after the decision, an allowance was already recorded and a
+    // person could be asked. Any two options sharing an id, the chosen one's or not, make
+    // the request one only a refusal answers, decided before anyone is asked.
+    let options = serde_json::json!([
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+        {"optionId": "no", "name": "Always reject", "kind": "reject_always"},
+    ]);
+    let answering = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RulesWithNobodyHome {
+        rules: rules_engine::RulesEngine::new(),
+        answering: Arc::clone(&answering),
+    });
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter.clone()).await
+    else {
+        return;
+    };
+    assert_eq!(
+        answering.lock().unwrap().as_slice(),
+        [tervin_core::Answering::RefuseOnly]
+    );
+    assert!(
+        arbiter.rules.pending_requests().is_empty(),
+        "it was held for a person"
+    );
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        !said.contains("OPTION=once") && !said.contains("OPTION=no"),
+        "{said}"
+    );
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted);
+    assert!(
+        reason.contains("under an id another option shares"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
 async fn the_filesystem_capability_is_confined_to_the_project() {
     let fixture = Fixture::new();
     let root = fixture.root();

@@ -5289,7 +5289,8 @@ pub fn tool_line(
         {
             format!(
                 "Codex runs in its read-only sandbox for this Role, and Tervin refuses each \
-                 command it asks to run outside it. {not_launched}"
+                 command it asks to run outside it. What the sandbox allows, and MCP tools \
+                 configured outside it, are not checked against the Role. {not_launched}"
             )
         }
         "codex" => format!(
@@ -5333,13 +5334,13 @@ fn allowed_tools(args: &[String]) -> Vec<String> {
     let mut tools = Vec::new();
     let mut taking = false;
     for arg in args {
-        let value = if let Some((flag, value)) = arg.split_once('=') {
+        // Only a flag's own `=`: a value such as `Bash(echo MODE=test)` carries one too.
+        let joined = arg
+            .strip_prefix("--allowed-tools=")
+            .or_else(|| arg.strip_prefix("--allowedTools="));
+        let value = if let Some(value) = joined {
             taking = false;
-            if flag == "--allowed-tools" || flag == "--allowedTools" {
-                value
-            } else {
-                continue;
-            }
+            value
         } else if arg == "--allowed-tools" || arg == "--allowedTools" {
             taking = true;
             continue;
@@ -7059,6 +7060,14 @@ mod tests {
             "{}",
             read_only.line
         );
+        // Build review P2: the paths the Role does not reach are said on this branch too.
+        assert!(
+            read_only
+                .line
+                .contains("MCP tools configured outside it, are not checked"),
+            "{}",
+            read_only.line
+        );
         let exec = tool_line(Some(&reviewer), &tool_profile("codex", Some("exec"), &[]));
         assert!(
             exec.line.contains(
@@ -7124,6 +7133,20 @@ mod tests {
         assert!(line.contains("This profile passes --allowed-tools Edit, which the Reviewer role does not hold; Tervin also passes it as disallowed, and its hook refuses it."), "{line}");
         assert!(line.contains("This profile passes --allowed-tools mcp__x__write, which the Reviewer role does not hold; Tervin's hook refuses it when Claude Code calls it."), "{line}");
         assert!(!line.contains("Bash(git *), which"), "{line}");
+        // Build review P3: an `=` inside a value is not the flag's own `=`.
+        let line = tool_line(
+            Some(&reviewer),
+            &tool_profile(
+                "claude-code",
+                None,
+                &["--allowed-tools", "Bash(echo MODE=test)", "Edit"],
+            ),
+        )
+        .line;
+        assert!(
+            line.contains("passes --allowed-tools Edit, which"),
+            "{line}"
+        );
     }
 
     #[cfg(unix)]

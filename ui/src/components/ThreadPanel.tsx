@@ -2509,7 +2509,9 @@ function PreparedBriefing({
 
       {refusals.length > 0 && (
         <div className="flex min-w-0 flex-col gap-0.5" data-testid="briefing-refusals">
-          <div className={META}>{t("thread.briefing.refusals", { n: refusals.length })}</div>
+          <div className={META}>
+            {t(refusals.some((r) => r.by === "role") ? "thread.briefing.refusalsRefused" : "thread.briefing.refusals", { n: refusals.length })}
+          </div>
           {shown.map((refusal, i) => (
             // The index, because the same action can be refused twice and two rows with
             // one key is one row drawn. The list is fixed for the life of a prepared

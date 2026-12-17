@@ -3312,6 +3312,35 @@ fn a_role_tightened_after_the_preview_is_a_stale_preview() {
     assert_eq!(refused.err().expect("a refusal").code, "stale_preview");
 }
 
+#[test]
+fn a_role_whose_tools_narrowed_after_the_preview_is_a_stale_preview() {
+    // Build review P2: the launch holds the tools the preview showed, so a kind taken away
+    // since would be held as still allowed. Narrowed is a change, as a tightened level is.
+    use tervin_core::PermissionLevel::AsRules;
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, AsRules);
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut narrowed = f.board.role(&project, &id.into()).unwrap().unwrap();
+    narrowed.tools.remove(&tervin_core::ToolKind::Edit);
+    f.board.save_role(&narrowed).unwrap();
+
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), _> { panic!("an agent was started") },
+    );
+    assert_eq!(refused.err().expect("a refusal").code, "stale_preview");
+}
+
 const ROLE_TAIL: &str = "\nRole instructions (verbatim, to the end of this prompt):\n";
 
 #[test]

@@ -1210,6 +1210,9 @@ export const STRINGS = {
     "Test runs: {observed} observed by Tervin, {reported} as the agent reported them, {foreign} run by another tool and carried in its packet.",
   "thread.briefing.refusals":
     "{n, plural, one {One action was stopped, and it travels with the briefing:} other {# actions were stopped, and they travel with the briefing:}}",
+  // With a Role's refusal among them, which on Claude's hook may not have stopped anything.
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {One action was refused, and it travels with the briefing:} other {# actions were refused, and they travel with the briefing:}}",
   "thread.briefing.refusalTo": ", to {who} before this Thread",
   "thread.briefing.undrawn": "{n} more, listed in the briefing below.",
   "thread.briefing.notPredictive":

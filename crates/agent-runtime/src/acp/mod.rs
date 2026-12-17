@@ -2175,8 +2175,15 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     //
     // With no once-only allow option a yes could only be sent as `cancelled` and recorded as
     // approved, so nobody is asked; a deny rule still answers, and is recorded (#500).
+    // Two options under one id say neither answer: the peer may read the id as the other
+    // option, a refusal as an allowance included. Decided here, before anyone is asked or
+    // an allowance recorded, so only a refusal answers it, sent as `cancelled` below.
+    let ids_shared = {
+        let mut seen = std::collections::HashSet::new();
+        request.options.iter().any(|o| !seen.insert(o.id.as_str()))
+    };
     let answering = match command {
-        _ if !request.options.iter().any(|o| o.is_allow_once()) => {
+        _ if ids_shared || !request.options.iter().any(|o| o.is_allow_once()) => {
             tervin_core::Answering::RefuseOnly
         }
         Some(line) if request.kind == "execute" && reads_as_a_command(line) => {
@@ -2231,11 +2238,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             o.is_reject_once()
         }
     });
-    // An id another option shares says neither answer: the peer may read it as the other
-    // option, a refusal as an allowance included (re-plan US3 review, P1). It is cancelled.
-    let shared_id =
-        matched.is_some_and(|o| request.options.iter().filter(|p| p.id == o.id).count() > 1);
-    let option = matched.filter(|_| !shared_id);
+    let option = matched.filter(|_| !ids_shared);
 
     // With what the note says if nobody answered: on delivery, and on a failed write.
     let (written, (sent, not_sent)) = match option {
@@ -2267,8 +2270,8 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             // is the only honest answer: the opposite would invert the decision, and a
             // standing option would widen it.
             let kind = if allow { "allow" } else { "reject" };
-            let offered = if shared_id {
-                format!("offered its once-only {kind} option under an id another option shares")
+            let offered = if ids_shared {
+                "offered an option under an id another option shares".to_string()
             } else {
                 format!("offered no once-only {kind} option")
             };
