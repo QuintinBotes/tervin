@@ -81,5 +81,5 @@ reason = "v10.sqlite3 opened by feat-001-008's own Store (46a0731e, the first tr
 [[fixture]]
 version = 12
 file = "v12.sqlite3"
-commit = "MERGE"
-reason = "v11.sqlite3 opened by feat-connect-015's own Store (MERGE, the first tree stamping 12: the connect step), then the GitHub connector's variable named FIXTURE_TOKEN and one successful test recorded through Store::save_integration_variable and Store::record_integration_test; checkpointed, WAL as v11."
+commit = "6f927553"
+reason = "v11.sqlite3 opened by feat-connect-015's own Store (6f927553, the merge of v3-p4-models 098feff1 and the first tree stamping 12: the connect step), then the GitHub connector's variable named FIXTURE_TOKEN and one successful test recorded through Store::save_integration_variable and Store::record_integration_test; checkpointed, WAL as v11."
