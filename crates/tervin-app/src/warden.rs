@@ -16,9 +16,10 @@ use tervin_core::binaries;
 /// Warden would never find.
 pub const KEY_FORM: &str = "key has no file or suite; write `<filePath>::<name>`";
 
-/// A `--version` answers before node has finished starting anything else; ten seconds covers
-/// a cold node start on a loaded machine and still frees the Settings row if the file hangs.
-const VERSION_LIMIT: Duration = Duration::from_secs(10);
+/// A `--version` answers before node has finished starting anything else; five seconds covers
+/// a cold node start on a loaded machine. `run_bounded` may wait as long again for a pipe a
+/// descendant still holds, so the press is answered within ten.
+const VERSION_LIMIT: Duration = Duration::from_secs(5);
 
 /// More than any version line, and small enough that a file printing forever costs nothing.
 const VERSION_BYTES: u64 = 4096;
@@ -51,7 +52,7 @@ impl Cli {
 }
 
 pub fn resolve_cli(env: Option<&OsStr>, project_root: &Path) -> Cli {
-    let path = match env.filter(|value| !value.is_empty()) {
+    let path = match env {
         Some(value) => project_root.join(value),
         None => project_root
             .parent()
@@ -90,9 +91,16 @@ pub struct Probe {
     pub note: Option<String>,
 }
 
-/// The row for `project_root`. `check` runs `node <cli> --version` and nothing else; without
-/// it no process starts, because the file is outside the project and runs as the person.
-pub fn probe(env: Option<&OsStr>, project_root: &Path, node: Option<&Path>, check: bool) -> Probe {
+/// The row for `project_root`. With `shown`, the CLI path the row showed when it was pressed,
+/// it runs `node <cli> --version` and nothing else, and only when that is still the path this
+/// resolves to: a press is about the file the person saw. Without it no process starts, not even
+/// the lookup of `node`, because the file is outside the project and runs as the person.
+pub fn probe(
+    env: Option<&OsStr>,
+    project_root: &Path,
+    node: impl FnOnce() -> Option<PathBuf>,
+    shown: Option<&str>,
+) -> Probe {
     let cli = resolve_cli(env, project_root);
     let mut row = Probe {
         cli: cli.path().display().to_string(),
@@ -105,43 +113,44 @@ pub fn probe(env: Option<&OsStr>, project_root: &Path, node: Option<&Path>, chec
         row.note = Some(not_found(cli.path()));
         return row;
     };
-    if !check {
+    let Some(shown) = shown else {
+        return row;
+    };
+    if shown != row.cli {
+        row.note = Some(format!(
+            "Not checked: the CLI is now {}, not the {shown} that was shown.",
+            row.cli
+        ));
         return row;
     }
-    let Some(node) = node else {
+    let Some(node) = node() else {
         row.note = Some("Tervin could not find `node` to run the Warden CLI.".to_string());
         return row;
     };
     let mut command = std::process::Command::new(node);
     command.arg(&path).arg("--version");
-    match binaries::run_bounded(&mut command, VERSION_LIMIT, VERSION_BYTES) {
-        Ok((status, stdout)) if status.success() => {
-            let text = String::from_utf8_lossy(&stdout);
-            match text.lines().map(str::trim).find(|line| !line.is_empty()) {
-                Some(line) => row.version = Some(line.to_string()),
-                None => row.note = Some("`--version` printed nothing.".to_string()),
+    let asked = format!("`node {} --version`", path.display());
+    row.note = Some(
+        match binaries::run_bounded(&mut command, VERSION_LIMIT, VERSION_BYTES) {
+            Ok((status, stdout)) if status.success() => {
+                // Validated, not trusted: a banner or a sentence printed on a zero exit is not
+                // a version, and the pill draws only what is one.
+                match crate::toolchain::version_in(&String::from_utf8_lossy(&stdout)) {
+                    Some(version) => {
+                        row.version = Some(version);
+                        return row;
+                    }
+                    None => format!("{asked} printed no version."),
+                }
             }
-        }
-        Ok((status, _)) => {
-            row.note = Some(format!(
-                "`node {} --version` exited {status}.",
-                path.display()
-            ))
-        }
-        Err(binaries::RunFailure::TimedOut) => {
-            row.note = Some(format!(
-                "`node {} --version` did not answer within {} seconds.",
-                path.display(),
+            Ok((status, _)) => format!("{asked} exited {status}."),
+            Err(binaries::RunFailure::TimedOut) => format!(
+                "{asked} did not answer within {} seconds.",
                 VERSION_LIMIT.as_secs()
-            ))
-        }
-        Err(_) => {
-            row.note = Some(format!(
-                "`node {} --version` could not be read.",
-                path.display()
-            ))
-        }
-    }
+            ),
+            Err(_) => format!("{asked} could not be read."),
+        },
+    );
     row
 }
 
@@ -169,8 +178,8 @@ pub struct TraceStepRow {
     pub refused_because: Option<String>,
 }
 
-/// What names the pipeline in a Block's command.
-const PIPELINE: &str = "scripts/warden.mjs";
+/// The command that runs the pipeline from a checkout's root, as CLAUDE.md and `--help` write it.
+const PIPELINE: [&str; 2] = ["scripts/warden.mjs", "./scripts/warden.mjs"];
 
 /// The summary's schema; another is not this reader's to guess at.
 const SUMMARY_SCHEMA: &str = "tervin.warden-run/1";
@@ -183,6 +192,7 @@ const SUMMARY_BYTES: u64 = 1 << 20;
 struct Summary {
     schema: String,
     started: tervin_core::Timestamp,
+    ended: tervin_core::Timestamp,
     endpoint_sentence: Option<String>,
     steps: Vec<SummaryStep>,
 }
@@ -199,21 +209,33 @@ struct SummaryStep {
     refused_because: Option<String>,
 }
 
-/// The pipeline's steps for a Block that ran `scripts/warden.mjs`, from the `run.json` under
-/// its project's default artifacts directory (FR-002); `None` for any other Block.
+/// The pipeline's steps for a Block whose command is `node scripts/warden.mjs ...`, from the
+/// `run.json` under the default artifacts directory of the directory it ran in (FR-002): a
+/// relative script path resolves against the Block's `cwd`, and the script puts its artifacts
+/// beside itself. `None` for any other Block.
+///
+/// shortcut: a script named by any other path (`node /abs/scripts/warden.mjs`, a package
+/// script) is not recognised; upgrade when someone runs it that way.
 ///
 /// Only the default directory: a command passing `--artifacts-dir` wrote its summary elsewhere,
 /// and parsing a command line to follow it would be reading wherever a line pointed.
 pub fn pipeline_trace(block: &block_engine::model::Block) -> Option<PipelineTrace> {
-    if !block.command.contains(PIPELINE) {
+    let mut words = block.command.split_whitespace();
+    let node = words.next()?;
+    if Path::new(node).file_name()? != "node" || !PIPELINE.contains(&words.next()?) {
         return None;
     }
-    let project = PathBuf::from(block.project.as_deref()?);
-    let file = project.join("artifacts/warden/run.json");
-    let run = if block.command.contains("--artifacts-dir") {
+    let root = Path::new(&block.cwd);
+    if !root.is_absolute() {
+        return None;
+    }
+    let file = root.join("artifacts/warden/run.json");
+    let elsewhere =
+        words.any(|word| word == "--artifacts-dir" || word.starts_with("--artifacts-dir="));
+    let run = if elsewhere {
         None
     } else {
-        read_summary(&project, &file, block)
+        read_summary(root, block)
     };
     Some(PipelineTrace {
         looked_at: file.display().to_string(),
@@ -221,41 +243,56 @@ pub fn pipeline_trace(block: &block_engine::model::Block) -> Option<PipelineTrac
     })
 }
 
-fn read_summary(
-    project: &Path,
-    file: &Path,
-    block: &block_engine::model::Block,
-) -> Option<PipelineRun> {
+/// `<root>/artifacts/warden/run.json`, each step opened relative to the directory held before
+/// it and none of them through a link, the file not waited on if a pipe took its place, and
+/// read to [`SUMMARY_BYTES`]. A name swapped after a check moves a name, not what is held.
+fn summary_bytes(root: &Path) -> Option<Vec<u8>> {
     use std::io::Read as _;
-    // A link anywhere between the project and the file could point the read outside it.
-    for path in [project.join("artifacts"), project.join("artifacts/warden")] {
-        if std::fs::symlink_metadata(path)
-            .ok()?
-            .file_type()
-            .is_symlink()
-        {
-            return None;
-        }
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut held = OwnedFd::from(
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY)
+            .open(root)
+            .ok()?,
+    );
+    let at = |dir: &OwnedFd, name: &std::ffi::CStr, flags: libc::c_int| {
+        // SAFETY: `dir` is open and `name` is NUL-terminated and outlives the call.
+        let fd = unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | flags,
+            )
+        };
+        // SAFETY: `openat` returned a descriptor that nothing else owns.
+        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+    };
+    for name in [c"artifacts", c"warden"] {
+        held = at(&held, name, libc::O_DIRECTORY)?;
     }
-    if !std::fs::symlink_metadata(file).ok()?.file_type().is_file() {
+    let file = std::fs::File::from(at(&held, c"run.json", 0)?);
+    if !file.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(file)
-        .ok()?
-        .take(SUMMARY_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > SUMMARY_BYTES {
-        return None;
-    }
+    file.take(SUMMARY_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= SUMMARY_BYTES).then_some(bytes)
+}
+
+fn read_summary(root: &Path, block: &block_engine::model::Block) -> Option<PipelineRun> {
+    let bytes = summary_bytes(root)?;
     let summary: Summary = serde_json::from_slice(&bytes).ok()?;
-    // Two pipeline Blocks in one project write one file; only the run this Block's span holds
-    // is this Block's.
-    let ended = block.ended_at.unwrap_or_else(tervin_core::now);
+    // Two pipeline Blocks in one checkout write one file, each at its end, so the file is the run
+    // that ended last. A run that started and ended inside this Block's span is this Block's
+    // unless another started and ended inside it too and wrote after it did.
+    // shortcut: that nested case is not told apart; a per-Block id the script could record would.
+    let ended = block.ended_at?;
     if summary.schema != SUMMARY_SCHEMA
         || summary.started < block.started_at
-        || summary.started > ended
+        || summary.ended > ended
+        || summary.ended < summary.started
     {
         return None;
     }
@@ -316,12 +353,12 @@ mod tests {
             Cli::Found(named.clone())
         );
         assert_eq!(resolve_cli(None, &project), Cli::Found(sibling.clone()));
-        // An empty variable is unset, as node's `??` would not treat it but a shell export of
-        // nothing means: a path of "" is the project itself, never a CLI.
-        assert_eq!(
+        // Set and empty names nothing, as node's `??` keeps "" and the script then refuses it;
+        // the sibling is not tried.
+        assert!(matches!(
             resolve_cli(Some(OsStr::new("")), &project),
-            Cli::Found(sibling.clone())
-        );
+            Cli::Absent(_)
+        ));
         // Set and naming nothing: the sibling is not tried, as the script does not try it.
         let missing = dir.path().join("no/warden.js");
         assert_eq!(
@@ -344,37 +381,59 @@ mod tests {
         assert!(sentence.contains("WARDEN_CLI"));
     }
 
-    /// A CLI that appends its arguments to `argv.log` beside it and prints a version.
-    fn fake_cli(dir: &Path) -> PathBuf {
+    /// A CLI that appends its arguments to `argv.log` beside it and prints `out`.
+    fn fake_cli(dir: &Path, out: &str) -> PathBuf {
         let cli = dir.join("warden/packages/cli/dist/bin/warden.js");
         std::fs::create_dir_all(cli.parent().expect("parent")).expect("dir");
         std::fs::write(
             &cli,
-            "require('fs').appendFileSync(__dirname + '/argv.log', \
-             JSON.stringify(process.argv.slice(2)) + '\\n');\nconsole.log('0.4.2');\n",
+            format!(
+                "require('fs').appendFileSync(__dirname + '/argv.log', \
+                 JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.stdout.write({out:?});\n"
+            ),
         )
         .expect("cli");
         cli
     }
 
+    fn node() -> Option<PathBuf> {
+        binaries::locate("node").path().map(Path::to_path_buf)
+    }
+
     #[test]
     fn the_probe_runs_only_version_and_names_the_cli_path_and_the_store_path() {
-        let Some(node) = binaries::locate("node").path().map(Path::to_path_buf) else {
+        if node().is_none() {
             eprintln!("node is not on PATH; the probe cannot be run");
             return;
-        };
+        }
         let dir = tempfile::tempdir().expect("tempdir");
         let project = dir.path().join("tervin");
         std::fs::create_dir_all(&project).expect("project");
-        let cli = fake_cli(dir.path());
+        let cli = fake_cli(dir.path(), "0.4.2\n");
         let log = cli.with_file_name("argv.log");
+        let shown = cli.display().to_string();
 
-        let quiet = probe(None, &project, Some(&node), false);
-        assert!(!log.exists(), "a probe without check started the CLI");
+        let mut looked = false;
+        let quiet = probe(
+            None,
+            &project,
+            || {
+                looked = true;
+                node()
+            },
+            None,
+        );
+        assert!(!looked, "a probe without a press looked for node");
+        assert!(!log.exists(), "a probe without a press started the CLI");
         assert_eq!(quiet.version, None);
 
-        let row = probe(None, &project, Some(&node), true);
-        assert_eq!(row.cli, cli.display().to_string());
+        // A press about a path the row no longer resolves to runs nothing.
+        let stale = probe(None, &project, node, Some("/elsewhere/warden.js"));
+        assert!(!log.exists(), "a stale press started the CLI");
+        assert!(stale.note.expect("a note").contains("/elsewhere/warden.js"));
+
+        let row = probe(None, &project, node, Some(&shown));
+        assert_eq!(row.cli, shown);
         assert_eq!(
             row.store,
             project
@@ -395,7 +454,7 @@ mod tests {
         let project = dir.path().join("tervin");
         std::fs::create_dir_all(&project).expect("project");
 
-        let row = probe(None, &project, Some(Path::new("/bin/false")), true);
+        let row = probe(None, &project, || Some("/bin/false".into()), Some("x"));
         assert!(!row.found);
         assert_eq!(row.version, None);
         let note = row.note.expect("a note");
@@ -408,9 +467,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let project = dir.path().join("tervin");
         std::fs::create_dir_all(&project).expect("project");
-        let absent = probe(None, &project, None, true);
-        fake_cli(dir.path());
-        let found = probe(None, &project, binaries::locate("node").path(), true);
+        let absent = probe(None, &project, node, Some("x"));
+        // Review finding 7: a zero exit printing a word is not a version.
+        let cli = fake_cli(dir.path(), "Connected\n0.4.2\n");
+        let found = probe(None, &project, node, Some(&cli.display().to_string()));
+        if node().is_some() {
+            assert_eq!(found.version, None);
+        }
         for row in [absent, found] {
             let text = serde_json::to_string(&row).expect("json").to_lowercase();
             assert!(!text.contains("connected"), "{text}");

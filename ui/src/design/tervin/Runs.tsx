@@ -228,7 +228,10 @@ function PipelineSteps({ warden }: { warden: NonNullable<Trace["warden"]> }) {
                 </div>
                 {step.refused_because !== null && <p className={MUTED}>by scripts/warden.mjs: {step.refused_because}</p>}
                 {at === 0 && summary.endpoint_sentence !== null && (
-                  <p className="m-0 text-xs text-attention">{summary.endpoint_sentence}</p>
+                  <p className="m-0 inline-flex items-center gap-1.5 text-xs">
+                    <CircleAlert aria-hidden className="size-3.5 flex-none" />
+                    {summary.endpoint_sentence}
+                  </p>
                 )}
               </li>
             ))}
@@ -283,7 +286,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
           <Recorded summary="Recorded Block fields" value={block} />
         </>
       ) : <p className={MUTED}>{run.block_id === null ? "This Run names no Block." : `The named Block is not available: ${run.block_id}.`}</p>}
-      {trace.warden !== null && <PipelineSteps warden={trace.warden} />}
+      {trace.warden ? <PipelineSteps warden={trace.warden} /> : null}
 
       <h3 className="m-0 text-sm font-semibold">Thread events</h3>
       <p className={MUTED}>These are the Thread&apos;s events in stored order, not a causal timeline of this Run.</p>

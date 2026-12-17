@@ -56,7 +56,10 @@ fn traced(root: &Path, command: &str) -> (Store, RunId, Block) {
         root.to_string_lossy(),
         "local",
     );
-    block.project = Some(root.to_string_lossy().into_owned());
+    // As a pane records it: the folder's name, not its path (review finding 1).
+    block.project = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
     let now = tervin_core::now();
     block.started_at = now - chrono::Duration::seconds(60);
     block.ended_at = Some(now);
@@ -152,19 +155,42 @@ fn a_run_json_started_outside_the_blocks_span_is_not_joined() {
             "joined a summary started at {started}"
         );
     }
+    // Started inside the span and still running after this Block ended: another Block's run
+    // that overwrote this one's file (review finding 3).
+    let mut overlapping: serde_json::Value =
+        serde_json::from_str(&summary(block.started_at + chrono::Duration::seconds(5))).unwrap();
+    overlapping["ended"] = (block.ended_at.unwrap() + chrono::Duration::seconds(1))
+        .to_rfc3339()
+        .into();
+    std::fs::write(default_file(&p.root), overlapping.to_string()).unwrap();
+    assert!(read_run_trace(&store, &run)
+        .unwrap()
+        .warden
+        .unwrap()
+        .run
+        .is_none());
 }
 
 #[test]
 fn a_block_whose_command_is_not_the_pipeline_reads_no_file() {
     let p = project();
-    let (store, run, block) = traced(&p.root, "pnpm exec vitest run");
-    std::fs::write(
-        default_file(&p.root),
-        summary(block.started_at + chrono::Duration::seconds(5)),
-    )
-    .unwrap();
-
-    assert!(read_run_trace(&store, &run).unwrap().warden.is_none());
+    // Naming the script is not running it (review finding 11).
+    for command in [
+        "pnpm exec vitest run",
+        "cat scripts/warden.mjs",
+        "echo node scripts/warden.mjs",
+    ] {
+        let (store, run, block) = traced(&p.root, command);
+        std::fs::write(
+            default_file(&p.root),
+            summary(block.started_at + chrono::Duration::seconds(5)),
+        )
+        .unwrap();
+        assert!(
+            read_run_trace(&store, &run).unwrap().warden.is_none(),
+            "{command}"
+        );
+    }
 }
 
 #[test]

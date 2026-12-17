@@ -629,11 +629,19 @@ function SkillsRow({ onGo }: { onGo: () => void }) {
 function WardenRow() {
   const [probe, setProbe] = useState<api.WardenProbe | null>(null);
   const project = useWorkspace((st) => st.environment?.project_root ?? null);
+  // An answer for a project the row no longer shows is dropped, the press's as well.
+  const shownFor = useRef(project);
+  shownFor.current = project;
   useEffect(() => {
     let live = true;
-    api.wardenProbe(false).then((row) => { if (live) setProbe(row); }, () => {});
+    setProbe(null);
+    api.wardenProbe(null).then((row) => { if (live) setProbe(row); }, () => {});
     return () => { live = false; };
   }, [project]);
+  const check = (cli: string) => {
+    const asked = project;
+    api.wardenProbe(cli).then((row) => { if (shownFor.current === asked) setProbe(row); }, () => {});
+  };
   const description = probe === null ? t("settings.warden.reading")
     : t("settings.warden.line", { cli: probe.cli, store: probe.store });
   return (
@@ -643,7 +651,7 @@ function WardenRow() {
           {probe.version !== null ? <Badge variant="secondary">{probe.version}</Badge>
             : !probe.found ? <Badge variant="outline">{t("settings.warden.notFound")}</Badge>
               : (
-                <Button variant="outline" size="sm" onClick={() => api.wardenProbe(true).then(setProbe, () => {})}>
+                <Button variant="outline" size="sm" onClick={() => check(probe.cli)}>
                   {t("settings.warden.check")}
                 </Button>
               )}

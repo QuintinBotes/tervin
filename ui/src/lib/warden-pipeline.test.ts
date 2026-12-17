@@ -569,3 +569,31 @@ describe("what the config says the browser engine reaches", () => {
     expect(config).toContain("XPath");
   });
 });
+
+describe("run.json, after review", () => {
+  it("a_summary_that_cannot_be_written_leaves_the_exit_code_as_it_was", () => {
+    const out = temporary();
+    mkdirSync(join(out, "run.json"));
+    const refused = run(["--suite", "convert", "--warden", join(temporary(), "no", "warden.js")], {}, out);
+
+    expect(refused.status, refused.output).toBe(2);
+    expect(refused.flat).toContain("the step summary could not be written");
+  });
+
+  it("a_process_that_never_started_is_refused_and_not_drawn_as_ran", () => {
+    const out = temporary();
+    const ran = run(["--suite", "vitest"], { PATH: temporary() }, out);
+
+    expect(ran.status, ran.output).toBe(1);
+    const step = summary(out).steps[0]!;
+    expect(step.exit).toBeNull();
+    expect(step.refused_because).toContain("could not start pnpm");
+  });
+
+  it("a_refused_agent_plan_still_says_what_its_model_would_have_been", () => {
+    const out = temporary();
+    run(["--suite", "agent", "--warden", fakeWarden([])], {}, out);
+
+    expect(summary(out).endpoint_sentence).toContain("No model key is set");
+  });
+});

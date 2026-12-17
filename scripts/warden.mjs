@@ -269,7 +269,7 @@ async function main(argv) {
   const refuse = (name, sentence) => {
     console.error(paragraph(`warden: ${sentence}`));
     stepRows.push(refusedRow(name, sentence));
-    writeSummary(args, started, null, 2);
+    writeSummary(args, started, plan.includes("agent") ? modelSentence(args) : null, 2);
     return 2;
   };
   const needsWarden = plan.find((name) => NEEDS_WARDEN.includes(name));
@@ -1063,6 +1063,8 @@ function run(name, command, argv, options = {}) {
     const finish = (code) => {
       const last = lastLine(text);
       Object.assign(row, { exit: code, last_line: last, ended: new Date().toISOString() });
+      // Nothing started, so there is no exit to show: the 127 stays this script's own signal.
+      if (unstarted !== null) Object.assign(row, { exit: null, refused_because: unstarted });
       console.log(`  ${name}: exit ${code}${last === "" ? "" : `, last line: ${last}`}`);
       if (log) log.end(() => resolve({ code, text }));
       else resolve({ code, text });
@@ -1076,7 +1078,9 @@ function run(name, command, argv, options = {}) {
       done = true;
       finish(code);
     };
+    let unstarted = null;
     child.on("error", (e) => {
+      if (child.pid === undefined) unstarted = `could not start ${command}: ${e.message}`;
       text += `${e.message}\n`;
       once(127);
     });
@@ -1115,8 +1119,19 @@ function writeSummary(args, started, endpoint, exit) {
     execution_id: null,
     steps: stepRows,
   };
-  fs.mkdirSync(args.out, { recursive: true });
-  fs.writeFileSync(path.join(args.out, "run.json"), `${JSON.stringify(summary, null, 2)}\n`);
+  // A summary that cannot be written is said and the run's exit kept: the steps happened
+  // whether or not their record did. Written beside and renamed over, so a reader never sees
+  // half a file and a link at `run.json` is replaced rather than written through.
+  const file = path.join(args.out, "run.json");
+  const partial = `${file}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(args.out, { recursive: true });
+    fs.writeFileSync(partial, `${JSON.stringify(summary, null, 2)}\n`, { flag: "wx" });
+    fs.renameSync(partial, file);
+  } catch (e) {
+    fs.rmSync(partial, { force: true });
+    console.error(paragraph(`warden: the step summary could not be written to ${file}: ${e.message}`));
+  }
 }
 
 /** The JSON files the WebdriverIO reporter leaves, one per spec, in a stable order. */

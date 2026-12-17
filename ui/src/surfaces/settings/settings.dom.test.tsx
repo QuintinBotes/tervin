@@ -364,16 +364,18 @@ describe("the Warden row (spec 019)", () => {
   it("the_warden_row_names_the_cli_and_store_and_never_says_connected", async () => {
     const probe = vi
       .spyOn(api, "wardenProbe")
-      .mockImplementation(async (check) => row(check ? { version: "0.4.2" } : {}));
+      .mockImplementation(async (shown) => row(shown !== null ? { version: "0.4.2" } : {}));
     const view = render(<SettingsSurface />);
     const warden = await waitFor(() => view.getByTestId("settings-warden"));
     await waitFor(() => expect(warden.textContent).toContain("/work/warden/packages/cli/dist/bin/warden.js"));
     expect(warden.textContent).toContain("/work/tervin/artifacts/warden/warden.sqlite");
     // Opening Settings starts no process: the CLI is a file outside the project.
-    expect(probe).toHaveBeenCalledWith(false);
-    expect(probe).not.toHaveBeenCalledWith(true);
+    expect(probe).toHaveBeenCalledWith(null);
+    expect(probe).toHaveBeenCalledTimes(1);
 
     fireEvent.click(within(warden).getByRole("button"));
+    // The press names the file the row showed, so the host runs only that one.
+    expect(probe).toHaveBeenLastCalledWith("/work/warden/packages/cli/dist/bin/warden.js");
     await waitFor(() => expect(warden.textContent).toContain("0.4.2"));
     expect(warden.textContent?.toLowerCase()).not.toContain("connected");
   });

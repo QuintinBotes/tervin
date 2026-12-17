@@ -2804,22 +2804,26 @@ pub async fn proofmesh_freshness(
 }
 
 /// The Warden row in Settings for the open project (spec 019): where the CLI and the
-/// pipeline's store are. `check` runs `node <cli> --version` and nothing else, on a press: the
+/// pipeline's store are. `shown`, the CLI path the row showed, is sent only by the row's press,
+/// and runs `node <cli> --version` and nothing else when it is still the path resolved here: the
 /// CLI is a file outside the project, so opening Settings never runs it.
 #[tauri::command]
 pub async fn warden_probe(
     state: State<'_, Arc<AppState>>,
-    check: bool,
+    shown: Option<String>,
 ) -> Result<crate::warden::Probe> {
     let project = state.project_root();
     blocking(move || {
         let env = std::env::var_os("WARDEN_CLI");
-        let node = tervin_core::binaries::locate("node");
         Ok(crate::warden::probe(
             env.as_deref(),
             &project,
-            node.path(),
-            check,
+            || {
+                tervin_core::binaries::locate("node")
+                    .path()
+                    .map(std::path::Path::to_path_buf)
+            },
+            shown.as_deref(),
         ))
     })
     .await
