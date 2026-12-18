@@ -487,6 +487,15 @@ impl LaunchConfig {
         self
     }
 
+    /// Mark every process this Thread spawns as an agent's, for a tool such as Unknot that
+    /// refuses human-only verbs to an agent. A marker, not a boundary: the agent can unset it.
+    /// Written last, so a profile can neither clear nor forge it.
+    pub fn with_agent_marker(mut self, runtime_id: &str) -> Self {
+        self.env.retain(|(name, _)| name != "TERVIN_AGENT");
+        self.env.push(("TERVIN_AGENT".into(), runtime_id.into()));
+        self
+    }
+
     /// The project every event from this Thread is recorded under.
     ///
     /// The caller's answer where there is one, and the working directory's last
@@ -1629,6 +1638,39 @@ mod tests {
             output, "54321\n54321\nprofile\nabsent\n",
             "both port names must reach the child, preserving other profile edits"
         );
+    }
+
+    #[test]
+    fn the_agent_marker_is_written_after_the_profiles_environment() {
+        for profile in ["x", ""] {
+            let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+            config.env = vec![
+                ("TERVIN_AGENT".into(), profile.into()),
+                ("KEEP".into(), "profile".into()),
+            ];
+            let config = config.with_agent_marker("claude-code");
+            assert_eq!(
+                config.env,
+                vec![
+                    ("KEEP".into(), "profile".into()),
+                    ("TERVIN_AGENT".into(), "claude-code".into()),
+                ],
+                "a profile's TERVIN_AGENT={profile:?} must not survive the marker"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_child_spawned_through_apply_env_prints_the_runtime_id() {
+        let config = LaunchConfig::new(ThreadId::new(), "/tmp").with_agent_marker("claude-code");
+        let mut command = tokio::process::Command::new("/bin/sh");
+        command
+            .env_clear()
+            .env("TERVIN_AGENT", "inherited")
+            .args(["-c", "printf %s \"$TERVIN_AGENT\""]);
+        apply_env(&mut command, &config.env);
+        let output = command.output().await.unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "claude-code");
     }
 
     #[tokio::test]

@@ -2618,6 +2618,29 @@ the project's code on this machine; without `--container` Proofmesh limits its t
 not its network or files, which the recipe says before the press, and which is why only a person's
 press reaches it.
 
+## Unknot, read through its CLI
+
+`tervin-app/src/unknot.rs` reads the person's own `unknot` (spec 021): one short-lived `unknot
+<verb> --json --cwd <project root>` per question, never its daemon and never its MCP server from
+Tervin's side. The verbs it may run are one table, `VERBS`, held by a source scan
+(`the_unknot_module_names_no_verb_outside_its_table`): status, the graph reads, `explain`,
+`plan show`, and `diagnose`, which records a run in `.unknot/` and so runs only from its own
+command, on a press. Unknot's human-only and writing verbs (`accept`, `approve`, `apply`, `map`
+and the rest) are never run; a person types them in a pane. Every value from the window is
+checked and passed after `--`, and `--cwd` is always the project root Tervin holds.
+
+What it answers is Unknot's, drawn as Unknot's: every row names `unknot --version` and the map's
+commit, a stale map is drawn stale, and nothing here reaches a `PermissionRequest`, a risk, the
+arbiter or a gate row. Two things are written, both by Tervin's own paths: a campaign's Spec file,
+`.tervin/specs/<CMP-id>.md`, created only where none is; and one sealed Run per proof bundle read,
+`Actor::External { tool: "unknot" }` with the bundle's path as its intent, drawn self-reported.
+Tervin writes nothing under `.unknot/`; Unknot's own processes keep their store there, `graph hubs`
+caching its answer included.
+
+Every Thread Tervin launches carries `TERVIN_AGENT=<runtime id>` (`LaunchConfig::with_agent_marker`),
+written last so a profile cannot clear it, and a pane removes it. It is a marker for tools such as
+Unknot, not a boundary: the agent can unset it.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

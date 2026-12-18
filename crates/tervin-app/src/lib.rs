@@ -80,6 +80,7 @@ pub mod terminfo;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
+pub mod unknot;
 pub mod verification;
 pub mod warden;
 pub mod window;
@@ -1356,6 +1357,14 @@ pub fn run() -> anyhow::Result<()> {
             commands::overlap_report,
             commands::proofmesh_reach,
             commands::proofmesh_freshness,
+            commands::unknot_status,
+            commands::unknot_reach,
+            commands::unknot_architecture,
+            commands::unknot_explain,
+            commands::unknot_diagnose,
+            commands::unknot_campaign,
+            commands::unknot_campaign_spec,
+            commands::unknot_bundle,
             commands::warden_probe,
             commands::proofmesh_watch_start,
             commands::sidecar_list,
