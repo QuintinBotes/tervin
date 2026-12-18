@@ -106,7 +106,7 @@ prompt read the record.
 
 **Independent Test**: `cargo test -p tervin-app --test decisions -- orbit` (quickstart.md, US3).
 
-- [x] T024 [US3] Write a plan and request an adversarial Codex review for `question_list` (new IPC command) and the `orbit decide` route (answer on stdin, no `--by`, record only after exit 0). Done 2026-12-18 as the one review of the built diff (owner 2026-12-10, "One review"), recorded under `reviews/`; `question_list` was not built (see T029).
+- [x] T024 [US3] Write a plan and request an adversarial Codex review for `question_list` (new IPC command) and the `orbit decide` route (answer on stdin, no `--by`, record only after exit 0). Done 2026-12-18 as the one review of the built diff (owner 2026-12-10, "One review"), recorded in `specs/feat-decisions-032/review-round1.md`; `question_list` was not built (see T029).
 - [x] T025 [US3] Record a real `orbit questions --pending --json` and `orbit decide ... --json` run of the installed version in a scratch repository and keep the outputs as string constants for T026; if no run can be made, say so in the test's header comment and in the task's report (spec Assumptions). Done 2026-12-18 without a new recording: 018's stand-in fixtures for `questions --pending --json` and `decide --json` carry the shapes, and no live run is made from this branch.
 
 ### Tests for User Story 3
@@ -162,7 +162,7 @@ prompt read the record.
 
 ## Phase 8: Polish and cross-cutting
 
-- [x] T040 Request `/codex:adversarial-review` of each story's implementation diff before it merges (Constitution workflow 4), and read the actual diff and every new file yourself; agreement is not proof. Done 2026-12-18 as one review of the built diff (owner 2026-12-10), recorded under `reviews/`.
+- [x] T040 Request `/codex:adversarial-review` of each story's implementation diff before it merges (Constitution workflow 4), and read the actual diff and every new file yourself; agreement is not proof. Done 2026-12-18 as one review of the built diff (owner 2026-12-10), recorded in `specs/feat-decisions-032/review-round1.md`; its four P2s are fixed.
 - [ ] T041 Run the NUL-byte sweep from `CLAUDE.md` under `bash` over the tree, then `cargo fmt`, `cargo clippy`, `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`, `pnpm lint`, `pnpm typecheck`; compare with T001's baseline and report the counts (SC-004). **DEFERRED: the coordinating session runs the gates on the merged tree; this branch ran the whole vitest, the tervin-work and tervin-app crates, lint, typecheck and clippy.**
 
 ---
