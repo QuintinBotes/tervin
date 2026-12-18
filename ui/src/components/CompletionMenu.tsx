@@ -600,6 +600,17 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
           not a decision anyone has made about it.
         </div>
       )}
+
+      {parse?.commands.some((command) => command.program === "git" && command.risk.level === "low") && (
+        // Spec 054 FR-027: what a low git command keeps is narrower than "safe", and SECURITY.md's
+        // Known gaps says the rest.
+        <div className="text-xs text-muted-foreground" data-testid="inspector-git-low">
+          A low git command keeps remote history, your changes to tracked files and the commits its
+          reflog can recover, under your git configuration. It can still overwrite ignored or
+          untracked files, replace a version only staged, remove a stash entry it has applied, and
+          drop commits only an operation in progress holds.
+        </div>
+      )}
     </div>
   );
 }

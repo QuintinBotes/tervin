@@ -1171,6 +1171,73 @@ Nothing drives two, so this is read out of the code rather than watched happenin
 ownership rule on the socket.
 - **No test has seen the Touch ID prompt.** A fingerprint needs a finger; everything around the
 gate is asserted. *Closed by* a run on enrolled hardware, recorded with what was seen.
+- **What a git command rated Low promises, and what it does not (spec 054).** A git command Tervin
+rates Low never deletes or rewrites remote history or refs, loses an uncommitted change to the
+contents of a tracked file in the work tree, loses a commit or ref git cannot recover from its
+reflog, or runs a program that is not on the line, other than hooks, a pager, an editor and the
+other programs the repository's owner configured. That is a statement about what the git commands on
+the line do: another command on the same line, and a redirection such as the one in `git log >
+notes.txt`, which replaces `notes.txt`, are rated as what they are, and a file either writes under
+`.git` is a file git did not write (below). Tervin rates a git command Low only when every word on
+its line is plain text that the shell passes on unchanged, so a line with a variable, a substitution
+or a pattern anywhere on it asks; the one exception is the two forms in which Claude Code writes a
+commit message, whose quoted here-document is the message and is never run. Tervin asks before every
+`git push`, because a push changes refs on a remote Tervin cannot read, so no git command it rates
+Low is a push. The first three hold under the configuration the person and the repository's owner
+set, and only under it, because configuration can make a plain command do what its line does not
+show: with `remote.origin.fetch` set to `+refs/*:refs/*`, as `git remote add --mirror=fetch` writes
+it, `git fetch origin` replaces local branches with the remote's and is still rated Low (where the
+mapping would replace the branch checked out, git refuses the whole fetch instead), and a bare
+repository keeps no reflog unless configured to, so there such a fetch, or a Low line that moves a
+branch, such as `git reset --soft main`, can leave a commit nothing recovers. A Low git command is
+not protected against overwriting or removing ignored or untracked files when it checks out,
+switches, merges, pulls or applies a stash; against replacing a version staged in the index that
+exists nowhere else; or against `git stash pop` removing the entry it has just applied (dropping an
+entry that has been applied is excepted too, but Tervin cannot tell whether one has been, so it asks
+before every `git stash drop`). Nor are commits protected that only git's record of an operation in
+progress holds: the other side of a merge, cherry-pick or revert (`MERGE_HEAD`, `CHERRY_PICK_HEAD`,
+`REVERT_HEAD`), `AUTO_MERGE`, the results of the last fetch (`FETCH_HEAD`), `ORIG_HEAD`, a stopped
+sequence's to-do list and saved options, and a merge's saved autostash. Git removes that record when
+the operation ends or another begins, when a commit is made, or when `git reset` is run, including
+when a commit or `git merge --continue` applies the saved autostash, and with it can go the last
+reference to those commits. An index-only command such as `git rm --cached` can leave a file
+untracked, after which a later command can overwrite it as it would any untracked file; and `git
+stash pop` restores an entry's changes without promising which of them were staged. Git's own
+automatic maintenance, which can prune worktrees and expire reflog entries by their configured age,
+runs after ordinary commands as git decides. Tervin assumes that the files under `.git` were written
+by git: configuration written by something else, another command on the same line included, can make
+a Low `git fetch origin` replace local branches as the mapping above does, and nothing checks that
+assumption. Tervin does not read the shell a line runs in as it stood before the line: options,
+aliases, functions, the attributes of variables and the variables themselves that an earlier command
+or the person's startup files set can change what a plain line does. In a Tervin pane, whose shell
+persists, the earlier lines are ones you typed, ones you consented to, or ones another program
+running under your account wrote into the pane without passing Tervin's gate: through the pane
+daemon's socket, through another tmux client attached to a pane Tervin shares with tmux, or through
+`tervin ctl send-text --submit` once you switch on External control, which is your grant to such
+programs. Tervin asks for consent per command, for the commands that pass through it; it does not
+stand between your account and the programs running under it, and a program running as you can run
+git itself, so what such a program writes into a pane is outside every promise here. A command
+Tervin rates for you asks first when its line mentions, anywhere, in quotes or in another program's
+arguments included, one of those routes or a program that reaches them (tmux, screen, socat,
+osascript, nc, ncat, netcat, `tervin ctl` other than one of its reading commands given as the
+command itself, such as `tervin ctl list-panes`, or the socket directory Tervin runs), as does one
+that sets an option, an attribute or a function in the pane; a line that mentions none of them is
+rated as what it runs, and a program whose code is not on the line that starts it, such as a test
+suite or a script, can reach those routes as it could run git. Where an agent runs each command in a
+fresh shell, an exported variable, a shell option, an alias or a function that an earlier command
+set does not reach a later one. Tervin checked that on 2026-11-16, for those four kinds of state
+across the commands of one session and across a resume, for Claude Code's Bash tool (Claude Code
+2.1.325, zsh 5.9), for Codex's `exec` and app-server commands (codex-cli 0.169.0, zsh 5.9) and for
+an ACP agent's `terminal/create` (`/bin/sh`), each only under the version and configuration its test
+records; an ACP request can still hand a command an environment of its own that no line Tervin rates
+shows (issue #200). It has not yet checked Muse, and does not claim it there. Whether `git checkout
+<name>` switches a branch or overwrites a file is read from the repository's branch list only when a
+caller vouches for the directory and the environment the line runs in, and no caller does yet, so
+every such checkout asks; where one does, the lookup is not atomic, its answer can be stale by the
+time the line runs, and it is only as right as the directory and environment evidence that caller
+passes. *Closed by* nothing cheap for the exclusions, which are git's behaviour and the person's
+configuration rather than a reading Tervin could correct; the Muse sentence is closed by its gated
+test passing under a recorded version.
 - **The outbound-call scan is a tripwire, not a proof of absence.** It fails on a construct it
 names, in a file it reads; a call assembled at runtime, or an outbound path spelled in a way
 nobody listed, is invisible to it. *Closed by* nothing cheap: a sandboxed run with the network
