@@ -7765,6 +7765,21 @@ export interface LaunchPreview {
   proofmesh: { available: boolean; note: string; adds: string | null };
   /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
   skills: { name: string; resolved: boolean; reason: string | null }[];
+  /** Which agent and why (spec 002), in the host's words: drawn, never chosen from. */
+  route: RouteDecision | null;
+}
+
+/** Mirrors `agent_runtime::routing::RouteDecision`. */
+export interface RouteDecision {
+  runtime_id: string;
+  profile_id: string;
+  /** `default`, `explicit`, `rule:<id>` or `repository rule:<id>`. */
+  rule: string;
+  overridden_rule: string | null;
+  matched: string | null;
+  sentence: string;
+  warnings: string[];
+  unavailable: string | null;
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

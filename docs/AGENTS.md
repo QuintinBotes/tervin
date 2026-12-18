@@ -43,6 +43,10 @@ as any typo in `agents.toml` is, rather than a rule that quietly never fires. Ke
 matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
 word.
 
+The launch window decides the same way when you open it on a Task: it opens on the routed
+profile and its model, and says under the runtime line which rule or choice picked it. Picking
+another profile there is your choice, and the line names the rule it set aside.
+
 ```sh
 tervin route preview "Fix the failing auth tests"   # prints the agent, the rule, the binary; starts nothing
 tervin route run "Fix the failing auth tests"       # starts that agent's own CLI here
@@ -65,8 +69,6 @@ no agent, and is rated as any other command. A profile's
 What is not built, after three rounds of design review that did not converge
 (`specs/002-agent-routing/plan.md`, "After round 3"):
 
-- **The launch modal does not route.** It still opens on the first profile in the file and
-  shows no rule.
 - **A repository's `.tervin/routing.toml` is read by nothing**, from the window or a shell.
 - **No route is recorded**, so there is no history to list or rate, in the window or a shell.
 

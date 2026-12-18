@@ -6078,6 +6078,20 @@ pub struct LaunchIsolation {
     /// Where the user's skills are read from for a Role that names some (spec 038). `None`
     /// reads none, so every name is unresolved: a test, or a machine with no home.
     pub skills_home: Option<PathBuf>,
+    /// What picks the agent when the draft names no profile (spec 002).
+    pub routing: LaunchRouting,
+}
+
+/// The inputs `routing::route` reads beyond the Task and the profiles (spec 002).
+#[derive(Debug, Clone, Default)]
+pub struct LaunchRouting {
+    /// In precedence order: a consented repository's rules, then the person's.
+    pub rules: Vec<agent_runtime::routing::RoutingRule>,
+    /// `agents.toml`'s `default_profile`.
+    pub default_profile: Option<String>,
+    /// The `.tervin/` digest the repository's rules were consented under, when any are in
+    /// `rules`: the launch checks it again immediately before the agent starts.
+    pub consented: Option<String>,
 }
 
 impl Default for LaunchIsolation {
@@ -6098,6 +6112,7 @@ impl Default for LaunchIsolation {
             config_locations: config_locations(&[]),
             defaults: Default::default(),
             skills_home: None,
+            routing: Default::default(),
         }
     }
 }
@@ -6180,6 +6195,8 @@ pub struct LaunchPreview {
     pub proofmesh: ProofmeshRow,
     /// Each skill the launched Role names, in its order, and whether the prompt names it.
     pub skills: Vec<LaunchSkill>,
+    /// Which agent and why (spec 002): drawn under the runtime line, never chosen from.
+    pub route: Option<agent_runtime::routing::RouteDecision>,
 }
 
 /// One skill a launched Role names, and what became of it (spec 038, part D).
@@ -6716,30 +6733,16 @@ pub fn preview_launch(
         .unwrap_or_else(|| format!("refs/heads/{}", base.name));
     let base_sha = git.resolve_commit(root, &reference)?;
     let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
-    let profile = profiles
-        .iter()
-        .find(|p| draft.profile_id.as_ref().is_some_and(|id| id == &p.id))
-        .or_else(|| {
-            if draft.profile_id.is_none() {
-                profiles.first()
-            } else {
-                None
-            }
-        })
-        .cloned()
-        .ok_or_else(|| {
-            CommandError::new(
-                "no_profile",
-                "Choose an agent profile in Settings before launching.",
-            )
-        })?;
     // Each id once, as its first profile in file order: every lookup by id, this one's
     // included, takes the first, so a second row sharing the id is a control that never
     // takes effect (#258). Settings still lists it, marked shadowed.
     let mut seen = std::collections::HashSet::new();
-    let profile_views: Vec<_> = profiles
+    let profiles: Vec<_> = profiles
         .iter()
         .filter(|p| seen.insert(p.id.as_str()))
+        .collect();
+    let profile_views: Vec<_> = profiles
+        .iter()
         .map(|p| {
             let conversational = p.endpoint.is_some();
             // In the profile's own environment, as the adapter's spawn resolves it: the Task's
@@ -6788,6 +6791,44 @@ pub fn preview_launch(
             }
         })
         .collect();
+    // The same decision `tervin route` makes, from the candidates the picker offers: the
+    // person's pick when there is one, else the rules, else `default_profile` (spec 002).
+    let candidates: Vec<_> = profile_views
+        .iter()
+        .map(|p| agent_runtime::routing::Candidate {
+            profile_id: p.id.clone(),
+            runtime_id: p.runtime_id.clone(),
+            name: p.name.clone(),
+            binary: profiles
+                .iter()
+                .find(|q| q.id == p.id)
+                .map_or_else(String::new, |q| q.binary.clone()),
+            located: p.located.clone(),
+        })
+        .collect();
+    let route = agent_runtime::routing::route(&agent_runtime::routing::RouteInput {
+        title: &task.title,
+        body: &task.body,
+        category: None,
+        explicit: draft
+            .profile_id
+            .as_deref()
+            .map(agent_runtime::routing::Explicit::Profile),
+        rules: &docker.routing.rules,
+        default_profile: docker.routing.default_profile.as_deref(),
+        candidates: &candidates,
+    })
+    .ok_or_else(|| {
+        CommandError::new(
+            "no_profile",
+            "Choose an agent profile in Settings before launching.",
+        )
+    })?;
+    let profile = profiles
+        .iter()
+        .find(|p| p.id == route.profile_id)
+        .map(|p| (*p).clone())
+        .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
     let selected = profile_views
         .iter()
         .find(|p| p.id == profile.id)
@@ -7072,7 +7113,7 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
+        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(), route: Some(route),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human })
 }
@@ -7741,7 +7782,15 @@ pub fn prepare_launch(
             .iter()
             .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
             .collect();
-        let docker = launch_isolation(state, root);
+        let mut docker = launch_isolation(state, root);
+        docker.routing = {
+            let config = state.profiles.read();
+            LaunchRouting {
+                rules: config.routing.rules.clone(),
+                default_profile: config.default_profile.clone(),
+                consented: None,
+            }
+        };
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
