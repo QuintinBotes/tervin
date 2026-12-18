@@ -429,6 +429,16 @@ name. A clean scan, a missing config or a missing plugin leaves the decision
 to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
+`tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
+`stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
+the child, never removes a partner's worktree or branch, and runs nothing until a person presses the
+sheet's Confirm, whose exact command goes to Tervin Rules as the person's own line. The child gets one
+sealed Ledger row on exit with the command as intent and the exit as observed. What the partner said
+is read from its state directory, checked against the stack's two schemas, and drawn as the partner's
+own report beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the
+stack's version, `stack-graph status`, `stack-doctor` only when a person asks, and whether rtk and
+graphify are on PATH.
+
 `tervin-app/src/warden.rs` (spec 019) is what Tervin knows of Warden, the owner's QA platform,
 without opening its store: whether a criterion's key is in Warden's form (`<filePath>::<name>`,
 checked and never hashed), where the CLI is by `scripts/warden.mjs`'s rule (`$WARDEN_CLI`, else the

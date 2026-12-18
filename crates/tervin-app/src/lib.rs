@@ -52,6 +52,7 @@ pub mod open_files;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod partner;
 pub mod peer;
 pub mod ports;
 pub mod preview;
@@ -73,6 +74,7 @@ pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
 pub mod speckit;
+pub mod stack;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -1459,6 +1461,12 @@ pub fn run() -> anyhow::Result<()> {
             work::orbit_runs,
             work::orbit_report,
             work::orbit_verify,
+            work::partner_check,
+            work::partner_launch,
+            work::partner_stop,
+            work::partner_answer,
+            work::stack_status,
+            work::stack_doctor,
             work::pr_compose,
             work::pr_status,
             work::pr_create,
@@ -1652,6 +1660,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
+            // A partner run's Run is sealed when its process ends, so it is ended here.
+            partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             sleepy_mode::shutdown();

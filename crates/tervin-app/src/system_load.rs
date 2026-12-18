@@ -580,6 +580,36 @@ mod tests {
     }
 
     #[test]
+    fn a_running_partner_is_counted_as_a_tervin_descendant() {
+        if !readable() {
+            return;
+        }
+        // `partner.rs` puts `stack-partner` in a process group of its own so Stop can end
+        // the agent under it; a new group must not take it out of Tervin's share.
+        use std::os::unix::process::CommandExt;
+        let Ok(mut child) = Command::new("/bin/sh")
+            .args(["-c", "/bin/sleep 30 & wait"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+        else {
+            return;
+        };
+        let me = std::process::id();
+        let table = until(|table| {
+            let ours = descendants(table, me);
+            ours.contains(&child.id()) && ours.len() >= 2
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            table.is_some(),
+            "a partner in its own process group, or the agent under it, was never attributed"
+        );
+    }
+
+    #[test]
     fn no_agent_running_draws_no_share_rather_than_zero() {
         if !readable() {
             return;
