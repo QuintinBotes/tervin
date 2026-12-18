@@ -1987,18 +1987,16 @@ export function finishedElsewhere(finished: Record<string, FinishedBlock>): stri
  * the waiting slot, and errors nobody has looked at are the problem row. A second count
  * beside a label would be two answers to one question.
  *
- * shortcut: counts changed files in the project, where the design counts change sets;
- * phase 5 (T076) derives it from the same selector as Review's list.
+ * The count is Review's change sets (T076): `useChangeSetCount` in
+ * `surfaces/review/changesets.ts`, which keeps the list's own test for an agent's copy.
  */
 export function badgeFor(
   surface: Surface,
-  counts: { changed: number },
+  counts: { changeSets: number },
 ): { count: number; reads: string } | null {
-  if (surface === "review" && counts.changed > 0) {
-    return {
-      count: counts.changed,
-      reads: `${counts.changed} changed file${counts.changed === 1 ? "" : "s"}`,
-    };
+  if (surface === "review" && counts.changeSets > 0) {
+    const n = counts.changeSets;
+    return { count: n, reads: `${n} change set${n === 1 ? "" : "s"} to review` };
   }
   return null;
 }

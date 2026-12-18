@@ -1548,3 +1548,13 @@ partial. The hint "Esc to interrupt" (a `Kbd`) is drawn at rest and expanded on 
 evidence; in the vim and emacs modes it names ⌘. (`agent.stop`) and Escape stays the editor's.
 A terminal pane is unchanged: Escape reaches the program. jsdom holds it
 (`composer.interrupt.dom.test.tsx`); not seen in the real window.
+
+## The Review count (T076, 2026-12-18)
+
+The sidebar's number beside Review is now the count of change sets, named "N change sets to
+review": the project when `git_status` lists anything, plus each agent's copy a Thread holds
+that git did not report clean (`isChangeSetCopy`, the test Review's own list reads with). It is
+asked again whenever the project's status refreshes, never on a timer. `thread_worktrees` already
+runs one `git status` per copy, so no `git_diff` is read for the count. Where Review then finds
+a copy's diff empty, the count can be one higher than the list until the next refresh. Not seen
+in the real window.

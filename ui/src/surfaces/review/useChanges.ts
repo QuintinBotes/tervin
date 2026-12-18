@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
+import { isChangeSetCopy } from "./changesets";
 import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { useComments, type CommentTarget } from "./useComments";
@@ -176,7 +177,7 @@ export function useChanges() {
     }
     if (!current()) return;
     // A copy git has just reported clean is not read again; one it could not ask about is.
-    const roots = [PROJECT, ...(kept ?? []).filter((w) => w.in_use && w.uncommitted !== 0).map((w) => w.path)];
+    const roots = [PROJECT, ...(kept ?? []).filter(isChangeSetCopy).map((w) => w.path)];
     if (taskTree && !roots.includes(taskTree)) roots.push(taskTree);
     const read = await Promise.all(roots.map(async (key) => {
       const root = key || undefined;
