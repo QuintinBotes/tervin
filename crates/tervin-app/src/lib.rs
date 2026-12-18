@@ -1069,7 +1069,12 @@ pub fn run() -> anyhow::Result<()> {
                 tracing_subscriber::EnvFilter::try_from_env("TERVIN_LOG")
                     .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
             )
-            .with(tracing_subscriber::fmt::layer().with_target(false))
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_target(false)
+                    // What `fmt()` had on: a failed write to stdout is said on stderr.
+                    .log_internal_errors(true),
+            )
             .with(hostlog::layer())
             .init();
     }

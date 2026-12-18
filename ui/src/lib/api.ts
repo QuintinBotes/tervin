@@ -633,8 +633,8 @@ export interface AuditRecord {
   detail: string | null;
   /** Why the host could not save this row, on one it could not. */
   unrecorded?: string | null;
-  /** The host's id for the call this row is about, where it gave one (#303). */
-  call_id?: string | null;
+  /** On a `decided` row, when its one request was written; absent where it cannot be paired. */
+  asked_at?: string | null;
 }
 
 export type CapabilityLevel =
@@ -3440,17 +3440,13 @@ export function touchIdConfirmed(row: AuditRecord): boolean {
 
 /**
  * How long a person took to answer: an approved or denied `decided` row's time minus its
- * `requested` row's, paired by Thread and call id (spec 016 T025). `null` unless exactly one
- * such request is among `rows`, since without a call id two identical requests in one Thread
- * cannot be told apart.
+ * request's (spec 016 T025). The host pairs them by Thread and call id, and only where one
+ * request has that call; otherwise `null`.
  */
-export function answeredInMs(row: AuditRecord, rows: AuditRecord[]): number | null {
+export function answeredInMs(row: AuditRecord): number | null {
   if (row.phase !== "decided" || (row.decision !== "approved" && row.decision !== "denied")) return null;
-  if (!row.call_id) return null;
-  const asked = rows.filter((r) =>
-    r.phase === "requested" && r.call_id === row.call_id && r.thread_id === row.thread_id);
-  if (asked.length !== 1) return null;
-  const ms = Date.parse(row.ts) - Date.parse(asked[0]!.ts);
+  if (!row.asked_at) return null;
+  const ms = Date.parse(row.ts) - Date.parse(row.asked_at);
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 

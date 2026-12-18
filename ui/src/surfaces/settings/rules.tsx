@@ -261,7 +261,7 @@ export function RulesSection() {
               something and when a rule decides about it.
             </div>
           ) : (
-            audit.map((r) => <AuditRow key={r.id} row={r} answeredIn={api.answeredInMs(r, audit)} />)
+            audit.map((r) => <AuditRow key={r.id} row={r} answeredIn={api.answeredInMs(r)} />)
           )}
         </div>
       </Group>

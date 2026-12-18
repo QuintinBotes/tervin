@@ -144,3 +144,19 @@ No section needs a SQLite schema step.
 | D | GO | none | |
 | E | NO-GO | P1, the claim introduced, the storage gap pre-existing: `append_call_audit` ignored the affected-row count, so a trigger's `RAISE(IGNORE)` wrote nothing and returned an id. | `append_call_audit` refuses an insert that took no row (`block-engine/src/store.rs`); `a_denial_says_whether_its_row_was_written` covers `RAISE(IGNORE)`, failing before. This also makes an approval whose row was silently skipped read as unrecorded, which is what it is. |
 | E | | P2, introduced: the toast read the store's last answer, which a second request resolved meanwhile replaces. | `resolveApproval` resolves to its own answer, and the toast reads that (`a_refusal_answered_while_another_is_resolved_still_raises_its_toast`, failing before). |
+
+### feat-hostlog-016, the built diff (one read-only Codex review, `gpt-6.3-astra`, 2026-12-18)
+
+C is built with an allowlist of whole messages (`hostlog::ALLOWED`), as the T001 review asked. T025's
+answer time is built on Settings' audit log, where D put Touch ID, since rows now carry the call id
+(#303).
+
+| Part | Verdict | Finding | What was done |
+|---|---|---|---|
+| C | NO-GO | P2, introduced: the clock was read outside the lock and any change of second reset the count, so a stale or set-back second opened a second fifty; the lock was released before sending. | The lock is held from reading the clock to sending; only a later second resets (`a_clock_set_back_does_not_open_a_new_second`, failing before). |
+| C | | P2, introduced: the dropped count was cleared by a line that failed to send, and lines before the window existed used up the second. | `settle` clears the count only after a send that worked and counts a failed one (`the_count_is_cleared_only_by_a_line_the_window_had`); readiness is checked before admission (`lines_before_the_window_exists_are_dropped_uncounted`); both failing before. |
+| C | | P2: `emit_to(main)` also reaches a listener another Tervin window registers with target `Any`. | Not changed. Every window that can listen is Tervin's own page, every other `emit_to` event has the same property, and the payload is only an allowlisted fixed sentence, so nothing reaches a page it should not. |
+| T025 | | P2, introduced: the pair was found only among the 60 rows listed, so a second request for the same call just outside them went unseen. | The host pairs them over the whole table by the `audit_call` index and sends `asked_at` only for exactly one earlier request; `recent_audit` no longer sends `call_id` (`a_decision_names_when_it_was_asked_only_where_one_request_has_its_call`, failing before). |
+| T025 | | P3, introduced: two rows with no Thread paired. | Fixed by the same query (SQL `NULL = NULL` is not true); covered by the same test. |
+| C | | P3, introduced: `fmt::layer()` does not report its own write failures as `fmt()` did. | `log_internal_errors(true)`. |
+| C | | Note: `ui_log` can log an allowed sentence, which then reads as a host line. | Left: the payload is still a fixed sentence. |

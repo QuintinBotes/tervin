@@ -50,7 +50,7 @@ pub struct LogLine {
 }
 
 /// The per-second bound. `admit` answers how many were dropped before this line, or `None`
-/// when this line is dropped itself.
+/// when this line is dropped itself; `settle` clears that count once the window had the line.
 #[derive(Debug, Default)]
 pub struct Bound {
     second: u64,
@@ -60,7 +60,8 @@ pub struct Bound {
 
 impl Bound {
     pub fn admit(&mut self, second: u64) -> Option<u32> {
-        if second != self.second {
+        // Only forward: a clock set back must not open a second fifty.
+        if second > self.second {
             self.second = second;
             self.sent = 0;
         }
@@ -69,21 +70,31 @@ impl Bound {
             return None;
         }
         self.sent += 1;
-        Some(std::mem::take(&mut self.dropped))
+        Some(self.dropped)
+    }
+
+    pub fn settle(&mut self, delivered: bool) {
+        self.dropped = if delivered {
+            0
+        } else {
+            self.dropped.saturating_add(1)
+        };
     }
 }
 
-/// The layer. `sink` is where an admitted line goes: the main window in the app, a list in a
-/// test.
-pub struct HostLog<F> {
+/// The layer. `ready` says whether there is a window to send to yet; `sink` sends an admitted
+/// line and answers whether it went: the main window in the app, a list in a test.
+pub struct HostLog<R, F> {
     bound: Mutex<Bound>,
+    ready: R,
     sink: F,
 }
 
-impl<F: Fn(LogLine) + Send + Sync + 'static> HostLog<F> {
-    pub fn new(sink: F) -> Self {
+impl<R: Fn() -> bool, F: Fn(LogLine) -> bool> HostLog<R, F> {
+    pub fn new(ready: R, sink: F) -> Self {
         Self {
             bound: Mutex::new(Bound::default()),
+            ready,
             sink,
         }
     }
@@ -112,9 +123,15 @@ impl Visit for Message {
     }
 }
 
-impl<S: Subscriber, F: Fn(LogLine) + Send + Sync + 'static> Layer<S> for HostLog<F> {
+impl<S, R, F> Layer<S> for HostLog<R, F>
+where
+    S: Subscriber,
+    R: Fn() -> bool + Send + Sync + 'static,
+    F: Fn(LogLine) -> bool + Send + Sync + 'static,
+{
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
-        if SENDING.with(Cell::get) {
+        // Before the window exists a line is dropped uncounted: nobody missed it, stdout has it.
+        if SENDING.with(Cell::get) || !(self.ready)() {
             return;
         }
         let mut message = Message::default();
@@ -122,21 +139,27 @@ impl<S: Subscriber, F: Fn(LogLine) + Send + Sync + 'static> Layer<S> for HostLog
         let Some(message) = message.0.filter(|m| ALLOWED.contains(&m.as_str())) else {
             return;
         };
+        // Held until the line is sent, so the clock is read, the line counted and sent in one
+        // order across threads, and the count reaches the window ahead of any later line.
+        let Ok(mut bound) = self.bound.lock() else {
+            return;
+        };
         let second = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let Some(dropped) = self.bound.lock().ok().and_then(|mut b| b.admit(second)) else {
+        let Some(dropped) = bound.admit(second) else {
             return;
         };
         let meta = event.metadata();
         SENDING.with(|s| s.set(true));
-        (self.sink)(LogLine {
+        let delivered = (self.sink)(LogLine {
             level: meta.level().to_string(),
             target: meta.target().to_string(),
             message,
             dropped,
         });
         SENDING.with(|s| s.set(false));
+        bound.settle(delivered);
     }
 }
 
@@ -149,13 +172,17 @@ pub fn attach(app: tauri::AppHandle) {
 }
 
 /// The layer as the app installs it.
-pub fn layer() -> HostLog<impl Fn(LogLine) + Send + Sync + 'static> {
-    HostLog::new(|line: LogLine| {
-        if let Some(app) = APP.get() {
+pub fn layer() -> HostLog<impl Fn() -> bool + Send + Sync, impl Fn(LogLine) -> bool + Send + Sync> {
+    HostLog::new(
+        || APP.get().is_some(),
+        |line: LogLine| {
             use tauri::Emitter;
-            let _ = app.emit_to(crate::window::MAIN_WINDOW, LOG_LINE_EVENT, line);
-        }
-    })
+            APP.get().is_some_and(|app| {
+                app.emit_to(crate::window::MAIN_WINDOW, LOG_LINE_EVENT, line)
+                    .is_ok()
+            })
+        },
+    )
 }
 
 #[cfg(test)]
@@ -167,9 +194,13 @@ mod tests {
     fn captured(log: impl FnOnce()) -> Vec<LogLine> {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let into = Arc::clone(&lines);
-        let subscriber = tracing_subscriber::registry().with(HostLog::new(move |line| {
-            into.lock().unwrap().push(line);
-        }));
+        let subscriber = tracing_subscriber::registry().with(HostLog::new(
+            || true,
+            move |line| {
+                into.lock().unwrap().push(line);
+                true
+            },
+        ));
         tracing::subscriber::with_default(subscriber, log);
         let out = lines.lock().unwrap().clone();
         out
@@ -180,12 +211,62 @@ mod tests {
         let mut bound = Bound::default();
         for _ in 0..PER_SECOND {
             assert_eq!(bound.admit(7), Some(0));
+            bound.settle(true);
         }
         assert_eq!(bound.admit(7), None);
         assert_eq!(bound.admit(7), None);
         // The next second's first line says how many went missing, once.
         assert_eq!(bound.admit(8), Some(2));
+        bound.settle(true);
         assert_eq!(bound.admit(8), Some(0));
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_open_a_new_second() {
+        let mut bound = Bound::default();
+        for _ in 0..PER_SECOND {
+            bound.admit(8);
+        }
+        assert_eq!(bound.admit(7), None);
+    }
+
+    #[test]
+    fn the_count_is_cleared_only_by_a_line_the_window_had() {
+        let mut bound = Bound::default();
+        for _ in 0..PER_SECOND + 2 {
+            bound.admit(7);
+        }
+        assert_eq!(bound.admit(8), Some(2));
+        bound.settle(false);
+        // The line that did not arrive is one more the window did not get.
+        assert_eq!(bound.admit(8), Some(3));
+        bound.settle(true);
+        assert_eq!(bound.admit(8), Some(0));
+    }
+
+    #[test]
+    fn lines_before_the_window_exists_are_dropped_uncounted() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let window = Arc::new(AtomicBool::new(false));
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let (open, into) = (Arc::clone(&window), Arc::clone(&lines));
+        let subscriber = tracing_subscriber::registry().with(HostLog::new(
+            move || open.load(Ordering::SeqCst),
+            move |line| {
+                into.lock().unwrap().push(line);
+                true
+            },
+        ));
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..PER_SECOND + 5 {
+                tracing::info!("container sweep");
+            }
+            window.store(true, Ordering::SeqCst);
+            tracing::info!("container sweep");
+        });
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].dropped, 0);
     }
 
     #[test]
