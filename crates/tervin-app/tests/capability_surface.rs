@@ -1147,3 +1147,16 @@ fn every_knowledge_capability_absent_says_why() {
         seen[4].1.embeddings
     );
 }
+
+/// Spec 045 FR-011: a launch on a host stays `Partial` until a launch, a dropped connection
+/// and a re-attach have each been observed against a host that is not the loopback fixture.
+#[test]
+fn the_remote_launch_capability_is_partial_with_a_note_until_observed_off_loopback() {
+    match tervin_app::remote::capability() {
+        CapabilityLevel::Partial { note } => {
+            assert!(note.contains("loopback"), "{note}");
+            assert!(note.contains("not yet on a host you brought"), "{note}");
+        }
+        other => panic!("a launch on a host claims {other:?} before it was seen off loopback"),
+    }
+}

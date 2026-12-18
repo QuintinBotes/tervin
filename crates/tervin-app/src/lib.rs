@@ -67,6 +67,7 @@ pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
 pub mod recorder;
+pub mod remote;
 pub mod review_git;
 pub mod route_cli;
 pub mod settings_file;

@@ -1618,3 +1618,22 @@ describe("a Task run with Orbit (spec 018)", () => {
     await waitFor(() => expect(resume).toHaveBeenCalledExactlyOnceWith("a"));
   });
 });
+
+describe("a Task on a host (spec 045)", () => {
+  it("a_remote_card_says_on_alias_and_not_gated_by_tervin", async () => {
+    const remote = {
+      ...card("r", "in_progress", { thread_id: "thr_r", branch: "task/terv-r", worktree: "" }),
+      remote: {
+        alias: "build-box", worktree: "/srv/app/.git/tervin-worktrees/s", session: "tervin-terv-r-1",
+        gate: "not gated by Tervin",
+        reach: "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected",
+      },
+    };
+    await open([remote, card("l", "in_progress")]);
+    const line = screen.getByTestId("board-card-r").querySelector('[data-testid="board-card-remote"]')?.textContent ?? "";
+    expect(line).toContain("on build-box");
+    expect(line).toContain("not gated by Tervin");
+    expect(line).toContain("Tervin is not connected");
+    expect(screen.getByTestId("board-card-l").querySelector('[data-testid="board-card-remote"]')).toBeNull();
+  });
+});

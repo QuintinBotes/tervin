@@ -6982,6 +6982,19 @@ export interface TaskCard {
   gates_running?: boolean;
   /** The GitHub issue it was filed as, as GitHub was last read. */
   issue?: TaskIssue | null;
+  /** Where it runs when that is a host from the person's ssh config (spec 045). */
+  remote?: RemoteCard | null;
+}
+
+/** Mirrors `remote::RemoteCard`: a Task on a host, in the host's words. */
+export interface RemoteCard {
+  alias: string;
+  worktree: string;
+  session: string;
+  /** "not gated by Tervin", for as long as that is true. */
+  gate: string;
+  /** Reach or the supervisor's report from this connection; never a process state otherwise. */
+  reach: string;
 }
 
 /** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
@@ -7539,6 +7552,25 @@ export interface LaunchDraft {
   previewId?: string;
   /** The person turned on Proofmesh's row (#339). Off unless they did. */
   proofmesh?: boolean;
+  /** A host from the person's ssh config to run on, and the repository's path there (spec 045). */
+  host?: { alias: string; repo: string };
+}
+
+/** Mirrors `remote::HostPreview`: every byte a launch on a host sends, before the press. */
+export interface HostPreview {
+  alias: string;
+  repo: string;
+  worktree: string;
+  /** The host's tmux session the agent runs in. */
+  session: string;
+  /** The line ssh hands the host's login shell. */
+  command_line: string;
+  /** The script the host's sh reads on standard input, the prompt inside it. */
+  stdin: string;
+  /** What crosses, a host-composed sentence each. */
+  crosses: string[];
+  /** How far a launch on a host has been seen to work: partial, with its note, until seen off loopback. */
+  capability: CapabilityLevel;
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
@@ -7635,6 +7667,8 @@ export interface LaunchPreview {
   proofmesh: { available: boolean; note: string; adds: string | null };
   /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
   skills: { name: string; resolved: boolean; reason: string | null }[];
+  /** What a launch on a host sends, byte for byte; null for this machine (spec 045). */
+  host?: HostPreview | null;
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

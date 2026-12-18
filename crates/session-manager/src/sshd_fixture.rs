@@ -73,6 +73,12 @@ impl SshdFixture {
     /// the test cannot make its claim on, and the testing standard's answer to
     /// that is an early return that says so.
     pub fn start() -> Result<Self, String> {
+        Self::start_with("")
+    }
+
+    /// [`SshdFixture::start`] with `extra` appended to the daemon's config: a `SetEnv` that
+    /// gives the host a `PATH`, or a `ForceCommand` that records what reached its shell.
+    pub fn start_with(extra: &str) -> Result<Self, String> {
         let sshd = SSHD_CANDIDATES
             .iter()
             .map(Path::new)
@@ -143,7 +149,8 @@ impl SshdFixture {
              Subsystem sftp internal-sftp\n\
              PrintMotd no\n\
              PrintLastLog no\n\
-             PidFile \"{pid_file}\"\n",
+             PidFile \"{pid_file}\"\n\
+             {extra}\n",
             host_key = host_key.display(),
             authorized_keys = authorized_keys.display(),
             pid_file = dir.path().join("sshd.pid").display(),

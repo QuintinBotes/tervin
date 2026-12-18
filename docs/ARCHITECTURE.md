@@ -1892,6 +1892,19 @@ adds no `-A`, and the child's environment is cleared to what ssh needs, so `Send
 of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
 is untouched (spec 045).
 
+`tervin-app/src/remote.rs` launches a Task on such a host (spec 045). The supervisor there is the
+host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
+is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
+reads two fixed words and POSIX `sh` reads everything else from standard input: a script that checks
+`git`, `tmux` and the agent's CLI with `command -v`, checks the pinned commit with `git cat-file -e`,
+cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prompt into that
+worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
+exit status is tmux's record. The preview composes that script byte for byte and the launch sends
+it unchanged; the script answers with one `tervin: ` line, so "not installed" is only said when the
+check ran, and a connection that ended says "could not check". Tervin never pushes for the person.
+The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
+empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

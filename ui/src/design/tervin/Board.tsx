@@ -48,6 +48,7 @@ function AgentLine({ card }: { card: BoardCardView }) {
       </div>
     );
   }
+  if (agent.kind === "remote") return null;
   if (agent.kind === "unseen") {
     return (
       <span className="text-xs text-muted-foreground">
@@ -203,6 +204,13 @@ function BoardCard({
           <span className="text-xs text-muted-foreground" data-testid="board-card-tokens">
             {card.tokens}
           </span>
+        )}
+        {card.remote && (
+          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="board-card-remote">
+            {card.remote.lines.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </div>
         )}
         {card.port && (
           <span className="font-mono text-xs text-muted-foreground" data-testid="board-card-port">

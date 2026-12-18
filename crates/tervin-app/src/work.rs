@@ -624,6 +624,8 @@ pub struct TaskCard {
     pub gates_running: bool,
     /// The GitHub issue it was filed as, as GitHub was last read.
     pub issue: Option<tervin_work::TaskIssue>,
+    /// Where it runs when that is a host from the person's ssh config (spec 045).
+    pub remote: Option<crate::remote::RemoteCard>,
 }
 
 /// Which cards a listing is asking for.
@@ -4486,6 +4488,7 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
         .issue(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(TaskCard {
+        remote: crate::remote::card(board, &task)?,
         issue,
         gates_running: crate::gates::is_running(&task.id),
         task,
@@ -5835,6 +5838,9 @@ pub struct LaunchDraft {
     /// Whether the person turned on Proofmesh's row (#339). Off unless they did.
     #[serde(default)]
     pub proofmesh: bool,
+    /// A host from the person's ssh config to run on instead of this machine (spec 045).
+    #[serde(default)]
+    pub host: Option<crate::remote::HostDraft>,
 }
 
 /// Sanitized profile metadata: env and secret values never cross this command.
@@ -6025,6 +6031,8 @@ pub struct LaunchPreview {
     pub proofmesh: ProofmeshRow,
     /// Each skill the launched Role names, in its order, and whether the prompt names it.
     pub skills: Vec<LaunchSkill>,
+    /// What a launch on a host sends, byte for byte; `None` for this machine (spec 045).
+    pub host: Option<crate::remote::HostPreview>,
 }
 
 /// One skill a launched Role names, and what became of it (spec 038, part D).
@@ -6377,16 +6385,16 @@ pub struct PreparedLaunch {
     pub view: LaunchPreview,
     pub profile: agent_runtime::profile::AgentProfile,
     draft: LaunchDraft,
-    task: Task,
-    criteria: Vec<Criterion>,
-    approved_hash: Option<String>,
+    pub(crate) task: Task,
+    pub(crate) criteria: Vec<Criterion>,
+    pub(crate) approved_hash: Option<String>,
     spec_path: Option<String>,
     notes_path: String,
     /// The approved notes the preview counted, which the launch renders or refuses.
     notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
     /// The Role the preview resolved, as it read it; `None` where the launch has none.
-    role: Option<Role>,
+    pub(crate) role: Option<Role>,
     /// The Role's skills as the preview resolved them.
     skills: SkillsSeen,
     repo: PathBuf,
@@ -6786,11 +6794,13 @@ pub fn preview_launch(
         );
     } else if selected.lifecycle_unmet.is_some() {
         unmet = selected.lifecycle_unmet.clone();
-    } else if selected
-        .located
-        .as_ref()
-        .is_some_and(|l| l.path().is_none())
+    } else if draft.host.is_none()
+        && selected
+            .located
+            .as_ref()
+            .is_some_and(|l| l.path().is_none())
     {
+        // On a host the binary is the host's, which the launch checks there.
         unmet = selected.note.clone();
     } else if model.is_none() {
         unmet = Some("Pick a model to launch.".into());
@@ -6850,17 +6860,48 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    // On a host no notes file is written and no port is allocated, so the prompt names neither.
     let prompt = launch_prompt(
         &task,
         &criteria,
         spec_path.as_deref(),
-        &crate::knowledge::prompt_line(&notes_path, notes.len()),
+        &if draft.host.is_some() {
+            String::new()
+        } else {
+            crate::knowledge::prompt_line(&notes_path, notes.len())
+        },
         &branch,
-        task.port,
+        task.port.filter(|_| draft.host.is_none()),
         review_note.as_deref(),
         role.as_ref(),
         &skills.0,
     );
+    let host = match &draft.host {
+        Some(on) => {
+            if let Some(why) =
+                crate::remote::unprompted(&profile.args, profile.permission_mode.as_deref())
+            {
+                unmet = Some(why);
+            } else if isolation != Isolation::Worktree && unmet.is_none() {
+                unmet = Some(
+                    "A Task on a host runs in a worktree there; a container is not offered on a host."
+                        .into(),
+                );
+            }
+            Some(crate::remote::preview(
+                on,
+                &task.key,
+                &thread_id,
+                &branch,
+                &base_sha,
+                &profile.binary,
+                &profile.args,
+                model.as_deref(),
+                &prompt,
+            )?)
+        }
+        None => None,
+    };
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
     let env = profile.resolved_env();
@@ -6888,8 +6929,10 @@ pub fn preview_launch(
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
-        writes: crate::knowledge::launch_writes(&notes_path, &notes),
-        mounts: if let Some(plan) = &plan {
+        writes: if host.is_some() { Vec::new() } else { crate::knowledge::launch_writes(&notes_path, &notes) },
+        mounts: if let Some(on) = &host {
+            vec![format!("Worktree on {}: {}", on.alias, on.worktree), format!("Direct access on {}; no container.", on.alias)]
+        } else if let Some(plan) = &plan {
             plan.mounts
                 .iter()
                 .map(|m| {
@@ -6915,7 +6958,8 @@ pub fn preview_launch(
             } else {
                 vec![format!("Worktree: {worktree}"), format!("Working directory: {wd}"), "Direct host access; no container mounts or container sandbox.".into()]
             }
-        }, isolation_detail, isolation_note: decided.line, worktree,
+        }, isolation_detail, isolation_note: decided.line,
+        worktree: host.as_ref().map_or(worktree, |on| on.worktree.clone()), host,
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
@@ -7997,6 +8041,18 @@ pub async fn launch_prepared(
             "stale_preview",
             "The open project changed after this launch was prepared. Nothing was launched.",
         ));
+    }
+    if prepared.view.host.is_some() {
+        // Not a child of this window: the host's tmux holds it, and no Thread is registered.
+        return blocking(move || {
+            crate::remote::launch(
+                &state.work,
+                &state.store,
+                &prepared,
+                &crate::remote::Ssh::default(),
+            )
+        })
+        .await;
     }
     crate::commands::refuse_another_program_on_a_built_in(&prepared.profile)?;
     let runtime = prepared.runtime.clone().ok_or_else(|| {

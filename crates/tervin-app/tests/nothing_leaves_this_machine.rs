@@ -130,6 +130,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          spawn itself does not have.",
     ),
     (
+        "host_command(",
+        "running a command on a host through ssh: `tmux_control::host_command` spawns the \
+         person's own `ssh <alias>` with the words it is given, so a caller is a call site.",
+    ),
+    (
         "locate(\"proofmesh\")",
         "resolving proofmesh in order to spawn it as a local child. Not a network client, \
          and scanned for so that a second place that starts it has to say what for.",
@@ -343,7 +348,7 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/tmux_control.rs",
-        constructs: &["locate(\"ssh\")"],
+        constructs: &["locate(\"ssh\")", "host_command("],
         reaches: "the host named by an alias in `Attach.via`, to run that host's own `tmux -C \
                   attach-session` (spec 045). Only a plain alias (letters, digits, `.`, `_`, \
                   `-`) is accepted, so `user@host` or an `ssh://` destination is refused and the \
@@ -356,7 +361,22 @@ const OUTBOUND: &[Site] = &[
                   session name. The child's environment is cleared to `HOME`, `LOGNAME`, \
                   `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
                   nothing of Tervin's to send. Then control-mode commands and the bytes typed \
-                  into that session's panes.",
+                  into that session's panes. `host_command` is the same spawn for a caller's \
+                  own words under the same rules; `remote.rs` is its one caller.",
+    },
+    Site {
+        path: "crates/tervin-app/src/remote.rs",
+        constructs: &["locate(\"ssh\")", "host_command("],
+        reaches: "the host named by the alias the person picked in the launch modal, from \
+                  their own `~/.ssh/config`, once per press of Launch (spec 045), through \
+                  `tmux_control::host_command`. Never at startup, on a preview or on a timer. \
+                  `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
+                  no connection, for the host key `ssh-keygen -F` then reads from this \
+                  machine's known-hosts files.",
+        carries: "the command line `'sh' '-s'` and, on standard input, the script the \
+                  preview showed byte for byte: the repository path, commit, branch, \
+                  worktree path and tmux session name, the agent's command line, and the \
+                  Task's prompt. No key, no environment variable, no file from this machine.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
@@ -879,7 +899,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 21] = [
+    const NUMERAL: [&str; 22] = [
         "Zero",
         "One",
         "Two",
@@ -901,6 +921,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Eighteen",
         "Nineteen",
         "Twenty",
+        "Twenty-one",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

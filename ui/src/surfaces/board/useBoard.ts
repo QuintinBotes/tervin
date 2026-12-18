@@ -55,6 +55,8 @@ import { agentGlyph } from "../terminal/panefacts";
 export type BoardAgent =
   | { kind: "none" }
   | { kind: "unseen" }
+  /** On a host (spec 045): the card's remote lines say where and how it stands. */
+  | { kind: "remote" }
   | {
       kind: "thread";
       name: string;
@@ -110,6 +112,11 @@ export interface BoardCardView {
   issue: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
+  /**
+   * A Task on a host (spec 045), in the host's words: "on <alias>", "not gated by Tervin",
+   * and its reach or the supervisor's report. Null for a Task on this machine.
+   */
+  remote: { lines: string[] } | null;
   /**
    * What this card shares with another, one sentence each: files another live checkout also
    * changed per git, a port two Tasks are recorded on, a port another live Task's
@@ -948,10 +955,13 @@ export function useBoard(): BoardView {
         ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
         : null,
       port: task.port === null ? null : `Port ${task.port}`,
+      remote: entry.remote ? { lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach] } : null,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),
       agent:
-        task.thread_id === null
+        entry.remote
+          ? { kind: "remote" }
+          : task.thread_id === null
           ? { kind: "none" }
           : thread === undefined
             ? { kind: "unseen" }
@@ -981,8 +991,9 @@ export function useBoard(): BoardView {
               if (stillThisProject()) useWorkspace.getState().setSurface("review");
             }
           : null,
+      // A Task on a host has no worktree on this machine: its own is empty.
       openTerminal:
-        task.worktree === null
+        !task.worktree
           ? null
           : () => void useWorkspace.getState().openTaskTab({ title: task.title, worktree: task.worktree! }),
       // Only a Thread this window holds: one it does not would open an empty column.
