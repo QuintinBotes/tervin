@@ -71,6 +71,7 @@ const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
   layout: t("workspace.member.layout"),
   triggers: t("workspace.member.triggers"),
   sidecars: t("workspace.member.sidecars"),
+  routing: t("workspace.member.routing"),
 };
 
 export function WorkspaceDirectory() {
@@ -273,6 +274,9 @@ function Entry({
       {entry.triggers.map((trigger, i) => (
         <TriggerRow key={`${i}-${trigger.name}`} trigger={trigger} enabled={enabled} />
       ))}
+      {entry.routing.map((rule) => (
+        <RoutingRow key={rule.id} rule={rule} />
+      ))}
       {note && (
         <div className="text-xs text-muted-foreground" data-testid="workspace-dir-reach">
           {note}
@@ -312,6 +316,23 @@ function TriggerRow({
       {trigger.actions.map((action, i) => (
         <ActionRow key={i} action={action} enabled={enabled && trigger.enabled} />
       ))}
+    </div>
+  );
+}
+
+/** One rule a repository proposes (spec 002): what it matches, and the runtime it names. */
+function RoutingRow({ rule }: { rule: api.RepositoryRoutingRule }) {
+  const what = [...rule.keywords.map((k) => JSON.stringify(k)), ...rule.categories].join(", ");
+  return (
+    <div data-testid="workspace-dir-routing-rule" className={LINE}>
+      <span className={SUBNAME}>{rule.id}</span>
+      <span className={CODE}>{rule.agent}</span>
+      <span className={SUB}>
+        {what ? t("workspace.routing.when", { what }) : t("workspace.routing.always")}
+      </span>
+      {!rule.enabled && (
+        <Tag title={t("workspace.routing.off.why")}>{t("workspace.tag.offInFile")}</Tag>
+      )}
     </div>
   );
 }
@@ -440,6 +461,8 @@ function reach(entry: api.WorkspaceEntry): string | null {
       return t("workspace.reach.triggers");
     case "sidecars":
       return t("workspace.reach.sidecars");
+    case "routing":
+      return t("workspace.reach.routing");
   }
 }
 
@@ -531,10 +554,13 @@ function Decision({
   const runs = triggerActions(dir, "run");
   const threads = triggerActions(dir, "start_thread");
   const unattended = runs + threads;
-  const lines =
+  const commands =
     dir.command_count > 0
       ? t("workspace.decision.lines", { n: dir.command_count })
       : t("workspace.decision.above");
+  // A rule is not a command line, and consenting lets it pick the agent: counted beside them.
+  const rules = dir.entries.reduce((n, entry) => n + entry.routing.length, 0);
+  const lines = rules > 0 ? t("workspace.decision.rules", { lines: commands, n: rules }) : commands;
   // Said in the stale banner too, because a `triggers.toml` under a stale answer is not
   // dormant — it is matching, which is a different thing from being enabled.
   const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);

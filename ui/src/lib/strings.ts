@@ -410,6 +410,7 @@ export const STRINGS = {
   "workspace.member.layout": "Launch configuration",
   "workspace.member.triggers": "Triggers",
   "workspace.member.sidecars": "Sidecars",
+  "workspace.member.routing": "Routing rules",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
   "sidecars.unread": "Tervin could not read this project's sidecars: {why}",
   "sidecars.none": "{project} declares no sidecars.",
@@ -481,6 +482,12 @@ export const STRINGS = {
   "workspace.layout.review": "Review",
   "workspace.reach.sidecars":
     "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
+  "workspace.reach.routing":
+    "Rules proposing which agent a Task goes to. Enabling lets the rules that are on pick the agent ahead of yours, among your own profiles; a rule names a runtime and nothing else, and runs nothing.",
+  "workspace.routing.when": "when {what}",
+  "workspace.routing.off.why": "The committed file switched this rule off. It picks nothing.",
+  "workspace.routing.always": "never by itself: no keyword or category",
+  "workspace.decision.rules": "{lines} and {n, plural, one {# routing rule} other {# routing rules}}",
   "workspace.reach.triggers":
     "These are matching this project's output now. Enabling covers only the two actions that leave the pane: running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, like one you typed.",
 
@@ -3382,6 +3389,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "workspace.reach.layout",
   "workspace.reach.triggers",
   "workspace.reach.sidecars",
+  "workspace.reach.routing",
   "form.no_password",
   "workspace.stale",
   "workspace.stale.matching",

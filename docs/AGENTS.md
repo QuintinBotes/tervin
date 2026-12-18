@@ -43,6 +43,12 @@ as any typo in `agents.toml` is, rather than a rule that quietly never fires. Ke
 matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
 word.
 
+A repository may propose rules in `.tervin/routing.toml`, as `[[rule]]` tables with the same five
+keys and nothing else. They are listed under the project's `.tervin/` like every committed file, and
+decide only once you have enabled that directory for these exact bytes; then they route ahead of
+yours, among your own profiles. A change to the file asks again, and a launch whose preview rested on
+them is refused if the file or your answer changed before the agent started.
+
 The launch window decides the same way when you open it on a Task: it opens on the routed
 profile and its model, and says under the runtime line which rule or choice picked it. Picking
 another profile there is your choice, and the line names the rule it set aside.
@@ -69,7 +75,8 @@ no agent, and is rated as any other command. A profile's
 What is not built, after three rounds of design review that did not converge
 (`specs/002-agent-routing/plan.md`, "After round 3"):
 
-- **A repository's `.tervin/routing.toml` is read by nothing**, from the window or a shell.
+- **A repository's `.tervin/routing.toml` decides nothing from a shell**: its consent is kept in
+  the window, and `tervin route` reads `agents.toml` alone.
 - **No route is recorded**, so there is no history to list or rate, in the window or a shell.
 
 ## Codex

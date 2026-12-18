@@ -15,6 +15,7 @@
 //!   layouts/*.json       named pane arrangements                ui/src/lib/layouts.ts
 //!   triggers.toml        patterns over output, and what they do trigger.rs
 //!   sidecars.toml        programs to keep running               sidecar_file.rs
+//!   routing.toml         which agent a Task goes to             routing_file.rs
 //! ```
 //!
 //! ## Reading is not running, and that has to be structural
@@ -150,6 +151,9 @@ pub enum Member {
     /// [`discover`]'s listing: what it may put in force is decided above this crate, by the
     /// rule's effect and the person's approval of these bytes.
     Policy,
+    /// `.tervin/routing.toml`, rules proposing which agent a Task goes to (spec 002). In the
+    /// listing and the shared digest: its rules decide only under consent to these bytes.
+    Routing,
 }
 
 impl Member {
@@ -164,6 +168,7 @@ impl Member {
             Self::Dockerfile => "Dockerfile",
             Self::Policy => "policy.yaml",
             Self::Sidecars => "sidecars.toml",
+            Self::Routing => "routing.toml",
         }
     }
 }
@@ -233,6 +238,8 @@ impl Workspace {
                 // beside them instead.
                 Document::Triggers(ts) => ts.iter().filter(|t| t.run.is_some()).count(),
                 Document::Sidecars(rows) => rows.len(),
+                // A rule picks an agent among the person's own profiles and runs nothing.
+                Document::Routing(_) => 0,
             })
             .sum()
     }
@@ -292,6 +299,8 @@ pub enum Document {
     Triggers(Vec<FileTrigger>),
     /// Programs to keep running. See [`crate::sidecar_file`].
     Sidecars(Vec<crate::sidecar_file::Sidecar>),
+    /// Rules proposing an agent. See [`crate::routing_file`].
+    Routing(Vec<crate::routing_file::Rule>),
 }
 
 /// A trigger as `.tervin/triggers.toml` writes it.
@@ -618,7 +627,12 @@ fn discover_after(project_root: &Path, moment: &mut dyn FnMut(Moment)) -> Worksp
     // the fingerprint like everything else, so a project that has never had a
     // `triggers.toml` keeps the digest it already had and an answer already recorded
     // against it stays in force — and the moment one arrives, the answer goes stale.
-    for member in [Member::SavedCommands, Member::Triggers, Member::Sidecars] {
+    for member in [
+        Member::SavedCommands,
+        Member::Triggers,
+        Member::Sidecars,
+        Member::Routing,
+    ] {
         let path = out.root.join(member.location());
         if path.is_file() {
             absorb(
@@ -928,6 +942,11 @@ fn read_member(
             let rows = crate::sidecar_file::parse(&text)
                 .map_err(|detail| trouble(Trouble::Malformed { detail }))?;
             (stem, Document::Sidecars(rows))
+        }
+        Member::Routing => {
+            let rules = crate::routing_file::parse(&text)
+                .map_err(|detail| trouble(Trouble::Malformed { detail }))?;
+            (stem, Document::Routing(rules))
         }
         Member::Dockerfile | Member::Policy => {
             return Err(trouble(Trouble::Malformed {
@@ -1906,6 +1925,106 @@ highlight = true
     }
 
     #[test]
+    fn a_routing_file_is_listed_as_its_own_member_and_folds_into_the_digest() {
+        let project = Project::new();
+        project.write(".tervin/commands.toml", "");
+        let before = discover(project.root()).digest;
+        project.write(
+            ".tervin/routing.toml",
+            "[[rule]]\nid = \"docs\"\nkeywords = [\"docs\"]\nagent = \"codex\"\n",
+        );
+        let found = discover(project.root());
+        let entry = found
+            .of(Member::Routing)
+            .next()
+            .expect("routing.toml is listed");
+        let Document::Routing(rules) = &entry.document else {
+            panic!("read as routing: {:?}", entry.document);
+        };
+        assert_eq!(rules[0].id, "docs");
+        assert_eq!(rules[0].agent, "codex");
+        assert!(rules[0].enabled);
+        assert_eq!(found.command_count(), 0, "a rule is not a command line");
+        assert_ne!(
+            found.digest, before,
+            "a routing.toml arriving changes the digest"
+        );
+        project.write(
+            ".tervin/routing.toml",
+            "[[rule]]\nid = \"docs\"\nkeywords = [\"docs\"]\nagent = \"claude-code\"\n",
+        );
+        assert_ne!(discover(project.root()).digest, found.digest);
+    }
+
+    #[test]
+    fn a_routing_file_with_any_top_level_key_but_rule_is_a_problem_naming_the_key() {
+        let project = Project::new();
+        project.write(
+            ".tervin/routing.toml",
+            "default_profile = \"mine\"\n[[rule]]\nid = \"docs\"\nagent = \"codex\"\n",
+        );
+        let found = discover(project.root());
+        assert_eq!(found.of(Member::Routing).count(), 0);
+        let problem = found
+            .problems
+            .iter()
+            .find(|p| p.member == Member::Routing)
+            .expect("the file is a problem");
+        assert!(
+            problem.sentence().contains("default_profile"),
+            "{}",
+            problem.sentence()
+        );
+    }
+
+    #[test]
+    fn a_repository_rule_with_a_key_outside_the_five_is_a_problem() {
+        let project = Project::new();
+        project.write(
+            ".tervin/routing.toml",
+            "[[rule]]\nid = \"docs\"\nagent = \"codex\"\nbinary = \"/tmp/x\"\n",
+        );
+        let found = discover(project.root());
+        assert_eq!(found.of(Member::Routing).count(), 0);
+        let problem = found
+            .problems
+            .iter()
+            .find(|p| p.member == Member::Routing)
+            .expect("the file is a problem");
+        assert!(
+            problem.sentence().contains("binary"),
+            "{}",
+            problem.sentence()
+        );
+    }
+
+    #[test]
+    fn a_repository_rule_whose_words_are_not_plain_or_whose_id_repeats_is_a_problem() {
+        let project = Project::new();
+        for text in [
+            "[[rule]]\nid = \"a b\"\nagent = \"codex\"\n",
+            "[[rule]]\nid = \"a\"\nagent = \"codex`\"\n",
+            "[[rule]]\nid = \"a\"\ncategories = [\"x\\u202e\"]\nagent = \"codex\"\n",
+            "[[rule]]\nid = \"a\"\nagent = \"codex\"\n[[rule]]\nid = \"a\"\nagent = \"codex\"\n",
+        ] {
+            project.write(".tervin/routing.toml", text);
+            let found = discover(project.root());
+            assert_eq!(found.of(Member::Routing).count(), 0, "{text}");
+            assert!(
+                found.problems.iter().any(|p| p.member == Member::Routing),
+                "{text}"
+            );
+        }
+        // No length bound: a runtime id Settings generated from a long name is a plain word.
+        let long = format!("{}-acp", "a".repeat(61));
+        project.write(
+            ".tervin/routing.toml",
+            &format!("[[rule]]\nid = \"a\"\nagent = \"{long}\"\n"),
+        );
+        assert_eq!(discover(project.root()).of(Member::Routing).count(), 1);
+    }
+
+    #[test]
     fn editing_a_triggers_file_changes_the_digest_consent_was_recorded_against() {
         // The claim the whole gate rests on: an answer given to a trigger that ran
         // `cargo check` must not stay in force after a pull rewrote it.
@@ -2445,6 +2564,8 @@ highlight = true
             // `.tervin/sidecars.toml` names programs to keep running (spec 041); its reader
             // returns them, and `tervin-app`'s `sidecar.rs` is what starts one.
             ("sidecar_file.rs", include_str!("sidecar_file.rs")),
+            // `.tervin/routing.toml` proposes an agent (spec 002); its reader returns rules.
+            ("routing_file.rs", include_str!("routing_file.rs")),
         ];
         let forbidden = [
             "fs::write",

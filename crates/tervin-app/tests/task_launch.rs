@@ -4879,3 +4879,130 @@ fn two_previews_of_the_same_inputs_route_alike() {
     };
     assert_eq!(once(), once());
 }
+
+// Spec 002 US2: a repository's `.tervin/routing.toml` decides only under consent to its bytes.
+
+fn write_routing(f: &Fixture, agent: &str) {
+    std::fs::create_dir_all(f.root().join(".tervin")).unwrap();
+    std::fs::write(
+        f.root().join(".tervin/routing.toml"),
+        format!("[[rule]]\nid = \"docs\"\nkeywords = [\"docs\"]\nagent = \"{agent}\"\n"),
+    )
+    .unwrap();
+}
+
+fn repository_preview(f: &Fixture) -> tervin_app::work::PreparedLaunch {
+    let routing = tervin_app::work::launch_routing(
+        &f.ledger,
+        &f.root(),
+        &[routing_rule("mine", &["docs"], "claude-code")],
+        Some("claude"),
+    );
+    let task = create_task(
+        &f.board,
+        f.root().to_str().unwrap(),
+        &TaskDraft {
+            spec_id: None,
+            title: "Update the docs".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &routing_profiles("/bin/sh"),
+        &routing_options(),
+        &LaunchDraft {
+            task_id: task.id.to_string(),
+            ..Default::default()
+        },
+        &LaunchIsolation {
+            routing,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_repository_rule_applies_only_while_the_directory_digest_is_consented() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    write_routing(&f, "codex");
+    // Unasked: the person's own rule routes.
+    let route = repository_preview(&f).view.route.unwrap();
+    assert_eq!(route.rule, "rule:mine");
+    assert_eq!(route.runtime_id, "claude-code");
+
+    let digest = block_engine::workspace_dir::discover(&f.root()).digest;
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let route = repository_preview(&f).view.route.unwrap();
+    assert_eq!(route.rule, "repository rule:docs");
+    assert_eq!(route.runtime_id, "codex");
+    assert!(
+        route.sentence.contains("by repository rule `docs`"),
+        "{}",
+        route.sentence
+    );
+
+    // Stale: the file changed, and the consent no longer covers it.
+    write_routing(&f, "claude-code");
+    let route = repository_preview(&f).view.route.unwrap();
+    assert_eq!(route.rule, "rule:mine");
+}
+
+#[test]
+fn a_launch_whose_routing_file_changed_after_the_preview_starts_nothing() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    write_routing(&f, "codex");
+    let digest = block_engine::workspace_dir::discover(&f.root()).digest;
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let prepared = repository_preview(&f);
+    assert_eq!(prepared.view.route.as_ref().unwrap().runtime_id, "codex");
+    write_routing(&f, "claude-code");
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an agent was started on a route the repository no longer proposes")
+        },
+    )
+    .err()
+    .expect("a launch under a changed routing file went ahead");
+    assert_eq!(refused.code, "stale_preview");
+
+    // Unchanged since the preview, the same launch starts.
+    write_routing(&f, "codex");
+    let prepared = repository_preview(&f);
+    let mut started = false;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            started = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(started);
+}

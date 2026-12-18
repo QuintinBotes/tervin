@@ -4548,7 +4548,18 @@ export type WorkspaceMember =
   | "saved_commands"
   | "layout"
   | "triggers"
-  | "sidecars";
+  | "sidecars"
+  | "routing";
+
+/** Mirrors `block_engine::routing_file::Rule`: one rule a `.tervin/routing.toml` proposes. */
+export interface RepositoryRoutingRule {
+  id: string;
+  categories: string[];
+  keywords: string[];
+  /** A runtime id. */
+  agent: string;
+  enabled: boolean;
+}
 
 /** One command line a file would run, with the name its author gave it. */
 export interface WorkspaceCommand {
@@ -4573,6 +4584,8 @@ export interface WorkspaceEntry {
   commands: WorkspaceCommand[];
   /** What a `triggers.toml` holds. Empty for every other member. */
   triggers: WorkspaceTrigger[];
+  /** What a `routing.toml` holds (spec 002). Empty for every other member. */
+  routing: RepositoryRoutingRule[];
   /** How many panes a launch configuration would open; null for everything else. */
   panes: number | null;
   bytes: number;

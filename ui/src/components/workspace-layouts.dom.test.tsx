@@ -71,7 +71,7 @@ function directory(): api.WorkspaceDirectory {
     project_root: W,
     present: true,
     entries: [
-      { path: PATH, member: "layout", name: "api", description: null, commands: [], triggers: [], panes: 1, bytes: 300 },
+      { path: PATH, member: "layout", name: "api", description: null, commands: [], triggers: [], routing: [], panes: 1, bytes: 300 },
     ],
     problems: [],
     truncated: false,

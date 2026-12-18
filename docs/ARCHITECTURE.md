@@ -1939,6 +1939,17 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
 
+`.tervin/routing.toml`, `Member::Routing` (spec 002), is read by `block-engine/src/routing_file.rs`
+into rules of `id`, `keywords`, `categories`, `agent` and `enabled` and nothing else, inside the
+listing and the shared digest, so a rule decides only under consent to these bytes. `agent` is a
+runtime id, so a repository can pick which of the person's own profiles runs and never a binary, an
+environment or a permission mode; a rule naming a profile id selects nothing and is skipped with a
+warning. Another key, two rules with one id, or a word that is not plain (`routing_file::plain`,
+the one test `agents.toml`'s rules use too) makes the file unusable whole. A consented file's rules
+route ahead of the person's in the launch window; the preview keeps the digest it read them under,
+and the launch reads the answer and then the directory again immediately before the agent starts,
+refusing with `stale_preview` when either moved. The route scan reads `routing_file.rs` too.
+
 `tervin-app/src/sidecar.rs` is the only place a declared sidecar becomes a process, on a person's
 press in Settings and only when consent is `Given` for the digest the declaration was read at,
 external control is on, and Tervin Rules allowed its command line as `sidecar “<name>”` (a hold is
@@ -3401,9 +3412,8 @@ constants and `tests/man_and_completions.rs` holds both directions.
 alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
 or Codex with the task as one argv element and never through a shell, and ignores Ctrl-C only after
 the spawn, because an ignored signal survives `exec` and the agent would be deaf to its own. It reads
-no `.tervin/routing.toml` and writes no history: both were reviewed three times and deferred with
-their open findings (`specs/002-agent-routing/plan.md`, "After round 3"), and
-`a_repository_routing_file_decides_nothing_from_a_shell` holds the first.
+no `.tervin/routing.toml`, whose consent is kept in the window's workspace database, and
+`a_repository_routing_file_decides_nothing_from_a_shell` holds that.
 
 `tervin-app/src/ctl.rs` is the external control surface, and it holds both ends of the wire on
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that

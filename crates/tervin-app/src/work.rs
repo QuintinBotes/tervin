@@ -6082,6 +6082,44 @@ pub struct LaunchIsolation {
     pub routing: LaunchRouting,
 }
 
+/// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
+/// first (T029 as decided), then the person's `rules`. The repository's rules and the digest
+/// retained beside them are from one read of the directory; `Unasked` and `Stale` pass none.
+pub fn launch_routing(
+    store: &block_engine::Store,
+    root: &Path,
+    rules: &[agent_runtime::routing::RoutingRule],
+    default_profile: Option<&str>,
+) -> LaunchRouting {
+    let listing = block_engine::workspace_dir::discover(root);
+    let proposed: Vec<_> = listing
+        .entries
+        .iter()
+        .filter_map(|e| match &e.document {
+            block_engine::Document::Routing(rules) => Some(rules),
+            _ => None,
+        })
+        .flatten()
+        .cloned()
+        .collect();
+    let consented = (!proposed.is_empty()
+        && matches!(
+            crate::state::read_consent(store, root, &listing.digest),
+            crate::state::Consent::Given { .. }
+        ))
+    .then_some(listing.digest);
+    let mut all = match consented {
+        Some(_) => agent_runtime::routing::from_repository(&proposed),
+        None => Vec::new(),
+    };
+    all.extend_from_slice(rules);
+    LaunchRouting {
+        rules: all,
+        default_profile: default_profile.map(str::to_string),
+        consented,
+    }
+}
+
 /// The inputs `routing::route` reads beyond the Task and the profiles (spec 002).
 #[derive(Debug, Clone, Default)]
 pub struct LaunchRouting {
@@ -6580,6 +6618,9 @@ pub struct PreparedLaunch {
     mount_sources: Vec<PathBuf>,
     /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020).
     launched_by: block_engine::run::Actor,
+    /// The project and the `.tervin/` digest a repository's routing rules were consented
+    /// under, when the route rests on them (spec 002, B2).
+    routing_consented: Option<(PathBuf, String)>,
 }
 
 impl PreparedLaunch {
@@ -7115,7 +7156,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(), route: Some(route),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)) })
 }
 
 #[allow(
@@ -7635,6 +7676,21 @@ pub fn attempt_launch<T>(
                  preview again.",
             ));
         }
+        // The last read before the agent starts, as the skills' is: a route a repository's
+        // rules picked holds only while consent still covers the bytes they were read from.
+        // The answer first and the bytes second, so a file replaced between the two reads
+        // differs from the digest rather than passing under an answer read before it.
+        if let Some((root, digest)) = &prepared.routing_consented {
+            let consent = crate::state::read_consent(ledger, root, digest);
+            let now = block_engine::workspace_dir::discover(root).digest;
+            if !matches!(consent, crate::state::Consent::Given { .. }) || &now != digest {
+                return Err(CommandError::new(
+                    "stale_preview",
+                    "The repository's routing rules or your consent to them changed since the \
+                     preview. Nothing was started; preview again.",
+                ));
+            }
+        }
         let launched = start(config)?;
         Ok((worktree, launched))
     })();
@@ -7785,11 +7841,12 @@ pub fn prepare_launch(
         let mut docker = launch_isolation(state, root);
         docker.routing = {
             let config = state.profiles.read();
-            LaunchRouting {
-                rules: config.routing.rules.clone(),
-                default_profile: config.default_profile.clone(),
-                consented: None,
-            }
+            launch_routing(
+                &state.store,
+                root,
+                &config.routing.rules,
+                config.default_profile.as_deref(),
+            )
         };
         let mut prepared = preview_launch(
             &state.work,
