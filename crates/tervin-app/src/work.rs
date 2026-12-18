@@ -6458,6 +6458,69 @@ pub struct LaunchDraft {
     /// Whether the person turned on Proofmesh's row (#339). Off unless they did.
     #[serde(default)]
     pub proofmesh: bool,
+    /// What the launch is for (spec 018 FR-004). Absent is a work launch.
+    #[serde(default)]
+    pub purpose: LaunchPurpose,
+}
+
+/// A work launch, or a Grill: a read-only Thread asked Orbit's inquisition over the Task and
+/// its Spec (spec 018 US1). 032's `clarify` is the next arm.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchPurpose {
+    #[default]
+    Work,
+    Grill,
+}
+
+/// Whether a launched Thread keeps a record to resume from after a restart.
+///
+/// A container's Thread is not resumed on the host, where its checkout may still be written by
+/// a container whose removal nothing has confirmed (055 review I1). A Grill's is not either: a
+/// resume builds its config from the record, which carries no Grill refusals.
+fn resumable(tier: Isolation, grill: bool) -> bool {
+    tier == Isolation::Worktree && !grill
+}
+
+/// Orbit's inquisition, vendored because the schema is not in Orbit's plugin (spec 018).
+const GRILL_PROCEDURE: &str = include_str!("../assets/orbit/inquisition-procedure.md");
+const GRILL_SCHEMA: &str = include_str!("../assets/orbit/inquisitor-output.schema.json");
+const GRILL_NO_SPEC: &str = "Grill needs a Spec to hang its questions on.";
+
+/// The Grill's prompt: the Task as filed, the Spec's file as read, and Orbit's procedure and
+/// schema. Unlike a work launch it carries the body, because the body is what is grilled; the
+/// person reads all of it in the modal before anything is sent.
+fn grill_prompt(task: &Task, criteria: &[Criterion], spec_path: &str, spec_text: &str) -> String {
+    format!(
+        "Grill this Task before it is launched. Read the repository; change nothing.\n\
+         Task: {}: {}\nBody:\n{}\nCriteria:\n{}\n\
+         Spec file {spec_path}, as read:\n{spec_text}\n\
+         Procedure:\n{GRILL_PROCEDURE}\nSchema:\n{GRILL_SCHEMA}\n\
+         When you are done, answer with one JSON object matching this schema.",
+        task.key,
+        task.title,
+        task.body,
+        criteria
+            .iter()
+            .map(|c| format!("- {}", c.text))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+/// What a Grill on `runtime_id` is held by, said on the preview. Claude Code refuses its own
+/// tools by flag; on any other host nothing Tervin holds keeps the Thread read-only yet (T011).
+fn grill_note(runtime_id: &str) -> String {
+    if runtime_id == agent_runtime::claude::RUNTIME_ID {
+        "Grill: Claude Code refuses its edit, shell and subagent tools for this Thread \
+         (--disallowed-tools). MCP tools are not refused, and the Thread is not resumed \
+         after Tervin restarts."
+            .into()
+    } else {
+        "Grill: observed, and read-only by prompt only. Tervin cannot refuse this host's \
+         write tools yet."
+            .into()
+    }
 }
 
 /// Sanitized profile metadata: env and secret values never cross this command.
@@ -6703,6 +6766,8 @@ pub struct LaunchPreview {
     pub skills: Vec<LaunchSkill>,
     /// Which agent and why (spec 002): drawn under the runtime line, never chosen from.
     pub route: Option<agent_runtime::routing::RouteDecision>,
+    /// A Grill's hold on this host, in a sentence; `None` for a work launch.
+    pub purpose_note: Option<String>,
 }
 
 /// One skill a launched Role names, and what became of it (spec 038, part D).
@@ -7092,6 +7157,8 @@ pub struct PreparedLaunch {
     /// The project and the `.tervin/` digest a repository's routing rules were consented
     /// under, when the route rests on them (spec 002, B2).
     routing_consented: Option<(PathBuf, String)>,
+    /// A Grill's Spec file as the preview read it, so the prompt sent is the one shown.
+    grill_spec: Option<String>,
 }
 
 impl PreparedLaunch {
@@ -7460,8 +7527,31 @@ pub fn preview_launch(
             .map(|note| format!("This Task has a token limit. {note}")),
         _ => None,
     };
+    // A Grill reads the Spec's file now, so what is sent is the text the modal shows.
+    let grill = (draft.purpose == LaunchPurpose::Grill).then(|| match &spec {
+        None => Err(GRILL_NO_SPEC.to_string()),
+        Some(s) => {
+            let (_, snapshot) = open_spec(board, root, &s.id).map_err(|e| e.message)?;
+            // The Run seals the approved hash, so the text sent must be the text approved.
+            if s.spec_hash.is_some() && snapshot.hash() != s.spec_hash {
+                return Err(
+                    "The Spec file changed since it was approved. Approve it again before \
+                     grilling this Task."
+                        .to_string(),
+                );
+            }
+            snapshot.text.ok_or_else(|| {
+                format!(
+                    "Tervin could not read this Task's Spec file, so there is nothing to grill: {}",
+                    snapshot.problem.unwrap_or_default()
+                )
+            })
+        }
+    });
     let mut unmet = None;
-    if task.archived_at.is_some() {
+    if let Some(Err(why)) = &grill {
+        unmet = Some(why.clone());
+    } else if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
     } else if task.thread_id.is_some() {
         unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
@@ -7567,18 +7657,25 @@ pub fn preview_launch(
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
     let decisions = launch_decisions(board, &task)?;
-    let prompt = launch_prompt(
-        &task,
-        &criteria,
-        spec_path.as_deref(),
-        &crate::knowledge::prompt_line(&notes_path, notes.len()),
-        &branch,
-        task.port,
-        review_note.as_deref(),
-        &decisions,
-        role.as_ref(),
-        &skills.0,
-    );
+    let prompt = match (&grill, &spec_path) {
+        (Some(Ok(text)), Some(path)) => grill_prompt(&task, &criteria, path, text),
+        // A refused Grill shows no prompt: nothing would be sent.
+        (Some(_), _) => String::new(),
+        (None, _) => launch_prompt(
+            &task,
+            &criteria,
+            spec_path.as_deref(),
+            &crate::knowledge::prompt_line(&notes_path, notes.len()),
+            &branch,
+            task.port,
+            review_note.as_deref(),
+            &decisions,
+            role.as_ref(),
+            &skills.0,
+        ),
+    };
+    let purpose_note = grill.is_some().then(|| grill_note(&profile.runtime_id));
+    let grill_spec = grill.and_then(|read| read.ok());
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
     let env = profile.resolved_env();
@@ -7635,9 +7732,9 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(), route: Some(route),
+        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)) })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
 }
 
 #[allow(
@@ -7873,6 +7970,10 @@ pub fn attempt_launch<T>(
         if !unresolved.is_empty() {
             row["unresolved_skills"] = serde_json::json!(unresolved);
         }
+        // No key for a work launch, so its row is the string it always was.
+        if prepared.grill_spec.is_some() {
+            row["purpose"] = serde_json::json!(LaunchPurpose::Grill);
+        }
         row.to_string()
     };
     let mut run = Run {
@@ -8054,18 +8155,31 @@ pub fn attempt_launch<T>(
             worktree.cwd.display().to_string(),
         );
         config.project = crate::commands::thread_project(Path::new(&prepared.task.project_root));
-        config.prompt = Some(launch_prompt(
-            &prepared.task,
-            &prepared.criteria,
-            prepared.spec_path.as_deref(),
-            &crate::knowledge::prompt_line(&prepared.notes_path, prepared.notes.len()),
-            &view.branch,
-            Some(port),
-            prepared.review_note.as_deref(),
-            &prepared.decisions,
-            prepared.role.as_ref(),
-            &prepared.skills.0,
-        ));
+        config.prompt = Some(match (&prepared.grill_spec, &prepared.spec_path) {
+            (Some(text), Some(path)) => {
+                // The runtime's own refusal, not a hook: the Grill only reads (spec 018 US1).
+                if prepared.profile.runtime_id == agent_runtime::claude::RUNTIME_ID {
+                    config.disallowed_tools = [ToolKind::Edit, ToolKind::Shell, ToolKind::Subagent]
+                        .into_iter()
+                        .flat_map(agent_runtime::claude::tool_names)
+                        .map(|name| (*name).to_string())
+                        .collect();
+                }
+                grill_prompt(&prepared.task, &prepared.criteria, path, text)
+            }
+            _ => launch_prompt(
+                &prepared.task,
+                &prepared.criteria,
+                prepared.spec_path.as_deref(),
+                &crate::knowledge::prompt_line(&prepared.notes_path, prepared.notes.len()),
+                &view.branch,
+                Some(port),
+                prepared.review_note.as_deref(),
+                &prepared.decisions,
+                prepared.role.as_ref(),
+                &prepared.skills.0,
+            ),
+        });
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());
         config.model = view.model.clone();
@@ -8873,6 +8987,7 @@ pub async fn launch_prepared(
     let title = prepared.task.title.clone();
     let handed = thread_id.clone();
     let task_id = prepared.task.id.clone();
+    let grill = prepared.grill_spec.is_some();
     let attempt = blocking(move || {
         attempt_launch(
             &host.work,
@@ -8956,9 +9071,7 @@ pub async fn launch_prepared(
     };
     let mut thread =
         crate::commands::launched_thread(identity, thread_id, String::new(), title, role);
-    // A container's Thread is not resumed on the host, where its checkout may still be
-    // written by a container whose removal nothing has confirmed (055 review I1).
-    if attempt.tier == Isolation::Worktree {
+    if resumable(attempt.tier, grill) {
         thread.launch = Some(tervin_core::thread::LaunchRecord {
             profile_id: profile.id.clone(),
             identity: crate::commands::execution_identity(&profile),
@@ -8990,6 +9103,16 @@ pub async fn launch_prepared(
 
 #[cfg(test)]
 mod tests {
+    /// Review of feat-orbit-018b, P1: a resumed Thread is built from its record, which carries
+    /// none of a Grill's refusals, so a Grill keeps no record to resume from.
+    #[test]
+    fn a_grill_thread_keeps_no_record_to_resume_from() {
+        use super::{resumable, Isolation};
+        assert!(resumable(Isolation::Worktree, false));
+        assert!(!resumable(Isolation::Worktree, true));
+        assert!(!resumable(Isolation::Container, false));
+    }
+
     /// Round 7 of spec 040 Part C, finding 6: a container left unconfirmed under a failed send
     /// is still a container left unconfirmed, so nothing it has mounted is released.
     #[test]

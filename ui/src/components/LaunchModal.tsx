@@ -21,6 +21,8 @@ const PREVIEW_DELAY_MS = 150;
 
 interface LaunchModalProps {
   taskId: string | null;
+  /** A Grill (spec 018): the same consent, a read-only Thread. Absent is a work launch. */
+  purpose?: "grill";
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
   /**
@@ -122,12 +124,13 @@ function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[]
   return [...byReason].map(([reason, labels]) => `${labels.join(" and ")}: ${reason}`);
 }
 
-export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
+export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
+  const opened = (id: string | null): api.LaunchDraft => ({ taskId: id ?? "", ...(purpose ? { purpose } : {}) });
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
   const switches = useWorkspace((s) => s.projectSwitches);
   const scope = `${switches}\u0000${project ?? ""}`;
-  const [openedAt, setOpenedAt] = useState({ taskId, scope });
-  const [draft, setDraft] = useState<api.LaunchDraft>({ taskId: taskId ?? "" });
+  const [openedAt, setOpenedAt] = useState({ taskId, purpose, scope });
+  const [draft, setDraft] = useState<api.LaunchDraft>(() => opened(taskId));
   const [preview, setPreview] = useState<api.LaunchPreview | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -151,9 +154,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const probe = useRef(0);
   // Reset while rendering, so a new Task never paints another Task's launch choices.
   // A project switch closes the local dialog until its owner removes the old Task.
-  if (taskId !== openedAt.taskId) {
-    setOpenedAt({ taskId, scope });
-    setDraft({ taskId: taskId ?? "" });
+  // A purpose is part of what was opened: a Grill's consent is never a work launch's.
+  if (taskId !== openedAt.taskId || purpose !== openedAt.purpose) {
+    setOpenedAt({ taskId, purpose, scope });
+    setDraft(opened(taskId));
     setPreview(null);
     setPreviewKey(null);
     setProblem(null);
@@ -266,7 +270,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
       className="max-h-[85vh] w-[640px] max-w-[92vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-[92vw]">
     <DialogHeader className="border-b px-4 py-3 pr-10">
-      <DialogTitle className="text-[15px] font-semibold">Start agent run</DialogTitle>
+      <DialogTitle className="text-[15px] font-semibold">{purpose === "grill" ? t("grill.row") : "Start agent run"}</DialogTitle>
       {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
     </DialogHeader>
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
@@ -436,6 +440,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         </div>
         {/* The Role's tools and how this runtime holds them, composed by the host (T021). */}
         <p ref={toolsView} data-testid="launch-tools" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview.tools.line}</p>
+        {preview.purpose_note && <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview.purpose_note}</p>}
         {current && <div className="flex flex-col gap-2 text-xs">
           <p className="text-muted-foreground">{preview.fetch_note}</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
