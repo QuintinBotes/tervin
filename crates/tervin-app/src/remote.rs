@@ -154,6 +154,83 @@ pub struct RemoteCard {
     pub reach: String,
     /// What tmux said on this process's last connection, where it said anything.
     pub heard: Option<Heard>,
+    /// "Resume on `<alias>`", once tmux has listed the run as ended or its session as gone.
+    pub resume: Option<ResumeOffer>,
+}
+
+/// A resume as the card draws it: working only where the runtime's `resume` is `Supported`
+/// and Tervin knows that CLI's own resume words; otherwise the reason, and no control.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ResumeOffer {
+    pub label: String,
+    pub cli: String,
+    pub available: bool,
+    pub note: Option<String>,
+    #[serde(skip)]
+    runtime_id: String,
+}
+
+/// What a launch on a host ran, kept so a resume knows whose resume to start.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Launched {
+    runtime_id: String,
+    cli: String,
+    alias: String,
+}
+
+const LAUNCHED_KEY: &str = "remote.launched:";
+
+/// The CLI's own words for continuing its last conversation in the directory it starts in,
+/// for the runtimes that declare `resume` `Supported`.
+fn resume_words(runtime_id: &str) -> Option<&'static [&'static str]> {
+    match runtime_id {
+        "claude-code" => Some(&["--continue"]),
+        "codex" => Some(&["resume", "--last"]),
+        _ => None,
+    }
+}
+
+/// Offer a resume on the card of a run tmux listed as ended or gone on this process's last
+/// connection, as `level_of` (the runtime's declared `resume`) allows. Nothing for a run
+/// still live or not yet heard, or one launched before Tervin recorded its CLI.
+pub fn offer_resume(
+    store: &block_engine::Store,
+    task: &tervin_core::TaskId,
+    level_of: impl Fn(&str) -> Option<tervin_core::CapabilityLevel>,
+) {
+    use tervin_core::CapabilityLevel;
+    let Some(launched) = store
+        .kv_get(&format!("{LAUNCHED_KEY}{task}"))
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Launched>(&raw).ok())
+    else {
+        return;
+    };
+    let mut heard = HEARD.lock();
+    let Some(report) = heard
+        .get_mut(task)
+        .filter(|r| matches!(r.heard, Heard::Ended | Heard::Missing))
+    else {
+        return;
+    };
+    let cli = launched.cli;
+    let note = match level_of(&launched.runtime_id).unwrap_or(CapabilityLevel::Unknown) {
+        CapabilityLevel::Supported if resume_words(&launched.runtime_id).is_some() => None,
+        CapabilityLevel::Supported => Some(format!(
+            "Tervin does not know how {cli} resumes on a host, so it offers no resume there."
+        )),
+        CapabilityLevel::Partial { note } => Some(note),
+        CapabilityLevel::Unsupported { reason } => Some(reason),
+        CapabilityLevel::Unknown => Some(format!("{cli} has not said whether it can resume.")),
+    };
+    report.resume = Some(ResumeOffer {
+        label: format!("Resume on {}", launched.alias),
+        cli,
+        available: note.is_none(),
+        note,
+        runtime_id: launched.runtime_id,
+    });
 }
 
 /// What the host's tmux said about a run during one connection (FR-006).
@@ -166,6 +243,8 @@ pub enum Heard {
     Ended,
     /// tmux did not list the session: no exit was observed.
     Missing,
+    /// A resume was started there; nothing has been heard since.
+    Resumed,
 }
 
 /// One report: what was heard, its sentence, and the connection it was heard on.
@@ -174,6 +253,7 @@ struct Report {
     heard: Heard,
     sentence: String,
     connection: Option<String>,
+    resume: Option<ResumeOffer>,
 }
 
 /// What each Task's host said during this process's connections to it. Empty at startup:
@@ -206,7 +286,8 @@ pub fn card(board: &Board, task: &Task) -> Result<Option<RemoteCard>> {
         session: run.session,
         gate: NOT_GATED.to_string(),
         reach,
-        heard: report.map(|r| r.heard),
+        heard: report.as_ref().map(|r| r.heard),
+        resume: report.and_then(|r| r.resume),
     }))
 }
 
@@ -474,6 +555,7 @@ pub fn reconnect(
                     heard: Heard::Missing,
                     sentence: sentence.clone(),
                     connection: None,
+                    resume: None,
                 },
             );
             return Ok(Reconnected {
@@ -544,6 +626,7 @@ pub fn reconnect(
             heard,
             sentence: sentence.clone(),
             connection: Some(attached.connection_id.clone()),
+            resume: None,
         },
     );
     if heard == Heard::Ended {
@@ -646,6 +729,146 @@ fn delimiter(prompt: &str) -> String {
     delim
 }
 
+/// The agent's command name on the host: the profile binary's last component, which the
+/// host's own `PATH` resolves.
+fn cli_name(binary: &str) -> Result<&str> {
+    Path::new(binary)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| CommandError::new("host_cli", "This profile names no agent binary."))
+}
+
+/// Start the CLI's own resume on the host (US5): a new tmux window in the run's session, or
+/// the session again where tmux no longer lists it, in the same worktree. Only after this
+/// process heard the run end or its session go, and only where the card offers it as
+/// working. Tervin held none of the conversation, so the card claims only that the CLI was
+/// started, in the CLI's name. One Run in the Ledger, observed and not gated. Blocking.
+pub fn resume(
+    board: &Board,
+    ledger: &block_engine::Store,
+    task: &tervin_core::TaskId,
+    ssh: &Ssh,
+) -> Result<Task> {
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+    let run = board
+        .remote_run(task)?
+        .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
+    let alias = &run.alias;
+    let report = HEARD.lock().get(task).cloned();
+    let Some(report) = report.filter(|r| matches!(r.heard, Heard::Ended | Heard::Missing)) else {
+        return Err(CommandError::new(
+            "resume_unheard",
+            format!(
+                "Resume once tmux on {alias} has listed this run as ended or its session as \
+                 gone; press Reconnect to ask it."
+            ),
+        ));
+    };
+    let offer = report.resume.ok_or_else(|| {
+        CommandError::new(
+            "resume_unknown",
+            "Tervin did not record which CLI ran this Task, so it offers no resume.",
+        )
+    })?;
+    let words = match (offer.available, resume_words(&offer.runtime_id)) {
+        (true, Some(words)) => words,
+        _ => {
+            return Err(CommandError::new(
+                "resume_unsupported",
+                offer.note.unwrap_or_default(),
+            ))
+        }
+    };
+    let cli = &offer.cli;
+    let argv = std::iter::once(cli.as_str())
+        .chain(words.iter().copied())
+        .map(sh_quote)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let stdin = format!(
+        "set -u\n\
+         worktree={worktree}\n\
+         session={session}\n\
+         if [ ! -d \"$worktree\" ]; then echo 'tervin: no worktree'; exit 0; fi\n\
+         if tmux has-session -t \"=$session\" 2>/dev/null; then\n\
+         tmux new-window -t \"=$session:\" -c \"$worktree\" {argv} \\; set-option -w remain-on-exit on || {{ echo 'tervin: no session'; exit 0; }}\n\
+         else\n\
+         tmux new-session -d -s \"$session\" -c \"$worktree\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on || {{ echo 'tervin: no session'; exit 0; }}\n\
+         fi\n\
+         echo 'tervin: launched'\n",
+        worktree = sh_quote(&run.worktree),
+        session = sh_quote(&run.session),
+    );
+    let shown = HostPreview {
+        alias: alias.clone(),
+        repo: run.repo.clone(),
+        worktree: run.worktree.clone(),
+        session: run.session.clone(),
+        command_line: "'sh' '-s'".to_string(),
+        stdin,
+        crosses: Vec::new(),
+        capability: capability(),
+    };
+    send(alias, &shown, ssh).map_err(|e| match e.code.as_str() {
+        "host_worktree" => CommandError::new(
+            "host_worktree",
+            format!(
+                "the worktree {} is no longer on {alias}; Tervin did not recreate it",
+                run.worktree
+            ),
+        ),
+        _ => e,
+    })?;
+    let now = chrono::Utc::now();
+    let resumed = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: Actor::Human,
+        intent: serde_json::json!({
+            "kind": "task_resume", "remote": alias, "gate": NOT_GATED, "cli": cli,
+            "words": words, "worktree": run.worktree, "session": run.session,
+        })
+        .to_string(),
+        cwd: format!("{alias}:{}", run.worktree),
+        repo_root: None,
+        worktree: None,
+        branch: None,
+        started_at: now,
+        ended_at: now,
+        exit_code: None,
+        outcome: Outcome::Ok,
+        gate: Gate::Observed,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    }
+    .caused_by(Some(task.clone()), None)
+    .map_err(|refused| CommandError::new("refused_cause", refused))?;
+    HEARD.lock().insert(
+        task.clone(),
+        Report {
+            heard: Heard::Resumed,
+            sentence: format!("resumed by {cli} on {alias}, as it reports"),
+            connection: None,
+            resume: None,
+        },
+    );
+    ledger.append_run(&resumed).map_err(|e| {
+        CommandError::new(
+            "launch_persistence",
+            format!("{cli} was started on {alias}, but its Ledger row could not be written: {e}"),
+        )
+    })?;
+    board
+        .task(task)?
+        .ok_or_else(|| CommandError::new("no_such_task", "That Task is no longer on the board."))
+}
+
 /// What a launch of `cli` with `args` on the host will send, composed before anything is.
 #[allow(
     clippy::too_many_arguments,
@@ -690,11 +913,7 @@ pub fn preview(
         ),
         _ => ("", ""),
     };
-    let cli = Path::new(binary)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| CommandError::new("host_cli", "This profile names no agent binary."))?;
+    let cli = cli_name(binary)?;
     let session = session_name(task_key, thread);
     let worktree = format!("{repo}/.git/tervin-worktrees/{session}");
     let mut argv = vec![cli.to_string()];
@@ -928,6 +1147,21 @@ pub fn launch(
     };
     if let Err(e) = board.set_task_remote(&prepared.task.id, &recorded) {
         problems.push(format!("the host fields could not be recorded: {e}"));
+    }
+    let launched = Launched {
+        runtime_id: prepared.profile.runtime_id.clone(),
+        cli: cli_name(&prepared.profile.binary)?.to_string(),
+        alias: alias.clone(),
+    };
+    if let Err(e) = serde_json::to_string(&launched)
+        .map_err(|e| e.to_string())
+        .and_then(|raw| {
+            ledger
+                .kv_set(&format!("{LAUNCHED_KEY}{}", prepared.task.id), &raw)
+                .map_err(|e| e.to_string())
+        })
+    {
+        problems.push(format!("which CLI ran could not be recorded: {e}"));
     }
     match (finished, problems.is_empty()) {
         (Ok(task), true) => Ok(task),

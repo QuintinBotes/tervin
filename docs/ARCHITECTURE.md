@@ -1936,6 +1936,14 @@ sends SIGCONT. The pane's own `sh` is left out of both, because tmux continues a
 sees stop, which is why the agent runs as that `sh`'s child rather than through `exec`. The
 standing deny-only policy is drawn as an absence and refused if sent.
 
+A launch also keeps which runtime and CLI it ran, a `kv` row `remote.launched:<task>`, so a
+Reconnect that hears the run ended or gone can offer "Resume on `<alias>`" from the runtime's
+declared `resume`: working where it is `Supported` and Tervin knows that CLI's own words
+(`claude --continue`, `codex resume --last`), and otherwise the capability's note with no
+control. `remote::resume` opens a new window in the run's session, or the session again where tmux
+no longer lists it, in the same worktree, records one Run observed and not gated, and the card
+says only "resumed by `<cli>`, as it reports": Tervin held none of the conversation.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

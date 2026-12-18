@@ -8113,7 +8113,7 @@ pub async fn remote_reconnect(
         let events: crate::tmux_cc::CcEventSink = std::sync::Arc::new(move |event| {
             let _ = app.emit("tmuxcc://event", &event);
         });
-        crate::remote::reconnect(
+        let back = crate::remote::reconnect(
             &state.work,
             &state.tmux_cc,
             &task.id,
@@ -8121,6 +8121,37 @@ pub async fn remote_reconnect(
             cols,
             rows,
             events,
+        )?;
+        crate::remote::offer_resume(&state.store, &task.id, |runtime| {
+            state
+                .agents
+                .read()
+                .get(runtime)
+                .map(|r| r.capabilities().resume)
+        });
+        Ok(back)
+    })
+    .await
+}
+
+/// Start the host CLI's own resume of a run tmux listed as ended or gone (spec 045 US5).
+#[tauri::command]
+pub async fn remote_resume(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    task_id: String,
+) -> Result<Task> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let task = task_row(
+            &state.work,
+            &project_key(&state.project_root()),
+            &tervin_core::TaskId::from_external(&task_id),
+        )?;
+        crate::remote::resume(
+            &state.work,
+            &state.store,
+            &task.id,
+            &crate::remote::Ssh::default(),
         )
     })
     .await

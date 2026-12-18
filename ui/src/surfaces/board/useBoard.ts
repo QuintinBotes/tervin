@@ -122,6 +122,8 @@ export interface BoardCardView {
     reconnect: () => void;
     /** Fetch its branch, offered only once tmux said the run ended or its session is gone. */
     fetch: (() => void) | null;
+    /** "Resume on <alias>": a press where the CLI can resume, its note where it cannot. */
+    resume: { label: string; press: (() => void) | null; note: string | null } | null;
   } | null;
   /**
    * What this card shares with another, one sentence each: files another live checkout also
@@ -666,6 +668,16 @@ export function useBoard(): BoardView {
     if (sameProject()) await read();
   }
 
+  async function resumeCard(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      await api.remoteResume(id);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
   async function fetchCard(id: string) {
     if (!stillThisProject()) return;
     try {
@@ -988,6 +1000,13 @@ export function useBoard(): BoardView {
         lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach],
         reconnect: () => void reconnectCard(task.id),
         fetch: entry.remote.heard === "ended" || entry.remote.heard === "missing" ? () => void fetchCard(task.id) : null,
+        resume: entry.remote.resume
+          ? {
+              label: entry.remote.resume.label,
+              press: entry.remote.resume.available ? () => void resumeCard(task.id) : null,
+              note: entry.remote.resume.note,
+            }
+          : null,
       } : null,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),

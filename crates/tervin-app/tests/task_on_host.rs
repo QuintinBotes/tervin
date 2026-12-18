@@ -279,6 +279,7 @@ impl Host {
             task: TaskId::from_external(""),
             args: Vec::new(),
             disconnect: remote::Disconnect::default(),
+            runtime: "fixture",
         };
         let task = create_task(
             &board.board,
@@ -303,12 +304,12 @@ impl Host {
     /// The launch preview for `board`'s Task on this host, as the modal would ask for it.
     pub fn preview(&self, board: &Board) -> Result<PreparedLaunch, String> {
         let profile: AgentProfile = serde_json::from_value(serde_json::json!({
-            "id": "fixture", "name": "Fixture", "runtime_id": "fixture",
+            "id": "fixture", "name": "Fixture", "runtime_id": board.runtime,
             "binary": "fake-agent", "args": board.args, "model": "fixture-model",
         }))
         .unwrap();
         let options = HashMap::from([(
-            "fixture".to_string(),
+            board.runtime.to_string(),
             LaunchOptions {
                 observed_termination: tervin_core::CapabilityLevel::Supported,
                 models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
@@ -364,6 +365,8 @@ pub struct Board {
     pub args: Vec<String>,
     /// What the run does while no one is attached, as the person's setting for this host says.
     pub disconnect: remote::Disconnect,
+    /// The profile's runtime: the stand-in agent answers to any of them.
+    pub runtime: &'static str,
 }
 
 macro_rules! host_or_return {
@@ -1210,4 +1213,132 @@ fn pause_stops_the_run_when_the_last_client_detaches_and_continues_it_on_reattac
     host.pane_shows(&run.session, "echo: y");
     host.tmux(&["kill-server"]);
     back.wait().unwrap();
+}
+
+// ------------------------------------------------ US5: a resume, where the host's CLI can
+
+/// What each adapter Tervin ships declares about `resume`.
+fn resume_level(runtime: &str) -> Option<tervin_core::CapabilityLevel> {
+    agent_runtime::RuntimeRegistry::new(None)
+        .adapters()
+        .iter()
+        .find(|r| r.runtime_id() == runtime)
+        .map(|r| r.capabilities().resume)
+}
+
+/// A run of `runtime`'s profile on `host` that tmux has listed as ended on a Reconnect.
+fn ended_run(host: &Host, runtime: &'static str) -> Arc<Board> {
+    let board = Arc::new(Board {
+        runtime,
+        ..host.board()
+    });
+    launch(host, &board).unwrap();
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    host.pane_shows(&run.session, "agent started in");
+    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "quit", "Enter"]);
+    wait_for("tmux to record the pane dead", || {
+        let out = host.tmux(&["list-panes", "-t", &format!("={}:", run.session), "-F", "#{pane_dead}"]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    // Not offered before tmux has said anything on a connection.
+    let refused = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+    assert!(refused.message.contains("Reconnect"), "{}", refused.message);
+    let back = reconnect(host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    board
+}
+
+/// The host as it was before `board`'s launch, so the next launch of the same Task key cuts
+/// its branch again: the session, the worktree and the branch go.
+fn clear(host: &Host, board: &Board) {
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let branch = board.board.task(&board.task).unwrap().unwrap().branch.unwrap();
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    host.git_in(&host.repo, &["worktree", "remove", "--force", &run.worktree]);
+    host.git_in(&host.repo, &["branch", "-D", &branch]);
+}
+
+fn card_of(board: &Board) -> remote::RemoteCard {
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    remote::card(&board.board, &task).unwrap().unwrap()
+}
+
+#[test]
+fn a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can() {
+    // What the adapters declare: Claude and Codex resume, an ACP agent only if it says so.
+    use tervin_core::CapabilityLevel;
+    assert_eq!(resume_level("claude-code"), Some(CapabilityLevel::Supported));
+    assert_eq!(resume_level("codex"), Some(CapabilityLevel::Supported));
+    let acp = agent_runtime::RuntimeRegistry::new(None)
+        .adapters()
+        .iter()
+        .find(|r| matches!(r.capabilities().resume, CapabilityLevel::Partial { .. }))
+        .map(|r| r.runtime_id().to_string())
+        .expect("an ACP adapter whose resume depends on the agent");
+
+    let host = host_or_return!(Options::default());
+    for (runtime, words) in [("claude-code", "arg: --continue"), ("codex", "arg: resume")] {
+        let board = ended_run(&host, runtime);
+        let offer = card_of(&board).resume.expect("a resume offer");
+        assert_eq!(offer.label, format!("Resume on {ALIAS}"));
+        assert!(offer.available, "{offer:?}");
+        let run = board.board.remote_run(&board.task).unwrap().unwrap();
+        remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap();
+        // A new window in the same session, in the same worktree, running the CLI's own resume.
+        let windows = host.tmux(&["list-windows", "-t", &format!("={}", run.session), "-F", "#{window_index} #{pane_current_path}"]);
+        let windows = String::from_utf8_lossy(&windows.stdout).to_string();
+        assert_eq!(windows.lines().count(), 2, "{windows}");
+        // The ended pane has no process to ask a directory of; the new one is in the worktree.
+        assert!(windows.lines().last().unwrap().ends_with(&run.worktree), "{windows}");
+        host.pane_shows(&run.session, words);
+        assert_eq!(card_of(&board).reach, format!("resumed by fake-agent on {ALIAS}, as it reports"));
+        clear(&host, &board);
+    }
+
+    // An ACP agent's note is drawn and nothing is offered as working; a runtime Tervin does not
+    // know how to resume on a host is the same.
+    for runtime in [Box::leak(acp.into_boxed_str()) as &'static str, "fixture"] {
+        let board = ended_run(&host, runtime);
+        let offer = card_of(&board).resume.expect("an offer drawn as unavailable");
+        assert!(!offer.available, "{offer:?}");
+        assert!(!offer.note.as_deref().unwrap_or("").is_empty(), "{offer:?}");
+        let refused = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+        assert_eq!(Some(refused.message.as_str()), offer.note.as_deref());
+        clear(&host, &board);
+    }
+}
+
+#[test]
+fn a_resume_claims_nothing_about_the_conversation() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let before = board.board.task(&board.task).unwrap().unwrap().status;
+    remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap();
+
+    let card = card_of(&board);
+    assert_eq!(card.heard, Some(remote::Heard::Resumed));
+    // Nothing about the conversation or the process: the CLI's word, and only that it started.
+    claims_no_process_state(&card.reach.replace("resumed by", ""));
+    for word in ["complete", "unchanged", "restored", "continued"] {
+        assert!(!card.reach.contains(word), "{word:?} in {}", card.reach);
+    }
+    assert!(card.resume.is_none(), "offered twice: {card:?}");
+    // The Task stays where tmux's report put it.
+    assert_eq!(board.board.task(&board.task).unwrap().unwrap().status, before);
+    // A second press is refused until a Reconnect has heard the run again.
+    let again = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+    assert!(again.message.contains("Reconnect"), "{}", again.message);
+    // One more Run in the Ledger, observed and not gated, naming the CLI.
+    let rows = board.ledger.all_runs().unwrap();
+    let resumed: Vec<_> = rows.iter().map(|row| &row.run).filter(|r| r.intent.contains("task_resume")).collect();
+    assert_eq!(resumed.len(), 1, "{} rows", rows.len());
+    assert_eq!(resumed[0].gate, block_engine::run::Gate::Observed);
+    assert!(resumed[0].intent.contains(remote::NOT_GATED), "{}", resumed[0].intent);
+    assert!(resumed[0].intent.contains("fake-agent"), "{}", resumed[0].intent);
+    assert_eq!(resumed[0].task_id.as_ref(), Some(&board.task));
+    assert!(matches!(
+        board.ledger.verify_ledger().unwrap(),
+        block_engine::run::Verification::Intact { .. }
+    ));
 }

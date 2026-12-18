@@ -73,9 +73,9 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 7: User Story 5 - A conversation resumed after a restart, where the host's CLI can (Priority: P3)
 
-- [ ] T022 [US5] Failing tests in `crates/tervin-app/tests/task_on_host.rs`: `a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can` (Claude and Codex `Supported`, ACP `Partial` drawn with its note), `a_resume_claims_nothing_about_the_conversation`.
-- [ ] T023 [US5] Implement "Resume on `<alias>`": a new tmux window in the same session running the CLI's own resume argument in the same worktree; the card says "resumed by `<cli>`, as it reports". T022 passes.
-- [ ] T024 [US5] Live test `a_real_claude_on_a_real_host_resumes_its_own_session` behind both `TERVIN_LIVE_CLAUDE=1` and `TERVIN_TEST_SSH_HOST`, returning early without either.
+- [x] T022 **Built 2026-12-18.** [US5] Failing tests in `crates/tervin-app/tests/task_on_host.rs`: `a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can` (Claude and Codex `Supported`, ACP `Partial` drawn with its note), `a_resume_claims_nothing_about_the_conversation`.
+- [x] T023 **Built 2026-12-18 as `remote::resume` and the `work::remote_resume` command, with `remote::offer_resume` called after a Reconnect. The CLI's resume words are `claude --continue` and `codex resume --last` (the last conversation in that directory as the CLI keeps it; Tervin holds no session id from an interactive pane). The profile's other arguments are not repeated on a resume. One Ledger Run, observed and not gated, records it.** [US5] Implement "Resume on `<alias>`": a new tmux window in the same session running the CLI's own resume argument in the same worktree; the card says "resumed by `<cli>`, as it reports". T022 passes.
+- [ ] T024 **Left for the owner (live, paid, real host).** [US5] Live test `a_real_claude_on_a_real_host_resumes_its_own_session` behind both `TERVIN_LIVE_CLAUDE=1` and `TERVIN_TEST_SSH_HOST`, returning early without either.
 
 ---
 

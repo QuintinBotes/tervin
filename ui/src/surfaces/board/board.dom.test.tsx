@@ -1673,4 +1673,18 @@ describe("a Task on a host (spec 045)", () => {
     const offered = (id: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("button", { name: "Fetch branch" }) !== null;
     expect([offered("e"), offered("m"), offered("l"), offered("u")]).toEqual([true, true, false, false]);
   });
+
+  it("a_resume_is_drawn_as_working_only_where_the_cli_can_and_otherwise_gives_its_note", async () => {
+    const resumed = vi.spyOn(api, "remoteResume").mockResolvedValue(onHost("c", "x").task);
+    const offer = (available: boolean, note: string | null): api.ResumeOffer => ({ label: "Resume on build-box", cli: "claude", available, note });
+    await open([
+      { ...onHost("c", "ended on build-box with status 0, as tmux recorded it", "ended"), remote: { ...onHost("c", "ended on build-box with status 0, as tmux recorded it", "ended").remote!, resume: offer(true, null) } },
+      { ...onHost("p", "the session is no longer on build-box; no exit was observed", "missing"), remote: { ...onHost("p", "the session is no longer on build-box; no exit was observed", "missing").remote!, resume: offer(false, "Resume depends on the agent.") } },
+    ]);
+    const partial = within(screen.getByTestId("board-card-p"));
+    expect(partial.queryByRole("button", { name: "Resume on build-box" })).toBeNull();
+    expect(partial.getByText("Resume depends on the agent.")).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId("board-card-c")).getByRole("button", { name: "Resume on build-box" }));
+    await waitFor(() => expect(resumed).toHaveBeenCalledExactlyOnceWith("c"));
+  });
 });

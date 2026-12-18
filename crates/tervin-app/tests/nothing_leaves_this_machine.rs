@@ -368,8 +368,8 @@ const OUTBOUND: &[Site] = &[
         path: "crates/tervin-app/src/remote.rs",
         constructs: &["locate(\"ssh\")", "host_command("],
         reaches: "the host named by the alias the person picked in the launch modal, from \
-                  their own `~/.ssh/config`, once per press of Launch, Reconnect or an \
-                  approval of that Task (spec 045), through `tmux_control::host_command`. \
+                  their own `~/.ssh/config`, once per press of Launch, Reconnect, Resume or \
+                  an approval of that Task (spec 045), through `tmux_control::host_command`. \
                   Never at startup, on a preview, on a card being drawn or on a timer. \
                   `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
                   no connection, for the host key `ssh-keygen -F` then reads from this \
@@ -378,7 +378,8 @@ const OUTBOUND: &[Site] = &[
                   script the preview showed byte for byte: the repository path, commit, \
                   branch, worktree path and tmux session name, the agent's command line, and \
                   the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode \
-                  attach `tmux_control.rs` describes. After an approval, `git status \
+                  attach `tmux_control.rs` describes. At Resume, a script naming the worktree, \
+                  the session and the CLI's own resume words (`--continue`, `resume --last`). After an approval, `git status \
                   --porcelain` and `git worktree remove` (never `--force`) on that worktree. \
                   No key, no environment variable, no file from this machine.",
     },

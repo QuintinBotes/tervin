@@ -219,7 +219,13 @@ function BoardCard({
                   Fetch branch
                 </Button>
               )}
+              {card.remote.resume?.press && (
+                <Button variant="outline" size="sm" onClick={card.remote.resume.press}>
+                  {card.remote.resume.label}
+                </Button>
+              )}
             </div>
+            {card.remote.resume?.note && <span>{card.remote.resume.note}</span>}
           </div>
         )}
         {card.port && (

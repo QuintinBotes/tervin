@@ -1495,6 +1495,7 @@ pub fn run() -> anyhow::Result<()> {
             work::task_launch,
             work::remote_reconnect,
             work::remote_fetch,
+            work::remote_resume,
             work::remote_disconnect_settings,
             work::remote_disconnect_setting_save,
             work::isolation_probe,

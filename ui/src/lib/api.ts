@@ -6997,10 +6997,23 @@ export interface RemoteCard {
   reach: string;
   /** What the host's tmux said on this window's last connection, or null where it said nothing. */
   heard?: RemoteHeard | null;
+  /** "Resume on <alias>", once tmux listed the run as ended or gone; working only where the CLI can. */
+  resume?: ResumeOffer | null;
 }
 
-/** What the host's tmux reported: a live process, a dead one with its status, or no session. */
-export type RemoteHeard = "live" | "ended" | "missing";
+/** Mirrors `remote::ResumeOffer`: `note` says why it is not offered as working. */
+export interface ResumeOffer {
+  label: string;
+  cli: string;
+  available: boolean;
+  note: string | null;
+}
+
+/**
+ * What the host's tmux reported: a live process, a dead one with its status, or no session;
+ * or that a resume was started there and nothing has been heard since.
+ */
+export type RemoteHeard = "live" | "ended" | "missing" | "resumed";
 
 /** Mirrors `remote::Reconnected`. */
 export interface RemoteReconnected {
@@ -7027,6 +7040,9 @@ export const remoteDisconnectSettings = () =>
 /** Save one host's choice. The host refuses deny-only with its reason. */
 export const remoteDisconnectSettingSave = (alias: string, setting: RemoteDisconnect) =>
   invoke<void>("remote_disconnect_setting_save", { alias, setting });
+
+/** Start the host CLI's own resume in the run's worktree (spec 045 US5). */
+export const remoteResume = (taskId: string) => invoke<Task>("remote_resume", { taskId });
 
 /** Reconnect one card's run on its host: one press, one host (spec 045). */
 export const remoteReconnect = (taskId: string, cols: number, rows: number) =>
