@@ -8,6 +8,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { map } from "../../design/unknot.testkit";
 import type * as api from "../../lib/api";
 import { STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
 import { UsageSurface } from "./UsageSurface";
@@ -31,6 +32,7 @@ beforeEach(() => {
     invoke: (command: string, args: { limit?: number; since?: string }) => {
       sent.push(command);
       if (command === "thread_events") return Promise.resolve(stored(args.limit!));
+      if (command === "unknot_architecture") return Promise.resolve({ map, hubs: [], cycles: [], edge_type: "IMPORTS" });
       if (command === "insights_series") return board(args.since!);
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
     },
@@ -116,9 +118,8 @@ describe("Usage", () => {
     expect(gates).toContain("All 3 runs in this machine's ledger");
     expect(gates).toContain("Observed, not gated");
     expect(gates).toContain("Refused by a gate");
-    // One ledger read and one board read, and nothing else: the agents are the window's own,
-    // and nothing is sent anywhere.
-    expect([...sent].sort()).toEqual(["insights_series", "ledger_recent"]);
+    // The agents are the window's own and a diagnosis would record a run.
+    expect([...sent].sort()).toEqual(["insights_series", "ledger_recent", "unknot_architecture"]);
   });
 
   it("draws_the_boards_verdict_outcomes_and_gate_waits_with_their_scope", async () => {

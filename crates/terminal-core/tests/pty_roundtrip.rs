@@ -1070,6 +1070,63 @@ fn a_pane_is_not_a_continuation_of_an_agent_session() {
     );
 }
 
+#[test]
+fn a_pane_a_person_types_in_carries_no_tervin_agent() {
+    // Spec 021 US2: Tervin marks the Threads it launches with `TERVIN_AGENT`, and a Tervin
+    // started from inside one inherits it. A pane is a person's shell, never that agent's.
+    // SAFETY: as above; nothing else in this file reads `TERVIN_AGENT`.
+    unsafe {
+        std::env::set_var("TERVIN_AGENT", "codex");
+    }
+    let marker = only_in_output("agent-marker");
+    let collected = run(
+        &InProcess,
+        "/bin/sh",
+        &[],
+        &[&format!("echo {}${{TERVIN_AGENT:-none}}\n", marker)],
+        |text| text.contains("agent-marker"),
+    );
+    let text = collected.plain();
+    assert!(
+        text.contains("agent-markernone"),
+        "the pane carried the launching agent's marker:\n{text}"
+    );
+}
+
+#[test]
+fn a_pane_asked_for_tervin_agent_in_its_own_environment_still_carries_none() {
+    // A pane's configured pairs come from the window (`pty_spawn`'s `env`); the marker is
+    // Tervin's on its Threads only, so it is not one of them either.
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("marker");
+    let mut config = PtyConfig::command(
+        PaneId::new(),
+        "/bin/sh",
+        vec![
+            "-c".to_string(),
+            format!("printf %s \"${{TERVIN_AGENT-none}}\" > '{}'", out.display()),
+        ],
+        None,
+    );
+    config.env.push(("TERVIN_AGENT".into(), "codex".into()));
+    let (tx, rx) = mpsc::channel();
+    let _session = PtySession::spawn(
+        config,
+        Arc::new(move |e| {
+            let _ = tx.send(e);
+        }),
+    )
+    .unwrap();
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline {
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(PtyEvent::Exited { .. }) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            _ => continue,
+        }
+    }
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "none");
+}
+
 // ------------------------------------------- a child that closes its terminal
 
 /// How long a pane whose child closed its descriptors is watched for end-of-file.

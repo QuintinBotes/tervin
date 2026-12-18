@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { describeError, useWorkspace } from "../../lib/store";
 
 /**
@@ -12,10 +12,20 @@ export function useHostRead<T>(read: (() => Promise<T>) | null) {
   const project = useWorkspace((s) => `${s.projectSwitches}\u0000${s.environment?.project_root ?? ""}`);
   const [asked, setAsked] = useState(0);
   const [answer, setAnswer] = useState<{ project: string; read: unknown; value: T | null; problem: string | null } | null>(null);
+  // StrictMode replays the mount effect. Reuse its request: even a read can start
+  // several CLI processes. A refresh or a change of project is a different request.
+  const pending = useRef<{ project: string; read: typeof read; asked: number; promise: Promise<T> } | null>(null);
   useEffect(() => {
-    if (!read) return;
+    if (!read) {
+      pending.current = null;
+      return;
+    }
     let live = true;
-    read().then(
+    const last = pending.current;
+    const request = last && last.project === project && last.read === read && last.asked === asked
+      ? last : { project, read, asked, promise: read() };
+    pending.current = request;
+    request.promise.then(
       (value) => { if (live) setAnswer({ project, read, value, problem: null }); },
       (error: unknown) => { if (live) setAnswer({ project, read, value: null, problem: describeError(error) }); },
     );

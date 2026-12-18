@@ -20,6 +20,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MapHeader } from "./UnknotMap";
 import { RowMenu } from "./RowMenu";
 import { beginBoardDrag, type BoardDragTarget } from "@/lib/boarddrag";
 import type {
@@ -184,6 +185,14 @@ function BoardCard({
           <span className="text-xs text-muted-foreground" data-testid="board-card-issue">
             {card.issue}
           </span>
+        )}
+        {card.slice && (
+          <div className="flex flex-col items-start gap-1">
+            <MapHeader map={card.slice.map} />
+            <Badge variant="outline" className="max-w-full whitespace-normal [overflow-wrap:anywhere]">
+              {card.slice.label}
+            </Badge>
+          </div>
         )}
         {card.criteria && (
           <span className="text-xs text-muted-foreground" data-testid="board-card-facts">

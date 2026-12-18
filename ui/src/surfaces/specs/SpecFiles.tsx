@@ -36,10 +36,58 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty } from "@/design/tervin/Empty";
+import { MapHeader } from "@/design/tervin/UnknotMap";
+import { t } from "@/lib/strings";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import { IssuesSheet } from "./IssuesSheet";
 import { SPEC_STATUS_WORD, TRACE_EMPTY, traceLine, type ProposedPlan, type SpecsView } from "./useSpecs";
+
+function Campaign({ specs }: { specs: SpecsView }) {
+  const { status, selected, choose, plan, problem, written, filed, write, file } = specs.campaign;
+  const reasonId = useId();
+  const reason = specs.busy ? t("unknot.specs.busy") : !specs.loaded ? t("unknot.specs.loading") : null;
+  if (!status?.campaigns.length && !problem) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+      <span className={LABEL}>{t("unknot.campaign")}</span>
+      {status && <>
+        <MapHeader map={status.map} />
+        <Picker
+          label={t("unknot.campaign")}
+          placeholder={t("unknot.campaigns")}
+          groups={[{ label: t("unknot.campaigns"), rows: status.campaigns.map(({ id }) => ({ id, label: id })) }]}
+          value={selected}
+          onChange={choose}
+        />
+      </>}
+      {problem && <p role="alert" className={NOTE}>{problem}</p>}
+      {selected && !plan && !problem && <p className={NOTE}>{t("unknot.reading")}</p>}
+      {plan && <>
+        <MapHeader map={plan.map} />
+        <span className="text-sm font-medium">{plan.objective}</span>
+        {plan.proposed.map((task, i) => (
+          <div key={i} data-testid="spec-proposed-row" className="text-sm [overflow-wrap:anywhere]">{task.title}</div>
+        ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {written ? (
+            <span className="font-mono text-xs [overflow-wrap:anywhere]">{written.path}</span>
+          ) : (
+            <Button variant="outline" disabled={!!reason} aria-describedby={reason ? reasonId : undefined} onClick={write}>
+              {t("unknot.write")}
+            </Button>
+          )}
+          {filed ? <span className={NOTE}>{t("unknot.filed")}</span> : plan.proposed.length > 0 && (
+            <Button disabled={specs.busy} aria-describedby={specs.busy ? reasonId : undefined} onClick={file}>
+              {t("unknot.file", { n: plan.proposed.length })}
+            </Button>
+          )}
+          {reason && <span className={NOTE} id={reasonId}>{reason}</span>}
+        </div>
+      </>}
+    </div>
+  );
+}
 
 /** The inset a line under a row starts at, to line up with the row's own text. */
 const LINE_INSET = "px-3";
@@ -133,6 +181,7 @@ export function SpecFiles({
         </span>
       )}
 
+      <Campaign specs={specs} />
       {specs.loaded && specs.problem === null && specs.specs.length === 0 && (
         <div data-testid="specs-empty">
           <Empty
