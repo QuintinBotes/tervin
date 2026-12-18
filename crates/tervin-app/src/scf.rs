@@ -595,7 +595,7 @@ fn ledger_row(
         worktree: None,
         branch: None,
         started_at,
-        ended_at: chrono::Utc::now(),
+        ended_at: tervin_core::now(),
         exit_code: None,
         outcome,
         gate: Gate::Ungated,
@@ -691,7 +691,7 @@ pub async fn read_with(
         name.clone(),
     ]);
 
-    let started_at = chrono::Utc::now();
+    let started_at = tervin_core::now();
     let answer = spawn(&path, &argv, &name, &secret).await;
     let host = host_of(&url);
     let intent = format!("{cli} {command} to {host}");
@@ -892,7 +892,7 @@ pub async fn follow_with(
     let lost_words = || {
         format!(
             "Tervin lost the stream at {}. The run may still be going in SCF.",
-            chrono::Local::now().format("%H:%M")
+            jiff::ZonedDateTime::now().strftime("%H:%M")
         )
     };
 
@@ -1124,7 +1124,7 @@ pub fn follow(
 
     let shown = thread.clone();
     tauri::async_runtime::spawn(async move {
-        let started_at = chrono::Utc::now();
+        let started_at = tervin_core::now();
         let read = move || token(&name, &env, &login);
         let end = follow_with(
             &store,
@@ -1150,7 +1150,7 @@ pub fn follow(
             End::Ended(_) => None,
             End::Stopped => Some(format!(
                 "Tervin stopped following at {}. The run may still be going in SCF.",
-                chrono::Local::now().format("%H:%M")
+                jiff::ZonedDateTime::now().strftime("%H:%M")
             )),
             End::Refused(why) => Some(why.clone()),
         };
@@ -1186,7 +1186,7 @@ pub fn reconcile(store: &block_engine::Store) {
         let id = ThreadId::from(key[FOLLOWING_PREFIX.len()..].to_string());
         let row = ledger_row(
             intent,
-            chrono::Utc::now(),
+            tervin_core::now(),
             Outcome::Unobserved,
             Some(id.clone()),
         );

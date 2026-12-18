@@ -592,7 +592,7 @@ impl PendingOrigins {
         let Some(pane_id) = &origin.pane_id else {
             return;
         };
-        let since = origin.at - chrono::Duration::milliseconds(CLAIMABLE_FOR_MS);
+        let since = origin.at - SignedDuration::from_millis(CLAIMABLE_FOR_MS);
         let shadowed = self.retired.lock().iter().any(|(_, pane, command, at)| {
             pane == pane_id && *command == origin.command && (since..=origin.at).contains(at)
         });
@@ -628,7 +628,7 @@ impl PendingOrigins {
         let mut retired = self.retired.lock();
         // By age and not by count, so other panes' retirements cannot push this one out early;
         // twice the window, for a dispatch stamped before it was filed.
-        let since = tervin_core::now() - chrono::Duration::milliseconds(2 * CLAIMABLE_FOR_MS);
+        let since = tervin_core::now() - SignedDuration::from_millis(2 * CLAIMABLE_FOR_MS);
         retired.retain(|(.., at)| *at >= since);
         retired.push_back((
             origin.id,
@@ -2263,7 +2263,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(30),
+            at + SignedDuration::from_millis(30),
         );
         origins.written(b);
         // A's own `sleep 1`, late.
@@ -2290,7 +2290,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(4_000),
+            at + SignedDuration::from_millis(4_000),
         );
         origins.written(b);
         // The sleep ends, and so retires A, only after B was sent (review of #697, P1.2).
@@ -2328,7 +2328,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(20),
+            at + SignedDuration::from_millis(20),
         );
         origins.written(b);
         assert_eq!(
@@ -2362,7 +2362,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(20),
+            at + SignedDuration::from_millis(20),
         );
         origins.written(b);
         assert_eq!(
@@ -2389,7 +2389,7 @@ mod tests {
             "/b",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(500),
+            at + SignedDuration::from_millis(500),
         );
         origins.written(b);
         assert_eq!(
@@ -2417,7 +2417,7 @@ mod tests {
                 "/tmp/p",
                 pane.as_str(),
                 Some(tool),
-                at + chrono::Duration::milliseconds(after_ms),
+                at + SignedDuration::from_millis(after_ms),
             )
         };
         let b = sent("B", 4_000);
