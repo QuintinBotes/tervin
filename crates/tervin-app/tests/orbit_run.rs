@@ -144,6 +144,7 @@ impl Fixture {
                  [ -f \"$d/answers/$verb.unlink\" ] && /bin/rm -f \"$0\"\n\
                  w=\"$d/answers/$verb.when\"; [ -f \"$w\" ] && [ -f \"$d/$(/bin/cat \"$w\")\" ] && out=\"$d/answers/$verb.when.out\"\n\
                  [ -f \"$out\" ] && /bin/cat \"$out\"\n\
+                 [ -f \"$d/answers/$verb.err\" ] && /bin/cat \"$d/answers/$verb.err\" >&2\n\
                  s=\"$d/answers/$verb.sleep\"; t=\"$d/answers/$verb.touch\"\n\
                  if [ -f \"$t\" ]; then [ -f \"$s\" ] && /bin/sleep \"$(/bin/cat \"$s\")\"; /usr/bin/touch \"$d/$(/bin/cat \"$t\")\";\n\
                  elif [ -f \"$s\" ]; then exec /bin/sleep \"$(/bin/cat \"$s\")\"; fi\n\
@@ -1802,4 +1803,205 @@ async fn a_run_orbit_accepted_whose_record_cannot_be_kept_is_unobserved_not_fail
         "{}",
         row.run.intent
     );
+}
+
+// ------------------------------------------------- answering through orbit decide (spec 032 US3)
+
+const QUESTION: &str = "q-0a1b2c3d4e5f";
+
+/// The digest of the question as the row drew it.
+fn read_as() -> String {
+    block_engine::run::spec_hash("Which cache should the reader use?")
+}
+
+fn decide_calls(f: &Fixture) -> Vec<Call> {
+    f.calls()
+        .into_iter()
+        .filter(|c| c.args.first().map(String::as_str) == Some("decide"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_orbit_answer_goes_on_stdin_with_no_login_name_and_is_recorded_once() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let view = orbit::runs(&f.host).unwrap();
+    assert_eq!(view[0].open_questions[0].text_sha256, read_as());
+    f.answer("decide", &fixture("decide.json"), 0);
+
+    let decision = orbit::decide(&f.host, &format!("{RUN}#{QUESTION}"), &read_as(), " disk ")
+        .await
+        .unwrap();
+
+    let calls = decide_calls(&f);
+    assert_eq!(calls.len(), 1);
+    let root = f.root().display().to_string();
+    assert_eq!(
+        calls[0].args,
+        [
+            "decide",
+            RUN,
+            QUESTION,
+            "-",
+            "--repo",
+            root.as_str(),
+            "--json"
+        ]
+    );
+    assert_eq!(calls[0].stdin, "disk");
+    assert!(f
+        .asked
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| c.starts_with("orbit decide ")));
+    assert_eq!(decision.foreign_id.as_deref(), Some("dec-0a1b2c3d4e5f"));
+    assert_eq!(decision.unblocks, ["AC-1"]);
+    assert_eq!(decision.chosen_option.as_deref(), Some("disk"));
+    assert_eq!(decision.task_id.as_ref(), Some(&f.task));
+    assert_eq!(decision.actor, MoveActor::Person);
+    let stored = f.host.board.decisions_for_task(&f.task).unwrap();
+    assert_eq!(stored, [decision]);
+    assert_eq!(stored[0].source, tervin_work::DecisionSource::Orbit);
+}
+
+#[tokio::test]
+async fn an_orbit_refusal_records_nothing_and_shows_orbits_line() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("decide", "", 5);
+    f.control(
+        "decide",
+        "err",
+        "run r1 is SUCCEEDED; its questions can no longer change anything\nat decide.ts:87\n",
+    );
+    let refused = orbit::decide(&f.host, &format!("{RUN}#{QUESTION}"), &read_as(), "disk")
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_refused");
+    assert_eq!(
+        refused.message,
+        "run r1 is SUCCEEDED; its questions can no longer change anything"
+    );
+    assert!(f.host.board.decisions_for_task(&f.task).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_orbit_question_that_changed_since_it_was_shown_is_not_sent_and_none_is_answered_twice()
+{
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("decide", &fixture("decide.json"), 0);
+    let at = format!("{RUN}#{QUESTION}");
+    let stale = orbit::decide(
+        &f.host,
+        &at,
+        &block_engine::run::spec_hash("Old words?"),
+        "disk",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(stale.code, "question_changed");
+    assert!(decide_calls(&f).is_empty());
+
+    orbit::decide(&f.host, &at, &read_as(), "disk")
+        .await
+        .unwrap();
+    let again = orbit::decide(&f.host, &at, &read_as(), "memory")
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, "already_decided");
+    assert_eq!(decide_calls(&f).len(), 1);
+    assert_eq!(f.host.board.decisions_for_task(&f.task).unwrap().len(), 1);
+}
+
+/// How many times the stand-in has been asked for the run's questions.
+fn questions_asked(f: &Fixture) -> usize {
+    f.calls()
+        .iter()
+        .filter(|c| c.args.first().map(String::as_str) == Some("questions"))
+        .count()
+}
+
+#[tokio::test]
+async fn an_orbit_answer_to_a_deleted_tasks_run_is_still_recorded() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("decide", &fixture("decide.json"), 0);
+    f.host.board.delete_task(&f.task).unwrap();
+
+    let decision = orbit::decide(&f.host, &format!("{RUN}#{QUESTION}"), &read_as(), "disk")
+        .await
+        .unwrap();
+
+    assert_eq!(decision.task_id, None);
+    assert_eq!(
+        f.host
+            .board
+            .decisions_from(&decision.project_root, tervin_work::DecisionSource::Orbit)
+            .unwrap(),
+        [decision]
+    );
+}
+
+#[tokio::test]
+async fn a_question_saved_by_an_older_build_can_be_answered_as_shown() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let path = f.host.dir.join(format!("{RUN}.json"));
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for q in saved["open_questions"].as_array_mut().unwrap() {
+        q.as_object_mut().unwrap().remove("text_sha256");
+    }
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let shown = orbit::runs(&f.host).unwrap()[0].open_questions[0]
+        .text_sha256
+        .clone();
+    assert_eq!(shown, read_as());
+    f.answer("decide", &fixture("decide.json"), 0);
+
+    orbit::decide(&f.host, &format!("{RUN}#{QUESTION}"), &shown, "disk")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_answered_question_leaves_the_card_though_orbit_cannot_be_read_again() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer("decide", &fixture("decide.json"), 0);
+    // The check before decide is one more read; the one after it fails.
+    f.answer_nth("questions", questions_asked(&f) + 1, "", 1);
+
+    orbit::decide(&f.host, &format!("{RUN}#{QUESTION}"), &read_as(), "disk")
+        .await
+        .unwrap();
+
+    assert!(orbit::runs(&f.host).unwrap()[0].open_questions.is_empty());
+}
+
+#[tokio::test]
+async fn an_orbit_reply_for_another_question_records_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    f.answer(
+        "decide",
+        &fixture("decide.json").replace("q-0a1b2c3d4e5f", "q-other"),
+        0,
+    );
+
+    let refused = orbit::decide(&f.host, &format!("{RUN}#{QUESTION}"), &read_as(), "disk")
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.code, "orbit_reply_mismatch");
+    assert!(f.host.board.decisions_for_task(&f.task).unwrap().is_empty());
 }

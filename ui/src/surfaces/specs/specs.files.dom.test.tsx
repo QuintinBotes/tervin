@@ -70,7 +70,7 @@ function detail(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
       { text: "Unclassified lines are kept", met: false, test_name: null },
     ],
     questions: [
-      { id: "specq_1", text: "Should Runs share the Ledger's own command?", resolution: null, resolved_at: null },
+      { id: "specq_1", text: "Should Runs share the Ledger's own command?", resolution: null, resolved_at: null, source: "tervin-spec", decision: null },
     ],
     constraints: "",
     decisions: "",
@@ -151,6 +151,15 @@ afterEach(() => {
   cleanup();
 });
 
+const DECIDED: api.DecisionView = {
+  answer: "No, section 6 keeps them apart.",
+  chosen_option: null,
+  decided_at: "2026-12-18T10:42:00Z",
+  foreign_id: null,
+  unblocks: [],
+  written_to_file: false,
+};
+
 const FEATURE = summary({
   id: "speckit:002-payments",
   slug: "002-payments",
@@ -177,8 +186,8 @@ describe("a spec-kit feature in the list", () => {
         summary: FEATURE,
         text: "# Feature Specification: Payments",
         questions: [
-          { id: "marker-0", text: "How often?", resolution: null, resolved_at: null },
-          { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null },
+          { id: "marker-0", text: "How often?", resolution: null, resolved_at: null, source: "speckit-marker", decision: null },
+          { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null, source: "speckit-marker", decision: null },
         ],
         findings: [{ kind: "template", message: "Template not filled in.", blocks_approval: false }],
       }),
@@ -492,7 +501,9 @@ describe("the spec files a project holds", () => {
   it("says_a_resolution_goes_to_the_board_rather_than_into_the_committed_file", async () => {
     // The other half of section 8.2's rule, and the one a reader would otherwise assume
     // wrongly: answering a question here does not edit the markdown anybody else pulls.
-    const resolve = vi.spyOn(api, "specResolveQuestion").mockResolvedValue(detail());
+    const resolve = vi
+      .spyOn(api, "questionResolve")
+      .mockResolvedValue({ decision: DECIDED, spec: detail(), reread_problem: null });
     vi.spyOn(api, "specRead").mockResolvedValue(detail());
     const { container } = await mount([summary()]);
     await act(async () => {
@@ -517,7 +528,12 @@ describe("the spec files a project holds", () => {
     await act(async () => {
       fireEvent.click(live);
     });
-    expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "digest-on-disk", "No, section 6 keeps them apart.");
+    expect(resolve).toHaveBeenCalledWith({
+      source: "tervin-spec",
+      questionRef: "specq_1",
+      shownSha256: "digest-on-disk",
+      answer: "No, section 6 keeps them apart.",
+    });
   });
 
   /** Open the Spec holding `questions`, and answer how to read it again holding others. */
@@ -544,6 +560,8 @@ describe("the spec files a project holds", () => {
     text,
     resolution: null,
     resolved_at: null,
+    source: "tervin-spec",
+    decision: null,
   });
 
   it("offers_no_answer_to_a_question_the_file_holds_twice_until_one_is_reworded", async () => {
@@ -557,6 +575,20 @@ describe("the spec files a project holds", () => {
 
     await readAgain([asked("specq_1", "Q?"), asked("specq_2", "R?")]);
     for (const row of rows()) expect(row.querySelector("input, button")).not.toBeNull();
+  });
+
+  it("draws_a_question_decided_here_as_a_persons_decision_and_offers_no_second_answer", async () => {
+    // Spec 032: a decided question is never answered twice from its row.
+    const decided: api.SpecQuestion = {
+      ...asked("specq_1", "Q?"),
+      resolution: "Redis",
+      resolved_at: "2026-12-18T10:42:00Z",
+      decision: { ...DECIDED, answer: "Redis", decided_at: "2026-12-18T10:42:00Z" },
+    };
+    const { rows } = await opened([decided]);
+    const row = rows()[0]!;
+    expect(row.textContent).toMatch(/Decided here at \d\d:\d\d: Redis/);
+    expect(row.querySelector("input, button")).toBeNull();
   });
 
   it("draws_one_row_for_each_question_and_keeps_a_draft_with_the_question_it_answers", async () => {

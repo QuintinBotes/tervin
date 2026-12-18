@@ -6241,13 +6241,42 @@ export interface SpecCriterion {
   req_refs?: string[];
 }
 
+/**
+ * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
+ * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
+ */
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit"] as const;
+export type DecisionSource = (typeof DECISION_SOURCES)[number];
+
+/** A recorded answer, as a row draws it. */
+export interface DecisionView {
+  answer: string;
+  chosen_option: string | null;
+  decided_at: string;
+  /** The producer's own id for it, as Orbit's `dec-answer-<q>`. */
+  foreign_id: string | null;
+  unblocks: string[];
+  /** Whether Save has written it into the file (a spec-kit answer). */
+  written_to_file: boolean;
+}
+
 /** One open question, joined to the resolution the board holds for it. */
 export interface SpecQuestion {
-  /** The board's row id. `specResolveQuestion` names one question by this. */
+  /** The question's key within its source. {@link questionResolve} names one question by this. */
   id: string;
   text: string;
   resolution: string | null;
   resolved_at: string | null;
+  source: DecisionSource;
+  /** The answer a person gave here, where one was. */
+  decision: DecisionView | null;
+}
+
+/** What a Resolve recorded, and the Spec read again after it (null, and why, where that read failed). */
+export interface QuestionResolved {
+  decision: DecisionView;
+  spec: SpecDetail | null;
+  reread_problem: string | null;
 }
 
 /**
@@ -6417,18 +6446,20 @@ export const specApprove = (specId: string, reviewed: string) =>
   invoke<SpecApproval>("spec_approve", { specId, reviewed });
 
 /**
- * Answer one of a Spec's open questions.
+ * Answer one question as a person's decision (spec 032).
  *
  * The answer is the board's and the file is not touched. A resolution written into
  * somebody's committed markdown would be an edit nobody asked for, and Save is the
- * control that edits the file. `reviewed` is {@link specApprove}'s, for the same reason.
+ * control that edits the file. `shownSha256` is the digest of what was shown, the Spec
+ * file's as {@link specApprove}'s is, so an answer cannot land on a bullet edited since.
  */
-export const specResolveQuestion = (
-  specId: string,
-  questionId: string,
-  reviewed: string,
-  resolution: string,
-) => invoke<SpecDetail>("spec_resolve_question", { specId, questionId, reviewed, resolution });
+export const questionResolve = (answer: {
+  source: DecisionSource;
+  questionRef: string;
+  shownSha256: string;
+  chosenOption?: string | null;
+  answer: string;
+}) => invoke<QuestionResolved>("question_resolve", { answer });
 
 /** What is missing from a Spec, and which of it stops an approval. */
 export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });
@@ -6679,7 +6710,8 @@ export interface OrbitRunView {
   mode: OrbitMode;
   state: string | null;
   pill: "running" | "waiting_on_you" | "paused" | "failed";
-  open_questions: { id: string; question: string; asked_at: string | null }[];
+  /** `text_sha256` is what a Resolve sends back, so Orbit is answered only about the words read (spec 032). */
+  open_questions: { id: string; question: string; asked_at: string | null; text_sha256?: string }[];
   cost_usd: number | null;
   problem: string | null;
   live: boolean;
@@ -7168,6 +7200,10 @@ export interface TaskCard {
   gates_running?: boolean;
   /** The GitHub issue it was filed as, as GitHub was last read. */
   issue?: TaskIssue | null;
+  /** How many of its Spec's questions are open (spec 032); 0 with no Spec. */
+  open_questions?: number;
+  /** Its Spec's file name, for "N open questions on <slug>". */
+  spec_slug?: string | null;
 }
 
 /** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */

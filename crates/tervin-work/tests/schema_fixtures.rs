@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tervin_core::{GateKind, RoleId, SpecId, TaskId, Verdict};
 use tervin_work::{
-    GateAnswer, GateResult, MoveActor, NoteState, PermissionLevel, ProjectGate, PullRequestState,
-    Store, TaskFilter, TaskIssue, TaskPullRequest, TaskStatus, TokenUse,
+    DecisionSource, GateAnswer, GateResult, MoveActor, NoteState, PermissionLevel, ProjectGate,
+    PullRequestState, Store, TaskFilter, TaskIssue, TaskPullRequest, TaskStatus, TokenUse,
 };
 
 const FIXTURES: &[(i64, &str)] = &[
@@ -26,6 +26,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (13, "v13.sqlite3"),
     (14, "v14.sqlite3"),
     (15, "v15.sqlite3"),
+    (16, "v16.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -289,6 +290,22 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
         } else {
             assert!(routes.is_empty(), "{name}");
         }
+        // Step 16 adds the decision record empty; v16 holds one spec-kit answer.
+        let decided = store
+            .decisions_from(PROJECT, DecisionSource::SpeckitMarker)
+            .unwrap();
+        assert_eq!(
+            decided
+                .iter()
+                .map(|d| d.answer.as_str())
+                .collect::<Vec<_>>(),
+            if version >= 16 {
+                vec!["The disk one"]
+            } else {
+                vec![]
+            },
+            "{name}"
+        );
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.
         assert_eq!(
             store.issue(&first).unwrap(),

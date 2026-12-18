@@ -174,6 +174,9 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        // Before SQLite opens the file at all, because reading it through SQLite takes a
+        // read mark in its `-shm`, or recovers and folds in a WAL nobody holds.
+        Self::refuse_if_newer(path)?;
         let mut conn = Connection::open(path)?;
         // Before `configure`, not after: switching the journal mode rewrites the
         // database header, and a file this build has decided it must not write to is
@@ -213,7 +216,28 @@ impl Store {
     /// creates empty and so cannot reach this. The branch exists anyway, because a
     /// guard that one caller skips is not a guard.
     fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
-        let found = Self::schema_version(conn)?;
+        Self::refuse_a_stamp(Self::schema_version(conn)?, path)
+    }
+
+    /// Refuse the file at `path` if a newer build wrote it, asked so that every byte, its
+    /// WAL's and `-shm`'s included, stays as it was (spec 046, US4). Nothing at `path` is
+    /// nothing to refuse.
+    pub fn refuse_if_newer(path: &Path) -> Result<()> {
+        let header = |uri: &str| {
+            Connection::open_with_flags(
+                uri,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+            )
+            .and_then(|conn| conn.pragma_query_value(None, "user_version", |row| row.get(0)))
+            .map_err(std::io::Error::other)
+        };
+        match tervin_core::schema_stamp::stamped_version(path, header)? {
+            Some(found) => Self::refuse_a_stamp(found, Some(path)),
+            None => Ok(()),
+        }
+    }
+
+    fn refuse_a_stamp(found: i64, path: Option<&Path>) -> Result<()> {
         if found <= SCHEMA_VERSION {
             return Ok(());
         }
@@ -223,7 +247,8 @@ impl Store {
                  records schema version {found}, and this build reads version \
                  {SCHEMA_VERSION}. Opening it would risk destroying history this build \
                  cannot see, so nothing was written to it. Update Tervin to the version \
-                 that wrote it, or move {} aside to start a new database.",
+                 that wrote it, or quit Tervin and move {} aside, with its -wal and -shm files \
+                 if they are there, to start a new database.",
                 path.display()
             ),
             None => format!(
@@ -336,6 +361,23 @@ impl Store {
         Self::refuse_a_future_schema(&tx, path)?;
         let stamped = Self::schema_version(&tx)?;
         let from = Self::version_to_upgrade_from(&tx)?;
+        // One copy of the file as it was, WAL included, before a step changes it (spec 046,
+        // FR-009). Read through a second connection, because SQLite refuses a backup from
+        // one holding a write transaction; the lock this one holds keeps every other writer
+        // out, so the copy is the file the steps run on. A fresh file has nothing to keep.
+        if let Some(path) = path.filter(|_| from < SCHEMA_VERSION) {
+            tervin_core::schema_stamp::keep_one_copy(path, SCHEMA_VERSION, |copy| {
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .and_then(|reader| {
+                        reader.backup(
+                            rusqlite::MAIN_DB,
+                            copy,
+                            None::<fn(rusqlite::backup::Progress)>,
+                        )
+                    })
+                    .map_err(std::io::Error::other)
+            })?;
+        }
 
         tx.execute_batch(
             r#"
@@ -6817,6 +6859,107 @@ mod migration_tests {
             mode, "delete",
             "the journal mode was changed on a database that was refused"
         );
+    }
+
+    /// Every file in `dir` by name, as its length and SHA-256, so a lock file left behind
+    /// shows up as a name and a changed byte as a digest.
+    fn every_file_in(dir: &Path) -> BTreeMap<String, (usize, String)> {
+        use sha2::Digest;
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let bytes = std::fs::read(entry.path()).unwrap();
+                let digest = sha2::Sha256::digest(&bytes);
+                let hex = digest.iter().map(|b| format!("{b:02x}")).collect();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    (bytes.len(), hex),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_database_is_byte_identical_after_the_refusal() {
+        use rusqlite::config::DbConfig;
+        // Both ways a newer build leaves a WAL: still running, and gone without the
+        // checkpoint a clean close makes. Either way the frames, the stamp among them,
+        // are the newer build's, and folding them into the file is a write. And through a
+        // link, because SQLite opens the target and finds the WAL beside that.
+        for (live, linked) in [(true, false), (false, false), (false, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workspace.db");
+            drop(Store::open(&path).unwrap());
+            let writer = Connection::open(&path).unwrap();
+            writer
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .unwrap();
+            writer
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+            let writer = live.then_some(writer);
+            let links = tempfile::tempdir().unwrap();
+            let opened = if linked {
+                let link = links.path().join("linked");
+                std::os::unix::fs::symlink(&path, &link).expect("a link");
+                link
+            } else {
+                path.clone()
+            };
+            let before = every_file_in(dir.path());
+            assert!(
+                before.contains_key("workspace.db-wal") && before.contains_key("workspace.db-shm"),
+                "the newer build left no WAL to test against: {before:?}"
+            );
+
+            let Err(StoreError::FutureSchema { .. }) = Store::open(&opened) else {
+                panic!("a database from a newer build was not refused");
+            };
+
+            assert_eq!(
+                before,
+                every_file_in(dir.path()),
+                "the refusal changed the files (writer live: {live}, through a link: {linked})"
+            );
+            drop(writer);
+        }
+    }
+
+    #[test]
+    fn asking_whether_a_file_is_newer_keeps_the_lock_another_connection_holds() {
+        // Closing any descriptor on a file drops every POSIX lock this process holds on it.
+        // Another process is the only one that can see a lock go, so this needs the
+        // `sqlite3` macOS ships; without it there is nothing to observe.
+        let sqlite3 = Path::new("/usr/bin/sqlite3");
+        if !sqlite3.exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        drop(Store::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+        let mut holder = Connection::open(&path).unwrap();
+        let tx = holder
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        tx.execute_batch("CREATE TABLE held (x)").unwrap();
+
+        Store::refuse_if_newer(&path).expect("a current file");
+
+        let other = std::process::Command::new(sqlite3)
+            .arg(&path)
+            .arg("BEGIN IMMEDIATE; CREATE TABLE taken (x); COMMIT;")
+            .output()
+            .unwrap();
+        assert!(
+            !other.status.success() || !other.stderr.is_empty(),
+            "another process took the write lock this connection still holds"
+        );
+        tx.rollback().unwrap();
     }
 
     #[test]

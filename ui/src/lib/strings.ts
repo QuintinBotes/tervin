@@ -228,6 +228,8 @@ export const STRINGS = {
   "orbit.question.blocked": "Orbit run {id}, BLOCKED",
   "orbit.question.note": "Orbit run, parked until you answer; nothing is running",
   "orbit.question.specs": "Open Specs",
+  "orbit.question.answer": "Answer it here; orbit decide records it for run {id}.",
+  "orbit.question.recorded": "Recorded by orbit as {id}.",
   "orbit.trace": "Trace of {id}, as reported by orbit",
   "orbit.criterion": "{text} · orbit: {status}, {n, plural, one {# artifact} other {# artifacts}}",
   "orbit.own": "Orbit added {n, plural, one {# criterion} other {# criteria}} of its own",
