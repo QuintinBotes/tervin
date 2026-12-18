@@ -574,10 +574,49 @@ export function inspectorRows(
   runs: api.SealedRun[],
   approvals: api.ApprovalRequest[] = [],
   now: number = Date.now(),
+  cut: number | null = null,
 ): InspectorRow[] {
   // The flag box: what Tervin noticed, above what was recorded.
   const flagged = node.alert ? [{ label: t("graph.inspector.flag"), value: node.alert }] : [];
-  return [...flagged, ...recordRows(thread, node, tasks, runs, approvals, now)];
+  return [...flagged, ...recordRows(thread, node, tasks, runs, approvals, now, cut)];
+}
+
+/**
+ * The Thread's newest `cost.updated` by the playhead (spec 010 T040): its snapshot's input and
+ * output totals and money, and when it said so. Absent fields stay absent, never zero.
+ */
+function lastReport(thread: ThreadView, cut: number | null) {
+  const report = [...thread.events]
+    .reverse()
+    .find((event) => event.payload.type === "cost.updated" && (cut === null || !(Date.parse(event.ts) > cut)));
+  const snapshot = (report?.payload as { snapshot?: Record<string, unknown> } | undefined)?.snapshot;
+  if (!report || !snapshot || typeof snapshot !== "object") return undefined;
+  const number = (key: string) => {
+    const field = snapshot[key];
+    return typeof field === "number" && Number.isFinite(field) ? field : undefined;
+  };
+  return { at: Date.parse(report.ts), input: number("input_tokens"), output: number("output_tokens"), usd: number("total_cost_usd") };
+}
+
+/** The Tokens row: "8,410 in  3,902 out, last turn 12s ago" where the report split them, else the meter. */
+function tokensRow(thread: ThreadView, node: GraphNodeInput, now: number, cut: number | null): InspectorRow {
+  const report = lastReport(thread, cut);
+  const parts = [
+    report?.input === undefined ? [] : [t("graph.inspector.tokens.in", { n: report.input.toLocaleString("en-US") })],
+    report?.output === undefined ? [] : [t("graph.inspector.tokens.out", { n: report.output.toLocaleString("en-US") })],
+  ].flat();
+  if (report && parts.length > 0) {
+    const totals = parts.join("  ");
+    return {
+      label: t("graph.inspector.tokens"),
+      value: Number.isFinite(report.at)
+        ? t("graph.inspector.tokens.totals", { totals, ago: formatElapsed((cut ?? now) - report.at) })
+        : totals,
+    };
+  }
+  return node.meter === undefined || node.meter === t("graph.meter.none")
+    ? { label: t("graph.inspector.tokens"), value: t("graph.meter.none"), absent: true }
+    : { label: t("graph.inspector.tokens"), value: node.meter };
 }
 
 /** A gate's rows (spec 010 T025): what was asked, the answer that named it, and its deadline. */
@@ -614,6 +653,7 @@ function recordRows(
   runs: api.SealedRun[],
   approvals: api.ApprovalRequest[],
   now: number,
+  cut: number | null,
 ): InspectorRow[] {
   if (node.kind === "gate" || node.kind === "you") return gateRows(thread, node, approvals, now);
   if (node.kind === "tool") {
@@ -643,6 +683,8 @@ function recordRows(
   const failure = [...thread.events].reverse().find((event) => event.payload.type === "thread.failed");
   const reason = failure && text(failure.payload, "reason");
   const sealed = runs.find((run) => run.thread_id === thread.id && run.hash !== "");
+  const ran = elapsed(thread, now, cut);
+  const usd = lastReport(thread, cut)?.usd;
   return [
     { label: t("graph.inspector.runtime"), value: thread.runtimeId },
     { label: t("graph.inspector.state"), value: thread.state.replace(/_/g, " ") },
@@ -664,9 +706,12 @@ function recordRows(
     thread.events.some((event) => event.payload.type === "handoff.received")
       ? { label: t("graph.inspector.handoffs"), value: t("graph.inspector.handoffs.packet") }
       : { label: t("graph.inspector.handoffs"), value: t("graph.inspector.handoffs.none"), absent: true },
-    node.meter === undefined || node.meter === t("graph.meter.none")
-      ? { label: t("graph.inspector.tokens"), value: t("graph.meter.none"), absent: true }
-      : { label: t("graph.inspector.tokens"), value: node.meter },
+    tokensRow(thread, node, now, cut),
+    ran === undefined ? unreported(t("graph.inspector.elapsed")) : { label: t("graph.inspector.elapsed"), value: ran },
+    // Money only where the runtime priced the work: tokens alone are never "$0.00".
+    usd === undefined
+      ? unreported(t("graph.inspector.cost"))
+      : { label: t("graph.inspector.cost"), value: t("graph.inspector.cost.usd", { usd: usd.toFixed(2) }) },
     sealed
       ? { label: t("graph.inspector.ledger"), value: sealed.hash }
       : { label: t("graph.inspector.ledger"), value: t("graph.inspector.ledger.pending"), absent: true },

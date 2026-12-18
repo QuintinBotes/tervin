@@ -365,7 +365,7 @@ export function useFleet(fixedView?: FleetView) {
                 : picked.id === pickedThread.id
                   ? pickedThread.title
                   : picked.caption,
-          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs, approvals, now),
+          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs, approvals, now, cut),
         }
       : null;
   // In the Threads view a node is a Thread, and choosing it also makes it the window's active
