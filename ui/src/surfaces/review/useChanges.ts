@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -313,6 +313,7 @@ export function useChanges() {
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
+  const paths = useMemo(() => tree?.whole.map((file) => file.path) ?? [], [tree]);
   const pendingOf = (path: string) => tree?.pending.find((d) => d.path === path) ?? null;
   // A file drawn as binary has no hunk on screen, whatever its unstaged part is (#589).
   const cannot = (whole: api.FileDiff, pending: api.FileDiff) =>
@@ -397,6 +398,7 @@ export function useChanges() {
   return {
     verdict, empty, busy,
     partner: partnerFor ? { taskId: partnerFor, close: () => setPartnerFor(null) } : null,
+    paths,
     /** The checkout on screen, "" for the project: a clean one still has commits to check. */
     root: selectedKey ?? PROJECT,
     count: t("review.count", { n: keys.length }),

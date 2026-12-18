@@ -18,6 +18,9 @@ import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useOverlap } from "./useOverlap";
+import { t } from "../../lib/strings";
+import { UnknotReach } from "../../design/tervin/UnknotReach";
+import { useReviewMap } from "./useReviewMap";
 import { useReach } from "./useReach";
 import { VerdictBar } from "./VerdictBar";
 
@@ -38,22 +41,35 @@ function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
   const reach = useReach(review.root);
+  const map = useReviewMap(review.paths, overlap.paths);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
+
+  function importers(path: string) {
+    if (map.problem) return null;
+    const row = map.results.get(path);
+    return (
+      <div key={path} className="w-full px-3.5 py-1 text-xs">
+        {!row ? t("unknot.reading") : "problem" in row ? row.problem
+          : <UnknotReach path={path} reach={row} review />}
+      </div>
+    );
+  }
+
   return (
     <ReviewFrame
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); }}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>
       }
       top={
         <>
-          <VerdictBar verdict={review.verdict} />
-          <OverlapSection overlap={overlap} />
+          <VerdictBar verdict={review.verdict} status={map.status} />
+          <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
           <ConflictsSection conflicts={conflicts} />
           {review.leftovers && (
@@ -90,11 +106,14 @@ function Changes() {
         <PartnerSheet key={review.partner.taskId} taskId={review.partner.taskId} mode="review"
           returnFocusTo={null} onClose={review.partner.close} />
       )}
+      {map.problem && (review.paths.length > 0 || overlap.paths.length > 0 || review.verdict.chosen) && (
+        <p className="m-0 text-xs text-muted-foreground">{map.problem}</p>
+      )}
       {review.empty ? (
         <div data-testid="review-empty"><Empty {...review.empty} /></div>
       ) : (
         review.detail && (
-          <ChangeSetDetail detail={review.detail} busy={review.busy}
+          <ChangeSetDetail importers={importers} detail={review.detail} busy={review.busy}
             applying={review.applying} report={review.report} />
         )
       )}

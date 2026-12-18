@@ -1776,6 +1776,7 @@ pub async fn merge_pull_request(
         Ok(())
     })
     .await?;
+    unknot_allows_merge(&host, id).await?;
     let mut merged = requests.merge(id, shown).await?;
     if merged.merged {
         if let Err(e) = finish_merged(&host, id).await {
@@ -2326,6 +2327,7 @@ pub async fn task_verdict(
     note: Option<String>,
     head: Option<String>,
     orbit_override: Option<String>,
+    unknot_override: Option<String>,
 ) -> Result<Task> {
     decide_verdict(
         verdict_host(&state),
@@ -2335,6 +2337,7 @@ pub async fn task_verdict(
         note.as_deref(),
         head.as_deref(),
         orbit_override.as_deref(),
+        unknot_override.as_deref(),
     )
     .await
 }
@@ -2347,6 +2350,7 @@ pub async fn gate_answer(
     note: Option<String>,
     head: Option<String>,
     orbit_override: Option<String>,
+    unknot_override: Option<String>,
 ) -> Result<Task> {
     decide_gate(
         verdict_host(&state),
@@ -2355,6 +2359,7 @@ pub async fn gate_answer(
         note.as_deref(),
         head.as_deref(),
         orbit_override.as_deref(),
+        unknot_override.as_deref(),
     )
     .await
 }
@@ -2672,7 +2677,7 @@ pub async fn answer_review_gate(
     outcome: GateAnswer,
     note: Option<&str>,
 ) -> Result<Task> {
-    answer_review_gate_on(host, id, outcome, note, None).await
+    answer_review_gate_on(host, id, outcome, note, None, None).await
 }
 
 /// [`answer_review_gate`], with the commit the person was shown. See [`give_verdict_on`].
@@ -2682,8 +2687,9 @@ pub async fn answer_review_gate_on(
     outcome: GateAnswer,
     note: Option<&str>,
     head: Option<&str>,
+    over_unknot: Option<&str>,
 ) -> Result<Task> {
-    decide_gate(host, id, outcome, note, head, None).await
+    decide_gate(host, id, outcome, note, head, None, over_unknot).await
 }
 
 async fn decide_gate(
@@ -2693,6 +2699,7 @@ async fn decide_gate(
     note: Option<&str>,
     head: Option<&str>,
     orbit_override: Option<&str>,
+    over_unknot: Option<&str>,
 ) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
@@ -2706,7 +2713,17 @@ async fn decide_gate(
             .ok_or_else(|| CommandError::new("gate_kind", "A Pr gate takes approve, send_back or reject. Approved belongs to a Spec or Plan review."))?;
         Ok((task.clone(), verdict))
     }).await?;
-    decide_verdict(host, &task, Some(id), verdict, note, head, orbit_override).await
+    decide_verdict(
+        host,
+        &task,
+        Some(id),
+        verdict,
+        note,
+        head,
+        orbit_override,
+        over_unknot,
+    )
+    .await
 }
 
 /// Apply the decision once, then perform the effects that cannot be in SQLite.
@@ -2738,11 +2755,98 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
-    decide_verdict(host, id, gate_id, verdict, note, head, None).await
+    decide_verdict(host, id, gate_id, verdict, note, head, None, None).await
+}
+
+/// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
+/// owner, 2026-12-10), unless the person gives a reason, which the verdict's note records beside
+/// what Unknot said. A Task whose body names no slice never asks Unknot.
+async fn unknot_approval_note(
+    root: &Path,
+    task: &Task,
+    note: Option<String>,
+    over_unknot: Option<&str>,
+) -> Result<Option<String>> {
+    let Some((slice, campaign)) = crate::unknot::slice_of(&task.body) else {
+        return Ok(note);
+    };
+    let Some(held) = unknot_hold(root, &slice, &campaign).await? else {
+        return Ok(note);
+    };
+    let Some(reason) = over_unknot.map(str::trim).filter(|r| !r.is_empty()) else {
+        return Err(held_by_unknot(&held, &slice));
+    };
+    let over = format!(
+        "{}: {held} Reason: {reason}",
+        crate::unknot::override_marker(&slice, &campaign)
+    );
+    Ok(Some(match note {
+        Some(note) => format!("{note}\n{over}"),
+        None => over,
+    }))
+}
+
+/// Why a slice's Approve and merge waits, per Unknot's status, or `None` where Unknot says it is
+/// `ACCEPTED`.
+async fn unknot_hold(root: &Path, slice: &str, campaign: &str) -> Result<Option<String>> {
+    let (root, slice, campaign) = (root.to_path_buf(), slice.to_string(), campaign.to_string());
+    blocking(move || {
+        Ok(crate::unknot::approval_hold(
+            crate::unknot::status(&root),
+            &slice,
+            &campaign,
+        ))
+    })
+    .await
+}
+
+fn held_by_unknot(held: &str, slice: &str) -> CommandError {
+    CommandError::new(
+        "unknot_not_accepted",
+        format!(
+            "{held} Approve and merge waits for Unknot's approval of {slice}, given at a \
+             terminal: `unknot approve {slice} --role <role> --as <you>`. To approve anyway, \
+             give your reason."
+        ),
+    )
+}
+
+/// A slice Task's pull request merges only while Unknot says `ACCEPTED`, or where the newest
+/// verdict is an Approve over Unknot for this same slice: the body that names the slice can be
+/// edited after the Approve was given.
+async fn unknot_allows_merge(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let (task, newest) = blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let newest = board
+            .verdicts(&task.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .pop();
+        Ok((task, newest))
+    })
+    .await?;
+    let Some((slice, campaign)) = crate::unknot::slice_of(&task.body) else {
+        return Ok(());
+    };
+    let marker = crate::unknot::override_marker(&slice, &campaign);
+    if newest.is_some_and(|v| {
+        v.verdict == Verdict::Approve && v.note.as_deref().is_some_and(|n| n.contains(&marker))
+    }) {
+        return Ok(());
+    }
+    match unknot_hold(&host.root, &slice, &campaign).await? {
+        None => Ok(()),
+        Some(held) => Err(held_by_unknot(&held, &slice)),
+    }
 }
 
 /// [`give_verdict_on`], with the reason a person gave to Approve over Orbit's last
-/// `orbit verify` FAIL or INCOMPLETE (018 T032). The reason is recorded in the note.
+/// `orbit verify` FAIL or INCOMPLETE (018 T032), and the reason for approving a slice Task
+/// Unknot has not accepted (spec 021 T038). Each reason is recorded in the note.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Orbit's and Unknot's reasons are separate answers to separate holds"
+)]
 pub async fn decide_verdict(
     host: VerdictHost<'_>,
     id: &TaskId,
@@ -2751,6 +2855,7 @@ pub async fn decide_verdict(
     note: Option<&str>,
     head: Option<&str>,
     orbit_override: Option<&str>,
+    over_unknot: Option<&str>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
@@ -2810,6 +2915,11 @@ pub async fn decide_verdict(
             "Only an unarchived Task in Review can receive a verdict.",
         ));
     }
+    let note = if verdict == Verdict::Approve {
+        unknot_approval_note(&host.root, &task, note, over_unknot).await?
+    } else {
+        note
+    };
     let merged_on_github = if verdict == Verdict::Approve {
         match approve_commit(&host, &task, head, note.as_deref()).await? {
             OnGithub::Open => return Ok(task),
@@ -3441,11 +3551,84 @@ pub(crate) fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: 
 /// has gone still needs its Specs to be findable rather than to silently become a
 /// second set. The path a summary *shows* is built from the root as the user named it,
 /// which is what they would paste into an editor.
-pub(crate) fn project_key(root: &Path) -> String {
+pub fn project_key(root: &Path) -> String {
     std::fs::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .display()
         .to_string()
+}
+
+/// Write the Spec file an Unknot campaign becomes (spec 021 US4), `.tervin/specs/<CMP-id>.md`,
+/// and hand back its row as the listing adopts it. It only creates: a file that is there is
+/// refused, named, and nothing is written. Nothing is written under `.unknot/`.
+pub fn write_campaign_spec(
+    board: &Board,
+    root: &Path,
+    campaign: &crate::unknot::UnknotCampaign,
+) -> Result<SpecSummary> {
+    let text = crate::unknot::campaign_spec_text(campaign);
+    {
+        let _operation = spec_operation(board)?;
+        let path = spec_file(root, &campaign.id)?;
+        // A row the board still holds for this name, its file gone (another branch, a delete),
+        // would be adopted with its review state and approval: a new document under an
+        // approval nobody gave it.
+        if board
+            .spec_by_slug(&project_key(root), &campaign.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .is_some()
+        {
+            return Err(CommandError::new(
+                "already_exists",
+                format!(
+                    "The board already holds a Spec at {}, so this campaign's Spec would take \
+                     over its review. Nothing was written.",
+                    path.display()
+                ),
+            ));
+        }
+        let target = crate::commands::tervin_directory_inside_after(
+            root,
+            &path,
+            &path.display().to_string(),
+            crate::commands::SPEC_SAVE,
+            |_| {},
+        )?;
+        if std::fs::symlink_metadata(&target).is_ok() {
+            return Err(CommandError::new(
+                "already_exists",
+                format!(
+                    "{} is already on disk, so this campaign's Spec would replace it. Nothing \
+                     was written.",
+                    path.display()
+                ),
+            ));
+        }
+        crate::commands::write_beside(
+            &target,
+            &text,
+            crate::commands::Expected::Absent,
+            &|_, held| {
+                crate::commands::is_directory_below(
+                    root,
+                    &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+                    held,
+                )
+            },
+        )?;
+    }
+    list_specs(board, root)?
+        .into_iter()
+        .find(|spec| spec.slug == campaign.id)
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_spec",
+                format!(
+                    "The Spec for {} was written and is not listed.",
+                    campaign.id
+                ),
+            )
+        })
 }
 
 /// Where a Spec's file is, for a slug that is allowed to name one.
@@ -7335,7 +7518,9 @@ pub fn attempt_launch<T>(
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
         config.offered_mcp = prepared.offered_mcp.clone();
-        let mut config = config.with_port(Some(port));
+        let mut config = config
+            .with_port(Some(port))
+            .with_agent_marker(&prepared.profile.runtime_id);
         if let Some(plan) = plan {
             // On disk before the client is spawned, so a crash after the spawn leaves the
             // container findable (A1 part 7). Written or nothing is started.

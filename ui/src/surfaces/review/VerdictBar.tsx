@@ -1,7 +1,10 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Picker } from "@/design/tervin/Picker";
+import { MapHeader } from "@/design/tervin/UnknotMap";
+import * as api from "@/lib/api";
+import { describeError } from "@/lib/store";
 import { t } from "@/lib/strings";
 import type { useVerdict } from "./useVerdict";
 
@@ -103,6 +106,81 @@ function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useV
   );
 }
 
+function BrokerRow({ children }: { children: ReactNode }) {
+  return (
+    <li className="flex flex-col gap-1 border-t py-2">
+      {children}
+      <span className="text-muted-foreground">{t("unknot.bundle.broker")}</span>
+    </li>
+  );
+}
+
+/** The slice's state when Unknot has read it and not accepted it; the host checks again. */
+function heldBy(status: api.UnknotStatus | null, slice: string) {
+  const state = status?.slices.find((row) => row.id === slice)?.state;
+  return state && state !== "ACCEPTED" ? state : null;
+}
+
+function SliceReview({ slice, status }: { slice: string; status: api.UnknotStatus | null }) {
+  const state = status?.slices.find((row) => row.id === slice)?.state;
+  const [bundle, setBundle] = useState<api.UnknotBundle | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // The host records a ledger entry, so opening the verdict must never read the bundle.
+  async function read() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      setBundle(await api.unknotBundle(slice));
+    } catch (error) {
+      setProblem(describeError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1 text-xs [overflow-wrap:anywhere]">
+      {status && <MapHeader map={status.map} />}
+      {state && <Line>{t("unknot.verdict", { slice, state })}</Line>}
+      <Line>{t("unknot.bundle.ledger")}</Line>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => void read()}>
+        {busy ? t("unknot.bundle.reading") : t("unknot.bundle.read")}
+      </Button>
+      {problem && <p role="alert">{problem}</p>}
+      {bundle && (
+        <section aria-label={t("unknot.bundle.title")} className="w-full">
+          <ul className="m-0 list-none p-0">
+            <BrokerRow>
+              <div className="font-mono">{bundle.path}</div>
+              <strong>{t("unknot.bundle.diff")}</strong>
+              <pre className={PRE}>{bundle.diff}</pre>
+            </BrokerRow>
+            {bundle.obligations.map((obligation) => (
+              <BrokerRow key={obligation.id}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono">{obligation.id}</span>
+                  <span>{obligation.kind}</span>
+                  <strong>{obligation.status}</strong>
+                  {obligation.human && <span className="rounded border px-1">{t("unknot.bundle.human")}</span>}
+                  <span>{obligation.description}</span>
+                </div>
+              </BrokerRow>
+            ))}
+            {(["uncertainties", "recovery"] as const).map((key) => (
+              <BrokerRow key={key}>
+                <strong>{t(`unknot.bundle.${key}`)}</strong>
+                <div className="whitespace-pre-wrap">{bundle[key]}</div>
+              </BrokerRow>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function OrbitPanel({ orbit }: { orbit: NonNullable<ReturnType<typeof useVerdict>["orbit"]> }) {
   const { report, verify, action } = orbit;
   const reasonId = useId();
@@ -135,7 +213,11 @@ function OrbitPanel({ orbit }: { orbit: NonNullable<ReturnType<typeof useVerdict
   );
 }
 
-export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict> }) {
+export function VerdictBar({ verdict, status }: {
+  verdict: ReturnType<typeof useVerdict>;
+  status: api.UnknotStatus | null;
+}) {
+  const slice = api.unknotSliceOf(verdict.chosen?.task.body ?? "")?.slice;
   const noteId = useId();
   const noteHint = useId();
   // The design draws no verdict bar. With nothing awaiting a verdict it is screen-reader
@@ -173,6 +255,9 @@ export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict>
           {verdict.actions.map((action) => <Action key={action.verdict}
             onClick={action.onClick} disabled={action.disabled}>{action.label}</Action>)}
         </div>
+        {slice && <SliceReview key={slice} slice={slice} status={status} />}
+        {slice && heldBy(status, slice) && <Action onClick={verdict.overUnknot.onClick}
+          disabled={verdict.overUnknot.disabled}>{t("unknot.override")}</Action>}
         {verdict.pullRequest && <PullRequestPanel panel={verdict.pullRequest} />}
       </>}
     </section>
