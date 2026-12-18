@@ -108,6 +108,8 @@ export interface BoardCardView {
   tokens: string | null;
   /** What it waits on, in the host's words, or null where it may start. */
   waitsOn: string | null;
+  /** "2 open questions on glow-chrome": its Spec's open questions, or null where none are (spec 032). */
+  questions: string | null;
   /** "#9 closed on GitHub": its issue as GitHub was last read, or null where it has none. */
   issue: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
@@ -276,6 +278,18 @@ const STATUS_WORD: Record<TaskStatus, string | null> = {
   done: null,
   cancelled: null,
 };
+
+/**
+ * Whether a card waits on its Spec's open questions (spec 032): only where its status says a
+ * position on the board, so a running or reviewed card keeps the word its own state gives it.
+ */
+function clarifying(entry: api.TaskCard): boolean {
+  const { status } = entry.task;
+  return (
+    (entry.open_questions ?? 0) > 0 &&
+    (status === "backlog" || status === "ready" || status === "ready_for_agent")
+  );
+}
 
 function refuseColumn(column: Column, source?: TaskStatus): string | null {
   // Moving the card is no verdict and cannot close an unanswered Pr gate. Legacy
@@ -761,7 +775,11 @@ export function useBoard(): BoardView {
   const menuFor = (entry: api.TaskCard): KebabItem[] => {
     const task = entry.task;
     return [
-      { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
+      {
+        label: task.status === "in_review" ? "Open verdict bar" : "Start agent run",
+        disabled: clarifying(entry),
+        onSelect: () => launchCard(task.id, "menu"),
+      },
       { label: t("orbit.run"), onSelect: () => openOrbit(task.id) },
       // A partner run cuts its own branch from HEAD, so a Task that has one is not offered it.
       ...(task.branch === null && task.status !== "done" && task.status !== "cancelled"
@@ -934,6 +952,7 @@ export function useBoard(): BoardView {
     const thread = task.thread_id === null ? undefined : threads[task.thread_id];
     const met = entry.criteria.filter((c) => c.met_at !== null).length;
     const ended = task.status === "done" || task.status === "cancelled" ? task.status : null;
+    const asking = clarifying(entry) ? (entry.open_questions ?? 0) : 0;
     // A launch is the next step only where nobody is on it and no verdict is pending.
     const launchable =
       task.thread_id === null && ended === null && task.status !== "in_review";
@@ -947,7 +966,7 @@ export function useBoard(): BoardView {
       repo: repoOf(task.project_root),
       role: roleOf(task.role_id === null ? undefined : rolesById?.[task.role_id]),
       // `null` is an answer, "no word": the column title says it.
-      statusWord: STATUS_WORD[task.status],
+      statusWord: asking > 0 ? "Clarifying" : STATUS_WORD[task.status],
       orbit: orbit ? {
         pill: t(`orbit.pill.${orbit.pill}`),
         cost: orbit.cost_usd === null ? null : t("orbit.cost", { amount: orbit.cost_usd.toFixed(2) }),
@@ -963,6 +982,10 @@ export function useBoard(): BoardView {
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
+      questions:
+        asking === 0
+          ? null
+          : `${asking} open question${asking === 1 ? "" : "s"} on ${entry.spec_slug ?? "its Spec"}`,
       issue: entry.issue
         ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
         : null,
@@ -1015,7 +1038,9 @@ export function useBoard(): BoardView {
       kebab: menuFor(entry),
       kebabReason: task.status === "in_review"
         ? "A verdict is pending. Answer it in the Review verdict bar before archiving this Task."
-        : undefined,
+        : asking > 0
+          ? "Resolve open questions in this spec first"
+          : undefined,
     };
   };
 

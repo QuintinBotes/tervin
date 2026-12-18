@@ -295,6 +295,14 @@ describe("the card", () => {
     expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
   });
 
+  it("says_how_many_of_its_specs_questions_are_open_and_nothing_when_none_are", async () => {
+    const asking = { ...card("a", "backlog"), open_questions: 2, spec_slug: "glow-chrome" };
+    await open([asking, card("b", "backlog")]);
+    expect(screen.getAllByTestId("board-card-questions").map((el) => el.textContent)).toEqual([
+      "2 open questions on glow-chrome",
+    ]);
+  });
+
   it("an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move", async () => {
     const filed = card("a", "ready_for_agent");
     filed.issue = { number: 9, url: "https://github.com/o/r/issues/9", closed: true };

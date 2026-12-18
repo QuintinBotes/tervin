@@ -213,6 +213,14 @@ section 8.4, but that instruction is about `TaskStatus`, which belongs to the bo
 file is still being written, still being reviewed, approved, has work running under it, or is
 finished.
 
+An answer to a Spec's open question is a person's decision (spec 032): one `decisions` row in the
+board file, outside the Ledger's seal as `verdicts` is, written only by a Resolve press as
+`MoveActor::Person` with no name, bound to the digest of the file that was shown, and taking the
+Spec's approval off in the same transaction, because an answer changes what the Spec says. A
+decided question is not answered twice: changing an answer is writing the question again in other
+words. The Specs row, the Board card and the finding that stops an approval count open questions by
+one rule, `work::is_open`, and a launch prompt lists the decisions on its Task and its Spec.
+
 `Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
 offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
 that is not offered carries the probe's own sentence, rather than the tier being left out of the

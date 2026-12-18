@@ -199,7 +199,7 @@ pub struct Spec {
 /// One of a Spec's Open questions, and its resolution if it has one.
 ///
 /// A row rather than a field on [`Spec`] because a question is answered one at a time
-/// and `spec_resolve_question` names one, and because the parser reads the file's
+/// and `question_resolve` names one, and because the parser reads the file's
 /// questions in order and this is where that order is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecQuestion {

@@ -1498,7 +1498,7 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_read,
             work::spec_save,
             work::spec_approve,
-            work::spec_resolve_question,
+            work::question_resolve,
             work::spec_validate,
             // the work model: a Task is a card on one project's board
             work::task_list,

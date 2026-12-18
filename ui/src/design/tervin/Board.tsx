@@ -178,6 +178,14 @@ function BoardCard({
             {card.partner.cutBy}. {card.partner.sentence}
           </span>
         )}
+        {card.questions && (
+          <span
+            className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+            data-testid="board-card-questions"
+          >
+            {card.questions}
+          </span>
+        )}
         {card.waitsOn && (
           <span
             className="text-xs text-muted-foreground [overflow-wrap:anywhere]"

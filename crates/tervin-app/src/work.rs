@@ -40,7 +40,7 @@
 //! - [`spec_list`] takes nothing. It reads `<project>/.tervin/specs/`, composed here
 //!   from `AppState::project_root` and two constants, and is the only route in this
 //!   module that discovers anything.
-//! - [`spec_read`], [`spec_approve`], [`spec_resolve_question`] and [`spec_validate`]
+//! - [`spec_read`], [`spec_approve`], [`question_resolve`] and [`spec_validate`]
 //!   take an id, look the row up in the board, and read the file its stored slug names.
 //! - [`spec_save`] takes an id and the text.
 //!
@@ -338,10 +338,10 @@ use std::sync::Arc;
 use tauri::State;
 use tervin_core::{PermissionLevel, ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
-    Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
-    MoveActor, NewCard, ProjectGate, PullRequestState, Role, RoleGlyph, RoleId, Spec, SpecId,
-    SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus,
-    VerdictCounts,
+    Criterion, Decision, DecisionSource, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest,
+    GateWaits, Isolation, MoveActor, NewCard, ProjectGate, PullRequestState, Role, RoleGlyph,
+    RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter,
+    TaskId, TaskStatus, VerdictCounts,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -515,18 +515,54 @@ pub use tervin_core::work::SpecCriterion;
 
 /// One open question, joined to the resolution the board holds for it.
 ///
-/// `id` is the board's row id and not an index into the file, because
-/// `spec_resolve_question` names one question and an index moves when somebody adds a
-/// question above it.
+/// `id` is the question's key within its source, the board's row id for a `.tervin/specs`
+/// question, and not an index into the file, because [`question_resolve`] names one
+/// question and an index moves when somebody adds a question above it.
 #[derive(Debug, Clone, Serialize)]
 pub struct SpecQuestionView {
     pub id: String,
     pub text: String,
-    /// From the board where somebody answered it here, else from the file's own
-    /// `resolution:` line. The file wins nothing and loses nothing: it is read first
-    /// when the row has no answer, so a question resolved in the document is resolved.
+    /// The person's decision where there is one, then the board's older answer, then the
+    /// file's own `resolution:` line, a blank one from any of them counting as none: every
+    /// answer an earlier build drew is drawn the same (spec 032).
     pub resolution: Option<String>,
     pub resolved_at: Option<Timestamp>,
+    /// Who asked it, which is the row's tag (spec 032 FR-008).
+    pub source: DecisionSource,
+    /// The answer a person gave here, where one was.
+    pub decision: Option<DecisionView>,
+}
+
+/// A recorded answer, as a row draws it.
+#[derive(Debug, Clone, Serialize)]
+pub struct DecisionView {
+    pub answer: String,
+    pub chosen_option: Option<String>,
+    pub decided_at: Timestamp,
+    /// The producer's own id for it, as Orbit's `dec-answer-<q>`.
+    pub foreign_id: Option<String>,
+    pub unblocks: Vec<String>,
+    /// Whether Save has written it into the file (a spec-kit answer).
+    pub written_to_file: bool,
+}
+
+impl From<&Decision> for DecisionView {
+    fn from(decision: &Decision) -> Self {
+        Self {
+            answer: decision.answer.clone(),
+            chosen_option: decision.chosen_option.clone(),
+            decided_at: decision.created_at,
+            foreign_id: decision.foreign_id.clone(),
+            unblocks: decision.unblocks.clone(),
+            written_to_file: decision.written_to_file_at.is_some(),
+        }
+    }
+}
+
+/// Whether a question still waits on an answer. The one rule the Specs row, the Board card
+/// and the blocking finding all count by (spec 032 FR-004).
+pub fn is_open(question: &SpecQuestionView) -> bool {
+    question.resolution.is_none()
 }
 
 /// A Spec in full: the row, the file, and what the two say together.
@@ -632,6 +668,11 @@ pub struct TaskCard {
     pub gates_running: bool,
     /// The GitHub issue it was filed as, as GitHub was last read.
     pub issue: Option<tervin_work::TaskIssue>,
+    /// How many of its Spec's questions are open, by [`is_open`]; 0 with no Spec, and where
+    /// the Spec's file could not be read, which its Spec row says.
+    pub open_questions: usize,
+    /// Its Spec's file name, for the card's "N open questions on <slug>".
+    pub spec_slug: Option<String>,
 }
 
 /// Which cards a listing is asking for.
@@ -1953,22 +1994,15 @@ pub async fn spec_approve(
     blocking(move || approve_spec(&board, &root, &id, reviewed)).await
 }
 
-/// Answer one of a Spec's open questions.
+/// Answer one question, whatever asked it, as a person's decision (spec 032).
 #[tauri::command]
-pub async fn spec_resolve_question(
+pub async fn question_resolve(
     state: State<'_, Arc<AppState>>,
-    spec_id: String,
-    question_id: String,
-    reviewed: String,
-    resolution: String,
-) -> Result<SpecDetail> {
+    answer: QuestionAnswer,
+) -> Result<QuestionResolved> {
     let board = state.work.clone();
     let root = state.project_root();
-    let id = SpecId::from_external(spec_id);
-    blocking(move || {
-        resolve_spec_question(&board, &root, &id, &question_id, &reviewed, &resolution)
-    })
-    .await
+    blocking(move || resolve_question(&board, &root, &answer)).await
 }
 
 /// What is missing from a Spec, and which of it stops an approval.
@@ -3797,16 +3831,39 @@ fn questions_for(
     parsed: &block_engine::ParsedSpec,
     now: Timestamp,
 ) -> Result<Vec<SpecQuestionView>> {
+    questions_of(board, spec, parsed, now, true)
+}
+
+/// [`questions_for`], and with `mint` false a read that writes nothing: a question the board
+/// has no row for is drawn with its file's answer and no id, which is enough to count it.
+fn questions_of(
+    board: &Board,
+    spec: &Spec,
+    parsed: &block_engine::ParsedSpec,
+    now: Timestamp,
+    mint: bool,
+) -> Result<Vec<SpecQuestionView>> {
     let stored = board
         .questions(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let decided = board
+        .decisions_for_spec(&spec.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     let mut out = Vec::with_capacity(parsed.questions.len());
     for question in &parsed.questions {
         let row = match stored.iter().find(|row| row.text == question.text) {
             Some(row) => row.clone(),
+            None if !mint => SpecQuestion {
+                id: String::new(),
+                spec_id: spec.id.clone(),
+                text: question.text.clone(),
+                resolution: None,
+                created_at: now,
+                resolved_at: None,
+            },
             None => {
                 // A question the board has never seen gets a row now, so
-                // `spec_resolve_question` has an id to name. Minted here for the same
+                // `question_resolve` has an id to name. Minted here for the same
                 // reason the Spec's row is: the alternative is a question the surface
                 // can draw and no command can act on.
                 let row = SpecQuestion {
@@ -3823,18 +3880,32 @@ fn questions_for(
                 row
             }
         };
+        let decision = (!row.id.is_empty())
+            .then(|| {
+                decided
+                    .iter()
+                    .find(|d| d.source == DecisionSource::TervinSpec && d.question_ref == row.id)
+            })
+            .flatten();
         out.push(SpecQuestionView {
-            // The board's answer first, then the file's own `resolution:` line. A
-            // question answered in the document is answered; a question answered here
-            // is not written back into somebody's committed file.
+            // A person's decision first, then the board's older answer, then the file's
+            // own `resolution:` line. A question answered in the document is answered; a
+            // question answered here is not written back into somebody's committed file.
             // A blank answer is none: a parser before #251 stored `resolution:` with
             // nothing after it as "", and those rows are still in boards.
-            resolution: row
-                .resolution
-                .clone()
+            resolution: decision
+                .map(|d| d.answer.clone())
+                .or_else(|| row.resolution.clone())
                 .filter(|answer| !answer.trim().is_empty())
-                .or_else(|| question.resolution.clone()),
-            resolved_at: row.resolved_at,
+                .or_else(|| {
+                    question
+                        .resolution
+                        .clone()
+                        .filter(|answer| !answer.trim().is_empty())
+                }),
+            resolved_at: decision.map(|d| d.created_at).or(row.resolved_at),
+            source: DecisionSource::TervinSpec,
+            decision: decision.map(DecisionView::from),
             id: row.id,
             text: question.text.clone(),
         });
@@ -3962,7 +4033,7 @@ fn summarise(
             .skill_profile
             .clone()
             .or_else(|| spec.skill_profile.clone()),
-        open_questions: questions.iter().filter(|q| q.resolution.is_none()).count(),
+        open_questions: questions.iter().filter(|q| is_open(q)).count(),
         criteria_total: parsed.criteria.len(),
         criteria_met: parsed.criteria.iter().filter(|c| c.met).count(),
         unparsed_lines: parsed.raw.len(),
@@ -4504,68 +4575,168 @@ pub fn approve_spec(
     })
 }
 
-/// Answer one of a Spec's open questions.
+/// What a Resolve press sends (spec 032 FR-003).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionAnswer {
+    pub source: DecisionSource,
+    /// The question's key within its source, as the row was drawn with it.
+    pub question_ref: String,
+    /// The digest of what was shown: the Spec file's for a question read from one, so an
+    /// answer cannot land on another bullet that has the words now (#476).
+    pub shown_sha256: String,
+    #[serde(default)]
+    pub chosen_option: Option<String>,
+    pub answer: String,
+}
+
+/// What a Resolve recorded, and the Spec read again after it.
 ///
-/// The answer is the board's and the file is not touched, which is section 8.2's rule
-/// and is the one thing about this command worth stating twice: a resolution written
-/// into somebody's committed markdown is an edit nobody asked for, and Save is the
-/// control that edits the file.
+/// The read is separate from the answer: a read that fails after the commit is never
+/// reported as a Resolve that failed, because the answer is recorded either way.
+#[derive(Debug, Clone, Serialize)]
+pub struct QuestionResolved {
+    pub decision: DecisionView,
+    pub spec: Option<SpecDetail>,
+    pub reread_problem: Option<String>,
+}
+
+/// The sentence a second answer to a decided question is refused with.
+fn decided_at(at: Timestamp) -> CommandError {
+    CommandError::new(
+        "already_decided",
+        format!(
+            "Decided at {}. To change it, write the question again in the spec in different \
+             words.",
+            at.with_timezone(&chrono::Local).format("%H:%M")
+        ),
+    )
+}
+
+/// Answer one question as a person's decision.
 ///
-/// `reviewed` is the digest of the text the question was drawn from, as [`approve_spec`]'s is.
-/// A question's row is found by its words, so in a file edited since, its answer could land on
-/// another bullet that has them now (#476).
-pub fn resolve_spec_question(
+/// The answer is the board's and the file is not touched, which is section 8.2's rule: a
+/// resolution written into somebody's committed markdown is an edit nobody asked for, and
+/// Save is the control that edits the file. Recording it takes the Spec's approval off in
+/// the same write, because an answer changes what the Spec says. Every refusal writes
+/// nothing, and a decided question is never answered twice (owner decision 4).
+pub fn resolve_question(
     board: &Board,
     root: &Path,
-    id: &SpecId,
-    question_id: &str,
-    reviewed: &str,
-    resolution: &str,
-) -> Result<SpecDetail> {
-    let _operation = spec_operation(board)?;
-    let trimmed = resolution.trim();
-    if trimmed.is_empty() {
+    request: &QuestionAnswer,
+) -> Result<QuestionResolved> {
+    let answer = request.answer.trim();
+    if answer.is_empty() {
         return Err(CommandError::new(
             "empty_resolution",
             "A resolution cannot be blank. Leave the question open rather than \
              answering it with nothing.",
         ));
     }
-    let (_, snapshot) = open_spec(board, root, id)?;
+    match request.source {
+        DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
+        other => Err(CommandError::new(
+            "source_not_built",
+            format!(
+                "Answering a {} question here is not built in this build.",
+                other.as_str()
+            ),
+        )),
+    }
+}
+
+fn resolve_spec_question(
+    board: &Board,
+    root: &Path,
+    request: &QuestionAnswer,
+    answer: &str,
+) -> Result<QuestionResolved> {
+    let _operation = spec_operation(board)?;
+    let not_this_spec = || {
+        CommandError::new(
+            "no_such_question",
+            "That question does not belong to this Spec. Read the Spec again.",
+        )
+    };
+    let row_of = board
+        .question(&request.question_ref)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .ok_or_else(not_this_spec)?;
+    let id = row_of.spec_id.clone();
+    let (spec, snapshot) = open_spec(board, root, &id)?;
     if let Some(problem) = &snapshot.problem {
         return Err(CommandError::new("spec_unreadable", problem.clone()));
     }
-    if snapshot.hash().as_deref() != Some(reviewed) {
+    if snapshot.hash().as_deref() != Some(request.shown_sha256.as_str()) {
         return Err(CommandError::new(
             "spec_changed",
             "This file changed since it was read, so the question was not answered. Check the \
              file again, and answer what it asks now.",
         ));
     }
-    // A question the file asks, and not any it ever asked. Read without `questions_for`,
-    // which files an answer it finds in the document: a refusal writes nothing.
-    let asked = snapshot.parsed().questions;
-    if !board
-        .questions(id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?
+    let parsed = snapshot.parsed();
+    // A question the file asks, and not any it ever asked. Read without minting: a refusal
+    // writes nothing.
+    let asked = questions_of(board, &spec, &parsed, chrono::Utc::now(), false)?;
+    let Some(question) = asked.iter().find(|q| q.id == row_of.id) else {
+        return Err(not_this_spec());
+    };
+    // The owner's #250: two bullets of one text cannot be told apart, so neither is answered
+    // here until one is reworded.
+    if parsed
+        .questions
         .iter()
-        .any(|row| row.id == question_id && asked.iter().any(|question| question.text == row.text))
+        .filter(|q| q.text == question.text)
+        .count()
+        > 1
     {
         return Err(CommandError::new(
-            "no_such_question",
-            "That question does not belong to this Spec. Read the Spec again.",
+            "question_ambiguous",
+            "This question is written more than once in this Spec, so an answer here could \
+             not say which one it settles. Make each question's text different in the file, \
+             then answer it.",
         ));
     }
-    let now = chrono::Utc::now();
-    // Answering a question is a change to what the Spec says, so the approval comes off
-    // exactly as an edit takes it off. `SpecStatus`'s doc comment names both.
-    board
-        .invalidate_approval(id, now)
-        .map_err(|e| CommandError::new("board_unwritable", e))?;
-    board
-        .resolve_question(question_id, trimmed, now)
-        .map_err(|e| CommandError::new("board_unwritable", e))?;
-    read_spec_locked(board, root, id)
+    if let Some(decision) = &question.decision {
+        return Err(decided_at(decision.decided_at));
+    }
+    if question.resolution.is_some() {
+        return Err(CommandError::new(
+            "already_decided",
+            "Already answered. To change it, write the question again in the spec in \
+             different words.",
+        ));
+    }
+    let decision = Decision {
+        id: tervin_work::mint_id("dec"),
+        project_root: spec.project_root.clone(),
+        source: DecisionSource::TervinSpec,
+        question_ref: row_of.id.clone(),
+        question: question.text.clone(),
+        question_sha256: block_engine::run::spec_hash(&question.text),
+        chosen_option: request.chosen_option.clone(),
+        answer: answer.to_string(),
+        spec_id: Some(spec.id.clone()),
+        task_id: None,
+        unblocks: Vec::new(),
+        foreign_id: None,
+        written_to_file_at: None,
+        actor: MoveActor::Person,
+        created_at: chrono::Utc::now(),
+    };
+    board.record_decision(&decision).map_err(|e| match e {
+        tervin_work::WorkError::AlreadyDecided { at } => decided_at(at),
+        other => CommandError::new("board_unwritable", other),
+    })?;
+    let (spec, reread_problem) = match read_spec_locked(board, root, &id) {
+        Ok(detail) => (Some(detail), None),
+        Err(e) => (None, Some(e.message)),
+    };
+    Ok(QuestionResolved {
+        decision: DecisionView::from(&decision),
+        spec,
+        reread_problem,
+    })
 }
 
 /// What is missing from a Spec, and which of it stops an approval.
@@ -4624,6 +4795,55 @@ fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Resul
 
 /// The row plus what it is judged by.
 fn card(board: &Board, task: Task) -> Result<TaskCard> {
+    card_counting(board, task, &mut HashMap::new())
+}
+
+/// How many of a Spec's questions are open, and its file name, read without writing.
+///
+/// No Spec lock: a card's count is a reading, and a board listing that waited behind a slow
+/// Spec save would stall the surface the window opens on. A file that cannot be read counts
+/// none here, and the Spec's own row says why.
+fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option<String>)> {
+    let Some(spec) = board
+        .spec(spec_id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+    else {
+        return Ok((0, None));
+    };
+    let Ok(path) = spec_file(Path::new(&spec.project_root), &spec.slug) else {
+        return Ok((0, Some(spec.slug)));
+    };
+    let Ok(dir) = held_specs(&spec.project_root) else {
+        return Ok((0, Some(spec.slug)));
+    };
+    let snapshot = read_snapshot(dir.as_ref(), &path);
+    if snapshot.problem.is_some() {
+        return Ok((0, Some(spec.slug)));
+    }
+    let questions = questions_of(board, &spec, &snapshot.parsed(), chrono::Utc::now(), false)?;
+    Ok((
+        questions.iter().filter(|q| is_open(q)).count(),
+        Some(spec.slug),
+    ))
+}
+
+/// [`card`], with each Spec's count read once per listing rather than once per card.
+fn card_counting(
+    board: &Board,
+    task: Task,
+    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
+) -> Result<TaskCard> {
+    let (open_questions, spec_slug) = match &task.spec_id {
+        Some(spec) => match counts.get(spec) {
+            Some(known) => known.clone(),
+            None => {
+                let read = spec_questions_open(board, spec)?;
+                counts.insert(spec.clone(), read.clone());
+                read
+            }
+        },
+        None => (0, None),
+    };
     let criteria = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
@@ -4642,6 +4862,8 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(TaskCard {
         issue,
+        open_questions,
+        spec_slug,
         gates_running: crate::gates::is_running(&task.id),
         task,
         criteria,
@@ -4853,8 +5075,9 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // and a board that asked the *host* per card would make one call per card on every
     // open of the surface the window opens on.
     let mut out = Vec::with_capacity(tasks.len());
+    let mut counts = HashMap::new();
     for task in tasks {
-        out.push(card(board, task)?);
+        out.push(card_counting(board, task, &mut counts)?);
     }
     Ok(out)
 }
@@ -5699,7 +5922,7 @@ fn findings_for(
             blocks_approval: true,
         });
     }
-    for question in questions.iter().filter(|q| q.resolution.is_none()) {
+    for question in questions.iter().filter(|q| is_open(q)) {
         out.push(Finding {
             kind: "question".to_string(),
             message: format!("One open question has no resolution: {}", question.text),
@@ -6540,6 +6763,9 @@ pub struct PreparedLaunch {
     /// The approved notes the preview counted, which the launch renders or refuses.
     notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
+    /// The person's answers on the Task and its Spec, read once at preview so the prompt
+    /// sent is the prompt shown (spec 032).
+    decisions: Vec<(String, String)>,
     /// The Role the preview resolved, as it read it; `None` where the launch has none.
     role: Option<Role>,
     /// The Role's skills as the preview resolved them.
@@ -7005,6 +7231,7 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    let decisions = launch_decisions(board, &task)?;
     let prompt = launch_prompt(
         &task,
         &criteria,
@@ -7013,6 +7240,7 @@ pub fn preview_launch(
         &branch,
         task.port,
         review_note.as_deref(),
+        &decisions,
         role.as_ref(),
         &skills.0,
     );
@@ -7074,7 +7302,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human })
 }
 
 #[allow(
@@ -7089,6 +7317,7 @@ fn launch_prompt(
     branch: &str,
     port: Option<u16>,
     review_note: Option<&str>,
+    decisions: &[(String, String)],
     role: Option<&Role>,
     skills: &[LaunchSkill],
 ) -> String {
@@ -7107,6 +7336,17 @@ fn launch_prompt(
         prompt.push_str("\nReview note: ");
         prompt.push_str(note);
     }
+    // Each side a JSON string, so an answer's own line breaks cannot read as another line.
+    if !decisions.is_empty() {
+        prompt.push_str("\nDecisions:");
+        for (question, answer) in decisions {
+            prompt.push_str(&format!(
+                "\n- {} -> {}",
+                serde_json::Value::from(question.as_str()),
+                serde_json::Value::from(answer.as_str())
+            ));
+        }
+    }
     // Only names that resolved, each a JSON string: a name passed Tervin's rule at the Role's
     // save and matched a folder that parsed, so it cannot be read as another line.
     let named: Vec<&str> = skills
@@ -7124,6 +7364,22 @@ fn launch_prompt(
         prompt.push_str(&role.instructions);
     }
     prompt
+}
+
+/// The person's answers on a Task and on its Spec, oldest first, each once.
+fn launch_decisions(board: &Board, task: &Task) -> Result<Vec<(String, String)>> {
+    let read = |e| CommandError::new("board_unreadable", e);
+    let mut decisions = board.decisions_for_task(&task.id).map_err(read)?;
+    if let Some(spec) = &task.spec_id {
+        decisions.extend(board.decisions_for_spec(spec).map_err(read)?);
+    }
+    decisions.sort_by_key(|d| d.created_at);
+    let mut seen = HashSet::new();
+    Ok(decisions
+        .into_iter()
+        .filter(|d| seen.insert(d.id.clone()))
+        .map(|d| (d.question, d.answer))
+        .collect())
 }
 
 /// A runtime's launch failure as the command reports it. A container that could not be
@@ -7471,6 +7727,7 @@ pub fn attempt_launch<T>(
             &view.branch,
             Some(port),
             prepared.review_note.as_deref(),
+            &prepared.decisions,
             prepared.role.as_ref(),
             &prepared.skills.0,
         ));
@@ -8643,7 +8900,14 @@ mod tests {
             .id
             .clone();
         let hash = block_engine::run::spec_hash(text);
-        resolve_spec_question(&board, root, &id, &question, &hash, "Initial answer").unwrap();
+        let answer = |text: &str| QuestionAnswer {
+            source: DecisionSource::TervinSpec,
+            question_ref: question.clone(),
+            shown_sha256: hash.clone(),
+            chosen_option: None,
+            answer: text.to_string(),
+        };
+        resolve_question(&board, root, &answer("Initial answer")).unwrap();
         let task = board
             .file(&tervin_work::Filing {
                 project_root: &project_key(root),
@@ -8694,30 +8958,44 @@ mod tests {
                         }
                     }))
                 });
-                let answer = if resolve {
-                    resolve_spec_question(&editing, root, id, &question, &hash, "Revised answer")
+                let refused = if resolve {
+                    // A decided question is never answered twice: the second waits for the
+                    // approval and is then refused.
+                    let second = resolve_question(&editing, root, &answer("Revised answer"));
+                    Some(second.expect_err("a second answer").code)
                 } else {
-                    save_spec_text(&editing, root, id, replacement)
+                    save_spec_text(&editing, root, id, replacement).unwrap();
+                    None
                 };
                 SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
                 progress_tx.send(false).unwrap();
-                answer.unwrap()
+                refused
             });
             // No sleep or scheduling race: either the real file lock reports contention,
             // or the edit finishes while approval is paused at the chosen boundary.
             let blocked = progress_rx.recv().unwrap();
             resume_tx.send(()).unwrap();
             let approval = approval.join().unwrap();
-            edit.join().unwrap();
+            let refused = edit.join().unwrap();
             assert!(approval.approved);
+            assert_eq!(refused.as_deref(), resolve.then_some("already_decided"));
             blocked
         });
         let current = board.spec(&id).unwrap().unwrap();
-        assert_eq!(
-            current.spec_hash, None,
-            "in-flight approval restored the invalidated digest"
-        );
-        assert_eq!(current.status, SpecStatus::Clarifying);
+        if resolve {
+            assert_eq!(
+                current.status,
+                SpecStatus::Approved,
+                "a refused answer took it off"
+            );
+            assert_eq!(current.spec_hash, Some(block_engine::run::spec_hash(text)));
+        } else {
+            assert_eq!(
+                current.spec_hash, None,
+                "in-flight approval restored the invalidated digest"
+            );
+            assert_eq!(current.status, SpecStatus::Clarifying);
+        }
         assert!(
             blocked,
             "invalidation finished between approval validation and task promotion"
@@ -8738,7 +9016,7 @@ mod tests {
     }
 
     #[test]
-    fn a_question_resolution_cannot_finish_inside_an_in_flight_spec_approval() {
+    fn a_second_answer_arriving_inside_an_in_flight_approval_waits_and_is_refused() {
         approval_interleaving(SpecPoint::Validated, true);
     }
 

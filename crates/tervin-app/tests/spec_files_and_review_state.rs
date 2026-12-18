@@ -15,6 +15,29 @@ use tervin_app::work;
 use tervin_work::{ExecutionMode, Isolation, SpecId, SpecStatus};
 use tervin_work::{MoveActor, Spec, Store as Board, Task, TaskFilter, TaskStatus};
 
+/// A person's Resolve of one `.tervin/specs` question, as `question_resolve` takes it, with the
+/// Spec read again after it.
+fn resolve(
+    board: &Board,
+    root: &Path,
+    question: &str,
+    shown: &str,
+    answer: &str,
+) -> Result<work::SpecDetail, tervin_app::commands::CommandError> {
+    work::resolve_question(
+        board,
+        root,
+        &work::QuestionAnswer {
+            source: tervin_work::DecisionSource::TervinSpec,
+            question_ref: question.to_string(),
+            shown_sha256: shown.to_string(),
+            chosen_option: None,
+            answer: answer.to_string(),
+        },
+    )
+    .map(|resolved| resolved.spec.expect("the Spec read again"))
+}
+
 /// A project directory with `.tervin/specs/` in it, and the board beside it.
 struct Fixture {
     dir: tempfile::TempDir,
@@ -518,15 +541,7 @@ fn a_resolution_line_that_differs_from_the_answer_drawn_is_said() {
     let id = asking(&f, "- Q?\n");
     let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
     let hash = detail.summary.hash.as_deref().unwrap();
-    work::resolve_spec_question(
-        &f.board,
-        f.root(),
-        &id,
-        &detail.questions[0].id,
-        hash,
-        "SQLite",
-    )
-    .expect("the answer");
+    resolve(&f.board, f.root(), &detail.questions[0].id, hash, "SQLite").expect("the answer");
     let said = "Tervin reads the file's answer to “Q?” as: Memory. It holds another, and shows \
                 that one: SQLite";
 
@@ -665,10 +680,9 @@ fn resolving_a_question_records_the_answer_and_sends_the_spec_back_for_review() 
     let question = before.questions[0].id.clone();
     assert_eq!(before.questions[0].resolution, None);
 
-    let after = work::resolve_spec_question(
+    let after = resolve(
         &f.board,
         f.root(),
-        &id,
         &question,
         before.summary.hash.as_deref().unwrap(),
         "No, section 6 keeps them apart.",
@@ -695,10 +709,9 @@ fn an_answer_to_a_file_that_changed_since_it_was_drawn_is_refused() {
     let drawn = work::read_spec(&f.board, f.root(), &id).expect("the detail");
     asking(&f, "- Retain audit logs?\n- Retain logs?\n");
 
-    let refused = work::resolve_spec_question(
+    let refused = resolve(
         &f.board,
         f.root(),
-        &id,
         &drawn.questions[0].id,
         drawn.summary.hash.as_deref().unwrap(),
         "Yes",
@@ -709,14 +722,14 @@ fn an_answer_to_a_file_that_changed_since_it_was_drawn_is_refused() {
     assert!(now.questions.iter().all(|q| q.resolution.is_none()));
 
     let hash = now.summary.hash.as_deref().unwrap();
-    work::resolve_spec_question(&f.board, f.root(), &id, &now.questions[0].id, hash, "Yes")
+    resolve(&f.board, f.root(), &now.questions[0].id, hash, "Yes")
         .expect("an answer to what is asked now");
 
     asking(&f, "- Something else?\n");
     let last = work::read_spec(&f.board, f.root(), &id).expect("the detail");
     let hash = last.summary.hash.as_deref().unwrap();
     let gone = &now.questions[0].id;
-    work::resolve_spec_question(&f.board, f.root(), &id, gone, hash, "Yes")
+    resolve(&f.board, f.root(), gone, hash, "Yes")
         .expect_err("an answer to what the file no longer asks");
 
     // And a refusal files nothing, an answer the file holds included.
@@ -726,8 +739,7 @@ fn an_answer_to_a_file_that_changed_since_it_was_drawn_is_refused() {
     std::fs::write(&path, &text).unwrap();
     let rows = f.board.questions(&id).unwrap();
     let hash = block_engine::run::spec_hash(&text);
-    work::resolve_spec_question(&f.board, f.root(), &id, "specq_none", &hash, "Yes")
-        .expect_err("a question nobody asked");
+    resolve(&f.board, f.root(), "specq_none", &hash, "Yes").expect_err("a question nobody asked");
     assert_eq!(f.board.questions(&id).unwrap(), rows);
 }
 
@@ -740,10 +752,9 @@ fn a_resolution_is_the_boards_and_never_rewrites_the_file() {
     let before = std::fs::read_to_string(&path).expect("read the file");
 
     let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
-    work::resolve_spec_question(
+    resolve(
         &f.board,
         f.root(),
-        &id,
         &detail.questions[0].id,
         detail.summary.hash.as_deref().unwrap(),
         "Answered in the database.",

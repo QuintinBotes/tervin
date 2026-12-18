@@ -15,6 +15,29 @@ use std::path::{Path, PathBuf};
 use tervin_app::work;
 use tervin_work::{Spec, SpecId, SpecStatus, Store as Board};
 
+/// A person's Resolve of one `.tervin/specs` question, as `question_resolve` takes it, with the
+/// Spec read again after it.
+fn resolve(
+    board: &Board,
+    root: &Path,
+    question: &str,
+    shown: &str,
+    answer: &str,
+) -> Result<work::SpecDetail, tervin_app::commands::CommandError> {
+    work::resolve_question(
+        board,
+        root,
+        &work::QuestionAnswer {
+            source: tervin_work::DecisionSource::TervinSpec,
+            question_ref: question.to_string(),
+            shown_sha256: shown.to_string(),
+            chosen_option: None,
+            answer: answer.to_string(),
+        },
+    )
+    .map(|resolved| resolved.spec.expect("the Spec read again"))
+}
+
 /// A project directory with `.tervin/specs/` in it, and the board beside it.
 struct Project {
     dir: tempfile::TempDir,
@@ -482,18 +505,11 @@ fn refuse_another_projects_spec(operation: &str) {
     let detail = work::read_spec(&board, first.root(), &id).unwrap();
     let question = detail.questions[0].id.clone();
     let hash = block_engine::run::spec_hash(&text);
-    work::resolve_spec_question(
-        &board,
-        first.root(),
-        &id,
-        &question,
-        &hash,
-        "Reviewed option",
-    )
-    .unwrap();
+    resolve(&board, first.root(), &question, &hash, "Reviewed option").unwrap();
     let before = board.spec(&id).unwrap().unwrap();
     let other_before = board.spec(&other_id).unwrap().unwrap();
     let questions_before = board.questions(&id).unwrap();
+    let decisions_before = board.decisions_for_spec(&id).unwrap();
 
     // The selection is A's id while the host now points at B. Equal slugs and equal
     // bytes make accidental reads and approval succeed unless identity is checked.
@@ -509,10 +525,9 @@ fn refuse_another_projects_spec(operation: &str) {
             block_engine::run::spec_hash(&text),
         )
         .map(|_| ()),
-        "resolve" => work::resolve_spec_question(
+        "resolve" => resolve(
             &board,
             second.root(),
-            &id,
             &question,
             &hash,
             "Other project's answer",
@@ -529,6 +544,7 @@ fn refuse_another_projects_spec(operation: &str) {
     assert_eq!(board.spec(&id).unwrap().unwrap(), before);
     assert_eq!(board.spec(&other_id).unwrap().unwrap(), other_before);
     assert_eq!(board.questions(&id).unwrap(), questions_before);
+    assert_eq!(board.decisions_for_spec(&id).unwrap(), decisions_before);
     assert_eq!(std::fs::read_to_string(first_path).unwrap(), text);
     assert_eq!(std::fs::read_to_string(second_path).unwrap(), text);
 }
@@ -559,7 +575,9 @@ fn validating_a_spec_after_switching_projects_refuses_the_previous_selection() {
 }
 
 #[test]
-fn resolving_a_question_cannot_mutate_another_specs_review_state() {
+fn resolving_a_question_takes_off_only_its_own_specs_approval() {
+    // A Resolve names a question and no Spec, so the Spec whose approval comes off is the
+    // question's own, never one a window happens to have selected.
     let project = Project::new();
     let board = board(project.root());
     let text = format!("{SPEC}\n## Open questions\n\n- Which option?\n");
@@ -570,15 +588,19 @@ fn resolving_a_question_cannot_mutate_another_specs_review_state() {
     let second = &specs[1].id;
     let questions = board.questions(second).unwrap();
     let before = board.spec(first).unwrap().unwrap();
-    let result = work::resolve_spec_question(
+    resolve(
         &board,
         project.root(),
-        first,
         &questions[0].id,
         &block_engine::run::spec_hash(&text),
-        "Wrong owner",
-    );
-    assert!(result.is_err(), "a Spec resolved another Spec's question");
-    assert_eq!(board.questions(second).unwrap(), questions);
+        "Second's answer",
+    )
+    .expect("the second Spec's question");
     assert_eq!(board.spec(first).unwrap().unwrap(), before);
+    assert!(board.decisions_for_spec(first).unwrap().is_empty());
+    assert_eq!(board.decisions_for_spec(second).unwrap().len(), 1);
+    assert_eq!(
+        board.spec(second).unwrap().unwrap().status,
+        SpecStatus::Clarifying
+    );
 }
