@@ -1340,9 +1340,10 @@ shortcut tempting.
 
 A comment you write on a diff line in Review goes to the Task's Thread when you press
 Send, with the hunk it sits on attached as a diff; the rest of the change set does not go.
-Comments are held in the window until you leave Review, and are not saved on the Task. This
-is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
-watched it in a running window yet.
+On a Task's change set the comments are kept on the Task until they are sent, and Send back
+carries them in its note, each with its hunk; elsewhere they are held in the window until you
+leave Review. This is **Partial**: it is tested at the window's boundary, against the board and
+over a real ACP pipe, and nobody has watched it in a running window yet.
 
 ## Driving a preview
 

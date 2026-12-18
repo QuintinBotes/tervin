@@ -2368,6 +2368,141 @@ pub async fn gate_answer(
     .await
 }
 
+/// A comment's text is cut off nowhere: past this it is refused, and the person shortens it.
+pub const MAX_COMMENT_BYTES: usize = 4 * 1024;
+/// The hunk a comment is kept with. Far past any hunk a person comments on in Review.
+pub const MAX_COMMENT_PATCH_BYTES: usize = 64 * 1024;
+
+/// A comment as the window sends it: the line it is on, and the hunk drawn there.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CommentDraft {
+    pub path: String,
+    pub side: tervin_work::findings::Side,
+    pub line: u32,
+    pub patch: String,
+    pub text: String,
+}
+
+/// The Task of this project holding `worktree`, if one does.
+fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<Task>> {
+    let tasks = board
+        .tasks(&TaskFilter {
+            project_root: Some(project.to_string()),
+            ..TaskFilter::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(tasks
+        .into_iter()
+        .find(|task| task.worktree.as_deref() == Some(worktree)))
+}
+
+/// The comments kept on the Task holding `worktree`, or `None` where no Task of this project
+/// holds it: the window then holds its comments for the visit.
+pub fn list_comments(
+    board: &Board,
+    project: &str,
+    worktree: &str,
+) -> Result<Option<Vec<tervin_work::LineComment>>> {
+    let Some(task) = task_holding(board, project, worktree)? else {
+        return Ok(None);
+    };
+    board
+        .line_comments(&task.id)
+        .map(Some)
+        .map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// Keep a comment on the Task holding `worktree`.
+pub fn save_comment(
+    board: &Board,
+    project: &str,
+    worktree: &str,
+    draft: &CommentDraft,
+    now: Timestamp,
+) -> Result<tervin_work::LineComment> {
+    let text = draft.text.trim();
+    let invalid = |why: &str| Err(CommandError::new("comment_invalid", why.to_string()));
+    if text.is_empty() {
+        return invalid("A comment needs some text.");
+    }
+    if text.len() > MAX_COMMENT_BYTES {
+        return invalid(&format!(
+            "A comment holds at most {MAX_COMMENT_BYTES} bytes and this one is {}.",
+            text.len()
+        ));
+    }
+    if draft.path.is_empty() || draft.path.contains('\0') || draft.line == 0 {
+        return invalid("A comment is on a line of a file in the diff.");
+    }
+    if !draft.patch.starts_with("@@ -") || draft.patch.len() > MAX_COMMENT_PATCH_BYTES {
+        return invalid("A comment is kept with the hunk it was written on, and this is not one.");
+    }
+    let Some(task) = task_holding(board, project, worktree)? else {
+        return Err(CommandError::new(
+            "no_task",
+            "No Task on this project's board holds this change set, so nothing keeps its comments.",
+        ));
+    };
+    let comment = tervin_work::LineComment {
+        id: tervin_work::mint_id("cmt"),
+        task_id: task.id,
+        path: draft.path.clone(),
+        side: draft.side,
+        line: draft.line,
+        patch: draft.patch.clone(),
+        text: text.to_string(),
+        created_at: now,
+    };
+    board
+        .save_line_comment(&comment)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(comment)
+}
+
+/// Forget one comment of the Task holding `worktree`, answering whether it was there.
+pub fn delete_comment(board: &Board, project: &str, worktree: &str, id: &str) -> Result<bool> {
+    let Some(task) = task_holding(board, project, worktree)? else {
+        return Ok(false);
+    };
+    board
+        .delete_line_comment(&task.id, id)
+        .map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// Spec 043 US1: the comments kept on the Task holding a checkout. The project is read here,
+/// never sent, as `role_list` reads it.
+#[tauri::command]
+pub async fn comment_list(
+    state: State<'_, Arc<AppState>>,
+    worktree: String,
+) -> Result<Option<Vec<tervin_work::LineComment>>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_comments(&board, &project, &worktree)).await
+}
+
+#[tauri::command]
+pub async fn comment_save(
+    state: State<'_, Arc<AppState>>,
+    worktree: String,
+    draft: CommentDraft,
+) -> Result<tervin_work::LineComment> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || save_comment(&board, &project, &worktree, &draft, tervin_core::now())).await
+}
+
+#[tauri::command]
+pub async fn comment_delete(
+    state: State<'_, Arc<AppState>>,
+    worktree: String,
+    id: String,
+) -> Result<bool> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || delete_comment(&board, &project, &worktree, &id)).await
+}
+
 /// Every Role in the open project, by name, each with what deleting it would cost.
 ///
 /// The project is read here and is never a parameter, for the reason the `task_*` commands

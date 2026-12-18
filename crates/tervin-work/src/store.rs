@@ -23,9 +23,10 @@ use crate::board_rules::{
 };
 use crate::model::{
     mint_id, note_text, Criterion, DeadlineKind, Delivery, GateAnswer, GateRequest, GateWaits,
-    Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor, NoteDecision, NoteState,
-    ProjectGate, Role, RoleGlyph, RouteRating, RouteRecord, Spec, SpecQuestion, Task, TaskGate,
-    TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
+    Integration, IntegrationTest, LineComment, MemoryNote, MoveActor, NoteAuthor, NoteDecision,
+    NoteState, ProjectGate, Role, RoleGlyph, RouteRating, RouteRecord, Spec, SpecQuestion, Task,
+    TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord,
+    MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
@@ -37,8 +38,9 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Fourteen since spec 002's `routes` (thirteen was spec 023's `task_criteria.spec_criterion`,
-/// twelve spec 015's `integrations` and `notifications`, eleven spec 001's `task_issues`), and it
+/// Sixteen since spec 043's `line_comments` (fifteen was spec 002's `routes`, thirteen spec
+/// 023's `task_criteria.spec_criterion`, twelve spec 015's `integrations` and `notifications`,
+/// eleven spec 001's `task_issues`), and it
 /// is its own number rather than a continuation of `block-engine`'s: this is a different file
 /// with a version of its own, and borrowing that crate's number would make two unrelated
 /// schemas move together for the rest of the product's life.
@@ -55,7 +57,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
 
 /// What one numbered step does.
 ///
@@ -252,6 +254,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (13, Upgrade::Shaped(spec_criterion_step)),
     (14, Upgrade::Shaped(remote_run_step)),
     (15, Upgrade::Shaped(routes_step)),
+    (16, Upgrade::Shaped(line_comments_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -508,6 +511,27 @@ fn routes_step(conn: &Connection) -> Result<()> {
         );
         CREATE UNIQUE INDEX IF NOT EXISTS routes_thread ON routes(thread_id) WHERE thread_id IS NOT NULL;
         CREATE INDEX IF NOT EXISTS routes_started ON routes(started_at);
+        "#,
+    )?;
+    Ok(())
+}
+
+/// Spec 043 US1: a comment written on a line of a Task's diff, kept until it is sent. A new
+/// table and nothing else, so one function the batch runs too.
+fn line_comments_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS line_comments (
+            id         TEXT PRIMARY KEY,
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            path       TEXT NOT NULL,
+            side       TEXT NOT NULL,
+            line       INTEGER NOT NULL,
+            patch      TEXT NOT NULL,
+            text       TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS line_comments_task ON line_comments(task_id);
         "#,
     )?;
     Ok(())
@@ -1398,6 +1422,7 @@ impl Store {
         task_issues_step(&tx)?;
         routes_step(&tx)?;
         connect_step(&tx)?;
+        line_comments_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -4062,6 +4087,51 @@ impl Store {
         Ok(())
     }
 
+    /// Keep a comment on its Task until it is sent (spec 043 US1).
+    pub fn save_line_comment(&self, comment: &LineComment) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO line_comments (id, task_id, path, side, line, patch, text, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                comment.id,
+                comment.task_id.as_str(),
+                comment.path,
+                wire(comment.side)?,
+                comment.line,
+                comment.patch,
+                comment.text,
+                rfc3339(&comment.created_at),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A Task's comments not yet sent, in the order they were written.
+    pub fn line_comments(&self, task_id: &TaskId) -> Result<Vec<LineComment>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare("SELECT * FROM line_comments WHERE task_id = ?1 ORDER BY created_at, rowid")?;
+        let rows = stmt.query_map([task_id.as_str()], |row| Ok(line_comment_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Forget one of a Task's comments, answering whether it was there.
+    pub fn delete_line_comment(&self, task_id: &TaskId, id: &str) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let gone = tx.execute(
+            "DELETE FROM line_comments WHERE id = ?1 AND task_id = ?2",
+            params![id, task_id.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(gone > 0)
+    }
+
     /// The issue a Task was filed as.
     pub fn issue(&self, task_id: &TaskId) -> Result<Option<TaskIssue>> {
         let conn = self.conn.lock();
@@ -5645,6 +5715,25 @@ fn board_rule_from_row(row: &Row<'_>) -> Result<BoardRule> {
             "updated_at",
             &id,
             &row.get::<_, String>("updated_at")?,
+        )?,
+        id,
+    })
+}
+
+fn line_comment_from_row(row: &Row<'_>) -> Result<LineComment> {
+    let id: String = row.get("id")?;
+    Ok(LineComment {
+        task_id: TaskId::from_external(row.get::<_, String>("task_id")?),
+        path: row.get("path")?,
+        side: unwire("line_comments", "side", &id, &row.get::<_, String>("side")?)?,
+        line: row.get("line")?,
+        patch: row.get("patch")?,
+        text: row.get("text")?,
+        created_at: parse_ts(
+            "line_comments",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
         )?,
         id,
     })
@@ -8819,6 +8908,85 @@ mod tests {
             .set_criteria(&task.id, std::slice::from_ref(&criterion))
             .expect("saved");
         assert_eq!(store.criteria(&task.id).expect("a read"), [criterion]);
+    }
+
+    fn a_comment(task: &Task, line: u32, text: &str) -> LineComment {
+        LineComment {
+            id: mint_id("cmt"),
+            task_id: task.id.clone(),
+            path: "src/lib.rs".into(),
+            side: crate::findings::Side::Old,
+            line,
+            patch: "@@ -1,2 +1,2 @@ fn parse()\n-let a = 1;\n+let a = 2;\n let b = 0;".into(),
+            text: text.into(),
+            created_at: tervin_core::now(),
+        }
+    }
+
+    #[test]
+    fn a_board_file_before_the_comments_step_upgrades_with_none() {
+        let (dir, store) = store();
+        let task = a_task("T-CMT", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch("DROP TABLE line_comments; PRAGMA user_version = 15;")
+            .expect("the shape schema 15 wrote");
+        drop(earlier);
+
+        let store = Store::open(&path).expect("the upgrade");
+        assert!(store.line_comments(&task.id).expect("a read").is_empty());
+        let kept = a_comment(&task, 1, "Why?");
+        store.save_line_comment(&kept).expect("kept");
+        assert_eq!(store.line_comments(&task.id).expect("a read"), [kept]);
+    }
+
+    #[test]
+    fn a_comment_reads_back_with_path_side_line_and_hunk_and_is_gone_once_deleted() {
+        let (_dir, store) = store();
+        let task = a_task("T-CMT", TaskStatus::InReview);
+        let other = a_task("T-OTHER", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store
+            .create_task(&other, &MoveActor::Person)
+            .expect("filed");
+        let first = a_comment(&task, 1, "Why was this removed?");
+        let second = a_comment(&task, 2, "And this?");
+        store.save_line_comment(&first).expect("kept");
+        store.save_line_comment(&second).expect("kept");
+        assert_eq!(
+            store.line_comments(&task.id).expect("a read"),
+            [first.clone(), second.clone()]
+        );
+        assert!(store.line_comments(&other.id).expect("a read").is_empty());
+
+        // Another Task's identity cannot reach this one's comment.
+        assert!(!store
+            .delete_line_comment(&other.id, &first.id)
+            .expect("a delete"));
+        assert!(store
+            .delete_line_comment(&task.id, &first.id)
+            .expect("a delete"));
+        assert_eq!(store.line_comments(&task.id).expect("a read"), [second]);
+    }
+
+    #[test]
+    fn a_deleted_task_takes_its_comments_with_it() {
+        let (_dir, store) = store();
+        let task = a_task("T-CMT", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store
+            .save_line_comment(&a_comment(&task, 1, "Why?"))
+            .expect("kept");
+        store.delete_task(&task.id).expect("deleted");
+        let left: i64 = store
+            .conn
+            .lock()
+            .query_row("SELECT count(*) FROM line_comments", [], |row| row.get(0))
+            .expect("a count");
+        assert_eq!(left, 0);
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { isChangeSetCopy } from "./changesets";
 import { lastTests, testsLine } from "./testsline";
 import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
-import { useComments, type CommentTarget } from "./useComments";
+import { useComments, type Carried, type CommentTarget } from "./useComments";
 import { useVerdict } from "./useVerdict";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
@@ -142,7 +142,8 @@ export function useChanges() {
     setAllFiles(false);
   }
 
-  const verdict = useVerdict(select);
+  const carry = useRef<((worktree: string | null) => Carried | null) | null>(null);
+  const verdict = useVerdict(select, () => carry.current);
   // A pending Task's checkout stays reviewable after its Thread has stopped. The
   // relation was supplied by gate_list, so a branch name never grants ownership.
   const taskTree = verdict.chosen?.task.worktree ?? null;
@@ -301,6 +302,7 @@ export function useChanges() {
     : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
+  useEffect(() => { carry.current = comments.sendBack; });
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];

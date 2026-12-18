@@ -1549,6 +1549,9 @@ pub fn run() -> anyhow::Result<()> {
             work::board_rule_list,
             work::board_rule_save,
             work::role_delete,
+            work::comment_list,
+            work::comment_save,
+            work::comment_delete,
             // Usage: verdict outcomes and board gate waits over a window (spec 011)
             work::insights_series,
             // environment and settings

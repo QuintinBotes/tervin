@@ -6712,6 +6712,26 @@ export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, hea
   unknotOverride?: string) =>
   invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
 
+/** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
+export interface LineComment {
+  id: string;
+  task_id: string;
+  path: string;
+  side: "new" | "old";
+  line: number;
+  /** The hunk it was written on, as unified diff text from its `@@` header. */
+  patch: string;
+  text: string;
+  created_at: string;
+}
+export interface CommentDraft { path: string; side: "new" | "old"; line: number; patch: string; text: string }
+
+/** `null` where no Task of this project holds the checkout: nothing keeps its comments. */
+export const commentList = (worktree: string) => invoke<LineComment[] | null>("comment_list", { worktree });
+export const commentSave = (worktree: string, draft: CommentDraft) =>
+  invoke<LineComment>("comment_save", { worktree, draft });
+export const commentDelete = (worktree: string, id: string) => invoke<boolean>("comment_delete", { worktree, id });
+
 // -------------------------------------------------------------- insights (spec 011)
 
 /** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */
