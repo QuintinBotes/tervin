@@ -48,7 +48,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = () => {};
   useWorkspace.setState({
     surface: "history", blocks: [], runningBlocks: {}, finishedBlocks: {}, notices: [],
-    historyHost: null, historyBlockId: null, inspectorOpen: true, inspectorPin: null,
+    historyHost: null, historyQuery: null, historyBlockId: null, inspectorOpen: true, inspectorPin: null,
     inspectorForceClosed: false, pendingApprovals: [], appearance: DEFAULT_APPEARANCE,
   });
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -81,6 +81,19 @@ const sessions = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>('[data-testid="history-session"]')].map((h) => h.parentElement!);
 
 describe("History, redrawn (spec 048 T080)", () => {
+  it("a_block_handed_across_is_searched_for_and_selected", async () => {
+    // Review's "Show failed test" (spec 048 T075): the command searched for, the Block
+    // selected, and the hand-off consumed so a later visit arrives unfiltered.
+    useWorkspace.setState({ historyQuery: "second", historyBlockId: "second" });
+    render(<HistorySurface />);
+    await waitFor(() =>
+      expect(asked.some((call) => call.command === "blocks_query" && (call.args.filter as { text?: string })?.text === "second")).toBe(true),
+    );
+    expect((screen.getByLabelText("Search history") as HTMLInputElement).value).toBe("second");
+    expect(useWorkspace.getState().historyQuery).toBeNull();
+    expect(useWorkspace.getState().historyBlockId).toBe("second");
+  });
+
   it("names_four_views_and_draws_the_commands_controls_and_each_sessions_rows_in_its_card", async () => {
     const { container } = await mount();
     // Prompts became a tab of its own here: it was the fourth view since T022 and reached

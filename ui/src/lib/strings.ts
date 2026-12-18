@@ -1805,6 +1805,7 @@ export const STRINGS = {
   "review.tests": "Tests: {passed} passed, {failed} failed",
   "review.tests.skipped": ", {n} skipped",
   "review.tests.from": "latest run this agent recorded: {command}",
+  "review.tests.show": "Show failed test",
 
   "review.attribution.noMerge": "Tervin does not merge these.",
   "review.attribution.fileLevel":

@@ -2322,6 +2322,11 @@ interface WorkspaceState {
    */
   historyHost: string | null;
   /**
+   * A search handed to History by a "Show failed test" (spec 048 T075), consumed on
+   * arrival the way `historyHost` is. Never stored.
+   */
+  historyQuery: string | null;
+  /**
    * The Block whose detail the inspector is showing, or null.
    *
    * Here rather than in `HistorySurface` for the reason `reviewFile` is: zone 4 is a
@@ -3414,6 +3419,8 @@ interface WorkspaceActions {
   showHistory: (view: HistoryView) => void;
   /** Show the Runs view on one Run. */
   showRun: (runId: string) => void;
+  /** Open History on one Block: its command searched for and the Block selected. */
+  showBlock: (block: { id: string; command: string }) => void;
   /** Said by the Runs view once it has selected the Run it was asked for. */
   runShown: () => void;
   /** Show Review on one of its views, on one checkout and file where they are named. */
@@ -5570,6 +5577,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   inspectorPin: null,
   reviewFile: null,
   historyHost: null,
+  historyQuery: null,
   historyBlockId: null,
   paletteOpen: false,
   renamingPaneId: null,
@@ -5762,6 +5770,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   runShown: () => set({ wantedRun: null }),
+
+  showBlock: (block) => {
+    get().showHistory("commands");
+    set({ historyQuery: block.command, historyBlockId: block.id });
+  },
 
   showReview: (reviewView, reviewAt = { root: null, path: null }) => {
     get().setSurface("review");

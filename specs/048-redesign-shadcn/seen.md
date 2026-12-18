@@ -1571,3 +1571,13 @@ the pin is kept and a ⌘B that pins says why nothing appeared. The pin is store
 (`w-85`), the brief's figure. Tests that drove the inspector with ⌘B (`inspector.dom`,
 `app.layout.dom`, `app.inspectorrefusal.dom`, `readouts.dom`) now drive the palette's path,
 `toggleInspector`; what they assert is unchanged. Not seen in the real window.
+
+## The tests line everywhere (T075, 2026-12-18)
+
+Review, an Agents finished row and a Board card with an agent draw one line from one read: the
+newest of the Thread's last 50 Blocks that carries a `TestSummary` ("Tests: N passed, M failed",
+a check or a cross, and the command it came from). Agents reads once per finished agent; Board
+once per card with a Thread, with every read of the board. Where something failed, "Show failed
+test" opens History on its commands with the command searched for and the Block selected, the
+hand-off consumed on arrival as Connections' host is. The detail is in the inspector when it is
+open; otherwise the row is selected in the list. Not seen in the real window.
