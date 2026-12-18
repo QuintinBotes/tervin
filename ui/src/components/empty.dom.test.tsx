@@ -1391,6 +1391,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "No empty list: a host that lists nothing says so in its own sentence (\"claude reports " +
       "no plugins.\"), one per host, from the catalogue.",
   },
+  "surfaces/settings/hostdisconnect.tsx": {
+    sites: false,
+    because:
+      "One choice per host the connections editor above it lists; with no host that editor says " +
+      "so, and this draws only the deny-only absence.",
+  },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
