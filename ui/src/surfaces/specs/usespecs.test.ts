@@ -16,7 +16,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { resetWorkspace } from "../../app.harness";
 import { useWorkspace, type ThreadView } from "../../lib/store";
-import { SPEC_STATUS_WORD, proposedPlan, specsHeader, useSpecs } from "./useSpecs";
+import { SPEC_STATUS_WORD, proposedPlan, resolvedNotice, specsHeader, useSpecs } from "./useSpecs";
 
 function thread(placement: unknown): ThreadView {
   return {
@@ -277,6 +277,24 @@ function summary(over: Partial<api.SpecSummary> = {}): api.SpecSummary {
   };
 }
 
+const QUESTION_A: api.SpecQuestion = {
+  id: "question_a",
+  text: "Which store?",
+  resolution: null,
+  resolved_at: null,
+  source: "tervin-spec",
+  decision: null,
+};
+
+/** What `question_resolve` answers, with the Spec read again after it. */
+function resolvedWith(spec: api.SpecDetail | null, problem: string | null = null): api.QuestionResolved {
+  return {
+    decision: { answer: "SQLite", chosen_option: null, decided_at: "2026-12-18T10:42:00Z", foreign_id: null, unblocks: [], written_to_file: false },
+    spec,
+    reread_problem: problem,
+  };
+}
+
 function detailOf(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
   return {
     summary: summary(),
@@ -404,9 +422,9 @@ describe("Specs belong to the project whose files were read", () => {
             return { approved: false, refused_because: "A was refused", promoted: 0, spec: a };
           });
         } else if (operation === "resolve") {
-          vi.spyOn(api, "specResolveQuestion").mockImplementation(async () => {
+          vi.spyOn(api, "questionResolve").mockImplementation(async () => {
             await oldOperation.promise;
-            return a;
+            return resolvedWith(a);
           });
         } else if (operation === "revalidate") {
           vi.mocked(api.specRead).mockImplementationOnce(async () => {
@@ -420,7 +438,7 @@ describe("Specs belong to the project whose files were read", () => {
           });
         }
         act(() => {
-          if (operation === "resolve") result.current.resolve("question_a", "A's resolution");
+          if (operation === "resolve") result.current.resolve(QUESTION_A, "A's resolution");
           else if (operation === "fileProposedTasks") result.current.fileProposedTasks(plan);
           else result.current[operation]();
         });
@@ -470,14 +488,14 @@ describe("Specs belong to the project whose files were read", () => {
     const dirty = result.current;
     const save = vi.spyOn(api, "specSave").mockResolvedValue(detailOf());
     const approve = vi.spyOn(api, "specApprove").mockResolvedValue({ approved: true, refused_because: null, promoted: 0, spec: detailOf() });
-    const resolve = vi.spyOn(api, "specResolveQuestion").mockResolvedValue(detailOf());
+    const resolve = vi.spyOn(api, "questionResolve").mockResolvedValue(resolvedWith(detailOf()));
     const file = vi.spyOn(api, "planGateApprove").mockResolvedValue({ created: [], replayed: false, status: "backlog" });
     const reads = vi.mocked(api.specRead).mock.calls.length;
     await act(async () => {
       useWorkspace.getState().beginProjectSwitch();
       dirty.save();
       clean.approve();
-      clean.resolve("question_a", "A's answer");
+      clean.resolve(QUESTION_A, "A's answer");
       clean.revalidate();
       clean.fileProposedTasks(plan);
       clean.select("spec_1");
@@ -543,7 +561,7 @@ describe("what the Specs hook does with two answers and one reader", () => {
   it("draws_the_questions_a_check_found_beside_the_findings_it_found_and_keeps_the_draft", async () => {
     // #247. Another window answered the question; this one checks the file again. The
     // findings say nothing is open, so the question has to stop being drawn open too.
-    const open = { id: "question_a", text: "Which store?", resolution: null, resolved_at: null };
+    const open = QUESTION_A;
     const before = detailOf({
       summary: summary({ open_questions: 1 }),
       questions: [open],
@@ -572,19 +590,19 @@ describe("what the Specs hook does with two answers and one reader", () => {
   it("drops_a_check_that_was_sent_before_an_answer_this_window_has_since_drawn", async () => {
     // Check, then Resolve, and the check's read answers last. Drawn, it would put the
     // question just answered back up as open, with a Resolve control on it.
-    const open = { id: "question_a", text: "Which store?", resolution: null, resolved_at: null };
+    const open = QUESTION_A;
     const stale = detailOf({ summary: summary({ open_questions: 1 }), questions: [open] });
     const resolved = detailOf({ questions: [{ ...open, resolution: "SQLite", resolved_at: "2026-09-14T10:00:00Z" }] });
     vi.spyOn(api, "specList").mockResolvedValue([stale.summary]);
     vi.spyOn(api, "specRead").mockResolvedValue(stale);
-    vi.spyOn(api, "specResolveQuestion").mockResolvedValue(resolved);
+    vi.spyOn(api, "questionResolve").mockResolvedValue(resolvedWith(resolved));
     const { result } = renderHook(() => useSpecs());
     await act(async () => result.current.select("spec_1"));
 
     const check = deferred<api.SpecDetail>();
     vi.mocked(api.specRead).mockReturnValueOnce(check.promise);
     act(() => result.current.revalidate());
-    await act(async () => result.current.resolve("question_a", "SQLite"));
+    await act(async () => result.current.resolve(QUESTION_A, "SQLite"));
     await act(async () => check.resolve(stale));
 
     expect(result.current.detail?.questions).toEqual(resolved.questions);
@@ -717,5 +735,40 @@ describe("what the Specs hook does with two answers and one reader", () => {
       result.current.approve();
     });
     expect(approve, "approve reached the host with an edit unsaved").not.toHaveBeenCalled();
+  });
+});
+
+describe("what a Resolve says when it lands (spec 032)", () => {
+  it("names_how_many_are_left_and_never_says_the_spec_is_approved", async () => {
+    const two = detailOf({ summary: summary({ open_questions: 2 }), questions: [QUESTION_A] });
+    vi.spyOn(api, "specList").mockResolvedValue([two.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(two);
+    const resolve = vi
+      .spyOn(api, "questionResolve")
+      .mockResolvedValue(resolvedWith(detailOf({ summary: summary({ open_questions: 1 }) })));
+    const { result } = renderHook(() => useSpecs());
+    await act(async () => result.current.select("spec_1"));
+    await act(async () => result.current.resolve(QUESTION_A, "SQLite"));
+
+    expect(resolve).toHaveBeenCalledWith({
+      source: "tervin-spec",
+      questionRef: "question_a",
+      shownSha256: two.summary.hash ?? "",
+      answer: "SQLite",
+    });
+    const said = useWorkspace.getState().notices;
+    expect(said).toContain("Question resolved. 1 still open.");
+    expect(said.join(" ")).not.toMatch(/approved/i);
+  });
+
+  it("says_nothing_is_open_or_why_the_spec_could_not_be_read_again", () => {
+    const none = detailOf({ summary: summary({ open_questions: 0 }) });
+    expect(resolvedNotice(none, null)).toBe("Question resolved. Nothing is open.");
+    expect(resolvedNotice(null, "the board is busy")).toBe(
+      "Question resolved. The Spec could not be read again: the board is busy",
+    );
+    expect(resolvedNotice(detailOf({ read_problem: "not a regular file" }), null)).toBe(
+      "Question resolved. The Spec could not be read again: not a regular file",
+    );
   });
 });

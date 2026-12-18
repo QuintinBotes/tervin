@@ -335,7 +335,7 @@ pub const COLUMNS: &[Column] = &[
 /// `Executing` and `Done` count as approved, and they have to: neither is reachable
 /// without an approval, and a Task filed under a Spec whose other Tasks are already
 /// running would otherwise arrive in `backlog` waiting for an approval that has happened.
-/// `spec_save` and `spec_resolve_question` both put a Spec back to `Clarifying`, so a Spec
+/// `spec_save` and `question_resolve` both put a Spec back to `Clarifying`, so a Spec
 /// whose approval was taken off is correctly not approved here.
 pub const fn status_for(spec: Option<SpecStatus>) -> TaskStatus {
     match spec {

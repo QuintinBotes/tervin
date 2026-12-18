@@ -24,3 +24,8 @@ Read-only review. I did not run the Rust tests or edit files.
 
 - P2 (all cards unreadable drawn as an empty board): fixed. list_tasks returns board_unreadable when it skipped a card and drew none. Test: a_board_whose_every_card_is_unreadable_is_refused_rather_than_drawn_empty (seen failing without the guard).
 - P3 (read order changed): fixed. read_card reads in the original order before building the card.
+
+## After merging origin/v3-p4-models (spec 046 and 032 landed)
+
+- 046's `tasks_naming_unreadable` now leaves out an unreadable task row in `list_tasks`. The P2's false-empty board applies to that path too, so the same guard counts those rows: a board where no card could be drawn is refused. Test: a_board_whose_only_task_row_is_unreadable_is_refused_rather_than_drawn_empty (seen failing without it).
+- 032's `card_counting` (Spec question counts) is kept; its Spec read stays a whole-list `board_unreadable` and only the card's own rows go through `read_card`.

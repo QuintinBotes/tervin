@@ -1473,6 +1473,28 @@ fn a_replay_after_the_spec_dropped_a_linked_criterion_still_hands_back_the_cards
 }
 
 #[test]
+fn a_card_with_an_isolation_this_build_does_not_know_leaves_the_rest_of_the_board_drawn() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let kept = work::file_task(&f.board, &project, &draft("kept"), &[]).expect("filed");
+    let newer = work::file_task(&f.board, &project, &draft("newer"), &[]).expect("filed");
+    // A newer build's tier (spec 047's Pod), written beside this build's connection.
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .expect("the same file")
+        .execute(
+            "UPDATE tasks SET isolation = 'pod' WHERE id = ?1",
+            [newer.task.id.as_str()],
+        )
+        .expect("write a newer tier");
+
+    let drawn = work::list_tasks(&f.board, &project, &TaskQuery::default()).expect("the board");
+    assert_eq!(
+        drawn.iter().map(|c| &c.task.id).collect::<Vec<_>>(),
+        [&kept.task.id]
+    );
+}
+
+#[test]
 fn a_card_whose_own_rows_hold_a_value_this_build_does_not_know_leaves_the_rest_of_the_board_drawn()
 {
     let f = Fixture::new();
@@ -1533,6 +1555,24 @@ fn a_board_whose_every_card_is_unreadable_is_refused_rather_than_drawn_empty() {
             [only.task.id.as_str()],
         )
         .expect("write a newer result");
+
+    let refused = work::list_tasks(&f.board, &project, &TaskQuery::default())
+        .expect_err("an empty board would say there is no work");
+    assert_eq!(refused.code, "board_unreadable");
+}
+
+#[test]
+fn a_board_whose_only_task_row_is_unreadable_is_refused_rather_than_drawn_empty() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let only = work::file_task(&f.board, &project, &draft("only"), &[]).expect("filed");
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .expect("the same file")
+        .execute(
+            "UPDATE tasks SET isolation = 'pod' WHERE id = ?1",
+            [only.task.id.as_str()],
+        )
+        .expect("write a newer tier");
 
     let refused = work::list_tasks(&f.board, &project, &TaskQuery::default())
         .expect_err("an empty board would say there is no work");

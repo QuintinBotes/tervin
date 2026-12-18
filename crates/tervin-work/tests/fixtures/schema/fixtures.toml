@@ -101,3 +101,9 @@ version = 15
 file = "v15.sqlite3"
 commit = "feat-routing-002"
 reason = "v14.sqlite3 opened by feat-routing-002's own Store (the first tree stamping 15: the routes step), then one rated window route on the first Task saved through Store::record_route; checkpointed, WAL as v14."
+
+[[fixture]]
+version = 16
+file = "v16.sqlite3"
+commit = "feat-decisions-032"
+reason = "v15.sqlite3 opened by feat-decisions-032's own Store (the first tree stamping 16: the decisions step), then one spec-kit answer recorded through Store::record_decision; checkpointed, WAL as v15."

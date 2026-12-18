@@ -220,6 +220,14 @@ section 8.4, but that instruction is about `TaskStatus`, which belongs to the bo
 file is still being written, still being reviewed, approved, has work running under it, or is
 finished.
 
+An answer to a Spec's open question is a person's decision (spec 032): one `decisions` row in the
+board file, outside the Ledger's seal as `verdicts` is, written only by a Resolve press as
+`MoveActor::Person` with no name, bound to the digest of the file that was shown, and taking the
+Spec's approval off in the same transaction, because an answer changes what the Spec says. A
+decided question is not answered twice: changing an answer is writing the question again in other
+words. The Specs row, the Board card and the finding that stops an approval count open questions by
+one rule, `work::is_open`, and a launch prompt lists the decisions on its Task and its Spec.
+
 `Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
 offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
 that is not offered carries the probe's own sentence, rather than the tier being left out of the
@@ -616,7 +624,7 @@ host name, user and port each time. They are read by `Store::remote_run` and wri
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
-`Store::open_current`, which creates, migrates and re-journals nothing. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -816,8 +824,9 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 15 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 16 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
+| Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
 | ACP MCP configuration | — | not stable | `agent-runtime/src/mcp.rs` parser tests |
@@ -847,6 +856,19 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
+
+Both stores ask a file's stamp before opening it for writing, in
+`tervin-core/src/schema_stamp.rs`, because asking through an ordinary connection is a
+write: a read of a file in WAL mode takes a read mark in its `-shm`, and a connection that
+finds a WAL nobody holds folds it into the file on close. The file's header is read
+through an `immutable` connection, which touches neither, and the WAL's committed frames
+from its bytes. Not with a plain file handle on the database, because closing one drops
+every POSIX lock the process holds on that file, another connection's included. A file a newer build wrote is refused with every
+byte, WAL and `-shm` included, as it was, and at launch the refusal is said in an alert
+before Tervin quits, with neither store opened and no directory made. The same module
+keeps the pre-step copy: before a step brings an existing file to version N, the file as
+it was, WAL included, is written beside it as `<file>.before-v<N>`, readable only by its
+owner, and the previous copy is removed. A copy that cannot be written stops the step.
 
 ## Blocks
 
