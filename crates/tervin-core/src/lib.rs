@@ -45,7 +45,7 @@ pub use risk::{Answering, RiskAssessment, RiskCategory, RiskLevel};
 pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
 pub use work::{
-    ExecutionMode, GateKind, Isolation, PermissionLevel, Requirement, RoleGlyph, RoleId,
+    ExecutionMode, GateKind, Isolation, PermissionLevel, Reach, Requirement, RoleGlyph, RoleId,
     SpecCriterion, SpecId, SpecStatus, TaskId, ThreadRole, ToolKind, Verdict,
 };
 
