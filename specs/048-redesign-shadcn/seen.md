@@ -1581,3 +1581,13 @@ once per card with a Thread, with every read of the board. Where something faile
 test" opens History on its commands with the command searched for and the Block selected, the
 hand-off consumed on arrival as Connections' host is. The detail is in the inspector when it is
 open; otherwise the row is selected in the list. Not seen in the real window.
+
+## Spec 002's route line, `routing.toml` rows and Route row (2026-12-18)
+
+Composed, not drawn by the pack (002 T031 as decided): the launch dialog's route sentence and its
+warnings, one muted mono block under the runtime line in the coordinator sentence's style; each
+`.tervin/routing.toml` rule in the `.tervin/` listing as a row of its id, its runtime in the code
+style, each keyword and category whole in its own bordered literal span ("when the Task says", "or for the category"), and the trigger rows' "off in the file" tag; and the
+Thread panel's Route line under the placement line, the rule, runtime and profile as text with
+three `xs` Buttons (Good, Wrong agent, Failed) once the Thread takes no more input. Not seen in the
+real window (002 T034); jsdom holds them.

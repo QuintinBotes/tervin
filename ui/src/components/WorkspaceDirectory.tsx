@@ -71,6 +71,7 @@ const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
   layout: t("workspace.member.layout"),
   triggers: t("workspace.member.triggers"),
   sidecars: t("workspace.member.sidecars"),
+  routing: t("workspace.member.routing"),
 };
 
 export function WorkspaceDirectory() {
@@ -273,6 +274,9 @@ function Entry({
       {entry.triggers.map((trigger, i) => (
         <TriggerRow key={`${i}-${trigger.name}`} trigger={trigger} enabled={enabled} />
       ))}
+      {entry.routing.map((rule) => (
+        <RoutingRow key={rule.id} rule={rule} />
+      ))}
       {note && (
         <div className="text-xs text-muted-foreground" data-testid="workspace-dir-reach">
           {note}
@@ -312,6 +316,41 @@ function TriggerRow({
       {trigger.actions.map((action, i) => (
         <ActionRow key={i} action={action} enabled={enabled && trigger.enabled} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * One rule a repository proposes (spec 002): the runtime it names and every word it matches on,
+ * each whole and wrapping, never behind an ellipsis, and each through {@link Literal}, so a
+ * keyword's invisible characters are named: what is drawn is what consenting lets route.
+ */
+function RoutingRow({ rule }: { rule: api.RepositoryRoutingRule }) {
+  const words = (testId: string, list: string[]) =>
+    list.map((word, i) => (
+      <span key={`${i}-${word}`} className="rounded-sm border px-1">
+        <Literal text={word} testId={testId} />
+      </span>
+    ));
+  return (
+    <div data-testid="workspace-dir-routing-rule" className="flex min-w-0 flex-col gap-0.5 pl-2">
+      <div className={LINE}>
+        <span className={SUBNAME}>{rule.id}</span>
+        <span className={CODE}>{rule.agent}</span>
+        {!rule.enabled && (
+          <Tag title={t("workspace.routing.off.why")}>{t("workspace.tag.offInFile")}</Tag>
+        )}
+      </div>
+      {rule.keywords.length + rule.categories.length === 0 ? (
+        <div className="text-xs text-muted-foreground">{t("workspace.routing.always")}</div>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-baseline gap-1 text-xs [overflow-wrap:anywhere]">
+          {rule.keywords.length > 0 && <span className="text-muted-foreground">{t("workspace.routing.keywords")}</span>}
+          {words("workspace-dir-routing-keyword", rule.keywords)}
+          {rule.categories.length > 0 && <span className="text-muted-foreground">{t("workspace.routing.categories")}</span>}
+          {words("workspace-dir-routing-category", rule.categories)}
+        </div>
+      )}
     </div>
   );
 }
@@ -440,6 +479,8 @@ function reach(entry: api.WorkspaceEntry): string | null {
       return t("workspace.reach.triggers");
     case "sidecars":
       return t("workspace.reach.sidecars");
+    case "routing":
+      return t("workspace.reach.routing");
   }
 }
 
@@ -531,10 +572,13 @@ function Decision({
   const runs = triggerActions(dir, "run");
   const threads = triggerActions(dir, "start_thread");
   const unattended = runs + threads;
-  const lines =
+  const commands =
     dir.command_count > 0
       ? t("workspace.decision.lines", { n: dir.command_count })
       : t("workspace.decision.above");
+  // A rule is not a command line, and consenting lets it pick the agent: counted beside them.
+  const rules = dir.entries.reduce((n, entry) => n + entry.routing.length, 0);
+  const lines = rules > 0 ? t("workspace.decision.rules", { lines: commands, n: rules }) : commands;
   // Said in the stale banner too, because a `triggers.toml` under a stale answer is not
   // dormant — it is matching, which is a different thing from being enabled.
   const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);

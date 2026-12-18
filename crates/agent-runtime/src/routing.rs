@@ -225,15 +225,25 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
     })
 }
 
-/// Whether a rule's id, category or agent is a plain word: ASCII letters, digits, `-`, `_` and
-/// `.`. Each is written into a sentence the host speaks in its own voice, so a rule may not
-/// spell punctuation that ends the quotation it sits in. No length bound: Settings derives a
-/// runtime id from a display name of any length.
+/// Whether a rule's id, category or agent is a plain word: `block_engine`'s one test, which a
+/// repository's `.tervin/routing.toml` is read with too.
 pub fn plain(word: &str) -> bool {
-    !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    block_engine::routing_file::plain(word)
+}
+
+/// A consented `.tervin/routing.toml`'s rules, marked as the repository's.
+pub fn from_repository(rules: &[block_engine::routing_file::Rule]) -> Vec<RoutingRule> {
+    rules
+        .iter()
+        .map(|r| RoutingRule {
+            id: r.id.clone(),
+            categories: r.categories.clone(),
+            keywords: r.keywords.clone(),
+            agent: r.agent.clone(),
+            enabled: r.enabled,
+            source: RuleSource::Repository,
+        })
+        .collect()
 }
 
 /// A profile's name as the sentence quotes it: between backticks, with none of its own, and

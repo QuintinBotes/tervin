@@ -264,6 +264,18 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("no task"), "{}", ran.stderr);
             }
+            // Refused by their own grammar before the board is opened: a missing id, or a
+            // flag `history` does not take, is a usage error and nothing is read or deleted.
+            "history" | "show" | "rate" | "delete" => {
+                let words: &[&str] = if verb.verb == "history" {
+                    &["route", "history", "--no-such-flag"]
+                } else {
+                    &["route", verb.verb]
+                };
+                let ran = run(home.path(), words);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains(verb.verb), "{}", ran.stderr);
+            }
             added => panic!(
                 "`route {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"

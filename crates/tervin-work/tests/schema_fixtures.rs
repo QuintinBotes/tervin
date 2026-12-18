@@ -25,6 +25,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (12, "v12.sqlite3"),
     (13, "v13.sqlite3"),
     (14, "v14.sqlite3"),
+    (15, "v15.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -274,6 +275,20 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             (version >= 14).then(|| "fixture-host".to_string()),
             "{name}"
         );
+        // Step 15 adds the routes table empty; v15 holds one rated window route on the first Task.
+        let routes = store.routes().unwrap();
+        if version >= 15 {
+            assert_eq!(routes.len(), 1, "{name}");
+            assert_eq!(routes[0].rule, "rule:fixture", "{name}");
+            assert_eq!(routes[0].task_id.as_ref(), Some(&first), "{name}");
+            assert_eq!(
+                routes[0].rating,
+                Some(tervin_work::RouteRating::Good),
+                "{name}"
+            );
+        } else {
+            assert!(routes.is_empty(), "{name}");
+        }
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.
         assert_eq!(
             store.issue(&first).unwrap(),
