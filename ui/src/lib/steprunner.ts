@@ -900,6 +900,12 @@ async function drive(
         gate.command,
         timeoutMs,
         control,
+        // The first Block after the write is another command, so the write ran as part of it
+        // (`echo ` left at the prompt) or runs later: either way it may not name a Block (#666).
+        // Told once the write is known to have gone, even to a run cancelled meanwhile (#696).
+        () => {
+          if (gate.origin != null) ports.notRun(gate.origin);
+        },
       );
       // Asked once more, because the subscription above was awaited and a run can be
       // called off in any turn: cancelling is a promise that nothing *further* is
@@ -922,7 +928,7 @@ async function drive(
           (e: unknown) => wait.refused(describeError(e)),
         );
       } else {
-        wait.written();
+        wait.refused("Tervin has no way to write to this pane any more.");
       }
       const arrived = await wait.done;
 
@@ -936,9 +942,6 @@ async function drive(
         case "pane_lost":
           return finish({ kind: "pane_lost", at, reason: arrived.reason });
         case "other":
-          // The first Block after the write is another command, so the write ran as part of it
-          // (`echo ` left at the prompt) or runs later: either way it may not name a Block (#666).
-          if (gate.origin != null) ports.notRun(gate.origin);
           return finish({ kind: "interrupted", at, command: arrived.command });
         case "block": {
           const block = arrived.block;
@@ -1225,6 +1228,7 @@ async function beginBlockWait(
   command: string,
   timeoutMs: number,
   control: RunControl,
+  ranAsOther: () => void,
 ): Promise<{
   done: Promise<BlockWait>;
   submitting(): void;
@@ -1247,6 +1251,11 @@ async function beginBlockWait(
   // and a cancel stay live meanwhile, so a write whose answer never comes still ends (#696).
   let written = false;
   let held: BlockWait | null = null;
+  const verdict = () => {
+    if (!written || !held) return;
+    if (held.kind === "other") ranAsOther();
+    wait.done(held);
+  };
   const handle = {
     done,
     submitting: () => {
@@ -1255,7 +1264,7 @@ async function beginBlockWait(
     },
     written: () => {
       written = true;
-      if (held) wait.done(held);
+      verdict();
     },
     refused: (reason: string) => wait.done({ kind: "refused", reason }),
   };
@@ -1277,7 +1286,7 @@ async function beginBlockWait(
       held = isThisStep(block.command, command)
         ? { kind: "block", block }
         : { kind: "other", command: block.command };
-      if (written) wait.done(held);
+      verdict();
     }),
   );
 

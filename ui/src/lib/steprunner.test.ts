@@ -969,6 +969,47 @@ describe("running a sequence of steps in a pane", () => {
     expect(writes).toEqual([]);
   });
 
+  it("a_step_with_no_way_to_write_does_not_advance_on_the_persons_block", async () => {
+    // Review of #696, P1.5: the pane had no writable target, so nothing was written.
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      livePorts({ observe: () => readiness, submit: () => undefined, backendId: () => BACKEND_PANE }),
+    );
+    await settle();
+    finishBlock("pwd");
+
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+  });
+
+  it("a_step_cancelled_before_its_write_is_answered_still_gives_up_its_dispatch", async () => {
+    // Review of #696, P1.1: `echo pwd` came first, the person cancelled, then the write's
+    // answer said it went through.
+    vi.mocked(api.rulesEvaluate).mockResolvedValue({
+      decision: { decision: "allow", reason: "No rule matched." },
+      expansion: null,
+      origin: 5,
+    });
+    const notRun = vi.spyOn(api, "ptyWriteNotRun").mockResolvedValue(undefined);
+    let wrote!: () => void;
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        wrote = resolve;
+      }),
+    );
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("echo pwd");
+    handle.cancel();
+    expect(await handle.outcome).toEqual({ kind: "cancelled", at: 0 });
+
+    wrote();
+    await settle();
+    expect(notRun).toHaveBeenCalledWith(5);
+  });
+
   it("a_trigger_whose_write_is_never_answered_times_out_after_its_block", async () => {
     // #696: the Block arrived, the host's answer to the write never did.
     vi.mocked(api.ptyWrite).mockReturnValueOnce(new Promise(() => {}));
