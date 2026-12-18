@@ -478,6 +478,29 @@ executable, host paths that do not reach inside, so Container is not offered for
 profile until a Claude in a container has been observed asking through Tervin. A container
 limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
 
+**A Task on a host.** The launch modal's *Where it runs* lists the hosts in your own
+`~/.ssh/config`; pick one and give the repository's path there. The preview shows the one line
+your login shell there reads (`'sh' '-s'`) and every byte of the script `sh` reads on standard
+input, the prompt included, before anything is sent. On the host the agent's CLI runs in a
+worktree under `<repo>/.git/tervin-worktrees/`, cut at the commit the preview pinned, inside a
+tmux session that outlives the connection. Tervin pushes nothing to get that commit there.
+
+The run is **not gated by Tervin**, and the card, the preview and the Ledger say so. Tervin Rules
+evaluate in this process, and an agent working while Tervin is not connected is outside it. The
+CLI's own permission prompt is the only gate there, so a profile that turns it off is refused for
+a host. What happens while no one is attached is your choice per host, under Settings, Advanced,
+Hosts: *Wait* (the default: the prompt holds in its pane) or *Pause the run* (SIGSTOP when the
+last client detaches, SIGCONT when one attaches; a request in flight may be lost). A standing
+deny-only policy is not built: it needs a reviewed design.
+
+Nothing contacts the host again until you press Reconnect on the card. Tervin then says what the
+host's tmux lists, in tmux's words: live, ended with the status tmux recorded, or the session gone
+with no exit observed. Fetch branch brings the work back as a local worktree for Review; an
+approve removes the host's worktree after the merge, never with `--force`, and names any
+uncommitted file it leaves there. Where the CLI can resume (Claude Code, Codex), *Resume on
+`<alias>`* starts its own resume in the same worktree, and the card says only that it was resumed
+by that CLI, as it reports.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and

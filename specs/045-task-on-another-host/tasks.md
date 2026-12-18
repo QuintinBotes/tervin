@@ -107,8 +107,8 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 ## Phase 11: Gates
 
 - [ ] T035 Real host, behind `TERVIN_TEST_SSH_HOST`: launch, kill the connection, close the laptop lid, re-attach, fetch. Record what was and was not seen in this spec's folder; only then move T012's row to `Supported`, naming the host's OS and tmux version.
-- [ ] T036 Documents in the commit of the task that makes each sentence true: `docs/ARCHITECTURE.md` (the module, the schema step, the transport), `docs/AGENTS.md` (a Task on a host, "not gated by Tervin"), `SECURITY.md` (the two rows, T010).
-- [ ] T037 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+- [x] T036 **Done 2026-12-18: ARCHITECTURE (launch, reconnect and replay, fetch and removal, the disconnect setting, resume), AGENTS ("A Task on a host"), SECURITY (the `remote.rs` row and `fetch_from_host` in the git row).** Documents in the commit of the task that makes each sentence true: `docs/ARCHITECTURE.md` (the module, the schema step, the transport), `docs/AGENTS.md` (a Task on a host, "not gated by Tervin"), `SECURITY.md` (the two rows, T010).
+- [x] T037 **Done 2026-12-18: `cargo fmt --all`, clippy `-D warnings` on the crates touched, and the NUL-byte sweep (only `ui/src/lib/markdown.test.ts`, the file `CLAUDE.md` names as holding a NUL on purpose).** `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
 - [ ] T038 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T009, `ipc.registered.test.ts` for T009, T017, T020, T026, `docs.security.test.ts` for T010) (SC-003).
 
 ---

@@ -973,18 +973,49 @@ fn work_and_end(host: &Host, run: &tervin_work::RemoteRun) -> String {
     let tree = Path::new(&run.worktree);
     std::fs::write(tree.join("made-on-host.txt"), "from the host\n").unwrap();
     host.git_in(tree, &["add", "made-on-host.txt"]);
-    host.git_in(tree, &["-c", "user.name=Agent", "-c", "user.email=agent@example.invalid", "commit", "-q", "-m", "work on the host"]);
-    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "quit", "Enter"]);
+    host.git_in(
+        tree,
+        &[
+            "-c",
+            "user.name=Agent",
+            "-c",
+            "user.email=agent@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "work on the host",
+        ],
+    );
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "quit",
+        "Enter",
+    ]);
     wait_for("tmux to record the pane dead", || {
-        let out = host.tmux(&["list-panes", "-t", &format!("={}:", run.session), "-F", "#{pane_dead}"]);
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
         String::from_utf8_lossy(&out.stdout).trim() == "1"
     });
     host.git_in(tree, &["rev-parse", "HEAD"])
 }
 
 fn fetch(host: &Host, board: &Board, trees: &Path) -> Result<tervin_work::Task, String> {
-    remote::fetch(&board.board, &git_service::GitService::new(), &host.local, trees, &board.task, &host.conn())
-        .map_err(|e| e.message)
+    remote::fetch(
+        &board.board,
+        &git_service::GitService::new(),
+        &host.local,
+        trees,
+        &board.task,
+        &host.conn(),
+    )
+    .map_err(|e| e.message)
 }
 
 #[test]
@@ -1001,13 +1032,32 @@ fn a_finished_remote_run_is_fetched_as_a_branch_and_reviewed_like_a_local_one() 
     let task = fetch(&host, &board, trees.path()).unwrap();
     let branch = task.branch.clone().unwrap();
     // Here: the branch at the host's commit, in a worktree of its own, as a local launch leaves it.
-    assert_eq!(host.git_in(&host.local, &["rev-parse", &format!("refs/heads/{branch}")]), made);
+    assert_eq!(
+        host.git_in(&host.local, &["rev-parse", &format!("refs/heads/{branch}")]),
+        made
+    );
     let checkout = PathBuf::from(task.worktree.clone().unwrap());
-    assert!(checkout.starts_with(trees.path().canonicalize().unwrap()), "{checkout:?}");
-    assert_eq!(host.git_in(&checkout, &["rev-parse", "--abbrev-ref", "HEAD"]), branch);
-    let listed = git_service::GitService::new().worktrees(&host.local).unwrap();
-    assert!(listed.iter().any(|w| Path::new(&w.path) == checkout && w.branch.as_deref() == Some(&branch)), "{listed:?}");
-    let changed = host.git_in(&host.local, &["diff", "--name-only", &format!("main...{branch}")]);
+    assert!(
+        checkout.starts_with(trees.path().canonicalize().unwrap()),
+        "{checkout:?}"
+    );
+    assert_eq!(
+        host.git_in(&checkout, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        branch
+    );
+    let listed = git_service::GitService::new()
+        .worktrees(&host.local)
+        .unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|w| Path::new(&w.path) == checkout && w.branch.as_deref() == Some(&branch)),
+        "{listed:?}"
+    );
+    let changed = host.git_in(
+        &host.local,
+        &["diff", "--name-only", &format!("main...{branch}")],
+    );
     assert_eq!(changed, "made-on-host.txt");
 }
 
@@ -1018,7 +1068,9 @@ fn an_approve_removes_the_remote_worktree_only_after_the_merge_landed_and_never_
     work_and_end(&host, &run);
     // Before the merge landed: In review, not Done.
     reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
-    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn()).unwrap_err().message;
+    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
+        .unwrap_err()
+        .message;
     assert!(refused.contains("merge"), "{refused}");
     assert!(Path::new(&run.worktree).exists());
     // The approval recorded and the Task Done, as `task_verdict` leaves it after the squash.
@@ -1035,10 +1087,15 @@ fn uncommitted_work_on_the_host_is_named_and_left_there() {
     std::fs::write(Path::new(&run.worktree).join("not-committed.txt"), "left\n").unwrap();
     reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
     approve(&board);
-    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn()).unwrap_err().message;
+    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
+        .unwrap_err()
+        .message;
     assert!(refused.contains("not-committed.txt"), "{refused}");
     assert!(refused.contains(&run.alias), "{refused}");
-    assert!(Path::new(&run.worktree).join("not-committed.txt").exists(), "removed with force");
+    assert!(
+        Path::new(&run.worktree).join("not-committed.txt").exists(),
+        "removed with force"
+    );
 }
 
 /// The approval as `task_verdict` records it, the squash's place taken by nothing.
@@ -1046,7 +1103,15 @@ fn approve(board: &Board) {
     let task = board.board.task(&board.task).unwrap().unwrap();
     board
         .board
-        .decide_verdict(&task, None, tervin_core::Verdict::Approve, None, false, chrono::Utc::now(), |_| Ok(()))
+        .decide_verdict(
+            &task,
+            None,
+            tervin_core::Verdict::Approve,
+            None,
+            false,
+            chrono::Utc::now(),
+            |_| Ok(()),
+        )
         .unwrap();
 }
 
@@ -1075,7 +1140,9 @@ fn the_disconnect_setting_is_per_host_and_defaults_to_wait() {
     let wait = host.preview(&host.board()).unwrap().view.host.unwrap();
     assert!(!wait.stdin.contains("client-detached"), "{}", wait.stdin);
     assert!(
-        wait.crosses.iter().any(|line| line.contains("waits in its pane")),
+        wait.crosses
+            .iter()
+            .any(|line| line.contains("waits in its pane")),
         "{:?}",
         wait.crosses
     );
@@ -1100,12 +1167,15 @@ fn the_deny_only_setting_cannot_be_chosen_and_says_why() {
     let store = block_engine::Store::open_in_memory().unwrap();
     let refused = remote::save_disconnect(&store, "build-box", Disconnect::DenyOnly).unwrap_err();
     assert!(
-        refused.message.contains("not built: needs a reviewed design"),
+        refused
+            .message
+            .contains("not built: needs a reviewed design"),
         "{}",
         refused.message
     );
     assert_eq!(remote::disconnect(&store, "build-box"), Disconnect::Wait);
-    assert!(remote::disconnect_note(Disconnect::DenyOnly).contains("not built: needs a reviewed design"));
+    assert!(remote::disconnect_note(Disconnect::DenyOnly)
+        .contains("not built: needs a reviewed design"));
 
     let host = host_or_return!(Options::default());
     let board = Board {
@@ -1113,7 +1183,10 @@ fn the_deny_only_setting_cannot_be_chosen_and_says_why() {
         ..host.board()
     };
     let refused = host.preview(&board).err().expect("a refused preview");
-    assert!(refused.contains("not built: needs a reviewed design"), "{refused}");
+    assert!(
+        refused.contains("not built: needs a reviewed design"),
+        "{refused}"
+    );
 }
 
 /// One more client of the host's tmux on `session`, in control mode, as a person re-attaching
@@ -1140,19 +1213,40 @@ fn detach_client(host: &Host, session: &str, mut client: std::process::Child, le
 }
 
 fn attached(host: &Host, session: &str) -> u32 {
-    let out = host.tmux(&["display-message", "-p", "-t", &format!("={session}:"), "#{session_attached}"]);
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(u32::MAX)
+    let out = host.tmux(&[
+        "display-message",
+        "-p",
+        "-t",
+        &format!("={session}:"),
+        "#{session_attached}",
+    ]);
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .unwrap_or(u32::MAX)
 }
 
 /// The agent's process state as `ps` reports it, `T` while stopped. The agent is the child of
 /// the pane's `sh`.
 fn agent_state(host: &Host, session: &str) -> String {
-    let out = host.tmux(&["list-panes", "-t", &format!("={session}:"), "-F", "#{pane_pid}"]);
+    let out = host.tmux(&[
+        "list-panes",
+        "-t",
+        &format!("={session}:"),
+        "-F",
+        "#{pane_pid}",
+    ]);
     let pane = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let child = Command::new("pgrep").args(["-P", &pane]).output().unwrap();
     let pid = String::from_utf8_lossy(&child.stdout).trim().to_string();
-    assert!(!pid.is_empty() && !pid.contains('\n'), "one agent under the pane: {pid:?}");
-    let ps = Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().unwrap();
+    assert!(
+        !pid.is_empty() && !pid.contains('\n'),
+        "one agent under the pane: {pid:?}"
+    );
+    let ps = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&ps.stdout).trim().to_string()
 }
 
@@ -1176,7 +1270,13 @@ fn wait_leaves_the_hosts_permission_prompt_holding_in_the_pane() {
         String::from_utf8_lossy(&hooks.stdout)
     );
     assert!(!agent_state(&host, &run.session).starts_with('T'));
-    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "y", "Enter"]);
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "y",
+        "Enter",
+    ]);
     host.pane_shows(&run.session, "echo: y");
 }
 
@@ -1209,7 +1309,13 @@ fn pause_stops_the_run_when_the_last_client_detaches_and_continues_it_on_reattac
     wait_for("the agent to continue", || {
         !agent_state(&host, &run.session).starts_with('T')
     });
-    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "y", "Enter"]);
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "y",
+        "Enter",
+    ]);
     host.pane_shows(&run.session, "echo: y");
     host.tmux(&["kill-server"]);
     back.wait().unwrap();
@@ -1235,13 +1341,26 @@ fn ended_run(host: &Host, runtime: &'static str) -> Arc<Board> {
     launch(host, &board).unwrap();
     let run = board.board.remote_run(&board.task).unwrap().unwrap();
     host.pane_shows(&run.session, "agent started in");
-    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "quit", "Enter"]);
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "quit",
+        "Enter",
+    ]);
     wait_for("tmux to record the pane dead", || {
-        let out = host.tmux(&["list-panes", "-t", &format!("={}:", run.session), "-F", "#{pane_dead}"]);
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
         String::from_utf8_lossy(&out.stdout).trim() == "1"
     });
     // Not offered before tmux has said anything on a connection.
-    let refused = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+    let refused =
+        remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
     assert!(refused.message.contains("Reconnect"), "{}", refused.message);
     let back = reconnect(host, &board, &TmuxCc::new(), &Events::default()).unwrap();
     assert_eq!(back.heard, remote::Heard::Ended);
@@ -1253,9 +1372,18 @@ fn ended_run(host: &Host, runtime: &'static str) -> Arc<Board> {
 /// its branch again: the session, the worktree and the branch go.
 fn clear(host: &Host, board: &Board) {
     let run = board.board.remote_run(&board.task).unwrap().unwrap();
-    let branch = board.board.task(&board.task).unwrap().unwrap().branch.unwrap();
+    let branch = board
+        .board
+        .task(&board.task)
+        .unwrap()
+        .unwrap()
+        .branch
+        .unwrap();
     host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
-    host.git_in(&host.repo, &["worktree", "remove", "--force", &run.worktree]);
+    host.git_in(
+        &host.repo,
+        &["worktree", "remove", "--force", &run.worktree],
+    );
     host.git_in(&host.repo, &["branch", "-D", &branch]);
 }
 
@@ -1268,7 +1396,10 @@ fn card_of(board: &Board) -> remote::RemoteCard {
 fn a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can() {
     // What the adapters declare: Claude and Codex resume, an ACP agent only if it says so.
     use tervin_core::CapabilityLevel;
-    assert_eq!(resume_level("claude-code"), Some(CapabilityLevel::Supported));
+    assert_eq!(
+        resume_level("claude-code"),
+        Some(CapabilityLevel::Supported)
+    );
     assert_eq!(resume_level("codex"), Some(CapabilityLevel::Supported));
     let acp = agent_runtime::RuntimeRegistry::new(None)
         .adapters()
@@ -1286,13 +1417,25 @@ fn a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can() {
         let run = board.board.remote_run(&board.task).unwrap().unwrap();
         remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap();
         // A new window in the same session, in the same worktree, running the CLI's own resume.
-        let windows = host.tmux(&["list-windows", "-t", &format!("={}", run.session), "-F", "#{window_index} #{pane_current_path}"]);
+        let windows = host.tmux(&[
+            "list-windows",
+            "-t",
+            &format!("={}", run.session),
+            "-F",
+            "#{window_index} #{pane_current_path}",
+        ]);
         let windows = String::from_utf8_lossy(&windows.stdout).to_string();
         assert_eq!(windows.lines().count(), 2, "{windows}");
         // The ended pane has no process to ask a directory of; the new one is in the worktree.
-        assert!(windows.lines().last().unwrap().ends_with(&run.worktree), "{windows}");
+        assert!(
+            windows.lines().last().unwrap().ends_with(&run.worktree),
+            "{windows}"
+        );
         host.pane_shows(&run.session, words);
-        assert_eq!(card_of(&board).reach, format!("resumed by fake-agent on {ALIAS}, as it reports"));
+        assert_eq!(
+            card_of(&board).reach,
+            format!("resumed by fake-agent on {ALIAS}, as it reports")
+        );
         clear(&host, &board);
     }
 
@@ -1300,10 +1443,13 @@ fn a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can() {
     // know how to resume on a host is the same.
     for runtime in [Box::leak(acp.into_boxed_str()) as &'static str, "fixture"] {
         let board = ended_run(&host, runtime);
-        let offer = card_of(&board).resume.expect("an offer drawn as unavailable");
+        let offer = card_of(&board)
+            .resume
+            .expect("an offer drawn as unavailable");
         assert!(!offer.available, "{offer:?}");
         assert!(!offer.note.as_deref().unwrap_or("").is_empty(), "{offer:?}");
-        let refused = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+        let refused =
+            remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
         assert_eq!(Some(refused.message.as_str()), offer.note.as_deref());
         clear(&host, &board);
     }
@@ -1325,17 +1471,32 @@ fn a_resume_claims_nothing_about_the_conversation() {
     }
     assert!(card.resume.is_none(), "offered twice: {card:?}");
     // The Task stays where tmux's report put it.
-    assert_eq!(board.board.task(&board.task).unwrap().unwrap().status, before);
+    assert_eq!(
+        board.board.task(&board.task).unwrap().unwrap().status,
+        before
+    );
     // A second press is refused until a Reconnect has heard the run again.
     let again = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
     assert!(again.message.contains("Reconnect"), "{}", again.message);
     // One more Run in the Ledger, observed and not gated, naming the CLI.
     let rows = board.ledger.all_runs().unwrap();
-    let resumed: Vec<_> = rows.iter().map(|row| &row.run).filter(|r| r.intent.contains("task_resume")).collect();
+    let resumed: Vec<_> = rows
+        .iter()
+        .map(|row| &row.run)
+        .filter(|r| r.intent.contains("task_resume"))
+        .collect();
     assert_eq!(resumed.len(), 1, "{} rows", rows.len());
     assert_eq!(resumed[0].gate, block_engine::run::Gate::Observed);
-    assert!(resumed[0].intent.contains(remote::NOT_GATED), "{}", resumed[0].intent);
-    assert!(resumed[0].intent.contains("fake-agent"), "{}", resumed[0].intent);
+    assert!(
+        resumed[0].intent.contains(remote::NOT_GATED),
+        "{}",
+        resumed[0].intent
+    );
+    assert!(
+        resumed[0].intent.contains("fake-agent"),
+        "{}",
+        resumed[0].intent
+    );
     assert_eq!(resumed[0].task_id.as_ref(), Some(&board.task));
     assert!(matches!(
         board.ledger.verify_ledger().unwrap(),
