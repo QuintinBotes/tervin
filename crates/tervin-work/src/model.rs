@@ -530,6 +530,81 @@ pub struct Role {
     pub updated_at: Timestamp,
 }
 
+/// Who asked a question a person answered here (spec 032). One list, mirrored by
+/// `DECISION_SOURCES` in `ui/src/lib/api.ts` and bound by
+/// `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
+///
+/// Only the producers this build answers: Utopia and Stint are not wanted (owner,
+/// 2026-12-18) and a Clarify Thread waits on spec 018's launch purpose, so a word for any of
+/// them would be a source nothing writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DecisionSource {
+    /// An Open question of a `.tervin/specs/<slug>.md` file.
+    TervinSpec,
+    /// A spec-kit `[NEEDS CLARIFICATION: ...]` marker in `specs/<feature>/spec.md`.
+    SpeckitMarker,
+    /// A pending question of an Orbit run, answered through `orbit decide`.
+    Orbit,
+    /// A host's `question.asked`, answered through that adapter's own reply.
+    Agent,
+}
+
+impl DecisionSource {
+    pub const ALL: [Self; 4] = [
+        Self::TervinSpec,
+        Self::SpeckitMarker,
+        Self::Orbit,
+        Self::Agent,
+    ];
+
+    /// The stored word, which is the serde word.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TervinSpec => "tervin-spec",
+            Self::SpeckitMarker => "speckit-marker",
+            Self::Orbit => "orbit",
+            Self::Agent => "agent",
+        }
+    }
+
+    /// The source a stored word names, or `None` for a word this build does not know.
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.as_str() == word)
+    }
+}
+
+/// A person's answer to one question, whatever asked it (spec 032).
+///
+/// Outside the Ledger's seal, as [`VerdictRecord`] is (ruling AF). One row per question,
+/// unique on `(project_root, source, question_ref)`: changing an answer is asking the
+/// question again in other words (owner decision 4), never a second row for the same one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub id: String,
+    pub project_root: String,
+    pub source: DecisionSource,
+    /// The question's key within its source: a `spec_questions` id, `<feature dir>#<digest>`
+    /// for a spec-kit marker, `<run>#<question>` for Orbit, `<thread>#<question>` for a host.
+    pub question_ref: String,
+    /// The text as it was shown when the person answered it.
+    pub question: String,
+    pub question_sha256: String,
+    /// The option label picked, where the question offered options.
+    pub chosen_option: Option<String>,
+    pub answer: String,
+    pub spec_id: Option<SpecId>,
+    pub task_id: Option<TaskId>,
+    /// What the answer unblocks, as the producer named it (Orbit's `unblocks`).
+    pub unblocks: Vec<String>,
+    /// The producer's own id for the decision, where it records one (Orbit's `decision_id`).
+    pub foreign_id: Option<String>,
+    /// When Save wrote a spec-kit answer into `spec.md`'s Clarifications.
+    pub written_to_file_at: Option<Timestamp>,
+    pub actor: MoveActor,
+    pub created_at: Timestamp,
+}
+
 /// A verdict that was given, as opposed to `tervin_core::Verdict`, which is the answer
 /// it gave.
 ///

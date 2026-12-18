@@ -604,7 +604,7 @@ six nullable `tasks` columns for a Task run on another host: `host_alias`, `remo
 `remote_worktree`, `supervisor_session`, `host_key_fingerprint` and `last_seen_at`, all empty on a
 local Task. The alias is the only name of the host stored, because the person's `ssh` resolves
 host name, user and port each time. They are read by `Store::remote_run` and written only by
-`set_task_remote` and `set_task_last_seen`, never by a whole-row save. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`set_task_remote` and `set_task_last_seen`, never by a whole-row save. Schema 15 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run, a host's `question.asked`), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -804,7 +804,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 14 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 15 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |

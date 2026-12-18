@@ -22,10 +22,10 @@ use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
 use crate::model::{
-    mint_id, note_text, Criterion, DeadlineKind, Delivery, GateAnswer, GateRequest, GateWaits,
-    Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor, NoteDecision, NoteState,
-    ProjectGate, Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest,
-    TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
+    mint_id, note_text, Criterion, DeadlineKind, Decision, DecisionSource, Delivery, GateAnswer,
+    GateRequest, GateWaits, Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor,
+    NoteDecision, NoteState, ProjectGate, Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate,
+    TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -56,7 +56,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 /// What one numbered step does.
 ///
@@ -252,6 +252,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (12, Upgrade::Shaped(connect_step)),
     (13, Upgrade::Shaped(spec_criterion_step)),
     (14, Upgrade::Shaped(remote_run_step)),
+    (15, Upgrade::Shaped(decisions_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -456,6 +457,42 @@ fn remote_run_step(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Spec 032: a person's answer to a question, whatever asked it. A new table and nothing
+/// else, so one function the batch runs too. No backfill: `spec_questions.resolution` keeps
+/// every answer an older build wrote and the read still draws it, under any decision.
+fn decisions_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS decisions (
+            id                 TEXT PRIMARY KEY,
+            project_root       TEXT NOT NULL,
+            source             TEXT NOT NULL,
+            question_ref       TEXT NOT NULL,
+            question           TEXT NOT NULL,
+            question_sha256    TEXT NOT NULL,
+            chosen_option      TEXT,
+            answer             TEXT NOT NULL,
+            -- SET NULL for the reason `tasks.spec_id` is: an answer outlives the card and
+            -- the Spec it was given for.
+            spec_id            TEXT REFERENCES specs(id) ON DELETE SET NULL,
+            task_id            TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+            unblocks           TEXT NOT NULL DEFAULT '[]',
+            foreign_id         TEXT,
+            written_to_file_at TEXT,
+            actor_kind         TEXT NOT NULL,
+            actor_name         TEXT NOT NULL,
+            created_at         TEXT NOT NULL
+        );
+        -- One answer per question: what refuses a second one, never a check before it.
+        CREATE UNIQUE INDEX IF NOT EXISTS decisions_question
+            ON decisions(project_root, source, question_ref);
+        CREATE INDEX IF NOT EXISTS decisions_spec ON decisions(spec_id);
+        CREATE INDEX IF NOT EXISTS decisions_task ON decisions(task_id);
+        "#,
+    )?;
+    Ok(())
+}
+
 /// Spec 038 lets a Role name skills. Every Role written before it named none.
 fn roles_skills_step(conn: &Connection) -> Result<()> {
     add_column_if_missing(conn, "roles", "skills", "TEXT NOT NULL DEFAULT '[]'")
@@ -618,6 +655,10 @@ pub enum WorkError {
         .path.display()
     )]
     Busy { path: std::path::PathBuf },
+    /// A second answer to a question that already has one (spec 032). `at` is when the
+    /// first was given, which is the moment the refusal names.
+    #[error("this question was already answered at {at}")]
+    AlreadyDecided { at: Timestamp },
 }
 
 type Result<T> = std::result::Result<T, WorkError>;
@@ -1330,6 +1371,7 @@ impl Store {
         memory_notes_step(&tx)?;
         task_issues_step(&tx)?;
         connect_step(&tx)?;
+        decisions_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -1759,6 +1801,16 @@ impl Store {
             .collect()
     }
 
+    /// One question row by its id.
+    pub fn question(&self, id: &str) -> Result<Option<SpecQuestion>> {
+        let conn = self.conn.lock();
+        conn.query_row("SELECT * FROM spec_questions WHERE id = ?1", [id], |row| {
+            Ok(question_from_row(row))
+        })
+        .optional()?
+        .transpose()
+    }
+
     /// Record an answer to one open question.
     pub fn resolve_question(&self, id: &str, resolution: &str, at: Timestamp) -> Result<()> {
         let mut conn = self.conn.lock();
@@ -1775,6 +1827,164 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    // ------------------------------------------------------------- decisions
+
+    /// Record a person's answer, and take the approval off the Spec it was given for.
+    ///
+    /// One transaction, because an answer changes what the Spec says: an approval left on
+    /// beside it would name a document nobody agreed to. A `tervin-spec` answer must be to a
+    /// question of that Spec, checked here where it is written. A plain `INSERT`: the unique
+    /// key on the question is what refuses a second answer, so two windows racing record one.
+    pub fn record_decision(&self, decision: &Decision) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        if decision.source == DecisionSource::TervinSpec {
+            let owner: Option<String> = tx
+                .query_row(
+                    "SELECT spec_id FROM spec_questions WHERE id = ?1",
+                    [&decision.question_ref],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if owner.is_none() || owner.as_deref() != decision.spec_id.as_ref().map(SpecId::as_str)
+            {
+                return Err(WorkError::Invalid(
+                    "That question does not belong to this Spec.".to_string(),
+                ));
+            }
+        }
+        let inserted = tx.execute(
+            "INSERT INTO decisions
+                (id, project_root, source, question_ref, question, question_sha256,
+                 chosen_option, answer, spec_id, task_id, unblocks, foreign_id,
+                 written_to_file_at, actor_kind, actor_name, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            params![
+                decision.id,
+                decision.project_root,
+                decision.source.as_str(),
+                decision.question_ref,
+                decision.question,
+                decision.question_sha256,
+                decision.chosen_option,
+                decision.answer,
+                decision.spec_id.as_ref().map(SpecId::as_str),
+                decision.task_id.as_ref().map(TaskId::as_str),
+                serde_json::to_string(&decision.unblocks)?,
+                decision.foreign_id,
+                decision.written_to_file_at.as_ref().map(rfc3339),
+                decision.actor.kind(),
+                decision.actor.name(),
+                rfc3339(&decision.created_at),
+            ],
+        );
+        if let Err(err) = inserted {
+            if is_a_duplicate(&err) {
+                let first: Option<String> = tx
+                    .query_row(
+                        "SELECT created_at FROM decisions
+                          WHERE project_root = ?1 AND source = ?2 AND question_ref = ?3",
+                        params![
+                            decision.project_root,
+                            decision.source.as_str(),
+                            decision.question_ref
+                        ],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if let Some(at) = first {
+                    return Err(WorkError::AlreadyDecided {
+                        at: parse_ts("decisions", "created_at", &decision.id, &at)?,
+                    });
+                }
+            }
+            return Err(err.into());
+        }
+        if let Some(spec) = &decision.spec_id {
+            let changed = tx.execute(
+                "UPDATE specs SET status = ?2, spec_hash = NULL, updated_at = ?3 WHERE id = ?1",
+                params![
+                    spec.as_str(),
+                    wire(SpecStatus::Clarifying)?,
+                    rfc3339(&decision.created_at)
+                ],
+            )?;
+            if changed == 0 {
+                return Err(WorkError::SpecNotFound(spec.clone()));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The answer to one question, where it has one.
+    pub fn decision(
+        &self,
+        project_root: &str,
+        source: DecisionSource,
+        question_ref: &str,
+    ) -> Result<Option<Decision>> {
+        Ok(self
+            .decisions_where(
+                "project_root = ?1 AND source = ?2 AND question_ref = ?3",
+                params![project_root, source.as_str(), question_ref],
+            )?
+            .pop())
+    }
+
+    /// Every answer given for a Spec's questions, in the order they were given.
+    pub fn decisions_for_spec(&self, spec: &SpecId) -> Result<Vec<Decision>> {
+        self.decisions_where("spec_id = ?1", params![spec.as_str()])
+    }
+
+    /// Every answer given for a Task's questions, in the order they were given.
+    pub fn decisions_for_task(&self, task: &TaskId) -> Result<Vec<Decision>> {
+        self.decisions_where("task_id = ?1", params![task.as_str()])
+    }
+
+    /// Every answer one source's questions on a project were given.
+    pub fn decisions_from(
+        &self,
+        project_root: &str,
+        source: DecisionSource,
+    ) -> Result<Vec<Decision>> {
+        self.decisions_where(
+            "project_root = ?1 AND source = ?2",
+            params![project_root, source.as_str()],
+        )
+    }
+
+    /// Mark spec-kit answers as written into their `spec.md` (spec 032 US2), the one column
+    /// a decision changes after it is recorded.
+    pub fn mark_decisions_written(&self, ids: &[String], at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        for id in ids {
+            tx.execute(
+                "UPDATE decisions SET written_to_file_at = ?2
+                  WHERE id = ?1 AND written_to_file_at IS NULL",
+                params![id, rfc3339(&at)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn decisions_where(
+        &self,
+        predicate: &str,
+        values: impl rusqlite::Params,
+    ) -> Result<Vec<Decision>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT * FROM decisions WHERE {predicate} ORDER BY created_at, rowid"
+        ))?;
+        let rows = stmt.query_map(values, |row| Ok(decision_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
     }
 
     // ----------------------------------------------------------------- tasks
@@ -5134,6 +5344,51 @@ fn spec_from_row(row: &Row<'_>) -> Result<Spec> {
         )?,
         approved_at: parse_ts_opt("specs", "approved_at", &id, row.get("approved_at")?)?,
         id: SpecId::from_external(id),
+    })
+}
+
+fn decision_from_row(row: &Row<'_>) -> Result<Decision> {
+    let id: String = row.get("id")?;
+    let word: String = row.get("source")?;
+    let source = DecisionSource::from_word(&word).ok_or_else(|| WorkError::Unreadable {
+        table: "decisions",
+        column: "source",
+        id: id.clone(),
+        value: word.clone(),
+    })?;
+    Ok(Decision {
+        project_root: row.get("project_root")?,
+        source,
+        question_ref: row.get("question_ref")?,
+        question: row.get("question")?,
+        question_sha256: row.get("question_sha256")?,
+        chosen_option: row.get("chosen_option")?,
+        answer: row.get("answer")?,
+        spec_id: row
+            .get::<_, Option<String>>("spec_id")?
+            .map(SpecId::from_external),
+        task_id: row
+            .get::<_, Option<String>>("task_id")?
+            .map(TaskId::from_external),
+        unblocks: serde_json::from_str(&row.get::<_, String>("unblocks")?)?,
+        foreign_id: row.get("foreign_id")?,
+        written_to_file_at: parse_ts_opt(
+            "decisions",
+            "written_to_file_at",
+            &id,
+            row.get("written_to_file_at")?,
+        )?,
+        actor: MoveActor::from_columns(
+            &row.get::<_, String>("actor_kind")?,
+            &row.get::<_, String>("actor_name")?,
+        ),
+        created_at: parse_ts(
+            "decisions",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        id,
     })
 }
 
@@ -11150,20 +11405,255 @@ mod tests {
         assert_eq!(log[1].posted_at, first);
         assert_eq!(store.deliveries(1).expect("one").len(), 1);
     }
+
+    // ------------------------------------------------------------- decisions (spec 032)
+
+    /// A person's answer to the question `question_ref` names, on `spec`.
+    fn a_decision(question_ref: &str, spec: Option<&SpecId>) -> Decision {
+        Decision {
+            id: crate::mint_id("dec"),
+            project_root: "/proj".to_string(),
+            source: DecisionSource::TervinSpec,
+            question_ref: question_ref.to_string(),
+            question: "Which cache?".to_string(),
+            question_sha256: "ab".repeat(32),
+            chosen_option: None,
+            answer: "The disk one".to_string(),
+            spec_id: spec.cloned(),
+            task_id: None,
+            unblocks: Vec::new(),
+            foreign_id: None,
+            written_to_file_at: None,
+            actor: MoveActor::Person,
+            created_at: tervin_core::now(),
+        }
+    }
+
+    /// An approved Spec with one question, and the question's id.
+    fn an_approved_spec_with_a_question(store: &Store) -> (SpecId, String) {
+        let spec = a_spec(store, "/proj", "glow", SpecStatus::Approved);
+        let now = tervin_core::now();
+        let mut row = store.spec(&spec).expect("read").expect("filed");
+        row.spec_hash = Some("cd".repeat(32));
+        row.approved_at = Some(now);
+        store.save_spec(&row).expect("approved");
+        let question = SpecQuestion {
+            id: crate::mint_id("specq"),
+            spec_id: spec.clone(),
+            text: "Which cache?".to_string(),
+            resolution: None,
+            created_at: now,
+            resolved_at: None,
+        };
+        store.save_question(&question).expect("asked");
+        (spec, question.id)
+    }
+
+    #[test]
+    fn a_decision_is_a_persons_answer_and_takes_its_specs_approval_off_in_the_same_write() {
+        let (_dir, store) = store();
+        let (spec, question) = an_approved_spec_with_a_question(&store);
+        let decision = a_decision(&question, Some(&spec));
+        store.record_decision(&decision).expect("recorded");
+
+        let back = store
+            .decision("/proj", DecisionSource::TervinSpec, &question)
+            .expect("read")
+            .expect("one row");
+        assert_eq!(back, decision);
+        assert_eq!(back.actor, MoveActor::Person);
+        let row = store.spec(&spec).expect("read").expect("kept");
+        assert_eq!(row.status, SpecStatus::Clarifying);
+        assert_eq!(row.spec_hash, None);
+        assert_eq!(
+            store.decisions_for_spec(&spec).expect("read"),
+            vec![decision]
+        );
+    }
+
+    #[test]
+    fn a_second_decision_on_one_question_is_refused_and_takes_no_approval_off() {
+        let (_dir, store) = store();
+        let (spec, question) = an_approved_spec_with_a_question(&store);
+        let first = a_decision(&question, Some(&spec));
+        store.record_decision(&first).expect("recorded");
+        // Approved again, so a second write that took the approval off would show.
+        let mut row = store.spec(&spec).expect("read").expect("kept");
+        row.status = SpecStatus::Approved;
+        row.spec_hash = Some("ef".repeat(32));
+        store.save_spec(&row).expect("approved again");
+
+        let err = store
+            .record_decision(&a_decision(&question, Some(&spec)))
+            .expect_err("one answer per question");
+        assert!(
+            matches!(&err, WorkError::AlreadyDecided { at } if *at == first.created_at),
+            "{err:?}"
+        );
+        let row = store.spec(&spec).expect("read").expect("kept");
+        assert_eq!(row.status, SpecStatus::Approved);
+        assert_eq!(row.spec_hash, Some("ef".repeat(32)));
+        assert_eq!(store.decisions_for_spec(&spec).expect("read").len(), 1);
+    }
+
+    #[test]
+    fn a_minted_id_that_collides_is_not_reported_as_already_decided() {
+        let (_dir, store) = store();
+        let (spec, question) = an_approved_spec_with_a_question(&store);
+        let first = a_decision(&question, Some(&spec));
+        store.record_decision(&first).expect("recorded");
+        let mut other = a_decision("specq_other", None);
+        other.id = first.id.clone();
+        let err = store.record_decision(&other).expect_err("the id is taken");
+        assert!(!matches!(err, WorkError::AlreadyDecided { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn a_decision_for_another_specs_question_writes_nothing_and_takes_no_approval_off() {
+        let (_dir, store) = store();
+        let (_, question) = an_approved_spec_with_a_question(&store);
+        let other = a_spec(&store, "/proj", "other", SpecStatus::Approved);
+        let err = store
+            .record_decision(&a_decision(&question, Some(&other)))
+            .expect_err("the question is another Spec's");
+        assert!(matches!(err, WorkError::Invalid(_)), "{err:?}");
+        assert_eq!(
+            store.spec(&other).expect("read").expect("kept").status,
+            SpecStatus::Approved
+        );
+        assert!(store.decisions_for_spec(&other).expect("read").is_empty());
+    }
+
+    #[test]
+    fn a_decision_on_a_spec_that_is_gone_writes_nothing() {
+        let (_dir, store) = store();
+        let gone = SpecId::new();
+        let mut decision = a_decision("speckit:001-x#abcdef012345", Some(&gone));
+        decision.source = DecisionSource::SpeckitMarker;
+        store.record_decision(&decision).expect_err("no such Spec");
+        assert_eq!(
+            store
+                .decision(
+                    "/proj",
+                    DecisionSource::SpeckitMarker,
+                    &decision.question_ref
+                )
+                .expect("read"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_decision_outlives_its_task_and_its_spec() {
+        let (_dir, store) = store();
+        let (spec, question) = an_approved_spec_with_a_question(&store);
+        let task = a_task("TERV-1", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let mut decision = a_decision(&question, Some(&spec));
+        decision.task_id = Some(task.id.clone());
+        store.record_decision(&decision).expect("recorded");
+        assert_eq!(store.decisions_for_task(&task.id).expect("read").len(), 1);
+
+        store.delete_task(&task.id).expect("deleted");
+        store
+            .conn
+            .lock()
+            .execute("DELETE FROM specs WHERE id = ?1", [spec.as_str()])
+            .expect("the Spec deleted");
+        let kept = store
+            .decision("/proj", DecisionSource::TervinSpec, &question)
+            .expect("read")
+            .expect("kept");
+        assert_eq!((kept.spec_id, kept.task_id), (None, None));
+        assert_eq!(kept.answer, decision.answer);
+    }
+
+    #[test]
+    fn a_source_word_this_build_does_not_know_is_reported_and_never_read_as_another() {
+        let (_dir, store) = store();
+        let (spec, question) = an_approved_spec_with_a_question(&store);
+        store
+            .record_decision(&a_decision(&question, Some(&spec)))
+            .expect("recorded");
+        store
+            .conn
+            .lock()
+            .execute("UPDATE decisions SET source = 'utopia'", [])
+            .expect("a later build's word");
+        let err = store.decisions_for_spec(&spec).expect_err("unreadable");
+        assert!(
+            matches!(
+                err,
+                WorkError::Unreadable {
+                    column: "source",
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_spec_kit_answer_saved_into_its_file_is_marked_written_once() {
+        let (_dir, store) = store();
+        let mut decision = a_decision("001-x#abcdef012345", None);
+        decision.source = DecisionSource::SpeckitMarker;
+        store.record_decision(&decision).expect("recorded");
+        let at = tervin_core::now();
+        store
+            .mark_decisions_written(&[decision.id.clone()], at)
+            .expect("marked");
+        let back = store
+            .decisions_from("/proj", DecisionSource::SpeckitMarker)
+            .expect("read");
+        assert_eq!(back.len(), 1);
+        assert_eq!(
+            back[0].written_to_file_at.map(|t| rfc3339(&t)),
+            Some(rfc3339(&at))
+        );
+    }
+
+    #[test]
+    fn a_board_at_the_schema_before_the_decision_step_opens_and_gains_the_record() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let question;
+        {
+            let store = Store::open(&path).expect("a fresh board");
+            (_, question) = an_approved_spec_with_a_question(&store);
+        }
+        {
+            let conn = Connection::open(&path).expect("the file");
+            conn.execute_batch("DROP TABLE decisions;")
+                .expect("the previous shape");
+            conn.pragma_update(None, "user_version", 14)
+                .expect("stamp 14");
+        }
+        let store = Store::open(&path).expect("brought forward");
+        assert_eq!(
+            Connection::open(&path)
+                .expect("the file")
+                .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .expect("the stamp"),
+            SCHEMA_VERSION
+        );
+        assert_eq!(
+            store
+                .decision("/proj", DecisionSource::TervinSpec, &question)
+                .expect("read"),
+            None
+        );
+        let spec = store
+            .question(&question)
+            .expect("read")
+            .expect("kept")
+            .spec_id;
+        store
+            .record_decision(&a_decision(&question, Some(&spec)))
+            .expect("the record is there");
+    }
 }
 
-/// Two openers and one lock (spec 037 US9.2).
-///
-/// The app and a `tervin mcp` process open the board independently, so each test here is
-/// two real connections to one real file, and one is a real second process. The
-/// deterministic ones release a held lock only once every opener is known to be waiting
-/// on it, which is what a busy handler that reports its first call is for: a sleep before
-/// the release would let an opener that had not reached the lock yet pass for the wrong
-/// reason.
-///
-/// The step is a stand-in rather than the real fifth one, and that is the point of
-/// `migrate` taking `steps`: the claim is about the lock, and a real step cannot be
-/// counted, since SQLite refuses its `ADD COLUMN` the second time rather than running it.
 #[cfg(test)]
 mod migration_lock_tests {
     use super::*;

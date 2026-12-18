@@ -95,3 +95,9 @@ version = 14
 file = "v14.sqlite3"
 commit = "feat-remote-045"
 reason = "v13.sqlite3 opened by feat-remote-045's own Store (the first tree stamping 14: the remote_run step), then the first Task recorded on host fixture-host through Store::set_task_remote; checkpointed, WAL as v13."
+
+[[fixture]]
+version = 15
+file = "v15.sqlite3"
+commit = "feat-decisions-032"
+reason = "v14.sqlite3 opened by feat-decisions-032's own Store (the first tree stamping 15: the decisions step), then one spec-kit answer recorded through Store::record_decision; checkpointed, WAL as v14."
