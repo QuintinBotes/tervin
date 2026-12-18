@@ -623,6 +623,29 @@ describe("the command inspector", () => {
     ).toContain("does not gate this");
   });
 
+  it("says_what_a_low_git_command_does_not_protect_and_only_beside_one", async () => {
+    // Spec 054 FR-027: a Low git line keeps D19's four outcomes and no more, and the
+    // exclusions are said where that Low verdict is drawn (T017).
+    const { container } = await atACommitPrompt();
+    pressKey(paneInput(container), "e", { meta: true });
+    await waitFor(() =>
+      expect(inspected(container)).toEqual([{ program: "git", tier: "low", gate: "observed" }]),
+    );
+    const said = container.querySelector('[data-testid="inspector-git-low"]')?.textContent ?? "";
+    expect(said).toContain("ignored or untracked files");
+    expect(said).toContain("staged");
+    expect(said).toContain("stash entry");
+    expect(said).toContain("configuration");
+  });
+
+  it("says_nothing_about_git_s_low_promise_where_no_git_command_is_low", async () => {
+    vi.mocked(api.commandInspect).mockResolvedValue(SUDO_AND_PUSH_PARSE);
+    const { container } = await atAPromptTyping("sudo rm -rf /tmp/x && git push");
+    pressKey(paneInput(container), "e", { meta: true });
+    await waitFor(() => expect(inspected(container)).toHaveLength(2));
+    expect(container.querySelector('[data-testid="inspector-git-low"]')).toBeNull();
+  });
+
   it("takes_the_word_for_the_gate_from_the_assessment_rather_than_writing_it_in", async () => {
     // `enforceable` is the field that carries the distinction everywhere else in the
     // app, and the strip has to read it rather than assume it. A hard-coded "observed"

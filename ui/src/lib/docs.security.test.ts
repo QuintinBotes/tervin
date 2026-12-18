@@ -871,6 +871,19 @@ describe("SECURITY.md against the code it describes", () => {
     expect(stored).toContain("There is no key, in the Keychain or anywhere else");
   });
 
+  it("the_git_allowlist_s_promise_and_its_exclusions_are_a_known_gap", () => {
+    // Spec 054 FR-027 and FR-031, in the spec's words: what a Low git line keeps, what it
+    // does not, and the runtimes the fresh-shell sentence was observed in (T017, T031).
+    const gaps = flow(KNOWN_GAPS);
+    expect(gaps).toContain(
+      "A git command Tervin rates Low never deletes or rewrites remote history or refs",
+    );
+    expect(gaps).toContain("Tervin asks before every `git push`");
+    expect(gaps).toContain("`AUTO_MERGE`");
+    expect(gaps).toContain("It has not yet checked Muse, and does not claim it there.");
+    expect(gaps).toContain("the lookup is not atomic");
+  });
+
   it("every_known_gap_says_what_would_close_it", () => {
     const entries = KNOWN_GAPS.split("\n- ").slice(1);
     // Seven is the number the section had to reach to stop being a list nobody reads;
