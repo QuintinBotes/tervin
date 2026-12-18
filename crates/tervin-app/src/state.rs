@@ -1341,6 +1341,14 @@ pub struct AppState {
     pub ctl: Mutex<Option<crate::ctl::CtlServer>>,
 }
 
+/// Refuse to start over a database a newer Tervin wrote, having written nothing: each file
+/// is asked without being opened for writing (spec 046, US4).
+pub fn refuse_newer_databases() -> anyhow::Result<()> {
+    Store::refuse_if_newer(&tervin_core::paths::workspace_db())?;
+    tervin_work::Store::refuse_if_newer(&tervin_core::paths::board_db())?;
+    Ok(())
+}
+
 impl AppState {
     /// Build application state with the panes owned by this process.
     ///
@@ -1354,11 +1362,10 @@ impl AppState {
 
     /// Build application state, opening the local database, with a chosen supervisor.
     pub fn with_terminals(terminals: Terminals) -> anyhow::Result<Arc<Self>> {
-        // Both files asked before either is opened and before any directory is made, so a
-        // refusal of one writes nothing beside it: not the other store, not a directory
-        // (spec 046, T012). Each `open` below asks again, under its write lock.
-        Store::refuse_if_newer(&tervin_core::paths::workspace_db())?;
-        tervin_work::Store::refuse_if_newer(&tervin_core::paths::board_db())?;
+        // Before either store is opened and before any directory is made, so a refusal of
+        // one writes nothing beside it (spec 046, T012). Each `open` below asks again,
+        // under its write lock.
+        refuse_newer_databases()?;
         tervin_core::paths::ensure_dirs()?;
 
         let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);

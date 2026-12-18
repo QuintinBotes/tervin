@@ -1067,6 +1067,15 @@ pub fn run() -> anyhow::Result<()> {
         .with_target(false)
         .init();
 
+    let refused = |err: anyhow::Error| {
+        if let Some(message) = refused_database(&err) {
+            alert_before_quitting(message);
+        }
+        err
+    };
+    // Before the crash notice is taken, so a launch that stops here leaves it for the next.
+    state::refuse_newer_databases().map_err(refused)?;
+
     // Read before the hook goes in, so a panic in this launch is never taken for the last.
     let crashes = crash::dir();
     let crash_notice = crash::take_unread_notice(&crashes);
@@ -1085,15 +1094,7 @@ pub fn run() -> anyhow::Result<()> {
     // could not be used, which is the case a person can act on — see
     // `Terminals::connect`.
     let supervisor_notice = terminals.startup_notice();
-    let state = match state::AppState::with_terminals(terminals) {
-        Ok(state) => state,
-        Err(err) => {
-            if let Some(message) = refused_database(&err) {
-                alert_before_quitting(message);
-            }
-            return Err(err);
-        }
-    };
+    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
     if let Some(notice) = supervisor_notice {
         state.notice(notice);
     }

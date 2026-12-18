@@ -99,12 +99,17 @@ fn a_second_step_replaces_the_copy_rather_than_adding_one() {
         b"an earlier copy",
     )
     .unwrap();
+    // A name the person gave, which only looks like one.
+    std::fs::write(dir.path().join("work.sqlite3.before-v3.saved"), b"theirs").unwrap();
 
     drop(Store::open(&path).expect("the step runs"));
 
     assert_eq!(
         copies(dir.path()),
-        [format!("work.sqlite3.before-v{}", current())]
+        [
+            format!("work.sqlite3.before-v{}", current()),
+            "work.sqlite3.before-v3.saved".to_string()
+        ]
     );
 }
 

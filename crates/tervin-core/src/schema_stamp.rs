@@ -2,59 +2,129 @@
 //! bytes, and keep a copy of the file before a step changes it (spec 046).
 //!
 //! Both stores refuse a file a newer Tervin wrote (spec 046, US4), and the refusal is
-//! only worth anything if asking leaves the file as it was. Asking through SQLite does
-//! not: a read of a file in WAL mode takes a read mark in the `-shm`, and a connection
-//! that finds a WAL nobody holds recovers it and folds it into the file on close. So the
-//! question is answered from the bytes, before SQLite opens anything.
+//! only worth anything if asking leaves the file as it was. Asking through an ordinary
+//! SQLite connection does not: a read of a file in WAL mode takes a read mark in the
+//! `-shm`, and a connection that finds a WAL nobody holds recovers it and folds it into
+//! the file on close. So the file's own header is read through an `immutable` connection,
+//! which touches neither, and the WAL is read here from its bytes.
+//!
+//! Not with `std::fs::File` on the database itself: closing any descriptor on it drops
+//! every POSIX lock this process holds on that file, another connection's included, and
+//! SQLite's own descriptors are the ones that know to wait.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// The highest `user_version` the file at `path` or its `-wal` records, or `None` when
-/// there is no file.
+/// The `user_version` the database at `path` records, committed to the file or to its
+/// `-wal`, or `None` when there is no file. `read_header` answers `PRAGMA user_version`
+/// over the `immutable` URI it is handed, which reads the file and never its WAL.
 ///
-/// The highest rather than the committed one: a page-1 frame the newer build has not
-/// committed yet is still a newer build writing this file, and the answer only decides
-/// whether to refuse. A file that is not a SQLite database reads as 0 and is left to
-/// SQLite to name.
-pub fn stamped_version(path: &Path) -> std::io::Result<Option<i64>> {
-    let mut header = Vec::with_capacity(100);
-    match std::fs::File::open(path) {
-        Ok(file) => file.take(100).read_to_end(&mut header)?,
+/// The WAL is read first: a checkpoint writes a page into the file before the WAL lets
+/// go of it, so a stamp moving between the two while this asks is seen in one of them.
+pub fn stamped_version(
+    path: &Path,
+    read_header: impl FnOnce(&str) -> std::io::Result<i64>,
+) -> std::io::Result<Option<i64>> {
+    // SQLite opens a link's target and looks for the WAL beside that.
+    let path = match std::fs::canonicalize(path) {
+        Ok(path) => path,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    if header.len() < 100 || !header.starts_with(b"SQLite format 3\0") {
-        return Ok(Some(0));
-    }
-    let mut highest = version_in(&header);
-    let mut wal_path = PathBuf::from(path).into_os_string();
-    wal_path.push("-wal");
-    let wal = match std::fs::read(&wal_path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Some(highest)),
+    let mut wal = path.clone().into_os_string();
+    wal.push("-wal");
+    let in_wal = match std::fs::File::open(&wal) {
+        Ok(file) => committed_in_wal(std::io::BufReader::new(file))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
-    // The WAL format: a 32-byte header, then frames of a 24-byte header and one page.
-    // A frame belongs to this WAL only while its salts match the header's; the first
-    // that does not is where an earlier generation's leftovers begin.
-    if wal.len() < 32 || !matches!(be32(&wal[0..4]), 0x377f_0682 | 0x377f_0683) {
-        return Ok(Some(highest));
+    let mut uri = String::from("file:");
+    for c in path.to_string_lossy().chars() {
+        match c {
+            '%' => uri.push_str("%25"),
+            '?' => uri.push_str("%3f"),
+            '#' => uri.push_str("%23"),
+            c => uri.push(c),
+        }
     }
-    let page_size = be32(&wal[8..12]) as usize;
-    let salts = &wal[16..24];
-    let mut at = 32;
-    while page_size >= 100 && at + 24 + page_size <= wal.len() {
-        let frame = &wal[at..at + 24 + page_size];
-        if &frame[8..16] != salts {
+    uri.push_str("?immutable=1");
+    let in_file = read_header(&uri)?;
+    Ok(Some(in_wal.map_or(in_file, |v| v.max(in_file))))
+}
+
+/// The `user_version` of the last page 1 a committed transaction in this WAL wrote, read
+/// as SQLite's recovery reads it: the header and every frame checksummed, a frame
+/// counting only while its salts are the header's, and a transaction only once its
+/// commit frame is there. Anything after the first frame that fails is not in the WAL.
+fn committed_in_wal(mut wal: impl Read) -> std::io::Result<Option<i64>> {
+    let mut header = [0u8; 32];
+    if read_whole(&mut wal, &mut header)?.is_none() {
+        return Ok(None);
+    }
+    let big_endian = match be32(&header[0..4]) {
+        0x377f_0682 => false,
+        0x377f_0683 => true,
+        _ => return Ok(None),
+    };
+    let page_size = be32(&header[8..12]) as usize;
+    if be32(&header[4..8]) != 3_007_000
+        || !page_size.is_power_of_two()
+        || !(512..=65536).contains(&page_size)
+    {
+        return Ok(None);
+    }
+    let mut sum = checksum((0, 0), &header[..24], big_endian);
+    if sum != (be32(&header[24..28]), be32(&header[28..32])) {
+        return Ok(None);
+    }
+    let mut frame = vec![0u8; 24 + page_size];
+    let (mut page_one, mut committed) = (None, None);
+    while read_whole(&mut wal, &mut frame)?.is_some() {
+        if frame[8..16] != header[16..24] {
+            break;
+        }
+        sum = checksum(
+            checksum(sum, &frame[..8], big_endian),
+            &frame[24..],
+            big_endian,
+        );
+        if sum != (be32(&frame[16..20]), be32(&frame[20..24])) {
             break;
         }
         if be32(&frame[0..4]) == 1 {
-            highest = highest.max(version_in(&frame[24..]));
+            page_one = Some(version_in(&frame[24..]));
         }
-        at += 24 + page_size;
+        if be32(&frame[4..8]) != 0 {
+            committed = page_one.or(committed);
+        }
     }
-    Ok(Some(highest))
+    Ok(committed)
+}
+
+/// SQLite's WAL checksum, continued from `sum` over `bytes`, eight at a time.
+fn checksum(sum: (u32, u32), bytes: &[u8], big_endian: bool) -> (u32, u32) {
+    let word = |b: &[u8]| {
+        let b = [b[0], b[1], b[2], b[3]];
+        if big_endian {
+            u32::from_be_bytes(b)
+        } else {
+            u32::from_le_bytes(b)
+        }
+    };
+    bytes.as_chunks::<8>().0.iter().fold(sum, |(s0, s1), pair| {
+        let s0 = s0.wrapping_add(word(&pair[..4])).wrapping_add(s1);
+        let s1 = s1.wrapping_add(word(&pair[4..])).wrapping_add(s0);
+        (s0, s1)
+    })
+}
+
+/// Fill `buf`, or `None` at a clean or a torn end.
+fn read_whole(from: &mut impl Read, buf: &mut [u8]) -> std::io::Result<Option<()>> {
+    match from.read_exact(buf) {
+        Ok(()) => Ok(Some(())),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Keep one copy of the database at `path` beside it, as `<file>.before-v<version>`,
@@ -99,11 +169,17 @@ pub fn keep_one_copy(
         ));
     }
     // Best effort: an earlier copy that will not go is left beside this one, which loses
-    // nothing, and the step's own copy is already in place.
+    // nothing, and the step's own copy is already in place. Only a name this function
+    // gives, so a file the person named `<file>.before-v3.saved` is theirs and stays.
     let parent = copy.parent().filter(|p| !p.as_os_str().is_empty());
     let entries = std::fs::read_dir(parent.unwrap_or(Path::new(".")));
     for entry in entries.into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().starts_with(&prefix) && entry.path() != copy {
+        let name = entry.file_name();
+        let earlier = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(&prefix))
+            .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+        if earlier && Some(name.as_os_str()) != copy.file_name() {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -123,12 +199,47 @@ fn be32(bytes: &[u8]) -> u32 {
 mod tests {
     use super::*;
 
+    /// A WAL holding one page-1 frame stamped `version`, committed or not, its checksums
+    /// as SQLite writes them unless `torn`.
+    fn wal(version: i32, commit: bool, torn: bool) -> Vec<u8> {
+        let page_size = 512usize;
+        let mut header = Vec::new();
+        for word in [0x377f_0682u32, 3_007_000, page_size as u32, 0, 7, 9] {
+            header.extend_from_slice(&word.to_be_bytes());
+        }
+        let sum = checksum((0, 0), &header, false);
+        header.extend_from_slice(&sum.0.to_be_bytes());
+        header.extend_from_slice(&sum.1.to_be_bytes());
+        let mut page = vec![0u8; page_size];
+        page[60..64].copy_from_slice(&version.to_be_bytes());
+        let mut frame = Vec::new();
+        frame.extend_from_slice(&1u32.to_be_bytes());
+        frame.extend_from_slice(&u32::from(commit).to_be_bytes());
+        frame.extend_from_slice(&header[16..24]);
+        let sum = checksum(checksum(sum, &frame[..8], false), &page, false);
+        frame.extend_from_slice(&sum.0.to_be_bytes());
+        frame.extend_from_slice(&sum.1.to_be_bytes());
+        if torn {
+            page[0] ^= 1;
+        }
+        [header, frame, page].concat()
+    }
+
     #[test]
-    fn no_file_is_no_stamp_and_a_file_that_is_not_sqlite_is_zero() {
+    fn only_a_committed_frame_that_checksums_counts() {
+        assert_eq!(
+            committed_in_wal(&wal(99, true, false)[..]).unwrap(),
+            Some(99)
+        );
+        assert_eq!(committed_in_wal(&wal(99, false, false)[..]).unwrap(), None);
+        assert_eq!(committed_in_wal(&wal(99, true, true)[..]).unwrap(), None);
+        assert_eq!(committed_in_wal(&b"not a wal"[..]).unwrap(), None);
+    }
+
+    #[test]
+    fn no_file_is_no_stamp() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("db");
-        assert_eq!(stamped_version(&path).unwrap(), None);
-        std::fs::write(&path, b"not a database").unwrap();
-        assert_eq!(stamped_version(&path).unwrap(), Some(0));
+        let asked = stamped_version(&dir.path().join("db"), |_| panic!("nothing to ask"));
+        assert_eq!(asked.unwrap(), None);
     }
 }

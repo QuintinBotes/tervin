@@ -889,11 +889,19 @@ impl Store {
         Self::refuse_a_stamp(Self::schema_version(conn)?, path)
     }
 
-    /// Refuse the file at `path` if a newer build wrote it, read from its bytes and its
-    /// WAL's before SQLite opens it, so asking leaves every byte as it was (spec 046,
-    /// US4). Nothing at `path` is nothing to refuse.
+    /// Refuse the file at `path` if a newer build wrote it, asked so that every byte, its
+    /// WAL's and `-shm`'s included, stays as it was (spec 046, US4). Nothing at `path` is
+    /// nothing to refuse.
     pub fn refuse_if_newer(path: &Path) -> Result<()> {
-        match tervin_core::schema_stamp::stamped_version(path)? {
+        let header = |uri: &str| {
+            Connection::open_with_flags(
+                uri,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+            )
+            .and_then(|conn| conn.pragma_query_value(None, "user_version", |row| row.get(0)))
+            .map_err(std::io::Error::other)
+        };
+        match tervin_core::schema_stamp::stamped_version(path, header)? {
             Some(found) => Self::refuse_a_stamp(found, Some(path)),
             None => Ok(()),
         }
@@ -909,7 +917,8 @@ impl Store {
                  records schema version {found}, and this build reads version \
                  {SCHEMA_VERSION}. Opening it would risk destroying work this build \
                  cannot see, so nothing was written to it. Update Tervin to the version \
-                 that wrote it, or move {} aside to start a new board.",
+                 that wrote it, or quit Tervin and move {} aside, with its -wal and -shm files \
+                 if they are there, to start a new board.",
                 path.display()
             ),
             None => format!(
@@ -6662,8 +6671,9 @@ mod tests {
         use rusqlite::config::DbConfig;
         // Both ways a newer build leaves a WAL: still running, and gone without the
         // checkpoint a clean close makes. Either way the frames, the stamp among them,
-        // are the newer build's, and folding them into the file is a write.
-        for live in [true, false] {
+        // are the newer build's, and folding them into the file is a write. And through a
+        // link, because SQLite opens the target and finds the WAL beside that.
+        for (live, linked) in [(true, false), (false, false), (false, true)] {
             let dir = TempDir::new().expect("a temporary directory");
             let path = dir.path().join("work.sqlite3");
             drop(Store::open(&path).expect("a board"));
@@ -6675,6 +6685,14 @@ mod tests {
                 .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
                 .expect("stamp it from the future");
             let writer = live.then_some(writer);
+            let links = TempDir::new().expect("a temporary directory");
+            let opened = if linked {
+                let link = links.path().join("linked");
+                std::os::unix::fs::symlink(&path, &link).expect("a link");
+                link
+            } else {
+                path.clone()
+            };
             let before = every_file_in(dir.path());
             assert!(
                 before.contains_key("work.sqlite3-wal") && before.contains_key("work.sqlite3-shm"),
@@ -6682,14 +6700,14 @@ mod tests {
             );
 
             assert!(
-                matches!(Store::open(&path), Err(WorkError::FutureSchema { .. })),
+                matches!(Store::open(&opened), Err(WorkError::FutureSchema { .. })),
                 "a board from a newer build was not refused"
             );
 
             assert_eq!(
                 before,
                 every_file_in(dir.path()),
-                "the refusal changed the files (writer live: {live})"
+                "the refusal changed the files (writer live: {live}, through a link: {linked})"
             );
             drop(writer);
         }
