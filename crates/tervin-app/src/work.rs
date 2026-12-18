@@ -64,6 +64,13 @@
 //! [`stack_status`] and [`stack_doctor`] take nothing; they run `stack-graph status` on that
 //! root and `stack-doctor` on the Claude config directory of Tervin's own environment.
 //!
+//! [`remote_reconnect`], [`remote_fetch`] and [`remote_resume`] (spec 045) take a Task id of
+//! the open project's board, never a path or a host: the alias, the host's repository,
+//! worktree and session are the ones the launch recorded on that Task, and the local
+//! worktree [`remote_fetch`] cuts goes under `worktrees_dir()`. [`remote_disconnect_settings`]
+//! takes nothing, and [`remote_disconnect_setting_save`] an alias `ssh` would accept and one
+//! of the two choices that are built.
+//!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
 //! commands are; it returns no text read from a row.
@@ -8185,21 +8192,23 @@ pub async fn isolation_defaults_save(
 /// What each host's run does while no one is attached, for the hosts with a saved choice;
 /// every other host waits (spec 045, `remote.rs`).
 #[tauri::command]
-pub fn remote_disconnect_settings(
+pub async fn remote_disconnect_settings(
     state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
-) -> std::collections::BTreeMap<String, crate::remote::Disconnect> {
-    crate::remote::disconnect_settings(&state.store)
+) -> Result<std::collections::BTreeMap<String, crate::remote::Disconnect>> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::remote::disconnect_settings(&state.store))).await
 }
 
 /// Save what `alias`'s runs do while no one is attached. Deny-only is refused with its reason;
 /// a launch already on the host keeps the setting it was launched with.
 #[tauri::command]
-pub fn remote_disconnect_setting_save(
+pub async fn remote_disconnect_setting_save(
     state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
     alias: String,
     setting: crate::remote::Disconnect,
 ) -> Result<()> {
-    crate::remote::save_disconnect(&state.store, &alias, setting)
+    let state = state.inner().clone();
+    blocking(move || crate::remote::save_disconnect(&state.store, &alias, setting)).await
 }
 
 /// Fetch a run's branch from its host into a worktree here (spec 045, `remote.rs`), and list
@@ -9093,13 +9102,14 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            59,
+            64,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, pr_compose, four pull request commands, the nine \
-             Orbit commands and the six partner and stack commands"
+             Orbit commands, the six partner and stack commands and the five remote \
+             commands"
         );
 
         let missing: Vec<&String> = commands
