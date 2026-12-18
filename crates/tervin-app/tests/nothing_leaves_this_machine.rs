@@ -447,6 +447,8 @@ const OUTBOUND: &[Site] = &[
                   partner reads in the worktree; the sheet names all three. The wrapper \
                   appends one line per run to `<config>/stack/partner-ledger.jsonl`. \
                   Tervin's own process opens no connection.",
+    },
+    Site {
         path: "crates/tervin-app/src/scf.rs",
         constructs: &["reqwest", "locate(\"scf-cli\")", "locate(\"forge-cli\")"],
         reaches: "the SCF server the person named in Settings, Integrations (HTTPS, or HTTP \
