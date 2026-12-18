@@ -5613,8 +5613,14 @@ fn a_browser_read_waits_for_a_person_and_is_refused_without_one() {
     );
     let theirs = b.status_as(&request_id, "thr_read_wait");
     assert!(theirs["attached"].is_null(), "{theirs}");
-    // Every row names who held the token and the site, and none the page's words.
-    let rows = rows_for(&ws, &format!("browser-read screenshot at {site}"));
+    // Every row names who held the token and the site, and none the page's words. The refusal's
+    // row is written as the request leaves the pending set, just after its state says expired.
+    let action = format!("browser-read screenshot at {site}");
+    let deadline = Instant::now() + TIMEOUT;
+    while rows_for(&ws, &action).len() < 3 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let rows = rows_for(&ws, &action);
     assert_eq!(
         rows.first().map(|r| r.1.as_str()),
         Some("requested"),
