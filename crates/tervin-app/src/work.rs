@@ -4629,22 +4629,17 @@ fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Resul
 
 /// The row plus what it is judged by.
 fn card(board: &Board, task: Task) -> Result<TaskCard> {
-    let criteria = board
-        .criteria(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let tokens = board
-        .token_use(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?
-        .unwrap_or_default();
-    let waits_on = board
-        .waits_on(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let gates = board
-        .task_gates(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let issue = board
-        .issue(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    read_card(board, task).map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// [`card`], with the store's error kept, so a list can tell one unreadable card from a
+/// board it cannot read (#763).
+fn read_card(board: &Board, task: Task) -> std::result::Result<TaskCard, tervin_work::WorkError> {
+    let criteria = board.criteria(&task.id)?;
+    let tokens = board.token_use(&task.id)?.unwrap_or_default();
+    let waits_on = board.waits_on(&task.id)?;
+    let gates = board.task_gates(&task.id)?;
+    let issue = board.issue(&task.id)?;
     Ok(TaskCard {
         issue,
         gates_running: crate::gates::is_running(&task.id),
@@ -4858,10 +4853,25 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // and a board that asked the *host* per card would make one call per card on every
     // open of the surface the window opens on.
     let mut out = Vec::with_capacity(tasks.len());
+    let mut skipped = None;
     for task in tasks {
-        out.push(card(board, task)?);
+        match read_card(board, task) {
+            Ok(card) => out.push(card),
+            // A value a newer build or a hand wrote costs that card, left as stored, and not
+            // the whole board (#763).
+            Err(err @ tervin_work::WorkError::Unreadable { .. }) => {
+                tracing::warn!("a card on this board was not drawn: {err}");
+                skipped.get_or_insert(err);
+            }
+            Err(err) => return Err(CommandError::new("board_unreadable", err)),
+        }
     }
-    Ok(out)
+    // Nothing drawn because nothing could be read is not an empty board, and drawing it as
+    // one would tell the person they have no work.
+    match skipped {
+        Some(err) if out.is_empty() => Err(CommandError::new("board_unreadable", err)),
+        _ => Ok(out),
+    }
 }
 
 /// File a new card on this project's board.
