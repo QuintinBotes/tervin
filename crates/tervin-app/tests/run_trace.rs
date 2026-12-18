@@ -48,7 +48,7 @@ impl Fixture {
         for b in [&block, &same_thread_block, &other_block] {
             store.upsert_block(b).unwrap();
         }
-        let old = tervin_core::now() - chrono::Duration::days(90);
+        let old = tervin_core::now() - jiff::SignedDuration::from_hours(24 * 90);
         let mut event = TervinEvent::new(
             AgentIdentity::tervin(),
             "selected event before the run",

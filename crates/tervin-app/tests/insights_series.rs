@@ -14,6 +14,7 @@
 //! decides: the window, the refusal, a member failing alone, what text leaves, and that the
 //! MCP server does not offer it.
 
+use jiff::SignedDuration;
 use serde_json::json;
 use tervin_app::work::{
     self, InsightsSeries, Member, GATES_UNREAD, REFUSED_WINDOW, VERDICTS_UNREAD,
@@ -111,9 +112,7 @@ impl Fixture {
 }
 
 fn at(rfc3339: &str) -> Timestamp {
-    chrono::DateTime::parse_from_rfc3339(rfc3339)
-        .expect("a fixed instant")
-        .with_timezone(&chrono::Utc)
+    Timestamp::parse_rfc3339(rfc3339).expect("a fixed instant")
 }
 
 fn read(fixture: &Fixture, since: &str, now: Timestamp) -> InsightsSeries {
@@ -160,7 +159,7 @@ fn the_specs_figures_come_through_the_commands_own_path() {
         fixture.gate(
             &task,
             inside,
-            Some(inside + chrono::Duration::milliseconds(wait)),
+            Some(inside + SignedDuration::from_millis(wait)),
             "review",
         );
     }
@@ -244,7 +243,7 @@ fn a_30_day_window_across_a_daylight_saving_change_is_accepted() {
     let since = "2026-10-17T00:00:00+02:00";
     assert_eq!(
         now - at(since),
-        chrono::Duration::hours(721) - chrono::Duration::milliseconds(1)
+        SignedDuration::from_hours(721) - SignedDuration::from_millis(1)
     );
     read(&fixture, since, now);
 }
@@ -289,7 +288,7 @@ fn nothing_returned_carries_stored_text_on_success_or_failure() {
     fixture.gate(
         &mine,
         inside,
-        Some(inside + chrono::Duration::seconds(5)),
+        Some(inside + SignedDuration::from_secs(5)),
         SENTINEL,
     );
     fixture.sql(&format!(

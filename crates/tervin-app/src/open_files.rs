@@ -599,7 +599,7 @@ pub fn spawn(
                 path: change.path.display().to_string(),
                 state: change.state,
                 bytes: change.bytes,
-                ts: chrono::Utc::now().to_rfc3339(),
+                ts: tervin_core::now().to_rfc3339(),
             });
         }
     });

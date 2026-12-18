@@ -215,7 +215,7 @@ pub fn read_cargo(cargo: &Located, root: &Path, max_bytes: u64) -> Result<CodeMa
                 .unwrap_or_else(|| "cargo was not found.".to_string()))
         }
     };
-    let read_at = chrono::Utc::now().to_rfc3339();
+    let read_at = tervin_core::now().to_rfc3339();
     let (status, stdout) = match binaries::run_bounded(
         &mut cargo_command(&program, root)?,
         CARGO_TIMEOUT,
@@ -378,7 +378,7 @@ fn empty_map(source: CodeMapSource, root: &Path, cannot_tell: &str) -> CodeMap {
     CodeMap {
         source,
         root: root.display().to_string(),
-        read_at: chrono::Utc::now().to_rfc3339(),
+        read_at: tervin_core::now().to_rfc3339(),
         origin: Origin::default(),
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -622,7 +622,8 @@ pub fn read_graph_file(root: &Path, max_bytes: u64) -> Result<CodeMap, String> {
         modified_at: meta
             .modified()
             .ok()
-            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()),
+            .and_then(|t| jiff::Timestamp::try_from(t).ok())
+            .map(|t| tervin_core::Timestamp::from(t).to_rfc3339()),
     };
 
     // A node's file, or `None` for a node in no repository file.

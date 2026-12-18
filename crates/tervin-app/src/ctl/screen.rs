@@ -39,7 +39,7 @@ pub struct Screen {
 struct Attached {
     screen: Screen,
     at: Instant,
-    at_wall: chrono::DateTime<chrono::Utc>,
+    at_wall: tervin_core::Timestamp,
 }
 
 /// The attaches waiting for their read, one per pane.
@@ -58,7 +58,7 @@ impl Screens {
             Attached {
                 screen,
                 at: Instant::now(),
-                at_wall: chrono::Utc::now(),
+                at_wall: tervin_core::now(),
             },
         );
     }

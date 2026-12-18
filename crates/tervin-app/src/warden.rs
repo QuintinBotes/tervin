@@ -304,7 +304,7 @@ fn read_summary(root: &Path, block: &block_engine::model::Block) -> Option<Pipel
             .map(|step| TraceStepRow {
                 duration_ms: step
                     .ended
-                    .map(|ended| (ended - step.started).num_milliseconds()),
+                    .map(|ended| (ended - step.started).as_millis() as i64),
                 name: step.name,
                 argv: step.argv,
                 exit: step.exit,

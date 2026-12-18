@@ -9,7 +9,6 @@
 //! another allocator on the same database. Task 12 composes this with its launch;
 //! pass the result to `LaunchConfig::with_port` after applying the profile environment.
 
-use chrono::Utc;
 use std::ops::RangeInclusive;
 use tervin_work::{Store, TaskId, WorkError};
 
@@ -22,7 +21,7 @@ pub const TASK_PORT_RANGE: RangeInclusive<u16> = 49152..=65535;
 /// Record a Task's allocation before any agent receives it. This is blocking SQLite
 /// work; an async launch caller must run it on its blocking worker.
 pub fn allocate(board: &Store, task_id: &TaskId) -> Result<u16, WorkError> {
-    board.allocate_task_port(task_id, TASK_PORT_RANGE, Utc::now())
+    board.allocate_task_port(task_id, TASK_PORT_RANGE, tervin_core::now())
 }
 
 /// The allocation's ownership is observed with its write, so a refused runtime
@@ -32,7 +31,7 @@ pub fn allocate_for_launch(
     task_id: &TaskId,
     thread_id: &tervin_core::ThreadId,
 ) -> Result<(u16, bool), WorkError> {
-    board.allocate_task_launch_port(task_id, thread_id, TASK_PORT_RANGE, Utc::now())
+    board.allocate_task_launch_port(task_id, thread_id, TASK_PORT_RANGE, tervin_core::now())
 }
 
 #[cfg(test)]
@@ -48,7 +47,7 @@ mod tests {
                 plan_id: None,
                 key_prefix: "PORT",
                 actor: &MoveActor::Person,
-                at: Utc::now(),
+                at: tervin_core::now(),
                 cards: &[NewCard {
                     title: "Run a server".into(),
                     body: "Use the allocated port".into(),
@@ -140,7 +139,7 @@ mod tests {
         let board = Store::open_in_memory().unwrap();
         let owner = card(&board, "/first-project");
         let port = allocate(&board, &owner.id).unwrap();
-        board.archive_task(&owner.id, Utc::now()).unwrap();
+        board.archive_task(&owner.id, tervin_core::now()).unwrap();
         let archived = board.task(&owner.id).unwrap().unwrap();
         assert!(archived.archived_at.is_some(), "fixture must be archived");
         assert_eq!(archived.port, Some(port), "archive released its number");
@@ -193,15 +192,15 @@ mod tests {
         // Task, without filing the entire production range merely to fill it.
         let range = 60000..=60001;
         let a = board
-            .allocate_task_port(&first.id, range.clone(), Utc::now())
+            .allocate_task_port(&first.id, range.clone(), tervin_core::now())
             .unwrap();
         let b = board
-            .allocate_task_port(&second.id, range.clone(), Utc::now())
+            .allocate_task_port(&second.id, range.clone(), tervin_core::now())
             .unwrap();
         assert_eq!((a, b), (60000, 60001), "fixture must fill both endpoints");
         let before = board.tasks(&tervin_work::TaskFilter::default()).unwrap();
         let error = board
-            .allocate_task_port(&refused.id, range.clone(), Utc::now())
+            .allocate_task_port(&refused.id, range.clone(), tervin_core::now())
             .unwrap_err();
         assert!(
             matches!(
@@ -220,7 +219,7 @@ mod tests {
         );
         assert_eq!(
             board
-                .allocate_task_port(&first.id, range.clone(), Utc::now())
+                .allocate_task_port(&first.id, range.clone(), tervin_core::now())
                 .unwrap(),
             a,
             "an existing owner must still be able to retry a full range"
@@ -228,7 +227,7 @@ mod tests {
         board.delete_task(&first.id).unwrap();
         assert_eq!(
             board
-                .allocate_task_port(&refused.id, range, Utc::now())
+                .allocate_task_port(&refused.id, range, tervin_core::now())
                 .unwrap(),
             a,
             "a released number in a formerly full range must be reusable"
@@ -246,7 +245,7 @@ mod tests {
         // Zero means let the OS choose, and a reversed range has no candidate.
         for range in [0..=1, RangeInclusive::new(60001, 60000)] {
             assert!(matches!(
-                board.allocate_task_port(&task.id, range, Utc::now()),
+                board.allocate_task_port(&task.id, range, tervin_core::now()),
                 Err(WorkError::Invalid(_))
             ));
         }
@@ -269,10 +268,10 @@ mod tests {
                     body: Some("Changed body".into()),
                     ..Default::default()
                 },
-                Utc::now(),
+                tervin_core::now(),
             )
             .unwrap();
-        board.archive_task(&task.id, Utc::now()).unwrap();
+        board.archive_task(&task.id, tervin_core::now()).unwrap();
         let mut expected = board.task(&task.id).unwrap().unwrap();
         assert_ne!(
             expected.body, task.body,
@@ -301,7 +300,7 @@ mod tests {
         let second = card(&board, "/project");
         let a = allocate(&board, &first.id).unwrap();
         let b = allocate(&board, &second.id).unwrap();
-        board.archive_task(&first.id, Utc::now()).unwrap();
+        board.archive_task(&first.id, tervin_core::now()).unwrap();
         drop(board);
         let reopened = Store::open(&path).unwrap();
         assert_eq!(

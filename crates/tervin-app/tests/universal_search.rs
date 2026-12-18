@@ -822,8 +822,8 @@ fn a_date_filter_narrows_commits_by_the_date_they_were_made() {
     let store = Store::open_in_memory().expect("no store");
     let files = indexed(&repo.path());
 
-    let future = tervin_core::now() + chrono::Duration::days(1);
-    let past = tervin_core::now() - chrono::Duration::days(1);
+    let future = tervin_core::now() + jiff::SignedDuration::from_hours(24);
+    let past = tervin_core::now() - jiff::SignedDuration::from_hours(24);
 
     let recent = ask_with(
         &store,

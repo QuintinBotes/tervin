@@ -75,7 +75,7 @@ impl Fixture {
                     "name": name, "colour": "#4ade80", "glyph": "custom", "defaultMode": "single_agent", "tools": ["read"], "skills": [], "permission": "as_rules"
                 }))
                 .unwrap(),
-                chrono::Utc::now(),
+                tervin_core::now(),
             )
             .unwrap()
             .role
@@ -240,7 +240,7 @@ fn a_task_that_ended_is_not_an_overlap_and_a_checkout_git_cannot_read_is_named()
             TaskStatus::Cancelled,
             &MoveActor::Person,
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     assert!(f.overlap().rows.is_empty());
@@ -370,7 +370,7 @@ fn a_lane_per_live_task_branch_is_labelled_key_role_on_runtime() {
             TaskStatus::Cancelled,
             &MoveActor::Person,
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     f.seen
