@@ -665,8 +665,10 @@ mod tests {
     #[tokio::test]
     async fn every_discovery_says_when_it_was_checked_and_which_of_three_answers_it_is() {
         use crate::runtime::Presence;
+        use tervin_core::Timestamp;
+
         // `checked_at` is written to the second, so the lower bound is too.
-        let before = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 0).unwrap();
+        let before = Timestamp::from_timestamp(tervin_core::now().timestamp(), 0).unwrap();
         let mut rows = RuntimeRegistry::new(None).discover_all().await;
         let missing = discover_generic(GenericAgent {
             runtime_id: "missing-agent",
@@ -676,20 +678,18 @@ mod tests {
         })
         .await;
         rows.push(missing.clone());
-        let after = chrono::Utc::now();
+        let after = tervin_core::now();
         for row in &rows {
-            let at = chrono::DateTime::parse_from_rfc3339(&row.checked_at)
-                .unwrap_or_else(|e| {
-                    panic!(
-                        "{}: {:?} is not RFC 3339: {e}",
-                        row.runtime_id, row.checked_at
-                    )
-                })
-                .with_timezone(&chrono::Utc);
+            let at = Timestamp::parse_rfc3339(&row.checked_at).unwrap_or_else(|e| {
+                panic!(
+                    "{}: {:?} is not RFC 3339: {e}",
+                    row.runtime_id, row.checked_at
+                )
+            });
             assert!(row.checked_at.ends_with('Z'), "{}: not UTC", row.runtime_id);
             assert!(
                 before <= at && at <= after,
-                "{}: checked at {at}, outside the pass from {before} to {after}",
+                "{}: checked at {at:?}, outside the pass from {before:?} to {after:?}",
                 row.runtime_id
             );
             // A binary's path is a resolved one; an endpoint's is the address it named.

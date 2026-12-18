@@ -814,7 +814,7 @@ fn open_log_at(path: &Path) -> std::io::Result<std::fs::File> {
 /// a subscriber — it is dispatched before anything in `lib.rs` runs — and a line that
 /// went nowhere would be worse than no line.
 fn note(message: &str) {
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let stamp = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{stamp} tervin-daemon: {message}");
     let _ = stderr.flush();

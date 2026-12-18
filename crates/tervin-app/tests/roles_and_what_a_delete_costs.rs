@@ -222,7 +222,7 @@ fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
     .expect("a new Role")
     .role;
 
-    let later = first.created_at + chrono::Duration::hours(3);
+    let later = first.created_at + jiff::SignedDuration::from_hours(3);
     let edited = work::save_role(
         &f.board,
         &project,

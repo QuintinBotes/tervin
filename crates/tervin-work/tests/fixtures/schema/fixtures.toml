@@ -93,5 +93,11 @@ reason = "v12.sqlite3 opened by feat-forge-023's own Store (the first tree stamp
 [[fixture]]
 version = 14
 file = "v14.sqlite3"
+commit = "feat-remote-045"
+reason = "v13.sqlite3 opened by feat-remote-045's own Store (the first tree stamping 14: the remote_run step), then the first Task recorded on host fixture-host through Store::set_task_remote; checkpointed, WAL as v13."
+
+[[fixture]]
+version = 15
+file = "v15.sqlite3"
 commit = "feat-routing-002"
-reason = "v13.sqlite3 opened by feat-routing-002's own Store (the first tree stamping 14: the routes step), then one rated window route on the first Task saved through Store::record_route; checkpointed, WAL as v13."
+reason = "v14.sqlite3 opened by feat-routing-002's own Store (the first tree stamping 15: the routes step), then one rated window route on the first Task saved through Store::record_route; checkpointed, WAL as v14."

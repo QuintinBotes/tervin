@@ -364,16 +364,16 @@ fn an_observation_carries_when_it_was_taken_and_on_which_daemon() {
         &scratch_dir,
     )
     .unwrap();
-    let before = chrono::Utc::now();
+    let before = tervin_core::now();
     let observation = isolation::observe(&plan, &scratch_dir, deadline());
-    let after = chrono::Utc::now();
+    let after = tervin_core::now();
     assert_eq!(observation.level, CapabilityLevel::Supported);
     assert!(
         before <= observation.observed_at && observation.observed_at <= after,
         "{observation:?}"
     );
     // A container run takes time: the moment is when the check returned, not when asked.
-    assert!(observation.observed_at - before > chrono::Duration::milliseconds(50));
+    assert!(observation.observed_at - before > jiff::SignedDuration::from_millis(50));
     assert_eq!(observation.check, "observe");
     assert_eq!(observation.tier, Isolation::Container);
     assert_eq!(observation.image_id, image.digest);
@@ -506,7 +506,7 @@ async fn arming_a_launch_guard_records_the_clients_identity_before_it_returns() 
         branch: "task/t-1".into(),
         port: None,
         owner_pid: std::process::id(),
-        written_at: chrono::Utc::now(),
+        written_at: tervin_core::now(),
         outcome: None,
         error_code: None,
         cleaned_at: None,
@@ -652,7 +652,7 @@ async fn container_acp_launch_of(
             branch: "task/t-1".into(),
             port: None,
             owner_pid: std::process::id(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome: None,
             error_code: None,
             cleaned_at: None,
@@ -802,7 +802,7 @@ async fn a_client_that_exits_mid_session_is_reported_as_the_docker_client_and_ne
             branch: "task/t-1".into(),
             port: None,
             owner_pid: std::process::id(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome: None,
             error_code: None,
             cleaned_at: None,
@@ -935,7 +935,7 @@ async fn two_codex_turns() -> (tempfile::TempDir, std::path::PathBuf, String) {
             branch: "task/t-1".into(),
             port: None,
             owner_pid: std::process::id(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome: None,
             error_code: None,
             cleaned_at: None,
@@ -1047,7 +1047,7 @@ async fn an_app_server_that_fails_to_initialise_and_cannot_be_confirmed_stopped_
             branch: "task/t-1".into(),
             port: None,
             owner_pid: std::process::id(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome: None,
             error_code: None,
             cleaned_at: None,
@@ -1133,7 +1133,7 @@ async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_contain
             branch: "task/t-1".into(),
             port: None,
             owner_pid: std::process::id(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome: None,
             error_code: None,
             cleaned_at: None,

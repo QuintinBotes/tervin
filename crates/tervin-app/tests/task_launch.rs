@@ -491,10 +491,10 @@ fn launch_completion_keeps_a_body_edit_and_archive_that_arrive_during_start() {
                         body: Some("concurrent edit".into()),
                         ..Default::default()
                     },
-                    chrono::Utc::now(),
+                    tervin_core::now(),
                 )
                 .unwrap();
-            f.board.archive_task(&id, chrono::Utc::now()).unwrap();
+            f.board.archive_task(&id, tervin_core::now()).unwrap();
             Ok(())
         },
     )
@@ -552,7 +552,7 @@ fn a_stale_task_cannot_start_and_an_unmet_tier_says_what_the_probe_observed() {
                 body: Some("edited after preview".into()),
                 ..Default::default()
             },
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     let result = attempt_launch(
@@ -577,7 +577,7 @@ fn approved_spec_in(
     execution_mode: tervin_work::ExecutionMode,
 ) -> tervin_core::SpecId {
     let hash = block_engine::run::spec_hash("the document the user approved");
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let spec = tervin_work::Spec {
         id: tervin_core::SpecId::new(),
         project_root: f.root().display().to_string(),
@@ -615,7 +615,7 @@ fn open_plan_gate(f: &Fixture, spec: &tervin_core::SpecId) {
             thread_id: None,
             summary: "Approve this task list".into(),
             deadline_kind: tervin_work::DeadlineKind::NothingWaiting,
-            requested_at: chrono::Utc::now(),
+            requested_at: tervin_core::now(),
             answered_at: None,
             answer: None,
         })
@@ -904,7 +904,7 @@ fn the_planners_own_task_is_not_held_by_the_gate_it_opened() {
             tervin_work::TaskStatus::Blocked,
             &tervin_work::MoveActor::Person,
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     let mut task = f.board.task(&id).unwrap().unwrap();
@@ -999,7 +999,7 @@ fn a_plan_proposed_under_a_single_agent_spec_opens_nothing() {
 
 /// A Role of this project with these kinds and these handoff rule lines.
 fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]) -> String {
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let role = tervin_work::Role {
         id: tervin_core::RoleId::new(),
         project_root: f.root().display().to_string(),
@@ -1232,7 +1232,7 @@ fn an_approval_withdrawn_after_preview_prevents_the_runtime_from_starting() {
     let spec = approved_spec(&f, &draft);
     let prepared = f.preview(&draft);
     f.board
-        .invalidate_approval(&spec, chrono::Utc::now())
+        .invalidate_approval(&spec, tervin_core::now())
         .unwrap();
     let result = attempt_launch(
         &f.board,
@@ -1277,7 +1277,7 @@ fn a_duplicate_launch_never_calls_the_runtime_twice() {
             tervin_work::TaskStatus::ReadyForAgent,
             &tervin_work::MoveActor::Person,
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     assert!(
@@ -2391,9 +2391,7 @@ fn the_observation_time_is_when_the_check_returned_not_when_the_preview_was_draw
         return;
     }
     let f = Fixture::new();
-    let observed_at = chrono::DateTime::parse_from_rfc3339("2026-11-16T10:02:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let observed_at = tervin_core::Timestamp::parse_rfc3339("2026-11-16T10:02:00Z").unwrap();
     let probe = ready_probe();
     let observation = |agent: &str| Observation {
         level: CapabilityLevel::Supported,
@@ -3088,7 +3086,7 @@ fn role_in_root(
             permission: tervin_core::PermissionLevel::AsRules,
             skills: Vec::new(),
         },
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap();
     saved.role.id.to_string()
@@ -3193,7 +3191,7 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
         &f.board,
         f.root().to_str().unwrap(),
         &renamed,
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap();
     let snapshot = attempt.role.expect("launched under a Role");

@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use block_engine::Store;
+use jiff::SignedDuration;
 use parking_lot::Mutex;
 use rules_engine::{
     ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope, Decision, Subject,
@@ -354,7 +355,7 @@ pub(super) fn evaluate_as(
                 let lifetime = deps.asks.lifetime;
                 let until = tokio::time::Instant::now() + lifetime;
                 let expires_at = tervin_core::now()
-                    + chrono::Duration::from_std(lifetime).unwrap_or(chrono::Duration::MAX);
+                    + SignedDuration::try_from(lifetime).unwrap_or(SignedDuration::MAX);
                 // An approval from the window runs this line, exactly, once: no grant is made for a
                 // name any caller can give itself, and no edit can turn it into another line.
                 request.once_only = true;
@@ -793,7 +794,7 @@ mod tests {
     }
 
     fn later() -> Timestamp {
-        tervin_core::now() + chrono::Duration::minutes(5)
+        tervin_core::now() + SignedDuration::from_mins(5)
     }
 
     fn word(deps: &CtlDeps, id: &str) -> Value {
@@ -1006,7 +1007,7 @@ mod tests {
     #[test]
     fn an_approval_after_the_wall_clock_deadline_runs_nothing() {
         let (deps, writes) = deps("/work/a", false);
-        let past = tervin_core::now() - chrono::Duration::seconds(1);
+        let past = tervin_core::now() - SignedDuration::from_secs(1);
         deps.asks.open("r1", "pwd", None, past).unwrap();
         answered(
             &deps,

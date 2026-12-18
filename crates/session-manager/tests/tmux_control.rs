@@ -82,6 +82,7 @@ impl TestServer {
             socket: Some(self.socket.clone()),
             config: Some(PathBuf::from("/dev/null")),
             binary: Some(self.binary.clone()),
+            ..Attach::default()
         }
     }
 }
@@ -374,4 +375,182 @@ fn attaching_to_a_session_that_does_not_exist_fails_with_tmuxs_own_sentence() {
         text.contains("no-such-session") || text.contains("can't find") || text.contains("ended"),
         "the error carries something a user can act on: {text}"
     );
+}
+
+/// Spec 045 rests on tmux keeping a dead pane and its status (FR-002), on versions nobody
+/// had measured. The version is printed so the run that passes records which one it was.
+#[test]
+fn remain_on_exit_keeps_a_dead_pane_and_tmux_reports_its_status() {
+    let Some(server) = TestServer::start("dead") else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    let version = server.tmux().arg("-V").output().unwrap();
+    eprintln!(
+        "measured on {}",
+        String::from_utf8_lossy(&version.stdout).trim()
+    );
+    assert!(server
+        .tmux()
+        .args(["set-option", "-w", "-t", "dead", "remain-on-exit", "on"])
+        .status()
+        .unwrap()
+        .success());
+    assert!(server
+        .tmux()
+        .args([
+            "respawn-pane",
+            "-k",
+            "-t",
+            "dead",
+            "/bin/sh",
+            "-c",
+            "exit 7"
+        ])
+        .status()
+        .unwrap()
+        .success());
+    let deadline = Instant::now() + OUTPUT_WAIT;
+    loop {
+        let listed = server
+            .tmux()
+            .args([
+                "list-panes",
+                "-t",
+                "dead",
+                "-F",
+                "#{pane_dead} #{pane_dead_status}",
+            ])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&listed.stdout).trim().to_string();
+        if text == "1 7" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pane was not kept dead with status 7: {text:?}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// The fixture host is this machine wearing an sshd, so the private socket and the binary's
+/// path name the same files on both sides; everything between is a real `ssh`.
+fn through_the_fixture(
+    server: &TestServer,
+    session: &str,
+) -> Option<(session_manager::sshd_fixture::SshdFixture, Attach)> {
+    let sshd = match session_manager::sshd_fixture::SshdFixture::start() {
+        Ok(sshd) => sshd,
+        Err(why) => {
+            eprintln!("skipped: {why}");
+            return None;
+        }
+    };
+    let spec = Attach {
+        via: Some(session_manager::sshd_fixture::ALIAS.to_string()),
+        ssh_config: Some(sshd.client_config()),
+        ..server.attach_spec(session)
+    };
+    Some((sshd, spec))
+}
+
+#[test]
+fn control_mode_reaches_a_session_on_the_fixture_host_through_ssh() {
+    let Some(server) = TestServer::start("far") else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    let Some((_sshd, spec)) = through_the_fixture(&server, "far") else {
+        return;
+    };
+    let heard = Heard::default();
+    let control = ControlMode::attach(&spec, heard.sink()).unwrap();
+    let panes = control.list_panes().unwrap();
+    assert_eq!(panes.len(), 1, "{panes:?}");
+    control
+        .send_bytes(&panes[0].id, b"echo over-the-hop\n")
+        .unwrap();
+    heard.wait_for_output(&panes[0].id, b"over-the-hop");
+}
+
+#[test]
+fn killing_the_ssh_client_ends_control_mode_and_claims_no_exit() {
+    let Some(server) = TestServer::start("cut") else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    let Some((_sshd, spec)) = through_the_fixture(&server, "cut") else {
+        return;
+    };
+    let heard = Heard::default();
+    let control = ControlMode::attach(&spec, heard.sink()).unwrap();
+    // Dropping the client kills the local `ssh`, which is the connection going.
+    drop(control);
+    heard.wait_for("the stream's end", |n| {
+        matches!(n, Notification::Exit { .. })
+    });
+    assert!(
+        !heard
+            .notifications
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|n| matches!(n, Notification::WindowClose { .. })),
+        "a cut connection closed no window"
+    );
+    // The session is still there, as tmux itself says.
+    assert!(server
+        .tmux()
+        .args(["has-session", "-t", "cut"])
+        .status()
+        .unwrap()
+        .success());
+}
+
+/// A stand-in tmux that records the words it was given and acknowledges the attach, so
+/// the `ssh` hop itself is proven on a machine with an `sshd` and no tmux.
+const RECORDING_TMUX: &str = "#!/bin/sh\n\
+printf '%s\\n' \"$@\" > \"$(dirname \"$0\")/argv\"\n\
+printf '%%begin 1 1 0\\n%%end 1 1 0\\n'\n\
+exec cat > /dev/null\n";
+
+#[test]
+fn every_word_reaches_the_hosts_tmux_as_one_word_and_a_cut_ssh_ends_the_stream() {
+    let sshd = match session_manager::sshd_fixture::SshdFixture::start() {
+        Ok(sshd) => sshd,
+        Err(why) => {
+            eprintln!("skipped: {why}");
+            return;
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("tmux");
+    std::fs::write(&fake, RECORDING_TMUX).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // A session name the host's `sh` would run as a second command if a word escaped.
+    let session = "it is $(echo injected); `x` & y";
+    let spec = Attach {
+        session: session.to_string(),
+        binary: Some(fake),
+        via: Some(session_manager::sshd_fixture::ALIAS.to_string()),
+        ssh_config: Some(sshd.client_config()),
+        ..Attach::default()
+    };
+    let heard = Heard::default();
+    let control = ControlMode::attach(&spec, heard.sink())
+        .unwrap_or_else(|e| panic!("{e}; sshd said: {}", sshd.log()));
+    let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
+    assert_eq!(
+        argv.lines().collect::<Vec<_>>(),
+        ["-C", "attach-session", "-t", &format!("={session}")]
+    );
+    drop(control);
+    heard.wait_for("the stream's end", |n| {
+        matches!(n, Notification::Exit { .. })
+    });
 }

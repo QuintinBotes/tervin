@@ -204,7 +204,7 @@ fn saving_a_spec_writes_the_file_and_leaves_it_waiting_to_be_reviewed_again() {
     // Approved first, so the status change below is an observation rather than a
     // coincidence: a Spec edited after approval has to go back for review.
     f.board
-        .set_spec_status(&id, SpecStatus::Approved, chrono::Utc::now())
+        .set_spec_status(&id, SpecStatus::Approved, tervin_core::now())
         .expect("approve it by hand");
 
     let revised = FULL.replace("A Spec is a file", "A Spec is one file");
@@ -236,7 +236,7 @@ fn a_spec_changed_on_disk_after_it_was_read_is_not_saved_over() {
 
     // Approved as it stands, by the other window: a refused stale save leaves that be.
     f.board
-        .set_spec_status(&id, SpecStatus::Approved, chrono::Utc::now())
+        .set_spec_status(&id, SpecStatus::Approved, tervin_core::now())
         .expect("approve it by hand");
 
     let mine = FULL.replace("A Spec is a file", "A Spec is my file");
@@ -269,7 +269,7 @@ fn a_spec_too_large_to_read_is_not_saved_over_without_a_comparison() {
         .id
         .clone();
     f.board
-        .set_spec_status(&id, SpecStatus::Approved, chrono::Utc::now())
+        .set_spec_status(&id, SpecStatus::Approved, tervin_core::now())
         .expect("approve it by hand");
 
     let refused = work::save_spec_text_over(&f.board, f.root(), &id, FULL, None)
@@ -298,7 +298,7 @@ fn a_slug_that_would_leave_the_specs_directory_is_refused_and_writes_nothing() {
     // slug: the point is that the write route checks the name it is handed rather than
     // trusting where it came from.
     let id = SpecId::from("spec_escape");
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     f.board
         .save_spec(&Spec {
             id: id.clone(),
@@ -581,7 +581,7 @@ fn approving_a_spec_promotes_its_backlog_tasks_and_records_the_approval_as_the_m
     let listed = work::list_specs(&f.board, f.root()).expect("a listing");
     let id = listed[0].id.clone();
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let task = Task {
         id: tervin_core::TaskId::new(),
         // The same key `spec_approve` scopes its promotion by, which is R16 reaching the

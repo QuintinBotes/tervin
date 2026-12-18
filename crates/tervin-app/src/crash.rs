@@ -59,10 +59,10 @@ pub fn write_report(
     thread: Option<&str>,
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     let path = dir.join(format!(
         "panic-{}-{}.txt",
-        now.format("%Y%m%d-%H%M%S"),
+        now.strftime("%Y%m%d-%H%M%S"),
         std::process::id()
     ));
     let first_line: String = message
@@ -74,7 +74,7 @@ pub fn write_report(
         .collect();
     let mut report = String::new();
     let _ = writeln!(report, "Tervin {} panicked.", env!("CARGO_PKG_VERSION"));
-    let _ = writeln!(report, "when: {}", now.to_rfc3339());
+    let _ = writeln!(report, "when: {}", tervin_core::local_rfc3339(&now));
     let _ = writeln!(report, "thread: {}", thread.unwrap_or("unnamed"));
     let _ = writeln!(report, "where: {}", location.unwrap_or("unknown"));
     let _ = writeln!(report, "what: {first_line}");

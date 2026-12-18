@@ -11256,6 +11256,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::project_rules::APPROVAL_PREFIX,
         "rules_project_answer",
     ),
+    (crate::scf::KEY_PREFIX, "scf_settings_save"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (
@@ -16545,10 +16546,9 @@ fn commit_is_within(commit: &git_service::Commit, filters: &SearchFilters) -> bo
     if filters.since.is_none() && filters.until.is_none() {
         return true;
     }
-    let Ok(at) = chrono::DateTime::parse_from_rfc3339(&commit.date) else {
+    let Ok(at) = Timestamp::parse_rfc3339(&commit.date) else {
         return true;
     };
-    let at = at.with_timezone(&chrono::Utc);
     filters.since.is_none_or(|since| at >= since) && filters.until.is_none_or(|until| at <= until)
 }
 
@@ -18710,6 +18710,18 @@ mod tests {
                 refused.message
             );
             assert_eq!(store.kv_get(&key).expect("reading it back"), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn settings_set_refuses_the_scf_connection_and_its_follow_markers() {
+        // Spec 042: a URL written here would skip the HTTPS check `scf_settings_save` makes.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let url = r#"{"url":"http://scf.example.com"}"#;
+        let marker = format!("{}following.thr_1", crate::scf::KEY_PREFIX);
+        for setting in [crate::scf::CONNECTION_KEY, marker.as_str()] {
+            let refused = write_setting(&store, setting, url).expect_err(setting);
+            assert_eq!(refused.code, "reserved_setting", "{setting}");
         }
     }
 

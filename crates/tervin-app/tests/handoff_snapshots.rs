@@ -8,6 +8,7 @@
 
 use agent_runtime::handoff::MAX_CARRIED_BRIEFING;
 use block_engine::Store;
+use jiff::SignedDuration;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -178,7 +179,7 @@ fn the_prune_names_the_threads_its_own_transaction_deleted() {
         EventPayload::UserPrompted { text: "x".into() },
     )
     .with_thread(old.id.clone());
-    aged.ts = tervin_core::now() - chrono::Duration::days(40);
+    aged.ts = tervin_core::now() - SignedDuration::from_hours(24 * 40);
     store.append_event(&aged, None).unwrap();
     append(
         &store,
@@ -212,7 +213,7 @@ fn retention_spares_a_held_session_and_a_row_that_has_no_events_yet() {
             EventPayload::UserPrompted { text: "x".into() },
         )
         .with_thread(id.clone());
-        aged.ts = tervin_core::now() - chrono::Duration::days(40);
+        aged.ts = tervin_core::now() - SignedDuration::from_hours(24 * 40);
         store.append_event(&aged, None).unwrap();
     }
 
@@ -244,7 +245,7 @@ fn a_pruned_thread_loses_its_snapshots_even_while_its_pump_writes_the_row_back()
             EventPayload::UserPrompted { text: "old".into() },
         )
         .with_thread(thread.id.clone());
-        old.ts = tervin_core::now() - chrono::Duration::days(40);
+        old.ts = tervin_core::now() - SignedDuration::from_hours(24 * 40);
         store.append_event(&old, None).unwrap();
         let a = prepare_handoff(&store, &snapshots, &thread.id, &Default::default())
             .unwrap()

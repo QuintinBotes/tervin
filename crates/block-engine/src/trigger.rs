@@ -328,7 +328,7 @@ impl TriggerProblem {
             }
             TriggerTrouble::LoopGuard { at } => format!(
                 "{name} turned itself off at {}: its action was carried out {LOOP_GUARD_PER_MINUTE} times within a minute, and the {}th was not. A trigger whose action makes it fire again stops here; turn it on again once it no longer does.",
-                at.with_timezone(&chrono::Local).format("%H:%M"),
+                at.local().strftime("%H:%M"),
                 LOOP_GUARD_PER_MINUTE + 1
             ),
         }

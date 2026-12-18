@@ -450,6 +450,16 @@ fn the_slug_is_the_task_key_and_the_launch_time_so_the_branch_is_known_before_th
 }
 
 #[test]
+fn the_slug_stamp_is_the_text_chrono_wrote() {
+    // #386: the stamp names a branch and a state directory, so its text may not move.
+    let at = "2025-09-04T15:33:30.924544Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    assert!(partner::slug("T-1", at).ends_with("-20250904-153330"));
+}
+
+#[test]
 fn a_partner_process_seals_one_run_with_the_command_as_intent_and_the_exit_as_observed() {
     let Some(f) = Fixture::new(
         Some("codex"),

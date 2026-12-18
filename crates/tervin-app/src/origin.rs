@@ -142,6 +142,7 @@
 
 use block_engine::run::Actor;
 use block_engine::Block;
+use jiff::SignedDuration;
 use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -289,6 +290,10 @@ pub struct PendingOrigins {
     /// Requests held for a person, by request id, each filed before its request could be
     /// answered. Apart from `origins`, so a pile of unanswered ones cannot evict a dispatch.
     parked: Mutex<VecDeque<(String, Parked, std::time::Instant)>>,
+    /// Dispatches retired lately, as (id, pane, line, dispatched at), kept past their take,
+    /// expiry or eviction: each one's own Block may still be to come, in any directory, and may
+    /// then be any later identical dispatch's (#697). Locked after `origins`.
+    retired: Mutex<VecDeque<(u64, String, String, Timestamp)>>,
 }
 
 /// A trigger's or step's request held for a person: who asked, for what, and where.
@@ -499,6 +504,7 @@ impl PendingOrigins {
                     origin.pane_id = Some(pane_id.to_string());
                     origin.writing = true;
                     origin.at = tervin_core::now();
+                    self.shadow(&mut origin);
                     origins.push_back(origin);
                 }
             }
@@ -531,6 +537,8 @@ impl PendingOrigins {
         let mut origins = self.origins.lock();
         let before = origins.len();
         origins.retain(|origin| origin.id != id);
+        // Its bytes never went, so it has no Block to come (#697).
+        self.retired.lock().retain(|(retired, ..)| *retired != id);
         self.settled.notify_all();
         origins.len() != before
     }
@@ -560,7 +568,7 @@ impl PendingOrigins {
         }
         // Only a control-socket submit is filed before its write; the others once written.
         let writing = matches!(actor, Actor::External { .. } | Actor::Sidecar { .. });
-        origins.push_back(Origin {
+        let mut origin = Origin {
             id,
             actor,
             command: command.trim().to_string(),
@@ -572,8 +580,62 @@ impl PendingOrigins {
             reserved: false,
             retired: false,
             judged: false,
-        });
+        };
+        self.shadow(&mut origin);
+        origins.push_back(origin);
         id
+    }
+
+    /// Retires `origin`, now in a pane, if a retired dispatch of its line went there inside the
+    /// window before it: that one's own Block may come later and take this (#697).
+    fn shadow(&self, origin: &mut Origin) {
+        let Some(pane_id) = &origin.pane_id else {
+            return;
+        };
+        let since = origin.at - SignedDuration::from_millis(CLAIMABLE_FOR_MS);
+        let shadowed = self.retired.lock().iter().any(|(_, pane, command, at)| {
+            pane == pane_id && *command == origin.command && (since..=origin.at).contains(at)
+        });
+        self.retire(origin, shadowed);
+    }
+
+    /// [`Self::shadow`] for the dispatches already queued, as a retirement can be learnt only
+    /// when the Block that judges it finishes, after later ones were filed (#697).
+    fn shadow_queued(&self, origins: &mut VecDeque<Origin>) {
+        loop {
+            let mut more = false;
+            for origin in origins.iter_mut() {
+                if !origin.retired && !origin.reserved {
+                    self.shadow(origin);
+                    more |= origin.retired;
+                }
+            }
+            if !more {
+                return;
+            }
+        }
+    }
+
+    /// Retires `origin` if `retire`, and notes it for [`Self::shadow`].
+    fn retire(&self, origin: &mut Origin, retire: bool) {
+        if !retire || origin.retired {
+            return;
+        }
+        origin.retired = true;
+        let Some(pane_id) = &origin.pane_id else {
+            return;
+        };
+        let mut retired = self.retired.lock();
+        // By age and not by count, so other panes' retirements cannot push this one out early;
+        // twice the window, for a dispatch stamped before it was filed.
+        let since = tervin_core::now() - SignedDuration::from_millis(2 * CLAIMABLE_FOR_MS);
+        retired.retain(|(.., at)| *at >= since);
+        retired.push_back((
+            origin.id,
+            pane_id.clone(),
+            origin.command.clone(),
+            origin.at,
+        ));
     }
 
     /// The bytes a gate allowed reached a pane. `id` is the one its answer carried.
@@ -587,6 +649,7 @@ impl PendingOrigins {
             .find(|origin| origin.id == id && origin.pane_id.is_none())
         {
             origin.pane_id = Some(pane_id.to_string());
+            self.shadow(origin);
         }
     }
 
@@ -604,7 +667,8 @@ impl PendingOrigins {
         }) else {
             return false;
         };
-        origin.retired = true;
+        self.retire(origin, true);
+        self.shadow_queued(&mut origins);
         true
     }
 
@@ -646,9 +710,12 @@ impl PendingOrigins {
                 && block.started_at >= origin.at
             {
                 origin.judged = true;
-                origin.retired |= origin.command != block.command.trim();
+                // In another directory too: the gate was asked about this one (#697).
+                let other = origin.command != block.command.trim() || origin.cwd != block.cwd;
+                self.retire(origin, other);
             }
         }
+        self.shadow_queued(&mut origins);
         let at = origins
             .iter()
             .position(|origin| !origin.reserved && origin.fits(block))?;
@@ -656,8 +723,10 @@ impl PendingOrigins {
             // This Block may be any later dispatch of the line written before it started, so
             // each of those may be the next Block's to take, and none names it (#690).
             for origin in origins.iter_mut() {
-                origin.retired |= !origin.reserved && origin.fits(block);
+                let fits = !origin.reserved && origin.fits(block);
+                self.retire(origin, fits);
             }
+            self.shadow_queued(&mut origins);
         }
         if origins[at].writing {
             origins[at].reserved = true;
@@ -776,8 +845,7 @@ impl Origin {
         }
         // At full precision: milliseconds would round a start 500 µs before the dispatch to 0.
         let since = block.started_at - self.at;
-        (chrono::Duration::zero()..=chrono::Duration::milliseconds(CLAIMABLE_FOR_MS))
-            .contains(&since)
+        (SignedDuration::ZERO..=SignedDuration::from_millis(CLAIMABLE_FOR_MS)).contains(&since)
     }
 }
 
@@ -801,8 +869,8 @@ mod tests {
             cwd,
             "local",
         );
-        block.started_at = at + chrono::Duration::milliseconds(after_ms);
-        block.ended_at = Some(block.started_at + chrono::Duration::seconds(1));
+        block.started_at = at + SignedDuration::from_millis(after_ms);
+        block.ended_at = Some(block.started_at + SignedDuration::from_secs(1));
         block.status = BlockStatus::Succeeded;
         block.exit_code = Some(0);
         block
@@ -862,7 +930,7 @@ mod tests {
         // Review of #306 item 3: an approval is stamped when it is answered, and the person's
         // identical line started before the runner wrote the approved one.
         let origins = PendingOrigins::default();
-        let gated_at = tervin_core::now() - chrono::Duration::seconds(2);
+        let gated_at = tervin_core::now() - SignedDuration::from_secs(2);
         let pane = tervin_core::PaneId::new();
         let id = origins.gated_for_trigger("Rust error", "sleep 2", "/tmp/p", None, gated_at);
         let persons = block(&pane, "sleep 2", "/tmp/p", gated_at, 1_000);
@@ -876,7 +944,7 @@ mod tests {
     fn dispatches_are_claimed_in_the_order_they_were_written_not_gated() {
         // Review of #306 item 3: trigger A was approved first and written second.
         let origins = PendingOrigins::default();
-        let gated_at = tervin_core::now() - chrono::Duration::seconds(1);
+        let gated_at = tervin_core::now() - SignedDuration::from_secs(1);
         let pane = tervin_core::PaneId::new();
         let a = origins.gated_for_trigger("A", "echo ok", "/tmp/p", None, gated_at);
         let b = origins.gated_for_trigger("B", "echo ok", "/tmp/p", None, gated_at);
@@ -1365,7 +1433,7 @@ mod tests {
             None
         );
         let mut just_before = block(&pane, "cargo fmt", "/tmp/project", at, 0);
-        just_before.started_at = at - chrono::Duration::microseconds(500);
+        just_before.started_at = at - SignedDuration::from_micros(500);
         assert_eq!(
             origins.claim(&just_before),
             None,
@@ -1508,7 +1576,7 @@ mod tests {
             "cargo fmt",
             "/tmp/project",
             &pane,
-            at + chrono::Duration::milliseconds(10),
+            at + SignedDuration::from_millis(10),
         );
 
         assert_eq!(
@@ -1783,7 +1851,7 @@ mod tests {
         );
 
         let mut long = block(&pane, "cargo build", "/tmp/project", at, 40);
-        long.ended_at = Some(long.started_at + chrono::Duration::hours(1));
+        long.ended_at = Some(long.started_at + SignedDuration::from_hours(1));
 
         assert!(origins.claim(&long).is_some());
     }
@@ -2088,7 +2156,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(20),
+            at + SignedDuration::from_millis(20),
         );
         origins.written(b);
         assert_eq!(
@@ -2121,7 +2189,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(20),
+            at + SignedDuration::from_millis(20),
         );
         origins.written(b);
         let unresolved = Some(Claimed {
@@ -2163,6 +2231,228 @@ mod tests {
             Some(Claimed {
                 actor: Actor::Unresolved,
                 decision: None,
+            })
+        );
+    }
+
+    /// What a Block takes when nothing may be named: no actor and no decision.
+    const UNRESOLVED: Option<Claimed> = Some(Claimed {
+        actor: Actor::Unresolved,
+        decision: None,
+    });
+
+    #[test]
+    fn a_retired_dispatchs_late_block_takes_no_dispatch_written_after_it_was_taken() {
+        // #697 (fix-ledger-8 review, P1.4): the person's `true` and `sleep 1` were queued ahead
+        // of trigger A's `sleep 1`; B sent `sleep 1` while the person's was running.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "sleep 1", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert_eq!(origins.claim(&block(&pane, "true", "/tmp/p", at, 10)), None);
+        assert_eq!(
+            origins.claim(&block(&pane, "sleep 1", "/tmp/p", at, 20)),
+            UNRESOLVED
+        );
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "sleep 1",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + SignedDuration::from_millis(30),
+        );
+        origins.written(b);
+        // A's own `sleep 1`, late.
+        assert_eq!(
+            origins.claim(&block(&pane, "sleep 1", "/tmp/p", at, 1_030)),
+            UNRESOLVED
+        );
+    }
+
+    #[test]
+    fn a_retired_dispatchs_block_after_its_window_takes_no_later_dispatch() {
+        // #697 (P1.4, expiry): A's `pwd` was queued behind the person's `sleep 6`, and B sent
+        // `pwd` four seconds into the sleep.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + SignedDuration::from_millis(4_000),
+        );
+        origins.written(b);
+        // The sleep ends, and so retires A, only after B was sent (review of #697, P1.2).
+        assert_eq!(
+            origins.claim(&block(&pane, "sleep 6", "/tmp/p", at, 10)),
+            None
+        );
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 6_010)),
+            UNRESOLVED
+        );
+    }
+
+    #[test]
+    fn a_retired_dispatchs_block_after_its_eviction_takes_no_later_dispatch() {
+        // #697 (P1.4, eviction): A was retired while its `pwd` still waited, enough gates were
+        // filed to evict it, and B sent `pwd` before A's ran.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert_eq!(
+            origins.claim(&block(&pane, "sleep 1", "/tmp/p", at, 10)),
+            None
+        );
+        for n in 0..MAX_PENDING_ORIGINS {
+            origins.gated_for_trigger("t", &format!("ls {n}"), "/tmp/p", None, at);
+        }
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + SignedDuration::from_millis(20),
+        );
+        origins.written(b);
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 1_010)),
+            UNRESOLVED
+        );
+    }
+
+    #[test]
+    fn a_retired_dispatch_is_remembered_however_many_other_panes_retire_theirs() {
+        // Review of #697, P1.3: 32 retirements elsewhere pushed A's out before B was sent.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert_eq!(origins.claim(&block(&pane, "true", "/tmp/p", at, 10)), None);
+        for _ in 0..=MAX_PENDING_ORIGINS {
+            let elsewhere = tervin_core::PaneId::new();
+            let id = origins.gated_for_trigger("t", "ls", "/tmp/p", None, at);
+            origins
+                .write_in_order(elsewhere.as_str(), Some(id), || Ok::<(), ()>(()))
+                .unwrap();
+            assert!(origins.not_run(id));
+        }
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + SignedDuration::from_millis(20),
+        );
+        origins.written(b);
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 1_010)),
+            UNRESOLVED
+        );
+    }
+
+    #[test]
+    fn a_retired_dispatchs_block_in_another_directory_takes_no_dispatch_sent_there() {
+        // Review of #697, P1.4: A's `pwd` was gated in /a behind the person's `cd /b` and
+        // `sleep 1`, and B sent `pwd` in /b during the sleep; A's `pwd` then ran in /b.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/a", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert_eq!(origins.claim(&block(&pane, "cd /b", "/a", at, 10)), None);
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/b",
+            pane.as_str(),
+            Some("b"),
+            at + SignedDuration::from_millis(500),
+        );
+        origins.written(b);
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/b", at, 1_020)),
+            UNRESOLVED
+        );
+    }
+
+    #[test]
+    fn a_withdrawn_write_leaves_no_retirement_behind() {
+        // Review of #697, P2.1: B was retired at birth after A, and its write failed; C, sent
+        // after A's window but inside B's, keeps its name.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert!(origins.not_run(a));
+        let sent = |tool: &str, after_ms: i64| {
+            origins.dispatched_by_external(
+                tool,
+                "pwd",
+                "/tmp/p",
+                pane.as_str(),
+                Some(tool),
+                at + SignedDuration::from_millis(after_ms),
+            )
+        };
+        let b = sent("B", 4_000);
+        assert!(origins.withdraw(b));
+        let c = sent("C", 8_000);
+        origins.written(c);
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "pwd", "/tmp/p", at, 8_010)),
+            Some(Actor::External {
+                tool: "C".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_control_socket_dispatch_that_ran_in_another_directory_is_not_claimable_back_home() {
+        // #697 (P1.4's directory case): the tool's `pwd` was filed in /a, a running command
+        // moved the shell to /b, and the person ran `pwd` back in /a inside the window.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/a",
+            pane.as_str(),
+            Some("row"),
+            at,
+        );
+        origins.written(id);
+        assert_eq!(origins.claim(&block(&pane, "pwd", "/b", at, 10)), None);
+        assert_ne!(
+            actor_claimed(&origins, &block(&pane, "pwd", "/a", at, 2_000)),
+            Some(Actor::External {
+                tool: "deploy.sh".to_string()
             })
         );
     }

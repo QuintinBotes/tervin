@@ -17,7 +17,7 @@ use agent_runtime::isolation::{
     self, ClientState, ContainerRecord, KernelRead, Outcome, RecordEntry,
 };
 use parking_lot::Mutex;
-use tervin_core::{TaskId, ThreadId};
+use tervin_core::{TaskId, ThreadId, Timestamp};
 
 use crate::commands::CommandError;
 
@@ -157,7 +157,7 @@ fn owner(record: &ContainerRecord) -> Owner {
         // A process started after the record was written reused the pid: the sweep's rule.
         KernelRead::Running(process) => {
             let started =
-                chrono::DateTime::from_timestamp(process.start_sec as i64, 0).unwrap_or_default();
+                Timestamp::from_timestamp(process.start_sec as i64, 0).unwrap_or_default();
             match (
                 started <= record.written_at,
                 record.owner_pid == std::process::id(),
@@ -281,7 +281,7 @@ impl Reaper {
             }
             None => {
                 let mut cleaned = record.clone();
-                cleaned.cleaned_at = Some(chrono::Utc::now());
+                cleaned.cleaned_at = Some(tervin_core::now());
                 isolation::write_record(path, &cleaned)?;
                 note(
                     path,

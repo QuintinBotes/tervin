@@ -411,7 +411,7 @@ mod tests {
                     text: "hello".to_string(),
                 },
             );
-            event.ts = tervin_core::now() - chrono::Duration::days(age_days);
+            event.ts = tervin_core::now() - jiff::SignedDuration::from_hours(24 * age_days);
             store.append_event(&event, None).expect("could not append");
         }
 

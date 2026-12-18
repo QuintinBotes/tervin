@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
-use chrono::{DateTime, Local, NaiveDateTime};
 use git_service::{DiffMode, GitService};
+use jiff::ZonedDateTime;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -558,8 +558,8 @@ fn slug_key(key: &str) -> String {
 
 const STAMP: &str = "%Y%m%d-%H%M%S";
 
-pub fn slug(key: &str, at: DateTime<Local>) -> String {
-    format!("{}-{}", slug_key(key), at.format(STAMP))
+pub fn slug(key: &str, at: ZonedDateTime) -> String {
+    format!("{}-{}", slug_key(key), at.strftime(STAMP))
 }
 
 fn valid_slug(key: &str, slug: &str) -> bool {
@@ -567,8 +567,8 @@ fn valid_slug(key: &str, slug: &str) -> bool {
         .and_then(|tail| tail.strip_prefix('-'))
         .is_some_and(|stamp| {
             stamp.len() == 15
-                && NaiveDateTime::parse_from_str(stamp, STAMP)
-                    .is_ok_and(|at| at.format(STAMP).to_string() == stamp)
+                && jiff::civil::DateTime::strptime(STAMP, stamp)
+                    .is_ok_and(|at| at.strftime(STAMP).to_string() == stamp)
         })
 }
 
@@ -858,7 +858,7 @@ fn prepare(
     let slug = match shown {
         Some(shown) if valid_slug(&task.key, &shown.slug) => shown.slug.clone(),
         Some(_) => return Err(line_changed()),
-        None => slug(&task.key, Local::now()),
+        None => slug(&task.key, ZonedDateTime::now()),
     };
     draft.validate()?;
     let implement = draft.mode == Mode::Implement;
@@ -1175,7 +1175,7 @@ impl Entry {
             let agent = self.view.agent.name();
             let mut days = WORKING.lock();
             days.retain(|(name, _)| name != agent);
-            days.push((agent.into(), Local::now().date_naive().to_string()));
+            days.push((agent.into(), ZonedDateTime::now().date().to_string()));
         }
         self.complete = errors.is_empty();
         for error in errors {
