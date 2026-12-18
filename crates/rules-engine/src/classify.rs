@@ -8982,6 +8982,9 @@ mod tests {
             "browser-act",
             // Rated again by the socket, after the person's attach.
             "read-screen",
+            // Asked when typed; the socket hands the read over only after the person's
+            // Attach once (spec 034 US3).
+            "browser-read",
             // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.
             "contribute",
             "read-form",

@@ -171,7 +171,7 @@ This was a static, read-only review. I did not edit files, build the repository,
   needs a Grill lifecycle the spec does not define. Owner question.
 - P2 Spec hash: fixed. A Grill of a file whose hash is not the approved one is refused
   (`a_grill_of_a_spec_file_changed_since_its_approval_is_refused`).
-- P2 disclosure: fixed in `SECURITY.md` (the Grill named as a fourth exception, with the sealed
+- P2 disclosure: fixed in `SECURITY.md` (the Grill named as a fifth exception, with the sealed
   intent and Codex `exec` argv). The modal already shows the whole prompt.
 - P3 modal purpose: fixed (`a_purpose_changed_on_an_open_modal_drops_the_preview_and_reads_one_for_the_new_purpose`).
 - P3 skills: fixed. A Grill's preview lists no skills, since its prompt names none.

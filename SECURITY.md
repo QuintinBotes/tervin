@@ -132,8 +132,9 @@ text, for a project whose search you switched on, and records each search in the
 you saw a sheet listing the folders sent when the embedder is not on this machine (2026-11-14);
 the row for `local/embeddings.rs` below says what it carries.
 A preview you let a Thread drive is a third: what the agent reads from that page goes to its
-runtime, as "Driving a preview" below says.
-A Grill (spec 018) is a fourth: its prompt carries the Task's body and its Spec's file as
+runtime, as "Driving a preview" below says. A read of a preview you attach is a fourth, and the
+same kind: what you attached, once, goes to the runtime of the Thread that asked.
+A Grill (spec 018) is a fifth: its prompt carries the Task's body and its Spec's file as
 approved, which the launch modal shows in full before anything is sent. Like every launch prompt
 it is kept in the Run's sealed intent, and a runtime that takes its prompt as an argument (Codex
 in `exec` mode) has it in its process arguments.
@@ -184,7 +185,11 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
 connection to its own provider and any MCP servers it uses. No test here can speak for what
-that program sends. And **the model endpoint client respects proxy settings** in the environment
+that program sends. **A reviewer is one too** (spec 043): a program you name by its path in
+`reviewers.toml`, run as you only when you press Run on its sheet, and handed its arguments, the
+change set the sheet listed on its standard input, a working directory, `HOME` and
+`PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and no other variable. It can read your files and reach the
+network on its own, and the sheet says so. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind.
@@ -395,6 +400,23 @@ appeared, and a picture of the page in a file only you can read. Each is labelle
 word, not Tervin's. That is the attachment you made by granting the session, and it ends with
 Stop. Nothing imports or exports a cookie, a stored value or a browser profile, and nothing ever
 will. What the agent does with what it read is gated as far as its runtime lets Tervin gate it.
+
+**A read of a preview is attached by you, once** (spec 034 US3). A Thread Tervin launched can ask,
+with `tervin ctl browser-read` and its token, for a screenshot, the page's text or its console, of a
+preview nobody let it drive. Tervin takes the read from the preview when it is asked, holds it in
+memory, and only then puts the question to you on the approval sheet, naming the Thread, the read
+and the whole address the page showed when it was taken; the Agents queue and the inspector send
+you to the sheet for it. Only you answer it: it is asked as one only a person answers, once, so no
+rule or earlier grant attaches it for you, a rule can still refuse it, and the control socket's
+`answer` refuses it. Attach once hands what was taken to the launch of the Thread that asked, once,
+while it runs, and only if the preview still shows the document it was taken from; a page that
+navigated or reloaded meanwhile is stale and nothing is handed over, and a Thread launched again
+holds a new token that collects nothing of the last launch's. Below macOS 14 a preview has no
+guard, so its page may hold what it loaded from the internet, and no read of it is handed over. A screenshot travels as PNG bytes and no file is written for it. The
+audit keeps the ask, the hold, your answer and what Tervin did, with the address as its site and
+none of the page's words; an approval that cannot be recorded hands nothing over. Nobody
+answering within ten minutes is a refusal: the person did not attach it. What was handed over goes
+to the agent's runtime as "What a session sends" says, labelled as the page's word.
 
 **The desktop lane runs in CI, and that is observed rather than hoped.** On 2026-08-24 the first run
 opened a window on `macos-14` and executed 49 scenarios, including the permission gate against the

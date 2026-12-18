@@ -98,6 +98,8 @@ pub const VERB_SET_STATUS: &str = "set-status";
 pub const VERB_LAUNCH_TASK: &str = "launch-task";
 /// One act in the preview the person let the asking Thread drive (spec 044 T013).
 pub const VERB_BROWSER_ACT: &str = "browser-act";
+/// A read of a preview the person attaches, once each (spec 034 US3).
+pub const VERB_BROWSER_READ: &str = "browser-read";
 
 /// What this surface offers and what is off (#560), and the stream of what happened (#559).
 pub const VERB_CAPABILITIES: &str = "capabilities";
@@ -145,6 +147,8 @@ pub const PANE_FLAG: &str = "--pane";
 pub const SUBMIT_FLAG: &str = "--submit";
 /// The document `ctl browser-act`'s click or typing was addressed to, from an earlier answer.
 pub const DOCUMENT_FLAG: &str = "--document";
+/// Which preview `ctl browser-read` reads, by the number `browser-read list` gives.
+pub const PREVIEW_FLAG: &str = "--preview";
 /// How long `ctl browser-act wait-for-text` waits, at most thirty seconds.
 pub const SECONDS_FLAG: &str = "--seconds";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
@@ -700,6 +704,21 @@ pub static CTL: WordSpec = WordSpec {
                 },
             ],
             sentence: "act in the one preview the person let this Thread use, as Tervin Rules decide: navigate <address>, click <selector>, type <selector> <text>, wait-for-text <text>, console, network or capture; only a Thread Tervin launched can, by the token in TERVIN_DRIVE_TOKEN; typing and an address you give are always put to the person, and what comes back is labelled as written by the page",
+        },
+        VerbSpec {
+            verb: VERB_BROWSER_READ,
+            flags: &[FlagSpec {
+                flag: PREVIEW_FLAG,
+                value: "<n>",
+                required: false,
+                sentence: "which preview to read; needed when more than one is open",
+                grammar: "the number browser-read list gives a preview",
+            }],
+            operands: &[OperandSpec {
+                value: "<read>",
+                required: true,
+            }],
+            sentence: "list the previews open, by number and the site Tervin opened each on, or ask the person to attach one read of one: screenshot, snapshot or console; it is taken when asked, waits until the person answers in Tervin, and is handed over once, only if they attach it and the page still shows the same document; only a Thread Tervin launched can, by the token in TERVIN_DRIVE_TOKEN, and what comes back is labelled as written by the page",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
@@ -1934,6 +1953,7 @@ mod tests {
                 VERB_SET_STATUS,
                 VERB_LAUNCH_TASK,
                 VERB_BROWSER_ACT,
+                VERB_BROWSER_READ,
                 VERB_CAPABILITIES,
                 VERB_WATCH,
                 VERB_CONTRIBUTE,

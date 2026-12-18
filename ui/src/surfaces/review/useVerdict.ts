@@ -4,6 +4,7 @@ import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { announceVerdictRequest } from "../../lib/toastverbs";
 import { short, usePullRequest } from "./usePullRequest";
+import type { Carried } from "./useComments";
 
 type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
 
@@ -52,8 +53,12 @@ function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
   return run && { report, problem, verify, reason, setReason, needsReason };
 }
 
-/** Task identity and checkout identity are different; only gate_list joins them. */
-export function useVerdict(chooseRoot: (path: string) => void) {
+/**
+ * Task identity and checkout identity are different; only gate_list joins them. `carry` is what
+ * Send back takes of the comments on a Task's checkout, read at the press.
+ */
+export function useVerdict(chooseRoot: (path: string) => void,
+  carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
   const switches = useWorkspace((state) => state.projectSwitches);
   const pushNotice = useWorkspace((state) => state.pushNotice);
@@ -202,7 +207,10 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     const current = () => sameProject() && generation === reading.current && selection.current === chosen.task.id;
     try {
       // Over Unknot the note is the reason, which the host writes into the verdict note itself.
-      const written = overUnknot ? undefined : note.trim() || undefined;
+      // Send back's note and the comments on its change set go as one prompt (spec 043 AS5).
+      const carried = verdict === "send_back" ? carry()?.(chosen.task.worktree, chosen.task.id) ?? null : null;
+      const written = overUnknot ? undefined
+        : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
       const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];
       if (verdict === "approve") {
         const orbitReason = orbit?.needsReason ? orbit.reason.trim() : undefined;
@@ -214,6 +222,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
         ? await api.gateAnswer(chosen.gate.id, verdict, written, ...approval)
         : await api.taskVerdict(chosen.task.id, verdict, written, ...approval);
       if (!current()) return;
+      carried?.done();
       if (verdict === "approve" && github.head) {
         // Still in Review, with Merge the next press: the Task stays chosen.
         pushNotice(`${result.key}: Approved at ${short(github.head)}. Nothing is merged.`);

@@ -20,7 +20,7 @@
 //!
 //! Pure: no file, no process, no store. The caller reads the output, to its own bound.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// The literal a reviewer names to say it speaks this shape.
@@ -37,7 +37,7 @@ pub const MAX_TEXT_CHARS: usize = 600;
 pub const MAX_FAILING_CASE_CHARS: usize = 400;
 
 /// Which side of the diff a finding's line number counts on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     New,

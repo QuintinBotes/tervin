@@ -48,6 +48,9 @@ pub const EXPIRED: &str =
 pub const WITHDRAWN: &str = "External control was switched off while it waited, so it was \
      withdrawn. Nothing was sent.";
 const LATE: &str = "It was answered after it expired, so nothing was sent.";
+/// A read nobody attached before it expired (spec 034 US3).
+pub const NOT_ATTACHED: &str =
+    "Nobody answered it in Tervin within ten minutes: the person did not attach it. Nothing was read.";
 /// A held browser action answered just as its session ended.
 const ENDED_LATE: &str =
     "It was answered, but its session ended before it could be sent, so it was not sent.";
@@ -97,6 +100,11 @@ struct Ask {
     action: String,
     /// The drive session a held `browser-act` was asked in, which ends it when it ends.
     session: Option<u64>,
+    /// The token of the launch whose `browser-read` this is, which alone is handed what is
+    /// attached: a Thread launched again holds another (044 D8).
+    attach: Option<String>,
+    /// What the person attached, until that Thread takes it: one attach is one read.
+    attached: Option<Value>,
     state: State,
     expires_at: Timestamp,
     detail: Option<String>,
@@ -169,6 +177,7 @@ impl Asks {
         id: &str,
         action: &str,
         session: Option<u64>,
+        attach: Option<String>,
         expires_at: Timestamp,
     ) -> Result<(), &'static str> {
         let mut table = self.table.lock();
@@ -195,6 +204,8 @@ impl Asks {
             Ask {
                 action: action.to_string(),
                 session,
+                attach,
+                attached: None,
                 state: State::Waiting,
                 expires_at,
                 detail: None,
@@ -216,6 +227,28 @@ impl Asks {
             ask.ended = Some(Instant::now());
         }
         true
+    }
+
+    /// Keep what the person attached for the Thread that asked, as the request is settled sent.
+    fn hand_over(&self, id: &str, attached: Value, detail: String) -> bool {
+        let mut table = self.table.lock();
+        let Some(ask) = table.asks.get_mut(id).filter(|a| a.state == State::Sending) else {
+            return false;
+        };
+        ask.attached = Some(attached);
+        ask.state = State::Sent;
+        ask.detail = Some(detail);
+        ask.ended = Some(Instant::now());
+        true
+    }
+
+    /// Whether `id` asks the person to attach a read, which only they answer (034 US3 AS7).
+    pub(super) fn attaches(&self, id: &str) -> bool {
+        self.table
+            .lock()
+            .asks
+            .get(id)
+            .is_some_and(|a| a.attach.is_some())
     }
 
     /// Withdraw every request still waiting, because external control is being switched off.
@@ -274,27 +307,40 @@ impl Asks {
         any.then_some(why)
     }
 
-    fn status(&self, id: &str) -> Option<Value> {
-        let table = self.table.lock();
+    /// `holder` is the token that asked, when it is a running launch's: what was attached is
+    /// handed to the launch that asked for it, and only once.
+    fn status(&self, id: &str, holder: Option<&str>) -> Option<Value> {
+        let mut table = self.table.lock();
         let ask = table
             .asks
-            .get(id)
+            .get_mut(id)
             .filter(|a| a.ended.is_none_or(|at| at.elapsed() < KEPT_FOR))?;
-        Some(json!({
+        let mut said = json!({
             "ok": true,
             "request_id": id,
             "state": ask.state.word(),
             "sent": ask.state.sent(),
             "detail": ask.detail,
             "expires_at": ask.expires_at,
-        }))
+        });
+        if holder.is_some() && ask.attach.as_deref() == holder {
+            if let Some(attached) = ask.attached.take() {
+                said["attached"] = attached;
+            }
+        }
+        Some(said)
     }
 }
 
 /// What `request-status` answers. An id this socket did not hand out, an agent's included,
 /// is answered as unknown, so the verb tells a caller nothing about anyone else's request.
-pub(super) fn status(deps: &CtlDeps, request_id: &str) -> Value {
-    deps.asks.status(request_id).unwrap_or_else(|| {
+pub(super) fn status(deps: &CtlDeps, request_id: &str, token: Option<&str>) -> Value {
+    // The launch's own token, while that launch runs: one replaced by a relaunch names nobody.
+    let holder = token.filter(|token| {
+        crate::drive::thread_holding(token)
+            .is_some_and(|thread| (deps.driver)(&thread, String::new()).is_some())
+    });
+    deps.asks.status(request_id, holder).unwrap_or_else(|| {
         error(format!(
             "No request {request_id} was asked over this socket while it has been on."
         ))
@@ -433,6 +479,16 @@ pub(super) enum What {
         document: Option<u64>,
         message: crate::preview_control::Message,
     },
+    /// A read of a preview taken when the person was asked, handed to the Thread that asked for
+    /// it if they attach it and the page still shows that document (spec 034 US3).
+    Attach {
+        /// The asking launch's token, which alone collects it.
+        token: String,
+        thread: String,
+        preview: u64,
+        site: String,
+        taken: crate::drive::Answered,
+    },
 }
 
 /// Refuse a request the rules have just put in the pending set, through the one decision path,
@@ -470,9 +526,13 @@ pub(super) fn put_to_person(
         What::Browse { session, .. } => Some(*session),
         _ => None,
     };
+    let attach = match &delivery.what {
+        What::Attach { token, .. } => Some(token.clone()),
+        _ => None,
+    };
     if let Err(why) = deps
         .asks
-        .open(&id, &delivery.action, session, held.expires_at)
+        .open(&id, &delivery.action, session, attach, held.expires_at)
     {
         return refuse(why);
     }
@@ -542,17 +602,22 @@ fn answered(
 }
 
 fn expire(deps: &CtlDeps, id: &str, action: &str) {
+    let why = if deps.asks.attaches(id) {
+        NOT_ATTACHED
+    } else {
+        EXPIRED
+    };
     if !deps
         .asks
-        .settle(id, State::Waiting, State::Expired, Some(EXPIRED.into()))
+        .settle(id, State::Waiting, State::Expired, Some(why.into()))
     {
         return;
     }
-    if !(deps.asks.withdraw)(id, EXPIRED) {
+    if !(deps.asks.withdraw)(id, why) {
         // Answered in the last instant: that answer is in the audit, and this says it did nothing.
         decided(&deps.store, action, "expired", LATE);
     }
-    (deps.notify)(News::Ended(EXPIRED));
+    (deps.notify)(News::Ended(why));
 }
 
 /// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
@@ -579,6 +644,33 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
     };
     let text = match &d.what {
+        What::Attach {
+            thread,
+            preview,
+            site,
+            taken,
+            ..
+        } => {
+            // Not handed over on an approval the audit does not hold (D10).
+            let approved = "Approved in Tervin; handed over only if the page still shows the \
+                            document it was taken from.";
+            if decided(&deps.store, &d.action, "allowed", approved).is_none() {
+                return not_sent("Tervin could not write it to the audit log".to_string());
+            }
+            match super::browse::attach(deps, thread, *preview, site, taken) {
+                Ok(attached) => {
+                    deps.asks.hand_over(
+                        id,
+                        attached,
+                        "Attached once by the person. The Thread that asked reads it once with \
+                         request-status."
+                            .to_string(),
+                    );
+                }
+                Err(why) => not_sent(why),
+            }
+            return;
+        }
         What::Browse {
             thread,
             preview,
@@ -798,7 +890,7 @@ mod tests {
     }
 
     fn word(deps: &CtlDeps, id: &str) -> Value {
-        deps.asks.status(id).expect("no status")["state"].clone()
+        deps.asks.status(id, None).expect("no status")["state"].clone()
     }
 
     fn rows(deps: &CtlDeps) -> Vec<(Option<String>, Option<String>)> {
@@ -813,7 +905,7 @@ mod tests {
     #[test]
     fn an_approval_clears_the_whole_line_and_sends_the_line_as_shown() {
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -831,7 +923,7 @@ mod tests {
         // fit one Block are claimed in the order the shell ran them.
         let (deps, writes) = deps("/work/a", true);
         let deps = Arc::new(deps);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         let other = deps.origins.in_order();
         let approving = Arc::clone(&deps);
         let approval = std::thread::spawn(move || {
@@ -865,7 +957,7 @@ mod tests {
             rows
         });
         let deps = Arc::new(deps);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         let other = deps.origins.in_order();
         let approving = Arc::clone(&deps);
         let approval = std::thread::spawn(move || {
@@ -885,13 +977,13 @@ mod tests {
             writes.lock().unwrap().is_empty(),
             "sent to a pane that moved"
         );
-        assert_eq!(deps.asks.status("r1").unwrap()["sent"], json!(false));
+        assert_eq!(deps.asks.status("r1", None).unwrap()["sent"], json!(false));
     }
 
     #[test]
     fn an_approval_sends_nothing_once_the_pane_has_moved() {
         let (deps, writes) = deps("/work/b", true);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -900,7 +992,7 @@ mod tests {
             later(),
         );
         assert!(writes.lock().unwrap().is_empty());
-        let said = deps.asks.status("r1").unwrap();
+        let said = deps.asks.status("r1", None).unwrap();
         assert_eq!(said["sent"], json!(false), "{said}");
         assert!(
             said["detail"].as_str().unwrap().contains("directory"),
@@ -912,14 +1004,14 @@ mod tests {
     fn an_approval_sends_nothing_once_the_pane_has_moved_host() {
         // #653: the pane ssh's to a host that reports the same directory while it waits.
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         let held = Delivery {
             host: "build-box".to_string(),
             ..delivery("/work/a")
         };
         answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
         assert!(writes.lock().unwrap().is_empty(), "sent to another host");
-        let said = deps.asks.status("r1").unwrap();
+        let said = deps.asks.status("r1", None).unwrap();
         assert_eq!(said["sent"], json!(false), "{said}");
     }
 
@@ -927,7 +1019,7 @@ mod tests {
     fn a_held_return_is_not_sent_once_the_pane_has_moved_host() {
         let (deps, writes) = deps("/work/a", true);
         deps.asks
-            .open("r1", "send-key enter", None, later())
+            .open("r1", "send-key enter", None, None, later())
             .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
@@ -949,7 +1041,7 @@ mod tests {
     fn a_held_return_is_not_sent_once_the_shell_has_moved() {
         let (deps, writes) = deps("/work/b", true);
         deps.asks
-            .open("r1", "send-key enter", None, later())
+            .open("r1", "send-key enter", None, None, later())
             .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
@@ -961,7 +1053,7 @@ mod tests {
         };
         answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
         assert!(writes.lock().unwrap().is_empty(), "the Return was sent");
-        let said = deps.asks.status("r1").unwrap();
+        let said = deps.asks.status("r1", None).unwrap();
         assert_eq!(said["sent"], json!(false), "{said}");
         assert!(
             said["detail"].as_str().unwrap().contains("directory"),
@@ -976,7 +1068,7 @@ mod tests {
         let (store, _dir) = crate::recorder::will_not_record();
         deps.store = Arc::new(store);
         deps.asks
-            .open("r1", "send-key enter", None, later())
+            .open("r1", "send-key enter", None, None, later())
             .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
@@ -988,7 +1080,7 @@ mod tests {
         };
         answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
         assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
-        let status = deps.asks.status("r1").expect("no status");
+        let status = deps.asks.status("r1", None).expect("no status");
         assert!(status.to_string().contains("audit log"), "{status}");
     }
 
@@ -1008,7 +1100,7 @@ mod tests {
     fn an_approval_after_the_wall_clock_deadline_runs_nothing() {
         let (deps, writes) = deps("/work/a", false);
         let past = tervin_core::now() - SignedDuration::from_secs(1);
-        deps.asks.open("r1", "pwd", None, past).unwrap();
+        deps.asks.open("r1", "pwd", None, None, past).unwrap();
         answered(
             &deps,
             "r1",
@@ -1027,13 +1119,16 @@ mod tests {
     fn nothing_opens_once_withdrawal_has_begun() {
         let (deps, _) = deps("/work/a", true);
         assert!(!deps.asks.withdraw_all());
-        assert_eq!(deps.asks.open("r1", "pwd", None, later()), Err(WITHDRAWN));
+        assert_eq!(
+            deps.asks.open("r1", "pwd", None, None, later()),
+            Err(WITHDRAWN)
+        );
     }
 
     #[test]
     fn a_withdrawal_that_lost_to_an_approval_says_nothing_was_sent() {
         let (deps, writes) = deps("/work/a", false);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         assert!(deps.asks.withdraw_all());
         // The approval's waiter arrives after: it finds the request withdrawn.
         answered(
@@ -1056,7 +1151,7 @@ mod tests {
         let (deps, _) = deps("/work/a", true);
         for n in 0..MOST_KEPT + 50 {
             let id = format!("r{n}");
-            deps.asks.open(&id, "pwd", None, later()).unwrap();
+            deps.asks.open(&id, "pwd", None, None, later()).unwrap();
             deps.asks
                 .settle(&id, State::Waiting, State::Denied, Some("no".into()));
         }
@@ -1069,7 +1164,7 @@ mod tests {
         let (mut deps, writes) = deps("/work/a", true);
         let (store, _dir) = crate::recorder::will_not_record();
         deps.store = Arc::new(store);
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -1078,7 +1173,7 @@ mod tests {
             later(),
         );
         assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
-        let status = deps.asks.status("r1").expect("no status");
+        let status = deps.asks.status("r1", None).expect("no status");
         assert!(status.to_string().contains("audit log"), "{status}");
     }
 
@@ -1099,7 +1194,7 @@ mod tests {
                 host: "local".to_string(),
             }]
         });
-        deps.asks.open("r1", "pwd", None, later()).unwrap();
+        deps.asks.open("r1", "pwd", None, None, later()).unwrap();
         answered(
             &deps,
             "r1",

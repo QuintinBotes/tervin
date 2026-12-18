@@ -249,7 +249,7 @@ export function VerdictBar({ verdict, status }: {
           <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>
           <Input id={noteId} value={verdict.note} onChange={(event) => verdict.onNote(event.target.value)}
             aria-describedby={noteHint} />
-          <span id={noteHint} className="text-xs text-muted-foreground">Required for Send back and Reject. Only this note is sent as a next prompt.</span>
+          <span id={noteHint} className="text-xs text-muted-foreground">Required for Send back and Reject. Send back sends this note, with the comments on its change set, as the next prompt.</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {verdict.actions.map((action) => <Action key={action.verdict}

@@ -284,6 +284,7 @@ export function ChangeSetDetail({
         </article>
       )}
 
+      <ReviewersPanel findings={detail.findings} />
       <CommentTray comments={detail.comments} />
 
       {(detail.others.length > 0 || detail.more) && (
@@ -317,6 +318,84 @@ export function ChangeSetDetail({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Outside reviewers on this change set (spec 043 US2): Review with <name>, the sheet that says
+ * what goes to which program, each run with its findings under "From reviewers".
+ */
+export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
+  const { offers, problem, sheet, runs } = findings;
+  if (offers.length === 0 && !problem && !sheet && runs.length === 0) return null;
+  return (
+    <section aria-label="From reviewers" data-testid="review-findings"
+      className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-2.5 text-sm select-text">
+      <span className="text-xs font-medium text-muted-foreground">From reviewers</span>
+      {problem && <p role="alert" className="m-0 text-xs text-destructive">{problem}</p>}
+      {offers.length > 0 && !sheet && (
+        <div className="flex flex-wrap gap-2">
+          {offers.map((offer) => (
+            <Button key={offer.label} variant="outline" size="sm" onClick={offer.onPress}>{offer.label}</Button>
+          ))}
+        </div>
+      )}
+      {sheet && (
+        <div role="group" aria-label={sheet.title} data-testid="reviewer-sheet" className="flex flex-col gap-1.5 rounded-lg border px-3 py-2">
+          <span className="font-medium">{sheet.title}</span>
+          <p className="m-0">{sheet.sentence}</p>
+          <div className="flex flex-wrap gap-1 text-xs" aria-label="Arguments">
+            {sheet.command.map((arg, i) => (
+              <code key={i} className="rounded border px-1 font-mono [overflow-wrap:anywhere]">{arg}</code>
+            ))}
+          </div>
+          <p className="m-0 text-xs text-muted-foreground">In {sheet.cwd}</p>
+          <ul className="m-0 pl-4 font-mono text-xs" aria-label="Files sent">
+            {sheet.files.map((file) => <li key={file} className="[overflow-wrap:anywhere]">{file}</li>)}
+          </ul>
+          <p className="m-0 text-xs text-muted-foreground">{sheet.scope}</p>
+          <pre data-testid="reviewer-payload" className="m-0 max-h-64 overflow-auto rounded border bg-muted px-2 py-1 font-mono text-xs whitespace-pre">{sheet.payload}</pre>
+          <p className="m-0 text-xs text-muted-foreground">{sheet.handed}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={sheet.onRun}>Run</Button>
+            <Button variant="ghost" size="sm" onClick={sheet.onCancel}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {runs.map((run) => (
+        <div key={run.key} data-testid="reviewer-run" className="flex flex-col gap-1 border-t pt-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-xs font-medium">{run.title}</span>
+            {run.status && <span role="status" className="text-xs text-muted-foreground">{run.status}</span>}
+            {run.stop && <Button variant="outline" size="xs" onClick={run.stop}>Stop</Button>}
+          </div>
+          {run.lines.map((line, i) => (
+            <p key={i} className="m-0 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{line}</p>
+          ))}
+          {run.head && <p className="m-0 text-xs text-muted-foreground">{run.head}</p>}
+          {run.changed && <p className="m-0 text-xs text-muted-foreground">{run.changed}</p>}
+          {run.findings.map((f) => (
+            <div key={f.key} data-testid="reviewer-finding" className="flex flex-col gap-0.5">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono text-xs text-muted-foreground">{f.where}</span>
+                {f.severity && <span className="text-xs">{f.severity}</span>}
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{f.text}</span>
+              </div>
+              {f.failingCase && <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">Failing case: {f.failingCase}</p>}
+              {f.evidence && <p className="m-0 text-xs [overflow-wrap:anywhere]">Evidence: {f.evidence}</p>}
+              {f.cut && <p className="m-0 text-xs text-muted-foreground">{f.cut}</p>}
+              {f.placement && <p className="m-0 text-xs text-muted-foreground">{f.placement}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">{f.state}</span>
+                {f.verify && <Button variant="outline" size="xs" onClick={f.verify}>Verify</Button>}
+                {f.propose && <Button variant="outline" size="xs" onClick={f.propose}>Comment with it</Button>}
+              </div>
+            </div>
+          ))}
+          {run.notDrawn && <p className="m-0 text-xs text-muted-foreground">{run.notDrawn}</p>}
+        </div>
+      ))}
+    </section>
   );
 }
 

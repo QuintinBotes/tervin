@@ -25,7 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { leavesTheWorktree, type ApprovalRequest } from "@/lib/api";
+import { attachesARead, leavesTheWorktree, type ApprovalRequest } from "@/lib/api";
 import { answerStillReaches, approvalsForThread, holdEndsIn, useWorkspace } from "@/lib/store";
 import { t } from "@/lib/strings";
 import { EditImpact } from "@/design/tervin/EditImpact";
@@ -79,6 +79,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
 
   const agent = request.actor;
   const held = request.interceptable;
+  const attach = attachesARead(request);
   const reaches = answerStillReaches(request, now);
   const where = home && request.cwd.startsWith(home) ? `~${request.cwd.slice(home.length)}` : request.cwd;
   // The request's own sentence first, then any other finding the classifier made.
@@ -187,7 +188,11 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
               disabled={busy}
               onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
             >
-              {held ? t("approval.allowOnce") : t("approval.acknowledge")}
+              {attach
+                ? t("approval.attachOnce")
+                : held
+                  ? t("approval.allowOnce")
+                  : t("approval.acknowledge")}
             </Button>
             <Button
               size="lg"
@@ -197,7 +202,11 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
               disabled={busy}
               onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
             >
-              {held ? t("approval.dontRun") : t("approval.recordRefusal")}
+              {attach
+                ? t("approval.refuseAttach")
+                : held
+                  ? t("approval.dontRun")
+                  : t("approval.recordRefusal")}
             </Button>
             {held && (
               <Button

@@ -923,6 +923,9 @@ export const STRINGS = {
   "approval.action.writtenOut": "Written out, every invisible character named:",
   // A command a tool outside sent over the control socket (#555). Its name is its own claim.
   "approval.external.who": "external tool",
+  // A read of a preview an agent asked for (spec 034 US3).
+  "inbox.attach.sheetOnly":
+    "A read of a preview is attached only on the approval sheet, which shows the address it was taken from.",
   "inbox.external.sheetOnly":
     "A command from outside is allowed only on the approval sheet, where every character in it is written out.",
   "approval.external.claim":
@@ -963,6 +966,9 @@ export const STRINGS = {
     "Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
   "approval.edit.label": "Run edited command",
   "approval.allowOnce": "Allow once",
+  // A read of a browser preview an agent asked for: nothing runs, the person hands it over once.
+  "approval.attachOnce": "Attach once",
+  "approval.refuseAttach": "Refuse",
   "approval.acknowledge": "Acknowledge",
   "approval.allowTask": "Allow for this task",
   "approval.acknowledgeTask": "Acknowledge for this task",
@@ -2437,6 +2443,8 @@ export const STRINGS = {
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
   "settings.section.checks":
     "The commands this project runs on a Task's branch when its agent finishes.",
+  "settings.section.reviewers":
+    "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
