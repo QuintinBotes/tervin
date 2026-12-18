@@ -320,18 +320,36 @@ function TriggerRow({
   );
 }
 
-/** One rule a repository proposes (spec 002): what it matches, and the runtime it names. */
+/**
+ * One rule a repository proposes (spec 002): the runtime it names and every word it matches on,
+ * each whole and wrapping, never behind an ellipsis, and each through {@link Literal}, so a
+ * keyword's invisible characters are named: what is drawn is what consenting lets route.
+ */
 function RoutingRow({ rule }: { rule: api.RepositoryRoutingRule }) {
-  const what = [...rule.keywords.map((k) => JSON.stringify(k)), ...rule.categories].join(", ");
-  return (
-    <div data-testid="workspace-dir-routing-rule" className={LINE}>
-      <span className={SUBNAME}>{rule.id}</span>
-      <span className={CODE}>{rule.agent}</span>
-      <span className={SUB}>
-        {what ? t("workspace.routing.when", { what }) : t("workspace.routing.always")}
+  const words = (testId: string, list: string[]) =>
+    list.map((word, i) => (
+      <span key={`${i}-${word}`} className="rounded-sm border px-1">
+        <Literal text={word} testId={testId} />
       </span>
-      {!rule.enabled && (
-        <Tag title={t("workspace.routing.off.why")}>{t("workspace.tag.offInFile")}</Tag>
+    ));
+  return (
+    <div data-testid="workspace-dir-routing-rule" className="flex min-w-0 flex-col gap-0.5 pl-2">
+      <div className={LINE}>
+        <span className={SUBNAME}>{rule.id}</span>
+        <span className={CODE}>{rule.agent}</span>
+        {!rule.enabled && (
+          <Tag title={t("workspace.routing.off.why")}>{t("workspace.tag.offInFile")}</Tag>
+        )}
+      </div>
+      {rule.keywords.length + rule.categories.length === 0 ? (
+        <div className="text-xs text-muted-foreground">{t("workspace.routing.always")}</div>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-baseline gap-1 text-xs [overflow-wrap:anywhere]">
+          {rule.keywords.length > 0 && <span className="text-muted-foreground">{t("workspace.routing.keywords")}</span>}
+          {words("workspace-dir-routing-keyword", rule.keywords)}
+          {rule.categories.length > 0 && <span className="text-muted-foreground">{t("workspace.routing.categories")}</span>}
+          {words("workspace-dir-routing-category", rule.categories)}
+        </div>
       )}
     </div>
   );

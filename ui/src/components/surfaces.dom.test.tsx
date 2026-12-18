@@ -2807,7 +2807,7 @@ describe("the project's committed .tervin/ directory", () => {
       expect.stringContaining("old"),
     ]);
     expect(rows[0]!.textContent).toContain("codex");
-    expect(rows[0]!.textContent).toContain("\"docs\", \"readme\"");
+    expect([...rows[0]!.querySelectorAll("[data-testid=workspace-dir-routing-keyword]")].map((k) => k.textContent)).toEqual(["docs", "readme"]);
     expect(rows[1]!.textContent).toContain("off");
     expect(rows[1]!.textContent).toContain("debug");
     expect(getAllByTestId("workspace-dir-reach").map((n) => n.textContent).join(" ")).toContain(
@@ -2818,6 +2818,46 @@ describe("the project's committed .tervin/ directory", () => {
     for (const [name, spy] of Object.entries(ran)) {
       expect(spy, `${name} was called while listing .tervin/`).not.toHaveBeenCalled();
     }
+  });
+
+  it("a_routing_rule_shows_every_keyword_whole_and_names_an_invisible_character", async () => {
+    // Review 2026-12-18: a keyword is what a consent lets route, so none may hide behind an
+    // ellipsis, and one written with a direction override is drawn with the character named.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({
+        entries: [
+          {
+            path: "routing.toml",
+            member: "routing",
+            name: "routing",
+            description: null,
+            commands: [],
+            triggers: [],
+            routing: [
+              {
+                id: "documentation",
+                categories: ["docs"],
+                keywords: ["documentation reference material and examples", "production", "credentials", "\u202Escod\u202C"],
+                agent: "codex",
+                enabled: true,
+              },
+            ],
+            panes: null,
+            bytes: 90,
+          },
+        ],
+        problems: [],
+      }),
+    );
+    const { findByTestId } = render(<WorkspaceDirectory />);
+    const row = await findByTestId("workspace-dir-routing-rule");
+    for (const keyword of ["production", "credentials"]) {
+      const shown = [...row.querySelectorAll("[data-testid=workspace-dir-routing-keyword]")].find((k) => k.textContent === keyword);
+      expect(shown, keyword).toBeTruthy();
+      expect(shown!.closest(".text-ellipsis"), `${keyword} can be cut off`).toBeNull();
+    }
+    expect(row.textContent).toContain("U+202E");
+    expect(row.querySelector("[data-testid=workspace-dir-routing-category]")?.textContent).toBe("docs");
   });
 
   it("says nothing at all about a project with no .tervin/", async () => {

@@ -286,6 +286,7 @@ fn launch(asked: &Asked, decided: &Decided) -> i32 {
     let board = board()
         .map_err(|e| eprintln!("tervin route: the route was not recorded: {e}"))
         .ok();
+    let started_at = tervin_core::now();
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -299,11 +300,19 @@ fn launch(asked: &Asked, decided: &Decided) -> i32 {
     // Ignored only once the child exists: an ignored signal survives `exec`, so setting it
     // before the spawn would leave the agent deaf to its own Ctrl-C.
     let previous = ignore_interrupts();
-    // After the spawn, so a start that failed leaves no row; said before the agent owns the
-    // terminal when it cannot be written, and the agent runs either way.
-    let recorded = board.and_then(|store| record(store, decided));
+    // After the spawn, so a start that failed leaves no row. A row that cannot be written is
+    // said once the agent has finished, never over its screen; the agent runs either way.
+    let recorded = board.map(|store| record(store, decided, started_at));
     let status = child.wait();
     restore_interrupts(previous);
+    let recorded = match recorded {
+        Some(Err(e)) => {
+            eprintln!("tervin route: the route was not recorded: {e}");
+            None
+        }
+        Some(Ok(row)) => Some(row),
+        None => None,
+    };
     match status {
         Ok(status) => {
             if let Some((store, id)) = recorded {
@@ -330,7 +339,11 @@ fn board() -> Result<Store, String> {
 
 /// Write the route `run` just started as a `shell` row, with which rule and which agent and
 /// none of the task's words.
-fn record(store: Store, decided: &Decided) -> Option<(Store, String)> {
+fn record(
+    store: Store,
+    decided: &Decided,
+    started_at: tervin_core::Timestamp,
+) -> Result<(Store, String), tervin_work::WorkError> {
     let d = &decided.decision;
     let git = git_service::GitService::new();
     let root = git
@@ -348,20 +361,15 @@ fn record(store: Store, decided: &Decided) -> Option<(Store, String)> {
         overridden_rule: d.overridden_rule.clone(),
         cwd: decided.cwd.display().to_string(),
         dirty_at_start: decided.dirty.and_then(|n| i64::try_from(n).ok()),
-        started_at: tervin_core::now(),
+        started_at,
         ended_at: None,
         exit_code: None,
         signal: None,
         rating: None,
         rated_at: None,
     };
-    match store.record_route(&row) {
-        Ok(()) => Some((store, row.id)),
-        Err(e) => {
-            eprintln!("tervin route: the route was not recorded: {e}");
-            None
-        }
-    }
+    store.record_route(&row)?;
+    Ok((store, row.id))
 }
 
 /// `history`, `show`, `rate` and `delete`; `None` for a verb that is none of them.
@@ -424,7 +432,13 @@ fn records(verb: &str, rest: &[String]) -> Option<i32> {
         Records::Rate(id, rating) => store.rate_route(id, rating).map(|_| ()),
         Records::Delete(id) => store.delete_route(id),
         Records::Clear { yes: false } => {
-            let count = store.routes().map(|rows| rows.len()).unwrap_or(0);
+            let count = match store.routes() {
+                Ok(rows) => rows.len(),
+                Err(e) => {
+                    eprintln!("tervin route: {e}");
+                    return Some(cli::EXIT_FAILED);
+                }
+            };
             eprintln!(
                 "tervin route: this deletes all {count} recorded routes. Nothing was deleted; \
                  run `tervin route history --clear --yes` to delete them."

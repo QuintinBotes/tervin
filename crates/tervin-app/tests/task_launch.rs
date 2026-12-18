@@ -4749,6 +4749,46 @@ fn choosing_another_runtime_records_explicit_and_names_the_overridden_rule() {
 }
 
 #[test]
+fn an_unavailable_routed_profile_is_named_on_the_path_its_own_environment_sets() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut profiles = routing_profiles("codex-not-installed-here");
+    profiles[1]
+        .env
+        .insert("PATH".into(), f.root().display().to_string());
+    let preview = routed_preview(
+        &f,
+        &profiles,
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let route = preview.view.route.as_ref().unwrap();
+    let shown = preview
+        .view
+        .profiles
+        .iter()
+        .find(|p| p.id == "codex-home")
+        .unwrap();
+    assert!(
+        shown
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("PATH this profile sets"),
+        "{shown:?}"
+    );
+    assert_eq!(
+        route.unavailable, shown.note,
+        "the route says what the picker says"
+    );
+}
+
+#[test]
 fn a_routed_profile_that_is_not_installed_or_unproven_or_lifecycle_unmet_keeps_the_rule_and_selects_no_other(
 ) {
     if !git_service::GitService::new().is_available() {
@@ -5005,6 +5045,34 @@ fn a_launch_whose_routing_file_changed_after_the_preview_starts_nothing() {
     )
     .unwrap();
     assert!(started);
+}
+
+#[test]
+fn a_launch_whose_routing_consent_was_withdrawn_after_the_preview_starts_nothing() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    write_routing(&f, "codex");
+    let digest = block_engine::workspace_dir::discover(&f.root()).digest;
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let prepared = repository_preview(&f);
+    assert_eq!(prepared.view.route.as_ref().unwrap().runtime_id, "codex");
+    tervin_app::state::forget_consent(&f.ledger, &f.root()).unwrap();
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an agent was started on a route whose consent was withdrawn")
+        },
+    )
+    .err()
+    .expect("a launch after consent was withdrawn went ahead");
+    assert_eq!(refused.code, "stale_preview");
 }
 
 // Spec 002 US4: a launch the window routed is one route row, with no exit (N2) and no text.

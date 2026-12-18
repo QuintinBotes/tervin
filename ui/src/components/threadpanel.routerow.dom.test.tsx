@@ -97,4 +97,16 @@ describe("a Thread's route", () => {
     await waitFor(() => expect(show).toHaveBeenCalledWith("thr_c0ffee"));
     expect(queryByTestId("thread-route")).toBeNull();
   });
+
+  it("an_isolated_routed_thread_draws_its_overlap_and_route_lines_without_a_key_clash", async () => {
+    vi.spyOn(api, "routeShow").mockResolvedValue(row);
+    vi.spyOn(api, "overlapReport").mockResolvedValue({ rows: [] } as unknown as Awaited<ReturnType<typeof api.overlapReport>>);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    useWorkspace.setState({
+      threads: { thr_c0ffee: { ...thread(), placement: { kind: "isolated", worktree: "/w", tier: "worktree" } } as ThreadView },
+    });
+    const { findByTestId } = render(<ThreadPanel />);
+    await findByTestId("thread-route");
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
+  });
 });

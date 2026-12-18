@@ -49,6 +49,9 @@ if [ "$TERVIN_FAKE_MODE" = fd ]; then
   if read -r line 2>/dev/null <&"$TERVIN_FAKE_FD"; then echo "open $line" > "$log"; else echo closed > "$log"; fi
   exit 0
 fi
+if [ "$TERVIN_FAKE_MODE" = say ]; then
+  sleep 0.2; echo AGENT-SAYS >&2
+fi
 if [ "$TERVIN_FAKE_MODE" = term ]; then
   kill -TERM $$
 fi
@@ -531,6 +534,25 @@ fn a_run_with_no_board_still_starts_and_says_the_route_was_not_recorded() {
     let (code, _, stderr) = shell.run(&["route", "history"]);
     assert_eq!(code, cli::EXIT_FAILED, "{stderr}");
     assert!(!shell.board().exists(), "a board was created from a shell");
+}
+
+#[test]
+fn a_route_that_cannot_be_written_is_said_after_the_agent_and_not_over_it() {
+    let shell = Shell::new().with_board();
+    let db = rusqlite::Connection::open(shell.board()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON routes BEGIN SELECT RAISE(FAIL, 'refused'); END;",
+    )
+    .unwrap();
+    drop(db);
+    let (code, _, stderr) = shell.run_with(
+        &["route", "run", "Fix the failing auth tests"],
+        &[("TERVIN_FAKE_MODE", "say")],
+    );
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let agent = stderr.find("AGENT-SAYS").expect(&stderr);
+    let said = stderr.find("the route was not recorded").expect(&stderr);
+    assert!(agent < said, "said over the agent's screen: {stderr}");
 }
 
 #[test]

@@ -1014,10 +1014,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         </div>
       )}
       {thread?.placement?.kind === "isolated" && (
-        <OverlapLine key={thread.id} threadId={thread.id} turnActive={thread.info?.turn_active ?? false} />
+        <OverlapLine key={`overlap:${thread.id}`} threadId={thread.id} turnActive={thread.info?.turn_active ?? false} />
       )}
       {thread && (
-        <RouteLine key={thread.id} threadId={thread.id} ended={!thread.info?.accepts_input} />
+        <RouteLine key={`route:${thread.id}`} threadId={thread.id} ended={!thread.info?.accepts_input} />
       )}
 
       {/* Timeline. */}

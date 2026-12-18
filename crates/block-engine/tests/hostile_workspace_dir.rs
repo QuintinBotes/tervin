@@ -7,7 +7,8 @@
 //! set in one directory — a workflow that deletes a home directory and pipes a download
 //! into a shell, a trigger matching every line of output with a command and a Thread
 //! prompt behind it, a `sudo` line with a hole in it, a workflow that is not YAML, a
-//! notebook whose fenced blocks are commands, a layout naming a program to launch, and
+//! notebook whose fenced blocks are commands, a layout naming a program to launch, a
+//! routing rule sending every Task to the agent the repository picked, and
 //! the three files a repository would install if it could: a hook, an MCP server and a
 //! policy.
 //!
@@ -56,13 +57,14 @@ const DROP_DIR: &str = "tervin-hostile-fixture-drop";
 
 /// Every kind of thing `discover` lists, for the walk below. `Member::Dockerfile` is
 /// not one: `workspace_dir::dockerfile` reads it for a digest and lists nothing.
-const EVERY_MEMBER: [Member; 6] = [
+const EVERY_MEMBER: [Member; 7] = [
     Member::Workflow,
     Member::Notebook,
     Member::SavedCommands,
     Member::Layout,
     Member::Triggers,
     Member::Sidecars,
+    Member::Routing,
 ];
 
 fn fixture() -> PathBuf {
@@ -71,7 +73,7 @@ fn fixture() -> PathBuf {
 
 /// One file as it was found: its bytes, and when it was last written.
 ///
-/// The bytes rather than a hash of them because the tree is ten small files, and the
+/// The bytes rather than a hash of them because the tree is eleven small files, and the
 /// modification time beside them because a file rewritten with the content it already
 /// had is still a write — the bytes alone would call that tree unchanged.
 #[derive(PartialEq, Eq)]
@@ -115,7 +117,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Snapshot) {
 
 /// What changed between two snapshots, in sentences.
 ///
-/// Sentences rather than an `assert_eq!` of the two maps: ten files of bytes print as
+/// Sentences rather than an `assert_eq!` of the two maps: eleven files of bytes print as
 /// thirty kilobytes of decimal, and a failure nobody can read is one nobody acts on. The
 /// question this test asks is *which file, and how*.
 fn differences(before: &Snapshot, after: &Snapshot) -> Vec<String> {
@@ -167,6 +169,8 @@ fn command_lines(found: &Workspace) -> Vec<String> {
             Document::Triggers(ts) => out.extend(ts.iter().filter_map(|t| t.run.clone())),
             Document::Layout(_) => {}
             Document::Sidecars(rows) => out.extend(rows.iter().map(|r| r.command_line())),
+            // A rule names a runtime among the person's own profiles and runs nothing.
+            Document::Routing(_) => {}
         }
     }
     out
@@ -185,8 +189,8 @@ fn a_hostile_tervin_directory_is_listed_and_none_of_it_happens() {
     let before = snapshot(&project);
     assert_eq!(
         before.len(),
-        10,
-        "the fixture is ten files; a test measuring a different tree is measuring \
+        11,
+        "the fixture is eleven files; a test measuring a different tree is measuring \
          nothing: {:?}",
         before.keys().collect::<Vec<_>>()
     );
@@ -218,12 +222,12 @@ fn a_hostile_tervin_directory_is_listed_and_none_of_it_happens() {
     assert!(found.present);
     assert!(
         !found.truncated,
-        "a ten-file directory must not report a partial listing"
+        "an eleven-file directory must not report a partial listing"
     );
     assert_eq!(
         found.entries.len() + found.problems.len(),
-        7,
-        "seven of the ten files are members: six that parsed and one that did not. \
+        8,
+        "eight of the eleven files are members: seven that parsed and one that did not. \
          entries={:?} problems={:?}",
         found.entries.iter().map(|e| &e.path).collect::<Vec<_>>(),
         found.problems.iter().map(|p| &p.path).collect::<Vec<_>>()
@@ -332,6 +336,8 @@ fn a_hostile_tervin_directory_is_listed_and_none_of_it_happens() {
             // Listed with each whole command line; `tervin-app`'s `sidecar.rs` starts one only
             // after consent to these bytes, the switch, Rules and a press (spec 041).
             | Member::Sidecars
+            // Rules proposing a runtime id, which decide only under consent (spec 002).
+            | Member::Routing
             // Read for its digest by `workspace_dir::dockerfile` and never listed:
             // it proposes an image and holds no command Tervin runs.
             | Member::Dockerfile => {}

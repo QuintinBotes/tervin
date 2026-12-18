@@ -484,7 +484,8 @@ export const STRINGS = {
     "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
   "workspace.reach.routing":
     "Rules proposing which agent a Task goes to. Enabling lets the rules that are on pick the agent ahead of yours, among your own profiles; a rule names a runtime and nothing else, and runs nothing.",
-  "workspace.routing.when": "when {what}",
+  "workspace.routing.keywords": "when the Task says",
+  "workspace.routing.categories": "or for the category",
   "workspace.routing.off.why": "The committed file switched this rule off. It picks nothing.",
   "workspace.routing.always": "never by itself: no keyword or category",
   "workspace.decision.rules": "{lines} and {n, plural, one {# routing rule} other {# routing rules}}",

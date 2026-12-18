@@ -49,6 +49,10 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`route_show`] and [`route_rate`] (spec 002) take a Thread id and, for the second, one
+//! of three rating words, never a path; each reads or changes that Thread's one route row
+//! in the board.
+//!
 //! [`orbit_doctor`], [`orbit_init`], [`orbit_preview`], [`orbit_launch`], [`orbit_resume`],
 //! [`orbit_refresh`], [`orbit_runs`], [`orbit_report`] and [`orbit_verify`] (spec 018) take a
 //! Task id, a mode word, a digest or the sheet's line and goal, never a path. Each runs
@@ -6847,7 +6851,7 @@ pub fn preview_launch(
             located: p.located.clone(),
         })
         .collect();
-    let route = agent_runtime::routing::route(&agent_runtime::routing::RouteInput {
+    let mut route = agent_runtime::routing::route(&agent_runtime::routing::RouteInput {
         title: &task.title,
         body: &task.body,
         category: None,
@@ -6874,6 +6878,14 @@ pub fn preview_launch(
         .iter()
         .find(|p| p.id == profile.id)
         .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
+    // Said on the PATH the profile's own environment sets, as the picker says it.
+    route.unavailable = selected
+        .located
+        .as_ref()
+        .filter(|found| found.path().is_none())
+        .and_then(|found| {
+            tervin_core::binaries::note_for(found, &profile.binary, &profile.resolved_env())
+        });
     let model = draft
         .model
         .clone()
@@ -7681,9 +7693,16 @@ pub fn attempt_launch<T>(
         // The answer first and the bytes second, so a file replaced between the two reads
         // differs from the digest rather than passing under an answer read before it.
         if let Some((root, digest)) = &prepared.routing_consented {
-            let consent = crate::state::read_consent(ledger, root, digest);
-            let now = block_engine::workspace_dir::discover(root).digest;
-            if !matches!(consent, crate::state::Consent::Given { .. }) || &now != digest {
+            // Consent read on both sides of the directory's read, so neither a file changed
+            // nor consent withdrawn while it was read passes.
+            let given = || {
+                matches!(
+                    crate::state::read_consent(ledger, root, digest),
+                    crate::state::Consent::Given { .. }
+                )
+            };
+            if !given() || &block_engine::workspace_dir::discover(root).digest != digest || !given()
+            {
                 return Err(CommandError::new(
                     "stale_preview",
                     "The repository's routing rules or your consent to them changed since the \
@@ -7894,7 +7913,9 @@ pub fn prepare_launch(
     draft: &LaunchDraft,
 ) -> Result<PreparedLaunch> {
     {
-        let profiles = state.profiles.read().profiles.clone();
+        // One read, so the profiles, the rules and the default all come from the same file.
+        let config = state.profiles.read().clone();
+        let profiles = &config.profiles;
         let runtimes: std::collections::HashMap<_, _> = profiles
             .iter()
             .filter_map(|p| {
@@ -7910,21 +7931,18 @@ pub fn prepare_launch(
             .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
             .collect();
         let mut docker = launch_isolation(state, root);
-        docker.routing = {
-            let config = state.profiles.read();
-            launch_routing(
-                &state.store,
-                root,
-                &config.routing.rules,
-                config.default_profile.as_deref(),
-            )
-        };
+        docker.routing = launch_routing(
+            &state.store,
+            root,
+            &config.routing.rules,
+            config.default_profile.as_deref(),
+        );
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
             root,
             &tervin_core::paths::worktrees_dir(),
-            &profiles,
+            profiles,
             &options,
             draft,
             &docker,
@@ -9073,10 +9091,10 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            59,
+            61,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the eight board Task \
-             commands, the plan gate, two launch commands, two isolation commands, three \
+             commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, pr_compose, four pull request commands, the nine \
              Orbit commands and the six partner and stack commands"
