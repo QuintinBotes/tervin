@@ -2484,7 +2484,16 @@ impl Store {
             params![id.as_str(), rfc3339(&at)],
         )?;
         if changed == 0 {
-            return Err(WorkError::TaskNotFound(id.clone()));
+            let exists: bool = tx.query_row(
+                "SELECT count(*) > 0 FROM tasks WHERE id = ?1",
+                [id.as_str()],
+                |row| row.get(0),
+            )?;
+            return Err(if exists {
+                WorkError::Invalid("This Task runs on this machine, not on a host.".into())
+            } else {
+                WorkError::TaskNotFound(id.clone())
+            });
         }
         tx.commit()?;
         Ok(())
@@ -5640,6 +5649,14 @@ mod tests {
         assert!(matches!(
             store.set_task_remote(&TaskId::new(), &run),
             Err(WorkError::TaskNotFound(_))
+        ));
+        let local = a_task("TERV-2", TaskStatus::Backlog);
+        store
+            .create_task(&local, &MoveActor::Person)
+            .expect("filed");
+        assert!(matches!(
+            store.set_task_last_seen(&local.id, seen),
+            Err(WorkError::Invalid(_))
         ));
     }
 

@@ -533,7 +533,7 @@ fn every_word_reaches_the_hosts_tmux_as_one_word_and_a_cut_ssh_ends_the_stream()
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     // A session name the host's `sh` would run as a second command if a word escaped.
-    let session = "it's $(echo injected); x";
+    let session = "it is $(echo injected); `x` & y";
     let spec = Attach {
         session: session.to_string(),
         binary: Some(fake),
@@ -547,7 +547,7 @@ fn every_word_reaches_the_hosts_tmux_as_one_word_and_a_cut_ssh_ends_the_stream()
     let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
     assert_eq!(
         argv.lines().collect::<Vec<_>>(),
-        ["-C", "attach-session", "-t", session]
+        ["-C", "attach-session", "-t", &format!("={session}")]
     );
     drop(control);
     heard.wait_for("the stream's end", |n| {
