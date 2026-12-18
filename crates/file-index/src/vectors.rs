@@ -74,6 +74,18 @@ impl Knowledge {
         query: &[f32],
         limit: usize,
     ) -> Result<Vec<Passage>> {
+        // One moment for both reads: between them a reindex can delete a scored chunk and
+        // give its id to another file's, even another project's, text.
+        self.read_together(|k| k.nearest_now(project, model, query, limit))
+    }
+
+    fn nearest_now(
+        &self,
+        project: &str,
+        model: &str,
+        query: &[f32],
+        limit: usize,
+    ) -> Result<Vec<Passage>> {
         let query_norm = query.iter().map(|x| x * x).sum::<f32>();
         let mut stmt = self.conn.prepare(
             "SELECT vectors.chunk_id, vectors.vector
@@ -219,13 +231,21 @@ mod tests {
         let dir = tempfile::tempdir().expect("a directory");
         let root = dir.path().canonicalize().expect("a path").join("proj");
         std::fs::create_dir(&root).expect("a project");
-        // Written so the chunk ids run against the path order the tie must follow.
-        for name in ["d.txt", "c.txt", "b.txt", "a.txt"] {
-            std::fs::write(root.join(name), format!("{name}\n")).expect("a file");
-        }
         let mut k = Knowledge::open(&dir.path().join("k.sqlite3")).expect("a file");
-        let walked = crate::FileIndex::new().rebuild(&root);
-        k.index("/proj", &walked, &[], || true).expect("a run");
+        // Indexed one at a time, so the chunk ids run against the path order the tie follows.
+        for name in ["c.txt", "b.txt", "a.txt"] {
+            std::fs::write(root.join(name), format!("{name}\n")).expect("a file");
+            let walked = crate::FileIndex::new().rebuild(&root);
+            k.index("/proj", &walked, &[], || true).expect("a run");
+        }
+        // `unembedded` answers in id order.
+        let texts: Vec<String> = k
+            .unembedded("/proj", "m", 10)
+            .unwrap()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(texts, ["c.txt", "b.txt", "a.txt"]);
         let made: Vec<(i64, String, Vec<f32>)> = k
             .unembedded("/proj", "m", 10)
             .unwrap()
