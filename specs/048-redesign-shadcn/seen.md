@@ -1537,12 +1537,57 @@ listing the folders sent and the host, with Cancel and "Send these folders". A s
 ("By words and meaning, fused." or "By words: <reason>") sits above its results. Not seen in the
 real window (T041).
 
+## The composer's interrupt (T052, 2026-12-18)
+
+Read before the change: a pane whose `threadId` names a Thread draws the pane header's agent
+name and state, and the Terminal surface's one composer (`surfaces/terminal/Composer.tsx`)
+addresses the selected Thread; Escape in it did nothing of Tervin's. Now `agent.interrupt`
+(Escape, `composer` context, handled by the composer itself like `composer.send`) interrupts the
+selected Thread's turn in the native mode, where the runtime declares `interrupt` supported or
+partial. The hint "Esc to interrupt" (a `Kbd`) is drawn at rest and expanded on the same
+evidence; in the vim and emacs modes it names ⌘. (`agent.stop`) and Escape stays the editor's.
+A terminal pane is unchanged: Escape reaches the program. jsdom holds it
+(`composer.interrupt.dom.test.tsx`); not seen in the real window.
+
+## The Review count (T076, 2026-12-18)
+
+The sidebar's number beside Review is now the count of change sets, named "N change sets to
+review": the project when `git_status` lists anything, plus each agent's copy a Thread holds
+that git did not report clean (`isChangeSetCopy`, the test Review's own list reads with). It is
+asked again whenever the project's status refreshes, never on a timer. `thread_worktrees` already
+runs one `git status` per copy, so no `git_diff` is read for the count. Where Review then finds
+a copy's diff empty, the count can be one higher than the list until the next refresh. Not seen
+in the real window.
+
+## The pinned Agents panel, finished (T066, 2026-12-18)
+
+⌘B pins and unpins the Agents panel, as plan.md's key table says; pinning brings the Terminal
+on screen. The context inspector opens from its palette row ("Show the context inspector"), and
+the band's inspector control no longer names a chord. The panel is drawn only while the well
+keeps 80 columns beside it: the inspector's arithmetic with the panel's 340 and the pane's 32 in
+place of 362, so at the default font and the full sidebar it needs a 1271px window. Below that
+the pin is kept and a ⌘B that pins says why nothing appeared. The pin is stored as
+`agentsPanelPinned` (`"true"`/`"false"`) and read back at launch. The panel is now 340 wide
+(`w-85`), the brief's figure. Tests that drove the inspector with ⌘B (`inspector.dom`,
+`app.layout.dom`, `app.inspectorrefusal.dom`, `readouts.dom`) now drive the palette's path,
+`toggleInspector`; what they assert is unchanged. Not seen in the real window.
+
+## The tests line everywhere (T075, 2026-12-18)
+
+Review, an Agents finished row and a Board card with an agent draw one line from one read: the
+newest of the Thread's last 50 Blocks that carries a `TestSummary` ("Tests: N passed, M failed",
+a check or a cross, and the command it came from). Agents reads once per finished agent; Board
+once per card with a Thread, with every read of the board. Where something failed, "Show failed
+test" opens History on its commands with the command searched for and the Block selected, the
+hand-off consumed on arrival as Connections' host is. The detail is in the inspector when it is
+open; otherwise the row is selected in the list. Not seen in the real window.
+
 ## Spec 002's route line, `routing.toml` rows and Route row (2026-12-18)
 
 Composed, not drawn by the pack (002 T031 as decided): the launch dialog's route sentence and its
 warnings, one muted mono block under the runtime line in the coordinator sentence's style; each
 `.tervin/routing.toml` rule in the `.tervin/` listing as a row of its id, its runtime in the code
-style, "when" its keywords and categories, and the trigger rows' "off in the file" tag; and the
+style, each keyword and category whole in its own bordered literal span ("when the Task says", "or for the category"), and the trigger rows' "off in the file" tag; and the
 Thread panel's Route line under the placement line, the rule, runtime and profile as text with
 three `xs` Buttons (Good, Wrong agent, Failed) once the Thread takes no more input. Not seen in the
 real window (002 T034); jsdom holds them.

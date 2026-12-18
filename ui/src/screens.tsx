@@ -638,7 +638,7 @@ async function stage(): Promise<void> {
   strip();
   useWorkspace.subscribe(strip);
   // The design's pinned Agents panel; the Threads column is the palette's to open.
-  if (scenario.agentsColumn) useWorkspace.setState({ agentsPanelOpen: true });
+  if (scenario.agentsColumn) useWorkspace.setState({ agentsPanelPinned: true });
   store().setSurface(scenario.surface);
   if (scenario.palette) store().setPalette(true);
 

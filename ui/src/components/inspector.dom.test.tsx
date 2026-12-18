@@ -33,7 +33,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../app.harness";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { NO_INSPECTOR_ON_AGENTS, useWorkspace, type ThreadView } from "../lib/store";
 import { PAGE_CSS } from "../design/pagesheets.testkit";
@@ -146,9 +146,12 @@ function decisionState() {
   };
 }
 
-/** Press ⌘B the way the window handler sees it, aimed at nothing in particular. */
+/**
+ * The palette's "Show the context inspector" row, which runs the store's rule. ⌘B pinned the
+ * inspector until spec 048 T066 gave the chord to the pinned Agents panel.
+ */
 function toggleChord() {
-  return pressKey(document.body, "b", { meta: true });
+  useWorkspace.getState().toggleInspector();
 }
 
 beforeAll(() => {
@@ -196,7 +199,7 @@ describe("opening and closing zone 4", () => {
     await mountApp();
     expect(inspector()).toBeNull();
 
-    expect(toggleChord().reachedTarget).toBe(false);
+    act(() => toggleChord());
     const panel = inspector();
     if (!panel) throw new Error("the chord did not open the inspector");
 
@@ -212,7 +215,7 @@ describe("opening and closing zone 4", () => {
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
     expect(api.settingsSet).toHaveBeenCalledWith("inspectorOpen", "true");
 
-    toggleChord();
+    act(() => toggleChord());
     expect(inspector()).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
     expect(api.settingsSet).toHaveBeenCalledWith("inspectorOpen", "false");
@@ -268,9 +271,8 @@ describe("opening and closing zone 4", () => {
     act(() => useWorkspace.getState().setSurface("agents"));
     const before = document.querySelector('[data-testid="surface-area"]')!.childElementCount;
 
-    // Handled, so the keystroke does not fall through into whatever is running in a
-    // pane — and answered, so it is not a chord that quietly does nothing.
-    expect(toggleChord().reachedTarget).toBe(false);
+    // Answered, so it is not a row that quietly does nothing.
+    act(() => toggleChord());
 
     expect(inspector()).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
@@ -294,7 +296,7 @@ describe("opening and closing zone 4", () => {
 
     // Pressed twice, it says the same thing once: a refusal that stacked up a rail full
     // of identical lines would be worse than the silence it replaced.
-    toggleChord();
+    act(() => toggleChord());
     expect(said()).toHaveLength(1);
   });
 

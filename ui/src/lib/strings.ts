@@ -564,6 +564,8 @@ export const STRINGS = {
     "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs under an agent profile, which ⇧⌘P opens.",
   "keymap.component.composerSend":
     "Handled by the Thread composer itself; rebinding here does not move it. ⌘⏎ and ⌃⏎ both send.",
+  "keymap.component.agentInterrupt":
+    "Handled by the Thread composer itself; rebinding here does not move it. Escape interrupts the turn only in the native prompt-editing mode, and only where the runtime says a turn can be interrupted; in vim and emacs modes ⌘. does.",
   "keymap.component.composerRoute":
     "Handled by the Thread composer itself; rebinding here does not move it. ⌘I and ⌃I both flip the route, and the Agent | Terminal control on the composer is the same switch as a click.",
 
@@ -1099,6 +1101,8 @@ export const STRINGS = {
   "agents.pinned.title": "Agents",
   "agents.pinned.word": "Pinned",
   "agents.pinned.close": "Close the pinned Agents panel",
+  "agents.pinned.narrow":
+    "The Agents panel is pinned and not drawn: beside it the terminal would have fewer than 80 columns. Widen the window to see it.",
   "agents.pinned.none": "No agent Threads yet.",
   "agents.stop.why": "Stop the turn in flight. The session stays open.",
   "agents.reviewChanges": "Review changes",
@@ -1221,6 +1225,7 @@ export const STRINGS = {
   "thread.composer.restStart": "Describe a task for a new agent",
   "thread.composer.restTerminal": "Write a line for this pane's prompt",
   "thread.composer.sends": "to send",
+  "thread.composer.interrupts": "to interrupt",
   "thread.attachments.clear": "Clear",
   // Said before the prompt goes, because this is what will leave the machine. The count is
   // the lead rather than a badge: a reader scanning a composer reads the sentence.
@@ -1838,6 +1843,7 @@ export const STRINGS = {
   "review.tests": "Tests: {passed} passed, {failed} failed",
   "review.tests.skipped": ", {n} skipped",
   "review.tests.from": "latest run this agent recorded: {command}",
+  "review.tests.show": "Show failed test",
 
   "review.attribution.noMerge": "Tervin does not merge these.",
   "review.attribution.fileLevel":
@@ -3438,6 +3444,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "keymap.none.agentMode",
   "keymap.component.composerSend",
   "keymap.component.composerRoute",
+  "keymap.component.agentInterrupt",
   "keymap.sendText.empty",
   "keymap.sendText.controlChar",
   // Disclosure: the level that must not read as a way to be asked less about risk.
