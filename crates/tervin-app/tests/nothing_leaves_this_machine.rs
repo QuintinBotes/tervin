@@ -899,7 +899,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 21] = [
+    const NUMERAL: [&str; 22] = [
         "Zero",
         "One",
         "Two",
@@ -921,6 +921,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Eighteen",
         "Nineteen",
         "Twenty",
+        "Twenty-one",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

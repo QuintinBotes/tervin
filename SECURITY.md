@@ -147,7 +147,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Twenty, as of this writing, and the test above fails when a twenty-first appears. Fourteen reach
+Twenty-one, as of this writing, and the test above fails when a twenty-second appears. Fifteen reach
 something, two of them only ever on this machine. One passes a checked URL to an agent and
 one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
