@@ -2856,11 +2856,13 @@ line without the host seeing it. The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late, a person's identical line or a later
 dispatch's, and nothing says which, so a step's is `unresolved` too. For the same reason every
-later dispatch of that line written before that Block started is retired with it (#690), and one
-written to that pane and directory inside the window after a retired dispatch is retired at birth:
-the retired dispatch's own Block may still be to come, after its take, expiry or eviction (#697).
-What is left is a dispatch written more than five seconds after a retired one whose line still
-waits in the pane's input; that one's late Block can take it.
+later dispatch of that line written before that Block started is retired with it (#690), and so is
+every dispatch of that line to that pane, in any directory, sent inside the window after a retired
+one, whether it was sent before or after the retirement was learnt: the retired dispatch's own Block
+may still be to come, after its take, expiry or eviction, and in another directory (#697). Such a
+Block then takes the later dispatch `unresolved`, and the later dispatch's own Block, finding
+nothing, is the person's. What is left is a dispatch sent more than five seconds after a retired
+one whose line still waits in the pane's input; that one's late Block can take it.
 
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell
