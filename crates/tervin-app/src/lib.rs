@@ -1031,6 +1031,33 @@ pub fn scripting_run_workflow(
     }
 }
 
+/// The sentence a store composed when it refused a database a newer Tervin wrote, if
+/// that is why startup failed (spec 046, US4).
+pub fn refused_database(err: &anyhow::Error) -> Option<&str> {
+    match (err.downcast_ref(), err.downcast_ref()) {
+        (Some(block_engine::StoreError::FutureSchema { message, .. }), _)
+        | (_, Some(tervin_work::WorkError::FutureSchema { message, .. })) => Some(message),
+        _ => None,
+    }
+}
+
+/// Say why Tervin is quitting where a person launching it from the Dock will see it: no
+/// window opens over a refused database, and stderr goes nowhere they can read (T013).
+fn alert_before_quitting(message: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&objc2_foundation::NSString::from_str(
+            "Tervin cannot open its data",
+        ));
+        alert.setInformativeText(&objc2_foundation::NSString::from_str(message));
+        alert.runModal();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = message;
+}
+
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1040,6 +1067,15 @@ pub fn run() -> anyhow::Result<()> {
         )
         .with_target(false)
         .init();
+
+    let refused = |err: anyhow::Error| {
+        if let Some(message) = refused_database(&err) {
+            alert_before_quitting(message);
+        }
+        err
+    };
+    // Before the crash notice is taken, so a launch that stops here leaves it for the next.
+    state::refuse_newer_databases().map_err(refused)?;
 
     // Read before the hook goes in, so a panic in this launch is never taken for the last.
     let crashes = crash::dir();
@@ -1059,7 +1095,7 @@ pub fn run() -> anyhow::Result<()> {
     // could not be used, which is the case a person can act on — see
     // `Terminals::connect`.
     let supervisor_notice = terminals.startup_notice();
-    let state = state::AppState::with_terminals(terminals)?;
+    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
     if let Some(notice) = supervisor_notice {
         state.notice(notice);
     }
@@ -1499,7 +1535,7 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_read,
             work::spec_save,
             work::spec_approve,
-            work::spec_resolve_question,
+            work::question_resolve,
             work::spec_validate,
             // the work model: a Task is a card on one project's board
             work::task_list,

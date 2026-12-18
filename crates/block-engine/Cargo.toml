@@ -17,7 +17,9 @@ uuid = { workspace = true, features = ["v4"] }
 jiff.workspace = true
 regex.workspace = true
 tracing.workspace = true
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+# `backup` takes the copy kept before a schema step (spec 046, FR-009): a module of
+# rusqlite's own, so no new crate.
+rusqlite = { version = "0.43.0", features = ["backup", "bundled"] }
 base64.workspace = true
 shell-words.workspace = true
 # `.tervin/commands.toml`, in the same dialect as `agents.toml` and `terminals.toml`.

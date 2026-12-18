@@ -105,5 +105,11 @@ reason = "v14.sqlite3 opened by feat-routing-002's own Store (the first tree sta
 [[fixture]]
 version = 16
 file = "v16.sqlite3"
+commit = "feat-decisions-032"
+reason = "v15.sqlite3 opened by feat-decisions-032's own Store (the first tree stamping 16: the decisions step), then one spec-kit answer recorded through Store::record_decision; checkpointed, WAL as v15."
+
+[[fixture]]
+version = 17
+file = "v17.sqlite3"
 commit = "feat-review-043b"
-reason = "v15.sqlite3 opened by feat-review-043b's own Store (the first tree stamping 16: the line_comments step), then one comment on line 2 of src/lib.rs saved on the first Task through Store::save_line_comment; checkpointed, WAL as v15."
+reason = "v16.sqlite3 opened by feat-review-043b's own Store (the first tree stamping 17: the line_comments step), then one comment on line 2 of src/lib.rs saved on the first Task through Store::save_line_comment; checkpointed, WAL as v16."

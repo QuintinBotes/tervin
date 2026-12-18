@@ -202,7 +202,7 @@ export interface SpecsView {
   edit: (text: string) => void;
   save: () => void;
   approve: () => void;
-  resolve: (questionId: string, resolution: string) => void;
+  resolve: (question: api.SpecQuestion, resolution: string) => void;
   /** File a Task for each line of the selected spec-kit feature's `tasks.md`. */
   importTasks: () => void;
   /** Tick that file's lines for the Tasks that are done. */
@@ -582,20 +582,31 @@ export function useSpecs(): SpecsView {
   }, [adopt, currentProject, detail, failed, finished]);
 
   const resolve = useCallback(
-    (questionId: string, resolution: string) => {
+    (question: api.SpecQuestion, resolution: string) => {
       if (!currentProject() || !detail) return;
       const mine = reading.current;
       setBusy(true);
       void api
-        .specResolveQuestion(detail.summary.id, questionId, detail.summary.hash ?? "", resolution)
-        // The draft is the reader's and a resolution did not touch it, so `null` here
-        // means "clear nothing": an answer to a question is not an answer about the
-        // text in the box.
-        .then((next) => adopt(next, null, mine))
+        .questionResolve({
+          source: question.source,
+          questionRef: question.id,
+          shownSha256: detail.summary.hash ?? "",
+          answer: resolution,
+        })
+        .then(({ spec, reread_problem }) => {
+          if (!currentProject()) return;
+          // Resolving takes an approval off and never gives one, so the sentence says how
+          // many are left and nothing about approval (spec 032, the design's toast corrected).
+          pushNotice(resolvedNotice(spec, reread_problem));
+          // The draft is the reader's and a resolution did not touch it, so `null` here
+          // means "clear nothing": an answer to a question is not an answer about the
+          // text in the box.
+          if (spec) adopt(spec, null, mine);
+        })
         .catch(failed)
         .finally(finished);
     },
-    [adopt, currentProject, detail, failed, finished],
+    [adopt, currentProject, detail, failed, finished, pushNotice],
   );
 
   /** Do something to the selected feature's `tasks.md`, say what it did, and read it again. */
@@ -689,4 +700,12 @@ export function useSpecs(): SpecsView {
     planWasFiled: (plan: ProposedPlan) =>
       detail !== null && filed.has(`${detail.summary.id}:${plan.id}`),
   };
+}
+
+/** The sentence a Resolve ends with: what is left open, or why that could not be read. */
+export function resolvedNotice(spec: api.SpecDetail | null, problem: string | null): string {
+  const why = spec?.read_problem ?? problem;
+  if (!spec || why) return `Question resolved. The Spec could not be read again: ${why ?? "no reason was given"}`;
+  const open = spec.summary.open_questions;
+  return open === 0 ? "Question resolved. Nothing is open." : `Question resolved. ${open} still open.`;
 }

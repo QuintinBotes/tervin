@@ -222,7 +222,9 @@ is gone. At launch Tervin tries to delete copies older than your history retenti
 old whether or not it could; switching the setting off deletes them all, after any copy already
 being written, and says whether that worked, and while it stays off every save tries again. Each of
 those deletes rows: the bytes can stay in the file and in its write-ahead log until
-SQLite reuses the space.
+SQLite reuses the space. And before a schema step changes a database Tervin keeps one copy of
+it as it was, beside it as `<file>.before-v<N>` and readable only by you: what is deleted after that,
+by retention or by hand, stays in the copy until the next step replaces it or you delete it.
 
 **Secrets are named, never read.** Tervin identifies credential files to *refuse* them. Under
 ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's project root,

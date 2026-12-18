@@ -191,6 +191,8 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
                 text: question.text.clone(),
                 resolution: question.resolution.clone(),
                 resolved_at: None,
+                source: tervin_work::DecisionSource::SpeckitMarker,
+                decision: None,
             })
             .collect(),
         constraints: String::new(),
