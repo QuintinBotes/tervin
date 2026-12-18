@@ -6772,9 +6772,21 @@ export interface GateWaits {
 /** One figure, or the host's fixed sentence for why it is missing. */
 export type InsightsMember<T> = { ok: T } | { failed: string };
 
+/** `tervin-work`'s `CycleTimes`: first start to first finish of the Tasks first done in the window. */
+export interface CycleTimes {
+  done: number;
+  /** Over `done` only; null with none done. */
+  median_ms: number | null;
+  /** First done in the window with no start before it. */
+  unstarted: number;
+  unreadable: number;
+  unscoped: number;
+}
+
 export interface InsightsSeries {
   verdicts: InsightsMember<VerdictCounts>;
   gate_waits: InsightsMember<GateWaits>;
+  cycle_times: InsightsMember<CycleTimes>;
 }
 
 /**
@@ -6782,6 +6794,30 @@ export interface InsightsSeries {
  * instant) to the host's now. The host refuses a span over 31 days in one fixed sentence.
  */
 export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
+
+/** One verdict as History lists it: the decision and the Task it was on (spec 011 T005). */
+export interface VerdictEntry {
+  id: string;
+  task_id: string;
+  task_key: string;
+  task_title: string;
+  verdict: Verdict;
+  note: string | null;
+  /** `MoveActor`, tagged on `kind`: `person` is somebody at this machine. */
+  actor: { kind: string; [field: string]: unknown };
+  created_at: string;
+}
+
+/** The open project's verdicts, newest first, at most the host's cap; `total` counts them all. */
+export interface VerdictList {
+  verdicts: VerdictEntry[];
+  total: number;
+  unreadable: number;
+  unscoped: number;
+}
+
+/** The open project's verdicts for History's Decisions view, newest first. */
+export const verdictRecent = () => invoke<VerdictList>("verdict_recent");
 
 // -------------------------------------------------------------- roles
 

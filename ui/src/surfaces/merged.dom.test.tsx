@@ -57,6 +57,7 @@ beforeEach(() => {
       if (command === "ledger_recent") return Promise.resolve(LEDGER);
       if (command === "unknot_status") return Promise.resolve(status());
       if (command === "spec_list") return Promise.resolve(SPECS);
+      if (command === "verdict_recent") return Promise.resolve({ verdicts: [], total: 0, unreadable: 0, unscoped: 0 });
       // Every other read answers with nothing: these tests are about which question is
       // asked and whether its rows are drawn, not about what an empty surface says.
       return Promise.resolve([]);

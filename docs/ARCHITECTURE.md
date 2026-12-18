@@ -3629,9 +3629,11 @@ the last: it carried `hidden: true` while it was not built, the owner's decision
 surface is not offered, and spec 011 built it from what is already recorded (the usage reports
 this window's Threads hold and `ledger_recent`'s gate column), so the flag and `UnbuiltSurface`
 went with it. One command was added for it after review: `work::insights_series`, which counts
-the open project's verdicts and how long its board gates waited over a window the surface
-names, every row it selects in exactly one count and no stored text in the answer
-(`specs/011-overview-insights/review-gate.md`).
+the open project's verdicts, how long its board gates waited and how long its Tasks took from
+first start to first finish over a window the surface names, every row it selects in exactly one
+count and no stored text in the answer (`specs/011-overview-insights/review-gate.md`). A second,
+`work::verdict_recent`, lists that project's verdicts newest first in History's Decisions view,
+with each note and its Task's key and title, which is the record a person searches there.
 
 **The frame is one sidebar, and what it says first is what is waiting.** `shell/Shell.tsx`
 draws `shell/Sidebar.tsx`, on the vendored shadcn Sidebar, and the surface beside it. It is 256px

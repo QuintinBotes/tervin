@@ -824,6 +824,57 @@ pub struct GateWaits {
     pub unscoped: u32,
 }
 
+/// How long one project's Tasks took, over the Tasks first done in a window (spec 011 T006).
+///
+/// A Task's time is one span from its first move into `in_progress` to its first move into
+/// `done`: a Send back does not restart it, and a Task reopened after it was done keeps its
+/// first finish. The median is over `done` alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct CycleTimes {
+    /// Tasks first done in the window after being started.
+    pub done: u32,
+    /// Whole milliseconds; the mean of the middle two rounded half up for an even count;
+    /// `None` with none done.
+    pub median_ms: Option<u64>,
+    /// Tasks first done in the window with no move into `in_progress` before it: no span.
+    pub unstarted: u32,
+    /// This project's Tasks with a move whose time could not be read, whatever their time.
+    pub unreadable: u32,
+    /// Tasks that record no project and have ever moved into `in_progress` or `done`, at any
+    /// time: they cannot be placed in one. A Task that never moved into either has no span to
+    /// leave out, so it is not counted here.
+    pub unscoped: u32,
+}
+
+/// One verdict as History lists it (spec 011 T005): the decision, and the Task it was on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VerdictEntry {
+    pub id: String,
+    pub task_id: TaskId,
+    pub task_key: String,
+    pub task_title: String,
+    pub verdict: Verdict,
+    pub note: Option<String>,
+    pub actor: MoveActor,
+    pub created_at: Timestamp,
+}
+
+/// One project's verdicts, newest first, at most [`VERDICT_LIST_CAP`] of them (spec 011 T005).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct VerdictList {
+    pub verdicts: Vec<VerdictEntry>,
+    /// How many readable verdicts this project has, so a capped list says it is the newest.
+    pub total: u32,
+    /// This project's rows with a field that could not be read: in no list.
+    pub unreadable: u32,
+    /// Rows on a Task that records no project: they cannot be placed in one.
+    pub unscoped: u32,
+}
+
+/// How many verdicts History lists at most: the newest. A person reads a list this long by
+/// searching it, and the count beside it says how many more there are.
+pub const VERDICT_LIST_CAP: usize = 500;
+
 #[cfg(test)]
 mod tests {
     use super::*;

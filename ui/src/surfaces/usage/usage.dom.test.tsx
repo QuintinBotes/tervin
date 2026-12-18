@@ -21,6 +21,7 @@ let board: (since: string) => Promise<unknown>;
 const ANSWER: api.InsightsSeries = {
   verdicts: { ok: { approve: 16, send_back: 7, reject: 2, unreadable: 0, unscoped: 0 } },
   gate_waits: { ok: { requests: 5, answered: 4, open: 1, negative: 0, median_ms: 161_000, unreadable: 0, unscoped: 0 } },
+  cycle_times: { ok: { done: 2, median_ms: 7_200_000, unstarted: 0, unreadable: 0, unscoped: 0 } },
 };
 
 beforeEach(() => {
@@ -137,6 +138,9 @@ describe("Usage", () => {
     expect(drawn).toContain("7 of 25");
     expect(drawn).toContain("Median wait 2m 41s, over 4 answered of 5 gate requests made in the window.");
     expect(drawn).toContain("1 is still open.");
+    expect(screen.getByTestId("usage-cycles").textContent).toContain(
+      "Median 2h from first start to first finish, over 2 Tasks first done in the window.",
+    );
     // The window asked from a local midnight, which is the start of a local day.
     const start = new Date(asked);
     expect([start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds()]).toEqual([0, 0, 0, 0]);

@@ -3334,6 +3334,43 @@ export const STRINGS = {
   "usage.waits.unreadable": "{n, plural, one {# gate on this board} other {# gates on this board}} could not be read.",
   "usage.waits.unscoped":
     "{n, plural, one {# gate records no project and is not counted, whenever it was requested: it cannot} other {# gates record no project and are not counted, whenever they were requested: they cannot}} be placed in a project.",
+  "verdicts.title": "Verdicts",
+  "verdicts.reading": "Reading the board's verdicts…",
+  "verdicts.none": "No verdict is stored for this project's board. A verdict is given in Review, on a Task waiting there.",
+  "verdicts.noneListed": "No verdict on this project's board could be listed.",
+  "verdicts.total": "{n, plural, one {# verdict} other {# verdicts}} on this project's board, newest first.",
+  "verdicts.capped": "The newest {shown} of {n} verdicts on this project's board.",
+  "verdicts.unreadable": "{n, plural, one {# verdict could not be read and is} other {# verdicts could not be read and are}} not listed.",
+  "verdicts.unscoped": "{n, plural, one {# verdict is on a Task that records no project and is} other {# verdicts are on Tasks that record no project and are}} not listed.",
+  "verdicts.search": "Search verdicts",
+  "verdicts.search.placeholder": "Search by Task, outcome, note or who",
+  "verdicts.matching": "{k} of {n} match",
+  "verdicts.noMatch": "No verdict matches this search.",
+  "verdicts.noMatch.capped": "None of the newest {shown} verdicts matches this search.",
+  "verdicts.outcome.approve": "Approved",
+  "verdicts.outcome.sendBack": "Sent back",
+  "verdicts.outcome.reject": "Rejected",
+  "verdicts.who.person": "You",
+  "verdicts.note.none": "no note",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Verdict",
+  "verdicts.column.note": "Note",
+  "verdicts.column.who": "By",
+  "verdicts.column.when": "When",
+  "usage.cycles": "How long Tasks took",
+  "usage.cycles.about":
+    "Each Task from its first move into In progress to its first move into Done, in the window by when it was first done.",
+  "usage.cycles.median":
+    "Median {time} from first start to first finish, over {n, plural, one {# Task} other {# Tasks}} first done in the window. A Send back does not restart the clock.",
+  "usage.cycles.none": "No Task was first done in the window.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task was} other {# Tasks were}} first done in the window, none after being started, so there is no median.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# was done without being started first and has} other {# were done without being started first and have}} no time.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task on this board has} other {# Tasks on this board have}} a move that could not be read.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task records no project and is not counted: it cannot} other {# Tasks record no project and are not counted: they cannot}} be placed in a project.",
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":
