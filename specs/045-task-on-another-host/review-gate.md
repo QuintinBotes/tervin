@@ -112,3 +112,35 @@ Every finding was introduced by this diff, and each is fixed with a test that fa
 - **P3 a missing `ssh` was described as tmux.** `ssh_or_refusal` (`a_missing_ssh_is_named_as_ssh`).
 - **P3 `set_task_last_seen` on a local Task said not found.** It now says the Task is local
   (`a_task_launched_on_a_host_reads_back_its_alias_path_session_and_fingerprint`).
+
+## Part 2 (feat-remote-045b): review refused by the provider, 2026-12-18
+
+One read-only Codex review (`gpt-6.3-astra`, reasoning high, `codex exec --sandbox read-only --ephemeral`) of `git diff 7313d9f9..aaf8d722` was started with the brief below. Codex read the diff and the spec for about 100k tokens and then stopped with:
+
+> ERROR: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.
+
+No verdict was written. The brief was not reworded and the review was not run again: a refusal is reported, not worked around. So gate items (b) for a launch, (d), (e), (f) and (g) have **no external review**; the owner or the coordinator decides how they get one.
+
+### Brief
+
+Design and correctness review of a built diff in this repository (Tervin: Rust workspace plus a React UI). Read-only.
+
+Diff: `git diff 7313d9f9..HEAD` (branch feat-remote-045b, part 2 of spec 045 "Task on another host"). Spec: specs/045-task-on-another-host/{spec,plan,tasks}.md. Policy: CLAUDE.md, SECURITY.md.
+
+What changed:
+1. crates/tervin-app/src/remote.rs (new): a launch on a host the person names by an alias from their own ~/.ssh/config. One `ssh -T -o ConnectTimeout=10 <alias> 'sh' '-s'` (built by `tmux_control::host_command`, env cleared to HOME, LOGNAME, PATH, SSH_AUTH_SOCK, TMPDIR, USER) whose stdin is a POSIX sh script shown byte for byte in the launch preview: worktree add at a pinned commit under `<repo>/.git/tervin-worktrees/<session>`, the prompt in a quoted heredoc, `tmux new-session` running the agent CLI with `remain-on-exit`. Refuses profiles that turn off the CLI's own permission prompts (`unprompted`). `reconnect` (host-key compare, `test -d`, control-mode attach through `TmuxCc`, `list-panes` for live/dead/status, replay of tmux history with a gap line and a marker), `fetch` (`GitService::fetch_from_host`: `git fetch ssh://<alias><worktree> refs/heads/<branch>` then a local worktree), `remove_after_merge` (status --porcelain, then `git worktree remove` without --force, after an approve), the per-host disconnect setting (kv row; "pause" adds tmux `client-detached`/`client-attached` hooks that SIGSTOP/SIGCONT the pane's process group except the pane's own sh), and `resume` (a new tmux window running `claude --continue` or `codex resume --last` where the runtime declares resume Supported).
+2. crates/session-manager/src/tmux_control.rs: `host_argv`/`host_command` extracted from the control-mode spawn (alias validation, refusal of words a login shell could read two ways, sh_quote).
+3. crates/tervin-app/src/work.rs: `LaunchDraft.host`, `LaunchPreview.host`, the remote branch of `preview_launch`/`launch_prepared`/`prepare_launch`, Tauri commands `remote_reconnect`, `remote_fetch`, `remote_resume`, `remote_disconnect_settings`, `remote_disconnect_setting_save`, and the approve hook calling `remove_after_merge`. crates/tervin-app/src/tmux_cc.rs: replay, `CcEvent::Ended.last_heard_at`, `command`, `cut`. crates/git-service/src/lib.rs: `fetch_from_host`.
+4. OUTBOUND rows in crates/tervin-app/tests/nothing_leaves_this_machine.rs and SECURITY.md; UI in ui/src (LaunchModal host picker, board card Reconnect/Fetch/Resume, Settings hosts disconnect choice); tests in crates/tervin-app/tests/task_on_host.rs against a loopback sshd fixture.
+
+Protected surfaces touched: the agent boundary (an agent on a host is not gated by Tervin; the CLI's own prompt is the only gate there), outbound network (ssh and git fetch to a host), and IPC (new commands, the draft and preview shapes).
+
+Questions:
+- Can any input (Task title, body, criteria, spec path, branch name, repository path, alias, profile args, model name, CLI binary name) make the script or command line run something other than what the preview shows, run a second command on the host, or make ssh or git take an option the person did not write?
+- Are the bytes sent at Launch exactly the bytes the preview showed? Can the window's draft choose anything that is meant to come from the app (for example the disconnect setting)?
+- Is any state claim on the card (live, ended, missing, resumed) made without a report from the host's tmux on that connection?
+- Can fetch, worktree removal after an approve, or resume destroy or overwrite work (here or on the host) the person did not ask to lose?
+- Do the SECURITY.md and OUTBOUND rows state truthfully what each spawn reaches and carries?
+- Anything else that is a real defect introduced by this diff.
+
+Report each finding as P1/P2/P3 with file:line and a concrete input that shows it. A P1 or P2 needs a concrete input. End with GO or NO-GO.
