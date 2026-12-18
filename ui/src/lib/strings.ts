@@ -959,6 +959,9 @@ export const STRINGS = {
     "Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
   "approval.edit.label": "Run edited command",
   "approval.allowOnce": "Allow once",
+  // A read of a browser preview an agent asked for: nothing runs, the person hands it over once.
+  "approval.attachOnce": "Attach once",
+  "approval.refuseAttach": "Refuse",
   "approval.acknowledge": "Acknowledge",
   "approval.allowTask": "Allow for this task",
   "approval.acknowledgeTask": "Acknowledge for this task",

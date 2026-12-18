@@ -47,13 +47,13 @@ that serve it are `DEFERRED: wave 7, with spec 044`, which depends on them (#149
 Not built. Each read is a request the person answers in the main window, single-use and bound to
 what was captured; spec 044, an agent acting on the preview, is built on it.
 
-- [ ] T012 [US3] AS1: `browser-screenshot` draws "`<agent>` asks for a screenshot of `localhost:3000`" in the main window with Attach once and Refuse, and the verb blocks. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T013 [US3] AS2: Attach once returns the PNG captured when the request was drawn, as base64, labelled as a picture of the page; no file is written. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T014 [US3] AS3: with no answer within the hold, the verb fails with "the person did not attach it". Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T015 [US3] AS4: `browser-snapshot` and `browser-console` replies are labelled `observer: "page"`, with the text in `untrusted_page_text`. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T016 [US3] AS5: an answer given after the page navigated or reloaded is refused as stale and nothing is sent. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T017 [US3] AS6: `browser-list` returns ids and Tervin's own addresses only; a page-controlled title needs the same attach. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T018 [US3] AS7: no `ctl` verb, MCP tool or IPC command can answer an attach request. Not built (there is no attach request yet). DEFERRED: wave 7, with spec 044 (#149)
+- [x] T012 [US3] AS1: `browser-screenshot` draws "`<agent>` asks for a screenshot of `localhost:3000`" in the main window with Attach once and Refuse, and the verb blocks. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): one verb, `tervin ctl browser-read screenshot|snapshot|console|list [--preview <n>]`, in place of the spec's four names. The sheet's reason reads "Thread <id> asks for a screenshot of <the whole address>"; the buttons read Attach once and Refuse (`attachesARead` in `api.ts`); the client waits on `request-status` until the person answers. Tests: `a_browser_read_waits_for_a_person_and_is_refused_without_one`, `tervin_ctl_browser_read_waits_for_the_attach_and_prints_what_was_captured` (`tests/external_control.rs`), `approval.attach.dom.test.tsx`.
+- [x] T013 [US3] AS2: Attach once returns the PNG captured when the request was drawn, as base64, labelled as a picture of the page; no file is written. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): `Message::Screenshot` answered `Reply::Png` from memory (`preview_window.rs`), taken by `Previews::read` before the question is put. Tests: `an_attach_answer_is_single_use_and_bound_to_what_was_shown` (a second picture taken meanwhile is not the one handed over), `a_read_the_person_attaches_reaches_a_preview_nobody_drives_and_writes_no_file` (`tests/preview_drive.rs`, real window).
+- [x] T014 [US3] AS3: with no answer within the hold, the verb fails with "the person did not attach it". Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): `ask::NOT_ATTACHED` at the ten-minute hold. Test: `a_browser_read_waits_for_a_person_and_is_refused_without_one`.
+- [x] T015 [US3] AS4: `browser-snapshot` and `browser-console` replies are labelled `observer: "page"`, with the text in `untrusted_page_text`. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): `snapshot` is `Reply::PageText` (at most 64 KiB, `preview_control::page_text`), `console` keeps 044's `Reply::PageRows`, both `observer: "page"` inside D5's framing sentence. Tests: `a_snapshot_and_the_console_come_back_labelled_as_the_pages_words`, `page_text_past_64_kib_is_cut_on_a_character_and_says_how_much_was_left_out`.
+- [x] T016 [US3] AS5: an answer given after the page navigated or reloaded is refused as stale and nothing is sent. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): on approval `Message::Document` asks which document is shown (`browse::attach`). Test: `a_page_that_navigated_while_the_request_waited_gets_a_stale_refusal`.
+- [x] T017 [US3] AS6: `browser-list` returns ids and Tervin's own addresses only; a page-controlled title needs the same attach. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149) as `browser-read list`: id and site; no title is offered at all. Test: `browser_read_list_names_each_preview_by_id_and_tervins_own_address_only`.
+- [x] T018 [US3] AS7: no `ctl` verb, MCP tool or IPC command can answer an attach request. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): the socket's `answer … deny` refuses one (`Asks::attaches`); `tervin mcp` has no tool that answers an approval; the window's `resolve_request` is the person's. Test: `no_ctl_verb_can_answer_an_attach_request`.
 
 ---
 
@@ -65,8 +65,8 @@ what was captured; spec 044, an agent acting on the preview, is built on it.
 - [x] T021 FR-004: navigation is loopback only, `localhost`, `127.0.0.1` and `[::1]`, asked of every frame. Since spec 044's step A, on the port it was opened on and any named with `--also`, and held of everything the page loads (T022). Built: `on_this_machine`, `may_navigate`. Tests: `a_page_may_go_only_to_this_machine_in_any_frame`, `an_address_off_this_machine_is_refused_before_any_window_opens` (including `localhost.example.com` and `127.0.0.1.example.com`), `a_port_a_host_and_a_whole_address_all_open_this_machine` (a user name before `@` is not taken as the host). Observed (line 101): `tervin preview open https://example.com` exited 1 with the sentence.
 - [x] T022 FR-005: subresource loads off this machine blocked by a content rule list installed before the first load. Built by spec 044's step A, with a proxy and WebRTC turned off beside it: `preview_window.rs`, `preview_guard.rs`. Tests: `a_local_window_loads_nothing_from_off_this_machine`, `the_view_loads_nothing_until_the_guard_and_both_delegates_are_in`. Below macOS 14 it is not blocked and the title says so.
 - [x] T023 FR-006: the person opens a preview through `browser_open` and the palette; no agent path opens one. Built by spec 044 T008 as `preview_open` (`commands.rs`, `drive.rs`) and the palette's Open preview; no `ctl` verb, MCP tool or other command opens one (`an_agent_cannot_start_a_drive_session_for_itself`, `tests/preview_drive.rs`). A preview typed at a prompt still opens, with no channel, and is not listed.
-- [ ] T024 FR-007: agent reads attached by the person, per read, single-use, bound to the captured result, the connection, the read kind and the document generation. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T025 FR-008: every read and every refusal an audit row naming the agent and the address. Not built. DEFERRED: wave 7, with spec 044 (#149)
+- [x] T024 FR-007: agent reads attached by the person, per read, single-use, bound to the captured result, the connection, the read kind and the document generation. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149). "The connection" is the Thread whose token asked (044 D8): only `request-status` holding that token is handed the read, once. Asked as `Answering::HumanOnce` with `ControlEffect::Reads`, so no rule or grant attaches it and a deny rule still refuses. Tests: T012 to T018's, and `a_deny_rule_refuses_a_read_and_the_page_is_not_read`, `a_browser_read_without_a_threads_token_reads_nothing`.
+- [x] T025 FR-008: every read and every refusal an audit row naming the agent and the address. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): rows `browser-read <read> at <site>` by "a program holding the token of Thread <id>"; an approval that cannot be recorded hands nothing over (`browse_approval` in `commands.rs`). Tests: `a_browser_read_waits_for_a_person_and_is_refused_without_one`, `only_a_browser_act_or_read_request_is_held_to_its_approval_row`.
 - [x] T026 FR-009: at most four previews, the constant carrying the measured cost. `drive::MOST_PREVIEWS`, measured on 2026-12-16: about 160 MB a preview with WebKit's three processes. Test: `at_most_four_previews_are_open_at_once`. Counts the previews the window opened; one typed at a prompt is not the app's and is not counted.
 - [x] T027 FR-010: the plan was written and adversarially reviewed before code, and two rounds are on record. A process requirement; the record stands in for a test: `docs/superpowers/plans/2026-11-14-attention-quick-browser.md`, unit D, "Revision 2" and "Open on D, from round 2", both NO-GO for the in-process design. The built form adds no IPC command; nobody has reviewed it adversarially (plan.md, "Protected areas").
 
@@ -75,22 +75,23 @@ what was captured; spec 044, an agent acting on the preview, is built on it.
 ## Phase 5: Success criteria
 
 - SC-001 is T009. SC-002 is T010.
-- [ ] T028 SC-003: an agent's read with nobody at the window is refused and sends nothing; with Attach once it returns exactly what was captured. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T029 SC-004: `nothing_leaves_this_machine.rs` and `SECURITY.md` name the preview's reads as attached by the person. Neither names the preview, since there are no reads. DEFERRED: wave 7, with spec 044 (#149)
+- [x] T028 SC-003: an agent's read with nobody at the window is refused and sends nothing; with Attach once it returns exactly what was captured. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149). Tests: `a_browser_read_waits_for_a_person_and_is_refused_without_one`, `an_attach_answer_is_single_use_and_bound_to_what_was_shown`.
+- [x] T029 SC-004: `nothing_leaves_this_machine.rs` and `SECURITY.md` name the preview's reads as attached by the person. Built on `feat-browser-034b` as step C of spec 044's `security-design.md` (#149): `SECURITY.md`, "A read of a preview is attached by you, once", and the fourteenth paragraph of `nothing_leaves_this_machine.rs`.
 
 ---
 
 ## Phase 6: Decisions for the owner, and the gaps the spec records
 
 - [x] T030 In process or out. Decided by the owner on 2026-11-14 (line 99): a process of its own. Built and tested as T019.
-- [ ] T031 **Decided 2026-12-10 by the owner: yes, the internet, agents included; a security design first.** [was BLOCKED: owner] Whether reading docs on the internet is wanted at all, which is the difference between a preview and a browser. Default built on: no, loopback only (T021). BLOCKED: owner decision, spec "Decisions for the owner"
+- [ ] T031 **Decided 2026-12-10 by the owner: yes, the internet, agents included; a security design first.** [was BLOCKED: owner] The design is written and reviewed: `specs/044-agent-driven-browser/security-design.md`, with spikes S1 and S2 in `spikes.md`. Its step B (internet windows) is the build, not yet started; US3 (step C) did not wait on it, since there are no internet windows to mark a Thread (D6). Whether reading docs on the internet is wanted at all, which is the difference between a preview and a browser. Default built on: no, loopback only (T021). BLOCKED: owner decision, spec "Decisions for the owner"
 - [ ] T032 The window has no menu, so ⌘C, ⌘V, ⌘W and ⌘Q do nothing in it; the red button closes it (line 105). DEFERRED: a known gap, not scheduled; the owner decides whether the preview gets a menu (#135)
 
 ---
 
 ## Summary
 
-32 tasks: 15 ticked, 3 `BLOCKED`, 14 `DEFERRED`. Of the deferred, 11 are US3 and what serves it
-(T012 to T018, T024, T025, T028, T029), `DEFERRED: wave 7, with spec 044`; the other three wait on
-the owner to schedule them (#135). Of the blocked, two are observations in the real app (T002,
-T008), one is an owner decision (T031). T011, T023 and T026 were built with spec 044's step A.
+32 tasks: 26 ticked, 3 `BLOCKED`, 3 `DEFERRED`. US3 and what serves it (T012 to T018, T024, T025,
+T028, T029) were built on `feat-browser-034b` as step C of spec 044's security design (#149). The
+three deferred wait on the owner to schedule them (#135). Of the blocked, two are observations in
+the real app (T002, T008), and T031 is decided with its design written, its build (044 step B) not
+started. T011, T023 and T026 were built with spec 044's step A.

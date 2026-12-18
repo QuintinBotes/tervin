@@ -104,3 +104,35 @@ crates/tervin-app/
 
 docs/ARCHITECTURE.md   # "The browser preview is a second process, because a second window could not be made safe"
 ```
+
+## US3, as planned on 2026-12-18 (`feat-browser-034b`)
+
+The design is spec 044's `security-design.md`, step C ("034 US3: an agent reads a page the person
+attaches, once; D5, D6, D10"), which the owner asked for on 034 T031 and which needs only step A
+(built). D6, the mark on a Thread that has read the internet, has nothing to mark yet: there are no
+internet windows (step B), and a local window does not mark. So nothing here waits on the internet.
+
+- **The verb.** `tervin ctl browser-read <read> [--preview <n>]`, one verb for the spec's four:
+  `list` (ids and Tervin's own addresses, nothing the page wrote, no attach), and `screenshot`,
+  `snapshot` and `console`, each attached by the person. Only a Thread Tervin launched asks, by the
+  token spec 044 D8 hands it, as `browser-act` does; it need not hold a drive session.
+- **Captured first, then asked.** The host asks the preview for the read at once, outside any
+  session (session number 0, which no drive session takes, and which the preview answers for a
+  read only), and keeps the answer in memory with the document it was taken from. Then the request
+  is put to the person in the main window as a held approval, `HumanOnce` and `Once` only, so no
+  rule or earlier grant can attach for them, and a deny rule still refuses. A screenshot comes back
+  as PNG bytes over the channel, and no file is written.
+- **Attach once.** On approval Tervin asks the preview which document it shows; one that changed
+  since the capture is refused as stale and nothing is handed over. Otherwise the captured read is
+  kept for the asking Thread, and `request-status` with that Thread's token hands it over once.
+  The client blocks until the request is decided, and says "the person did not attach it" when
+  nobody answered before the hold ended.
+- **Nobody else answers.** The socket's `answer … deny` is refused for an attach request; no MCP
+  tool resolves approvals; the window's `resolve_request` is the person's.
+- **Record (D10).** The ask, the hold, the person's answer and what Tervin did are audit rows naming
+  the Thread's token and the site (scheme, host and port), never the page's words. An attach whose
+  approval cannot be recorded hands nothing over, as a held `browser-act` is not done.
+
+Protected surfaces touched: the control socket (a verb) and the approval path's "not done
+unrecorded" rule in `resolve_request`. No new IPC command, no schema step, no rules-engine change
+(the read is `ControlEffect::Reads`, the attach-for-one-read effect `read-screen` uses).

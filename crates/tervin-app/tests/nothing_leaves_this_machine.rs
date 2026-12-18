@@ -228,7 +228,10 @@ struct Site {
 /// way round from the rest: it opens connections so that a page cannot.
 /// A drive session (spec 044 step B) opens none: what the page says reaches the agent's runtime
 /// through `tervin ctl browser-act`, on this machine, and onward only as that runtime sends it,
-/// as `SECURITY.md`'s "What a session sends to the agent's runtime" says.
+/// as `SECURITY.md`'s "What a session sends to the agent's runtime" says. A preview's read an
+/// agent asks for with `tervin ctl browser-read` (spec 034 US3) opens none either: it is attached
+/// by the person, once, in the main window, and reaches the runtime of the Thread that asked the
+/// same way, as `SECURITY.md`'s "A read of a preview is attached by you, once" says.
 ///
 /// The fifteenth is #176's HTTP MCP configuration. Tervin checks the URL with `reqwest`
 /// and the ACP agent makes the connection.

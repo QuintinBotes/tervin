@@ -60,7 +60,10 @@ already arrives from outside the binary along five routes:
   in a preview only inside the session the person granted its Thread, as the holder of that
   Thread's token, each action decided by Tervin Rules and recorded before the preview is told,
   with typing and an address it gives always put to the person; it opens, grants and extends no
-  session. `split-pane` is not built (spec 051 Q7).
+  session. `browser-read` (spec 034 US3) promises that an agent reads a preview only what the
+  person attached in the main window, once, taken when it asked and handed only to the Thread
+  that asked if the page still shows that document; no rule, grant or `ctl` verb attaches it for
+  them. `split-pane` is not built (spec 051 Q7).
 - **Sidecars** (spec 041): a program a project's `.tervin/sidecars.toml` names, which Tervin
   starts only on the person's press, after they consented to the digest of the directory's
   bytes and to the SHA-256 of every file in the repository the command line names, after

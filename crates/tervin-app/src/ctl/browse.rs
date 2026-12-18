@@ -156,9 +156,10 @@ fn answer(reply: &Reply, site: &str, document: Option<u64>) -> Value {
         }
         Reply::Found => said["detail"] = json!("The text is on the page."),
         Reply::TimedOut => said["detail"] = json!("Not found or not answered in time."),
-        Reply::PageText { .. } | Reply::PageRows { .. } | Reply::Picture { .. } => {
-            said["detail"] = json!(framed(site))
-        }
+        Reply::PageText { .. }
+        | Reply::PageRows { .. }
+        | Reply::Picture { .. }
+        | Reply::Png { .. } => said["detail"] = json!(framed(site)),
         Reply::Refused { reason } => {
             return json!({ "ok": false, "error": reason, "site": site, "document": document })
         }
@@ -417,4 +418,219 @@ pub(super) fn deliver(
         },
         Err(why) => Err(why.trim_end_matches('.').to_string()),
     }
+}
+
+/// `browser-read` (spec 034 US3): `list`, or one read of a preview that the person attaches.
+///
+/// Who asks is the Thread whose token the request carries, as for `browser-act`; it need not hold
+/// a drive session. The read is taken from the preview when asked, then put to the person in the
+/// main window as a held approval answered only by them (`HumanOnce`, `Once`), so no rule or
+/// earlier grant attaches for them and a rule that denies still denies. On Attach once,
+/// [`attach`] hands over what was taken, once, if the page still shows the same document.
+pub(super) fn read(
+    deps: &CtlDeps,
+    read: &str,
+    preview: Option<u64>,
+    token: Option<&str>,
+    tool: &str,
+) -> Value {
+    let verb = crate::cli::VERB_BROWSER_READ;
+    let (message, what) = match read {
+        "list" => (None, ""),
+        "screenshot" => (Some(Message::Screenshot), "a screenshot"),
+        "snapshot" => (Some(Message::Snapshot), "the text"),
+        "console" => (Some(Message::Console), "the console"),
+        // The caller's word is not put in the record.
+        _ => {
+            return refused_unread(
+                deps,
+                tool,
+                verb,
+                format!("`{verb}` reads list, screenshot, snapshot or console. Nothing was read."),
+            )
+        }
+    };
+    let asked = format!("{verb} {read}");
+    let Some(token) = token.filter(|t| !t.is_empty()) else {
+        return refused_unread(
+            deps,
+            tool,
+            &asked,
+            format!(
+                "`{verb}` is for a Thread Tervin launched, and reads its token from {}; this \
+                 program has none. Nothing was read.",
+                crate::drive::TOKEN_VAR
+            ),
+        );
+    };
+    let Some(thread) = crate::drive::thread_holding(token) else {
+        return refused_unread(
+            deps,
+            tool,
+            &asked,
+            "That token is not one Tervin handed to a Thread. Nothing was read.".to_string(),
+        );
+    };
+    let mut deps = deps.clone();
+    deps.origin = Some(format!(
+        "origin: the request held Thread {thread}'s token, which anything reading that Thread's \
+         environment holds too"
+    ));
+    let deps = &deps;
+    let open = deps.previews.list();
+    let Some(message) = message else {
+        // Tervin's own words for each, never what the page wrote, a title included (AS6).
+        let rows: Vec<Value> = open
+            .iter()
+            .map(|row| json!({ "id": row.id, "address": row.address }))
+            .collect();
+        return json!({ "ok": true, "previews": rows });
+    };
+    let row = match preview {
+        Some(id) => open.into_iter().find(|row| row.id == id),
+        None if open.len() > 1 => {
+            return refused_unread(
+                deps,
+                tool,
+                &asked,
+                format!(
+                    "{} previews are open: name one with {} from `{verb} list`. Nothing was read.",
+                    open.len(),
+                    crate::cli::PREVIEW_FLAG
+                ),
+            )
+        }
+        None => open.into_iter().next(),
+    };
+    let Some(row) = row else {
+        return refused_unread(
+            deps,
+            tool,
+            &asked,
+            "No such preview is open. The person opens one from Tervin's palette. Nothing was \
+             read."
+                .to_string(),
+        );
+    };
+    let site = row.address.clone();
+    let action = format!("{asked} at {site}");
+    let actor = format!("a program holding the token of Thread {thread}");
+    let Some(ctx) = (deps.driver)(&thread, actor.clone()) else {
+        audit(
+            deps,
+            &actor,
+            &action,
+            "denied",
+            "The Thread is not running.",
+        );
+        return error(format!(
+            "Thread {thread} is not running, so its token reaches nothing. Nothing was read."
+        ));
+    };
+    let subject = Subject::Control {
+        kind: verb,
+        effect: ControlEffect::Reads,
+    };
+    // The whole address is shown to the person and not kept (D10).
+    let on_approval = format!(
+        "{SHOWN_NOT_KEPT}Thread {thread} asks for {what} of {}. Attach once hands it the {read} \
+         taken when this was asked, once, if the page still shows the same document; nothing \
+         else is read.",
+        row.opened
+    );
+    let (decision, held) = ask::evaluate_as(
+        deps,
+        &ctx,
+        &action,
+        ActionKind::ToolCall,
+        Some(&subject),
+        Some(on_approval),
+        tervin_core::Answering::HumanOnce,
+    );
+    match (decision, held) {
+        (Decision::RequireApproval { request }, Some(held)) => {
+            // Taken before the person is shown the question, so what they attach is what the
+            // page showed when they were asked.
+            let taken = match deps.previews.read(row.id, message) {
+                Ok(taken) if !matches!(taken.reply, Reply::Refused { .. }) => taken,
+                // The preview's reason can name what is on the page; it is not recorded.
+                Ok(_) => {
+                    return ask::refuse(
+                        deps,
+                        &request,
+                        &action,
+                        "The preview could not take the read. Nothing was read.",
+                    )
+                }
+                Err(why) => {
+                    return ask::refuse(
+                        deps,
+                        &request,
+                        &action,
+                        &format!("{why} Nothing was read."),
+                    )
+                }
+            };
+            ask::put_to_person(
+                deps,
+                &request,
+                held,
+                Delivery {
+                    pane_id: String::new(),
+                    action: action.clone(),
+                    tool: tool.to_string(),
+                    cwd: String::new(),
+                    host: String::new(),
+                    what: What::Attach {
+                        thread,
+                        preview: row.id,
+                        site,
+                        taken,
+                    },
+                },
+            )
+        }
+        (Decision::RequireApproval { request }, None) => ask::refuse(
+            deps,
+            &request,
+            &action,
+            "Tervin could not hold the read for the person. Nothing was read.",
+        ),
+        (Decision::Deny { reason, .. }, _) => {
+            audit(deps, &ctx.actor, &action, "denied", &reason);
+            error(reason)
+        }
+        // Answered as the person alone answers, so no rule attaches for them; were one to, nothing
+        // is read on its word.
+        (Decision::Allow { .. }, _) => {
+            let why = "Only the person attaches a read. Nothing was read.";
+            audit(deps, &ctx.actor, &action, "denied", why);
+            error(why)
+        }
+    }
+}
+
+/// What the agent is handed once the person attached a read: what was taken when they were asked,
+/// if the Thread still runs and the page still shows that document.
+pub(super) fn attach(
+    deps: &CtlDeps,
+    thread: &str,
+    preview: u64,
+    site: &str,
+    taken: &crate::drive::Answered,
+) -> Result<Value, String> {
+    if (deps.driver)(thread, String::new()).is_none() {
+        return Err(format!("Thread {thread} is no longer running"));
+    }
+    let now = deps
+        .previews
+        .read(preview, Message::Document)
+        .map_err(|why| why.trim_end_matches('.').to_string())?;
+    if taken.document.is_none() || now.document != taken.document {
+        return Err(
+            "the page has shown another document since it was asked, so what was taken is stale"
+                .to_string(),
+        );
+    }
+    Ok(answer(&taken.reply, site, taken.document))
 }

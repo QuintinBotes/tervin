@@ -2,7 +2,7 @@
 
 **Feature Branch**: `034-browser-preview`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: US1 and US2 built on 2026-11-14 as a separate process, uncommitted and unreviewed (see "State on 2026-11-14"); US3 open
+**Status**: US1 and US2 built on 2026-11-14 as a separate process (see "State on 2026-11-14"); US3 built on 2026-12-18 as one verb, `tervin ctl browser-read` (plan.md, "US3, as planned")
 **Input**: "A built-in browser would be amazing." Owner, 2026-11-14, after a survey of cmux, Warp, Cursor 3, Wave, iTerm2 and Superset. Planned and reviewed twice by Codex in `docs/superpowers/plans/2026-11-14-attention-quick-browser.md` (unit D): NO-GO both rounds.
 
 ## Context

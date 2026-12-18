@@ -512,6 +512,14 @@ export function wideningSentence(widening: Widening): string {
 }
 
 /**
+ * Whether the request asks the person to attach a read of a browser preview an agent asked for
+ * (spec 034 US3): the host puts it as a tool call whose action starts with the verb.
+ */
+export function attachesARead(request: ApprovalRequest): boolean {
+  return request.kind === "tool_call" && request.action.startsWith("browser-read ");
+}
+
+/**
  * Whether anything the command named landed outside the worktree the agent was given.
  *
  * False when nothing was placed, which is **not** "nothing is at risk" — a line made
