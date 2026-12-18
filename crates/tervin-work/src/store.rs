@@ -479,7 +479,12 @@ fn task_issues_step(conn: &Connection) -> Result<()> {
 
 /// A launch still happened if its Task is deleted. A Thread names just one launch to
 /// rate, while any number of shell launches can have no Thread at all.
+///
+/// Spec 002's routing branch stamped this step 14 before spec 045 took that number, so a
+/// board that build opened is at 14 with `routes` and without the host columns: they are
+/// added here too, as nothing when already present.
 fn routes_step(conn: &Connection) -> Result<()> {
+    remote_run_step(conn)?;
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS routes (
@@ -11836,6 +11841,43 @@ mod route_tests {
             rating: None,
             rated_at: None,
         }
+    }
+
+    /// A board an earlier build of the routing branch stamped 14 has `routes` and none of
+    /// spec 045's host columns; the step that follows gives it both.
+    #[test]
+    fn a_board_the_routing_branch_stamped_14_gains_the_host_columns() {
+        let (dir, store) = store();
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let conn = Connection::open(&path).unwrap();
+        for column in [
+            "host_alias",
+            "remote_repo",
+            "remote_worktree",
+            "supervisor_session",
+            "host_key_fingerprint",
+            "last_seen_at",
+        ] {
+            conn.execute_batch(&format!("ALTER TABLE tasks DROP COLUMN {column};"))
+                .unwrap();
+        }
+        conn.execute_batch("PRAGMA user_version = 14;").unwrap();
+        drop(conn);
+        drop(Store::open(&path).expect("the board upgrades"));
+        let conn = Connection::open(&path).unwrap();
+        let has: bool = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'host_alias'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|n| n == 1)
+            .unwrap();
+        assert!(
+            has,
+            "a board stamped 14 by the routing branch has no host columns"
+        );
     }
 
     #[test]

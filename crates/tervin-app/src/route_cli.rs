@@ -497,30 +497,48 @@ fn source(row: &RouteRecord) -> &'static str {
 fn line(row: &RouteRecord) -> String {
     format!(
         "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-        row.id,
+        shown(&row.id),
         row.started_at.to_rfc3339(),
         source(row),
-        row.runtime_id,
-        row.rule,
-        row.cwd,
+        shown(&row.runtime_id),
+        shown(&row.rule),
+        shown(&row.cwd),
         ended(row),
         rating(row)
     )
 }
 
+/// A stored word as text the terminal prints and does not obey: a tab, a newline or an
+/// escape in a directory's name would break the line or recolour the screen.
+fn shown(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 fn show(row: &RouteRecord) {
-    println!("route      {}", row.id);
+    println!("route      {}", shown(&row.id));
     println!(
         "started    {} from the {}",
         row.started_at.to_rfc3339(),
         source(row)
     );
-    println!("agent      {} (profile {})", row.runtime_id, row.profile_id);
-    println!("rule       {}", row.rule);
+    println!(
+        "agent      {} (profile {})",
+        shown(&row.runtime_id),
+        shown(&row.profile_id)
+    );
+    println!("rule       {}", shown(&row.rule));
     if let Some(overridden) = &row.overridden_rule {
-        println!("set aside  rule {overridden}");
+        println!("set aside  rule {}", shown(overridden));
     }
-    println!("directory  {}", row.cwd);
+    println!("directory  {}", shown(&row.cwd));
     if let Some(dirty) = row.dirty_at_start {
         println!("changed    {dirty} files at the start");
     }

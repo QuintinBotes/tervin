@@ -614,6 +614,42 @@ fn show_says_exit_not_observed_when_none_was() {
 }
 
 #[test]
+fn a_directory_with_a_tab_or_newline_in_its_name_stays_one_history_line_of_eight_fields() {
+    let shell = Shell::new().with_board();
+    let store = tervin_work::Store::open_current(&shell.board()).unwrap();
+    store
+        .record_route(&tervin_work::RouteRecord {
+            id: "route-odd".into(),
+            project_root: "/proj".into(),
+            source: tervin_work::RouteSource::Shell,
+            thread_id: None,
+            task_id: None,
+            runtime_id: "codex".into(),
+            profile_id: "codex".into(),
+            rule: "default".into(),
+            overridden_rule: None,
+            cwd: "/proj/a\tb\nc\u{1b}[31m".into(),
+            dirty_at_start: None,
+            started_at: tervin_core::now(),
+            ended_at: None,
+            exit_code: None,
+            signal: None,
+            rating: None,
+            rated_at: None,
+        })
+        .unwrap();
+    drop(store);
+    let (code, stdout, stderr) = shell.run(&["route", "history"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "{stdout:?}");
+    assert_eq!(lines[0].split('\t').count(), 8, "{stdout:?}");
+    assert!(!stdout.contains('\u{1b}'), "{stdout:?}");
+    let (_, stdout, _) = shell.run(&["route", "show", "route-odd"]);
+    assert!(!stdout.contains('\u{1b}'), "{stdout:?}");
+}
+
+#[test]
 fn rate_from_the_shell_changes_only_that_row() {
     let shell = Shell::new().with_board();
     shell.run(&["route", "run", "Fix the failing auth tests"]);
