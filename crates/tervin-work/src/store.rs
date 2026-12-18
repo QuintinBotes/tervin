@@ -2408,6 +2408,42 @@ impl Store {
         Ok(())
     }
 
+    /// Write only a Task's branch and worktree, as [`Store::set_task_branch`] writes the branch:
+    /// for a checkout something outside the board cut (a partner run, spec 026 US6).
+    pub fn set_task_checkout(
+        &self,
+        id: &TaskId,
+        branch: &str,
+        worktree: &str,
+        at: Timestamp,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        // Only a Task with no checkout of its own: a launch that gave it one while the
+        // partner ran keeps it.
+        let changed = tx.execute(
+            "UPDATE tasks SET branch = ?2, worktree = ?3, updated_at = ?4 \
+             WHERE id = ?1 AND branch IS NULL AND worktree IS NULL",
+            params![id.as_str(), branch, worktree, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ?1)",
+                params![id.as_str()],
+                |row| row.get(0),
+            )?;
+            return Err(if exists {
+                WorkError::Invalid(format!(
+                    "the Task took a checkout of its own; branch {branch} in {worktree} was not recorded on it"
+                ))
+            } else {
+                WorkError::TaskNotFound(id.clone())
+            });
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn token_use(&self, id: &TaskId) -> Result<Option<TokenUse>> {
         let count = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
         Ok(self

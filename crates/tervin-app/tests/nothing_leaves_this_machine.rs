@@ -145,6 +145,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          and repository to providers. The spawn uses the absolute path this returns.",
     ),
     (
+        "bin/stack-partner",
+        "the stack's partner wrapper, which hands a brief and code to Codex (OpenAI) or Muse \
+         (Meta). Tervin spawns it by this absolute path inside the stack's install folder.",
+    ),
+    (
         "\"fetch\"",
         "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
          from. `GitService::run` takes its program from one place and its verb from the \
@@ -178,7 +183,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Nineteen rows, thirteen of which reach something. Two of them are the ones spec 19.5's survey
+/// Twenty rows, fourteen of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -227,6 +232,9 @@ struct Site {
 /// each sent only from a press or a notification cell the person switched on.
 /// The nineteenth is spec 018's Orbit. A worker runs outside Tervin's hooks, so
 /// consent covers the goal and repository before the CLI starts the run.
+///
+/// The twentieth is spec 026's partner run: the stack's wrapper sends code to another
+/// vendor, so it starts only from a sheet that names the vendor and what it is sent.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -399,6 +407,18 @@ const OUTBOUND: &[Site] = &[
                   and init each require a person's press through Tervin Rules.",
         carries: "the repository path, the run id for an existing run, and the goal \
                   on stdin for a new run. Orbit's workers have the repository.",
+    },
+    Site {
+        path: "crates/tervin-app/src/partner.rs",
+        constructs: &["bin/stack-partner"],
+        reaches: "OpenAI through `codex` or Meta through `muse`, by the stack's \
+                  `stack-partner`, started only from the partner sheet after the person's \
+                  press and Tervin Rules. `stack-partner check` runs when the sheet or \
+                  Settings opens and reaches nothing.",
+        carries: "the brief file, for a review the diff `<base>...HEAD`, and whatever the \
+                  partner reads in the worktree; the sheet names all three. The wrapper \
+                  appends one line per run to `<config>/stack/partner-ledger.jsonl`. \
+                  Tervin's own process opens no connection.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -862,7 +882,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 20] = [
+    const NUMERAL: [&str; 21] = [
         "Zero",
         "One",
         "Two",
@@ -883,6 +903,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Seventeen",
         "Eighteen",
         "Nineteen",
+        "Twenty",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

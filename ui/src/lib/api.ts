@@ -3447,6 +3447,136 @@ export interface HostPlugins {
 
 export const hostPlugins = () => invoke<HostPlugins>("host_plugins");
 
+// ------------------------------------------------- the stack and its partners (spec 026)
+
+export type PartnerMode = "review" | "implement";
+export type PartnerAgent = "codex" | "muse";
+
+export interface PartnerDraft {
+  mode: PartnerMode;
+  agent: PartnerAgent;
+  spec: string | null;
+  scopes: string[];
+  base: string | null;
+  model: string | null;
+  effort: string | null;
+  timeout: number | null;
+}
+
+/** One line `stack-partner check` printed, verbatim, and its own prefix. */
+export interface PartnerCheckLine {
+  prefix: string;
+  line: string;
+}
+
+export interface PartnerSheet {
+  slug: string;
+  argv: string[];
+  line: string;
+  branch: string | null;
+  sends_to: string;
+  sends: string[];
+  allowed_by: PartnerCheckLine;
+  confirm: boolean;
+  refusal: string | null;
+  ledger: string;
+  requested: string[];
+}
+
+export interface PartnerFinding {
+  severity: "critical" | "high" | "medium" | "low";
+  file: string;
+  line: number;
+  failing_case: string;
+  evidence: string;
+}
+
+export interface PartnerResult {
+  status: "done" | "partial" | "blocked";
+  summary: string;
+  files_changed: string[];
+  checks_run: { command: string; passed: boolean }[];
+  open_questions: string[];
+}
+
+export type PartnerAnswer =
+  | { kind: "findings"; findings: PartnerFinding[] }
+  | ({ kind: "result" } & PartnerResult)
+  | { kind: "invalid"; schema: string; violation: string }
+  | { kind: "missing"; last_error_line: string | null };
+
+export interface PartnerObserved {
+  branch: string;
+  worktree: string;
+  cut_by: string;
+  sentence: string;
+  paths: string[];
+  differ: string | null;
+}
+
+export interface PartnerRun {
+  task_id: string;
+  mode: PartnerMode;
+  agent: PartnerAgent;
+  slug: string;
+  line: string;
+  started_at: string;
+  running: boolean;
+  stopped: boolean;
+  exit: number | null;
+  sentence: string | null;
+  printed: string[];
+  state_dir: string | null;
+  looked: string | null;
+  answer: PartnerAnswer | null;
+  observed: PartnerObserved | null;
+  sends_to: string;
+}
+
+export const partnerCheck = (taskId: string, draft: PartnerDraft) =>
+  invoke<PartnerSheet>("partner_check", { taskId, draft });
+export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string }) =>
+  invoke<void>("partner_launch", { taskId, shown });
+/** Stops the run `slug` names, and no newer run a stale window has not seen. */
+export const partnerStop = (taskId: string, slug: string) => invoke<void>("partner_stop", { taskId, slug });
+export const partnerAnswer = (taskId: string) => invoke<PartnerRun | null>("partner_answer", { taskId });
+export const onPartnerChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("partner://changed", () => handler());
+
+export type DoctorPrefix = "ok" | "warn" | "missing" | "info" | "over_budget" | "heading" | "other";
+
+export interface StackDoctorView {
+  version: string | null;
+  lines: { prefix: DoctorPrefix; text: string }[];
+  exit: number | null;
+  /** Which bound stopped it, when one did. */
+  note: string | null;
+  config: string;
+}
+
+export interface StackToolRow {
+  name: string;
+  state: "installed" | "not_installed" | "unproven";
+  path: string | null;
+  version: string | null;
+  note: string | null;
+}
+
+export interface StackStatus {
+  install: string | null;
+  version: string | null;
+  note: string | null;
+  graph: { lines: string[]; note: string | null };
+  tools: StackToolRow[];
+  partners: PartnerCheckLine[];
+  /** `[partner, day]` for each partner a run Tervin started was observed to work for. */
+  observed: [string, string][];
+}
+
+export const stackStatus = () => invoke<StackStatus>("stack_status");
+/** Starts a login shell: only on the person's press. */
+export const stackDoctor = () => invoke<StackDoctorView>("stack_doctor");
+
 /** Settings, Model providers. Sends nothing and starts no process on the host (spec 009). */
 export const providersStatus = () => invoke<ProvidersStatus>("providers_status");
 
