@@ -959,9 +959,13 @@ and there are four answers:
 **An answer of "the runtime reads it" is shown with its evidence, verbatim.** Claude Code
 hardcodes `CLAUDE.md` / `AGENTS.md` discovery as one mechanism covering both filenames,
 which is why injecting `AGENTS.md` into it would hand the agent the same instructions
-twice. That was established by reading the shipped binary rather than its documentation,
-and the version it was checked against is recorded beside the claim, so a change in
-behaviour becomes a stale note instead of a confident wrong answer. The same binary knows
+twice. The mechanism loads a project's `AGENTS.md` only where the project has no
+`CLAUDE.md` or `CLAUDE.local.md` (since 2.1.277), so beside one the list says Claude
+ignores it, with that rule as the reason. Claude's `instructionFiles` setting can load it
+anyway, and Tervin does not read that setting. All of this was established by reading the
+shipped binary rather than its documentation, and the version it was checked against is
+recorded beside the claim, so a change in behaviour becomes a stale note instead of a
+confident wrong answer. The same binary knows
 about `.cursorrules`, `GEMINI.md` and the rest without discovering them, which is why
 those are reported as ignored for it.
 
