@@ -160,6 +160,7 @@ fn answer(reply: &Reply, site: &str, document: Option<u64>) -> Value {
         | Reply::PageRows { .. }
         | Reply::Picture { .. }
         | Reply::Png { .. } => said["detail"] = json!(framed(site)),
+        Reply::Shown { .. } => said["detail"] = json!("The address the preview shows."),
         Reply::Refused { reason } => {
             return json!({ "ok": false, "error": reason, "site": site, "document": document })
         }
@@ -478,7 +479,25 @@ pub(super) fn read(
     ));
     let deps = &deps;
     let open = deps.previews.list();
+    let actor = format!("a program holding the token of Thread {thread}");
     let Some(message) = message else {
+        if (deps.driver)(&thread, actor.clone()).is_none() {
+            audit(deps, &actor, &asked, "denied", "The Thread is not running.");
+            return error(format!(
+                "Thread {thread} is not running, so its token reaches nothing."
+            ));
+        }
+        if audit_pair(
+            deps,
+            &actor,
+            &asked,
+            "allowed",
+            "Tervin's own list: each preview's number and site.",
+        )
+        .is_none()
+        {
+            return error(crate::recorder::NOT_RECORDED);
+        }
         // Tervin's own words for each, never what the page wrote, a title included (AS6).
         let rows: Vec<Value> = open
             .iter()
@@ -514,7 +533,6 @@ pub(super) fn read(
     };
     let site = row.address.clone();
     let action = format!("{asked} at {site}");
-    let actor = format!("a program holding the token of Thread {thread}");
     let Some(ctx) = (deps.driver)(&thread, actor.clone()) else {
         audit(
             deps,
@@ -531,12 +549,38 @@ pub(super) fn read(
         kind: verb,
         effect: ControlEffect::Reads,
     };
+    let refuse = |why: &str| {
+        audit(deps, &ctx.actor, &action, "denied", why);
+        error(why)
+    };
+    // Below macOS 14 a preview has no guard, so its page may hold what it loaded from the
+    // internet, which spec 044 D6 does not let reach an agent unmarked.
+    if !every_preview_guarded() {
+        return refuse(
+            "Below macOS 14 a preview's page may load from the internet, so no read of it is \
+             handed to an agent. Nothing was read.",
+        );
+    }
+    // A rule that refuses it refuses it before the page is read.
+    if let Decision::Deny { reason, .. } = deps
+        .rules
+        .preview_subject(&action, ActionKind::ToolCall, &subject, &ctx)
+        .decision
+    {
+        return refuse(&reason);
+    }
+    // Taken before the question exists, so what the person attaches is what the page showed when
+    // they were asked, and the address they are shown is the one it was taken from.
+    let taken = match take(deps, row.id, message) {
+        Ok(taken) => taken,
+        Err(why) => return refuse(&format!("{why} Nothing was read.")),
+    };
     // The whole address is shown to the person and not kept (D10).
     let on_approval = format!(
         "{SHOWN_NOT_KEPT}Thread {thread} asks for {what} of {}. Attach once hands it the {read} \
          taken when this was asked, once, if the page still shows the same document; nothing \
          else is read.",
-        row.opened
+        taken.shown
     );
     let (decision, held) = ask::evaluate_as(
         deps,
@@ -548,66 +592,78 @@ pub(super) fn read(
         tervin_core::Answering::HumanOnce,
     );
     match (decision, held) {
-        (Decision::RequireApproval { request }, Some(held)) => {
-            // Taken before the person is shown the question, so what they attach is what the
-            // page showed when they were asked.
-            let taken = match deps.previews.read(row.id, message) {
-                Ok(taken) if !matches!(taken.reply, Reply::Refused { .. }) => taken,
-                // The preview's reason can name what is on the page; it is not recorded.
-                Ok(_) => {
-                    return ask::refuse(
-                        deps,
-                        &request,
-                        &action,
-                        "The preview could not take the read. Nothing was read.",
-                    )
-                }
-                Err(why) => {
-                    return ask::refuse(
-                        deps,
-                        &request,
-                        &action,
-                        &format!("{why} Nothing was read."),
-                    )
-                }
-            };
-            ask::put_to_person(
-                deps,
-                &request,
-                held,
-                Delivery {
-                    pane_id: String::new(),
-                    action: action.clone(),
-                    tool: tool.to_string(),
-                    cwd: String::new(),
-                    host: String::new(),
-                    what: What::Attach {
-                        thread,
-                        preview: row.id,
-                        site,
-                        taken,
-                    },
+        (Decision::RequireApproval { request }, Some(held)) => ask::put_to_person(
+            deps,
+            &request,
+            held,
+            Delivery {
+                pane_id: String::new(),
+                action: action.clone(),
+                tool: tool.to_string(),
+                cwd: String::new(),
+                host: String::new(),
+                what: What::Attach {
+                    token: token.to_string(),
+                    thread,
+                    preview: row.id,
+                    site,
+                    taken: taken.answered,
                 },
-            )
-        }
+            },
+        ),
         (Decision::RequireApproval { request }, None) => ask::refuse(
             deps,
             &request,
             &action,
             "Tervin could not hold the read for the person. Nothing was read.",
         ),
-        (Decision::Deny { reason, .. }, _) => {
-            audit(deps, &ctx.actor, &action, "denied", &reason);
-            error(reason)
-        }
+        (Decision::Deny { reason, .. }, _) => refuse(&reason),
         // Answered as the person alone answers, so no rule attaches for them; were one to, nothing
         // is read on its word.
-        (Decision::Allow { .. }, _) => {
-            let why = "Only the person attaches a read. Nothing was read.";
-            audit(deps, &ctx.actor, &action, "denied", why);
-            error(why)
-        }
+        (Decision::Allow { .. }, _) => refuse("Only the person attaches a read. Nothing was read."),
     }
+}
+
+/// Whether every preview this Mac opens has its guard: from macOS 14, one that cannot be given
+/// it does not open.
+fn every_preview_guarded() -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::preview_window::every_preview_guarded();
+    #[cfg(not(target_os = "macos"))]
+    return false;
+}
+
+/// A read taken for the person to attach, and the address the page showed when it was taken.
+struct Taken {
+    answered: crate::drive::Answered,
+    shown: String,
+}
+
+/// Ask the preview what it shows, then take the read; a document that changed between the two
+/// is refused, so the address shown to the person is the read's.
+fn take(deps: &CtlDeps, preview: u64, message: Message) -> Result<Taken, String> {
+    let at = deps.previews.read(preview, Message::Document)?;
+    let Reply::Shown { address } = at.reply else {
+        return Err("The preview did not say what it shows.".to_string());
+    };
+    let answered = deps.previews.read(preview, message)?;
+    if let Reply::Refused { .. } = answered.reply {
+        // The preview's reason can name what is on the page; it is not recorded.
+        return Err("The preview could not take the read.".to_string());
+    }
+    if at.document.is_none() || answered.document != at.document {
+        return Err("The page moved to another document while it was read.".to_string());
+    }
+    let shown = if address.len() > control::LONGEST_ADDRESS {
+        let mut cut = control::LONGEST_ADDRESS;
+        while !address.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        format!("{}…", &address[..cut])
+    } else {
+        address
+    };
+    Ok(Taken { answered, shown })
 }
 
 /// What the agent is handed once the person attached a read: what was taken when they were asked,

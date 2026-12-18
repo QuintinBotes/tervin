@@ -116,10 +116,11 @@ internet windows (step B), and a local window does not mark. So nothing here wai
   `list` (ids and Tervin's own addresses, nothing the page wrote, no attach), and `screenshot`,
   `snapshot` and `console`, each attached by the person. Only a Thread Tervin launched asks, by the
   token spec 044 D8 hands it, as `browser-act` does; it need not hold a drive session.
-- **Captured first, then asked.** The host asks the preview for the read at once, outside any
+- **Captured first, then asked.** A rule that denies is asked first, then the host asks the
+  preview which address and document it shows and takes the read, outside any drive
   session (session number 0, which no drive session takes, and which the preview answers for a
-  read only), and keeps the answer in memory with the document it was taken from. Then the request
-  is put to the person in the main window as a held approval, `HumanOnce` and `Once` only, so no
+  read only), and keeps the answer in memory with the document it was taken from; only then does
+  the request exist, put to the person with the address the page showed in the main window as a held approval, `HumanOnce` and `Once` only, so no
   rule or earlier grant can attach for them, and a deny rule still refuses. A screenshot comes back
   as PNG bytes over the channel, and no file is written.
 - **Attach once.** On approval Tervin asks the preview which document it shows; one that changed

@@ -797,7 +797,9 @@ export function useAgents() {
           // which writes out every invisible character in it and names the pane (#555).
           ...(api.externalName(request.actor) !== undefined
             ? { disabled: true as const, disabledReason: t("inbox.external.sheetOnly") }
-            : { disabled: false as const }),
+            : api.attachesARead(request)
+              ? { disabled: true as const, disabledReason: t("inbox.attach.sheetOnly") }
+              : { disabled: false as const }),
           onClick: () => {
             void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }).then((resolved) => {
               const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();

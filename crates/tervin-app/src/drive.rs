@@ -1043,7 +1043,8 @@ pub fn outcome(reply: &Reply) -> String {
         | Reply::PageText { .. }
         | Reply::PageRows { .. }
         | Reply::Picture { .. }
-        | Reply::Png { .. } => "dispatched".to_string(),
+        | Reply::Png { .. }
+        | Reply::Shown { .. } => "dispatched".to_string(),
     }
 }
 

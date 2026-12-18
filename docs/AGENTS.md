@@ -1360,9 +1360,10 @@ and a scripted caller, and no real agent has yet been watched driving one in the
 
 An agent may also ask to read a preview nobody let it drive, with `tervin ctl browser-read
 screenshot`, `snapshot` or `console` (spec 034 US3). Tervin takes the read from the preview when it
-is asked and puts the question to you in the main window: which Thread asks, for what, and the
-whole address. Allow once attaches what was taken, once, and only to the Thread that asked; if the
-page has moved to another document since, nothing is handed over. A rule can refuse the read, and
+is asked and puts the question to you on the approval sheet: which Thread asks, for what, and the
+whole address the page showed when it was taken. Attach once hands what was taken to the launch of
+the Thread that asked, once; if the page has moved to another document since, nothing is handed
+over. Below macOS 14, where a preview has no guard, no read is handed over at all. A rule can refuse the read, and
 none can attach it for you, nor can any `ctl` verb answer it. `browser-read list` names each
 preview by number and the site Tervin opened it on, never by its page's title. This is **Partial**:
 it is tested against a real preview window and a scripted caller, and nobody has watched it in the

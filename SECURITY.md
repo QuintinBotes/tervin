@@ -394,12 +394,15 @@ will. What the agent does with what it read is gated as far as its runtime lets 
 **A read of a preview is attached by you, once** (spec 034 US3). A Thread Tervin launched can ask,
 with `tervin ctl browser-read` and its token, for a screenshot, the page's text or its console, of a
 preview nobody let it drive. Tervin takes the read from the preview when it is asked, holds it in
-memory, and puts the question to you in the main window, naming the Thread, the read and the whole
-address. Only you answer it: it is asked as one only a person answers, once, so no rule or earlier
-grant attaches it for you, a rule can still refuse it, and the control socket's `answer` refuses
-it. Allow once hands what was taken to the Thread that asked, once, and only if the preview still
-shows the document it was taken from; a page that navigated or reloaded meanwhile is stale and
-nothing is handed over. A screenshot travels as PNG bytes and no file is written for it. The
+memory, and only then puts the question to you on the approval sheet, naming the Thread, the read
+and the whole address the page showed when it was taken; the Agents queue and the inspector send
+you to the sheet for it. Only you answer it: it is asked as one only a person answers, once, so no
+rule or earlier grant attaches it for you, a rule can still refuse it, and the control socket's
+`answer` refuses it. Attach once hands what was taken to the launch of the Thread that asked, once,
+while it runs, and only if the preview still shows the document it was taken from; a page that
+navigated or reloaded meanwhile is stale and nothing is handed over, and a Thread launched again
+holds a new token that collects nothing of the last launch's. Below macOS 14 a preview has no
+guard, so its page may hold what it loaded from the internet, and no read of it is handed over. A screenshot travels as PNG bytes and no file is written for it. The
 audit keeps the ask, the hold, your answer and what Tervin did, with the address as its site and
 none of the page's words; an approval that cannot be recorded hands nothing over. Nobody
 answering within ten minutes is a refusal: the person did not attach it. What was handed over goes

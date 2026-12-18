@@ -345,6 +345,12 @@ fn guarded(macos: Option<u32>, can: bool) -> Result<bool, String> {
     }
 }
 
+/// Whether every preview this Mac opens has its guard: from macOS 14, one that cannot be given it
+/// does not open (`guarded`).
+pub(crate) fn every_preview_guarded() -> bool {
+    macos_major().is_some_and(|major| major >= GUARDED_FROM)
+}
+
 fn macos_major() -> Option<u32> {
     let mut text = [0u8; 32];
     let mut length = text.len();
@@ -1233,9 +1239,12 @@ fn act(
     if let Err(refused) = control::check(&told, generation) {
         return Some(refused);
     }
-    // Answered with the document now shown, which the loop adds to every answer.
+    // The address the web view shows, pushed history included; the loop adds the document.
     if told.message == Message::Document {
-        return Some(Reply::Dispatched);
+        return Some(match view.url() {
+            Ok(address) => Reply::Shown { address },
+            Err(e) => refused(format!("could not read the address the page shows: {e}")),
+        });
     }
     if let Message::Navigate { to } = &told.message {
         if control::past(told.deadline_ms) {

@@ -100,7 +100,8 @@ struct Ask {
     action: String,
     /// The drive session a held `browser-act` was asked in, which ends it when it ends.
     session: Option<u64>,
-    /// The Thread a `browser-read` was asked for, which alone is handed what is attached.
+    /// The token of the launch whose `browser-read` this is, which alone is handed what is
+    /// attached: a Thread launched again holds another (044 D8).
     attach: Option<String>,
     /// What the person attached, until that Thread takes it: one attach is one read.
     attached: Option<Value>,
@@ -306,9 +307,9 @@ impl Asks {
         any.then_some(why)
     }
 
-    /// `thread` is the Thread whose token asked, if one did: what was attached is handed to the
-    /// Thread that asked for it, and only once.
-    fn status(&self, id: &str, thread: Option<&str>) -> Option<Value> {
+    /// `holder` is the token that asked, when it is a running launch's: what was attached is
+    /// handed to the launch that asked for it, and only once.
+    fn status(&self, id: &str, holder: Option<&str>) -> Option<Value> {
         let mut table = self.table.lock();
         let ask = table
             .asks
@@ -322,7 +323,7 @@ impl Asks {
             "detail": ask.detail,
             "expires_at": ask.expires_at,
         });
-        if thread.is_some() && ask.attach.as_deref() == thread {
+        if holder.is_some() && ask.attach.as_deref() == holder {
             if let Some(attached) = ask.attached.take() {
                 said["attached"] = attached;
             }
@@ -334,14 +335,16 @@ impl Asks {
 /// What `request-status` answers. An id this socket did not hand out, an agent's included,
 /// is answered as unknown, so the verb tells a caller nothing about anyone else's request.
 pub(super) fn status(deps: &CtlDeps, request_id: &str, token: Option<&str>) -> Value {
-    let thread = token.and_then(crate::drive::thread_holding);
-    deps.asks
-        .status(request_id, thread.as_deref())
-        .unwrap_or_else(|| {
-            error(format!(
-                "No request {request_id} was asked over this socket while it has been on."
-            ))
-        })
+    // The launch's own token, while that launch runs: one replaced by a relaunch names nobody.
+    let holder = token.filter(|token| {
+        crate::drive::thread_holding(token)
+            .is_some_and(|thread| (deps.driver)(&thread, String::new()).is_some())
+    });
+    deps.asks.status(request_id, holder).unwrap_or_else(|| {
+        error(format!(
+            "No request {request_id} was asked over this socket while it has been on."
+        ))
+    })
 }
 
 /// A request held for the person, and the end of it an answer arrives at.
@@ -479,6 +482,8 @@ pub(super) enum What {
     /// A read of a preview taken when the person was asked, handed to the Thread that asked for
     /// it if they attach it and the page still shows that document (spec 034 US3).
     Attach {
+        /// The asking launch's token, which alone collects it.
+        token: String,
         thread: String,
         preview: u64,
         site: String,
@@ -522,7 +527,7 @@ pub(super) fn put_to_person(
         _ => None,
     };
     let attach = match &delivery.what {
-        What::Attach { thread, .. } => Some(thread.clone()),
+        What::Attach { token, .. } => Some(token.clone()),
         _ => None,
     };
     if let Err(why) = deps
@@ -644,16 +649,12 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             preview,
             site,
             taken,
+            ..
         } => {
             // Not handed over on an approval the audit does not hold (D10).
-            if decided(
-                &deps.store,
-                &d.action,
-                "allowed",
-                "Attached once by the person.",
-            )
-            .is_none()
-            {
+            let approved = "Approved in Tervin; handed over only if the page still shows the \
+                            document it was taken from.";
+            if decided(&deps.store, &d.action, "allowed", approved).is_none() {
                 return not_sent("Tervin could not write it to the audit log".to_string());
             }
             match super::browse::attach(deps, thread, *preview, site, taken) {
@@ -661,7 +662,8 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
                     deps.asks.hand_over(
                         id,
                         attached,
-                        "Attached once by the person. The Thread that asked reads it once with                          request-status."
+                        "Attached once by the person. The Thread that asked reads it once with \
+                         request-status."
                             .to_string(),
                     );
                 }

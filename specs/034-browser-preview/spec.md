@@ -49,7 +49,7 @@ A person runs a dev server and opens it from the palette. The page is in a windo
 1. **Given** an agent sends `browser-screenshot`, **Then** the main window draws "`<agent>` asks for a screenshot of `localhost:3000`" with Attach once and Refuse, and the verb blocks.
 2. **Given** Attach once, **Then** the reply carries the PNG captured when the request was drawn, as base64, labelled as a picture of the page; no file is written.
 3. **Given** nobody answers within the hold, **Then** the verb fails with "the person did not attach it".
-4. **Given** `browser-snapshot` or `browser-console` and Attach once, **Then** the reply is labelled `observer: "page"` and the text field is `untrusted_page_text`, because page script can change both.
+4. **Given** `browser-snapshot` or `browser-console` and Attach once, **Then** the reply is labelled `observer: "page"` and the text field is `untrusted_page_text`, because page script can change both. (Amended 2026-12-18: the console comes back as `rows`, labelled `observer: "page"` inside the same framing sentence, the shape `browser-act console` already gives, so an agent reads one console shape whichever verb it used.)
 5. **Given** the page navigated or reloaded between the request and the answer, **Then** the answer is refused as stale and nothing is sent.
 6. **Given** `browser-list`, **Then** it returns ids and Tervin's own addresses only; a page-controlled title needs the same attach.
 7. **Given** any `ctl` verb, MCP tool or IPC command, **Then** none of them can answer an attach request.

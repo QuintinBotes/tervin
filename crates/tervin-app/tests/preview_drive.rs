@@ -871,6 +871,10 @@ fn a_read_the_person_attaches_reaches_a_preview_nobody_drives_and_writes_no_file
     }
     let now = previews.read(row.id, Message::Document).unwrap();
     assert_eq!(now.document, shot.document);
+    match now.reply {
+        Reply::Shown { address } => assert_eq!(address, pages.at("/")),
+        other => panic!("{other:?}"),
+    }
     // Only a read goes outside a session; a press does not.
     assert!(previews
         .read(

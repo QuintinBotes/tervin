@@ -7,10 +7,10 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
-import { ApprovalCard } from "../design/tervin/ApprovalCard";
-import { ApprovalSheet } from "./ApprovalSheet";
+import * as api from "@/lib/api";
+import { useWorkspace } from "@/lib/store";
+import { ApprovalCard } from "./ApprovalCard";
+import { ApprovalSheet } from "@/components/ApprovalSheet";
 
 function request(action: string): api.ApprovalRequest {
   return {

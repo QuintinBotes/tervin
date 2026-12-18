@@ -79,7 +79,7 @@ pub enum Message {
     Screenshot,
     /// The page's text, as its body renders it.
     Snapshot,
-    /// Which document is shown now; nothing is done in the page.
+    /// Which document and address are shown now; nothing is done in the page.
     Document,
     /// The session ends: the window closes, so script the agent set going ends too (D9).
     Stop,
@@ -130,6 +130,10 @@ pub enum Reply {
     Png {
         observer: Observer,
         png_base64: String,
+    },
+    /// The address the web view shows, for the person to be shown what they are asked to attach.
+    Shown {
+        address: String,
     },
 }
 
@@ -440,6 +444,9 @@ mod tests {
                 observer: Observer::Page,
                 png_base64: "iVBORw0KGgo=".into(),
             },
+            Reply::Shown {
+                address: "http://localhost:3000/".into(),
+            },
         ];
         let mut all: Vec<Said> = replies
             .into_iter()
@@ -452,7 +459,8 @@ mod tests {
                     | Reply::PageText { .. }
                     | Reply::PageRows { .. }
                     | Reply::Picture { .. }
-                    | Reply::Png { .. } => {}
+                    | Reply::Png { .. }
+                    | Reply::Shown { .. } => {}
                 }
                 Said::Reply {
                     session: 1,
