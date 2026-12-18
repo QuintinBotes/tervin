@@ -1536,3 +1536,15 @@ machine", "Use as a remote embedder…" and "Stop using it"; and the consent she
 listing the folders sent and the host, with Cancel and "Send these folders". A search's ranking
 ("By words and meaning, fused." or "By words: <reason>") sits above its results. Not seen in the
 real window (T041).
+
+## The composer's interrupt (T052, 2026-12-18)
+
+Read before the change: a pane whose `threadId` names a Thread draws the pane header's agent
+name and state, and the Terminal surface's one composer (`surfaces/terminal/Composer.tsx`)
+addresses the selected Thread; Escape in it did nothing of Tervin's. Now `agent.interrupt`
+(Escape, `composer` context, handled by the composer itself like `composer.send`) interrupts the
+selected Thread's turn in the native mode, where the runtime declares `interrupt` supported or
+partial. The hint "Esc to interrupt" (a `Kbd`) is drawn at rest and expanded on the same
+evidence; in the vim and emacs modes it names ⌘. (`agent.stop`) and Escape stays the editor's.
+A terminal pane is unchanged: Escape reaches the program. jsdom holds it
+(`composer.interrupt.dom.test.tsx`); not seen in the real window.

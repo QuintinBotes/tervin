@@ -344,6 +344,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // The keyboard refuses and never allows (the owner, 2026-12-10): allowing takes a press
   // on the card, so no chord in any scope is bound to an approval.
   { id: "approval.deny", label: "Deny this pane's request", keys: "mod+.", when: "approval" },
+  // Escape in the composer, native mode only (spec 048 T052): in a terminal pane it is the
+  // program's, and in the composer's vim and emacs modes it is the editor's.
+  { id: "agent.interrupt", label: "Interrupt the turn from the composer", keys: "escape", when: "composer" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
   // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from
@@ -600,6 +603,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // an override stored against either id is merged, listed and never consulted.
   "composer.send": { where: "component", note: t("keymap.component.composerSend") },
   "composer.route": { where: "component", note: t("keymap.component.composerRoute") },
+  "agent.interrupt": { where: "component", note: t("keymap.component.agentInterrupt") },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.zoomIn": { where: "window" },
