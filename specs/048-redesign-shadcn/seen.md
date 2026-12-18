@@ -1536,3 +1536,13 @@ machine", "Use as a remote embedder…" and "Stop using it"; and the consent she
 listing the folders sent and the host, with Cancel and "Send these folders". A search's ranking
 ("By words and meaning, fused." or "By words: <reason>") sits above its results. Not seen in the
 real window (T041).
+
+## Spec 002's route line, `routing.toml` rows and Route row (2026-12-18)
+
+Composed, not drawn by the pack (002 T031 as decided): the launch dialog's route sentence and its
+warnings, one muted mono block under the runtime line in the coordinator sentence's style; each
+`.tervin/routing.toml` rule in the `.tervin/` listing as a row of its id, its runtime in the code
+style, "when" its keywords and categories, and the trigger rows' "off in the file" tag; and the
+Thread panel's Route line under the placement line, the rule, runtime and profile as text with
+three `xs` Buttons (Good, Wrong agent, Failed) once the Thread takes no more input. Not seen in the
+real window (002 T034); jsdom holds them.
