@@ -514,7 +514,7 @@ function SpecDetailPanel({
               question={question}
               doubled={detail.questions.some((q) => q !== question && q.text === question.text)}
               busy={specs.busy}
-              onResolve={(resolution) => specs.resolve(question.id, resolution)}
+              onResolve={(resolution) => specs.resolve(question, resolution)}
             />
           ))}
         </div>
@@ -715,7 +715,11 @@ function Question({
       className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}
     >
       <span className="max-w-[76ch] select-text [text-wrap:pretty]">{question.text}</span>
-      {question.resolution !== null ? (
+      {question.decision ? (
+        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
+          Decided here at {clock(question.decision.decided_at)}: {question.decision.answer}
+        </span>
+      ) : question.resolution !== null ? (
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
           Resolved: {question.resolution}
         </span>
@@ -753,4 +757,10 @@ function Question({
       )}
     </div>
   );
+}
+
+/** "10:42": the local time of a moment, as the host's "Decided at" refusal names it. */
+function clock(at: string): string {
+  const when = new Date(at);
+  return `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`;
 }

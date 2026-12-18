@@ -19,8 +19,9 @@ import { Check, CircleDashed, LoaderCircle, Plus, X, type LucideIcon } from "luc
 import { Empty } from "../../design/tervin/Empty";
 import { AttentionBadge } from "../../design/tervin/StateGlyph";
 import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import * as api from "../../lib/api";
-import { useWorkspace } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
 import { cn } from "../../lib/utils";
 import { ThreadPanel } from "../../components/ThreadPanel";
 import { t } from "../../lib/strings";
@@ -72,6 +73,42 @@ function useOrbitQuestions() {
   // Never show a question from the previous project while the new read is out.
   if (held?.scope !== scope) return [];
   return held.runs.flatMap((run) => run.open_questions.map((question) => ({ ...question, runId: run.run_id })));
+}
+
+/**
+ * The answer to an Orbit run's question, sent through `orbit decide` (spec 032 US3). Orbit
+ * records it first; nothing is recorded here when Orbit refuses, and its line is the notice.
+ */
+function OrbitAnswer({ runId, id, question, digest }: { runId: string; id: string; question: string; digest: string }) {
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const notice = useWorkspace((s) => s.pushNotice);
+  const blank = answer.trim() === "";
+  const send = () => {
+    setBusy(true);
+    void api
+      .questionResolve({ source: "orbit", questionRef: `${runId}#${id}`, shownSha256: digest, answer })
+      .then(({ decision }) => notice(t("orbit.question.recorded", { id: decision.foreign_id ?? "" })))
+      .catch((e: unknown) => notice(describeError(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-xs text-muted-foreground">{t("orbit.question.answer", { id: runId })}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Input
+          aria-label={`Answer to: ${question}`}
+          value={answer}
+          onChange={(e) => setAnswer(e.target.value)}
+          placeholder="How this was settled"
+          className="min-w-0 flex-1 basis-60"
+        />
+        <Button variant="outline" size="sm" disabled={blank || busy} onClick={send}>
+          Resolve
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function AgentsSurface() {
@@ -158,7 +195,7 @@ export function AgentsSurface() {
             {agents.questions.map((question) => (
               <QuestionCard run={run} key={question.id} question={question} />
             ))}
-            {orbitQuestions.map(({ runId, id, question, asked_at }) => (
+            {orbitQuestions.map(({ runId, id, question, asked_at, text_sha256 }) => (
               <article key={`${runId}:${id}`} data-testid="agents-orbit-question"
                 className="flex flex-col gap-2.5 rounded-xl border bg-card p-3.5 text-card-foreground">
                 <div className="flex flex-wrap items-center gap-2">
@@ -169,6 +206,7 @@ export function AgentsSurface() {
                 </div>
                 <span className="font-medium [overflow-wrap:anywhere]">{question}</span>
                 <span className="text-xs text-muted-foreground">{t("orbit.question.note")}</span>
+                <OrbitAnswer runId={runId} id={id} question={question} digest={text_sha256 ?? ""} />
                 <Button className="self-start" variant="ghost" onClick={() => useWorkspace.getState().showBoard("specs")}>
                   {t("orbit.question.specs")}
                 </Button>

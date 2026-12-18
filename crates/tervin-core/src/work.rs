@@ -125,7 +125,7 @@ pub enum SpecStatus {
     /// Being written. Not yet asked to be reviewed.
     Draft,
     /// Open questions exist, or the Spec has been read and edited since being
-    /// asked to be reviewed. `spec_resolve_question` and `spec_save` both leave
+    /// asked to be reviewed. `question_resolve` and `spec_save` both leave
     /// a Spec here; only `spec_approve` moves it on.
     Clarifying,
     /// Approved. Per decision 25, every Task already filed under this Spec

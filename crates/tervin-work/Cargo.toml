@@ -22,7 +22,9 @@ uuid = { workspace = true, features = ["v4"] }
 sha2 = "0.11.0"
 # The same version `block-engine` pins, bundled for the same reason: the board's rows
 # and the Blocks live in one application whose SQLite has to be one library.
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+# `backup` takes the copy kept before a schema step (spec 046, FR-009): a module of
+# rusqlite's own, so no new crate.
+rusqlite = { version = "0.43.0", features = ["backup", "bundled"] }
 
 [dev-dependencies]
 # A real file on disk. The migration is half of what these tests check, and an
