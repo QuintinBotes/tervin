@@ -52,6 +52,7 @@ pub mod open_files;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod partner;
 pub mod peer;
 pub mod ports;
 pub mod preview;
@@ -70,10 +71,12 @@ pub mod recorder;
 pub mod remote;
 pub mod review_git;
 pub mod route_cli;
+pub mod scf;
 pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
 pub mod speckit;
+pub mod stack;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -1226,6 +1229,9 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
 
+            // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
+            scf::reconcile(&orbit_state.store);
+
             // Every project opened from now on is reconciled too (`open_project`).
             let _ = work::ORBIT_APP.set(handle.clone());
             work::orbit_opened(&orbit_state);
@@ -1460,6 +1466,12 @@ pub fn run() -> anyhow::Result<()> {
             work::orbit_runs,
             work::orbit_report,
             work::orbit_verify,
+            work::partner_check,
+            work::partner_launch,
+            work::partner_stop,
+            work::partner_answer,
+            work::stack_status,
+            work::stack_doctor,
             work::pr_compose,
             work::pr_status,
             work::pr_create,
@@ -1525,6 +1537,11 @@ pub fn run() -> anyhow::Result<()> {
             connect::integration_save,
             connect::integration_test,
             connect::notification_list,
+            scf::scf_settings_get,
+            scf::scf_settings_save,
+            scf::scf_read,
+            scf::scf_follow,
+            scf::scf_unfollow,
             knowledge::memory_append,
             knowledge::memory_decide,
             knowledge::memory_promote,
@@ -1658,6 +1675,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
+            // A partner run's Run is sealed when its process ends, so it is ended here.
+            partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             sleepy_mode::shutdown();

@@ -9,8 +9,10 @@
  */
 
 import { lazy, useEffect, useRef, useState, type RefObject } from "react";
+import * as api from "../../lib/api";
 import { LaunchModal } from "../../components/LaunchModal";
 import { OrbitSheet } from "../../components/OrbitSheet";
+import { PartnerSheet } from "../../components/PartnerSheet";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -28,6 +30,7 @@ import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { TokenLimitDialog } from "../../design/tervin/TokenLimit";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { NewTask } from "./NewTask";
+import { ScfView } from "./ScfView";
 import { SendBack } from "./SendBack";
 import { useBoard } from "./useBoard";
 
@@ -65,6 +68,13 @@ export function BoardSurface() {
    */
   const here = useWorkspace((s) => s.environment?.project_root ?? "");
   const [newTaskAt, setNewTaskAt] = useState<string | null>(null);
+  /** SCF's view is offered only once a server is named (spec 042 T009), and never mixed into a column. */
+  const [scf, setScf] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.scfSettingsGet().then((saved) => { if (live) setScf(Boolean(saved?.url)); }, () => {});
+    return () => { live = false; };
+  }, []);
   return (
     <SurfaceFrame
       header={
@@ -73,6 +83,7 @@ export function BoardSurface() {
             <TabsList aria-label={t("board.view.label")}>
               <TabsTrigger value="tasks">{t("board.view.tasks")}</TabsTrigger>
               <TabsTrigger value="specs">{t("board.view.specs")}</TabsTrigger>
+              {scf && <TabsTrigger value="scf">{t("board.view.scf")}</TabsTrigger>}
             </TabsList>
           </Tabs>
           {view === "tasks" && (
@@ -83,7 +94,7 @@ export function BoardSurface() {
         </PageHeader>
       }
     >
-      {view === "specs" ? <SpecsSurface /> : (
+      {view === "specs" ? <SpecsSurface /> : view === "scf" && scf ? <ScfView /> : (
         <BoardTasks
           heading={heading}
           newTask={newTaskAt === here}
@@ -172,7 +183,7 @@ function BoardTasks({
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingLimit) return;
+    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingLimit) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -248,6 +259,10 @@ function BoardTasks({
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}
       <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
         onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
+      {board.pendingPartner && (
+        <PartnerSheet key={board.pendingPartner.id} taskId={board.pendingPartner.id} mode="implement"
+          returnFocusTo={null} onClose={board.cancelPartner} />
+      )}
       {board.pendingOrbit && (
         <OrbitSheet key={board.pendingOrbit.id} taskId={board.pendingOrbit.id}
           returnFocusTo={launchFrom} onClose={board.cancelOrbit} onLaunched={board.orbitLaunched} />

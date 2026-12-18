@@ -179,6 +179,85 @@ function McpRow() {
   );
 }
 
+/**
+ * Spec 042: the SCF server and the variable its token is in. The host keeps the two strings and
+ * refuses a token pasted into the name; the value is read only when a read or a follow runs.
+ */
+function ScfRow() {
+  const [url, setUrl] = useState("");
+  const [tokenEnv, setTokenEnv] = useState("SCF_TOKEN");
+  const [saved, setSaved] = useState<api.ScfSettings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    api.scfSettingsGet().then((row) => {
+      setSaved(row);
+      setUrl(row?.url ?? "");
+      setTokenEnv(row?.token_env ?? "SCF_TOKEN");
+    }, (e) => setError(describeError(e)));
+  }, []);
+
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const row = await api.scfSettingsSave(url, tokenEnv);
+      setSaved(row);
+      setUrl(row.url ?? "");
+      setTokenEnv(row.token_env ?? tokenEnv);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1 border-t py-3" data-testid="integration-row-scf">
+      <span className="font-medium">{t("integrations.scf")}</span>
+      <span className={NOTE}>{t("integrations.scf.sends")}</span>
+      <form
+        className="mt-1 flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <label className="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">
+          <span className={NOTE}>{t("integrations.scf.url")}</span>
+          <Input
+            className="font-mono"
+            data-testid="scf-url"
+            type="url"
+            spellCheck={false}
+            autoComplete="off"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+        </label>
+        <label className="flex min-w-0 flex-[1_1_12rem] flex-col gap-1">
+          <span className={NOTE}>{t("integrations.scf.tokenEnv")}</span>
+          <Input
+            className="font-mono"
+            data-testid="scf-token-env"
+            spellCheck={false}
+            autoComplete="off"
+            value={tokenEnv}
+            onChange={(event) => setTokenEnv(event.target.value)}
+          />
+        </label>
+        <Button type="submit" variant="outline" size="sm" data-testid="scf-save" disabled={saving}>
+          {saving ? t("integrations.saving") : t("integrations.save")}
+        </Button>
+      </form>
+      <span className={NOTE}>{t("integrations.scf.tokenLine")}</span>
+      {saved?.url && <span className={cn(NOTE, "select-text")}>{saved.url}</span>}
+      {error && <span role="alert" className="text-xs text-destructive select-text">{error}</span>}
+    </div>
+  );
+}
+
 export function IntegrationsPanel() {
   const [rows, setRows] = useState<api.IntegrationRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +275,7 @@ export function IntegrationsPanel() {
         label={t("integrations.board")}
         why={t("integrations.board.line")}
       />
+      <ScfRow />
       <McpRow />
     </div>
   );

@@ -56,6 +56,14 @@
 //! records and captured timelines live under `data_dir()/orbit`, named by a run id
 //! `orbit.rs` checks before it is ever a file name or an argument.
 //!
+//! [`partner_check`], [`partner_launch`], [`partner_stop`] and [`partner_answer`] (spec 026)
+//! take a Task id and, for the first two, the sheet's draft, slug and line, never a path the
+//! program is found at: `stack-partner` sits in the `bin` folder under the install path the
+//! Claude host's plugin list reports, run in the root `AppState` holds. The draft's `--spec`
+//! and `--scope` values are handed to the wrapper as arguments, never opened here.
+//! [`stack_status`] and [`stack_doctor`] take nothing; they run `stack-graph status` on that
+//! root and `stack-doctor` on the Claude config directory of Tervin's own environment.
+//!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
 //! commands are; it returns no text read from a row.
@@ -1496,6 +1504,153 @@ pub async fn orbit_verify(
     // read and its record.
     let _serial = state.verdicts.lock().await;
     orbit::verify(&host, &TaskId::from_external(task_id)).await
+}
+
+/// The partner host for the open project. `stack` is looked up only for a sheet or a launch,
+/// because the plugin list takes a host's own time.
+fn partner_host(
+    state: Arc<AppState>,
+    app: tauri::AppHandle,
+    stack: bool,
+) -> Arc<crate::partner::Host> {
+    use tauri::Emitter;
+    let root = state.project_root();
+    let project = root.clone();
+    let previewing = state.clone();
+    Arc::new(crate::partner::Host {
+        stack: if stack {
+            crate::stack::install_path()
+        } else {
+            Err("not looked up".into())
+        },
+        board: state.work.clone(),
+        store: state.store.clone(),
+        root,
+        env: crate::stack::child_env(),
+        permit: Arc::new(move |line| {
+            if project != state.project_root() {
+                return Err(CommandError::new(
+                    "partner_project_changed",
+                    "The project changed. Open the partner sheet again.",
+                ));
+            }
+            permit(&state, line)
+        }),
+        preview: Arc::new({
+            let state = previewing;
+            move |line| {
+                let cwd = state.project_root().display().to_string();
+                let ground = state.ground_for(None, &cwd);
+                let context = rules_engine::ActionContext::user(&cwd).standing_in(
+                    ground.worktree_root,
+                    ground.project_root,
+                    ground.home,
+                );
+                match state
+                    .rules
+                    .preview(line, &context, tervin_core::Answering::Policy)
+                    .decision
+                {
+                    rules_engine::Decision::Deny { reason, .. } => Some(reason),
+                    _ => None,
+                }
+            }
+        }),
+        changed: Arc::new(move || {
+            let _ = app.emit("partner://changed", ());
+        }),
+    })
+}
+
+async fn partner_for(
+    state: &Arc<AppState>,
+    app: tauri::AppHandle,
+    stack: bool,
+) -> Result<Arc<crate::partner::Host>> {
+    let state = state.clone();
+    blocking(move || Ok(partner_host(state, app, stack))).await
+}
+
+/// The partner sheet: the command line, where the code goes, and `stack-partner check`'s line.
+#[tauri::command]
+pub async fn partner_check(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    draft: crate::partner::Draft,
+) -> Result<crate::partner::Sheet> {
+    let host = partner_for(&state, app, true).await?;
+    crate::partner::sheet(&host, &TaskId::from_external(task_id), &draft).await
+}
+
+/// Start the run the sheet drew, after Tervin Rules. Only a workspace window's press reaches
+/// here (spec 026 FR-007): no trigger, step, `tervin ctl` verb or agent route calls it.
+#[tauri::command]
+pub async fn partner_launch(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    shown: crate::partner::Shown,
+) -> Result<()> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_the_main_window",
+            "A partner run starts from the sheet in Tervin's main window.",
+        ));
+    }
+    let host = partner_for(&state, app, true).await?;
+    crate::partner::launch(&host, &TaskId::from_external(task_id), &shown).await
+}
+
+#[tauri::command]
+pub async fn partner_stop(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    slug: String,
+) -> Result<()> {
+    let host = partner_for(&state, app, false).await?;
+    crate::partner::stop(&host, &TaskId::from_external(task_id), &slug)
+}
+
+/// The Task's newest partner run in this session: running, or what was observed at its end.
+#[tauri::command]
+pub async fn partner_answer(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<Option<crate::partner::RunView>> {
+    let host = partner_for(&state, app, false).await?;
+    Ok(crate::partner::view(&host, &TaskId::from_external(task_id)))
+}
+
+#[tauri::command]
+pub async fn stack_status(state: State<'_, Arc<AppState>>) -> Result<crate::stack::StackStatus> {
+    let root = state.project_root();
+    blocking(move || {
+        let stack = crate::stack::install_path();
+        let env = crate::stack::child_env();
+        Ok(crate::stack::status_at(
+            stack.as_deref().map_err(String::as_str),
+            &root,
+            &env,
+            &tervin_core::binaries::locate_without_probe,
+        ))
+    })
+    .await
+}
+
+/// `stack-doctor`, on the person's press only: it starts a login shell.
+#[tauri::command]
+pub async fn stack_doctor() -> Result<crate::stack::DoctorView> {
+    blocking(|| {
+        let stack = crate::stack::install_path().map_err(|e| CommandError::new("stack", e))?;
+        let env = crate::stack::child_env();
+        let config = crate::stack::config_dir(&env);
+        crate::stack::doctor(&stack, &config, &env).map_err(|e| CommandError::new("stack", e))
+    })
+    .await
 }
 
 /// Read a Task's pull request through `gh`.
@@ -8938,13 +9093,13 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            53,
+            59,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
-             commands, insights_series, pr_compose, four pull request commands and the nine \
-             Orbit commands"
+             commands, insights_series, pr_compose, four pull request commands, the nine \
+             Orbit commands and the six partner and stack commands"
         );
 
         let missing: Vec<&String> = commands

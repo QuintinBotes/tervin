@@ -409,6 +409,19 @@ covers the name of `<run_id>.ndjson` in the intent. The timeline beside the reco
 the seal and can grow on Resume. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
+`tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
+Orbit: through the person's own `scf-cli` (or `forge-cli`, its old name) and SCF's run event
+stream, and none of SCF's code. Everything read there is SCF's and drawn as SCF's. A board row is
+never a Task, and an SCF event is written "gated by SCF" or "observed by SCF", never as Tervin's
+gate, because Tervin's `enforceable` means a Rules denial stops the action and SCF's flag means
+SCF's gate decided. Only `forge.cli/v1` is read; another envelope id is refused by name, and one
+SCF ships later is added beside it with its fixture. The token is a variable's name in `kv`,
+read at use for one spawn or one connection, and never in an argument, row, Ledger entry or IPC
+payload. A follow reconnects from one second, doubling to a minute, sends `Last-Event-ID`, drops
+a repeated `seq`, says a gap and never fills it, calls 45 seconds without a keepalive silent, and
+never reconnects after the run's end. Each read and each follow is one Ledger Run by the person,
+`ungated`. Nothing there answers, starts or steers anything in SCF.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub
@@ -421,6 +434,16 @@ budget, with an answer it cannot read, or with no `node` to run it, Tervin refus
 name. A clean scan, a missing config or a missing plugin leaves the decision
 to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
+
+`tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
+`stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
+the child, never removes a partner's worktree or branch, and runs nothing until a person presses the
+sheet's Confirm, whose exact command goes to Tervin Rules as the person's own line. The child gets one
+sealed Ledger row on exit with the command as intent and the exit as observed. What the partner said
+is read from its state directory, checked against the stack's two schemas, and drawn as the partner's
+own report beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the
+stack's version, `stack-graph status`, `stack-doctor` only when a person asks, and whether rtk and
+graphify are on PATH.
 
 `tervin-app/src/warden.rs` (spec 019) is what Tervin knows of Warden, the owner's QA platform,
 without opening its store: whether a criterion's key is in Warden's form (`<filePath>::<name>`,
@@ -2916,15 +2939,20 @@ command, tells the host by id with `pty_write_not_run` (#666). It reads starts f
 That report comes after the other Block's row is written, too late when a person's identical line
 finishes first, so the host applies the same rule where Blocks finish, in the shell's order, to
 every route including the control socket: if the first Block that started in the pane after the
-write is another command, it retires the dispatch (#679, #690). The report stays: the runner's
+write is another command, or its own line in another directory, it retires the dispatch (#679,
+#690, #697). The report stays: the runner's
 write boundary is earlier than the host's, and a Block started between the two can swallow the
 line without the host seeing it. The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late, a person's identical line or a later
 dispatch's, and nothing says which, so a step's is `unresolved` too. For the same reason every
-later dispatch of that line written before that Block started is retired with it (#690). No other
-dispatch moves up to a Block that is not its own while it is still queued; one written after that
-Block started can still be taken by the retired dispatch's own late Block.
+later dispatch of that line written before that Block started is retired with it (#690), and so is
+every dispatch of that line to that pane, in any directory, sent inside the window after a retired
+one, whether it was sent before or after the retirement was learnt: the retired dispatch's own Block
+may still be to come, after its take, expiry or eviction, and in another directory (#697). Such a
+Block then takes the later dispatch `unresolved`, and the later dispatch's own Block, finding
+nothing, is the person's. What is left is a dispatch sent more than five seconds after a retired
+one whose line still waits in the pane's input; that one's late Block can take it.
 
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell
