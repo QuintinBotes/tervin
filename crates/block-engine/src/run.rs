@@ -1214,6 +1214,18 @@ mod tests {
     }
 
     #[test]
+    fn a_row_with_sub_second_times_seals_as_it_did_under_chrono() {
+        // Taken from the chrono build (#386). `now` carries microseconds on macOS, so nearly
+        // every row on disk was sealed over a fractional time; a clock library that trimmed
+        // `.120` to `.12` would break all of them.
+        let mut pinned = run("cargo test --workspace");
+        pinned.id = RunId::from_external("run_fixture_01");
+        pinned.started_at = Timestamp::from_timestamp(1_757_000_010, 924_544_000).unwrap();
+        pinned.ended_at = Timestamp::from_timestamp(1_757_000_013, 120_000_000).unwrap();
+        assert_eq!(pinned.seal(GENESIS), "7b008af3f47a907ed462a6cc28f9bf56289f14390e72a640c11942545e6ae8ee");
+    }
+
+    #[test]
     fn an_absent_field_and_an_empty_one_are_told_apart_by_the_rows_mark() {
         let once_alike: [fn(&mut Run); 7] = [
             |r| r.parent_id = Some(RunId::from_external("")),
