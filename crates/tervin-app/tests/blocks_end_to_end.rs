@@ -1785,3 +1785,81 @@ fn a_pane_whose_shell_stops_marking_commands_at_all_stops_claiming_to_record() {
         ),
     }
 }
+
+#[test]
+fn a_push_the_stacks_pre_push_hook_stopped_is_drawn_as_gits_exit_and_never_as_a_tervin_refusal() {
+    // Spec 026 SC-002: a push typed in a pane is observed, never scanned or held. The stack's
+    // global pre-push hook stops it with its own line, as `git-hooks/stack-hook` does, and
+    // what Tervin records is git's exit and nothing it decided itself.
+    if !have("zsh") || !have("git") {
+        return;
+    }
+    let dir = Scratch::new("prepush");
+    let git = |cwd: &std::path::Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(cwd)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    let remote = dir.path().join("remote.git");
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(
+        dir.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=F",
+            "-c",
+            "user.email=f@localhost",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "one",
+        ],
+    );
+    git(
+        &repo,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    let hooks = dir.path().join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(
+        hooks.join("pre-push"),
+        "#!/bin/sh\necho 'stack: the secret scan stopped this pre-push (see above). Remove the secret, or push from a terminal you trust.' >&2\nexit 1\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(
+        hooks.join("pre-push"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+
+    let command = format!(
+        "git -C {} -c core.hooksPath={} push -q origin main",
+        repo.display(),
+        hooks.display()
+    );
+    let blocks = blocks_from("zsh", Shell::Zsh, &[&format!("{command}\n")]);
+    let push = blocks
+        .iter()
+        .find(|b| b.command == command)
+        .unwrap_or_else(|| panic!("no Block for the push: {blocks:?}"));
+    assert_eq!(push.exit_code, Some(1), "git's own exit is what is drawn");
+    assert_eq!(push.status, BlockStatus::Failed);
+    // Nothing reached the remote, and no part of Tervin refused it: the pane path holds nothing.
+    let refs = std::process::Command::new("git")
+        .args(["--git-dir", remote.to_str().unwrap(), "for-each-ref"])
+        .output()
+        .unwrap();
+    assert!(refs.stdout.is_empty(), "the hook did not stop the push");
+}

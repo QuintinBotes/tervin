@@ -1253,6 +1253,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One recipe the agent prepared: a button until it is read, then its binding; the lines a run printed are drawn only once it ran.",
   },
+  "components/PartnerSheet.tsx": {
+    sites: false,
+    because: "The partner consent sheet and a run's rows: what is sent, requested and observed for one Task, an empty report field reading \"none\"; no list that can be empty.",
+  },
   "components/OrbitSheet.tsx": {
     sites: false,
     because: "Orbit's consent sheet for one Task: the goal, the file and the command it shows, with a refusal in its own alert; no list that can be empty.",
@@ -1384,6 +1388,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/orbit.tsx": {
     sites: false,
     because: "Orbit's doctor rows appear only after a press, and a check that finds nothing says so in doctor's own problem sentence.",
+  },
+  "surfaces/settings/stack.tsx": {
+    sites: false,
+    because: "The stack's health read from its own scripts, verbatim; a script that printed nothing draws its own note and the Partners heading is always followed by where STACK_PARTNERS is read from.",
   },
   "surfaces/settings/hostplugins.tsx": {
     sites: false,

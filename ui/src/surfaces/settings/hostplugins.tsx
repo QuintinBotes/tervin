@@ -21,6 +21,7 @@ import { describeStepRun, livePorts, startStepRun } from "../../lib/steprunner";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { stepPaneAccess } from "../../components/TerminalPane";
+import { StackSection } from "./stack";
 
 const HOST_NAME: Record<api.PluginHost, string> = { claude: "Claude", codex: "Codex" };
 const HOSTS: api.PluginHost[] = ["claude", "codex"];
@@ -175,6 +176,7 @@ export function HostPluginRows() {
               </Button>
             ))}
           </SettingsRow>
+          {row.name === "stack" && <StackSection />}
           {(() => {
             const offer = asking?.row === row.name ? offers(row, read).find((o) => o.host === asking.host) : undefined;
             if (!offer) return null;

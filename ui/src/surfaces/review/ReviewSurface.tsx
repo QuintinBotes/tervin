@@ -8,6 +8,7 @@
  */
 
 import { Button } from "../../components/ui/button";
+import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
@@ -101,6 +102,10 @@ function Changes() {
       }
       list={<ChangeSetList sets={review.sets} />}
     >
+      {review.partner && (
+        <PartnerSheet key={review.partner.taskId} taskId={review.partner.taskId} mode="review"
+          returnFocusTo={null} onClose={review.partner.close} />
+      )}
       {map.problem && (review.paths.length > 0 || overlap.paths.length > 0 || review.verdict.chosen) && (
         <p className="m-0 text-xs text-muted-foreground">{map.problem}</p>
       )}

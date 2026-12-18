@@ -1618,3 +1618,41 @@ describe("a Task run with Orbit (spec 018)", () => {
     await waitFor(() => expect(resume).toHaveBeenCalledExactlyOnceWith("a"));
   });
 });
+
+describe("a partner run (spec 026 US6)", () => {
+  it("a_partner_branch_says_who_cut_it_and_what_was_observed_on_it", async () => {
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([]);
+    const answer = vi.spyOn(api, "partnerAnswer").mockImplementation(async (id) => id !== "a" ? null : {
+      task_id: "a", mode: "implement", agent: "codex", slug: "terv-a-20261217-101500", line: "stack-partner implement codex",
+      started_at: "2026-12-17T10:15:00Z", running: false, stopped: false, exit: 0,
+      sentence: "stack-partner exited 0. 1 commit ahead of main", printed: [], state_dir: null, looked: null, answer: null,
+      observed: {
+        branch: "partner/codex/terv-a-20261217-101500", worktree: "/state/worktrees/repo-terv-a",
+        cut_by: "branch cut by stack-partner from abc1234, not by a Tervin launch",
+        sentence: "1 commit ahead of main", paths: ["src/a.rs"], differ: null,
+      },
+      sends_to: "OpenAI, through codex",
+    });
+    const view = await open([
+      card("a", "in_progress", { branch: "partner/codex/terv-a-20261217-101500" }),
+      card("b", "in_progress", { branch: "tervin/b" }),
+      card("c", "ready_for_agent"),
+    ]);
+    const line = (id: string) =>
+      view.container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-partner"]`)?.textContent;
+    await waitFor(() => expect(line("a")).toBe(
+      "branch cut by stack-partner from abc1234, not by a Tervin launch. 1 commit ahead of main"));
+    expect(line("b")).toBeUndefined();
+    // Only a branch stack-partner cut is asked about.
+    expect(answer).toHaveBeenCalledExactlyOnceWith("a");
+    // Hand to a partner is offered only on a Task with no branch.
+    const menu = (id: string) => {
+      fireEvent.click(view.container.querySelector(`[data-testid="board-card-${id}"] [data-slot="row-menu-trigger"]`)!);
+      return document.querySelector('[role="menu"]')!;
+    };
+    expect(menu("a").textContent).not.toContain("Hand to a partner");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    expect(menu("c").textContent).toContain("Hand to a partner");
+  });
+});
