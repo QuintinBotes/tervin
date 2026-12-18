@@ -1,0 +1,111 @@
+You are reviewing, read-only, three amended designs in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine. This is round 2 of a
+design and correctness review before any code is written. Round 1 said NO-GO on all three parts;
+its record is specs/037-boundary-hardening/reviews/approvals-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/037-boundary-hardening/spec.md, User Story 5;
+specs/037-boundary-hardening/plan.md, section "Round 1 of the seven reviews, and what round 2
+asks" (decision 4 is the one that governs here), section "The open protected work, grouped for
+review", part 2, which is the amended design, and entries D1 and D2 under "Deferred"; and tasks
+T046 to T057 and T111 in specs/037-boundary-hardening/tasks.md. Read the code at the head of branch
+wave-3-boundary-hardening. No code has changed since round 1 (only documents), so every line round
+1 cited still holds. Give a verdict for each part separately.
+
+What changed since round 1, in one paragraph: part A meets round 1's required changes as worded.
+Part B's anchored head is taken out (D1); what US5.2 keeps is a sentence in three places saying
+verification does not detect rows removed from the end, and no seal code changes. Part C is taken
+out whole (D2). The coordinating session decided that the ledger's seal, the most protected
+surface here, defers rather than carry a design with open cross-process questions, and that
+where a finding can be met by more mechanism or by taking a feature out, it is taken out.
+
+PART A. A standing grant belongs to the exact text, the validated place and the actor it was given
+for (US5.1; T048, T049). All lines in crates/rules-engine/src/policy.rs unless named.
+
+1. `Grant.key` is the action text exactly, not `normalise`'s whitespace-collapsed form (:856-858).
+   `Pattern::Exact` and `Pattern::Prefix` keep `normalise` (:85-90).
+2. A request's place is computed once, in `evaluate`, when it builds the pending request
+   (:651-681): `cwd` must be non-empty and absolute and `std::fs::canonicalize` must succeed on it
+   and on the root; if the canonical `cwd` is at or under the canonical `ground.worktree_root`
+   (set by `ground_for` only for a Thread Tervin gave a worktree, crates/tervin-app/src/state.rs:1463-1475),
+   the place is that worktree; else if at or under the canonical `ground.project_root`, the
+   project root; else unknown. Containment is component-wise, as `blast::under` does it
+   (crates/rules-engine/src/blast.rs:439).
+3. `Workspace` is offered in `available_scopes` (:631-640) only for a known place. `resolve`
+   refuses, with `ResolveResult::Refused` and nothing decided, an `Approve` whose scope the request
+   was not offered, as it already refuses what a `once_only` request does not take (:699-705).
+4. The place is kept in a private pending entry beside the `ApprovalRequest`, whose IPC shape does
+   not change; `note_hold` and `pending_requests` (:763, :769) read through it.
+5. `find_grant` (:791-807): `Workspace` matches when key, host and actor are equal, the actor is
+   non-empty, and the asking request's validated place equals the grant's; `Task` when key,
+   `thread_id` and actor are equal.
+6. Breadth stated in docs/AGENTS.md: a grant covers every Thread of the same runtime and every
+   directory under the project root, never another project, never the person's own grant for an
+   agent or the reverse, and ends at restart.
+
+Round 1's findings for part A: A1 (P2) `ground.project_root` is the window's project, not the
+request's, and an empty `cwd` reaches the grant path; A2 (P2) the whitespace-collapsed key approves
+a different command; A3 (P3) an actor is a runtime, not a session, and the documents must not
+promise more.
+
+Questions for part A:
+1. For each of A1 to A3: CLOSED or OPEN, and for OPEN what is still missing.
+2. Canonical containment: is there a caller whose `cwd` and project root canonicalize to forms
+   that compare unequal though they name the same directory (a case-insensitive disk, `/var`
+   against `/private/var`, a trailing slash), and in which direction does each such case err?
+3. Does any surface that answers a request (the sheet, the notification banner, the menu bar extra,
+   the Agents inbox) send a `Workspace` answer without reading `available_scopes`, so that the new
+   refusal would reach a person as an unexplained failure?
+4. Is there a request whose place is known when the grant is given and computed differently when
+   the same runtime asks again, so that a grant matches more than the place it was given for?
+
+PART B. Verification says what it cannot detect (US5.2 as narrowed; T111).
+
+1. A test in crates/block-engine/src/store.rs pins today's behaviour: append 50, drop
+   `runs_refuse_delete`, delete `seq > 40`, and verification answers `Intact { checked: 40 }`.
+2. One sentence, the same claim, in three places: verification walks the rows present and checks
+   each against the one before it; rows removed from the end are not detected, and a ledger cut at
+   its tail verifies as a shorter, intact one. The places: docs/ARCHITECTURE.md "Tamper-evident,
+   not signed" (:1745-1748), whose current sentence says an intact result means the file was not
+   edited by something that did not know how; `tervin_verify_ledger`'s `Intact` answer
+   (crates/tervin-app/src/mcp_server.rs:266-270), which begins "Intact."; and `settings.seal.hint`
+   (ui/src/lib/strings.ts:1849-1850).
+3. Unchanged: `Verification`, `verify`, `append_run`, every reader, every seal byte.
+
+Round 1's findings for part B: B1 (P2) an unconditional anchor write erases a tail cut; B2 (P2)
+append, anchor and verification need one cross-process protocol; B3 (P2) `write_private` follows a
+link at the anchor's own name; B4 (P3) the reader inventory (`seal.ts`, `useRuns.ts`) and an
+explicit anchor status.
+
+Questions for part B:
+1. For each of B1 to B4: CLOSED or OPEN now that no anchor is built. For OPEN, say what in the
+   narrowed design still depends on the finding.
+2. Is the sentence true, and is it enough, in each of the three places? Does any other place the
+   product describes verification (ui/src/lib/seal.ts, `verificationLine` in
+   ui/src/surfaces/runs/useRuns.ts:28, the `ledger.seal.*` strings) still imply that removal from
+   the end would be noticed?
+3. D1 records a defect round 1 found in today's code: `append_run` reads the tail outside a write
+   transaction and documents one writer process (crates/block-engine/src/store.rs:1895-1925),
+   while `tervin mcp` also appends. Is that statement accurate, and is it right to leave it to its
+   own plan rather than this spec?
+
+PART C. Hunk identity, deferred whole (US5.3; T054 to T057; D2).
+
+Round 1's findings for part C: C1 (P2) the patch carries the whole header, mode changes included;
+C2 (P2) `git apply` can place a hunk at another occurrence after the re-check; C3 (P2) the parser
+drops CR before hashing and the rebuilt patch writes LF; C4 (P3) the canonical header and a
+vanished diff.
+
+Questions for part C:
+1. For each of C1 to C4: CLOSED or OPEN now that nothing in this spec builds hunk identity. A
+   finding is OPEN if anything kept in spec.md, plan.md or tasks.md still claims or depends on a
+   reverted or staged hunk being the one shown.
+2. D2 records two behaviours of today's code, independent of this spec: staging one hunk of a CRLF
+   file writes LF into the index, and a mode change made after drawing is staged or reverted with
+   the hunk. Are both statements accurate?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a pair of
+requests and contexts, a sequence of appends and deletions, a file and the edit made to it, with
+what the code then does. Anything without a concrete input is a P3. Give file:line for each. End
+with GO or NO-GO separately for part A (starting code on T048 and T049), part B (starting T111) and
+part C (the deferral as recorded in D2: GO means nothing kept depends on hunk identity), and for
+each NO-GO exactly what must change in the design.

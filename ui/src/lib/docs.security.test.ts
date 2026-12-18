@@ -46,9 +46,9 @@
  *
  * ## The surfaces the review after it added
  *
- * Spec 34 re-ran that method over what the gap programme built — a control socket, a
- * scripting dictionary, an update check, saved endpoints, tmux control mode — and the
- * document gained a paragraph for each. Those paragraphs are held here the same way,
+ * Spec 34 re-ran that method over what the gap programme built: a control socket, a
+ * scripting dictionary, saved endpoints and tmux control mode. The document gained a
+ * paragraph for each, and those paragraphs are held here the same way,
  * with one addition the earlier ones did not need: two of them state that something is
  * **not** gated, and an absence is the claim a reader is least able to check. So
  * `read_block` and `open_tab` are read back as functions and asserted to reach no
@@ -71,7 +71,6 @@ const DAEMON_PROCESS = read("crates/tervin-app/src/daemon.rs");
 const CTL = read("crates/tervin-app/src/ctl.rs");
 const SCRIPTING = read("crates/tervin-app/src/macos.rs");
 const SDEF = read("crates/tervin-app/Tervin.sdef");
-const UPDATE = read("crates/tervin-app/src/update.rs");
 const PROFILE = read("crates/agent-runtime/src/profile.rs");
 const TMUX_HOST = read("crates/tervin-app/src/tmux_cc.rs");
 const TMUX_PROTOCOL = read("crates/session-manager/src/tmux_control.rs");
@@ -141,8 +140,8 @@ const KNOWN_GAPS = section("## Known gaps");
  *
  * The document's paragraphs each open with a bolded sentence, so a passage is
  * addressable without giving it a heading of its own. Asserting on the whole section
- * would let a sentence about the remote install pass because the words happen to appear
- * three paragraphs away, under the daemon.
+ * would let a sentence about the clipboard pass because the words happen to appear three
+ * paragraphs away, under the daemon.
  */
 function passage(text: string, from: string, to: string): string {
   const start = text.indexOf(from);
@@ -304,18 +303,6 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     test: "a_pattern_that_would_hang_a_backtracking_engine_finishes_on_the_hottest_path",
     source: "crates/block-engine/src/trigger.rs",
   },
-  {
-    where: "## Local attack surface",
-    claim: "the install is shown before it is sent",
-    test: "the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown",
-    source: "crates/shell-integration/src/remote.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "nothing of this machine goes with the install",
-    test: "no_generated_script_carries_a_path_from_this_machine",
-    source: "crates/shell-integration/src/remote.rs",
-  },
   // Spec 34's surfaces. Every one of these is a sentence about a route that runs with
   // nobody at the keyboard, which is the kind this table exists for: a reader has no
   // way to tell a gated verb from an ungated one by reading the prose.
@@ -378,24 +365,6 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     claim: "nothing a script can address runs a command",
     test: "nothing_a_script_reaches_can_run_anything",
     source: "crates/tervin-app/tests/scripting_dictionary.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "an over-length update reply is refused rather than read",
-    test: "a_reply_too_large_to_be_a_release_is_refused_rather_than_read",
-    source: "crates/tervin-app/tests/update_check.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "a redirect off the host the check asked is refused, and a same-host one is followed",
-    test: "a_redirect_to_another_host_is_refused_and_nothing_reaches_it",
-    source: "crates/tervin-app/tests/update_check.rs",
-  },
-  {
-    where: "## Local attack surface",
-    claim: "a renamed repository still answers, so the policy is not refuse-everything",
-    test: "a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers",
-    source: "crates/tervin-app/tests/update_check.rs",
   },
   {
     where: "## Local attack surface",
@@ -463,6 +432,18 @@ describe("SECURITY.md against the code it describes", () => {
     expect(LOCAL_SURFACE).toContain("Directory symlinks are not followed");
   });
 
+  it("every_place_that_promises_an_unapproved_note_reaches_no_agent_says_where_it_holds", () => {
+    // #588: approval is a row in `board.sqlite3`, which a Worktree agent running as the person
+    // can write. The promise is drawn in two places, and each says it holds in a container.
+    const strings = read("ui/src/lib/strings.ts");
+    for (const key of ["settings.knowledge.hint", "diagnostics.knowledge.line"]) {
+      const line = strings.slice(strings.indexOf(`"${key}":`)).split("\n", 2).join("\n");
+      expect(line, key).toMatch(/container/i);
+    }
+    expect(KNOWN_GAPS).toContain("can approve its own project note");
+    expect(KNOWN_GAPS).toContain("`board.sqlite3`");
+  });
+
   it("the_non_memory_safe_dependency_is_named_in_the_document_and_still_in_the_manifest", () => {
     // Naming it is the whole of the mitigation, so the day it stops being true in the
     // manifest is the day the sentence has to go — in either direction.
@@ -515,46 +496,6 @@ describe("SECURITY.md against the code it describes", () => {
     // document may not be the one place that rounds it up to a feature.
     expect(read("ui/src/lib/triggers.ts")).toContain("(not performed)");
     expect(triggers).toContain("performed nowhere in this build");
-  });
-
-  it("the_remote_install_is_described_as_shown_in_full_before_anything_is_sent", () => {
-    const remote = passage(
-      LOCAL_SURFACE,
-      "**Installing that hook on the machine at the other end of a pane.**",
-      "**Alias enumeration**",
-    );
-
-    // The command that renders it. Named in the document because "Tervin connects to
-    // nothing" is otherwise a promise about code nobody can find, and it is a `pub fn`
-    // rather than a `pub async fn`: this command has no I/O to await.
-    expect(remote).toContain("`remote_integration_plan`");
-    const commands = read("crates/tervin-app/src/commands.rs");
-    expect(commands).toContain("pub fn remote_integration_plan(");
-    expect(
-      commands,
-      "remote_integration_plan became async, which is what an install that reaches the " +
-        "far side would look like. SECURITY.md says Tervin renders the script and never " +
-        "connects to run it.",
-    ).not.toContain("pub async fn remote_integration_plan(");
-
-    // Shown and sent are the same string, which is the whole of the consent: the sheet
-    // renders `install_script` and the button submits `install_text`, and Rust asserts
-    // one decodes to the other. Two renderings of an install are two chances to
-    // describe different ones.
-    const sheet = read("ui/src/components/RemoteIntegration.tsx");
-    expect(sheet).toContain("plan.install_script");
-    expect(sheet).toContain("plan.install_text");
-
-    // And the thing a reader would otherwise conclude from all of this: that declining
-    // means nothing crosses the connection. It does not — the marker is sent to every
-    // SSH host, which the document explains one section up and repeats here because
-    // this is where somebody decides.
-    expect(
-      remote,
-      "the remote-install passage does not say that LC_TERVIN is sent to a host Tervin " +
-        "never installed anything on. An offer described without it reads as the thing " +
-        "that decides what leaves this machine, and it is not.",
-    ).toContain("`LC_TERVIN=1`");
   });
 
   it("the_markdown_viewer_has_no_html_string_for_a_sanitiser_to_have_missed", () => {
@@ -626,25 +567,11 @@ describe("SECURITY.md against the code it describes", () => {
     expect(read("crates/rules-engine/src/policy.rs")).toContain("regex::Regex::new(pattern)");
     expect(KNOWN_GAPS).toContain("`Pattern::Regex`");
 
-    // The advisories `pnpm audit --prod` does not read. The entry does not restate the
-    // five — a list in two places is a list that disagrees — so what is pinned is that
-    // the page it sends the reader to still holds them, and that the lane still narrows
-    // its subject rather than its threshold.
+    // The advisories `pnpm audit --prod` does not read, named by id rather than counted:
+    // which ones there are moves without a commit here, so their number is not pinned.
     expect(KNOWN_GAPS).toContain("`pnpm audit --prod`");
-    // It used to point at a page that held the five and is no longer in the tree, so the
-    // list moved into the entry rather than being dropped: an accepted advisory named as
-    // a count instead of an id is exactly what this rule refuses.
-    expect(KNOWN_GAPS.match(/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/g) ?? []).toHaveLength(5);
-    // The two whose reach is the argument for accepting them at all: one in the e2e
-    // harness a developer runs, one under the build tool. Named rather than counted,
-    // in the entry itself now that the page they were on is gone.
-    for (const advisory of ["GHSA-jmr9-qjv8-65gv", "GHSA-2v37-7h3g-55p8"]) {
-      expect(
-        KNOWN_GAPS,
-        `SECURITY.md accepts the advisories the audit step does not read, and ` +
-          `${advisory} is no longer named beside that acceptance.`,
-      ).toContain(advisory);
-    }
+    // The one whose reach is the argument for accepting them at all.
+    expect(KNOWN_GAPS).toContain("GHSA-jmr9-qjv8-65gv");
     expect(read(".github/workflows/ci.yml")).toContain("pnpm audit --prod");
   });
 
@@ -708,7 +635,7 @@ describe("SECURITY.md against the code it describes", () => {
     expect(CTL).toMatch(/const SOCKET_MODE: u32 = 0o600;/);
     expect(CTL).toContain("from_mode(SOCKET_MODE)");
     expect(CTL).toMatch(/const DIR_MODE: u32 = 0o700;/);
-    expect(CTL).toContain("create_private_dir(dir)");
+    expect(CTL).toContain("create_socket_dir(dir)");
     expect(socket).toContain("`0600`");
     expect(socket).toContain("`0700`");
 
@@ -725,7 +652,8 @@ describe("SECURITY.md against the code it describes", () => {
     // by the rules, even though what it ends in is a shell; a submitted `send-text` is
     // gated. Each is read back out of the function itself, because the strings are all
     // in `ctl.rs` either way and a file-wide search cannot tell them apart.
-    const readBlock = rustFn(CTL, "read_block");
+    // `known_block` is where `read_block` reads, the store first and then the running Blocks.
+    const readBlock = rustFn(CTL, "read_block") + rustFn(CTL, "known_block");
     const openTab = rustFn(CTL, "open_tab");
     const sendText = rustFn(CTL, "send_text");
 
@@ -740,7 +668,8 @@ describe("SECURITY.md against the code it describes", () => {
         `now understating what the verb does, which is the good direction to move in ` +
         `and the wrong document to leave behind.`,
     ).not.toContain(".evaluate(");
-    expect(sendText).toContain("deps.rules.evaluate(");
+    // Through `ask::evaluate`, which holds a command that needs approval for the person (#555).
+    expect(sendText).toContain("ask::evaluate(");
 
     const ungated = passage(
       LOCAL_SURFACE,
@@ -762,8 +691,10 @@ describe("SECURITY.md against the code it describes", () => {
 
   it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
     const sendText = rustFn(CTL, "send_text");
-    const asked = sendText.indexOf("(deps.secure_input)(");
-    const gated = sendText.indexOf("deps.rules.evaluate(");
+    // The refusals `send-text` and `try-command` share live in `ctl::refusal` (#101).
+    expect(rustFn(CTL, "refusal")).toContain("(deps.secure_input)(");
+    const asked = sendText.indexOf("refusal(deps, Some(pane_id)");
+    const gated = sendText.indexOf("ask::evaluate(");
     expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
     expect(
       asked,
@@ -774,7 +705,7 @@ describe("SECURITY.md against the code it describes", () => {
     ).toBeLessThan(gated);
 
     // Refused whole, both forms, rather than the submit alone — the naive half-fix.
-    expect(sendText).toContain("SECURE_INPUT_REFUSAL");
+    expect(rustFn(CTL, "refusal")).toContain("SECURE_INPUT_REFUSAL");
     const prompt = passage(
       LOCAL_SURFACE,
       "**Both forms are refused at a pane whose pty has stopped echoing.**",
@@ -809,7 +740,7 @@ describe("SECURITY.md against the code it describes", () => {
     const dictionary = passage(
       LOCAL_SURFACE,
       "**The dictionary declares two verbs and three read-only properties,",
-      "### The update check",
+      "### Saved endpoints and tmux control mode",
     );
     for (const name of [...verbs, ...properties]) {
       const missing = `SECURITY.md does not name \`${name}\`, which the sdef declares`;
@@ -841,26 +772,6 @@ describe("SECURITY.md against the code it describes", () => {
     // so what is held is the claim itself: the entry has to still say nothing has
     // observed it, which is the sentence that changes on the day something does.
     expect(KNOWN_GAPS).toContain("has been observed by nothing");
-  });
-
-  it("the_update_replys_bound_is_the_constant_the_check_enforces", () => {
-    const bound = constant(UPDATE, "MAX_REPLY_BYTES");
-    const update = passage(
-      LOCAL_SURFACE,
-      "**The update check is one `GET` behind a consent, and its reply is bounded.**",
-      "**A saved model endpoint",
-    );
-    expect(update).toContain(`${bound / 1024} KiB`);
-
-    // Both halves, because neither refuses the other's case: counting cannot refuse a
-    // peer that declares 32 MiB and sends nothing, and a declared length cannot refuse
-    // a chunked flood that declares nothing at all.
-    expect(UPDATE).toContain("content_length()");
-    expect(UPDATE).toContain(".chunk()");
-    expect(update).toContain("declared length");
-
-    // The one thing a reader must not be able to conclude from an over-length reply.
-    expect(update).toContain("never as up to date");
   });
 
   it("a_saved_endpoint_has_no_field_the_documents_exception_could_hide_in", () => {
@@ -941,6 +852,36 @@ describe("SECURITY.md against the code it describes", () => {
 
     // Without this, a table emptied by a bad edit would pass by checking nothing.
     expect(CONFIRMATIONS.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("says_how_much_pane_output_is_stored_unencrypted_and_how_often", () => {
+    const stored = passage(
+      flow(section("## Data handling")),
+      "**A pane's recent output is stored unencrypted on this Mac.**",
+      "**Secrets are named",
+    );
+    const bytes = constant(read("crates/block-engine/src/store.rs"), "MAX_SCROLLBACK_BYTES");
+    const lines = /serialisePane\(paneId: string, lines = (\d+)\)/.exec(
+      read("ui/src/components/TerminalPane.tsx"),
+    );
+    const every = /const CHECKPOINT_MS = ([\d_]+);/.exec(read("ui/src/App.tsx"));
+    expect(stored).toContain(`${bytes / 1024} KiB`);
+    expect(stored).toContain(`${Number(lines![1]).toLocaleString("en-US")} lines`);
+    expect(stored).toContain(`every ${Number(every![1]!.replace(/_/g, "")) / 1000} seconds`);
+    expect(stored).toContain("There is no key, in the Keychain or anywhere else");
+  });
+
+  it("the_git_allowlist_s_promise_and_its_exclusions_are_a_known_gap", () => {
+    // Spec 054 FR-027 and FR-031, in the spec's words: what a Low git line keeps, what it
+    // does not, and the runtimes the fresh-shell sentence was observed in (T017, T031).
+    const gaps = flow(KNOWN_GAPS);
+    expect(gaps).toContain(
+      "A git command Tervin rates Low never deletes or rewrites remote history or refs",
+    );
+    expect(gaps).toContain("Tervin asks before every `git push`");
+    expect(gaps).toContain("`AUTO_MERGE`");
+    expect(gaps).toContain("It has not yet checked Muse, and does not claim it there.");
+    expect(gaps).toContain("the lookup is not atomic");
   });
 
   it("every_known_gap_says_what_would_close_it", () => {

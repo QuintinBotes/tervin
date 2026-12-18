@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--quiet --index --no-quiet -- --no-index
+## usage
+usage: git stash pop [--index] [-q | --quiet] [<stash>]
+
+    -q, --[no-]quiet      be quiet, only report errors
+    --[no-]index          attempt to recreate the index
+
+## dry-run
+(none)

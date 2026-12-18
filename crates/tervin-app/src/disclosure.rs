@@ -43,7 +43,9 @@
 //!
 //! [`Wider`] is the table of everything a reader could be shown beyond the floor. Three
 //! entries have a switch and are off; three have no code path at all and report
-//! themselves as not built. A caller can ask for the table — `tervin ctl disclosure` —
+//! themselves as not built; and a pane's screen is served `per attach`, one read each time
+//! the person attaches that pane. A sidecar form answer goes only to the launch that asked,
+//! each time the person submits one. A caller can ask for the table — `tervin ctl disclosure` —
 //! so a script is told what it is not being shown and why, rather than reading a short
 //! answer as a complete one.
 
@@ -58,10 +60,10 @@ use tervin_core::{EventPayload, Link, TervinEvent, ThreadId};
 
 /// One thing Tervin could hand outside beyond the structured floor.
 ///
-/// A table rather than six loose booleans, so the surface that reports what a reader is
+/// A table rather than loose booleans, so the surface that reports what a reader is
 /// not being shown reads the same list the code that decides consults. The three with a
-/// key are switches; the three without are entries whose whole content is the sentence
-/// saying Tervin will not do this.
+/// key are switches; three without are entries whose whole content is the sentence saying
+/// Tervin will not do this. Screens and form answers are decided by the person each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Wider {
@@ -77,6 +79,11 @@ pub enum Wider {
     FileContents,
     /// The environment a pane or a Thread runs in.
     Environment,
+    /// A pane's screen, served one read at a time when the person attaches that pane (spec 040
+    /// T028). Neither a switch nor refused: the person's attach is the consent, each time.
+    Screen,
+    /// What the person submitted to a particular sidecar (spec 041 FR-010).
+    FormAnswer,
 }
 
 impl Wider {
@@ -88,6 +95,8 @@ impl Wider {
         Wider::CommandOutput,
         Wider::FileContents,
         Wider::Environment,
+        Wider::Screen,
+        Wider::FormAnswer,
     ];
 
     /// The three with no code path behind them, in this build or any planned one.
@@ -110,14 +119,21 @@ impl Wider {
             Self::PromptText => Some("disclosure.prompt_text"),
             Self::AgentMessages => Some("disclosure.agent_messages"),
             Self::PlanDocument => Some("disclosure.plan_document"),
-            Self::CommandOutput | Self::FileContents | Self::Environment => None,
+            Self::CommandOutput
+            | Self::FileContents
+            | Self::Environment
+            | Self::Screen
+            | Self::FormAnswer => None,
         }
     }
 
     /// What turning this on would send, written for the person deciding.
     pub fn sends(&self) -> &'static str {
         match self {
-            Self::PromptText => "The full text of every prompt in a Thread, as you typed it.",
+            Self::PromptText => {
+                "The full text of every prompt in a Thread, as you typed it, and a runtime's own \
+                 words that can repeat it: why a Thread failed, and a runtime's reasons for a refusal."
+            }
             Self::AgentMessages => {
                 "Everything the agent said back, including the reasoning it marked as such."
             }
@@ -127,6 +143,13 @@ impl Wider {
             Self::CommandOutput => "What commands printed, which is the pane's scrollback.",
             Self::FileContents => "The contents of files, rather than their paths.",
             Self::Environment => "The environment variables a pane or a Thread runs under.",
+            Self::Screen => {
+                "A pane's screen as you saw it, without the scrollback, for one read within five \
+                 minutes of you attaching that pane from its menu."
+            }
+            Self::FormAnswer => {
+                "The values you submit to a sidecar form, only to the launch that asked for it."
+            }
         }
     }
 
@@ -135,6 +158,10 @@ impl Wider {
         if Self::NOT_BUILT.contains(self) {
             // Not "off". See `NOT_BUILT`.
             "not built"
+        } else if *self == Self::Screen {
+            "per attach"
+        } else if *self == Self::FormAnswer {
+            "per form"
         } else if disclosure.allows(*self) {
             "on"
         } else {
@@ -218,6 +245,33 @@ impl Disclosure {
     }
 }
 
+/// `read-form` serves values only for a submitted answer, after the launch has been matched.
+pub(crate) fn form_row(answer: Option<&crate::sidecar::FormAnswer>) -> Value {
+    use crate::sidecar::FormAnswer;
+    match answer {
+        None => json!({ "ok": true, "state": "pending" }),
+        Some(FormAnswer::Answered(values)) => {
+            json!({ "ok": true, "state": "answered", "values": values })
+        }
+        Some(FormAnswer::Declined) => json!({ "ok": true, "state": "declined" }),
+        Some(FormAnswer::Cancelled) => json!({ "ok": true, "state": "cancelled" }),
+    }
+}
+
+/// A screen the person attached, as `read-screen` serves it: what they saw and when.
+pub fn screen_row(
+    screen: &crate::ctl::screen::Screen,
+    attached_at: tervin_core::Timestamp,
+) -> Value {
+    json!({
+        "lines": screen.lines,
+        "cols": screen.cols,
+        "rows": screen.rows,
+        "alternate": screen.alternate,
+        "attached_at": attached_at.to_rfc3339(),
+    })
+}
+
 /// What the floor is, in the words a reader outside is given.
 ///
 /// A fixed list rather than a sentence assembled from the row builders: the builders
@@ -228,7 +282,11 @@ const SERVES: &[&str] = &[
     "Plan steps, and whether a plan was approved.",
     "Run records from the ledger: what ran, how it ended, whether a gate was real.",
     "Gate decisions and refusals, with the actor that asked.",
+    "Permission requests still held: the action as the approval sheet shows it, its risk, \
+     its deadline and the Thread holding it.",
     "Paths of files a Thread changed, and diffs Tervin had already computed.",
+    "Blocks: the command, where and when it ran, and how it ended; how much it printed, \
+     never what.",
 ];
 
 /// Most events one `read-thread` may return.
@@ -284,6 +342,32 @@ pub fn thread_row(thread: &Thread, has_plan: bool) -> Value {
     })
 }
 
+/// One held permission request, as `tervin ctl list-approvals` serves it (spec 030).
+///
+/// Field by field for [`thread_row`]'s reason. The action is the sheet's own text, so it
+/// carries whatever the command line or the tool's summarised input carries; nothing is
+/// read to build the row. `cwd` and the blast radius are not served. `thread_id` is, so two
+/// Threads holding the same command can be told apart and joined to `list-threads`, and it
+/// is live state: which Thread is waiting, on what, until when. `digest` is the action's
+/// SHA-256, for a later grant to name exactly what it saw.
+pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
+    json!({
+        "id": request.id.as_str(),
+        "thread_id": request.thread_id.as_ref().map(|t| t.as_str()),
+        "action": request.action,
+        "kind": request.kind,
+        "risk": request.risk.level,
+        "reason": request.reason,
+        // "waits" rather than null: an answer to this one reaches the agent whenever it comes.
+        "deadline": request
+            .holds_until
+            .map_or_else(|| json!("waits"), |until| json!(until.to_rfc3339())),
+        "created_at": request.created_at.to_rfc3339(),
+        "interceptable": request.interceptable,
+        "digest": crate::handoff_snapshots::sha256_hex(&request.action),
+    })
+}
+
 /// One ledger row, as a reader outside sees it.
 ///
 /// Moved here from `mcp_server` when the control socket became a second reader of the
@@ -292,11 +376,36 @@ pub fn thread_row(thread: &Thread, has_plan: bool) -> Value {
 /// produced it and the Block that holds its output — the same crossing the window offers
 /// from the Ledger surface — and neither of them says anything about what ran that
 /// `intent` does not already say.
+///
+/// **`task_id` and `spec_hash` are deliberately not here**, and this sentence is the
+/// decision rather than the omission. They arrived on a Run in phase 3 and reach the
+/// window for free, because the window is inside the trust boundary and the row it reads
+/// is the struct; a reader outside gets a field only when somebody adds it here, which
+/// `docs/ARCHITECTURE.md` says is a choice taken per field. A task id and a spec hash are
+/// this machine's own bookkeeping about which card a launch came from. An agent reading
+/// its own ledger row has no use for either, they say nothing about what ran that
+/// `intent` does not, and the rule that nothing leaves this machine the user did not
+/// attach is easier to keep when the default is no. Adding one is a decision somebody
+/// makes on purpose, with a reason written beside it. Spec 005's `role_id` and `role_name`
+/// are left out for the same reasons: an id from this machine's board and the person's own
+/// words.
+///
+/// **A task launch's `intent` is withheld whole (#254).** It is the JSON `attempt_launch`
+/// seals: the composed prompt, the launch error, which can be an adapter or docker echoing
+/// what it was sent, and the image's probe replies. A projection of its fields would trust
+/// the row's shape, and any field of a row the ledger accepts can carry that text, so a
+/// reader is told only that it was withheld and how long it was.
 pub fn run_row(sealed: &SealedRun) -> Value {
     let run = &sealed.run;
+    let intent = match &run.task_id {
+        Some(_) => {
+            json!({ "withheld": "task_launch", "chars": run.intent.chars().count() }).to_string()
+        }
+        None => run.intent.clone(),
+    };
     let mut row = json!({
         "seq": sealed.seq,
-        "intent": run.intent,
+        "intent": intent,
         "actor": { "kind": run.actor.kind(), "name": run.actor.name() },
         "cwd": run.cwd,
         "branch": run.branch,
@@ -308,7 +417,9 @@ pub fn run_row(sealed: &SealedRun) -> Value {
         // Spelled out rather than left for the client to infer from `gate`. "Was anything
         // really stopping this" is the one thing an agent must not get wrong about
         // Tervin, and a client that had to know the vocabulary would eventually guess.
-        "was_enforceable": run.gate.was_enforceable(),
+        // Null for a gate this build cannot read: neither answer is known (#195).
+        "was_enforceable": (run.gate != block_engine::run::Gate::Unreadable)
+            .then(|| run.gate.was_enforceable()),
     });
     if let Some(thread_id) = &run.thread_id {
         row["thread_id"] = json!(thread_id.as_str());
@@ -317,6 +428,61 @@ pub fn run_row(sealed: &SealedRun) -> Value {
         row["block_id"] = json!(block_id.as_str());
     }
     row
+}
+
+/// One Block, as `read-block` serves it: facts about the command, never what it printed.
+///
+/// Field by field for [`run_row`]'s reason. Left out on purpose: the output and its spill
+/// file, and the paths, URLs and diagnostic messages parsed out of it, because all of them
+/// are what the command printed (spec 040 T032, the owner's decision of 2026-12-10); and the
+/// person's own note and tags, which are their words rather than facts about the run.
+pub fn block_row(block: &block_engine::Block) -> Value {
+    json!({
+        "id": block.id.as_str(),
+        "pane_id": block.pane_id.as_str(),
+        "thread_id": block.thread_id.as_ref().map(|t| t.as_str()),
+        "command": block.command,
+        "cwd": block.cwd,
+        "host": block.host,
+        "started_at": block.started_at.to_rfc3339(),
+        "ended_at": block.ended_at.map(|t| t.to_rfc3339()),
+        "duration_ms": block.duration_ms,
+        "exit_code": block.exit_code,
+        "status": block.status,
+        "git": {
+            "repo_root": block.git.repo_root,
+            "branch": block.git.branch,
+            "dirty": block.git.dirty,
+            "head_sha": block.git.head_sha,
+        },
+        "output": {
+            "total_bytes": block.output.total_bytes,
+            "truncated": block.output.truncated,
+            "withheld": Wider::CommandOutput,
+        },
+        "parsed": {
+            "error_count": block.parsed.error_count,
+            "warning_count": block.parsed.warning_count,
+            "tests": block.parsed.tests,
+        },
+    })
+}
+
+/// One row of `list-blocks`: which Block, what was run, how it ended.
+pub fn block_list_row(
+    id: &tervin_core::BlockId,
+    command: &str,
+    status: block_engine::BlockStatus,
+    exit_code: Option<i32>,
+    started_at: tervin_core::Timestamp,
+) -> Value {
+    json!({
+        "id": id.as_str(),
+        "command": command,
+        "status": status,
+        "exit_code": exit_code,
+        "started_at": started_at.to_rfc3339(),
+    })
 }
 
 /// One event of a Thread's timeline, as a reader outside sees it.
@@ -387,6 +553,15 @@ fn withheld(text: &str, entry: Wider) -> Value {
         "chars": text.chars().count(),
         "setting": entry.key(),
     })
+}
+
+/// A runtime's own free text: served where prompt text is, withheld where it is not.
+fn runtime_words(disclosure: &Disclosure, text: &str) -> Value {
+    if disclosure.allows(Wider::PromptText) {
+        json!(text)
+    } else {
+        withheld(text, Wider::PromptText)
+    }
 }
 
 fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value> {
@@ -490,7 +665,9 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "risk": risk_row(risk),
         }),
 
-        EventPayload::CommandStarted { command, block_id } => json!({
+        EventPayload::CommandStarted {
+            command, block_id, ..
+        } => json!({
             "command": command,
             "block_id": block_id.as_ref().map(|b| b.as_str()),
         }),
@@ -511,13 +688,16 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             exit_code,
             duration_ms,
             exit_code_reported,
+            exit_observed,
             block_id,
+            ..
         } => json!({
             "command": command,
             // Only where a runtime actually reported one. A derived 0/1 presented as an
             // exit status is the defect the field exists to prevent, one reader along.
             "exit_code": exit_code_reported.then_some(exit_code),
             "exit_code_reported": exit_code_reported,
+            "exit_observed": exit_observed,
             "duration_ms": duration_ms,
             "block_id": block_id.as_ref().map(|b| b.as_str()),
         }),
@@ -586,9 +766,13 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             ..
         } => json!({
             "severity": severity,
-            // The compiler's own sentence, which is a fact about the code and not a copy
-            // of it. It is what a reader asking "what went wrong" came for.
-            "message": message,
+            // A refused form names the server and field in the host's words. Keep
+            // those behind the same switch as the fields of a form we can draw.
+            "message": if source.as_deref() == Some("codex/mcp") && !disclosure.allows(Wider::AgentMessages) {
+                withheld(message, Wider::AgentMessages)
+            } else {
+                json!(message)
+            },
             "path": path,
             "line": line,
             "source": source,
@@ -622,17 +806,31 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "scope": scope,
         }),
 
+        // Tervin's own reason is its words; a runtime's is a hook's stderr or a reviewer's
+        // rationale, which can quote the prompt it was given (#701).
         EventPayload::PermissionDenied {
             request_id,
             action,
             authority,
+            role,
             reason,
-        } => json!({
-            "request_id": request_id.as_ref().map(|r| r.as_str()),
-            "action": action,
-            "authority": authority,
-            "reason": reason,
-        }),
+        } => {
+            let mut row = json!({
+                "request_id": request_id.as_ref().map(|r| r.as_str()),
+                "action": action,
+                "authority": authority,
+                "reason": match (reason, authority) {
+                    (Some(text), tervin_core::events::DecisionAuthority::ProviderNative) => {
+                        runtime_words(disclosure, text)
+                    }
+                    _ => json!(reason),
+                },
+            });
+            if let Some(role) = role {
+                row["role"] = json!(role);
+            }
+            row
+        }
 
         EventPayload::ArtifactCreated { path, byte_len, .. } => {
             json!({ "path": path, "byte_len": byte_len })
@@ -657,20 +855,95 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             row
         }
 
-        // Served in full, and it is the one place a failure's words are. A Thread that
-        // died is the thing a reader outside is most likely to be asking about, and the
-        // reason is Tervin's or the transport's rather than the conversation's.
+        // A runtime's failure can echo what it was sent, Role instructions included, so
+        // its words are held with the prompt; that it failed and whether it can recover
+        // are not (#701).
         EventPayload::ThreadFailed {
             reason,
             recoverable,
-        } => json!({ "reason": reason, "recoverable": recoverable }),
+        } => json!({
+            "reason": runtime_words(disclosure, reason),
+            "recoverable": recoverable,
+        }),
 
         EventPayload::ThreadState { state } => json!({ "state": state }),
 
         // Kept rather than dropped, exactly as the timeline keeps it: an event Tervin
         // could not classify is a hole in the record, and a reader told nothing about it
         // would read the timeline as complete.
-        EventPayload::RuntimeUnclassified { source_type } => json!({ "source_type": source_type }),
+        // Only the kind: an adapter may append an excerpt of the raw message after " · "
+        // (Codex does), and that excerpt can be the prompt (#701).
+        EventPayload::RuntimeUnclassified { source_type } => json!({
+            "source_type": source_type.split(" · ").next().unwrap_or_default(),
+        }),
+
+        // Ids, a flag and a time: nothing of the packet's text, which its prompt row governs.
+        // The source is a relation between two Threads; after the source is deleted its id may
+        // appear in no row a reader is served, and the relation is still all that is disclosed
+        // (spec 010, `review-gate.md` A.4 and its round-1 qualification).
+        EventPayload::HandoffReceived {
+            prompt_event_id,
+            edited,
+            snapshot_built_at,
+            from_thread,
+        } => json!({
+            "prompt_event_id": prompt_event_id,
+            "edited": edited,
+            "snapshot_built_at": snapshot_built_at,
+            "from_thread": from_thread,
+        }),
+
+        // The server, labels and choices can repeat the prompt just as the question can.
+        EventPayload::FormRequested {
+            form_id,
+            server,
+            message,
+            fields,
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "server": server, "message": message, "fields": fields })
+            } else {
+                withheld(message, Wider::AgentMessages)
+            };
+            row["form_id"] = json!(form_id);
+            row["field_count"] = json!(fields.len());
+            row
+        }
+
+        // A question is the agent's words and its answer a choice among them, so both are
+        // governed as the agent's messages are; the id, the count and the ending are facts
+        // about the Thread.
+        EventPayload::QuestionAsked {
+            question_id,
+            question,
+            options,
+            ..
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "question": question, "options": options })
+            } else {
+                withheld(question, Wider::AgentMessages)
+            };
+            row["question_id"] = json!(question_id);
+            row["option_count"] = json!(options.len());
+            row
+        }
+        EventPayload::QuestionAnswered {
+            question_id,
+            answers,
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "answers": answers })
+            } else {
+                withheld(&answers.join("\n"), Wider::AgentMessages)
+            };
+            row["question_id"] = json!(question_id);
+            row
+        }
+        EventPayload::QuestionClosed {
+            question_id,
+            outcome,
+        } => json!({ "question_id": question_id, "outcome": outcome }),
     })
 }
 
@@ -809,4 +1082,254 @@ pub fn gate_evidence(events: &[TervinEvent]) -> Value {
 pub fn plans_among(store: &Store, threads: &[Thread]) -> HashSet<String> {
     let ids: Vec<ThreadId> = threads.iter().map(|t| t.id.clone()).collect();
     store.threads_with_plans(&ids).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+
+    /// A sealed row carrying everything phase 3 can put on one.
+    fn sealed() -> SealedRun {
+        let at = tervin_core::now();
+        let run = Run {
+            id: tervin_core::RunId::from_external("run_one"),
+            parent_id: None,
+            actor: Actor::Agent {
+                runtime_id: "claude-code".to_string(),
+            },
+            intent: "cargo test".to_string(),
+            cwd: "/tmp/project".to_string(),
+            repo_root: None,
+            worktree: None,
+            branch: Some("main".to_string()),
+            started_at: at,
+            ended_at: at,
+            exit_code: Some(0),
+            outcome: Outcome::Ok,
+            gate: Gate::EnforcedAllow,
+            thread_id: None,
+            block_id: None,
+            cost_json: None,
+            task_id: None,
+            spec_hash: None,
+            role_id: None,
+            role_name: None,
+        }
+        .caused_by(
+            Some(tervin_core::TaskId::from_external("task_7f")),
+            Some("c0ffee".to_string()),
+        )
+        .and_then(|run| {
+            run.launched_as(
+                Some(tervin_core::RoleId::from("role_9a".to_string())),
+                Some("tester".to_string()),
+            )
+        })
+        .expect("none is empty");
+        SealedRun {
+            run,
+            seq: 1,
+            prev_hash: block_engine::run::GENESIS.to_string(),
+            hash: "a".repeat(64),
+        }
+    }
+
+    #[test]
+    fn which_task_and_which_spec_caused_a_run_do_not_leave_this_machine() {
+        // The ruling written at `run_row`, held by a test rather than by the comment
+        // alone. Both fields are on the struct and reach the window for free through
+        // `#[serde(flatten)]`; a reader outside gets a field only when somebody adds it
+        // to this builder, and these two are not added. The row is built field by field
+        // for exactly this reason, so a new field on `Run` cannot arrive here by itself.
+        let row = run_row(&sealed());
+        // Spec 005's Role, by id and name, for `task_id`'s reason: board bookkeeping and
+        // the person's own words.
+        for withheld in ["task_id", "spec_hash", "role_id", "role_name"] {
+            assert!(
+                row.get(withheld).is_none(),
+                "{withheld} left the machine: {row}"
+            );
+        }
+        assert!(!row.to_string().contains("tester") && !row.to_string().contains("role_9a"));
+        // The fields that are served, so this is not a test that would pass against an
+        // empty object.
+        assert_eq!(row["was_enforceable"], json!(true));
+        assert_eq!(row["branch"], json!("main"));
+    }
+
+    #[test]
+    fn a_task_launchs_intent_is_withheld_whole_and_any_other_is_served() {
+        // #254: a task launch's intent is the sealed JSON holding the composed prompt, the
+        // launch error and the image's probe replies, and any field of a row `append_run`
+        // accepts could carry them, so none of it is served: only that it was withheld.
+        let mut launch = sealed();
+        let secret = "Acceptance criteria: the private roadmap";
+        launch.run.intent = json!({
+            "kind": "task_launch",
+            "prompt": secret,
+            "base": secret,
+            "mounts": [secret],
+            "error": "docker: refused",
+            "isolation_detail": { "agent_in_image": "claude 9.9" },
+        })
+        .to_string();
+        let row = run_row(&launch);
+        let served = row.to_string();
+        for leaked in [secret, "docker: refused", "claude 9.9"] {
+            assert!(!served.contains(leaked), "{leaked:?} was served: {row}");
+        }
+        let intent: Value = serde_json::from_str(row["intent"].as_str().expect("a string"))
+            .expect("the withholding is JSON");
+        assert_eq!(intent["withheld"], json!("task_launch"));
+        assert_eq!(
+            intent["chars"],
+            json!(launch.run.intent.chars().count()),
+            "{intent}"
+        );
+
+        let mut command = sealed();
+        command.run.task_id = None;
+        command.run.spec_hash = None;
+        assert_eq!(run_row(&command)["intent"], json!("cargo test"));
+    }
+
+    fn served(disclosure: &Disclosure, payload: EventPayload) -> Value {
+        let event = TervinEvent::new(tervin_core::AgentIdentity::tervin(), "summary", payload);
+        event_row(disclosure, &event)
+    }
+
+    #[test]
+    fn a_relayed_forms_words_and_choices_are_held_with_agent_messages() {
+        let form = EventPayload::FormRequested {
+            form_id: "one".into(),
+            server: "private server".into(),
+            message: "private question".into(),
+            fields: vec![tervin_core::events::FormField {
+                name: "private field".into(),
+                label: None,
+                kind: tervin_core::events::FormFieldKind::OneOf {
+                    options: vec!["private choice".into()],
+                },
+                required: false,
+            }],
+        };
+        let row = served(&Disclosure::floor(), form.clone());
+        assert_eq!(row["kind"], "form.requested");
+        assert_eq!(row["detail"]["field_count"], 1);
+        assert!(!row.to_string().contains("private"));
+        let mut wide = Disclosure::floor();
+        wide.wider.insert("disclosure.agent_messages");
+        assert_eq!(
+            served(&wide, form)["detail"]["fields"][0]["options"][0],
+            "private choice"
+        );
+    }
+
+    #[test]
+    fn a_role_refusal_names_the_role_beside_the_authority_only_when_present() {
+        let refusal = |role| {
+            served(
+                &Disclosure::floor(),
+                EventPayload::PermissionDenied {
+                    request_id: None,
+                    action: "Edit".into(),
+                    authority: tervin_core::events::DecisionAuthority::Tervin,
+                    role,
+                    reason: None,
+                },
+            )
+        };
+        let row = refusal(Some("Reviewer".into()));
+        assert_eq!(row["detail"]["authority"], "tervin");
+        assert_eq!(row["detail"]["role"], "Reviewer");
+        assert!(refusal(None)["detail"].get("role").is_none());
+    }
+
+    #[test]
+    fn a_runtimes_own_words_that_can_echo_the_prompt_are_withheld_with_the_prompt() {
+        // #701: a Codex app-server turn that fails echoes what it was sent, Role
+        // instructions included, and a hook's stderr or a raw item can carry the same text.
+        let prompt = "Role: keep the roadmap private. Prompt: hunter2";
+        let rows = [
+            served(
+                &Disclosure::floor(),
+                EventPayload::ThreadFailed {
+                    reason: format!("turn/completed failed for input {prompt}"),
+                    recoverable: Some(false),
+                },
+            ),
+            served(
+                &Disclosure::floor(),
+                EventPayload::PermissionDenied {
+                    request_id: None,
+                    action: "UserPromptSubmit".to_string(),
+                    authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                    role: None,
+                    reason: Some(format!("hook refused: {prompt}")),
+                },
+            ),
+            served(
+                &Disclosure::floor(),
+                EventPayload::RuntimeUnclassified {
+                    source_type: format!("codex/item userMessage · {{\"text\":\"{prompt}\"}}"),
+                },
+            ),
+        ];
+        for row in &rows {
+            assert!(!row.to_string().contains("hunter2"), "served: {row}");
+        }
+        assert_eq!(
+            rows[0]["detail"]["reason"]["withheld"],
+            json!("prompt_text")
+        );
+        assert_eq!(rows[0]["detail"]["recoverable"], json!(false));
+        assert_eq!(
+            rows[1]["detail"]["reason"]["withheld"],
+            json!("prompt_text")
+        );
+        assert_eq!(
+            rows[2]["detail"]["source_type"],
+            json!("codex/item userMessage")
+        );
+
+        // Tervin's own refusal reason is its own words and stays served.
+        let tervin = served(
+            &Disclosure::floor(),
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action: "rm -rf /".to_string(),
+                authority: tervin_core::events::DecisionAuthority::Tervin,
+                role: None,
+                reason: Some("Deletes outside the worktree.".to_string()),
+            },
+        );
+        assert_eq!(
+            tervin["detail"]["reason"],
+            json!("Deletes outside the worktree.")
+        );
+    }
+
+    #[test]
+    fn a_failures_words_are_served_once_prompt_text_is_widened() {
+        let mut wide = Disclosure::floor();
+        wide.wider.insert("disclosure.prompt_text");
+        let row = served(
+            &wide,
+            EventPayload::ThreadFailed {
+                reason: "401 Unauthorized".to_string(),
+                recoverable: None,
+            },
+        );
+        assert_eq!(row["detail"]["reason"], json!("401 Unauthorized"));
+    }
+
+    #[test]
+    fn a_gate_this_build_cannot_read_is_served_as_unreadable_and_not_as_unenforceable() {
+        let mut unread = sealed();
+        unread.run.gate = block_engine::run::Gate::Unreadable;
+        let row = run_row(&unread);
+        assert_eq!(row["gate"], json!("unreadable"));
+        assert_eq!(row["was_enforceable"], json!(null));
+    }
 }

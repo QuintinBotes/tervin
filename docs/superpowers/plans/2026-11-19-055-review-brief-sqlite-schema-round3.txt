@@ -1,0 +1,87 @@
+This review is a safeguard the owner of this repository wrote for their own project. CLAUDE.md
+requires a written plan and a review before the SQLite schema in block-engine changes, so that a
+change to what the workspace database stores, and how, is checked before any code exists. The
+feature under review is the owner's own: spec 055, restore after a restart. You are reviewing,
+read-only, a design in the repository in the current directory. Change no file. This is a design
+and correctness review before code is written.
+
+This is round 3, the last under the owner's cap of three. Round 1's record is
+specs/055-restore-after-restart/reviews/sqlite-schema-round1.md. Round 2 ran on 2026-11-19 at
+16ba679f with docs/superpowers/plans/2026-11-19-055-review-brief-sqlite-schema-round2.txt and said
+NO-GO; its record is specs/055-restore-after-restart/reviews/sqlite-schema-round2.md (the verdict
+is at the end of the file, after the last "tokens used" line). It closed S1 to S4, kept the SQL,
+and found two P2 promises and two P3s. The owner's rule for converging is to take a feature out or
+narrow a promise rather than add mechanism, and this revision follows the record's own last
+paragraph: keep the SQL, narrow the promises. A finding still open after this round is deferred
+out of spec 055 with its finding rather than answered with more mechanism.
+
+Read the head of branch spec-055-restore-after-restart; every line cited here is its line. Read
+CLAUDE.md first (the honesty rule). Then:
+- specs/055-restore-after-restart/plan.md lines 59-73 (round 2's schema findings and their
+  answers, numbered S5 to S8), 105-120 (what 055 no longer does, and the mechanism that remains),
+  189 (what "kept" covers, and the startup prune), 208-220 (section 4.4, switching restore off,
+  including the Settings sentences at 216 and pre-055 builds at 220) and 232-261 (section 5, the
+  schema, unchanged SQL).
+- specs/055-restore-after-restart/spec.md lines 81-92 (US3, especially AS3, AS5 and AS6), 127-136
+  (Edge Cases), 147-148 (FR-006, FR-007) and 171-192 (Not claimed, especially 178-184).
+- specs/055-restore-after-restart/tasks.md lines 47 (T012), 50 (T021) and 87-91 (what is deferred).
+- crates/block-engine/src/store.rs lines 39 (SCHEMA_VERSION), 286- (migrate), 480-489
+  (pane_scrollback), 596-605 (runs_refuse_update, runs_refuse_delete), 678- (reindex_annotations)
+  and 2265-2354 (today's scrollback functions; retain at 2323 returns the count it deleted).
+- crates/tervin-app/src/state.rs lines 1181-1206 (retention, and the startup prune at 1202-1206);
+  crates/tervin-app/src/commands.rs lines 8141-8173 (scrollback_load, scrollback_retain).
+- ui/src/lib/store.ts lines 5436-5443 (the off branch of saveSession, which runs on every save
+  while restore is off and today discards both results) and 5470-5479 (a failed scrollback save is
+  discarded); ui/src/App.tsx lines 944-949 (the 1.2 s debounced save) and 951-961 (the checkpoint,
+  which runs only while restore is on); ui/src/surfaces/settings/appearance.tsx lines 536-549 (the
+  restore switch and its notice); ui/src/lib/strings.ts lines 1629-1630 (today's notice).
+
+THE REVISED DESIGN, IN SHORT (plan.md sections 4.4 and 5 are the authority):
+1. The SQL round 2 checked is unchanged: no version bump; the sealed table, its index and the
+   pane_scrollback_retired trigger in the additive batch; DELETE FROM pane_scrollback after the
+   batch, in the same IMMEDIATE transaction, on every open.
+2. Legacy plaintext: its rows are deleted the first time this build opens the file and no build
+   can insert one afterwards. Nothing is claimed about the bytes in free pages or the WAL, and no
+   step (VACUUM or any other) is named as removing them. Once the table is empty the delete
+   "changes no row".
+3. Switching off: each save while Restore stays off attempts a clear, and each clear that succeeds
+   deletes the sealed rows present at that moment. A row a save already in flight writes after a
+   clear stays until a later clear succeeds or retention prunes it; switching back on before a clear
+   succeeds deletes nothing; nothing promises when the next save comes. The off branch keeps the
+   clear's result, and Settings reports the result it got (no result yet, the time of a success, or
+   the error), never deletion before a result; the switch's notice no longer says anything was
+   deleted. Off and on is not a reset of anything.
+4. A build from before 055 knows only pane_scrollback: its off clear and its retention prune act on
+   that table and leave sealed rows in place until a 055 build clears or prunes them.
+5. Retention: the startup prune of sealed rows by age runs before any key is read, whatever the
+   key's state, and "kept" is promised only for rows inside the retention.
+6. AS6 says "only that it is a new shell" of a pane that receives a new shell; a pane a supervisor
+   hands back keeps its wording.
+
+ROUND 2 FINDINGS. For each, answer CLOSED or OPEN against the revised documents. OPEN needs a
+concrete input: a database file in a stated state, a sequence of opens, saves, switches and
+launches by named builds, a statement, and the sentence in spec.md, plan.md or the planned
+Settings copy that it makes untrue.
+- S5 (P2): VACUUM with Tervin closed can leave old plaintext in the WAL. Narrowed; plan.md line 69.
+- S6 (P2): off and on within the debounce, a discarded failed clear, Settings claiming deletion
+  first, and a pre-055 build's clear. Narrowed, with the off branch keeping its result; line 70.
+- S7 (P3): "does nothing" on an empty table. Taken; line 71.
+- S8 (P3): AS6's scope. Taken; line 72.
+S1 to S4 were CLOSED at round 2. Reopen one only with a concrete input against the documents as
+they now stand.
+
+QUESTIONS:
+1. Is any sentence in spec.md US3 AS3, AS5 and AS6, FR-007, Not claimed (lines 178-184), plan.md
+   sections 4.4 and 5, or the Settings sentences at plan.md line 216 stronger than what the design
+   does? Name the sentence and the input that makes it untrue.
+2. Does the startup prune, now said to run before any key is read and whatever the key's state,
+   match state.rs as it is and as plan.md line 257 changes it, and is anything in block-engine or
+   tervin-app reading or writing pane_scrollback or pane_scrollback_sealed that the design misses?
+3. With the off branch keeping the result of its clear for Settings, can Settings show a sentence
+   that is untrue of the clear it reports?
+
+This is the last round. A P1 or a P2 must name a concrete input and what follows from it in the
+design as written. Only an OPEN round 2 finding, or a new P1 or P2, with a concrete input blocks
+GO. Anything without one is a P3, which is recorded and does not block. End with GO or NO-GO for
+starting code on this design and, for NO-GO, name each blocking finding and the smallest
+narrowing of a promise that would remove it.

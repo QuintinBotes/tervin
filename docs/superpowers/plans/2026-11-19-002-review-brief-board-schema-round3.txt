@@ -1,0 +1,28 @@
+You are reviewing, read-only, one design in the repository in the current directory, a third and
+last time. Change no file. Tervin is a terminal workspace the owner builds for their own machine,
+and the owner wrote this feature. This is a design and correctness review before any code is
+written. The code is the head of branch wave-4-002-routing; every line cited is its line.
+
+Read CLAUDE.md, then specs/002-agent-routing/reviews/board-schema-round2.md (your second verdict:
+NO-GO, one P1 open on Q5, a note on A1's removal condition, two P3s), then
+specs/002-agent-routing/plan.md, "Protected surfaces" part A (items 1 to 5) and the table
+"Changed after round 2". The purpose is unchanged from round 1
+(docs/superpowers/plans/2026-11-19-002-review-brief-board-schema.txt): a `routes` row per launch
+that routing explained; no row holds task or prompt text; a rating changes nothing but its own row;
+the schema stays correct while other branches also want board steps.
+
+What changed: A5 is new. Every `tervin route` verb opens the board with a new
+Store::open_current(path) that opens an existing file only (no SQLITE_OPEN_CREATE), refuses any
+stamp other than this build's SCHEMA_VERSION, and runs no migrate; `run` still launches when it
+cannot, and says the route was not recorded. A1 now states when the per-write CREATE may be
+removed. A2 and A4's wording follow your P3s. Read crates/tervin-work/src/store.rs open (:578-),
+configure (:677-694), migrate (:702-), refuse_a_future_schema and refuse_a_later_stamp (:3368).
+
+Answer CLOSED or OPEN for round 2's Q5 and for the A1 note, with a concrete input wherever OPEN.
+Then: does open_current as specified introduce a problem of its own (a file the app has open, a
+WAL file with no -wal yet, a file at the current stamp created by an older build of this branch,
+a busy file)? Then anything else in part A that is wrong.
+
+Severity: P1 (data loss, a schema that cannot be opened, or a broken safeguard above, with a
+concrete input), P2 (a wrong row or a wrong refusal, with a concrete input), P3 (anything else,
+non-blocking). Only a P1 or P2 with a concrete input blocks. End with one line: GO or NO-GO.

@@ -17,11 +17,15 @@
  * correct sequence was already written down. `tab.new` does not read that preference and
  * should not: it is the binding named *New tab*, not a button whose meaning is a
  * setting.
+ *
+ * The chord is ⌘T since spec 051, as in iTerm2, Ghostty and Warp. It was ⇧⌘N, and ⌘T was
+ * New pane, which now has no default chord and is reached here as the palette reaches it.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
+import { runAction } from "./App";
 import { useWorkspace } from "./lib/store";
 
 /** xterm's hidden textarea, which is where a keystroke in a pane actually lands. */
@@ -42,10 +46,10 @@ describe("the New tab binding", () => {
     expect(before.tabs).toHaveLength(1);
     const panesBefore = Object.keys(before.panes).length;
 
-    pressKey(paneInput(container), "n", { meta: true, shift: true });
+    pressKey(paneInput(container), "t", { meta: true });
 
     const after = useWorkspace.getState();
-    expect(after.tabs, "⌘⇧N is labelled New tab and made no tab").toHaveLength(2);
+    expect(after.tabs, "⌘T is labelled New tab and made no tab").toHaveLength(2);
     // One more pane, not two: the new tab needs one, and the tab that was already open
     // must not have gained one.
     expect(Object.keys(after.panes)).toHaveLength(panesBefore + 1);
@@ -57,7 +61,7 @@ describe("the New tab binding", () => {
     // two calls and dropping either one leaves a plausible-looking bug.
     const { container } = await mountApp();
 
-    pressKey(paneInput(container), "n", { meta: true, shift: true });
+    pressKey(paneInput(container), "t", { meta: true });
 
     const s = useWorkspace.getState();
     const active = s.tabs.find((t) => t.id === s.activeTabId);
@@ -70,11 +74,12 @@ describe("the New tab binding", () => {
     // The other half of the split, and the reason the two arms were shared in the first
     // place. Without this, making `tab.new` correct by pointing both at `addTab` would
     // pass every assertion above.
-    const { container } = await mountApp();
+    await mountApp();
     const tabsBefore = useWorkspace.getState().tabs.length;
     const panesBefore = Object.keys(useWorkspace.getState().panes).length;
 
-    pressKey(paneInput(container), "t", { meta: true });
+    const s0 = useWorkspace.getState();
+    act(() => void runAction("pane.new", s0.tabs[0]!.activePaneId));
 
     const s = useWorkspace.getState();
     expect(s.tabs).toHaveLength(tabsBefore);

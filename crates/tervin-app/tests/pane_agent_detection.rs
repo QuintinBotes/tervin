@@ -124,13 +124,16 @@ fn a_session_run_in_a_pane_becomes_a_thread_and_its_prompt_is_searchable() {
     let dir = tempfile::tempdir().unwrap();
     let transcript = dir.path().join("session.jsonl");
     // The transcript as the agent leaves it after answering: the prompt it already
-    // announced over OSC, plus the reply and the edit it made.
+    // announced over OSC, plus the reply, the edit it asked for and the result that says
+    // the edit was written, without which the request is only a proposal.
     std::fs::write(
         &transcript,
         concat!(
             r#"{"type":"user","message":{"role":"user","content":"why does the auth test time out on CI"},"timestamp":"2026-08-02T15:29:00.000Z"}"#,
             "\n",
             r#"{"type":"assistant","message":{"role":"assistant","model":"claude-opus-5","content":[{"type":"thinking","thinking":"probably the fixture"},{"type":"text","text":"The fixture waits on a socket that CI never opens."},{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/proj/tests/auth.rs","old_string":"a","new_string":"b"}}]},"timestamp":"2026-08-02T15:29:04.000Z"}"#,
+            "\n",
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"The file /proj/tests/auth.rs has been updated successfully."}]},"toolUseResult":{"filePath":"/proj/tests/auth.rs","oldString":"a","newString":"b"},"timestamp":"2026-08-02T15:29:05.000Z"}"#,
             "\n",
         ),
     )

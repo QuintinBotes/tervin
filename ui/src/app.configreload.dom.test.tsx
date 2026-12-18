@@ -47,7 +47,7 @@ function overviewOf(profiles: api.AgentProfile[], defaultProfile: string | null)
     profiles,
     default_profile: defaultProfile,
     launch_options: {},
-    tiers: {},
+    tiers: {}, model_selection: {},
     profiles_path: "~/Library/Application Support/tervin/agents.toml",
     mcp_path: "~/Library/Application Support/tervin/mcp.json",
   } satisfies api.AgentsOverview;
@@ -212,5 +212,23 @@ describe("a config file reloaded under the running workspace", () => {
     expect(notices(container)).toContain("mcp.json");
     expect(notices(container)).toContain("no MCP servers");
     expect(overviewCalls).toBe(atStartup);
+  });
+  it("reads_the_appearance_again_when_settings_toml_applied_and_not_when_it_was_refused", async () => {
+    // #333: the host has written the file's values into the rows; the window reads them
+    // the way it does at launch, and only on a yes.
+    let stored = JSON.stringify({ fontSize: 13 });
+    vi.spyOn(api, "settingsGet").mockImplementation(async (key) =>
+      key === "appearance" ? stored : null,
+    );
+    await mountApp();
+    expect(useWorkspace.getState().appearance.fontSize).toBe(13);
+
+    stored = JSON.stringify({ fontSize: 18 });
+    const settings = { file: "settings", path: "~/settings.toml" } as const;
+    await emit("config://reloaded", reload({ ...settings, applied: false, notice: "refused" }));
+    expect(useWorkspace.getState().appearance.fontSize).toBe(13);
+
+    await emit("config://reloaded", reload({ ...settings, applied: true }));
+    expect(useWorkspace.getState().appearance.fontSize).toBe(18);
   });
 });

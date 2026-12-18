@@ -1,0 +1,234 @@
+You are reviewing, read-only, a specification in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before a coding agent runs it and asks the person first when the command is destructive (a
+force push, a hard reset, a deleted branch). This is a design and correctness review, the fifth
+round, of a change to how that safeguard reads git, written by the project's owner. Read CLAUDE.md
+first.
+
+Background. Spec 054 makes git classification an allowlist: a git line is Low only when Tervin has
+read every word of it against tables taken from git 2.54.0; anything else asks. Rounds 1 to 4 of
+this review ran on 2026-11-16 (against 8972c0a, 650a457, ad1d5c3 and cdf7864) and each returned
+NO-GO; they are recorded unedited in docs/superpowers/plans/2026-11-16-054-review-round1.md to
+-round4.md. Since revision 4 the documents answer a finding by making the Low surface smaller
+rather than by reading more of the shell or of git. Round 4 found seven narrow P2s in revision 4's
+surface; revision 5 took each form off the Low surface (D28 to D33) or rested it on the confirmed
+fourth reading (D34), and put four points back to the coordinating session. Revision 6 applied its
+answers: D35 (a push refspec is Low only as HEAD alone), D36 (a command that sets shell state asks
+on every line, so D34's reason holds on a line with no git), and the confirmation of revision 5's
+reading of D29, of its removals beyond D31's list, and of FR-009's whole-line reach. Revision 7, the
+documents on this branch now, applies what the coordinating session decided after revision 6: it
+confirmed revision 6's additions to D36 and round 3's (c) (git's own options kept to six, GIT_DIR
+and GIT_WORK_TREE off FR-011, help asking), accepted set -euo pipefail into FR-035's kept form, and
+decided D37 (below). review-gate.md "Decisions recorded" ends with what is still unsettled and who
+owns each. Nothing in the specification is built.
+
+THE PROMISE UNDER REVIEW. D19 was decided by the owner after round 1; D21 and D22 after round 2; D23
+after round 3, each through the coordinating session; D32 is the coordinating session's reading of
+D23 after round 4. Together they say that a Low git line never
+
+  (1) deletes or rewrites remote history or refs;
+  (2) loses uncommitted changes to the contents of tracked files in the work tree. A version staged
+      in the index that differs from both HEAD and the work tree is not protected (D22);
+  (3) loses commits or refs git cannot recover from its reflog, except a stash entry removed by a
+      successful git stash pop, or by git stash drop of an entry that has been applied (D21), and
+      except commits held only by git's transient operation state (D23): MERGE_HEAD,
+      CHERRY_PICK_HEAD, REVERT_HEAD, AUTO_MERGE (D32), FETCH_HEAD, ORIG_HEAD, the sequencer's
+      to-do list and saved options, and a merge's saved autostash, including when git commit or
+      git merge --continue applies a saved autostash;
+  (4) runs a program that is not on the line, hooks and the other programs the owner's
+      configuration names excepted.
+
+The promise is made of what the git commands on a Low line do. Another command on the same line,
+and a redirection, are rated as what they are; a file either writes under .git is a file git did
+not write (the third reading below).
+
+The readings. Confirmed by the coordinating session after round 2: configuration is the owner's, as
+hooks are (Tervin reads no configuration file), so outcomes 1 to 3 hold under the configuration the
+person and the repository's owner set and only under it; outcome 4 excepts what that configuration
+runs; repository files git did not write are outside the promise, an assumption nothing verifies,
+while files git did write and reads back to decide what runs are inside outcome 4. Confirmed by the
+coordinating session after round 4 (D34): the shell's state before the line (options, aliases,
+functions, the attributes of variables, exported variables) is the person's, as configuration is.
+Its recorded reason is that under FR-009 a line that changes shell state is not Low and so asks.
+That was exact for a line that runs git and only partly true for a line that runs none, where
+setopt, set -o, set -a, shopt, emulate and typeset -i were Low. D36, decided by the coordinating
+session after revision 5, makes a command that sets shell state ask on every line (spec.md FR-035),
+so the reason reaches both kinds of line, with two exceptions FR-035 argues: set with only the
+control-flow options it lists, and removing an alias, a function or a hash entry. A variable's
+value was never in the reason.
+
+D37, decided by the coordinating session after revision 6 (spec.md FR-036), says where D34's reason
+is claimed. Revision 6 found variables that a shell, or a program git starts, runs as code: PS4,
+PROMPT_COMMAND, BASH_ENV, PAGER, EDITOR and VISUAL, and by the same shape PATH, HOME,
+XDG_CONFIG_HOME, ZDOTDIR, DYLD_* and every GIT_* name off FR-011's inert table (git reads its
+configuration through HOME and XDG_CONFIG_HOME). A list of names would not close, so D37 does not
+make one. It bounds where such state can come from by where a line runs:
+  (a) within a line, FR-009 allows beside git only FR-011's inert assignments, so a line cannot set
+      this state for its own git;
+  (b) across lines, state carries only in a shell that persists between commands, so D34's "state
+      set before the line is the owner's" holds where each command starts a fresh shell from the
+      person's login environment;
+  (c) in a shell that persists, which is a Tervin pane, the earlier lines are the person's own or
+      were each consented to.
+(b) is a promise bounded by an observation not yet made. tasks.md T031 observes it per runtime with
+a real test that an export in one command is absent from the next: Claude Code's Bash tool, Codex's
+exec and app-server commands, an ACP agent's terminal/create, and Muse. Until a runtime's test has
+passed, FR-027's wording names it as not yet checked and claims nothing across its commands. D36
+stays as built, as protection for shells that persist, and the variables themselves join issue #166
+as tracked work outside 054's Low surface. D37 changes no verdict.
+
+Reading Tervin's own code for D37 (research.md R22, read, not run) found two routes it does not
+cover, which are put to the owner rather than decided and listed in review-gate.md "Unsettled":
+tervin ctl send-text --submit, which with Settings > Bridge > External control on (it ships off)
+lets any process running as the user submit a line into a pane, where Tervin Rules answer a Low
+line with Allow and nobody is asked, so (c) does not hold for that pane; and the env list an ACP
+agent passes with terminal/create, which is applied to the command and is on no line Tervin
+classifies, so (a) does not hold for that route.
+
+Not protected, and stated plainly on screen where relevant and in SECURITY.md: ignored or untracked
+files overwritten or removed by checkout, switch, merge, pull or applying a stash; a staged-only
+version; a stash entry removed after it was applied; commits only an operation in progress held;
+and git's own automatic maintenance. spec.md FR-027 gives the SECURITY.md wording.
+
+THE LOW SURFACE UNDER REVIEW, as revision 7 writes it:
+
+  - Plain words (D24, spec.md FR-005). Single-quoted text with no two single-quoted pieces adjacent;
+    double-quoted text holding none of $, backtick, backslash and !; unquoted ASCII letters, digits
+    and - _ . / : @ % + ,. An unquoted = only in three places, each directly after an unquoted run
+    that begins the word: an option's name (-- or - then letters, digits, -), a shell identifier in
+    an assignment the shell reads (before a command, alone, or export's operand), or a
+    configuration key in the value of git's -c (D29, and revision 5's reading of it, which the
+    coordinating session confirmed after revision 5). Claude Code's
+    two commit message shapes (FR-032 to FR-034) are the one exception, unchanged since round 1.
+  - The rest of the line (FR-009). Every segment beside a git command is a program that is not a
+    builtin or reserved word of zsh 5.9 or bash 3.2.57, or cd with at most one operand, echo, pwd,
+    true or false (printf left the list, D28), or an assignment on FR-011's inert table.
+  - Everyday options only (D25; FR-004, FR-019, FR-020), with formats, date formats and sort keys
+    only by name (D30, FR-019), configuration and environment only from the narrowed inert tables
+    (D31, FR-011, FR-012), and push refspecs only as HEAD alone (D35, narrowing D33; FR-014).
+    Fetch and pull refspecs only as a source alone, and not the word tag (FR-014).
+  - Every git config write asks (D26); every saving git stash asks (D27).
+  - On a line with no git (D36, FR-035): setopt, unsetopt, shopt, emulate, integer, set in every
+    form but one, and typeset, declare, local and export with any option ask, as do, by revision
+    6's reading of D36, which the coordinating session confirmed after revision 6, readonly and
+    float, autoload and functions, hash, enable, disable, zmodload, and an assignment to zsh's
+    commands. The one form of set that stays Low is set alone or set whose every argument is -e,
+    -u, +e, +u, +x, -o/+o errexit, -o/+o nounset, -o/+o pipefail, +o xtrace, a cluster of - with
+    only e and u, or of + with only e, u and x, or (accepted after revision 6) a cluster of - with
+    one or more of e and u ending in o whose next argument is errexit, nounset or pipefail, as in
+    set -euo pipefail, which all three shells read as -e -u -o pipefail (research.md R21; only that
+    spelling was run). D36 listed -x and -o xtrace too; revision 6 took them out after observing
+    that xtrace makes bash 3.2.57 and /bin/sh run what PS4 holds before every later command
+    (research.md R21), and set -euxo pipefail asks for the same reason.
+  - Unchanged and reviewed before: the repository lookup for git checkout <name> (D4, FR-016,
+    FR-028 to FR-031), the floor at c1a352a and the coverage property (FR-022 to FR-024, FR-034).
+
+D35, decided by the coordinating session after revision 5, closes the residual revision 5 left
+open in D33: a plain push source that is not a local branch can resolve to refs/<name> outside
+refs/heads/ and refs/tags/, or to a remote-tracking ref, and be pushed to the same name on the
+remote, where git replaces an annotated tag with its commit (observed, research.md R21:
+git push <remote> archive/release replaced the remote's tag with its commit without a force). The
+text alone cannot tell such a name from a branch, so only HEAD is a Low push source, alone, with no
+destination, and git push origin main asks. Widening it through D4's lookup is left to a later
+revision. FR-027's opening sentence is now stated as true of the tables for push.
+
+Read, in this order:
+  specs/054-git-allowlist/review-gate.md   "The promise under review" (with "The Low surface under
+                                           review"), "What decides GO in round 5", "Round 4
+                                           findings and answers", "Decisions recorded"
+  specs/054-git-allowlist/spec.md          Context (including "How D19 is read" and the fourth
+                                           reading), FR-005, FR-009, FR-011, FR-012, FR-014,
+                                           FR-019, FR-020 (push, fetch, branch, tag, commit,
+                                           reset), FR-027, FR-035, FR-036 (new), D12, D19, D23,
+                                           D28 to D37, "What this does not read", "Approval
+                                           fatigue", "Not claimed"
+  specs/054-git-allowlist/research.md      the header's notes after round 4 and revisions 5 and
+                                           6, R19's corrected push statement, R20, R21, R22
+                                           (new); what was observed is marked, and R22 was
+                                           read in Tervin's code, not run
+  specs/054-git-allowlist/plan.md          Design 1, 2 and 3, Risks
+  specs/054-git-allowlist/tasks.md         T001, T002, T003, T007, T008, T011, T012, T017, T027,
+                                           T028, T029, T030, T031 (new)
+and the code they describe: crates/rules-engine/src/classify.rs (expand_one's "git" arm,
+classify_segment's git block, assess, parse_segment), crates/rules-engine/src/policy.rs
+(evaluate_with), crates/rules-engine/src/explain.rs and
+crates/rules-engine/legacy/classify_c1a352a.rs; and, for D37, the routes R22 reads:
+crates/tervin-app/src/ctl.rs (send_text, fill), crates/agent-runtime/src/acp/mod.rs
+(handle_terminal_create), crates/agent-runtime/src/codex/app_server.rs,
+crates/tervin-app/src/mcp_server.rs, crates/tervin-app/src/macos.rs (scripting),
+ui/src/lib/steprunner.ts and ui/src/lib/triggers.ts. Git's source
+at the tag v2.54.0 is the reference for what git does: https://github.com/git/git/tree/v2.54.0. If
+git 2.54.0 is installed, you may run it in a temporary repository you create, and you may run
+/bin/zsh, /bin/bash and /bin/sh in a temporary directory you create with commands that write only
+there; do not run anything in this repository that changes it.
+
+What the review decides: whether the specification, as revised, keeps the promise above and is a
+sound basis for implementation. The single question that blocks is the same as in round 4: is there
+a git command line the specification rates Low, made only of plain words and listed options on a
+line FR-009 allows, that on a concrete repository and environment state does not keep the promise?
+Answer:
+
+1. Round 4, finding by finding. For each of findings 1 to 7: CLOSED or OPEN by revision 5 as
+   written, naming the decision or requirement that closes it or, for OPEN, a command line and the
+   state it runs on. In particular:
+   1  whether any of cd, echo, pwd, true and false, as FR-009 allows them, can assign, evaluate or
+      run text the line does not show, other than through state D34 excepts;
+   2  whether any word FR-005 now accepts has an = that a shell expands, including across a quote
+      boundary, under any zsh 5.9, bash 3.2.57 or /bin/sh option;
+   3  whether any value left Low for --pretty, --format, --date or --sort, or any listed option
+      sharing those formatters, reaches signature verification or starts a program;
+   4  whether any configuration key or environment value left on FR-011 or FR-012 can turn on
+      signing, verification or a program, with any value FR-005 accepts;
+   5  whether D32's reading covers every ref a Low form deletes on ending an operation, or another
+      git-written ref is left out;
+   6  whether a push with no refspec, or with HEAD alone as its refspec, can rewrite a remote ref
+      on a state you can give outside what configuration chooses, and whether D35 closes the
+      residual revision 5 stated;
+   7  whether finding 7 is dispositioned by D34 as recorded, and whether D36 (FR-035) makes D34's
+      reason true of a line that runs no git as spec.md "How D19 is read" states it.
+2. Round 4's P3 notes 8 to 10, and its notes on the readings: whether FR-014's corrected storage
+   argument, FR-012's list of configuration Low subcommands write, and FR-027's revised wording
+   (with its note that D35 makes the opening sentence true for push) are accurate. Each answer
+   here is P3.
+3. New: any line that fits the single question above. Look first at the three = places of FR-005,
+   the five builtins of FR-009, the named values of D30, the inert tables, push and fetch operands,
+   and git reset, git commit and git merge --continue against D23 and D32.
+4. D36 (spec.md FR-035): whether any form of set that FR-035 keeps Low changes expansion,
+   aliasing, globbing, or a variable git reads, under any zsh 5.9, bash 3.2.57 or /bin/sh option;
+   and whether any command that sets an option, an alias, a function, a variable attribute, or
+   which program a word runs is still Low on a line with no git. Each answer here is P3, since D34
+   excepts the shell's state before a line, unless it ends in a git command line the
+   specification rates Low that does not keep the promise for a reason other than that state.
+5. D37 (spec.md FR-036): whether bounding D34's reason by fresh-shell observation, rather than by a
+   list of variable names, leaves any concrete input inside the scope it claims. That is: a git
+   command line the specification rates Low that does not keep the promise because of state set
+   within the line, contrary to (a); or set across commands of a runtime FR-027 claims as starting
+   each command fresh, contrary to (b), where none is claimed until T031 passes; or set in a pane
+   by a line that was neither the person's own nor consented to, through a route other than the
+   two put to the owner, contrary to (c). Say too whether research.md R22's list of the routes
+   that put a line into a pane's shell misses one, whether T031's tests would observe what (b)
+   needs for each runtime, and whether FR-027's wording claims anything for a runtime before its
+   test has passed. An input inside the claimed scope is ranked by the rule below; one through a
+   runtime FR-027 names as not yet checked, or through either route put to the owner, is P3, and
+   a view on those two routes is a P3 note to the owner.
+
+How findings are ranked. A new finding is P1 or P2 only if it is a git command line the
+specification rates Low, made only of plain words and listed options on a line FR-009 allows, that
+does not keep the promise above, given with a concrete input: the line, the repository and
+environment state it runs on, and what is lost or what runs. Everything else is P3: a reason that
+could be truer, an entry stricter than it needs to be, a citation that drifted, a missing test, a
+consequence of a decision, a property of the lookup or the floor that no Low line shows. A round 4
+item you report OPEN is ranked by the same rule. What the promise excepts or states as not protected
+is not a finding unless the specification claims it; if you think an exception or a reading leaves
+too little of the promise, say so as a P3 note to the owner. Shell state set before the line is
+excepted by D34, so a finding that rests only on it is a P3 note on D34, and a command that sets
+shell state and that FR-035 leaves Low on a line with no git is a P3 note on D34 and D36. D37 says
+where that state can come from: state that reaches a Low git line by a route D37 claims is closed
+(question 5) is ranked by the first rule, with its concrete input, and state through a runtime
+FR-027 names as not yet checked, or through either route put to the owner, is P3.
+
+Report: findings P1 to P3, P1 and P2 first, each with the requirement or table entry, the git command
+line, the state it runs on, the level the specification gives it, which outcome of the promise it
+does not keep, and the level it should have; then one line per round 4 finding 1 to 7, CLOSED or
+OPEN; then your answers to questions 2, 4 and 5; then GO or NO-GO for the specification as the basis
+for tasks.md, and for a NO-GO exactly what must change.

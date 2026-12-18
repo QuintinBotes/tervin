@@ -1,0 +1,79 @@
+You are reviewing, read-only, code in the repository in the current directory. Change no file.
+This is a design and correctness review of the code that implements task T034 of spec 037, after
+the design it implements was reviewed. Tervin is a terminal workspace for the owner's own machine.
+When it saves a file somebody is editing, it must write that file and nothing outside the
+project, whatever links the repository committed. Read CLAUDE.md first, then SECURITY.md "The
+files Tervin writes for you" (SECURITY.md:519-575 at the head), the design brief this follows
+(docs/superpowers/plans/2026-11-16-037-review-brief-file-writes.txt) and its answer
+(specs/037-boundary-hardening/reviews/file-writes-review-round1.md, GO for T034, with three
+conditions and two P3s). Read the code at the head of branch wave-3-boundary-build; every line
+cited here is its line.
+
+What changed, `git diff b0b8d364..HEAD -- crates/tervin-app SECURITY.md docs/ARCHITECTURE.md`,
+in two commits:
+
+1. 050dd3de, no change in behaviour.
+   - The notebook walk is now `tervin_directory_inside` / `tervin_directory_inside_after`
+     (crates/tervin-app/src/commands.rs:9989 and :10001), given a `Saving` (:9919) that names
+     the refusal code and the noun its sentences use. `NOTEBOOK_SAVE` (:9925) is the code and
+     the words the notebook walk had. Every check, record, cleanup and disclosure is meant to
+     be unchanged: confirm that against the diff.
+   - `replace_beside_after`'s interference closure (:7247, called at :7274) is handed the
+     temporary file's path. The round 1 P3 asked for this seam.
+     `a_temporary_file_that_is_already_a_planted_link_is_refused_rather_than_written_through`
+     (:14547) moved here from crates/tervin-app/tests/spec_paths_and_identity.rs, and plants a
+     link to an outside file at that exact name. It asserts the refusal, the outside file's
+     bytes unchanged, and no destination. It was seen failing with the create's flags reduced
+     to `O_WRONLY | O_CREAT | O_CLOEXEC`.
+
+2. 29f37cee, the Spec save.
+   - `save_spec_text` (crates/tervin-app/src/work.rs:2276) reaches `.tervin` and
+     `.tervin/specs` through `tervin_directory_inside_after` with `SPEC_SAVE`
+     (commands.rs:9932, code `write_failed`) at work.rs:2280. It keeps the regular-file check
+     on what the walk returns. It takes the approval off at :2325, after the walk and before
+     the write. It writes through `replace_beside` at :2332, whose `inside` is `dir == specs`
+     with `specs` = the project root's `canonicalize()` joined with `.tervin/specs` (:2331).
+   - `work::replace_file` is removed. `specs_dir` (:1764) loses its `create` argument; the two
+     reading routes still use it and it makes nothing.
+   - Test seams: `SpecPoint::TervinHeld`, fired from the walk's `WalkMoment::TervinHeld`, and
+     `SpecPoint::Walked`, fired after the walk returns. Both are `#[cfg(test)]` only.
+   - Tests at work.rs:4481 `a_spec_save_does_not_write_through_a_specs_directory_swapped_for_a_link`
+     (at `Walked`, `.tervin/specs` is renamed to `specs.old` and a link to an outside directory
+     is put at its name) and :4522 `a_spec_save_never_makes_a_directory_outside_the_project`
+     (round 1's own sequence: at `TervinHeld`, `.tervin` is renamed to `.tervin.old` and the
+     committed `escape -> /outside` is moved to `.tervin`). Both failed on the old code with
+     checkpoints added to the old `specs_dir` and `save_spec_text` only to watch it. One
+     printed "made something outside the project: [\"specs\"]" and the other "wrote into a
+     directory outside the project: [\"demo.md\"]".
+   - SECURITY.md:482 and :521-575, docs/ARCHITECTURE.md:1456-1478, and work.rs's module header
+     (:89-120) now describe four saves and the Spec's place among them.
+
+The four gates on this head are recorded in the message of the commit that adds this brief.
+
+Questions:
+
+1. Does the generalised walk keep every check, record and disclosure the notebook walk had,
+   for both callers? Is there a refusal path that still names the wrong caller, or carries
+   the wrong code?
+2. Is `inside` for the Spec right: equality with the project's resolved path plus
+   `.tervin/specs`, rather than `inside_tervin`'s prefix test? Name a layout where it refuses
+   a save it should make, or accepts a directory it should not. A project root reached
+   through a link and a case-insensitive volume are the two cases worth reading for.
+3. The order: the walk, then the file check, then the approval taken off, then the write.
+   Is there a refusal that now lands on the other side of the invalidation from where it
+   landed before? Is the board left saying something false after any refusal?
+4. The Spec save reads the file back after the write by its project path (`read_snapshot`,
+   work.rs:2336), as every Spec read route does, and not through the directory the write
+   held. That is outside T034, which is about the write. Say whether it changes your answer
+   to anything above, and give it its own severity if it should be its own task.
+5. Do the two new tests and the moved one each fail if the property they name is removed,
+   and pass only for the reason they say? Is the `#[cfg(test)]` seam in `save_spec_text`
+   something a release build could reach?
+6. Do SECURITY.md and docs/ARCHITECTURE.md now say what the code does and no more? The
+   sentence that an agent's file write over ACP does not go through this helper is
+   deliberate. Round 1's ACP finding (P2) is not part of T034.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a project
+layout, the links it commits, and the moment a name is swapped, with what is then written,
+made or read where. Anything without a concrete input is a P3. Give file:line for each. End with
+GO or NO-GO for T034's code as committed, and for a NO-GO exactly what must change.

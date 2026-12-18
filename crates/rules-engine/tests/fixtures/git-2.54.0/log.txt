@@ -1,0 +1,21 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--quiet --source --use-mailmap --i-still-use-this --mailmap --clear-decorations --decorate-refs= --decorate-refs-exclude= --decorate --no-quiet -- --no-source --no-use-mailmap --no-i-still-use-this --no-mailmap --no-decorate-refs --no-decorate-refs-exclude --no-decorate
+## usage
+usage: git log [<options>] [<revision-range>] [[--] <path>...]
+   or: git show [<options>] <object>...
+
+    -q, --[no-]quiet      suppress diff output
+    --[no-]source         show source
+    --[no-]use-mailmap    use mail map file
+    --[no-]mailmap        alias of --use-mailmap
+    --clear-decorations   clear all previously-defined decoration filters
+    --[no-]decorate-refs <pattern>
+                          only decorate refs that match <pattern>
+    --[no-]decorate-refs-exclude <pattern>
+                          do not decorate refs that match <pattern>
+    --[no-]decorate[=...] decorate options
+    -L <range:file>       trace the evolution of line range <start>,<end> or function :<funcname> in <file>
+
+## dry-run
+(none)

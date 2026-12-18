@@ -1,320 +1,246 @@
 /**
  * `docs/DESIGN.md` says what shipped, read back out of what shipped.
  *
- * The document calls itself the authoritative visual specification and `CLAUDE.md`
- * routes every interface change through it, so a number in it that the code does not
- * hold is worse than no number at all: the next person builds to the document, the
- * document is wrong, and nothing anywhere fails. That is not hypothetical. Before spec
- * 20.15 it published a spacing scale four rungs out of date, a radius band that had
- * become six rungs, a shadow authored when there was one chrome and it was dark, two
- * diff inks that were never in the product, a border colour taken from a mockup rather
- * than from the app, and two keyboard shortcuts that dispatch nothing.
+ * The document is the reference `CLAUDE.md` routes every interface change through, so a
+ * number in it that the code does not hold is worse than no number at all: the next person
+ * builds to the document, the document is wrong, and nothing anywhere fails. Before spec
+ * 20.15 it published a spacing scale four rungs out of date and two keyboard shortcuts that
+ * dispatched nothing; this file exists against that.
  *
- * So this file is the other half of the rewrite. Every scale, rung, height, dimension,
- * material and colour the document prints is parsed out of it and compared with
- * `base.css`, `themes.ts` or `keymap.ts`, and a value that moves in either place fails
- * here. The parse is the load-bearing part: each pattern is required to match, so a
- * rewording that puts a claim out of reach throws rather than passing over a claim it
- * can no longer find. A scan that reads nothing and reports nothing is exactly the
- * failure mode this document already had.
+ * Spec 048 phase 8 rewrote the document for the system that replaced the old one, and this
+ * file with it. Every token, size, width, duration, chord and measure the document prints is
+ * parsed out of it and compared with `theme.css`, `tailwind.css`, `tervin/app.css`,
+ * `keymap.ts`, `App.tsx`, `tauri.conf.json` or the component that draws it. The parse is the
+ * load-bearing part: each pattern is required to match, so a rewording that puts a claim out
+ * of reach throws rather than passing over a claim it can no longer find.
  *
- * **What it cannot check is the prose**, and most of the document is prose. Nothing
- * here can tell whether the argument for a number is still the right argument, or
- * whether a paragraph describes a surface that has since been rebuilt. That stays a
- * reading job, and `docs/v1/specs/24-docs-truth.md` owns it. What is claimed is
- * narrower and worth having on its own: no number in this document is a claim about
- * the app that the app is not asked to confirm.
- *
- * The spec's other half could not be done as written. 20.15 says to land
- * `Tervin Workspace v3.dc.html` in `docs/reference/` and repoint the document at it;
- * that file is not in this repository and nothing here is it under another name. The
- * pointer therefore stays on the v2 mockup with the warning that it is superseded, and
- * the last describe block below is what keeps the warning honest — the pointer has to
- * resolve, it has to say the build is superseded, and the absence of v3 has to be
- * stated in the document rather than papered over.
+ * **What it cannot check is the prose.** Whether the argument for a number is still the
+ * right argument is a reading job. And nothing here renders: a width read out of a class
+ * string is the width asked for, and the window is `specs/048-redesign-shadcn/seen.md`'s.
  */
 
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { CHROMES, applyChrome, type ChromeTheme } from "./themes";
+import { contrastRatio } from "./contrast";
 import { ACTION_STATUS, DEFAULT_BINDINGS, parseChord, sameChord } from "../lib/keymap";
+import { DEFAULT_APPEARANCE } from "../lib/store";
 
 const DESIGN_DIR = new URL("./", import.meta.url).pathname;
-const REPO = join(DESIGN_DIR, "..", "..", "..");
+const SRC = join(DESIGN_DIR, "..");
+const REPO = join(SRC, "..", "..");
 const DOCS = join(REPO, "docs");
 
 const DESIGN_MD = readFileSync(join(DOCS, "DESIGN.md"), "utf8");
-const BASE_CSS = readFileSync(join(DESIGN_DIR, "base.css"), "utf8");
 const CLAUDE_MD = readFileSync(join(REPO, "CLAUDE.md"), "utf8");
+const source = (path: string) => readFileSync(join(SRC, path), "utf8");
+const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+const THEME_CSS = stripComments(source("design/theme.css"));
+const APP_CSS = stripComments(source("design/tervin/app.css"));
 
 /**
- * The document with every run of whitespace collapsed.
- *
- * Every sentence in `docs/DESIGN.md` is wrapped at 80 columns, so a claim and the
- * number in it routinely land on different lines. Matching against the raw text would
- * make each of these assertions depend on where a paragraph happened to break, which
- * is a reflow rather than a change to anything.
+ * The document with every run of whitespace collapsed, so a claim and its number may land
+ * on different lines of the 100-column wrap without the assertion caring where it broke.
  */
 const FLOW = DESIGN_MD.replace(/\s+/g, " ");
 
-/**
- * One capture from the document, or a failure naming what went missing.
- *
- * Every parse in this file goes through here, because the dangerous failure is not a
- * wrong number — that fails loudly — but a pattern that stops matching after a
- * rewording and leaves an assertion comparing two empty lists.
- */
+/** One capture, or a failure naming what went missing. Every parse goes through here. */
 function claim(pattern: RegExp, what: string, text: string = FLOW): RegExpExecArray {
   const found = pattern.exec(text);
   if (!found) {
     throw new Error(
-      `docs/DESIGN.md no longer states ${what} in a form this file can read. ` +
-        `Either the claim was reworded — in which case move the pattern — or it was ` +
-        `deleted, in which case the value it pinned is now unchecked.`,
+      `${what} is no longer stated in a form this file can read. Either the claim was ` +
+        `reworded, in which case move the pattern, or it was deleted, in which case the value ` +
+        `it pinned is now unchecked.`,
     );
   }
   return found;
 }
 
-/** Every custom property declared in the one `:root` block, comments stripped. */
-function rootDeclarations(): Map<string, string> {
-  const open = BASE_CSS.indexOf(":root {");
-  const close = BASE_CSS.indexOf("\n}", open);
-  if (open < 0 || close < 0) throw new Error("base.css has no :root block to read");
-
-  const body = BASE_CSS.slice(open, close).replace(/\/\*[\s\S]*?\*\//g, "");
+/** The declarations of the one block a stylesheet opens with `selector {`. */
+function block(css: string, selector: string): Map<string, string> {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const found = [...css.matchAll(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, "g"))];
+  if (found.length !== 1) throw new Error(`expected one \`${selector}\` block, found ${found.length}`);
   const out = new Map<string, string>();
-  for (const [, name, value] of body.matchAll(/(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);/g)) {
-    out.set(name!, value!.trim());
+  for (const [, name, value] of found[0]![1]!.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    out.set(name!, value!.replace(/\s+/g, " ").trim());
   }
   return out;
 }
 
-const DECLARATIONS = rootDeclarations();
+const LIGHT = block(THEME_CSS, ":root");
+const DARK = block(THEME_CSS, ".dark");
 
-/** The literal a token ends at, with every `var()` on the way substituted. */
-function resolve(name: string, seen: string[] = []): string {
-  if (seen.includes(name)) throw new Error(`${name} resolves through itself`);
-  const declared = DECLARATIONS.get(name);
-  if (declared === undefined) throw new Error(`${name} is not declared in base.css :root`);
-  return declared
-    .replace(/var\(\s*(--[A-Za-z0-9_-]+)\s*\)/g, (_, ref: string) => resolve(ref, [...seen, name]))
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Every token matching a prefix, as numbers, sorted ascending and de-duplicated. */
-function scale(prefix: string): number[] {
-  const values = [...DECLARATIONS.keys()]
-    .filter((name) => name.startsWith(prefix))
-    .map((name) => Number.parseFloat(resolve(name)));
-  if (values.length === 0) throw new Error(`base.css declares no ${prefix}* token`);
-  return [...new Set(values)].sort((a, b) => a - b);
-}
-
-/** A comma- or slash-separated list of numbers from one captured string. */
-function numbers(list: string): number[] {
-  return [...list.matchAll(/[\d.]+/g)].map(([n]) => Number.parseFloat(n));
-}
-
-/** `rgba(20, 21, 20, 0.42)` and `rgba(20,21,20,0.42)` are one value written two ways. */
-function tight(value: string): string {
-  return value.replace(/\s+/g, "");
-}
-
-/** A declaration inside one rule of `base.css`, comments stripped first. */
-function ruleProperty(selector: string, property: string): string {
-  const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = new RegExp(`(?:^|[},])\\s*${selector}\\s*\\{([^}]*)\\}`, "m").exec(css);
-  if (!rule) throw new Error(`base.css has no ${selector} rule`);
-  const declared = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(rule[1]!);
+/** A declaration inside one rule of a stylesheet. */
+function ruleProperty(css: string, selector: string, property: string): string {
+  const rule = new RegExp(`(?:^|[}\\n])\\s*${selector}\\s*\\{([^}]*)\\}`).exec(css);
+  if (!rule) throw new Error(`no ${selector} rule`);
+  const declared = new RegExp(`(?:^|;|\\{|\\s)${property}\\s*:\\s*([^;]+)`).exec(rule[1]!);
   if (!declared) throw new Error(`${selector} declares no ${property}`);
   return declared[1]!.trim();
 }
 
-describe("the scales docs/DESIGN.md publishes", () => {
-  it("prints_the_spacing_scale_base_css_declares", () => {
-    // The rungs moved with spec 20.7 and the `--sp-N` names deliberately did not, so
-    // the document is the only place the scale is legible as a scale. It published
-    // 4, 6, 8, 9, 11, 13, 16, 18, 22 for four specs after the values had changed.
-    const stated = claim(/Padding and gaps come from one scale: ([\d, ]+)\./, "the spacing scale");
+/** A section of the document, from its `## ` heading to the next. */
+function section(heading: string): string {
+  const start = DESIGN_MD.indexOf(`\n## ${heading}`);
+  if (start < 0) throw new Error(`docs/DESIGN.md has no section headed ${heading}`);
+  const end = DESIGN_MD.indexOf("\n## ", start + 1);
+  return DESIGN_MD.slice(start, end < 0 ? undefined : end);
+}
 
-    expect(
-      numbers(stated[1]!),
-      `The spacing scale in docs/DESIGN.md is not the one base.css declares. The ` +
-        `stylesheet is the authority for the values; the document is the authority ` +
-        `for the fact that there is one scale and this is it.`,
-    ).toEqual(scale("--sp-"));
-  });
+describe("the token table docs/DESIGN.md publishes", () => {
+  const ROWS = [...DESIGN_MD.matchAll(/^\| `(--[\w-]+)` \| `([^`]+)` \| (?:`([^`]+)`|inherited) \|$/gm)].map(
+    ([, name, light, dark]) => ({ name: name!, light: light!, dark: dark ?? null }),
+  );
 
-  it("prints_the_type_rungs_base_css_declares_and_no_others", () => {
-    // Read from the table rather than from the flow: a rung is a row, and a row is a
-    // line. `--text-tag` is an alias of `--text-chip`, so the set is of values.
-    const rungs = [...DESIGN_MD.matchAll(/^\| ([\d.]+)px \| /gm)].map(([, px]) => Number(px));
-    expect(rungs.length, "the type scale table in docs/DESIGN.md is unreadable")
-      .toBeGreaterThan(6);
-
-    expect(
-      [...new Set(rungs)].sort((a, b) => a - b),
-      `The type scale table in docs/DESIGN.md is not the set of rungs base.css ` +
-        `declares. A rung in the document with no token is a size somebody will ` +
-        `write as a literal; a token in no row is a size nobody knows they may use.`,
-    ).toEqual(scale("--text-"));
-  });
-
-  it("prints_both_height_sets_base_css_declares_and_no_member_outside_them", () => {
-    // Two sentences rather than one, because the document now publishes two closed sets:
-    // four rungs for a control inside a surface, and two chrome heights for a control
-    // inside a band. Read separately and compared as a union, so a chrome height
-    // wandering into the surface sentence fails here rather than passing as a set that
-    // still adds up.
-    const surface = claim(
-      /Controls inside a surface are \*\*([\d /]+)\*\* px tall/,
-      "the surface control height set",
-    );
-    const chrome = claim(
-      /Controls inside a \*\*chrome band\*\* are \*\*([\d /]+)\*\*/,
-      "the chrome control height set",
-    );
-
-    // Five since the redesign, and the fifth arrived in the document and the stylesheet
-    // together, which is the whole shape this test enforces. 28 is the filter chip and
-    // it has one reader; the argument for admitting it — a rung arrives with a role
-    // attached or not at all — is at `--h-28` in `base.css` and in COMPONENTS.md.
-    expect(
-      numbers(surface[1]!),
-      `The surface control heights in docs/DESIGN.md are not the five rungs. The ` +
-        `document says there is no sixth, so a sixth token has to either arrive in ` +
-        `that sentence or not exist.`,
-    ).toEqual([20, 22, 26, 28, 30]);
-    expect(
-      numbers(chrome[1]!),
-      `The chrome control heights in docs/DESIGN.md are not --h-31 and --h-32.`,
-    ).toEqual([31, 32]);
-
-    expect(
-      [...numbers(surface[1]!), ...numbers(chrome[1]!)].sort((a, b) => a - b),
-      `The two height sentences in docs/DESIGN.md do not together account for every ` +
-        `--h-* token base.css declares.`,
-    ).toEqual(scale("--h-"));
-  });
-
-  it("prints_the_radius_rungs_base_css_declares", () => {
-    // The document writes them as `4 (chips) / 5 (buttons, inputs) / …`, so only a
-    // number immediately before a parenthesised role is a rung — which keeps the "8
-    // and 10 are one decision" sentence after it out of the list.
-    const stated = claim(/Radius: ((?:[\d.]+ \([^)]*\) ?\/? ?)+)\. /, "the radius scale");
-    const rungs = [...stated[1]!.matchAll(/([\d.]+) \(/g)].map(([, n]) => Number(n));
-
-    expect(
-      [...new Set(rungs)].sort((a, b) => a - b),
-      `The radius rungs in docs/DESIGN.md are not the ones base.css declares. This ` +
-        `published "6–8 (panels, overlays)" — a band rather than a decision — while ` +
-        `the product carried 6, 8 and 10 for three different things.`,
-    ).toEqual(scale("--radius-"));
-  });
-});
-
-describe("the fixed dimensions docs/DESIGN.md publishes", () => {
-  /** Each chrome zone, as the document names it and as `base.css` declares it. */
-  const CHROME_HEIGHTS: [label: string, token: string][] = [
-    ["top bar", "--topbar-h"],
-    ["tab strip", "--tabstrip-h"],
-    ["panel header", "--panelheader-h"],
-    ["status rail", "--statusrail-h"],
-    // Joined the list with spec 20.15, which is what `--keyhint-h`'s own comment
-    // asked the design pass to decide: it was argued in the stylesheet and absent
-    // from the document, which is the arrangement this whole file exists against.
-    ["keyboard hint bar", "--keyhint-h"],
-  ];
-
-  it("names_every_chrome_height_at_the_value_its_token_holds", () => {
-    const measured = CHROME_HEIGHTS.map(([label, token]) => {
-      const stated = claim(new RegExp(`${label} \\*\\*(\\d+)\\*\\*`), `the ${label}'s height`);
-      return `${label} ${stated[1]}/${resolve(token)}`;
+  it("prints_every_token_at_the_value_theme_css_gives_it_in_each_theme", () => {
+    expect(ROWS.length, "the token table in docs/DESIGN.md is unreadable").toBeGreaterThan(40);
+    const wrong = ROWS.flatMap((row) => {
+      const out: string[] = [];
+      if (LIGHT.get(row.name) !== row.light) out.push(`${row.name} light: ${row.light} / ${LIGHT.get(row.name)}`);
+      const dark = DARK.get(row.name) ?? null;
+      if (dark !== row.dark) out.push(`${row.name} dark: ${row.dark} / ${dark}`);
+      return out;
     });
-
-    expect(
-      measured,
-      `A chrome height in docs/DESIGN.md is not the height its token holds. These ` +
-        `are the five bands every surface is drawn between, so one of them being ` +
-        `wrong in the document is wrong on every screen somebody builds from it.`,
-    ).toEqual(CHROME_HEIGHTS.map(([label, token]) => `${label} ${resolve(token).replace("px", "")}/${resolve(token)}`));
+    expect(wrong, "a value in docs/DESIGN.md's token table is not theme.css's").toEqual([]);
   });
 
-  it("names_the_pane_header_at_the_tab_strips_own_height", () => {
-    // The one height in the Geometry section that is not chrome, published there anyway
-    // because it is pinned *to* a chrome height. The active tab is painted in the well's
-    // own fill and the header is the first line drawn inside the well, so the two are the
-    // ends of one shape; a pixel between them puts a step in the side of it, at exactly
-    // the place a person looks to see which pane has the keyboard.
-    //
-    // Held separately from `CHROME_HEIGHTS` above rather than added to it, because that
-    // list is of the five bands every surface is drawn *between* and this is a line
-    // inside one of them. The equality with `--tabstrip-h` is the claim; the third copy
-    // of the number, `PANE_HEAD_H` in `TerminalPane.tsx`, is held by
-    // `design/terminal-surfaces.test.ts`, which is where the arithmetic on that edge is.
-    const stated = Number(claim(/pane header \*\*(\d+)\*\*/, "the pane header's height")[1]);
-    expect(stated).toBe(Number.parseFloat(resolve("--pane-head-h")));
-    expect(
-      resolve("--pane-head-h"),
-      `docs/DESIGN.md publishes the pane header and the tab strip as one number and ` +
-        `base.css no longer holds them equal. The seam between the tab and the well is ` +
-        `where the difference shows.`,
-    ).toBe(resolve("--tabstrip-h"));
-  });
-
-  it("names_the_four_surface_dimensions_at_the_values_their_tokens_hold", () => {
-    // The inspector's width is stated in the Layout section as a term in the
-    // force-close arithmetic rather than in Geometry, which is where it belongs: the
-    // number matters because of what it costs the terminal beside it.
-    expect(Number(claim(/(\d+) of inspector/, "the inspector's width")[1]))
-      .toBe(Number.parseFloat(resolve("--inspector-w")));
-
-    expect(Number(claim(/changed-file tree is \*\*(\d+)\*\* wide/, "Review's tree width")[1]))
-      .toBe(Number.parseFloat(resolve("--review-tree-w")));
-
-    expect(Number(claim(/and \*\*(\d+)\*\* tall when the surface has/, "Review's dock height")[1]))
-      .toBe(Number.parseFloat(resolve("--review-dock-h")));
-
-    // Written twice in one sentence on purpose — the inset and the gutter are one
-    // number doing two jobs — so both halves are checked and a change to one of them
-    // fails rather than leaving the sentence half true.
-    const pad = claim(
-      /is inset \*\*(\d+)\*\* and separates the zones inside it by the same \*\*(\d+)\*\*/,
-      "zone 2's inset and gutter",
+  it("accounts_for_every_token_theme_css_declares_and_no_other", () => {
+    // Both directions: a token added to theme.css with no row is a colour the reference does
+    // not know about, and a row for a token that left is a colour nothing draws.
+    expect(ROWS.map((row) => row.name).sort()).toEqual(
+      [...new Set([...LIGHT.keys(), ...DARK.keys()])].sort(),
     );
-    expect([Number(pad[1]), Number(pad[2])]).toEqual([
-      Number.parseFloat(resolve("--surface-pad")),
-      Number.parseFloat(resolve("--surface-pad")),
-    ]);
+  });
+
+  it("names_the_terminal_as_the_dark_themes_darkest_colour_at_the_value_it_holds", () => {
+    const stated = claim(/`--terminal` is the darkest colour the theme writes\.\*\* It is `(#[0-9a-f]{6})`/, "the terminal's value");
+    expect(stated[1]).toBe(DARK.get("--terminal"));
+  });
+
+  it("names_the_default_theme_store_ts_opens_a_workspace_in", () => {
+    claim(/A new workspace opens in the dark theme, which is `DEFAULT_APPEARANCE\.theme`/, "the default theme");
+    expect(DEFAULT_APPEARANCE.theme).toBe("dark");
+  });
+
+  it("lists_exactly_the_files_tailwind_usage_lets_read_the_attention_colour", () => {
+    // The list a reader acts on and the list the test enforces are one list, read from both.
+    const test = source("design/tailwind-usage.test.ts");
+    const set = claim(/const MAY_READ_ATTENTION = new Set\(\[([\s\S]*?)\]\);/, "MAY_READ_ATTENTION", test)[1]!;
+    const enforced = [...stripComments(set).replace(/\/\/[^\n]*/g, "").matchAll(/"([^"]+)"/g)].map(([, f]) => f!);
+    enforced.push("design/theme.css"); // `THEME_FILE`, named by constant in the set.
+    const attention = section("The attention colour");
+    const printed = [...attention.matchAll(/^- `([^`]+)`/gm)].map(([, f]) => f!);
+    expect(printed.length, "the attention section's list is unreadable").toBeGreaterThan(3);
+    expect(printed.sort()).toEqual([...new Set(enforced)].sort());
+  });
+
+  it("states_the_two_kept_colours_contrast_at_the_ratios_the_tokens_measure", () => {
+    const path = claim(/`--path` on the light theme's `--terminal` measures (\d+\.\d+)/, "--path's ratio");
+    expect(path[1]).toBe(contrastRatio(LIGHT.get("--path")!, LIGHT.get("--terminal")!).toFixed(2));
+    const dark = claim(/On the dark terminal it measures (\d+\.\d+)/, "--path's dark ratio");
+    expect(dark[1]).toBe(contrastRatio(DARK.get("--path")!, DARK.get("--terminal")!).toFixed(2));
+    const activity = claim(/`--activity` on the dark theme's `--background` measures (\d+\.\d+)/, "--activity's ratio");
+    expect(activity[1]).toBe(contrastRatio(DARK.get("--activity")!, DARK.get("--background")!).toFixed(2));
+    const narrowest = claim(/label on `--primary`, at (\d+\.\d+)/, "the narrowest passing pair");
+    expect(narrowest[1]).toBe(contrastRatio(LIGHT.get("--primary-foreground")!, LIGHT.get("--primary")!).toFixed(2));
   });
 });
 
-describe("the layout thresholds docs/DESIGN.md publishes", () => {
-  it("names_the_collapse_threshold_App_tsx_actually_holds", () => {
-    // The one layout number that is not a token: `NARROW` decides when a supporting
-    // column goes and when the top bar drops what it says twice, so it is a single
-    // number governing five surfaces and both shell bars.
-    const stated = claim(/Under \*\*(\d+)px\*\* the supporting column hides/, "the collapse threshold");
-    const app = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
-    const narrow = claim(/const NARROW = (\d+);/, "NARROW in App.tsx", app);
+describe("the type docs/DESIGN.md publishes", () => {
+  it("names_the_interface_size_both_rules_set", () => {
+    const size = claim(/The interface is set in \*\*Inter\*\* at (\d+)px with a line height of (\d+(?:\.\d+)?)/, "the interface size");
+    expect(ruleProperty(APP_CSS, "body", "font-size")).toBe(`${size[1]}px`);
+    expect(ruleProperty(APP_CSS, "body", "line-height")).toBe(size[2]);
+    const tv = /\.tv \{([^}]*)\}/.exec(source("design/tailwind.css"))![1]!;
+    expect(tv).toContain(`font-size: ${size[1]}px;`);
+    expect(tv).toContain(`line-height: ${size[2]};`);
+  });
 
-    expect(Number(stated[1])).toBe(Number(narrow[1]));
+  it("names_the_floor_type_floor_enforces_and_the_two_sizes_it_still_lets_through", () => {
+    const test = source("design/type-floor.test.ts");
+    const floor = claim(/const FLOOR = (\d+);/, "the floor in type-floor.test.ts", test)[1];
+    claim(new RegExp(`No text is drawn below ${floor}px, except the sites named in`), "the floor");
+    const kept = [...new Set([...test.matchAll(/(\d+\.\d+)px/g)].map(([, n]) => n!))].sort();
+    expect(kept).toEqual(["10.5", "11.5"]);
+    for (const size of kept) expect(section("Type"), `${size}px is not named`).toContain(`${size}px`);
+  });
+
+  it("names_the_terminal_default_the_store_opens_with", () => {
+    const stated = claim(/\*\*JetBrains Mono\*\* at (\d+)px with a line height of (\d+(?:\.\d+)?)/, "the terminal default");
+    expect(Number(stated[1])).toBe(DEFAULT_APPEARANCE.fontSize);
+    expect(Number(stated[2])).toBe(DEFAULT_APPEARANCE.lineHeight);
+  });
+});
+
+describe("the geometry docs/DESIGN.md publishes", () => {
+  it("prints_the_one_radius_and_every_rung_at_the_length_it_resolves_to", () => {
+    const radius = claim(/one radius, `--radius`, at `([\d.]+)rem`, which is (\d+)px/, "the radius");
+    expect(LIGHT.get("--radius")).toBe(`${radius[1]}rem`);
+    const px = Number(radius[1]) * 16;
+    expect(px).toBe(Number(radius[2]));
+
+    const inline = block(THEME_CSS, "@theme inline");
+    const rungs = [...inline].filter(([name]) => name.startsWith("--radius-"));
+    expect(rungs.length).toBeGreaterThan(3);
+    for (const [name, value] of rungs) {
+      const factor = /\*\s*([\d.]+)\)/.exec(value)?.[1] ?? "1";
+      const stated = claim(new RegExp(`\`${name}\` (\\d+)px`), `${name}'s length`);
+      expect(Number(stated[1]), name).toBe(Math.round(px * Number(factor)));
+    }
+  });
+
+  it("prints_the_button_heights_the_vendored_button_draws", () => {
+    const button = source("components/ui/button.tsx");
+    const height = (size: string) =>
+      Number(claim(new RegExp(`\\b${size}: "h-(\\d+)`), `the ${size} button`, button.replace(/\s+/g, " "))[1]) * 4;
+    const stated = claim(/A `Button` is (\d+)px at `xs`, (\d+)px at `sm`, (\d+)px by default and (\d+)px at `lg`/, "the button heights");
+    expect(stated.slice(1, 5).map(Number)).toEqual(["xs", "sm", "default", "lg"].map(height));
+  });
+});
+
+describe("the layout docs/DESIGN.md publishes", () => {
+  const APP = source("App.tsx");
+  const tw = (n: string) => Number(n) * 4;
+
+  it("names_the_sidebars_two_widths_and_its_breakpoint_at_the_values_app_tsx_declares", () => {
+    const widths = claim(/export const SIDEBAR_W = \{ rail: (\d+), full: (\d+) \} as const;/, "SIDEBAR_W", APP);
+    const below = claim(/export const RAIL_BELOW = (\d+);/, "RAIL_BELOW", APP);
+    const stated = claim(/The sidebar is \*\*(\d+)\*\* wide, and \*\*(\d+)\*\* as the icon rail/, "the sidebar's widths");
+    expect([stated[1], stated[2]]).toEqual([widths[2], widths[1]]);
+    expect(claim(/It is the rail below \*\*(\d+)\*\* of window width/, "the breakpoint")[1]).toBe(below[1]);
+  });
+
+  it("names_the_window_minimum_the_config_holds_and_no_collapse_threshold", () => {
+    const stated = claim(/The minimum window is \*\*(\d+) by (\d+)\*\*/, "the window minimum");
+    const conf = readFileSync(join(REPO, "crates", "tervin-app", "tauri.conf.json"), "utf8");
+    expect([stated[1], stated[2]]).toEqual([
+      claim(/"minWidth"\s*:\s*(\d+)/, "minWidth", conf)[1],
+      claim(/"minHeight"\s*:\s*(\d+)/, "minHeight", conf)[1],
+    ]);
+    expect(/const NARROW = \d+;/.test(APP), "App.tsx declares a collapse threshold again").toBe(false);
+  });
+
+  it("names_each_band_and_column_at_the_size_its_component_draws", () => {
+    const terminalCss = stripComments(source("design/tervin/terminal.css"));
+    const pairs: Array<[string, RegExp, number]> = [
+      ["tab strip", /The tab strip is \*\*(\d+)\*\* tall/, Number.parseFloat(ruleProperty(terminalCss, "\\.terminal-band", "height"))],
+      ["pane header", /pane header \*\*(\d+)\*\* tall/, Number(claim(/\bh-\[(\d+)px\]/, "PaneHeader's height", source("design/tervin/PaneHeader.tsx"))[1])],
+      ["page header", /page header \*\*(\d+)\*\* tall/, tw(claim(/"flex h-(\d+) flex-none/, "PageHeader's height", source("design/tervin/PageHeader.tsx"))[1]!)],
+      ["pinned panel", /pinned Agents panel beside the Terminal is \*\*(\d+)\*\* wide/, tw(claim(/"tv flex w-(\d+) flex-none/, "the pinned panel's width", source("design/tervin/Agents.tsx"))[1]!)],
+      ["settings column", /Settings is one column at most \*\*(\d+)\*\* wide/, Number(claim(/max-w-\[(\d+)px\]/, "the settings column", source("design/tervin/Settings.tsx"))[1])],
+      ["palette", /The command palette is \*\*(\d+)\*\* wide/, Number(claim(/\bw-\[(\d+)px\]/, "the palette's width", source("components/ui/command.tsx"))[1])],
+      ["inspector", /The context inspector is (\d+) wide/, Number.parseFloat(LIGHT.get("--inspector-w")!)],
+    ];
+    expect(pairs.map(([label, pattern]) => `${label} ${claim(pattern, label)[1]}`)).toEqual(
+      pairs.map(([label, , drawn]) => `${label} ${drawn}`),
+    );
   });
 
   it("offers_no_collapse_mechanism_the_product_does_not_have", () => {
-    // The bullet above it offered folding controls into a horizontal-ellipsis menu
-    // for as long as the document existed, and no such glyph has ever been drawn
-    // here. A mechanism named in the design authority and built nowhere is one
-    // somebody builds to satisfy the document; spec 20.14's finding was the opposite,
-    // that neither shell bar may get one. If an overflow menu is ever the right
-    // answer, this fails and the sentence in the document changes first.
-    //
-    // The glyph is built from its codepoint rather than written out, so the scan does
-    // not find this file and report itself. Writing it here and excluding this path
-    // would work too and would leave the exclusion to be widened later.
+    // The glyph is built from its codepoint so the scan does not find this file.
     const ELLIPSIS = String.fromCodePoint(0x22ef);
     const sources: string[] = [];
     const walk = (dir: string) => {
@@ -324,216 +250,149 @@ describe("the layout thresholds docs/DESIGN.md publishes", () => {
         else if (/\.tsx?$/.test(entry.name)) sources.push(path);
       }
     };
-    walk(join(REPO, "ui", "src"));
+    walk(SRC);
     expect(sources.length, "the source walk found nothing").toBeGreaterThan(50);
-
-    expect(
-      sources.filter((path) => readFileSync(path, "utf8").includes(ELLIPSIS)),
-      `A horizontal-ellipsis (U+22EF) overflow menu is drawn in ui/src, and ` +
-        `docs/DESIGN.md's Layout section says the product has none.`,
-    ).toEqual([]);
+    expect(sources.filter((path) => readFileSync(path, "utf8").includes(ELLIPSIS))).toEqual([]);
   });
 });
 
-describe("the materials docs/DESIGN.md publishes", () => {
-  it("quotes_the_one_shadow_and_the_one_scrim_from_the_stylesheet", () => {
-    // Both were re-authored in spec 20.7 because a value picked against a dark page
-    // is wrong on a light one, and both are single points of failure: one shadow and
-    // one scrim in the whole product, so a stale quotation here is the only place a
-    // reader would find the old value.
-    const shadow = claim(/One shadow exists in the entire product:\*\* `([^`]+)`/, "the shadow");
-    expect(tight(shadow[1]!)).toBe(tight(resolve("--shadow-overlay")));
+describe("the motion docs/DESIGN.md publishes", () => {
+  const MOTION = source("design/motion.test.ts");
+  const constant = (name: string) => Number(claim(new RegExp(`const ${name} = (\\d+);`), name, MOTION)[1]);
+  const TABLE = claim(/This table is all of the motion the interface declares:\n\n(\| Interaction[\s\S]*?)\n\n/, "the motion table", DESIGN_MD)[1]!
+    .split("\n")
+    .slice(2)
+    .map((line) => line.split("|").map((cell) => cell.trim()))
+    .map((cells) => ({ interaction: cells[1]!, duration: cells[2]!, where: cells[3]!, notes: cells[4]! }));
 
-    const scrim = claim(/One scrim exists, at one value:\*\* `([^`]+)`/, "the scrim");
-    expect(tight(scrim[1]!)).toBe(tight(ruleProperty("\\.overlay-scrim", "background")));
+  it("states_the_ceiling_and_the_loop_band_motion_test_enforces", () => {
+    expect(Number(claim(/\*\*No motion that runs once exceeds (\d+)ms\.\*\*/, "the ceiling")[1])).toBe(constant("CEILING_MS"));
+    const band = claim(/No loop is faster than (\d+)s or slower than (\d+)s/, "the loop band");
+    expect([Number(band[1]) * 1000, Number(band[2]) * 1000]).toEqual([constant("LOOP_FLOOR_MS"), constant("LOOP_CEILING_MS")]);
   });
 
+  it("prints_no_one_shot_duration_the_code_does_not_carry_and_none_over_the_ceiling", () => {
+    expect(TABLE.length, "the motion table is unreadable").toBeGreaterThan(5);
+    // Every millisecond figure is written somewhere in the shipped sheets or as a
+    // `duration-N` class; the table invents none.
+    const corpus = [
+      APP_CSS,
+      source("components/ui/dialog.tsx"),
+      source("components/ui/dropdown-menu.tsx"),
+      source("components/ui/select.tsx"),
+      source("components/ui/tooltip.tsx"),
+      source("design/tervin/Board.tsx"),
+      source("design/tervin/Toast.tsx"),
+    ].join("\n");
+    const invented = TABLE.flatMap((row) =>
+      [...row.duration.matchAll(/(\d+)ms/g)]
+        .map(([, ms]) => ms!)
+        .filter((ms) => !new RegExp(`\\b${ms}ms\\b|\\bduration-${ms}\\b`).test(corpus))
+        .map((ms) => `${row.interaction}: ${ms}ms`),
+    );
+    expect(invented).toEqual([]);
+    const over = TABLE.flatMap((row) => [...row.duration.matchAll(/(\d+)ms/g)].map(([, ms]) => Number(ms)))
+      .filter((ms) => ms > constant("CEILING_MS"));
+    expect(over).toEqual([]);
+  });
+
+  it("prints_each_loop_at_the_period_its_class_or_tailwind_gives_it", () => {
+    const tailwind = readFileSync(
+      join(REPO, "node_modules", "tailwindcss", "theme.css"),
+      "utf8",
+    );
+    const period = (name: string) => claim(new RegExp(`--animate-${name}: \\w+ ([\\d.]+)s`), name, tailwind)[1];
+    const loop = (where: string) => claim(/([\d.]+)s loop/, where, TABLE.find((row) => row.where.includes(where))?.duration ?? "")[1];
+    expect(loop("animate-spin")).toBe(period("spin"));
+    expect(loop("animate-pulse")).toBe(period("pulse"));
+    const graph = source("design/tervin/Graph.tsx");
+    expect(loop("edge-flow")).toBe(claim(/animate-\[edge-flow_([\d.]+)s_linear_infinite\]/, "the edge's period", graph)[1]);
+
+    // The edge's dash and gap, and the keyframe offset that is two whole periods of both.
+    const dash = claim(/dash-offset, (\d+)px dash, (\d+)px gap/, "the edge's dash pattern");
+    expect(graph).toContain(`[stroke-dasharray:${dash[1]}_${dash[2]}]`);
+    const offset = claim(/@keyframes edge-flow \{\s*to \{\s*stroke-dashoffset:\s*(-?\d+)/, "edge-flow's offset", APP_CSS);
+    expect(Number(offset[1])).toBe(-2 * (Number(dash[1]) + Number(dash[2])));
+    expect(Number(claim(/two whole periods of dash and gap, (-\d+)/, "the offset in prose")[1])).toBe(Number(offset[1]));
+  });
+
+  it("names_the_reduced_motion_rule_theme_css_writes", () => {
+    claim(/`theme\.css` sets `animation: none` on every element whose class names an animation/, "the reduced-motion rule");
+    expect(THEME_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\[class\*="animate-"\] \{\s*animation: none;/);
+  });
+});
+
+describe("the focus and disabled rules docs/DESIGN.md publishes", () => {
   it("draws_the_focus_ring_and_the_disabled_state_at_the_values_the_rules_hold", () => {
-    // Two numbers a reader is most likely to copy rather than look up, because both
-    // are stated as a rule in prose rather than as a token: there is no --focus-width
-    // and no --disabled-opacity, so the document is the only index of either.
-    const ring = claim(
-      /Focus is `outline: (\d+)px solid` the accent at `outline-offset: (\d+)px`/,
-      "the focus ring",
-    );
-    expect(ruleProperty(":focus-visible", "outline")).toBe(`${ring[1]}px solid var(--tervin-accent)`);
-    expect(ruleProperty(":focus-visible", "outline-offset")).toBe(`${ring[2]}px`);
+    const ring = claim(/Focus is `outline: (\d+)px solid` the ring at `outline-offset: (\d+)px`/, "the focus ring");
+    expect(ruleProperty(APP_CSS, ":focus-visible", "outline")).toBe(`${ring[1]}px solid var(--ring)`);
+    expect(ruleProperty(APP_CSS, ":focus-visible", "outline-offset")).toBe(`${ring[2]}px`);
 
-    const disabled = claim(/A disabled control is (\d+)% opacity/, "the disabled treatment");
-    expect(ruleProperty(":disabled", "opacity")).toBe(String(Number(disabled[1]) / 100));
-  });
-
-  it("states_a_motion_duration_and_a_ceiling_the_stylesheet_stays_under", () => {
-    const stated = claim(
-      /Motion is \*\*(\d+)ms,.*?nothing anywhere may exceed (\d+)ms/,
-      "the motion duration and its ceiling",
-    );
-    expect(`${stated[1]}ms`).toBe(resolve("--motion-fast"));
-
-    // The ceiling is a bound rather than a rung, so it is checked the way a bound has
-    // to be: against every duration in the stylesheet rather than against a token.
-    // `design/motion.test.ts` owns the same rule over the call sites; what is added
-    // here is that the number the *document* prints is the one being enforced.
-    const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    const durations = [...css.matchAll(/([\d.]+)ms\b/g)].map(([, ms]) => Number(ms));
-    expect(durations.length, "base.css declares no durations; the scan is broken")
-      .toBeGreaterThan(2);
-    expect(
-      durations.filter((ms) => ms > Number(stated[2])),
-      `A duration in base.css is longer than the ceiling docs/DESIGN.md publishes.`,
-    ).toEqual([]);
+    const disabled = claim(/The page's `:disabled` rule is (\d+)% opacity/, "the page's disabled rule");
+    expect(ruleProperty(APP_CSS, ":disabled", "opacity")).toBe(String(Number(disabled[1]) / 100));
+    const stock = claim(/A stock `Button` is (\d+)% opacity and takes no pointer events/, "the stock button's disabled rule");
+    const button = source("components/ui/button.tsx");
+    expect(button).toContain(`disabled:opacity-${stock[1]}`);
+    expect(button).toContain("disabled:pointer-events-none");
   });
 });
 
-describe("the colour table docs/DESIGN.md publishes", () => {
-  /**
-   * What one chrome writes, by running the shipped `applyChrome` onto a recorder.
-   *
-   * The same idiom `contrast.test.ts` uses and for the same reason: the mapping from
-   * a design name to a CSS property lives in the body of `applyChrome` and nowhere
-   * else, so a table copied out of it here would be a second copy free to drift from
-   * the first. Running it records what it actually writes.
-   */
-  function propertiesOf(chrome: ChromeTheme): Map<string, string> {
-    const written = new Map<string, string>();
-    const recorder = {
-      style: { setProperty: (k: string, v: string) => void written.set(k, v) },
-      dataset: {} as Record<string, string>,
-    };
-    applyChrome(chrome, recorder as unknown as HTMLElement);
-    return written;
+describe("the mark docs/DESIGN.md publishes", () => {
+  const MARK_MD = section("The mark");
+  const MARK_TSX = source("components/Mark.tsx");
+
+  /** Every `<rect>` in the mark, attribute by attribute, in source order. */
+  function rects(): Array<Record<string, string>> {
+    return [...MARK_TSX.matchAll(/<rect\b([^>]*)\/>/g)].map(([, attributes]) => {
+      const out: Record<string, string> = {};
+      for (const [, name, value] of attributes!.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)) out[name!] = value!;
+      return out;
+    });
   }
 
-  const WRITES = new Map(CHROMES.map((chrome) => [chrome.id, propertiesOf(chrome)]));
-
-  /** The document's Colour tokens section, which is the only place hexes are pinned. */
-  function colourSection(): string {
-    const start = DESIGN_MD.indexOf("## Colour tokens");
-    const end = DESIGN_MD.indexOf("\n## ", start + 1);
-    if (start < 0 || end < 0) throw new Error("docs/DESIGN.md has no Colour tokens section");
-    return DESIGN_MD.slice(start, end);
-  }
-
-  const COLOURS = colourSection();
-
-  /** Every row of the four-column chrome table: property, Graphite, Paper. */
-  const ROWS = [...COLOURS.matchAll(/^\| `(--[\w-]+)`[^|]*\| `(#[0-9A-Fa-f]{6})` \| `(#[0-9A-Fa-f]{6})` \|/gm)]
-    .map(([, property, graphite, paper]) => ({ property: property!, graphite: graphite!, paper: paper! }));
-
-  it("holds_the_two_values_applyChrome_writes_for_every_row", () => {
-    expect(ROWS.length, "the chrome colour table in docs/DESIGN.md is unreadable")
-      .toBeGreaterThan(15);
-
-    const wrong = ROWS.flatMap((row) =>
-      CHROMES.flatMap((chrome) => {
-        const written = WRITES.get(chrome.id)!.get(row.property);
-        const stated = chrome.id === "paper" ? row.paper : row.graphite;
-        return written !== undefined && written.toLowerCase() === stated.toLowerCase()
-          ? []
-          : [`${row.property} under ${chrome.id}: document ${stated}, chrome ${written ?? "nothing"}`];
-      }),
-    );
-
-    expect(
-      wrong,
-      `The chrome colour table in docs/DESIGN.md does not hold the values ` +
-        `themes.ts writes. This table was one dark column for the whole life of the ` +
-        `two-chrome split, and its border row printed #323634 — a colour that is in ` +
-        `the v2 mockup and has never been in the app.`,
-    ).toEqual([]);
+  it("prints_the_tile_and_the_two_bars_at_the_numbers_the_mark_is_actually_drawn_from", () => {
+    // Source order is the tile, then the bars; the table prints the bars first.
+    const [tile, ...bars] = rects();
+    const drawn = tile ? [...bars, tile] : [];
+    const printed = [
+      ...MARK_MD.matchAll(/^\| ([^|]+?) \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \|$/gm),
+    ].map(([, , x, y, width, height, rx]) => ({ x, y, width, height, rx }));
+    expect(drawn.length, "the mark's rectangles are unreadable in Mark.tsx").toBe(3);
+    expect(printed.length, "the mark's table in docs/DESIGN.md is unreadable").toBe(3);
+    expect(drawn.map(({ x, y, width, height, rx }) => ({ x, y, width, height, rx }))).toEqual(printed);
+    expect(drawn.filter((r) => r.transform !== undefined), "a rectangle of the mark is rotated").toEqual([]);
   });
 
-  it("accounts_for_every_property_a_chrome_writes", () => {
-    // The other direction, and the one that goes stale quietly: a token added to
-    // `ChromeTokens` reaches the product with nothing in the specification saying it
-    // exists or what it is for. Six well-interior properties are named in a sentence
-    // under the table rather than in it, because they do not differ between the
-    // chromes and a row with two identical columns invites somebody to vary one.
-    const documented = new Set(ROWS.map((row) => row.property));
-    for (const [, name] of COLOURS.matchAll(/`(--tervin-well-[\w-]+)`/g)) documented.add(name!);
-
-    const written = [...WRITES.values()].flatMap((map) => [...map.keys()]);
-    const missing = [...new Set(written)].filter((property) => !documented.has(property));
-
-    expect(
-      missing,
-      `applyChrome writes a custom property docs/DESIGN.md's colour section does ` +
-        `not name. Either put it in the table with both values, or name it in the ` +
-        `well-interior sentence — an undocumented colour is one nobody can be ` +
-        `expected not to reinvent.`,
-    ).toEqual(["--tervin-hover"]);
-    // `--tervin-hover` is the one deliberate omission: applyChrome writes it from the
-    // same `panel2` the table's `--tervin-raised` row already prints, so a row of its
-    // own would publish one colour twice under two names. Named here rather than
-    // silently filtered, so a second omission is a decision somebody makes in this file.
+  it("draws_the_mark_in_the_box_the_document_says_the_geometry_is_in", () => {
+    const units = claim(/inline SVG in a \*\*(\d+)-unit\*\* box/, "the mark's viewBox", MARK_MD.replace(/\s+/g, " "));
+    expect(MARK_TSX).toContain(`viewBox="0 0 ${units[1]} ${units[1]}"`);
   });
 
-  it("prints_no_hex_in_that_section_that_no_chrome_writes", () => {
-    // The regression this catches by name. #323634 and #1B1D1C-as-a-border came out
-    // of `docs/reference/tervin-workspace-v2.dc.html`, not out of the app, and read
-    // as evidence for four years of borders drawn in the wrong token.
-    const painted = new Set(
-      [...WRITES.values()].flatMap((map) => [...map.values()]).map((hex) => hex.toLowerCase()),
-    );
-    const printed = [...COLOURS.matchAll(/#[0-9A-Fa-f]{6}\b/g)].map(([hex]) => hex.toLowerCase());
-
-    expect(printed.length, "the colour section prints no hexes; the scan is broken")
-      .toBeGreaterThan(20);
-    expect(
-      [...new Set(printed)].filter((hex) => !painted.has(hex)),
-      `docs/DESIGN.md's colour section prints a hex no chrome writes. A colour in ` +
-        `the specification that is in no chrome is a colour somebody will hard-code.`,
-    ).toEqual([]);
+  it("paints_the_mark_only_in_the_theme_tokens_the_document_names_and_draws_no_glow", () => {
+    const code = MARK_TSX.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+    const painted = [...code.matchAll(/(?:fill|stroke|stopColor)="var\((--[\w-]+)\)"/g)].map(([, t]) => t!);
+    expect(painted.length).toBeGreaterThan(2);
+    for (const token of new Set(painted)) expect(MARK_MD, `the mark's section does not name ${token}`).toContain(`\`${token}\``);
+    expect(code, "the mark writes a colour literal").not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(code, "the mark draws a filter, which is a glow").not.toMatch(/<filter|filter=/);
   });
 
-  it("says_the_well_interior_does_not_move_between_the_chromes", () => {
-    // The document's claim is that a screenshot of output is the same artefact under
-    // either chrome. That is only true while every well-interior property is equal
-    // across the two, so the claim is checked rather than repeated.
-    // Two of the `--tervin-well-*` family are excluded because they are *grounds* rather
-    // than things drawn on a ground, and both have their own row in the table with both
-    // columns printed. `--tervin-well-line` is the well's boundary with the chrome and
-    // equals the well under Paper on purpose. `--tervin-well-alt` is the second well — it
-    // happens not to differ between the chromes today, so including it would pass, but it
-    // would be passing for the wrong reason: it is not part of the artefact this claim is
-    // about, and when Paper's well migrates to white it will differ.
-    const wellProperties = [...WRITES.values()]
-      .flatMap((map) => [...map.keys()])
-      .filter(
-        (name) =>
-          name.startsWith("--tervin-well-") &&
-          name !== "--tervin-well-line" &&
-          name !== "--tervin-well-alt",
-      );
-    expect(new Set(wellProperties).size).toBeGreaterThan(4);
+  it("draws_the_mark_in_the_sidebar_at_the_two_sizes_the_document_names", () => {
+    const sidebar = source("shell/Sidebar.tsx");
+    const sizes = [...sidebar.matchAll(/<Mark size=\{(\d+)\} \/>/g)].map(([, n]) => Number(n)).sort((a, b) => a - b);
+    const stated = claim(/at \*\*(\d+)\*\* beside the word "Tervin" .*? and at \*\*(\d+)\*\* alone/, "the mark's sizes", MARK_MD.replace(/\s+/g, " "));
+    expect(sizes).toEqual([Number(stated[1]), Number(stated[2])].sort((a, b) => a - b));
+  });
 
-    const moved = [...new Set(wellProperties)].filter(
-      (property) =>
-        new Set(CHROMES.map((chrome) => WRITES.get(chrome.id)!.get(property))).size !== 1,
-    );
-
-    expect(
-      moved,
-      `A well-interior colour differs between the chromes, which contradicts what ` +
-        `docs/DESIGN.md says about the well. --tervin-well-line is the one exception ` +
-        `and is excluded above: it equals the well under Paper on purpose.`,
-    ).toEqual([]);
-
-    // And the hexes the sentence prints are those values, not a third copy of them.
-    for (const property of new Set(wellProperties)) {
-      const written = WRITES.get(CHROMES[0]!.id)!.get(property)!;
-      const stated = claim(
-        new RegExp(`\`${property}\`\\s*\`(#[0-9A-Fa-f]{6})\``),
-        `${property}'s value`,
-        COLOURS.replace(/\s+/g, " "),
-      );
-      expect(stated[1]!.toLowerCase()).toBe(written.toLowerCase());
-    }
+  it("records_a_rendering_command_for_the_icons_that_names_the_tool_and_the_size", () => {
+    expect(MARK_MD).toContain("qlmanage -t -s 1024");
+    expect(MARK_MD).toContain("pnpm tauri icon");
+    expect(MARK_MD).toMatch(/\*\*macOS only\*\*/);
   });
 });
 
 describe("the keyboard table docs/DESIGN.md publishes", () => {
-  /** `⌘⇧P` in the document's own notation, as the chord string `keymap.ts` stores. */
+  /** `⇧⌘P` in the document's notation, as the chord string `keymap.ts` stores. */
   function asChord(printed: string): string {
     const parts: string[] = [];
     let key = printed;
@@ -548,19 +407,11 @@ describe("the keyboard table docs/DESIGN.md publishes", () => {
         key = key.replace(glyph, "");
       }
     }
-    // `formatChord` is deliberately not used: it asks `navigator.platform` which
-    // modifier glyphs to draw, and this suite runs under node, where the answer is
-    // the Windows one. The table is written in macOS notation because macOS is the
-    // only platform this project claims.
     return [...parts, key.toLowerCase()].join("+");
   }
 
   /** The binding a printed chord resolves to, compared the way the product compares. */
   function bindingFor(printed: string) {
-    // Through `parseChord` and `sameChord` rather than by string equality, because
-    // `mod+shift+p` and `shift+mod+p` are one chord and the product already owns that
-    // question. A third comparison written here would be free to disagree with the
-    // one `Keymap.resolve` uses, which is the disagreement `sameChord` exists to stop.
     const chord = parseChord(asChord(printed));
     if (!chord) return undefined;
     return DEFAULT_BINDINGS.find((binding) => {
@@ -569,173 +420,90 @@ describe("the keyboard table docs/DESIGN.md publishes", () => {
     });
   }
 
-  const ROWS = [...DESIGN_MD.matchAll(/^\| `([^`]+)` \| ([^|]+?) \|$/gm)]
-    .map(([, key, action]) => ({ key: key!, action: action!.trim() }))
-    // The type scale is a table too, and its first column is a size.
-    .filter((row) => !/^[\d.]+px$/.test(row.key));
+  const ROWS = [...DESIGN_MD.matchAll(/^\| `([^`]+)` \| ([^|]+?) \|$/gm)].map(([, key, action]) => ({
+    key: key!,
+    action: action!.trim(),
+  }));
 
   it("offers_no_chord_that_ACTION_STATUS_says_nothing_dispatches", () => {
     expect(ROWS.length, "the keyboard table in docs/DESIGN.md is unreadable").toBeGreaterThan(3);
-
     const dead = ROWS.flatMap((row) => {
       const binding = bindingFor(row.key);
       if (!binding) return [`${row.key} (${row.action}) is bound to nothing at all`];
       const status = ACTION_STATUS[binding.id];
       return status?.where === "none" ? [`${row.key} → ${binding.id}: ${status.reason}`] : [];
     });
-
-    expect(
-      dead,
-      `docs/DESIGN.md's shortcut table offers a chord that reaches no handler. It ` +
-        `printed ⌘⇧A for Approve and ⇧⇥ for Cycle agent mode until spec 20.15, both ` +
-        `of them where: "none" — a shortcut table in the authoritative design ` +
-        `document is the first place an implementer looks for what the product does.`,
-    ).toEqual([]);
+    expect(dead).toEqual([]);
   });
 
   it("names_the_action_each_chord_is_actually_bound_to", () => {
-    // A chord that dispatches something other than what the row says is the same
-    // defect one level down, and it is the one a rename produces silently.
+    // The row's words are all in the binding's label: an abbreviation, not another action.
     const mismatched = ROWS.flatMap((row) => {
       const binding = bindingFor(row.key);
       if (!binding) return [];
-      // The document's label is shorter than the binding's — "Context inspector"
-      // against "Toggle context inspector", "Agent profile" against "Switch agent
-      // profile" — so what is asserted is that the row's words are all in the
-      // binding's label, which is the difference between abbreviating an action and
-      // describing a different one. ⌘. read "Stop a thread" against "Interrupt the
-      // current turn", and stopping a Thread is a thing this chord does not do.
-      const words = row.action.toLowerCase().split(/\s+/);
       const label = binding.label.toLowerCase();
-      return words.every((word) => label.includes(word))
+      return row.action.toLowerCase().split(/\s+/).every((word) => label.includes(word))
         ? []
         : [`${row.key}: document says "${row.action}", ${binding.id} is "${binding.label}"`];
     });
-
-    expect(
-      mismatched,
-      `A chord in docs/DESIGN.md's table dispatches an action the row does not ` +
-        `describe. The binding is the authority; the row is what somebody reads.`,
-    ).toEqual([]);
+    expect(mismatched).toEqual([]);
   });
 });
 
 describe("the prose budgets docs/DESIGN.md publishes", () => {
-  /** The measure a `base.css` rule caps its text at, in `ch`. */
-  function measure(selector: string): number {
-    const width = /^(\d+)ch$/.exec(ruleProperty(selector, "max-width"));
-    if (!width) throw new Error(`${selector} no longer caps a measure in ch`);
-    return Number(width[1]);
-  }
+  const PROSE = source("design/prose.test.ts");
 
   it("states_both_budgets_at_the_measures_the_elements_are_drawn_in", () => {
-    // Copy is the one section of this document that had no machine-checked number in it
-    // until the budgets landed, and a budget is exactly the kind of number that ages
-    // badly: it is quoted in review, it is never re-derived, and the interface it governs
-    // moves. Both halves are checked — the measure against the stylesheet, and the
-    // character count against the arithmetic the document itself publishes.
-    const surface = claim(
-      /`\.surface-line` caps at \*\*(\d+)ch\*\*, and a line may run to two of them — \*\*(\d+) characters\*\*/,
-      "the surface-line budget",
-    );
-    expect(Number(surface[1])).toBe(measure("\\.surface-line"));
+    const surface = claim(/caps at \*\*(\d+)ch\*\*, and a line may run to two of them, \*\*(\d+) characters\*\*/, "the surface-line budget");
+    const measures = new Set<string>();
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/\.tsx$/.test(entry.name) && !entry.name.includes(".test.")) {
+          for (const m of readFileSync(path, "utf8").matchAll(/data-surface-line=""[^>]*?max-w-\[(\d+)ch\]/g)) measures.add(m[1]!);
+        }
+      }
+    };
+    walk(SRC);
+    expect([...measures]).toEqual([surface[1]]);
     expect(Number(surface[2])).toBe(Number(surface[1]) * 2);
 
-    const clause = claim(
-      /caps its clause at \*\*(\d+)ch\*\*, and it may run to three — \*\*(\d+) characters\*\*/,
-      "the settings-clause budget",
-    );
-    // Read from the component rather than from the stylesheet: the clause's measure is an
-    // inline `maxWidth` on `SettingRow`, which is the row whose type already says "One
-    // clause", so it is the declaration this budget follows.
-    const panel = readFileSync(join(REPO, "ui", "src", "components", "SettingsPanel.tsx"), "utf8");
-    const row = panel.indexOf("function SettingRow(");
-    if (row < 0) throw new Error("SettingsPanel.tsx no longer declares SettingRow");
-    const width = claim(/maxWidth:\s*"(\d+)ch"/, "SettingRow's measure", panel.slice(row));
-
-    expect(Number(clause[1])).toBe(Number(width[1]));
+    const clause = claim(/caps its clause at \*\*(\d+)ch\*\*, and it may run to three, \*\*(\d+) characters\*\*/, "the clause budget");
+    const controls = source("surfaces/settings/controls.tsx");
+    const row = controls.slice(controls.indexOf("export function SettingRow("));
+    expect(claim(/maxWidth:\s*"(\d+)ch"/, "SettingRow's measure", row)[1]).toBe(clause[1]);
     expect(Number(clause[2])).toBe(Number(clause[1]) * 3);
-  });
 
-  it("publishes_the_two_numbers_prose_test_ts_actually_enforces", () => {
-    // The document is where a number is read and `prose.test.ts` is where it bites, so a
-    // budget stated in one and not held in the other is the failure this whole file was
-    // written for: somebody builds to the document, the document is wrong, and nothing
-    // anywhere fails. Read as text rather than imported, because importing a test file
-    // from a test file runs its suites twice.
-    const test = readFileSync(join(DESIGN_DIR, "prose.test.ts"), "utf8");
-    const surfaceHeld = claim(/const SURFACE_LINE_BUDGET = (\d+);/, "the surface budget in prose.test.ts", test);
-    const clauseHeld = claim(/const CLAUSE_BUDGET = (\d+);/, "the clause budget in prose.test.ts", test);
-
-    const surfaceSaid = claim(/a line may run to two of them — \*\*(\d+) characters\*\*/, "the surface budget");
-    const clauseSaid = claim(/it may run to three — \*\*(\d+) characters\*\*/, "the clause budget");
-
-    expect(Number(surfaceSaid[1])).toBe(Number(surfaceHeld[1]));
-    expect(Number(clauseSaid[1])).toBe(Number(clauseHeld[1]));
+    expect(Number(surface[2])).toBe(Number(claim(/const SURFACE_LINE_BUDGET = (\d+);/, "the surface budget", PROSE)[1]));
+    expect(Number(clause[2])).toBe(Number(claim(/const CLAUSE_BUDGET = (\d+);/, "the clause budget", PROSE)[1]));
   });
 
   it("says_that_neither_budget_is_a_blanket_cap", () => {
-    // The sentence that stops the rule being read as a cap, and it is the half a summary
-    // would drop. Without it the document licenses cutting the approval sheet's facts to
-    // fit a number, which is the honesty rule failing by way of the design authority.
-    expect(
-      /Neither is a blanket cap, and a blanket cap would make the honesty rule fail\s+the build/.test(
-        DESIGN_MD,
-      ),
-      "docs/DESIGN.md publishes a prose budget without the sentence saying it is not a " +
-        "blanket cap. A number in this document is read as a rule, and this one has " +
-        "exemptions that the honesty rule requires: name them, or do not publish the " +
-        "number.",
-    ).toBe(true);
+    expect(DESIGN_MD).toMatch(/Neither is a blanket cap, and a blanket cap would make the honesty rule fail\s+the build/);
   });
 });
 
 describe("the reference pointer", () => {
-  it("points_at_no_mockup_at_all_now_that_none_ships", () => {
-    // Two rules stood here: one holding the pointer paragraph to naming the v2 build and
-    // calling it superseded, and one recording that the v3 build was absent. Both existed
-    // because a pointer that resolves can still lead an implementer to dark-first chrome
-    // with the well painted the same colour as the panel — a defect invisible to a link
-    // check. `docs/reference/` is gone, so the honest guard is the opposite one: the
-    // document must not send anybody to a directory that is not there.
+  it("sends_nobody_to_a_directory_that_is_not_in_the_tree", () => {
     expect(existsSync(join(DOCS, "reference"))).toBe(false);
-    expect(
-      DESIGN_MD,
-      `docs/DESIGN.md points at docs/reference/, which is not in the tree. If a reference ` +
-        `build is being brought back, say which build it is and what about it is ` +
-        `superseded — a pointer that only resolves is what this rule replaced.`,
-    ).not.toContain("docs/reference/");
+    expect(DESIGN_MD).not.toContain("docs/reference/");
+    expect(CLAUDE_MD).not.toContain("docs/reference/");
   });
 
-  it("does_not_call_the_system_dark_first", () => {
-    // Not the string — the document discusses the phrase — but the claim. Every
-    // occurrence has to be a denial, which is what the sentence spec 20.15 replaced
-    // was not: "It is dark-first, dense, quiet and keyboard-driven."
-    const asserted = [...DESIGN_MD.matchAll(/dark-first/g)]
-      .map((match) => DESIGN_MD.slice(Math.max(0, match.index - 4), match.index))
-      .filter((before) => !before.endsWith("not "));
-
-    expect(
-      asserted,
-      `docs/DESIGN.md calls itself dark-first. Two chromes ship and one of them is ` +
-        `light; a rule written for a dark page is a rule that has to be argued again ` +
-        `for a light one, and every value re-picked in spec 20 was re-picked for that.`,
-    ).toEqual([]);
+  it("names_the_design_pack_as_the_pixel_authority_and_the_pack_is_there", () => {
+    const pack = claim(/\[`(specs\/048-redesign-shadcn\/design\/)`\]/, "the design pack's path")[1]!;
+    for (const file of ["PROMPT.md", "tervin-theme.css", "tervin-logo.svg"]) {
+      expect(existsSync(join(REPO, pack, file)), `${pack}${file}`).toBe(true);
+    }
   });
 
-  it("is_the_document_CLAUDE_md_routes_interface_work_through", () => {
-    // The doc-chain half of the same defect. Every agent working here reads CLAUDE.md
-    // first, so a pointer that names the mockup, or that names no design system at
-    // all, is what decides which of two disagreeing authorities gets built to.
+  it("is_the_document_CLAUDE_md_routes_interface_work_through_and_no_old_system_is_named_as_current", () => {
     expect(CLAUDE_MD).toContain("docs/DESIGN.md");
-    expect(CLAUDE_MD).toContain("Paper Chrome");
-    // It used to require a warning against building to `docs/reference/`, which held a
-    // superseded mockup an agent could find first and build dark-first chrome from. That
-    // directory is gone, so the warning would be a pointer to nothing — and the rule
-    // becomes the one that matters now: CLAUDE.md must not send anybody there either.
-    expect(
-      CLAUDE_MD,
-      `CLAUDE.md points at docs/reference/, which is not in the tree.`,
-    ).not.toContain("docs/reference/");
+    // The old system's names may appear as history; neither document may route a reader to them.
+    for (const [name, text] of [["DESIGN.md", DESIGN_MD], ["CLAUDE.md", CLAUDE_MD]] as const) {
+      expect(text, `${name} names the deleted stylesheet`).not.toMatch(/design\/base\.css|design\/glow\//);
+      expect(text, `${name} names an old token`).not.toMatch(/--tervin-[a-z]/);
+    }
   });
 });

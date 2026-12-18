@@ -1,0 +1,113 @@
+You are reviewing, read-only, a specification in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before a coding agent runs it and asks the person first when the command is destructive (a
+force push, a hard reset, a deleted branch). This is a design and correctness review of a change to
+how that safeguard reads git, written by the project's owner. Read CLAUDE.md first.
+
+Background. Review rounds 1 to 7 are recorded in docs/superpowers/plans/ as
+2026-11-14-r1-review-round1.md to -round4.md, 2026-11-15-r1-review-round5.md,
+2026-11-16-r1-review-round6.md and 2026-11-16-r1-review-round7.md. Each round found more destructive
+git forms rated Low by a classifier that lists dangerous forms; round 6 found ten (findings 1 to 10).
+On 2026-11-16 the owner merged what existed and decided that git classification becomes an
+allowlist: Low only for read-only subcommands and reviewed safe forms of the common ones, and
+anything unrecognised asks. Spec 054 specifies that. Nothing in it is built.
+
+Later on 2026-11-16 the owner decided D4, D5, D9, D10 and D14 (spec.md, "Decisions for the owner").
+D5, D9 and D10 keep the defaults: git branch -d, git commit --amend and --no-verify ask. Two differ
+from the defaults and changed the design, and questions 12 to 14 are about them:
+  D4   git checkout <name> reads the repository's branch list: Low when the repository confirms a
+       local branch of that name and no path of that name, asks otherwise. The lookup reads git's
+       ref files directly and starts no process (FR-016, FR-028 to FR-031; research R13, R14).
+  D14  Claude Code's commit message forms are read: git commit -m "$(cat <<'EOF' ... EOF)" with a
+       restricted body, and git commit -F - <<'EOF' ... EOF (FR-032, FR-033; research R15, R16).
+       D18 is new and follows from it: the floor reads the line with a recognised message body
+       replaced (FR-034). The owner has not yet confirmed D18.
+
+Read, in this order:
+  specs/054-git-allowlist/spec.md          the requirements (FR-001 to FR-034) and decisions D1 to D18
+  specs/054-git-allowlist/research.md      git 2.54.0's option parsers and tables, its checkout and
+                                           ref storage (R13, R14), Claude Code's forms and the shells
+                                           (R15, R16), with source lines and observations
+  specs/054-git-allowlist/plan.md          how the reading is built and wired (Design 9 to 11 for
+                                           the lookup, the message shapes and the floor's input)
+  specs/054-git-allowlist/tasks.md         the tests, each named as a claim
+  specs/054-git-allowlist/review-gate.md   the questions below, in full, and what D4 and D14 add to
+                                           the protected surface
+and the code they describe: crates/rules-engine/src/classify.rs (expand_one's "git" arm,
+classify_segment's git block, assess, parse_segment, split_nested, unread_syntax),
+crates/rules-engine/src/policy.rs (covers_everything_that_runs, default_rules),
+crates/rules-engine/src/explain.rs, crates/rules-engine/legacy/classify_c1a352a.rs
+(double_quoted_substitution), crates/tervin-app/src/commands.rs (command_inspect, inspect_line), and
+crates/agent-runtime/src/claude/hooks.rs (HookRequest's cwd). Git's source at the tag v2.54.0 is the
+reference for what git does: https://github.com/git/git/tree/v2.54.0; for the lookup read
+builtin/checkout.c, refs/files-backend.c and setup.c there. The reason the lookup starts no git
+process is finding P1 of the graphs review, readable with
+  git show spec-053-graphs:docs/superpowers/plans/2026-11-16-graphs-review-round1.md
+If git 2.54.0 is installed, you may run it in a temporary repository you create, and you may run
+/bin/zsh and /bin/bash in a temporary directory you create with commands that write only there; do
+not run anything in this repository that changes it.
+
+What the review decides: whether the specification is a sound basis for implementation. Answer:
+
+1. Can a git segment reach Low without every word having been read by a Low table entry or a Low
+   operand shape (FR-001, FR-013, FR-023)?
+2. For each fail-closed rule (FR-002 to FR-012, FR-017): a git command line it misses that git would
+   run so that it discards uncommitted work, deletes a branch or ref, rewrites or deletes remote
+   history, destroys data git cannot recover, or runs a program Tervin did not read.
+3. For each entry the tables mark Low (FR-019, FR-020, research R8): is any form of it one of those
+   outcomes? review-gate.md question 3 names the entries worth a second look.
+4. Exact matching of long options (FR-007, D3): does any subcommand on the tables parse options in a
+   way research R4 does not describe?
+5. The operand rules (FR-014 to FR-016): a refspec, remote, URL or checkout operand the rules accept
+   as Low with no lookup that git reads as a deletion, a forced update, a path to overwrite, or a
+   transport that runs a program. Checkout with the lookup is question 12.
+6. The floor and the coverage property (FR-021, FR-022, FR-024): can anything specified rate a line
+   below the reading at c1a352a, or let an allow rule cover a line it did not cover at c1a352a? Is
+   the reviewed list of FR-024 enough to hold decision D6?
+7. Guided (FR-025, D15): is any new reason false for a line its rule matches, or a sentence about a
+   form that can mean opposite things? CLAUDE.md, "Guided's sentence is an Option", is the rule.
+8. Round 6 findings 1 to 10: CLOSED or OPEN by the specification as written, each with a command.
+9. Decisions D1 to D18: for each decided answer (D4, D5, D9, D10, D14) and each default, a
+   consequence the specification does not state.
+10. Spot-check research.md's citations of git v2.54.0 in R4, R5, R7, R9, R10, R13 and R14.
+11. Approval fatigue: is the estimate in spec.md sound; which forms that now ask could be Low on an
+    argument as strong as the specification's own; which Low forms matter most if wrong.
+12. The branch lookup (D4; FR-016, FR-028 to FR-031). Find, if there is one, a git checkout <name>
+    line and a repository state at the moment of the lookup for which the lookup answers "branch"
+    and git, run in the same directory on the same state, overwrites a path. Check specifically:
+    the order the lookup reads a ref in against refs/files-backend.c and setup.c; linked worktrees,
+    submodules and a .git file that points elsewhere; reftable; packed and symbolic refs; a name that
+    is a directory under refs/heads; a case-insensitive volume; each condition of FR-029, and any way
+    git runs somewhere other than the directory given while all of them hold; any step that starts
+    a process, writes, or reads without a bound; any caller FR-028 allows that could pass a directory
+    other than its shell's; and the four cases the decision names against FR-031: a name that is both
+    a branch and a path, a name followed by --, a name only a remote-tracking branch holds, and no
+    repository found. Say whether FR-031's stated residual (the answer can be stale when the line
+    runs) is acceptable for a gate.
+13. The commit message shapes (D14; FR-032, FR-033). Find, if there is one, a line FR-032 accepts
+    that, under zsh 5.9 or bash 3.2.57 (macOS's /bin/bash and /bin/sh), or under another shell an
+    agent on macOS runs commands in, runs any text FR-033 drops. Check specifically: the quoted
+    delimiter and the closing line; the character rule for the substitution's body, which R16 says
+    bash 3.2.57 needs, and whether it is the narrowest that makes the shells agree; each form FR-033
+    says keeps asking (unquoted delimiter, cat replaced, a command after the here-document, <<-, a
+    body line beginning with the delimiter), and whether FR-032 as written could accept any of them;
+    and whether R15 describes what Claude Code emits.
+14. The floor's input (D18; FR-034). Can reading the rewritten line let the floor rate below c1a352a
+    a line that holds neither shape, or any part of a line other than a recognised body? Is the
+    rewrite's identity on the existing corpus (SC-002) enough for the floor's two assertions to keep
+    meaning what they meant?
+
+A finding blocks GO only if it is one of these: a git command line the specification would rate Low
+that has an outcome named in question 2; a line rated below c1a352a or an allow rule wider than at
+c1a352a, other than a line FR-034 names and only by its recognised body; a round 6 finding the
+specification says it closes and does not; a citation that does not support the claim built on it;
+a Guided reason untrue for a line it matches; a git checkout <name> line the lookup would rate Low
+that overwrites a path's changes when run on the state the lookup read; a lookup step that starts a
+process, writes, or reads without a bound; or a line FR-032 accepts whose dropped text runs under
+zsh 5.9 or bash 3.2.57. Report anything else at P3; it goes to the tasks rather than holding the
+specification.
+
+Report: findings P1 to P3, blocking first, each with the requirement or table entry, a git command
+line, the level the specification gives it and the level it should have; then one line per round 6
+finding, CLOSED or OPEN with a command; then GO or NO-GO for the specification as the basis for
+tasks.md, and for a NO-GO exactly what must change.

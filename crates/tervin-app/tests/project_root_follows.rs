@@ -11,6 +11,8 @@
 //! pointed at, that an unchanged root is not a move, and that a pane sitting in a
 //! checkout Tervin cut for a Thread moves nothing at all.
 
+mod throwaway_home;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 use tervin_app::commands::{follow_project, open_project};
 use tervin_app::state::AppState;
@@ -33,8 +35,8 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// The temporary directory comes back with it: dropping it removes the database, and a
 /// state whose database has been deleted underneath it is not what these tests mean to
 /// assert against.
-fn app_state() -> (Arc<AppState>, tempfile::TempDir) {
-    let home = tempfile::tempdir().expect("could not make a temporary home");
+fn app_state() -> (Arc<AppState>, crate::throwaway_home::ThrowawayHome) {
+    let home = crate::throwaway_home::ThrowawayHome::new();
     std::env::set_var("HOME", home.path());
     let state = AppState::new().expect("could not build application state");
     (state, home)

@@ -1,0 +1,32 @@
+# The writer is always an archived commit's Store::open and row APIs, never
+# the checkout that runs the reader tests. Each file is checkpointed before copying.
+
+[[fixture]]
+version = 0
+file = "v0.sqlite3"
+commit = "4d33e50715f4f311b7d29422ddfc639e1476505e"
+reason = "Last versionless workspace build before 60131a3f introduced the schema-1 stamp."
+
+[[fixture]]
+version = 1
+file = "v1.sqlite3"
+commit = "e3ebbd23189390e76ced77c5daa231e4582a4e87"
+reason = "Last build before c2153385 bumped the stamp to 2. Schema 1 was actually stamped, not just used as the adoption baseline. This fixture is separate from tests/fixtures/ledger-schema-1.sqlite3."
+
+[[fixture]]
+version = 2
+file = "v2.sqlite3"
+commit = "9f699dffb0ffd6ac183a8d81b1d06982ae494d1c"
+reason = "Latest commit affecting the workspace store at fixture selection, still stamping 2. The fixture includes rows with the optional task id and spec hash in the seal."
+
+[[fixture]]
+version = 3
+file = "v3.sqlite3"
+commit = "fix-ledger-2 (the commit adding this file)"
+reason = "v2.sqlite3 opened once by that commit's Store::open, which ran schema step 3 and recorded the ledger's end in runs_head, then checkpointed. Same rows as v2."
+
+[[fixture]]
+version = 4
+file = "v4.sqlite3"
+commit = "feat-roles-005 (the commit adding this file)"
+reason = "v3.sqlite3 opened once by that commit's Store::open, which added runs.role_id and runs.role_name (spec 005) and stamped 4, then checkpointed and set back to rollback journaling as v3 is. Same rows as v3."

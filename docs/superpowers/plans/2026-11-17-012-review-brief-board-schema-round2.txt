@@ -1,0 +1,120 @@
+You are reviewing, read-only, two amended changes to one SQLite schema in the repository in the
+current directory. Change no file. Tervin is a terminal workspace for the owner's own machine. Its
+board is a SQLite file of its own (crates/tervin-work/src/store.rs, `SCHEMA_VERSION` 5 at :53), one
+file for the whole machine, shared by every worktree and by every window. CLAUDE.md lists the
+SQLite schema as a surface that needs a written plan and a review before code. This is round 2 of
+a design and correctness review before any code is written. Round 1 said NO-GO on both parts; its
+record is specs/012-coordinator/reviews/board-schema-review-round1.md. The owner and the
+coordinating session have agreed at most three rounds per surface, so say plainly what, if
+anything, still stands between each part and GO.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/012-coordinator/plan.md, section "Round 1 of
+the three reviews, and what round 2 asks" (the owner's answers (b) and (e) and the coordinating
+session's rules 1, 5 and 7 govern here), section "Protected changes, exactly", part A, which is the
+amended design, and entries D5 to D10 under "Deferred"; specs/012-coordinator/spec.md, User Stories
+3 and 6, FR-002, FR-007, FR-009, the Key Entities and SC-005; and tasks T015, T016, T022 and T031 to
+T033 in specs/012-coordinator/tasks.md. Read the code at the head of branch wave-4-012-coordinator.
+No code has changed since round 1; only these documents have, and every code line round 1 cited
+still holds. The IPC commands over these tables, and which transitions fire a rule, are a separate
+review (docs/superpowers/plans/2026-11-17-012-review-brief-ipc-round2.txt, part B5); take them as
+given. Give a verdict for each part separately.
+
+PART A. A Role's tool set (plan.md part A1; T015, T016).
+
+Kept from round 1, which accepted it: step N, `Upgrade::Shaped`, repeating the schema-5 `roles`
+table and adding `tools` as JSON array text with all six words as its default; the batch's `roles`
+gains the same column; `save_role` keeps its `ON CONFLICT(id) DO UPDATE`; the same commit corrects
+CLAUDE.md's schema sentence and ARCHITECTURE.md. Amended:
+1. `tools` is the one authority on subagents. `subagent_policy` keeps its column and its text
+   verbatim, round-trips through `RoleDraft`, and is read by nothing but the editor. A row with
+   `tools = ["read","shell"]` and policy "allowed" refuses subagents; a row with all six and policy
+   "none" permits them, as it does today when "none" is inert. The editor's note under the field
+   (ui/src/surfaces/settings/roles.tsx:467-469) stops promising that a later phase reads it. Spec
+   US3.2 and US3.3 are rewritten.
+2. A new tool word is a board schema step. A build that adds a word takes the next free step, so
+   an older build meets it only in a file stamped above its own and refuses that file whole
+   (`refuse_a_future_schema`, store.rs:606-). A word outside the six in a file this build opens is
+   reported as `role_from_row` reports a glyph it cannot read today (`unwire`, store.rs:3246-3255):
+   never dropped, never read as another kind. A unit test pins the wire words to the step. Keeping
+   unknown words opaque across builds is deferred (D5).
+3. Every Role holds `read`; `role_save` refuses a set without it (D6), because two hosts read
+   without asking Tervin and a call a host does not ask about is not checked (the approvals
+   review's D2).
+The tests are the list under "Tests first (T015)" in plan.md part A1.
+
+Round 1's findings for part A: A.1 (P2) two stored facts speak about subagents, and the design
+must make `tools` the single authority without narrowing any launch on upgrade; A.2 (P2) a set of
+enums cannot keep a word a later build wrote, and a reader's error can fail the whole Role listing.
+
+Questions for part A:
+1. For A.1 and A.2: CLOSED or OPEN, and for OPEN what is still missing. A.2 is met by taking out
+   the case it is about, a vocabulary change without a schema step; say whether that holds, given
+   that each board step is numbered when it lands and other specs plan steps of their own.
+2. A stray word fails `role_from_row` as a stray glyph does today, and with it the listing of that
+   project's Roles. Is that an acceptable answer for a word no build writes, or name the concrete
+   file state in which a person meets it without having edited the file by hand.
+3. Does requiring `read` narrow any existing Role, any launch, or any fixture in the tree, and is
+   there a host on which a Role without `read` could have been held?
+4. Does any reader, in Rust or in ui/src, still treat `subagent_policy` as a permission after
+   this?
+
+PART B. Board rules (plan.md part A2; T031, T032; T033 for the commands and their surface).
+
+Amended, and renamed from `automations` because the table is no longer shared:
+1. Their own table, in the batch with `SCHEMA_VERSION` M and no `Upgrade` entry: `board_rules (id
+   TEXT PRIMARY KEY, project_root TEXT NOT NULL, when_status TEXT NOT NULL, move_to TEXT NOT NULL,
+   enabled INTEGER NOT NULL, tripped_at TEXT, sub TEXT NOT NULL DEFAULT '', created_at TEXT NOT
+   NULL, updated_at TEXT NOT NULL)` and an index on `project_root`. No `kind` column. 030's routines,
+   which launch, keep 030's own `automations`, whose shape is 030's to argue (D7). The 030 session
+   is told that its plan.md:155 and spec.md:142 no longer hold where they call the table 012's.
+2. One action, a move to Backlog, Ready, Ready for agent or Blocked. A rule may not react to In
+   progress or In review, and its pair must be a move `can_transition` allows (status.rs:233).
+   Notify, set Role and propose handoff are deferred (D9).
+3. A rule's move fires rules too. Each store function whose change fires rules (`move_task`,
+   `decide_verdict`, `recover_ended_return`) drains a queue of (task, status it moved into) after
+   writing its transition and before its commit; rules act in `created_at`, then `id`, order; a
+   rule's move goes through one transaction-scoped helper `move_task` also uses, with its refusals,
+   and is recorded as `MoveActor::Automation { rule_id }`. Once an item's Task has left that status,
+   that item's remaining rules do not act. The public `move_task` is never re-entered.
+4. The guard bounds one cascade: `RULE_MOVES_PER_CHANGE = 10`. A rule's eleventh attempted move
+   after one change is not made, and in the same transaction the rule is written `enabled = 0`,
+   `tripped_at` and a `sub` naming the Task, the count and the minute, saying the eleventh was not
+   made. The count is held in the transaction's own memory. There is no rolling per-minute count
+   across changes and windows (D8): with the owner's answer (b) a board rule never launches, and
+   the loop the guard exists for, rules firing rules, happens inside one cascade. D:1449's
+   per-minute sentence stays with 030's routines; the board rule's guard row is composed. No
+   `tripped_count`.
+5. The pure parts are a new module, crates/tervin-work/src/board_rules.rs. `tervin-work` depends on
+   no crate that can start an agent.
+The tests are the list under "Tests first (T031)" in plan.md part A2, with the loop fixture now
+`ready` and `ready_for_agent`, legal in both directions (crates/tervin-work/src/status.rs:143-161).
+
+Round 1's findings for part B: B.1 (P2) a count held in one process cannot hold a limit two
+windows share, the eleventh action must be blocked, and every action type must be accounted for;
+B.2 (P2) the loop fixture was an illegal move, and a rule's move must fire rules through
+transaction-scoped helpers inside the initiating immediate transaction; B.3 (P2) the shared
+table's required columns conflict with 030's planned `NOT NULL` column; B.4 (P3) `kind` needs an
+execution boundary on every runner entry point.
+
+Questions for part B:
+1. For each of B.1 to B.4: CLOSED or OPEN. A finding is CLOSED if the narrowed design does not
+   build what it was about and nothing kept claims it, or if the kept design meets it. For B.1, the
+   design keeps a bound and drops the machine-wide rate; say whether a rule whose only action is a
+   board move needs anything the per-cascade bound does not give, and if so give two windows, the
+   order of their writes and what the rules then do.
+2. Can a cascade fail to end, or end in a state the transition table forbids? Consider rules on
+   every pair the save allows, a cascade started by a verdict whose transaction also answers a
+   gate, and a pending-verdict refusal in the middle of a cascade.
+3. Does running the cascade inside `decide_verdict`'s and `recover_ended_return`'s transactions
+   change what either commits, or when, for a person who has no rules at all?
+4. With no `kind` column and no shared table, is there any route by which something that launches
+   could read a `board_rules` row?
+5. Does any sentence a person would read (the trip `sub`, the composed guard row, US6) say more
+   than the bound does, or imply that the eleventh move was made?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a board
+file in a stated shape, a Role row, a set of rules, two windows and the order of their writes, with
+what the code under the amended design then does. Anything without a concrete input is a P3. Give
+file:line for each. Answer CLOSED or OPEN for every round 1 finding. End with GO or NO-GO for
+starting code, separately for part A and part B, and for each NO-GO exactly what must still change
+in the design.

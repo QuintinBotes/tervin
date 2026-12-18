@@ -70,7 +70,7 @@
 
 use crate::daemon::protocol::{
     control_name, encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus,
-    ProtocolError, SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    ProtocolError, Request, SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,
 };
 use crate::pty::{PtyConfig, PtyEvent};
 use parking_lot::{Condvar, Mutex};
@@ -179,9 +179,9 @@ pub struct DaemonClient {
     hangup: UnixStream,
     /// One request at a time.
     ///
-    /// [`ControlMessage::Refused`] carries no pane id, so a reply is matched to a
-    /// request by order and by nothing else. Two requests in flight at once would
-    /// be two answers with no way to tell which was whose.
+    /// A refusal names the request it refuses, but an answer that is not a refusal
+    /// names nothing, so a reply is still matched to a request by order. Two requests
+    /// in flight at once would be two answers with no way to tell which was whose.
     call: Mutex<()>,
     replies: Mutex<Replies>,
     answered: Condvar,
@@ -252,6 +252,14 @@ struct Replies {
     /// it, a refusal for a resize would sit in the queue and be read as the answer
     /// to the next spawn.
     waiting: bool,
+    /// What the waiting call asked, as a refusal of it would name it.
+    ///
+    /// `waiting` is not enough on its own: a resize, a close and a write are never
+    /// acknowledged, so the refusal of one sent a moment ago can arrive while a spawn
+    /// is waiting. A refusal that names a request answers the call only if it names
+    /// this one. `None` while a hello or a list waits, which only a refusal about the
+    /// connection answers.
+    asked: Option<Request>,
     queue: VecDeque<ControlMessage>,
     /// Why the connection ended, once it has. Set once: the first reason is the
     /// cause and everything after it is a consequence.
@@ -291,6 +299,7 @@ impl DaemonClient {
                 // for it. Starting out waiting is what keeps that greeting from
                 // being filed as something nobody asked for.
                 waiting: true,
+                asked: None,
                 ..Replies::default()
             }),
             answered: Condvar::new(),
@@ -339,7 +348,7 @@ impl DaemonClient {
                 .ok_or_else(|| {
                     ClientError::Unexpected(format!("a pane list with no {pane_id} in it"))
                 }),
-            Ok(ControlMessage::Refused { reason }) => Err(ClientError::Refused(reason)),
+            Ok(ControlMessage::Refused { reason, .. }) => Err(ClientError::Refused(reason)),
             Ok(other) => Err(ClientError::Unexpected(control_name(&other).to_string())),
             Err(err) => Err(err),
         };
@@ -390,7 +399,7 @@ impl DaemonClient {
                 .ok_or_else(|| {
                     ClientError::Unexpected(format!("a pane list with no {pane_id} in it"))
                 }),
-            Ok(ControlMessage::Refused { reason }) => Err(ClientError::Refused(reason)),
+            Ok(ControlMessage::Refused { reason, .. }) => Err(ClientError::Refused(reason)),
             Ok(other) => Err(ClientError::Unexpected(control_name(&other).to_string())),
             Err(err) => Err(err),
         };
@@ -478,7 +487,7 @@ impl DaemonClient {
     pub fn list(&self) -> Result<Vec<PaneStatus>, ClientError> {
         match self.request(&ControlMessage::List, "a pane list", LIST_PATIENCE)? {
             ControlMessage::Panes { panes } => Ok(panes),
-            ControlMessage::Refused { reason } => Err(ClientError::Refused(reason)),
+            ControlMessage::Refused { reason, .. } => Err(ClientError::Refused(reason)),
             other => Err(ClientError::Unexpected(control_name(&other).to_string())),
         }
     }
@@ -558,7 +567,7 @@ impl DaemonClient {
                 daemon: protocol,
                 client: PROTOCOL_VERSION,
             }),
-            ControlMessage::Refused { reason } => Err(ClientError::Refused(reason)),
+            ControlMessage::Refused { reason, .. } => Err(ClientError::Refused(reason)),
             other => Err(ClientError::Unexpected(control_name(&other).to_string())),
         }
     }
@@ -585,7 +594,11 @@ impl DaemonClient {
         patience: Duration,
     ) -> Result<ControlMessage, ClientError> {
         let _call = self.call.lock();
-        self.replies.lock().waiting = true;
+        {
+            let mut replies = self.replies.lock();
+            replies.waiting = true;
+            replies.asked = Request::of(message);
+        }
         if let Err(err) = self.send_control(message) {
             self.replies.lock().waiting = false;
             return Err(err);
@@ -752,7 +765,11 @@ impl DaemonClient {
 
     fn answer(&self, control: ControlMessage) {
         let mut replies = self.replies.lock();
-        if replies.waiting {
+        let about_another_request = matches!(
+            &control,
+            ControlMessage::Refused { about: Some(about), .. } if replies.asked.as_ref() != Some(about)
+        );
+        if replies.waiting && !about_another_request {
             replies.queue.push_back(control);
             drop(replies);
             self.answered.notify_all();
@@ -806,7 +823,7 @@ impl Drop for DaemonClient {
 /// that did not work, and rewording it here would lose the only account of it.
 fn unprompted_note(control: ControlMessage) -> String {
     match control {
-        ControlMessage::Refused { reason } => reason,
+        ControlMessage::Refused { reason, .. } => reason,
         other => format!("`{}`, which no call was waiting for", control_name(&other)),
     }
 }

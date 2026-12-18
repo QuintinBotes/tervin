@@ -321,6 +321,14 @@ interface RunState {
 const runs = new Map<string, RunState>();
 
 /**
+ * Whose busy state and cooldown a match is: a project trigger's id is its place in a file,
+ * which every project's first trigger shares, so the project is part of it (#491).
+ */
+function triggerKey(fired: api.TriggerFired): string {
+  return `${fired.project ?? ""}\u0000${fired.triggerId}`;
+}
+
+/**
  * Panes with a trigger's command in flight.
  *
  * `busy` answers the same question for the runs a *person* started, from the store's
@@ -367,12 +375,13 @@ export function runTriggerCommands(
   // be the silence this whole branch exists to avoid.
   if (fired.run.length === 0 && !fired.withheld) return { kind: "nothing_to_run" };
 
-  const state = runs.get(fired.triggerId) ?? {
+  const key = triggerKey(fired);
+  const state = runs.get(key) ?? {
     busy: null,
     quietUntil: 0,
     saidHold: null,
   };
-  runs.set(fired.triggerId, state);
+  runs.set(key, state);
 
   /** One sentence per reason, however many lines matched while it held. */
   const sayOnce = (reason: TriggerHold, sentence: string): void => {
@@ -585,6 +594,9 @@ async function waitForPrompt(
       // trigger naming `run` once, which is the ordinary case, is a one-step sequence.
       steps: fired.run.map((command) => ({ name: null, command })),
       trigger: fired.triggerName,
+      // Handed back with each write, so the host refuses one this match may no longer
+      // ask for: consent withdrawn, or the trigger changed, while it waited (#470, #471).
+      triggerMatch: fired.match,
     },
     {
       ...ports.steps(),
@@ -801,12 +813,13 @@ export function startTriggerThreads(
   // sentences would be that answer said twice.
   if (fired.startThread.length === 0) return { kind: "nothing_to_start" };
 
-  const state = threadStarts.get(fired.triggerId) ?? {
+  const key = triggerKey(fired);
+  const state = threadStarts.get(key) ?? {
     waiting: new Set<string>(),
     quietUntil: 0,
     said: new Set<TriggerThreadRefusal>(),
   };
-  threadStarts.set(fired.triggerId, state);
+  threadStarts.set(key, state);
 
   /** One sentence per reason, however many lines matched while it held. */
   const sayOnce = (reason: TriggerThreadRefusal, sentence: string): void => {
@@ -872,7 +885,12 @@ export function startTriggerThreads(
   state.waiting.add(blockId);
   state.said.clear();
 
-  const done = waitAndStart(fired, blockId, attaching, ports).finally(() => {
+  // From the moment a launch is asked for as well: a launch takes seconds, and a match in
+  // another pane meanwhile started a second Thread (#535).
+  const launching = () => {
+    state.quietUntil = ports.now() + TRIGGER_THREAD_COOLDOWN_MS;
+  };
+  const done = waitAndStart(fired, blockId, attaching, ports, launching).finally(() => {
     // Released whichever way it went. A guard that stays set is a trigger that appears
     // to have been switched off, with nothing on screen saying so.
     state.waiting.delete(blockId);
@@ -898,6 +916,7 @@ async function waitAndStart(
   blockId: string,
   actions: api.TriggerThreadStart[],
   ports: TriggerThreadPorts,
+  launching: () => void,
 ): Promise<TriggerThreadResult[]> {
   const waited = await awaitBlock(blockId, ports, TRIGGER_BLOCK_WAIT_MS);
   if (waited.kind !== "finished") {
@@ -928,6 +947,7 @@ async function waitAndStart(
   }
 
   const attachment = capOutput(output);
+  launching();
   const results: TriggerThreadResult[] = [];
   for (const action of actions) {
     results.push(await startOne(fired, action, block, attachment, ports));
@@ -1012,6 +1032,8 @@ async function startOne(
         },
       ],
       task_title: title,
+      // So the host refuses a Thread this match may no longer ask for (#470).
+      trigger_match: fired.match,
       // Absent — a checkout of this Thread's own. An agent nobody asked for must not be
       // editing the files the person at the keyboard is looking at, and this is the one
       // Thread in the product that starts without anyone watching.
@@ -1573,4 +1595,38 @@ export function recordTriggerFire(fired: api.TriggerFired, ports: TriggerFirePor
   lastRecorded.set(fired.triggerId, at);
   ports.record(fired.triggerId, at);
   return true;
+}
+
+/**
+ * This window's edits, from the list it read (`before`) to the one on screen (`draft`), laid
+ * over the list another window stored since (`theirs`) (#494).
+ *
+ * By id, so a list naming one twice cannot come of it: a trigger removed here goes, one changed
+ * here takes the fields changed here over theirs (back in whole, if the other deleted it), one
+ * added here is appended, and every other is theirs, in their order. By field, so renaming a
+ * trigger here does not switch back on one the other window switched off.
+ */
+export function layOver(
+  before: api.Trigger[],
+  draft: api.Trigger[],
+  theirs: api.Trigger[],
+): api.Trigger[] {
+  const was = new Map(before.map((t) => [t.id, JSON.stringify(t)]));
+  const kept = new Set(draft.map((t) => t.id));
+  const mine = new Map(
+    draft.filter((t) => was.get(t.id) !== JSON.stringify(t)).map((t) => [t.id, t]),
+  );
+  const read = new Map(before.map((t) => [t.id, t]));
+  const changed = (t: api.Trigger): api.Trigger => {
+    const edit = mine.get(t.id);
+    const old = read.get(t.id);
+    if (!edit || !old) return edit ?? t;
+    const fields = (Object.keys(edit) as (keyof api.Trigger)[]).filter(
+      (k) => JSON.stringify(edit[k]) !== JSON.stringify(old[k]),
+    );
+    return { ...t, ...Object.fromEntries(fields.map((k) => [k, edit[k]])) };
+  };
+  const out = theirs.filter((t) => kept.has(t.id) || !was.has(t.id)).map(changed);
+  const placed = new Set(out.map((t) => t.id));
+  return [...out, ...[...mine.values()].filter((t) => !placed.has(t.id))];
 }

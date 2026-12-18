@@ -1,0 +1,32 @@
+You are reviewing, read-only, one design in the repository in the current directory, a second
+time. Change no file. Tervin is a terminal workspace the owner builds for their own machine, and
+the owner wrote this feature. This is a design and correctness review before any code is written.
+The code is the head of branch wave-4-002-routing; every line cited is its line.
+
+Read CLAUDE.md, then specs/002-agent-routing/reviews/ipc-round1.md (your first verdict: NO-GO,
+with P1s on Q1, Q4, Q6 and P2s on Q2, Q3, Q7), then specs/002-agent-routing/plan.md, sections
+"Narrowed from the spec" (N1 to N5), "Protected surfaces" part B, and the table "Changed after
+round 1". The brief of round 1 is docs/superpowers/plans/2026-11-19-002-review-brief-ipc.txt and
+still describes the purpose and the safeguards: the window draws the host's decision and chooses
+nothing itself; an unavailable pick stops with its own sentence and nothing is substituted; a
+cloned repository's .tervin/routing.toml takes effect only after consent to the directory's digest,
+can only add rules, and can choose no binary, environment or permission mode; a rating never
+changes a rule; the sentence never claims one agent is better.
+
+Already changed in code since round 1 (read them): crates/agent-runtime/src/routing.rs (plain();
+a keyword named by its words; a category as the rule spells it; another profile of the default
+runtime keeps rule "default") and crates/agent-runtime/src/profile.rs (routing_problem: duplicate
+ids, non-plain words, a profile id where a runtime id belongs). Still design only: plan.md B1 to B5
+(first profile per id as candidates; the routing digest retained on the PreparedLaunch and checked
+in attempt_launch, crates/tervin-app/src/work.rs:4482-; the sentence drawn only while the preview
+is current, ui/src/components/LaunchModal.tsx:140 and :317-321; the repository file's rules on the
+consent listing; AgentsOverview unchanged).
+
+For each round-1 finding (IPC Q1, Q2, Q3, Q4, Q6, and the three cases under Q7), answer CLOSED or
+OPEN, with a concrete input wherever it is OPEN. Then list anything new in part B that is wrong,
+including in the two code files named above.
+
+Severity: P1 (a broken safeguard above, or a launch of something the person was not shown, with a
+concrete input), P2 (a wrong selection, sentence, refusal or row, with a concrete input), P3
+(anything else, non-blocking). Only a P1 or P2 with a concrete input blocks. End with one line:
+GO or NO-GO.

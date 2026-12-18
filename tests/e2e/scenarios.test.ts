@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   beginScenarioLedger,
   recordScenario,
@@ -21,9 +21,17 @@ import {
   whyThisRunProvesNothing,
 } from "./scenarios";
 
-/** A ledger path in a directory that goes away with the machine, not with this file. */
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** A ledger path in a directory removed after the case that asked for it (#400). */
 function ledgerPath(name: string): string {
-  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), `tervin-ledger-${name}-`)), "scenarios.log");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-ledger-${name}-`));
+  scratch.push(dir);
+  return path.join(dir, "scenarios.log");
 }
 
 describe("The scenario ledger", () => {

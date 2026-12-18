@@ -1,0 +1,42 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; the owner wrote this feature. Its
+first rule is that it never claims a capability it does not have, and a second rule here is that
+nothing a person did not attach leaves the machine. Read CLAUDE.md first.
+
+This is round 3, the last, of a design and correctness review of specification 017, checkpoints:
+when a command an agent ran finishes inside the git worktree Tervin cut for that agent's Thread,
+Tervin records the worktree's files as a commit, so the Runs view can show what each command left
+behind. The safeguard under review is that this record never changes anything in the person's
+repository or worktree, runs no program the person's or the project's configuration names, stays
+on the machine, is bounded, and leaves with the worktree.
+
+Rounds 1 and 2 are recorded verbatim in specs/017-checkpoints/review-round1.md and
+review-round2.md; both returned NO-GO for the writer, retention, trigger and read, and found ways
+for a write into the person's repository to reach something the person owns. Round 2 closed the
+symbolic-ref P1, and that fix is built. specs/017-checkpoints/review-gate.md is rewritten for this
+round under the rule for a review that does not converge: it takes features out rather than adding
+guards. The main change: checkpoints are no longer written into the project's repository at all,
+but into a bare repository Tervin owns per Thread under its data directory, with every git child in
+a cleared environment that reads no system or global configuration. Four things are taken out and
+listed with the finding that took each out. Read the gate's sections A to D, "Taken out" and the
+author's list; the observations in A were made on git 2.54.0 on this machine and you may repeat
+them with read-only commands.
+
+Check the design against the code it changes or hooks into: crates/git-service/src/checkpoint.rs
+and run_bounded in crates/git-service/src/lib.rs (to be replaced), remove_thread_worktree in
+crates/tervin-app/src/work.rs, apply and finish in crates/tervin-app/src/agent_blocks.rs and the two
+callers of apply in crates/tervin-app/src/commands.rs, AppState.worktrees in
+crates/tervin-app/src/state.rs, get_block in crates/block-engine/src/store.rs, and data_dir and
+worktrees_dir in crates/tervin-core/src/paths.rs.
+
+Questions: the gate's five, answered HOLDS or DOES NOT HOLD, each DOES NOT HOLD with a concrete
+input. Then, for every round 2 finding, say whether the new design makes it CLOSED (including
+closed by removal of what it concerned) or leaves it OPEN with a concrete input against the new
+design.
+
+Severity: a P1 or P2 needs a concrete input (a repository state, an inherited environment, an order
+of events, or an IPC call) and what Tervin would then do or claim. Only a P1 or P2 with a concrete
+input blocks GO; anything else is a non-blocking P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for building A, B, C
+and D as written, and for a NO-GO exactly what must change first.

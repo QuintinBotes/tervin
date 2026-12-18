@@ -1,0 +1,20 @@
+[
+  {
+    "name": "awesome-gamedev-agent-skills",
+    "source": "github",
+    "repo": "gamedev-skills/awesome-gamedev-agent-skills",
+    "installLocation": "/Users/dev/.claude/plugins/marketplaces/awesome-gamedev-agent-skills"
+  },
+  {
+    "name": "my-stack",
+    "source": "directory",
+    "path": "/Users/dev/claude-stack",
+    "installLocation": "/Users/dev/claude-stack"
+  },
+  {
+    "name": "quintinbotes",
+    "source": "github",
+    "repo": "QuintinBotes/claude-plugins",
+    "installLocation": "/Users/dev/.claude/plugins/marketplaces/quintinbotes"
+  }
+]

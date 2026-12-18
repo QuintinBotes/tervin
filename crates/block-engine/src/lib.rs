@@ -38,14 +38,18 @@ pub mod nested;
 pub mod notebook;
 pub mod parse;
 pub mod query;
+pub mod routing_file;
 pub mod run;
 pub mod saved;
+pub mod sidecar_file;
+pub mod spec_file;
+pub mod speckit;
 pub mod store;
 pub mod trigger;
 pub mod workflow;
 pub mod workspace_dir;
 
-pub use builder::{BlockBuilder, BlockEvent, PaneIntegration};
+pub use builder::{sweep_spills, BlockBuilder, BlockEvent, MissingMark, PaneIntegration};
 pub use model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic,
     ParsedOutput, PathHit, RecentDir, TestSummary,
@@ -54,19 +58,22 @@ pub use nested::{NestedEnvironment, NestedKind};
 // Only the document itself: `Cell`, `Segment` and `RunRef` are words with other meanings
 // in a terminal, and `notebook::Cell` at a call site says which one is meant.
 pub use notebook::Notebook;
-pub use query::{BlockFilter, BlockSummary, SortOrder};
+pub use query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
 pub use run::{verify, Actor, Gate, Outcome, Run, SealedRun, Verification, GENESIS};
 pub use saved::{Parameter, SavedCommand};
+pub use spec_file::{Frontmatter, ParsedSpec, Question, Requirement, SpecCriterion};
 pub use store::{
-    AuditRecord, FileAttribution, PromptFilter, PromptHit, Store, StoreError, UnclassifiedRuntime,
+    AuditRecord, FileAttribution, PromptFilter, PromptHit, RecordedSetting, Store, StoreError,
+    UnclassifiedRuntime,
 };
 pub use trigger::{
-    CompiledTriggers, Fired, Trigger, TriggerAction, TriggerHit, TriggerProblem, TriggerScanner,
-    TriggerSource, TriggerTrouble,
+    CompiledTriggers, Fired, ProjectRead, Trigger, TriggerAction, TriggerHit, TriggerProblem,
+    TriggerScanner, TriggerSource, TriggerTrouble,
 };
 pub use workflow::{Step, Workflow, WorkflowError, WorkflowParameter};
 pub use workspace_dir::{
-    Document, FileCommand, FileThreadStart, FileTrigger, Found, Member, Problem, Trouble, Workspace,
+    Dockerfile, Document, FileCommand, FileThreadStart, FileTrigger, Found, Member, Problem,
+    Trouble, Workspace,
 };
 
 #[cfg(test)]
@@ -525,12 +532,42 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_set_back_does_not_list_a_decision_below_the_one_it_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        let store = Store::open(&path).unwrap();
+        let decide = |verdict| {
+            store
+                .append_audit(
+                    None,
+                    "tervin",
+                    "rm -rf build",
+                    "decided",
+                    Some(verdict),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+        };
+        decide("held");
+        // The same as the clock having been set back between the two.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE audit SET ts = '2999-01-01T00:00:00.000Z'", [])
+            .unwrap();
+        decide("denied");
+
+        let records = store.recent_audit(10).unwrap();
+        assert_eq!(records[0].decision.as_deref(), Some("denied"));
+    }
+
+    #[test]
     fn a_decision_with_no_thread_is_reachable_by_the_id_of_the_row_it_was_written_to() {
-        // The key `gate_for` has no way to offer. A trigger's command and a
-        // `send-text --submit` are gated by the same arbiter and write the same pair with
-        // `thread_id` NULL, so every ledger Run for either said `ungated` — *no rule asked
-        // about this* — beside a decision sitting in this table. The id is what the
-        // dispatcher keeps and what reaches it.
+        // A trigger's command and a `send-text --submit` are gated by the same arbiter and
+        // write the same pair with `thread_id` NULL. The id is what the dispatcher keeps
+        // and what reaches the decision.
         let store = Store::open_in_memory().unwrap();
         let allowed = store
             .append_audit(
@@ -615,11 +652,9 @@ mod tests {
     }
 
     #[test]
-    fn a_held_row_is_not_a_decision_whichever_key_finds_it() {
+    fn a_held_row_is_not_a_decision() {
         // `held` is written on the way *into* a wait and the wait's outcome is a later
-        // row. Asserted through both lookups because they share one reading of the word,
-        // and a build that gave them two would report a decision that had not been taken
-        // through whichever of them was wrong.
+        // row, so reading it as one would report a decision that had not been taken.
         let store = Store::open_in_memory().unwrap();
         let thread = tervin_core::ThreadId::new();
         let held = store
@@ -636,7 +671,6 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(store.gate_for(&thread, "rm -rf /").unwrap(), None);
         assert_eq!(store.gate_of_decision(&held).unwrap(), None);
     }
 

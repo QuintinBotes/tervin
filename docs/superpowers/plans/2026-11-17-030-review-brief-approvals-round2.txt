@@ -1,0 +1,84 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace whose Rules engine answers the permission requests coding agents
+send). Change no file and run nothing that starts an agent. This is round 2 of at most three for
+this surface; the owner and the coordinating session agreed that cap on 2026-11-17.
+
+Read CLAUDE.md first, then SECURITY.md ("The permission gates, precisely" and "Driving Tervin from
+outside it"), then specs/030-steer-routines-remote/reviews/approvals-review-round1.md, which is
+round 1's answer verbatim. Then specs/030-steer-routines-remote/: plan.md ("Protected surfaces:
+exactly what changes" part A, which ends with a table mapping each round 1 finding to where it is
+met; "What crosses the machine's edge" items 1 to 5; "Decisions"; "Deferred" D1 and D2),
+contracts/ctl-approvals.md (rewritten deny-only), data-model.md ("Capabilities.channel_relay",
+"Socket approval row", "Socket denial"), research.md R8 and R9, and tasks.md Phase 5.
+
+The code part A will change is unchanged since round 1 and is in crates/tervin-app/src/commands.rs
+(resolve_request, rules_resolve, answer_from_banner, confirm_high_risk, ONCE_ONLY),
+crates/tervin-app/src/ctl.rs (CtlDeps, for_state, handle, the client),
+crates/tervin-app/src/cli.rs (CTL), crates/tervin-app/src/disclosure.rs,
+crates/rules-engine/src/policy.rs (ActionContext::external, pending_requests, resolve and its
+default deny reason, ApprovalRequest.thread_id) and crates/tervin-app/src/macos.rs (the menu bar
+answer). Nothing of T033 to T040 is built.
+
+What changed since round 1, and why:
+- Part A was NO-GO for two P2s. Both are met as round 1 worded them: the socket's deny-only
+  closure builds the denial's reason itself, "Refused by external tool “<tool>” over Tervin's
+  control socket.", so the waiting agent and the audit `decided` row never read "Denied by the
+  user."; and each listed request carries a nullable `thread_id`.
+- The P3s are met or narrowed: the contract is deny-only with no digest; the resolved event fires
+  for a denial only, with `via: null` from every other producer; the toast drops "Recorded in the
+  audit" (Deferred D1); the tool name is documented as a self-reported label rather than
+  sanitised (D2); the edge list states what of a listed request is on disk and what is live
+  control state, that the action text can already carry file contents or environment values,
+  that a relay could approve as well as deny, and the help probe.
+- The relay probe was GO for the probe and the reason display only. The coordinating session then
+  moved the field (its answer to Q7): the relay's absence is `Capabilities.channel_relay`, not
+  `LaunchOptions.channel_relay`, because a capability row is where Tervin states what it cannot
+  do. It is built on this branch (T041, T042) in commit e7834b1f: crates/tervin-core/src/capability.rs
+  (the field, unknown(), generic_terminal(), entries()), crates/agent-runtime/src/claude/mod.rs
+  (HELP_PROBE, HELP_PROBE_BYTES, RELAY_NOT_PASSED, read_help, relay_from_help, the `relay` field,
+  discover, capabilities), the declarations in acp/mod.rs, codex/runtime.rs, local/mod.rs and
+  muse/mod.rs, crates/tervin-app/tests/capability_surface.rs, ui/src/lib/api.ts, and the line drawn
+  under each adapter row in ui/src/surfaces/settings/agents.tsx (BridgeSection). The level is
+  `Unsupported` in every case, because nothing passes `--channels` (T043); `Partial` for a help
+  that lists the flag was withdrawn.
+
+Answer each question with what you found, citing file:line, and say plainly when something cannot
+be settled from the text or the code.
+
+1. Round 1's findings. For each one below, answer CLOSED (the plan or the built code meets it, and
+   where) or OPEN (what is still missing):
+   A1.1  P2  the socket denial's reason names a person ("Denied by the user.").
+   A1.2  P3  tool names keep control and bidirectional characters (visual spoofing).
+   A1.3  P3  `actor: &str` could be empty from a future Rust caller.
+   A2.1  P3  the contract still describes grants conditionally and an "approved" reply.
+   A3.1  P3  "already on disk" explains the action text, not the id, membership or deadline.
+   A3.2  P2  no `thread_id`, so two Threads holding the same command cannot be told apart.
+   A4.1  P3  cross-Thread denial is a real authority, and 040 does not tie a caller to a Thread.
+   A5.1  P3  emit the socket attribution for an actual denial only; `via: null` elsewhere.
+   A5.2  P3  "Recorded in the audit" is stronger than the audit write, whose error is discarded.
+   A6.1  P3  bound the probe's execution and output, cache the observation, and tell a failed or
+             unread help apart from an observed absence of the flag.
+   A7.1  P3  the help probe is missing from the edge inventory.
+   A7.2  P3  "no file contents or environment" should mean no additional read of them.
+   A7.3  P3  a channel relay could approve as well as deny.
+2. The denial reason (plan A.3, contracts/ctl-approvals.md). Trace a socket `deny` through the
+   closure, resolve_request and RulesEngine::resolve to the reason the agent receives and the
+   audit row's `reason`. Is there any path, the once-only refusal and confirm_high_risk included,
+   on which a socket caller's denial is recorded or delivered with a reason naming a person, or
+   with no reason?
+3. `thread_id` in the listed row (plan A.2, data-model.md). Does serving it, with the other
+   fields, disclose anything beyond the ids `list-threads` already serves?
+4. The relay as built (plan A.5, research R9). Is `read_help` bounded in time and in bytes in
+   every case, including a binary that writes past the bound or never exits, and is its child
+   always reaped or killed? Can any input produce a reason saying the binary lists no
+   `--channels` without a successful, complete read? Do `capabilities()` and `discover()` agree
+   between two discoveries, and does a later unread discovery replace an earlier reading? Does any
+   declared set make `channel_relay` usable? Does the Bridge line draw anything the adapter did
+   not write? Is moving the field from LaunchOptions to Capabilities sound, and does it touch any
+   protected surface CLAUDE.md names?
+5. Anything else in part A as amended that would let a socket caller grant, or let a denial be
+   attributed to someone other than the tool that sent it.
+
+Rank findings P1 to P3. A new P1 or P2 must give a concrete input: the request, the sequence of
+calls or the bytes, and what happens. Everything without one is P3. End with GO or NO-GO for
+starting code on part A (T033 to T040), and separately say whether T041 and T042 as built stand.

@@ -11,7 +11,7 @@ it describes the tree rather than a plan.
 
 The review priced this gap as "every capability must be first-party forever; triggers are
 data, not extensibility." The first half needs a more precise sentence, because behaviour
-already arrives from outside the binary along four routes:
+already arrives from outside the binary along five routes:
 
 - **Triggers**: a regex over every line a pane produces, whose
   actions are rows of data — notify, capture to the Block, run a command, start a Thread;
@@ -31,9 +31,9 @@ already arrives from outside the binary along four routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is four
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is thirty-one
   verbs over a local socket, off by default, and off means there is no socket. A fill
-  never runs; `--submit` is evaluated by the real Rules engine as `external tool
+  sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
   bytes were never written. The AppleScript dictionary is two commands (`new tab`, and
   `run workflow`, which asks for a consented sequence and whose reply claims asking and
@@ -41,6 +41,39 @@ already arrives from outside the binary along four routes:
   with no `do script` verb. Both commands are behind that same switch and write that
   same audit; the properties answer either way, because they disclose facts a process
   running as you can already read and cannot act on anything.
+  `send-key` (#556) promises a closed list of named keys, each rated by Tervin Rules from
+  what it does rather than from the caller's word: a key that only stops is let through,
+  `enter` and `ctrl-d` are put to the person, and nothing outside the list is sent.
+  `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and `rename-tab` (#557)
+  are six verbs, and `group-tab`, `collapse-group` and `expand-group` (#572) three more, each rated
+  and audited as itself; the promise of the two closes is that one
+  ending something Tervin saw running, or could not see into, is refused unless a rule the
+  person wrote allows it. `notify` (#558) promises one path with a program's OSC 777: the
+  person's notification switches decide it, and its title is Tervin's frame around the tool's
+  self-reported name. `set-status` (spec 040 T017) promises that a pane's header line from
+  outside is drawn under the tool's name and changes no Thread. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
+  on the person's attach from that pane's menu, one read each time, never the scrollback.
+  `launch-task` (spec 040 T020) promises that an agent is started from outside only where a rule
+  the person wrote allows exactly that request (`match: control`), never by default policy and
+  never by putting it to the person, through the one launch path the Launch dialog uses, with
+  the Run naming the external tool. `browser-act` (spec 044 T013) promises that an agent acts
+  in a preview only inside the session the person granted its Thread, as the holder of that
+  Thread's token, each action decided by Tervin Rules and recorded before the preview is told,
+  with typing and an address it gives always put to the person; it opens, grants and extends no
+  session. `browser-read` (spec 034 US3) promises that an agent reads a preview only what the
+  person attached in the main window, once, taken when it asked and handed only to the Thread
+  that asked if the page still shows that document; no rule, grant or `ctl` verb attaches it for
+  them. `split-pane` is not built (spec 051 Q7).
+- **Sidecars** (spec 041): a program a project's `.tervin/sidecars.toml` names, which Tervin
+  starts only on the person's press, after they consented to the digest of the directory's
+  bytes and to the SHA-256 of every file in the repository the command line names, after
+  Tervin Rules allowed the command line, and only while external control is on. The bar is
+  unchanged: it speaks over the same socket as any caller, its nonce makes it attributable
+  as `sidecar “<name>”` rather than self-reported, and what it shows is a closed vocabulary
+  (`contribute`: a status, badges, rows, a flat form; `read-form`) that Tervin draws with its
+  own components under the name it gave the nonce. That vocabulary is not a stable surface
+  (owner decision, 2026-12-10), so the first condition for calling this an extension point a
+  third party can build on is unmet: a sidecar written today may need changing tomorrow.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
@@ -118,11 +151,33 @@ is which is the point of this page:
   than routed around. It meets all four conditions: the surface is a published protocol
   Tervin does not own — which is the first condition met better than this page imagined,
   since the stability promise is somebody else's — it runs out of process, it draws no
-  chrome, and every answer is attributed in the Ledger as an external actor. It is
-  read-only, which is what keeps it on one side of the gate: nothing to classify and no
+  chrome, and every answer is attributed in the Ledger as an external actor. It reads,
+  and proposes one thing a person decides (below), which is what keeps it on one side of the gate: nothing to classify and no
   route to a shell. **A gated action over MCP has not cleared this bar and is a separate
   argument**, and the shape it has to take is the growth path below: one verb at a time,
   each a permanent promise.
+
+**A verb once declined, and how it was built.** `read-screen --pane <id>` (spec 040 US3) was
+declined while a pane's visible text was only command output: `Wider::CommandOutput` is
+`NOT_BUILT` in `disclosure.rs`, and CLAUDE.md forbids a path that sends what the person did not
+attach. The owner decided on 2026-12-10 (040 T028) that the person attaching that pane, once each
+time, is the attach, so it is built that way and no other: `Wider::Screen` is `per attach`, the
+attach is a row in the pane's own menu, one attach serves one read within five minutes, and the
+scrollback is still not served.
+
+**Acting MCP tools recorded here: `tervin_memory_append`.** Spec 040 FR-010: a tool that acts is
+named on this line, with its verb's argument against the four conditions above, before `tools/list`
+may serve it, and `tools_list_names_no_acting_tool_that_extensibility_md_does_not_record` in
+`mcp_server.rs` fails otherwise. Whether any other is wanted before spec 041's sidecars need one is
+the owner's open question (040 T030), and its default is none.
+
+`tervin_memory_append` (spec 014) is the one verb here that writes: it records a note an agent
+proposes about a project. It meets the four as the reading tools do, over the same protocol, out of
+process, drawing nothing, its call in the Ledger as an external actor's. The gate it stands at is a
+person rather than Rules, because what it does is ask: the row is `proposed`, no agent is shown it,
+and no verb approves one. A person reads every word in the window first, and what could hide from
+them is refused before there is a row. Most that a misbehaving client can do with it is fill twenty
+rows with text a person refuses.
 
 - **Extensibility keeps growing along the channels that keep the gate intact**: more data
   the gate can evaluate (`.tervin/`, triggers), more verbs on the socket — each added one

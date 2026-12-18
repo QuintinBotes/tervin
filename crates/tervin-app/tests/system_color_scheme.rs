@@ -21,6 +21,8 @@
 //! Nobody has toggled it by hand. The last test below is what keeps the one
 //! configuration change it depends on from being undone by accident.
 
+mod throwaway_home;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use terminal_core::{PtyConfig, PtyEvent};
@@ -52,7 +54,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// A pane with a real shell in it, and everything the terminal has said since it opened.
 struct Pane {
     /// Held for the test's lifetime: dropping it removes the temporary config directory.
-    _home: tempfile::TempDir,
+    _home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     pane_id: PaneId,
     /// Every byte the PTY has produced, in order.
@@ -62,7 +64,7 @@ struct Pane {
 impl Pane {
     /// Open a pane running `script` under `/bin/sh`, wired the way `pty_spawn` wires one.
     fn open(script: &str) -> Self {
-        let home = tempfile::tempdir().expect("could not make a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
 
         let state = AppState::new().expect("could not build application state");

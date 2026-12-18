@@ -45,10 +45,8 @@ let stored: { key: string; value: string }[];
 const ports = () =>
   livePorts({
     observe: () => readiness,
-    bracketedPaste: () => true,
-    submit: (_paneId, text) => {
-      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text));
-    },
+    submit: (_paneId, text, origin) =>
+      api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin),
     backendId: () => BACKEND_PANE,
   });
 
@@ -103,7 +101,8 @@ function finishBlock(command: string, exitCode: number): void {
     cwd: ROOT,
     host: "local",
     project: "tervin",
-    started_at: "2026-08-17T09:30:00.000Z",
+    // Now, after the step was written: a Block that started before it is not the step (#534).
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: exitCode,
     status: exitCode === 0 ? "succeeded" : "failed",

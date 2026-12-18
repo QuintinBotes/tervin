@@ -112,14 +112,18 @@ async function output(cwd: string, text: string, until?: () => boolean): Promise
 }
 
 /**
- * Either mark a bell can leave: the ringing pane's border, or its tab's dot.
+ * Either mark a bell can leave: the ringing pane's border, or its tab's marker.
  *
  * Read from the document rather than from the store, because these are what the
  * assertions read. A signal taken from the store could be true a render before the DOM
  * agreed, and the wait would end one flush too early.
  */
 function bellShowing(): boolean {
-  return document.querySelector('.terminal-surface[data-bell], [role="tab"] .dot-amber') !== null;
+  return (
+    document.querySelector(
+      '.terminal-surface[data-bell], [role="tab"] [data-tab-activity].tone-amber',
+    ) !== null
+  );
 }
 
 /**
@@ -169,9 +173,16 @@ function markedSurfaces(container: HTMLElement): Element[] {
   return [...container.querySelectorAll(".terminal-surface[data-bell]")];
 }
 
-/** The tab whose strip entry is showing the attention marker, if any. */
+/**
+ * The tab whose strip entry is showing the attention marker, if any.
+ *
+ * The marker is a bracketed glyph rather than a coloured dot since the v3 design pass —
+ * colour as the only statement of a state is on the instant-reject list, and a 5px dot
+ * was exactly that. So the query is the amber tone on the marker's own slot, and the
+ * shape is asserted where the vocabulary is, in `app.zones.dom.test.tsx`.
+ */
 function markedTabs(container: HTMLElement): Element[] {
-  return [...container.querySelectorAll('[role="tab"] .dot-amber')];
+  return [...container.querySelectorAll('[role="tab"] [data-tab-activity].tone-amber')];
 }
 
 beforeAll(() => {
@@ -244,7 +255,7 @@ describe("a bell in a pane that is not the focused one", () => {
 
     expect(markedTabs(container)).toHaveLength(1);
     expect(markedTabs(container)[0]!.getAttribute("title")).toBe(
-      "A pane in this tab rang the bell",
+      "A pane in this tab rang the bell or sent a notification",
     );
     // Marked on the pane that rang, and only that one.
     const belled = Object.values(useWorkspace.getState().panes).filter((p) => p.bell);

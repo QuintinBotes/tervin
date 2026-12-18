@@ -122,6 +122,7 @@ beforeEach(() => {
       permissions: {} as api.PermissionState,
       placement: {
         kind: "isolated",
+        tier: "worktree" as const,
         worktree: {
           path: "/proj/.tervin/worktrees/thr",
           cwd: "/proj/.tervin/worktrees/thr",
@@ -166,6 +167,8 @@ function fired(over: Partial<api.TriggerFired> = {}): api.TriggerFired {
     run: [],
     startThread: [{ prompt: "This build failed. Find the cause.", attachOutput: true }],
     withheld: null,
+    match: null,
+    project: null,
     ...over,
   };
 }
@@ -207,12 +210,26 @@ const attachments = (request: api.ThreadStartRequest) =>
   (request.attachments ?? []) as Record<string, unknown>[];
 
 describe("a trigger that asks to start a Thread with the output attached", () => {
+  it("another_projects_trigger_at_the_same_place_is_not_held_back_by_this_one", async () => {
+    // #491.
+    const here = { triggerId: "project:triggers.toml#0", project: "a" };
+    const outcome = startTriggerThreads(fired(here), ports());
+    if (outcome.kind !== "waiting") throw new Error(`expected a wait, got ${outcome.kind}`);
+    await settle();
+    finishBlock();
+    await outcome.done;
+
+    expect(startTriggerThreads(fired(here), ports())).toMatchObject({ reason: "cooling" });
+    const there = startTriggerThreads(fired({ ...here, project: "b" }), ports());
+    expect(there.kind).toBe("waiting");
+  });
+
   it("a_failing_command_becomes_a_thread_carrying_that_block_s_own_output", async () => {
     // Somebody is reading a Thread while this happens, which is the case the store's
     // selection rule has to survive.
     useWorkspace.setState({ activeThreadId: "thr_the_user_is_reading" });
 
-    const outcome = startTriggerThreads(fired(), ports());
+    const outcome = startTriggerThreads(fired({ match: 3 }), ports());
     if (outcome.kind !== "waiting") throw new Error(`expected a wait, got ${outcome.kind}`);
     expect(outcome.blockId).toBe(BLOCK);
     await settle();
@@ -244,6 +261,8 @@ describe("a trigger that asks to start a Thread with the output attached", () =>
     // Absent, which means a checkout of the Thread's own: an agent nobody asked for
     // must not be editing the files the person at the keyboard is looking at.
     expect(request.share_worktree).toBeUndefined();
+    // So the host can refuse it, if the trigger was taken back while this waited.
+    expect(request.trigger_match).toBe(3);
 
     // Findable rather than only started, and named for the trigger that started it: a
     // Thread that appeared without anyone asking has to be accountable in the Deck.
@@ -339,6 +358,29 @@ describe("a trigger that asks to start a Thread with the output attached", () =>
     expect(requests).toHaveLength(2);
     expect(attachments(requests[0]!)[0]!.block_id).toBe(BLOCK);
     expect(attachments(requests[1]!)[0]!.block_id).toBe("block_cargo_build");
+  });
+
+  it("does_not_start_a_second_thread_while_the_first_one_is_launching", async () => {
+    // #535: the cooldown starts as the launch is asked for, and not only once it ends.
+    let launched!: () => void;
+    vi.mocked(api.threadStart).mockImplementationOnce(async (request) => {
+      requests.push(request);
+      await new Promise<void>((resolve) => (launched = resolve));
+      throw new Error("never mind");
+    });
+    const first = startTriggerThreads(fired(), ports());
+    if (first.kind !== "waiting") throw new Error(`expected a wait, got ${first.kind}`);
+    await settle();
+    finishBlock();
+    await settle();
+    expect(requests).toHaveLength(1);
+
+    expect(
+      startTriggerThreads(fired({ paneId: "backend_other", blockId: "block_2" }), ports()),
+    ).toEqual({ kind: "refused", reason: "cooling" });
+    launched();
+    await first.done;
+    expect(requests).toHaveLength(1);
   });
 
   it("does_not_start_another_thread_within_a_minute_of_the_last_one", async () => {

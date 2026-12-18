@@ -141,14 +141,14 @@ fn absorb(events: Vec<BlockEvent>, seen: &mut Seen, watch: &mut impl FnMut(&Bloc
         watch(&event);
         if let BlockEvent::TriggerFired {
             block_id,
-            trigger_name,
+            trigger,
             line,
             text,
             ..
         } = event
         {
             seen.fired.push(Fire {
-                trigger: trigger_name,
+                trigger: trigger.name.clone(),
                 block: block_id.map(|id| id.to_string()),
                 line,
                 text,
@@ -403,8 +403,7 @@ fn capture_run(store: &Store, triggers: &[Trigger], script: &str) -> Captured {
     let seen = drive(Arc::clone(&compiled), script, |event| match event {
         BlockEvent::TriggerFired {
             block_id,
-            trigger_id,
-            trigger_name,
+            trigger,
             line,
             text,
             ..
@@ -413,8 +412,8 @@ fn capture_run(store: &Store, triggers: &[Trigger], script: &str) -> Captured {
                 &compiled,
                 block_id.as_ref(),
                 *line,
-                trigger_id,
-                trigger_name,
+                &trigger.id,
+                &trigger.name,
                 text,
             );
         }

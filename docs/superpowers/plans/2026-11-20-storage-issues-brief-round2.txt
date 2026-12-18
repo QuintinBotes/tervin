@@ -1,0 +1,25 @@
+This is round 2 of a design and correctness review of a plan for changes to Tervin, a terminal workspace the owner builds and uses on their own machine. Tervin's CLAUDE.md asks for a written plan and a review before any change to the SQLite schema in block-engine, the rules engine's audit, or the IPC command surface in crates/tervin-app. No code for #162 or #300 has been written.
+
+Round 1's verdict is recorded verbatim in specs/fix-storage-and-stop-issues/review-round1.md: #162 NO-GO, #163 GO, #300 NO-GO. The plan has been revised: specs/fix-storage-and-stop-issues/plan.md in this worktree (branch fix-storage-and-stop-issues). Please read the plan in full; its last section, "Round 1 and what changed", maps each round 1 finding to the change made. The round 1 brief, with the list of code to read, is docs/superpowers/plans/2026-11-20-storage-issues-brief.txt.
+
+In short, what changed:
+- #162: the spill-directory sweep is gone; only `audit` rows age. A launch takes `before = now()` first, then probes whether another process has the workspace database open (the `-shm` dead-man-switch byte, after this process's own Store has opened the file, the descriptor never closed, any failure or a missing `-shm` meaning skip), then in one immediate transaction reads the retention setting and deletes `audit` rows older than `before - days`. It runs as its own background task with three distinguishable endings. The copy and tests that call the audit append-only or complete are listed.
+- #300: `storedOnly` keeps meaning "read back from the database" and is never cleared by finding a session. `setActiveThread` asks the registry for a stored row, so Graph's Open and node click are covered; `openStoredThread` asks on both paths and its fetch path keeps the row's provenance. The Deck's Kill and Pause and Agents' stop and Forget key on the registry's last answer (`info`) for a stored row.
+- #163: no change in direction; the account and the test's claim are narrowed as round 1 asked.
+
+Please answer:
+
+#162
+1. Does each round 1 finding on #162 have an answer that holds? Name any that does not, with the input that shows it.
+2. With `before` taken first, the setting read inside the delete's transaction, and the probe after this process's own open, can aging change the gate a Run is sealed with, or any other recorded answer, for any reader, process or route (including `history_set_retention`, a daemon-held pane, `tervin mcp`, an older build)?
+3. Is the probe as now specified correct, including the decision to probe after this process's own open and the handling of a missing `-shm` file and of failures?
+4. Is the copy inventory now complete, and does each new sentence hold when the window is zero, when the task is skipped, and when it fails?
+
+#300
+5. Does each round 1 finding on #300 have an answer that holds?
+6. With controls keyed on `info` for stored rows and `storedOnly` preserved, does every route to a held stored row (Agents, the Deck, Graph's Open and node click, prompt history, search, a link) end with End Thread and Kill offered while the registry holds the session, and without them after it is stopped? Does any control appear that does nothing, or any reader of `storedOnly` or `info` say something false (handoff targets, the `@Thread` picker, the Clear history count, the composer)?
+7. Does preserving provenance on `openStoredThread`'s fetch path change anything a caller depends on (`App.tsx`'s link route, `PromptHistory.tsx`, `UniversalSearch.tsx`, `store.ts`'s own caller)?
+
+Anything else in the plan that is incorrect.
+
+Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence that shows it; everything else is P3. Say which findings are pre-existing. End with GO or NO-GO for each of #162 and #300 separately, and say whether anything you found changes round 1's GO for #163.

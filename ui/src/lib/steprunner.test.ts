@@ -45,16 +45,6 @@ const BACKEND_PANE = "backend_steps";
 
 /** What the fixture pane can currently say about itself. Tests move it. */
 let readiness: PaneReadiness;
-/**
- * Whether the fixture pane's program has bracketed paste on.
- *
- * True by default because that is what every pane running zsh reports — ZLE turns the
- * mode on as it starts — and the interesting case is the one that does not. That the
- * value comes from xterm rather than from a variable is
- * `components/steprunner.pane.dom.test.tsx`; that a real shell then runs a framed paste
- * as one command is `crates/shell-integration/tests/real_shells.rs`.
- */
-let bracketedPaste: boolean;
 /** Every text the run put on the pane's prompt, decoded back from the bytes. */
 let writes: string[];
 /** What Tervin Rules answers, by command. Anything absent is allowed. */
@@ -69,13 +59,11 @@ let subscriptions: { event: string; handler: (payload: unknown) => void }[];
 const ports = (): StepPorts =>
   livePorts({
     observe: () => readiness,
-    bracketedPaste: () => bracketedPaste,
     // `writeToPane` in the product, which is this call with the pane's session id
     // looked up in a mounted terminal's registry. The boundary is the same one, which
     // is what makes "nothing was written" assertable here.
-    submit: (_paneId, text) => {
-      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text));
-    },
+    submit: (_paneId, text, origin, match) =>
+        api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin, match),
     backendId: () => BACKEND_PANE,
   });
 
@@ -85,7 +73,6 @@ beforeEach(() => {
   vi.useFakeTimers();
 
   readiness = { kind: "observed" };
-  bracketedPaste = true;
   writes = [];
   verdicts = new Map();
   pending = [];
@@ -166,12 +153,29 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 8; i++) await vi.advanceTimersByTimeAsync(0);
 }
 
+/** A Block starting, in the shape and on the event the host actually sends. */
+function startBlock(command: string): api.BlockSummary {
+  const block = summary(command, {});
+  for (const sub of [...subscriptions]) {
+    if (sub.event === "block://started") sub.handler(block);
+  }
+  return block;
+}
+
 /** A Block finishing, in the shape and on the event the host actually sends. */
 function finishBlock(
   command: string,
   over: Partial<api.BlockSummary> = {},
 ): api.BlockSummary {
-  const block: api.BlockSummary = {
+  const block = summary(command, over);
+  for (const sub of [...subscriptions]) {
+    if (sub.event === "block://finished") sub.handler(block);
+  }
+  return block;
+}
+
+function summary(command: string, over: Partial<api.BlockSummary>): api.BlockSummary {
+  return {
     id: `block_${command}`,
     pane_id: BACKEND_PANE,
     thread_id: null,
@@ -179,7 +183,8 @@ function finishBlock(
     cwd: "/proj",
     host: "local",
     project: "proj",
-    started_at: "2026-08-12T09:30:00.000Z",
+    // Now, which is after the step was written: one that started before it is not the step.
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: 0,
     status: "succeeded",
@@ -196,10 +201,6 @@ function finishBlock(
     preview: "",
     ...over,
   };
-  for (const sub of [...subscriptions]) {
-    if (sub.event === "block://finished") sub.handler(block);
-  }
-  return block;
 }
 
 /** A request the rules engine would raise for this command. */
@@ -389,59 +390,11 @@ describe("running a sequence of steps in a pane", () => {
     });
   });
 
-  it("a_two_line_step_is_submitted_as_one_command_rather_than_as_two", async () => {
-    // Warp's own `delete_local_and_remote_git_branch.yaml`, which `block-engine` keeps
-    // as one step because splitting on newlines would cut a heredoc in half. Written
-    // straight to the prompt, the newline in the middle is a second Return: the shell
-    // runs two commands, reports the first one back, and the run — which submitted both
-    // — would announce that a command it did not submit had finished in the pane.
-    const two = "git push -d origin spike\ngit branch -d spike";
-    const handle = startStepRun(
-      { name: "Delete branch", paneId: PANE, cwd: "/proj", steps: [step(two), step("git status")] },
-      ports(),
-    );
-    await settle();
-
-    // One write, framed the way a paste is, so the newline lands in the line editor's
-    // buffer rather than running what is in front of it.
-    expect(writes).toEqual([`\x1b[200~${two}\x1b[201~\r`]);
-
-    // zsh's spelling: `preexec` is handed the whole buffer.
-    finishBlock(two);
-    await settle();
-    expect(writes[1]).toBe("git status\r");
-
-    finishBlock("git status");
-    expect(await handle.outcome).toEqual({ kind: "completed" });
-  });
-
-  it("a_two_line_step_reported_by_its_first_line_is_still_this_runs_step", async () => {
-    // bash's spelling of the same submission. It has no preexec: the DEBUG trap fires on
-    // the first simple command in the buffer and `__tervin_executing` suppresses the
-    // rest, so one Return produces one Block named after the first line. Read as
-    // somebody else's command, the run would halt on its own step and say so.
-    const two = "cargo build\ncargo test";
-    const handle = startStepRun(
-      { name: "Build", paneId: PANE, cwd: "/proj", steps: [step(two)] },
-      ports(),
-    );
-    await settle();
-    expect(writes).toEqual([`\x1b[200~${two}\x1b[201~\r`]);
-
-    finishBlock("cargo build");
-    const outcome = await handle.outcome;
-
-    expect(outcome).toEqual({ kind: "completed" });
-    // And what the run recorded is what it submitted, not the half the shell named.
-    expect(useWorkspace.getState().stepRun?.done[0]?.command).toBe(two);
-  });
-
-  it("a_two_line_step_is_refused_where_the_pane_would_run_it_as_two", async () => {
-    // A program with bracketed paste off — a `docker exec … sh`, an old `ssh`, a REPL
-    // that never turned the mode on. The markers would be typed in as literal
-    // characters, and the newline would still be a Return, so there is nothing to
-    // degrade to: the sequence is refused whole, before its first step is submitted.
-    bracketedPaste = false;
+  it("a_two_line_step_is_refused_whole_before_anything_is_written", async () => {
+    // #223. A paste frame decided from xterm's mode bit reached a bash 3.2 vi-mode
+    // Readline as keys once a nested zsh had been killed with the mode still on, and the
+    // shell ran text nobody listed. No terminal-side signal says which editor will read
+    // the bytes, so a step of several lines is not sent at all, whatever the mode says.
     const two = "git push -d origin spike\ngit branch -d spike";
 
     const handle = startStepRun(
@@ -456,17 +409,30 @@ describe("running a sequence of steps in a pane", () => {
     expect(api.ptyWrite).not.toHaveBeenCalled();
     expect(outcome.kind).toBe("refused");
     const sentence = describeStepRun(useWorkspace.getState().stepRun!);
-    expect(sentence).toContain("step 2 of 2");
+    expect(sentence).toContain("Step 2 of 2");
     expect(sentence).toContain("2 command lines");
-    expect(sentence).toContain("bracketed paste");
   });
 
-  it("a_step_edited_into_two_lines_at_the_sheet_is_not_submitted_either", async () => {
-    // The one route by which a command the up-front check passed becomes several lines.
+  it("a_step_ending_in_one_newline_is_submitted_as_its_line_and_one_return", async () => {
+    // How a YAML block scalar ends. The newline is not written: unframed it would be a
+    // Return of its own, and the one after it would run whatever was typed next.
+    const handle = startStepRun(
+      { name: "Status", paneId: PANE, cwd: "/proj", steps: [step("git status\n")] },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual(["git status\r"]);
+
+    finishBlock("git status");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_step_edited_into_two_lines_is_refused_before_tervin_rules_is_asked_about_it", async () => {
     // Approving `git push` and running a two-line edit of it must not inherit either the
-    // approval or the "one command" this sequence promised.
-    bracketedPaste = false;
+    // approval or the "one command" this sequence promised, and must not raise a second
+    // question about text that will be refused whatever the answer.
     verdicts.set("git push", askAbout("git push", "req_push"));
+    verdicts.set("git fetch\ngit push", askAbout("git fetch\ngit push", "req_edit"));
 
     const handle = startStepRun(
       { name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] },
@@ -478,10 +444,112 @@ describe("running a sequence of steps in a pane", () => {
     const outcome = await handle.outcome;
 
     expect(api.ptyWrite).not.toHaveBeenCalled();
-    expect(outcome).toEqual({ kind: "not_one_line", at: 0, lines: 2 });
+    expect(api.rulesEvaluate).toHaveBeenCalledTimes(1);
+    expect(pending).toEqual([]);
+    expect(outcome.kind).toBe("not_decided");
     expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(
-      "would arrive as 2 separate commands",
+      "The edited command is 2 command lines",
     );
+  });
+
+  it("a_blank_step_is_refused_rather_than_running_what_is_typed_at_the_prompt", async () => {
+    // A notebook cell of three spaces: spaces and a Return run the draft at a bash prompt.
+    const handle = startStepRun(
+      { name: "Cell", paneId: PANE, cwd: "/proj", steps: [step("   ")] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("blank");
+  });
+
+  it("a_step_holding_a_character_it_does_not_draw_is_refused", async () => {
+    // Listed as `'reportfinal.txt'`; the shell would receive E2 80 8B between the words.
+    // A tab is a key (completion), and a no-break space is not the space a shell splits on.
+    for (const [command, named] of [
+      ["printf '%s\\n' 'report\u200bfinal.txt'", "U+200B"],
+      ["ls\t-la", "U+0009"],
+      ["rm -rf\u00a0build", "U+00A0"],
+      ["echo a\u2028echo b", "U+2028"],
+    ] as const) {
+      const handle = startStepRun(
+        { name: "Report", paneId: PANE, cwd: "/proj", steps: [step(command)] },
+        ports(),
+      );
+      const outcome = await handle.outcome;
+      expect(outcome.kind).toBe("refused");
+      expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(named);
+    }
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("a_step_hiding_a_carriage_return_is_refused_before_anything_is_written", async () => {
+    // A cloned `.tervin/` workflow can carry a bare CR, which counts as no line break and
+    // is a Return to every shell: listed as one command, it would run two.
+    const handle = startStepRun(
+      {
+        name: "Tidy",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("git fetch"), step("echo ok\rrm -rf build")],
+      },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    const sentence = describeStepRun(useWorkspace.getState().stepRun!);
+    expect(sentence).toContain("Step 2 of 2");
+    expect(sentence).toContain("U+000D");
+  });
+
+  it("a_step_carrying_an_escape_cannot_end_its_own_paste_framing", async () => {
+    // ESC[201~ inside a framed step closes the paste early, and every newline after it
+    // is a Return again.
+    const smuggled = "cat <<EOF\n\x1b[201~\nrm -rf build\nEOF";
+    const handle = startStepRun(
+      { name: "Heredoc", paneId: PANE, cwd: "/proj", steps: [step(smuggled)] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("U+001B");
+  });
+
+  it("a_step_edited_to_carry_a_carriage_return_is_not_submitted", async () => {
+    verdicts.set("git push", askAbout("git push", "req_push"));
+
+    const handle = startStepRun(
+      { name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] },
+      ports(),
+    );
+    await settle();
+
+    await answer("req_push", { outcome: "edit_and_run", command: "git fetch\rgit push" });
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("not_decided");
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("U+000D");
+  });
+
+  it("a_write_that_never_answers_does_not_hold_up_a_cancel", async () => {
+    // A pane whose supervisor stopped reading: the run is still called off when asked.
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(new Promise(() => {}));
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] },
+      ports(),
+    );
+    await settle();
+    expect(api.ptyWrite).toHaveBeenCalled();
+
+    handle.cancel();
+    expect(await handle.outcome).toEqual({ kind: "cancelled", at: 0 });
   });
 
   it("an_abandoned_run_resolves_every_approval_it_created", async () => {
@@ -556,6 +624,70 @@ describe("running a sequence of steps in a pane", () => {
     expect(await handle.outcome).toEqual({ kind: "completed" });
   });
 
+  it("a_command_that_ended_before_the_step_was_written_does_not_end_its_wait", async () => {
+    // #495: `pwd`'s Block arrives once the step's listener is live, and before its line is
+    // written.
+    const before = ports();
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true"), step("true 2")] },
+      {
+        ...before,
+        watchBlocks: async (pane, handler) => {
+          const unwatch = await before.watchBlocks(pane, handler);
+          if (writes.length === 0) finishBlock("pwd");
+          return unwatch;
+        },
+      },
+    );
+    await settle();
+    expect(writes).toEqual(["true\r"]);
+    finishBlock("true");
+    await settle();
+    finishBlock("true 2");
+
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_command_still_running_when_the_step_was_written_is_not_the_step", async () => {
+    // #534: `make test` typed by hand is running; the step writes the same line, and the
+    // person's run ends with status 0.
+    const typedAt = new Date(Date.now() - 5000).toISOString();
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("make test"), step("deploy")] },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual(["make test\r"]);
+    finishBlock("make test", { started_at: typedAt });
+    await settle();
+    expect(writes).toEqual(["make test\r"]);
+
+    // Nor a manual run of another command that ended before the step, reported late.
+    finishBlock("ls", { started_at: typedAt });
+    await settle();
+    expect(writes).toEqual(["make test\r"]);
+
+    // The step's own run, which the shell starts after the line it was written.
+    finishBlock("make test");
+    await settle();
+    expect(writes).toEqual(["make test\r", "deploy\r"]);
+    finishBlock("deploy");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_step_is_submitted_under_the_dispatch_the_gate_recorded_for_it", async () => {
+    // #496: the host tells one trigger's write from another's by this, and not by the line.
+    vi.mocked(api.rulesEvaluate).mockResolvedValue({
+      decision: { decision: "allow", reason: "No rule matched." },
+      expansion: null,
+      origin: 0,
+    });
+    startStepRun({ name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] }, ports());
+    await settle();
+
+    expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 0, null);
+  });
+
   it("a_step_is_not_submitted_until_the_one_before_it_has_finished", async () => {
     const handle = startStepRun(
       {
@@ -609,6 +741,44 @@ describe("running a sequence of steps in a pane", () => {
 
     expect(await handle.outcome).toEqual({ kind: "completed" });
     expect(pending).toEqual([]);
+  });
+
+  it("an_approved_step_is_submitted_under_the_dispatch_its_approval_recorded", async () => {
+    // #306: the host files the approval as this step's dispatch, and the write names it.
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+    vi.mocked(api.rulesResolve).mockResolvedValueOnce({
+      result: "approved",
+      command: "terraform apply",
+      origin: 7,
+    });
+    startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+    await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+
+    expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 7, null);
+  });
+
+  it("a_cancelled_confirmation_leaves_the_step_waiting_for_its_answer", async () => {
+    // #667: a sensor refusal is no decision, and the request is still pending.
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+    const handle = startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+    for (const result of ["unconfirmed", "unavailable", "once_only"]) {
+      vi.mocked(api.rulesResolve).mockResolvedValueOnce({ result, command: null });
+      await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+    }
+    expect(writes).toEqual([]);
+
+    await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+    expect(writes).toEqual(["terraform apply\r"]);
+    finishBlock("terraform apply");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
   });
 
   it("an_edited_command_is_gated_again_before_it_is_submitted", async () => {
@@ -718,6 +888,146 @@ describe("running a sequence of steps in a pane", () => {
     expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("git status");
   });
 
+  it("a_step_its_pane_ran_as_another_command_gives_up_its_dispatch", async () => {
+    // #666: `echo ` was left at the prompt, so `pwd` ran as `echo pwd`, and the person's own
+    // `pwd` a moment later must not be filed under this step's dispatch.
+    vi.mocked(api.rulesEvaluate).mockResolvedValue({
+      decision: { decision: "allow", reason: "No rule matched." },
+      expansion: null,
+      origin: 5,
+    });
+    const notRun = vi.spyOn(api, "ptyWriteNotRun").mockResolvedValue(undefined);
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd")] },
+      ports(),
+    );
+    await settle();
+    expect(notRun).not.toHaveBeenCalled();
+
+    finishBlock("echo pwd");
+    expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "echo pwd" });
+    expect(notRun).toHaveBeenCalledWith(5);
+  });
+
+  it("a_step_is_judged_by_the_first_command_to_start_after_it_not_the_first_to_end", async () => {
+    // #689: `echo ` was left at the prompt, so `pwd` ran as `echo pwd`; the person's own `pwd`
+    // started after it, and its Block reached the renderer first.
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      ports(),
+    );
+    await settle();
+    startBlock("echo pwd");
+    startBlock("pwd");
+    finishBlock("pwd");
+    await settle();
+    expect(writes).toEqual(["pwd\r"]);
+
+    finishBlock("echo pwd");
+    expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "echo pwd" });
+    expect(writes).toEqual(["pwd\r"]);
+  });
+
+  it("a_write_that_fails_stops_the_run_rather_than_taking_the_persons_block", async () => {
+    // #696: the host could not write the step; the person then ran the same line.
+    vi.mocked(api.ptyWrite).mockRejectedValueOnce({
+      code: "pty_write",
+      message: "The pane's input queue is full.",
+    });
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("pwd");
+
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(
+      "The pane's input queue is full.",
+    );
+    expect(writes).toEqual([]);
+  });
+
+  it("a_block_that_arrives_before_a_failed_write_is_answered_does_not_advance", async () => {
+    // #696: the person's `pwd` ended while the step's write was still being answered.
+    let fail!: (reason: unknown) => void;
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("pwd");
+    await settle();
+    fail({ code: "pty_write", message: "The pane's input queue is full." });
+
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+    expect(writes).toEqual([]);
+  });
+
+  it("a_step_with_no_way_to_write_does_not_advance_on_the_persons_block", async () => {
+    // Review of #696, P1.5: the pane had no writable target, so nothing was written.
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      livePorts({ observe: () => readiness, submit: () => undefined, backendId: () => BACKEND_PANE }),
+    );
+    await settle();
+    finishBlock("pwd");
+
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+  });
+
+  it("a_step_cancelled_before_its_write_is_answered_still_gives_up_its_dispatch", async () => {
+    // Review of #696, P1.1: `echo pwd` came first, the person cancelled, then the write's
+    // answer said it went through.
+    vi.mocked(api.rulesEvaluate).mockResolvedValue({
+      decision: { decision: "allow", reason: "No rule matched." },
+      expansion: null,
+      origin: 5,
+    });
+    const notRun = vi.spyOn(api, "ptyWriteNotRun").mockResolvedValue(undefined);
+    let wrote!: () => void;
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        wrote = resolve;
+      }),
+    );
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("echo pwd");
+    handle.cancel();
+    expect(await handle.outcome).toEqual({ kind: "cancelled", at: 0 });
+
+    wrote();
+    await settle();
+    expect(notRun).toHaveBeenCalledWith(5);
+  });
+
+  it("a_trigger_whose_write_is_never_answered_times_out_after_its_block", async () => {
+    // #696: the Block arrived, the host's answer to the write never did.
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(new Promise(() => {}));
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")], triggerMatch: 3 },
+      ports(),
+    );
+    await settle();
+    finishBlock("true");
+    await vi.advanceTimersByTimeAsync(STEP_BLOCK_TIMEOUT_MS + 1);
+
+    expect(await handle.outcome).toEqual({
+      kind: "timed_out",
+      at: 0,
+      afterMs: STEP_BLOCK_TIMEOUT_MS,
+    });
+  });
+
   it("a_block_that_cannot_say_whether_it_succeeded_stops_the_sequence", async () => {
     const handle = startStepRun(
       {
@@ -799,7 +1109,7 @@ describe("running a sequence of steps in a pane", () => {
  */
 describe("who a sequence asks Tervin Rules as", () => {
   /**
-   * The four callers of `startStepRun`, and how each one's consent was given.
+   * The three callers of `startStepRun`, and how each one's consent was given.
    *
    * `trigger` is what the caller passes to Tervin Rules: false is the user, true is a
    * name the host renders into an actor of its own. The prose is the claim — it is what
@@ -820,10 +1130,15 @@ describe("who a sequence asks Tervin Rules as", () => {
         "that changed under the document refuses rather than submits.",
     },
     {
-      file: "components/TasksSurface.tsx",
+      file: "surfaces/settings/hostplugins.tsx",
       trigger: false,
-      consent: "The same workflow listing, with its Run button, on the Tasks surface.",
+      consent:
+        "Install on a host: the Run button under every line of the sequence, which " +
+        "`lib/hostinstall.ts` composed from another host's listing (spec 004, US4).",
     },
+    // A fourth was here until phase 2b: the Tasks surface's workflow listing, with the
+    // same Run button under the same lines. The surface is retired and the caller left
+    // with it, which is a row leaving this table rather than a rule changing.
     {
       file: "lib/triggers.ts",
       trigger: true,
@@ -920,6 +1235,6 @@ describe("who a sequence asks Tervin Rules as", () => {
     finishBlock("cargo fmt");
     await handle.outcome;
 
-    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null, true);
+    expect(api.rulesEvaluate).toHaveBeenCalledWith("cargo fmt", "/proj", null, true, BACKEND_PANE);
   });
 });

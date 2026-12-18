@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "./lib/api";
 import {
   installBrowserGaps,
@@ -83,7 +83,10 @@ function backend(): void {
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });
-  vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+  // What was written is what is read back, as the host's settings table answers.
+  vi.spyOn(api, "settingsGet").mockImplementation(
+    async (key) => saved.filter(([k]) => k === key).at(-1)?.[1] ?? null,
+  );
 
   // jsdom has no clipboard at all, so this is the whole of it rather than a patch.
   Object.defineProperty(window.navigator, "clipboard", {
@@ -343,6 +346,20 @@ describe("always allowing one host", () => {
       await useWorkspace.getState().loadAppearance();
     });
     expect(useWorkspace.getState().clipboardAllowedHosts).toEqual(["local"]);
+  });
+
+  // #330: another window forgot the host; this window's copy of the list is stale.
+  it("asks_again_when_another_window_has_since_forgotten_the_host", async () => {
+    const { container } = await mountApp();
+    await paneReady();
+    act(() => useWorkspace.setState({ clipboardAllowedHosts: ["local"] }));
+    saved.push(["clipboardAllowedHosts", "[]"]);
+
+    await emit("clipboard://requested", request({ text: "after revoke" }));
+
+    await waitFor(() => expect(rows(container)).toHaveLength(1));
+    expect(written).toEqual([]);
+    expect(useWorkspace.getState().clipboardAllowedHosts).toEqual([]);
   });
 
   it("still asks about a different host, which is what typing ssh makes this pane", async () => {

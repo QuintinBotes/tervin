@@ -1,0 +1,16 @@
+{
+  "conditions": {
+    "theme": "dark",
+    "cssWidth": 1440,
+    "cssHeight": 900,
+    "scaleFactor": 2,
+    "macos": "27.2.1"
+  },
+  "crop": {
+    "x": 512,
+    "y": 80,
+    "width": 2368,
+    "height": 68
+  },
+  "renderer": "webgl"
+}

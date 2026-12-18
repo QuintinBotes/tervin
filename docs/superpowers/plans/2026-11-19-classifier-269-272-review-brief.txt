@@ -1,0 +1,58 @@
+You are reviewing, read-only, a planned fix in the repository in the current directory. Change no
+file and run nothing that writes. Tervin is a terminal workspace for the owner's own machine.
+Before a command an agent proposes is run, Tervin's classifier (crates/rules-engine/src/classify.rs)
+rates it Low, Moderate, High or Critical; anything High or above waits for the person to approve
+it. The owner wrote this classifier as a safeguard against an agent running a destructive command
+without being asked, and this is a design and correctness review of that safeguard. Read CLAUDE.md
+first (the honesty rule; the rules engine is a protected surface), then
+specs/fix-classifier-269-272/plan.md, which is the design under review, then the code it names.
+The tree is branch fix-classifier-269-272 cut from cdfae268; `git diff cdfae268` shows whatever has
+been written so far (it may be the plan alone, or the plan with tests and the change).
+
+The two defects, both open GitHub issues, are in the plan's first table. In short:
+- #269: `exec -la custom rm -rf ~` rates Low while `rm -rf ~` is Critical. `after_options` treats
+  a combined short option (`-la`) as one flag that takes no value, so the value `custom` is read as
+  the program.
+- #272: `rm</dev/null -rf ~` rates Low. The word splitter keeps a redirection with no space before
+  it inside the word, so the program is read as `null`. `gh</dev/null pr merge 1` is the same.
+
+The rule the fix must keep: no line may be rated lower than it is at cdfae268. Where the shell
+grammar is uncertain the classifier asks (an `execution.unread` finding, rated High) rather than
+guesses, as the git reader in crates/rules-engine/src/git.rs does (spec 054,
+specs/054-git-allowlist/spec.md, "Not claimed" and FR-037). The design under review is revision 3
+of the plan, which answers rounds 1 and 2 (specs/fix-classifier-269-272/review-round1.md and
+review-round2.md, both NO-GO): the classifier reads each line twice, once exactly as at cdfae268
+and once as the shells hand each program its words, and takes the higher level; the second
+reading's text has its redirections taken out by one quote-aware pass before any word is split;
+an allow rule has to cover both readings. The code is written (`git diff cdfae268 -- crates/`).
+Check both rounds' findings against it as well as looking for new ones. This is the last round.
+
+Please answer:
+
+1. #269: CLOSED or OPEN? If OPEN, give a concrete command line that still rates below what it
+   runs, with the level you expect and why.
+2. #272: CLOSED or OPEN? Same form.
+3. Is any line rated lower than at cdfae268 under the design (or the code, if present)? Check the
+   plan's argument "Nothing is rated lower" step by step: per-command findings, pipeline runs in
+   `classify_pipeline`, line-level checks in `expand` (D12, FR-035, FR-037), the beside-git
+   verdict (`git::line_beside_git`), allow-rule coverage (`policy.rs`,
+   `covers_everything_that_runs`), and the expansion budget. A concrete line, please.
+4. Nearby shapes in the same class. For each, say whether the design reads it correctly, asks
+   about it, or leaves it below what it runs, with a concrete line:
+   - other wrappers that take option values or wrap a command: `exec`, `command`, `builtin`,
+     `nice -n`, `env -u`, `nohup`, `timeout`, `xargs` (and `sudo`, `time`, `ionice`, `stdbuf`,
+     `caffeinate`, which use the same code);
+   - a redirection written against or inside the program word in every form: `<`, `>`, `>>`,
+     `2>`, `&>`, `<<<`, `<(`, also `>&`, `<>`, `>|`, behind a wrapper, inside `bash -c '…'`, in
+     a command substitution, and with quotes or a backslash in the word.
+5. Is the plan's description of what the shells do accurate (bash 3.2.57, zsh 5.9, /bin/sh on
+   macOS)? Is anything it calls observed in fact assumed?
+6. Is any part of the change larger than it needs to be, or is there a smaller change that is as
+   correct?
+
+Rate each finding P1 (a destructive line rated Low, or any line rated lower than at cdfae268),
+P2 (a line rated below what it runs, but still asked about, or a wrong claim in the plan that a
+reader would act on), or P3 (anything else, non-blocking). Only a P1 or P2 with a concrete input
+blocks GO; everything else is a non-blocking P3. Say for each finding whether it exists at
+cdfae268 already or is introduced by this change. End with one verdict, GO or NO-GO. Answer in
+plain text.

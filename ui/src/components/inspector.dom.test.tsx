@@ -33,20 +33,11 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../app.harness";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { NO_INSPECTOR_ON_AGENTS, useWorkspace, type ThreadView } from "../lib/store";
+import { PAGE_CSS } from "../design/pagesheets.testkit";
 
-/** The shipped stylesheet, found from either working directory vitest may run in. */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
 
 /** A Thread as the store holds one, with every field a card reads spelled out. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -155,9 +146,12 @@ function decisionState() {
   };
 }
 
-/** Press ⌘B the way the window handler sees it, aimed at nothing in particular. */
+/**
+ * The palette's "Show the context inspector" row, which runs the store's rule. ⌘B pinned the
+ * inspector until spec 048 T066 gave the chord to the pinned Agents panel.
+ */
 function toggleChord() {
-  return pressKey(document.body, "b", { meta: true });
+  useWorkspace.getState().toggleInspector();
 }
 
 beforeAll(() => {
@@ -166,7 +160,7 @@ beforeAll(() => {
   setWindowWidth(1400);
   Element.prototype.scrollIntoView = () => {};
   const sheetEl = document.createElement("style");
-  sheetEl.textContent = baseCss();
+  sheetEl.textContent = PAGE_CSS;
   document.head.append(sheetEl);
 });
 
@@ -205,7 +199,7 @@ describe("opening and closing zone 4", () => {
     await mountApp();
     expect(inspector()).toBeNull();
 
-    expect(toggleChord().reachedTarget).toBe(false);
+    act(() => toggleChord());
     const panel = inspector();
     if (!panel) throw new Error("the chord did not open the inspector");
 
@@ -221,7 +215,7 @@ describe("opening and closing zone 4", () => {
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
     expect(api.settingsSet).toHaveBeenCalledWith("inspectorOpen", "true");
 
-    toggleChord();
+    act(() => toggleChord());
     expect(inspector()).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
     expect(api.settingsSet).toHaveBeenCalledWith("inspectorOpen", "false");
@@ -277,9 +271,8 @@ describe("opening and closing zone 4", () => {
     act(() => useWorkspace.getState().setSurface("agents"));
     const before = document.querySelector('[data-testid="surface-area"]')!.childElementCount;
 
-    // Handled, so the keystroke does not fall through into whatever is running in a
-    // pane — and answered, so it is not a chord that quietly does nothing.
-    expect(toggleChord().reachedTarget).toBe(false);
+    // Answered, so it is not a row that quietly does nothing.
+    act(() => toggleChord());
 
     expect(inspector()).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
@@ -303,7 +296,7 @@ describe("opening and closing zone 4", () => {
 
     // Pressed twice, it says the same thing once: a refusal that stacked up a rail full
     // of identical lines would be worse than the silence it replaced.
-    toggleChord();
+    act(() => toggleChord());
     expect(said()).toHaveLength(1);
   });
 
@@ -678,10 +671,11 @@ describe("the changed-file footer", () => {
     });
 
     expect(useWorkspace.getState().surface).toBe("review");
-    // Nothing claimed, so Review picks its own first row rather than being told a path
-    // it cannot honour.
+    // Nothing claimed, so Review opens its own first row rather than being told a path
+    // it cannot honour. Review derives the open file from its list now and no longer
+    // writes it back into the store, so what is read is the file it drew.
     await waitFor(() =>
-      expect(useWorkspace.getState().reviewFile).toBe("sub/deep/other.rs"),
+      expect(document.querySelector('[data-testid="review-file"]')?.textContent).toContain("sub/deep/other.rs"),
     );
   });
 

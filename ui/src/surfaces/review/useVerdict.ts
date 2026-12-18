@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
+import { announceVerdictRequest } from "../../lib/toastverbs";
+import { short, usePullRequest } from "./usePullRequest";
+import type { Carried } from "./useComments";
+
+type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
+
+/**
+ * The Verdict row's sub (spec 013 FR-003): each field named as what it is. The Role is the
+ * Task's current assignment, a runtime read from the ledger is the one last recorded, and a
+ * test count is a summary parsed from one Block's output, never a run Tervin watched.
+ */
+function verdictSub(row: api.GateReview): string {
+  const role = row.role_name ? `${row.role_name} (current Role)` : "No Role";
+  const runtime = !row.runtime_name ? "runtime not recorded"
+    : row.runtime_source === "run" ? `${row.runtime_name} (runtime last recorded)` : row.runtime_name;
+  const tests = row.tests && row.tests_command
+    ? `, tests reported in the output of ${row.tests_command}: ${row.tests.passed} passed, ${row.tests.failed} failed`
+    : ", no test run observed";
+  return `${role} on ${runtime}${tests}`;
+}
+
+function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
+  const taskId = run?.task_id;
+  const key = run ? `${here}\u0000${run.task_id}\u0000${run.run_id}` : null;
+  const [selected, setSelected] = useState(key);
+  const [report, setReport] = useState<api.OrbitReportView | null>(null);
+  const [reason, setReason] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  if (selected !== key) {
+    setSelected(key);
+    setReport(null);
+    setProblem(null);
+    setReason("");
+  }
+
+  // A refresh or a verify can replace the run object without changing the selection.
+  useEffect(() => {
+    if (!taskId) return;
+    let current = true;
+    void api.orbitReport(taskId).then(
+      (result) => { if (current) setReport(result); },
+      (error) => { if (current) setProblem(describeError(error)); },
+    );
+    return () => { current = false; };
+  }, [key, taskId]);
+
+  const verify = run?.verify;
+  const needsReason = verify?.verdict === "fail" || verify?.verdict === "incomplete";
+  return run && { report, problem, verify, reason, setReason, needsReason };
+}
+
+/**
+ * Task identity and checkout identity are different; only gate_list joins them. `carry` is what
+ * Send back takes of the comments on a Task's checkout, read at the press.
+ */
+export function useVerdict(chooseRoot: (path: string) => void,
+  carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null) {
+  const project = useWorkspace((state) => state.environment?.project_root ?? null);
+  const switches = useWorkspace((state) => state.projectSwitches);
+  const pushNotice = useWorkspace((state) => state.pushNotice);
+  const [rows, setRows] = useState<api.GateReview[]>([]);
+  const [runs, setRuns] = useState<api.OrbitRunView[]>([]);
+  const [verifying, setVerifying] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const reading = useRef(0);
+  const selection = useRef<string | null>(null);
+  const writing = useRef(false);
+  // The project whose open gates Review has read once: those are not news.
+  const seenGates = useRef<string | null>(null);
+  const here = `${switches}\u0000${project ?? ""}`;
+  const [drawnAt, setDrawnAt] = useState(here);
+  // Clear before paint, including the interval before the new environment arrives.
+  if (drawnAt !== here) {
+    setDrawnAt(here);
+    setRows([]);
+    setRuns([]);
+    setVerifying([]);
+    setSelected(null);
+    setNote("");
+    setLoading(true);
+    setBusy(false);
+    setProblem(null);
+  }
+  const sameProject = useCallback(() => {
+    const now = useWorkspace.getState();
+    return now.projectSwitches === switches && (now.environment?.project_root ?? null) === project;
+  }, [project, switches]);
+
+  const read = useCallback(async (failure?: string) => {
+    const generation = ++reading.current;
+    const current = () => generation === reading.current && sameProject();
+    setLoading(true);
+    setProblem(null);
+    try {
+      const [found, orbitRuns] = await Promise.all([api.gateList(), api.orbitRuns().catch(() => [])]);
+      if (!current()) return;
+      const quiet = seenGates.current !== here;
+      seenGates.current = here;
+      for (const { gate, task } of found) {
+        if (gate?.kind === "pr" && gate.answered_at === null) {
+          announceVerdictRequest(task, gate.requested_at, quiet);
+        }
+      }
+      setRows(found);
+      setRuns(orbitRuns);
+      setProblem(failure ?? null);
+    } catch (error) {
+      if (!current()) return;
+      setRows([]);
+      setProblem(failure ? `${failure} Pending verdicts could not be refreshed: ${describeError(error)}` : describeError(error));
+    }
+    if (current()) setLoading(false);
+  }, [sameProject, here]);
+  useEffect(() => {
+    selection.current = null;
+    writing.current = false;
+    void read();
+    return () => { reading.current = reading.current + 1; };
+  }, [read]);
+
+  const chosen = rows.find((row) => row.task.id === selected) ?? null;
+  const run = runs.find((entry) => entry.task_id === chosen?.task.id);
+  const orbit = useOrbitReview(run, here);
+  const verifyingThis = !!run && verifying.includes(run.run_id);
+  const verifyDisabled: Disabled = verifyingThis ? { disabled: true, disabledReason: t("orbit.verifying") }
+    : busy ? { disabled: true, disabledReason: t("orbit.recording") } : { disabled: false };
+
+  async function verifyOrbit() {
+    if (!run || !orbit || verifyDisabled.disabled || writing.current || !sameProject() || selection.current !== run.task_id) return;
+    setVerifying((ids) => [...ids, run.run_id]);
+    orbit.setReason("");
+    try {
+      const verify = await api.orbitVerify(run.task_id);
+      if (sameProject()) {
+        setRuns((held) => held.map((r) => r.run_id === run.run_id ? { ...r, verify } : r));
+      }
+    } catch (error) {
+      if (sameProject() && selection.current === run.task_id) pushNotice(describeError(error));
+    } finally {
+      if (sameProject()) setVerifying((ids) => ids.filter((id) => id !== run.run_id));
+    }
+  }
+
+  function clearSelection() {
+    if (!sameProject()) return;
+    selection.current = null;
+    setSelected(null);
+    setNote("");
+    setProblem(null);
+  }
+  const github = usePullRequest({
+    task: chosen?.task ?? null, here, sameProject, busy,
+    orbitOverride: orbit?.needsReason ? orbit.reason.trim() || null : undefined,
+    onMerged: (id, line) => {
+      pushNotice(line);
+      if (selection.current === id) {
+        clearSelection();
+        chooseRoot("");
+      }
+      void read();
+    },
+  });
+  const approveLabel = github.onGithub === "open" || github.onGithub === "merged" ? "Approve" : "Approve and merge";
+  function choose(id: string) {
+    if (!sameProject() || writing.current || loading) return;
+    const row = rows.find((entry) => entry.task.id === id);
+    if (!row) return;
+    selection.current = id;
+    setSelected(id);
+    setNote("");
+    setProblem(null);
+    chooseRoot(row.task.worktree ?? "");
+  }
+  const incompleteLaunch = chosen !== null && !(chosen.task.branch && chosen.task.worktree) &&
+    (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
+  function disabled(verdict: api.Verdict): Disabled {
+    if (verdict === "approve" && verifyingThis) return { disabled: true, disabledReason: t("orbit.verifying") };
+    if (verdict === "approve" && orbit?.needsReason && !orbit.reason.trim()) {
+      return { disabled: true, disabledReason: t("orbit.override.required") };
+    }
+    const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
+      ? "Choose the Task this verdict is about" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
+        ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
+        ? "Write a note before Send back or Reject" : null;
+    return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
+  }
+  function overDisabled(): Disabled {
+    const first = disabled("approve");
+    return first.disabled || note.trim() ? first
+      : { disabled: true, disabledReason: "Write the reason for approving over Unknot in the note" };
+  }
+  async function answer(verdict: api.Verdict, overUnknot = false) {
+    if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current
+      || (overUnknot ? overDisabled() : disabled(verdict)).disabled) return;
+    writing.current = true;
+    setBusy(true);
+    setProblem(null);
+    const generation = reading.current;
+    const current = () => sameProject() && generation === reading.current && selection.current === chosen.task.id;
+    try {
+      // Over Unknot the note is the reason, which the host writes into the verdict note itself.
+      // Send back's note and the comments on its change set go as one prompt (spec 043 AS5).
+      const carried = verdict === "send_back" ? carry()?.(chosen.task.worktree, chosen.task.id) ?? null : null;
+      const written = overUnknot ? undefined
+        : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
+      const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];
+      if (verdict === "approve") {
+        const orbitReason = orbit?.needsReason ? orbit.reason.trim() : undefined;
+        if (overUnknot) approval.push(github.head ?? undefined, orbitReason, note.trim());
+        else if (orbitReason !== undefined) approval.push(github.head, orbitReason);
+        else if (github.head) approval.push(github.head);
+      }
+      const result = chosen.gate
+        ? await api.gateAnswer(chosen.gate.id, verdict, written, ...approval)
+        : await api.taskVerdict(chosen.task.id, verdict, written, ...approval);
+      if (!current()) return;
+      carried?.done();
+      if (verdict === "approve" && github.head) {
+        // Still in Review, with Merge the next press: the Task stays chosen.
+        pushNotice(`${result.key}: Approved at ${short(github.head)}. Nothing is merged.`);
+        setNote("");
+        writing.current = false;
+        setBusy(false);
+        void github.read();
+        return;
+      }
+      const ending = verdict === "approve"
+        ? github.onGithub === "merged" ? "Approved. GitHub had already merged it; the worktree and branch are kept."
+          : chosen.task.worktree
+          ? "Approved and squash merged; the worktree and branch were deleted."
+          : "Approved. No worktree to delete and no merge was performed."
+        : verdict === "reject"
+          ? "Rejected and cancelled; any worktree is kept until archived."
+          : result.status === "in_progress"
+            ? "Sent back to In progress with the note as the next prompt."
+            : "Sent back to Ready for agent with the note attached. No Thread to prompt in this window.";
+      pushNotice(`${result.key}: ${ending}`);
+      clearSelection();
+      chooseRoot("");
+      writing.current = false;
+      setBusy(false);
+      await read();
+    } catch (error) {
+      if (!current()) return;
+      // A host failure can follow a durable decision or a completed merge. Refresh
+      // its record before offering another answer; never retry the mutation.
+      clearSelection();
+      chooseRoot("");
+      writing.current = false;
+      setBusy(false);
+      await read(describeError(error));
+    } finally {
+      // A verdict can stop the Task's session, and a failed one may have stopped it
+      // before failing. Nothing else tells the window, which would go on offering End
+      // Thread and Kill for a session the registry no longer holds.
+      if (chosen.task.thread_id) void useWorkspace.getState().refreshThreadInfo(chosen.task.thread_id);
+      // A completion from the old project cannot unlock a write in the new one.
+      if (sameProject() && generation === reading.current) {
+        writing.current = false;
+        setBusy(false);
+      }
+    }
+  }
+  const facts = chosen ? [
+    ...(github.fact ?? []),
+    incompleteLaunch
+      ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
+      : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
+      : chosen.task.worktree
+      ? `Worktree: ${chosen.task.worktree}. Reject keeps it until archived; Approve and merge deletes it and its branch after the merge lands.`
+      : "No worktree to delete. Approve records the verdict without performing a merge.",
+    chosen.thread_live
+      ? `A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; ${github.onGithub === "open" ? "" : `${approveLabel} or `}Reject asks it to stop.`
+      : "No Thread to prompt was observed in this window at the last refresh. Send back checks again and attaches the note to Ready for agent if none is running.",
+    "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
+    ...(github.fact ? [] : [`Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
+    "The commit message uses the Task key, title and available attribution; editing it here is not built yet."]),
+    "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
+  ] : [];
+  return {
+    rows, chosen, busy, loading, problem, facts, clearSelection,
+    sub: orbit ? orbit.report?.sub : chosen ? verdictSub(chosen) : null,
+    orbit: orbit && { ...orbit, action: { disabled: verifyDisabled, onClick: () => void verifyOrbit() } },
+    pullRequest: chosen ? { ...github.panel, read: github.read } : null,
+    note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
+    empty: !loading && !problem && rows.length === 0,
+    picker: rows.length > 0 ? {
+      label: "Task awaiting verdict", placeholder: "Choose a Task", value: selected,
+      groups: [{ label: "Tasks in Review", rows: rows.map((row) => ({
+        id: row.task.id, label: `${row.task.key}: ${row.task.title}`,
+        note: row.gate?.summary ?? "No gate was recorded for this Task",
+        ...(busy || loading ? { unavailable: busy ? "Recording the verdict" : "Reading pending verdicts" } : {}),
+      })) }], onChange: choose,
+    } : null,
+    actions: (["approve", "send_back", "reject"] as const).map((verdict) => ({
+      verdict, label: verdict === "approve" ? approveLabel : verdict === "send_back" ? "Send back" : "Reject",
+      disabled: disabled(verdict), onClick: () => { void answer(verdict); },
+    })),
+    overUnknot: { disabled: overDisabled(), onClick: () => { void answer("approve", true); } },
+    /** Read the pending verdicts again, keeping the change set and the Task chosen. */
+    reread: () => {
+      if (sameProject() && !writing.current) void read();
+    },
+    refresh: () => {
+      if (!sameProject() || writing.current) return;
+      clearSelection();
+      chooseRoot("");
+      void read();
+    },
+  };
+}

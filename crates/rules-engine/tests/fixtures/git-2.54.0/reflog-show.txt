@@ -1,0 +1,8 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+
+## usage
+usage: git reflog [show] [<log-options>] [<ref>]
+
+## dry-run
+(none)

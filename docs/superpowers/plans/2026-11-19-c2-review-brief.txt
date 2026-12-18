@@ -1,0 +1,25 @@
+You are reviewing, read-only, two commits in the repository in the current directory. Do not change,
+create or delete any file. Tervin is a terminal workspace for the owner's own machine. When work
+moves from one coding agent to another, Tervin writes a briefing for the next agent
+(crates/agent-runtime/src/handoff.rs). Commit 56f9162 lets that briefing carry a packet written by
+Stint, a separate handoff tool, and shows it as Stint's. Commit be48840 is the follow-up that fixed
+what the first review of 56f9162 found. Read CLAUDE.md first, then `git show 56f9162` and
+`git show be48840`, then handoff.rs as it is now (later commits touched it), docs/AGENTS.md's
+section on handoffs, and specs/028-handoff-packet/redesign.md.
+
+The rule the commits are meant to hold: everything Stint wrote is shown as Stint's, never as
+Tervin's observation and never as the receiving agent's own report; nothing Stint wrote can start a
+line that reads as a heading, an origin, a receipt or a refusal attribution; a refused command keeps
+its exact words across hops; and what was left out is said. The fixtures are in
+crates/agent-runtime/tests/fixtures/stint/.
+
+This is a correctness and design review of a commit pair, written by the project's owner. Report:
+- Where a Stint field can be shown without its attribution, or be read as Tervin's own words.
+- Where the code and docs/AGENTS.md or redesign.md disagree.
+- Where a test asserts something weaker than the claim its name makes.
+- Anything in the two commits that is wrong regardless of the above.
+
+For each finding give the file and line, a concrete input (the exact packet field or briefing text),
+what the briefing then says, and a rating: P1 (a sender's words read as Tervin's, or a refused
+command changed), P2 (a wrong but visible result), P3 (anything else, non-blocking). End with one
+verdict, GO or NO-GO, where only a P1 or P2 blocks GO. Answer in plain text.

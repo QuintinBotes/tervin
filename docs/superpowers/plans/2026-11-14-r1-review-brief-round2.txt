@@ -1,0 +1,51 @@
+You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
+terminal workspace with a rules engine that classifies the risk of shell commands). Change no
+file. Read CLAUDE.md first for the project's rules. This is round 2. Round 1 is recorded, unedited,
+in docs/superpowers/plans/2026-11-14-r1-review-round1.md and returned NO-GO on all three items.
+Fixes were written against it. Your job is to say whether each round 1 finding is closed, and to
+find what the fixes broke or missed. Answer in plain text.
+
+1. The classifier (`git diff -- crates/rules-engine/src/classify.rs`, tests in the same file and
+   in crates/rules-engine/tests/program_rules.rs).
+   - Round 1 P1, unbounded recursion: nesting is now cut at MAX_WRAP_DEPTH and the rest is kept as
+     unread. Find an input that still exhausts the stack, runs in more than linear-times-constant
+     work, or comes out Low past the bound.
+   - Round 1 P2, unread grammar: `case`, a brace in the program word and `$'...'` now ask. Find a
+     destructive command still rated Low through shell grammar. The fix's author already found
+     these still Low and recorded them as open (docs/superpowers/plans/2026-11-14-open-work-issues.md,
+     H24): a function defined then called, brace expansion after the program word, a variable as
+     git's subcommand, coproc, trap, an alias defined and used on one line. Do not repeat those;
+     say whether any of them must be closed before this diff may land, and find others.
+   - Round 1 P2, awk: only the program text is scanned, by a small scanner that skips strings,
+     regex literals and comments. Find an awk program that starts another program and is Low, and
+     an ordinary one that now asks.
+   - Round 1 P1, git configuration: `-c` is read before the subcommand, and after it for `clone`
+     (with `--config`). Find a git invocation where configuration that runs a program is in force
+     and the result is Low, or a lowering against `git show HEAD:crates/rules-engine/src/classify.rs`.
+   - Any command the diff as a whole now rates lower than HEAD does is a P1.
+
+2. The plan, docs/superpowers/plans/2026-11-14-037-policy-follows-the-classifier.md, section
+   "Revision 2". It withdraws option (b) and proposes a serialised `Pattern::Git { subcommand,
+   mark }`. Is that sound against `policy.rs`, the rules file on disk, `rules_list` and its readers
+   in `ui/src`? Answer its three numbered costs. Say what an older build does with a file holding
+   the new variant.
+
+3. The write paths (`git diff -- crates/tervin-app/src/commands.rs crates/tervin-app/tests`).
+   - Round 1 P1, parent-directory race: writes now go through a held directory (open with
+     O_DIRECTORY|O_NOFOLLOW, F_GETPATH, the containment check re-run on the kernel's answer, then
+     openat and renameat on that descriptor). Review the unsafe blocks for correctness: descriptor
+     leaks on every error path, the F_GETPATH buffer, CString handling of a path holding a NUL,
+     EINTR. Find a sequence that still writes outside. The author lists these as still open: the
+     directory creation in `notebook_directory_inside` is by path; non-unix keeps the old write; a
+     held directory that is itself moved is followed. Say which of those must be closed first.
+   - Round 1 P1, plan_save: it is now confined to the project, registered Thread worktrees, and
+     the plans directory of every configured profile plus ~/.claude/plans. Is that set too wide?
+     Can an agent make a plan event point at a file in another profile's plans directory and have
+     the person's edit land there? `plan_file_text`, the read side, is not confined: is that a
+     finding?
+   - Round 1 P2, the home refusal now compares device and inode. Find a spelling or a mount that
+     still reaches home.
+
+Report: for each round 1 finding, CLOSED or OPEN with a concrete input; new findings P1 to P3 with
+file:line and a concrete input; then GO or NO-GO for the classifier diff, for the plan, and for the
+write-path diff.

@@ -1,0 +1,113 @@
+You are reviewing, read-only, a set of amended changes to one IPC command surface in the
+repository in the current directory. Change no file. Tervin is a terminal workspace for the owner's
+own machine; its window is a React webview that reaches the Rust host only through the commands
+registered in crates/tervin-app/src/lib.rs (`generate_handler!`). CLAUDE.md lists that command
+surface as one that needs a written plan and a review before code. This is a design and correctness
+review, round 3 of 3, before any code for these parts is written. **It is the last round**: the
+owner and the coordinating session agreed at most three rounds per surface, so a part still NO-GO
+after it is deferred out of spec 012 whole, and a P2 still open after it is deferred with its
+finding. Say plainly what, if anything, stands between each part and GO.
+
+Round 2 is on record in specs/012-coordinator/reviews/ipc-review-round2.md; round 1 in
+ipc-review-round1.md beside it. Round 2 said GO on B2 and B5, which are not under review here, and
+NO-GO on B1, B3 and B4.
+
+Read, in order: CLAUDE.md; the round 2 record; specs/012-coordinator/plan.md, section "Round 2 of
+the three reviews, and what round 3 asks" (decisions 11 and 12 govern here, and the note on B4
+under them) and section "Round 1 of the three reviews" (the owner's answers (b) and (d), rules 1, 6
+and 7), then section "Protected changes, exactly", part B, which is the amended design (round 3
+changes B1 item 2, B3 item 2 and B4 items 2 to 6), and entries D11 to D13, D15 and D16 under
+"Deferred"; specs/012-coordinator/spec.md, User Stories 1, 3 and 4, its Design authority's first
+row, its Edge Cases, FR-003 and FR-004; and tasks T005, T006, T009, T010, T021, T025, T026, T029
+and T047 in specs/012-coordinator/tasks.md. Read the code at the head of branch
+wave-4-012-coordinator. Since round 2 the branch merged origin/v3-p4-models (67a3e7d6), which
+brought the interface redesign, so some line numbers moved; the plan cites the current ones. None
+of these parts is built. Two neighbouring designs are separate reviews; take them as given: the
+board schema (docs/superpowers/plans/2026-11-17-012-review-brief-board-schema-round3.txt) and the
+approval path (docs/superpowers/plans/2026-11-17-012-review-brief-approvals-round3.txt, whose
+delivery contract the Claude clause in B3 describes). Give a verdict for each part separately.
+
+Two rules every part keeps. A reshaped or new command lands in the same commit as its first
+`invoke()` caller in ui/src/lib/api.ts (ui/src/lib/ipc.registered.test.ts,
+exports.reachable.test.ts). And the host decides; the webview never names a project, an actor or a
+gate answer.
+
+PART B1. A proposed row carries its Role (T005, T006, with the notice in T009 and T010).
+
+Round 2's finding: B1.2 (P3) OPEN. `PlanGateResult.status` is a `TaskStatus` in Rust and in
+TypeScript, and the replay consumer ignores it and shows its own fixed notice, so the status
+sentence round 2's design put there had no carrier. Everything else in B1.2 was settled, and round
+2 found no offending first-filing interleaving.
+
+Amended (plan.md B1, item 2): the host adds nothing for a replay and `status` stays a
+`TaskStatus`. The carrier is the existing `replayed` answer and the rows the surface itself sent:
+the one consumer (ui/src/surfaces/specs/useSpecs.ts:433-438) already composes a fixed replay notice
+from `replayed`, and adds "The Roles chosen on these rows were not applied; change Roles on the
+Board." when any row it sent named a Role. The host's test is renamed to what the host decides.
+
+Questions for B1:
+1. B1.2: CLOSED or OPEN.
+2. Is the composed notice true in every replay: the first approval having used the same Roles,
+   Roles changed on the Board since, a row that named a Role deleted since, and a replay from a
+   second window that sent no Roles?
+3. Does any sentence left in spec.md or plan.md still say the host composes a replay sentence?
+
+PART B3. The tool line on the launch preview (T021).
+
+Round 2's findings: B3.2 (P2) OPEN. Concrete input: preview and launch a Task on Codex's
+app-server under a Role with `tools = ["read"]`; Codex asks to run `touch /tmp/tervin-review-probe`;
+the request reaches the arbiter as `shell` and C1 refuses it before Rules or a person is asked, yet
+the verbatim note says Tervin puts each such command to the person, to allow once or deny. P3s:
+ACP's clause omitted `terminal/create`; the pre-session capability source and Claude's unknown
+version were unspecified; T021 did not wait for T020.
+
+Amended (plan.md B3, item 2): the level is always quoted, from the declaration the runtime makes
+before any session, chosen by the launch's path (Claude's `static_capabilities`; Codex's
+`runtime_capabilities`; `codex exec`'s from the prepared profile's mode; ACP's `Supported`). The
+note is quoted only where everything in it is what that adapter does under the Role, per the table
+in item 2: Codex's app-server note under a Role without `shell` is not quoted, and the line says why;
+Claude's note first gains the case of a version Tervin could not read. Then one clause per path,
+each rewritten to say only what its adapter does, the Claude clause carrying the approvals delivery
+contract and the ACP clause naming terminal commands. T021 now waits on T020.
+
+Questions for B3:
+1. B3.2 and each B3 P3: CLOSED or OPEN.
+2. For each runtime path and for a Role with and without each kind its note speaks of, read the
+   line the design produces against the adapter's code. Does any sentence on it promise an answer,
+   a person, a hold or a record the adapter does not give under that Role?
+3. Is choosing `codex exec`'s declaration from the prepared profile's mode sound, given the
+   app-server's own fallback to `exec` at launch?
+
+PART B4. A handoff proposal on Task listing (T025, T026; T029 for its line).
+
+Round 2's findings: B4.3 (P3) OPEN, the evidence search was not bounded; B4.4 (P3) OPEN, with a P2
+inside it: an unarchived Task's maker Thread has a completed passing test Block, followed by
+`cargo test` exiting 101 on a compile error, which writes no `TestSummary` and emits no
+`test.completed`, and `task_list` kept "Handoff ready"; with P3s on "newest" (start time versus end,
+ties, linked unfinished Blocks); B4.5 (P3) OPEN, the Launch action was offered before T028 and
+"never proposed again" was unqualified for panel sends; and a P3 that the missing-target warning
+had no carrier on the card. B4.1 and B4.2 were CLOSED.
+
+Amended under rules 1 and 6 (plan.md B4, items 2 to 6): the maker's Thread's newest Block decides
+and only it; any later Block, of any command, and any unfinished Block withdraw a pass; the order
+is unfinished first, then `ended_at`, `started_at` and rowid; `test.completed` is no longer
+evidence (D15). The read is one query returning at most one row per applicable Task, with no fixed
+bound claimed on what the database walks to order them. No Launch action before T028, and the
+"never proposed again" claim holds from T028. The missing-target warning stays on the preview's
+`pattern.warnings`, and the card's is deferred (D16).
+
+Questions for B4:
+1. B4.3, B4.4 (and the P2 inside it), B4.5 and the missing-target P3: CLOSED or OPEN.
+2. Replay round 2's errored-run input, then: a passing Block followed by `git status`; two
+   finished Blocks with equal `ended_at`; a passing Block while a later one is still running; a
+   Thread whose only evidence is a `test.completed` event. Does each propose exactly what plan.md
+   says, and does any proposal say more than the Block it names?
+3. Does any sentence left in spec.md, plan.md or tasks.md still treat `test.completed` as evidence,
+   promise a Launch before T028, or put the missing-target warning on the card?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a board and
+Thread state, a request with its arguments, a runtime path and a Role, and what the host under the
+amended design then answers or draws. Anything without a concrete input is a P3. Give file:line for
+each. Answer CLOSED or OPEN for every round 2 finding above. End with GO or NO-GO for starting code,
+separately for B1, B3 and B4, and for each NO-GO exactly what must still change in the design. This
+is the last round.

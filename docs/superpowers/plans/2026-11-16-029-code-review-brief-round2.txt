@@ -1,0 +1,92 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its rules: it never claims a capability it does not have (Supported
+only once observed working); it never answers `allow` through a Claude Code hook, only deny or no
+objection; what it cannot enforce is drawn as observed. Read CLAUDE.md first.
+
+This is round 2 of the design and correctness review of the code built for specification 029, host
+hooks. Round 1 (specs/029-host-hooks/code-review-round1.md, against 0ff2dd1) answered NO-GO on three
+P2 findings and one P3. The change under review is `git diff c2ee662..HEAD`: one commit per finding,
+then this brief. The operative decisions are D1 to D9 as amended in
+specs/029-host-hooks/review-gate.md; "Deferred to a follow-up spec" lists what must not be built.
+The evidence is research.md R13 and R14 (T001b, recorded against claude 2.1.325).
+
+Read:
+  crates/agent-runtime/src/claude/mod.rs        `publish` (:160), `Shared::publish` (:206), the hook
+                                                observer (:533), every call site of `publish`, and
+                                                the test at :1839 with `consume` (:1822)
+  crates/agent-runtime/src/claude/normalize.rs  the `task_started` arm (:548), the completion arm's
+                                                guard (:709-719), the failed-hook diagnostic
+                                                (:1010), and the tests at :3414 and :3777
+  crates/agent-runtime/src/claude/hooks.rs      `fire` (:654) and `HookGate::hook_events` (:373),
+                                                for lock order only; this round does not change them
+  crates/tervin-app/src/commands.rs             the consumer that persists an event with its raw
+                                                (:5040-5117); not changed
+  docs/ARCHITECTURE.md                          :973
+and the fixtures: crates/agent-runtime/tests/fixtures/claude-stream/subagent-with-hooks.jsonl (lines
+22 and 46), claude-stream/user-prompt-submit-timed-out-tervin.jsonl, claude-hooks/SubagentStart.json.
+
+What each commit claims, for you to confirm or refute:
+
+1. Finding 1 (P2, raw evidence lost between two producers). One function, `publish`, takes the
+   normalizer's lock once and, under that one guard, runs the normalizer step, drains `raw_sink`,
+   sends every raw, then sends every event. The hook observer and every former `Shared::emit` caller
+   (the stream reader's default arm, `disconnected`, `user_prompt`, `interrupted`, `tervin_decision`)
+   go through it. The two remaining `normalizer.lock()` sites (:968 `session_metadata`, :1047 the
+   denials copy) only read. Both channels are unbounded, so nothing under the guard waits on the
+   consumer. Lock order: `fire` takes and releases the fired-set lock before `observe` runs;
+   `session_metadata` takes the normalizer, then the fired set through `hook_events`; `publish` takes
+   only the normalizer.
+
+   The test holds the stream inside its turn after it has normalized line 22 (its start event made,
+   its raw in the sink), lets the observer arrive with SubagentStart.json, then releases the stream.
+   At the observer's entry it asserts that the sink is empty and that `consume`, which copies the
+   consumer's rule from commands.rs, persists exactly the start with line 22 as its body; afterwards,
+   that the observer's duplicate start sent nothing. Rendezvous channels, no sleep. With one guard the
+   observer cannot enter before the stream has published, so the result does not depend on
+   scheduling. Against a split critical section it is a race and not a proof, and the test's comment
+   says so: against the shape this commit replaced, one pass failed 40 of 300 runs and the 200 passes
+   the test makes failed 46 of 50; with the fix, 300 of 300 and 50 of 50 passed. Judge whether that
+   is stated accurately and whether the test is adequate as regression coverage for the finding.
+
+   `user_prompt` now publishes before it checks for the `user.prompted` event, where before it
+   returned the error without emitting. `Normalizer::user_prompt` always pushes that event; confirm
+   the error branch is unreachable, or name an input that reaches it.
+
+2. Finding 2 (P2, a replayed start rearms a finished subagent). The `task_started` arm leaves a
+   finished record alone: no `tool_use_id` update and no `detached_subagents` entry. The completion
+   arm's guard also refuses a record whose `finished` is set, so the finish stays single whatever
+   re-arms the detached entry; the completion guard was checked on its own, with the start arm's
+   check disabled. The test feeds the SubagentStart hook, then stream lines 22, 46, 22, 46, and the
+   same lines without the hook first, and asserts one start and exactly one `subagent.finished`, with
+   the second 46 kept as `runtime.unclassified` with its raw.
+
+3. Finding 3 (P2, a Tervin run called "Your ... hook"). A failed hook run (exit neither 0 nor 2, or an
+   outcome other than success) carries no command line, and a Tervin hook the runtime killed for its
+   timeout carries no stderr, so that diagnostic names no owner: "A `<name>` hook failed (exit N)".
+   It is still emitted, as D9 requires. The test feeds the whole Tervin recording in order and asserts
+   every event's kind, summary and message or reason, and that no serialized event contains "your".
+   The exit-2 arm ("Blocked by your `<name>` hook") is unchanged: the runtime echoes the command line
+   when a hook blocks, and a line carrying `--tervin-hook` is Tervin's and returns earlier. Say
+   whether any other sentence still assigns an owner without evidence.
+
+4. Finding 4 (P3, ARCHITECTURE.md:973). The sentence now says five more events are registered beside
+   PreToolUse from 2.1.325, four of them observed firing, and TaskCompleted not.
+
+Questions:
+- For each of the four findings: CLOSED or OPEN, with the reason.
+- Does `publish` admit a deadlock, a lost or reordered raw, or an event that reaches the channel
+  before its raw, on any path through the stream, the observer, the inbound `can_use_tool` reply, an
+  interrupt, a prompt or the reaper's disconnect?
+- Does any path still drain `raw_sink` or send to either channel outside `publish`, other than the
+  gate's own decision events (`gate_events`, which reference no raw and are not changed here)?
+- Does anything in this change build an item under "Deferred to a follow-up spec", or touch the rules
+  engine, a schema, an IPC command or the shell-integration hooks?
+
+Severity: a new P1 or P2 needs a concrete input (a hook payload, a stream line, a sequence of both, or
+an interleaving of the two producers named step by step) and what Tervin would then print, record or
+claim. Anything without one is P3.
+
+Report: the four findings, each CLOSED or OPEN with its reason; then each new finding with severity,
+file:line and its input; then GO or NO-GO for merging, and for a NO-GO exactly what must change
+first.

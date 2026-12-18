@@ -142,16 +142,24 @@ describe("the status dots", () => {
 
   it("reads_enough_of_the_tree_that_an_empty_walk_cannot_pass", () => {
     // The assertion above compares against an empty array and a walk that found nothing
-    // would agree with it. This is the same guard `emdash.test.ts` and `glyphs.test.ts`
+    // would agree with it. This is the same guard `emdash.test.ts` and `columns.test.ts`
     // carry, and it is the one that matters most here: the two scans this file replaces
     // failed by measuring the wrong thing rather than by measuring nothing, and a third
     // that measured nothing would look identical to a clean result.
     expect(FILES.length, "the walk found no component files").toBeGreaterThan(40);
-    expect(DOTS.length, "the walk found no dots at all").toBeGreaterThan(35);
+    // Spec 048 phase 7 redrew most dots as a glyph and a word, which leaves nine; the
+    // floor stays under them so a walk that read nothing still fails.
+    expect(DOTS.length, "the walk found no dots at all").toBeGreaterThan(5);
     expect(
       FILES.filter((f) => /\.test\.tsx$/.test(f)),
       "a test file entered the scan, and its markup quotes the product rather than being it",
     ).toEqual([]);
+
+    // And the walk recurses: a walk that stopped at the top folder would go on passing every
+    // assertion above. The Glow library was the second directory named here until phase 8
+    // deleted it; `components/` is one folder down from where the walk starts.
+    expect(DOTS.some((d) => d.file.startsWith("./components/")), "the walk no longer recurses")
+      .toBe(true);
   });
 
   it("finds_a_dot_written_as_a_ternary_and_ignores_one_written_in_a_comment", () => {

@@ -1,0 +1,136 @@
+You are reviewing, read-only, code in the repository in the current directory. Change no file.
+This is round 3 of a design and correctness review of two pieces of spec 037 (boundary hardening),
+reviewed together because their last rounds came back together. Tervin is a terminal workspace for
+the owner's own machine. Read CLAUDE.md first, in particular "A picker fills the pane; only a
+sequence consented to in full submits" and the honesty rule. Then read the two records this round
+answers, in full:
+- specs/037-boundary-hardening/reviews/pane-writes-round2-review.md (items A to C and E to G
+  CLOSED, D OPEN, and a new P2, finding 2; finding 3 a P3);
+- specs/037-boundary-hardening/reviews/file-writes-code-review.md (T034 NO-GO on item 2; item 4 a
+  separate task; three P3s).
+Then docs/ARCHITECTURE.md:2860-2885 (pickers and panes) and :1456-1470 (the Spec save), and the
+T034 and T110 lines of specs/037-boundary-hardening/tasks.md.
+
+Read the code at the head of branch wave-3-boundary-build. The change under review is
+`git diff b4457d53..HEAD`. Every line cited here is the head's line. The four gates on this head are
+recorded in the message of the commit that adds this brief.
+
+The coordinating session decided how each item would be answered, and those decisions are recorded
+as its own in tasks.md (T034, T110) and plan.md (sections 6 and 7). Judge whether the code does what
+each decision says and whether the decision closes the item; say so if a decision is the wrong one.
+
+Pane writes, round 2, item D: completion could erase outside the completed word (P2).
+   Commit 254d4e85. Decision: completion never erases. Printable ASCII does not establish what DEL
+   does in the receiving editor, since a person's own binding can make it erase more, so the menu
+   writes no DEL at all. `insertionFor` (ui/src/components/CompletionMenu.tsx:62-83) returns the
+   rest of a candidate that begins with the typed word, and null for any other. `accept`
+   (:151-172) shows `app.notice.completionDoesNotExtend` (ui/src/lib/strings.ts:139) for null,
+   writes nothing and stays open; otherwise it calls `writeToPane(paneId, text)`
+   (ui/src/components/TerminalPane.tsx:1528), which no longer takes a `replacing` argument.
+   `ERASABLE`, `DRAWN_FOR_ANOTHER`, the per-character DEL and the `cannotErase` answer are gone; no
+   other caller used them. Round 2's finding 3 (the refusal sentence said "beyond plain ASCII")
+   went with `cannotErase`.
+   What this gives up, deliberately: a candidate that does not extend the typed word (fish's
+   in-word and case-insensitive matches, an arbitrary bash completion function) is no longer typed
+   at all; the person is told why and types it themselves.
+   Tests in ui/src/components/pane-oneline.dom.test.tsx:
+   - `no_completion_writes_a_del_whatever_line_and_candidate_it_is_given` (:504), every input of
+     rounds 1 and 2 plus `git chec` to `Checkout` and to `checkout`; it asserts no write holds
+     U+007F and that the only write is `kout`. Seen failing first: the old code wrote
+     U+007F U+007F U+007F U+0058.
+   - `a_completion_that_extends_the_word_types_only_the_rest_of_it` (:522). It passed on the old
+     code, which also wrote only the suffix; it was seen failing with `insertionFor` changed by
+     hand to return the whole candidate.
+   - `a_completion_that_does_not_extend_the_word_types_nothing_and_says_so` (:532), round 2's
+     input, `echo abc` (U+0065 U+0063 U+0068 U+006F U+0020 U+0061 U+0062 U+0063) to U+0058. Seen
+     failing first.
+   - Round 1's two completion tests (:556, :576) now assert the new notice.
+   Real zsh, crates/terminal-core/tests/pty_roundtrip.rs:
+   `a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh` (:374), with round 2's binding
+   `bindkey '^?' backward-kill-word` in place: `print -r -- LAND''ED-chec`, then `kout`, then
+   U+000D, runs `LANDED-checkout`. It was seen failing with its bytes changed by hand to four DELs
+   and `checkout`: that zsh erased the whole typed line and ran `checkout` alone. It replaces
+   `one_erase_per_printable_ascii_character_stays_inside_the_word_in_a_real_zsh`, whose claim
+   round 2 showed false. Nobody drove bash's readline or fish.
+   A limit this does not change, named so it is not taken for an omission: in zsh's vi command
+   mode every byte written to the pane is read as a command, so the suffix `kout` there is four
+   commands. That is true of every picker's write into a pane and of a paste, not of the erase
+   that was removed, and the head does not address it.
+   ARCHITECTURE.md:2872-2879 replaces the universal claim round 2 called false.
+
+Pane writes, round 2, finding 2: Paste History closed and switched when the supervisor was lost
+   (P2). Commit d90a6e3c. Decision: a paste into a pane whose supervisor is lost is a failed
+   delivery. `pasteIntoPane` (TerminalPane.tsx:1914-1935) now answers "noShell" when
+   `writableBackendId` (:1636), the test `submitToPane` (:1584) and xterm's `onData` (:4566) use,
+   finds nothing to reach, and "no-pane" only for a pane with no live handles. `accept`
+   (ui/src/components/PasteHistory.tsx:69-109) says "noShell" with `paneWriteRefusal` and
+   `app.notice.noShellForText`, the sentence `writeToPane`'s callers give, and returns before
+   `setSurface` (:107) and `close`. The pane's own context-menu Paste still ignores the answer, as
+   it did; round 2 named only Paste History.
+   Test: `a_recalled_paste_into_a_pane_whose_supervisor_is_lost_stays_open_on_its_surface_and_says_nothing_was_sent`
+   (pane-oneline.dom.test.tsx:700), round 2's input `pwd` (U+0070 U+0077 U+0064) recalled from
+   Board after the pane receives `pane://supervisor-lost`. Seen failing first at the notice;
+   nothing reached the PTY on the old code either, as round 2 found.
+
+File writes, T034 code review, item 2: the Specs directory was compared by spelling (P2).
+   Commit 8e64744c. Decision: compare by the held directory's identity, device and inode, against
+   the project-anchored path, keeping the anchor and the refusal of a link. `save_spec_text`
+   (crates/tervin-app/src/work.rs:2276) passes `replace_beside` a predicate (:2328-2338) that calls
+   `is_directory_below` (crates/tervin-app/src/commands.rs:10316-10353). That opens the canonical
+   project root, then `.tervin`, then `specs`, each with `open_directory` (:7425: `O_DIRECTORY |
+   O_NOFOLLOW`), takes the last one's device and inode from the descriptor, and compares them with
+   `symlink_metadata` of `dir`, the path `held_directory_path` gave for the directory
+   `replace_beside` holds, requiring a directory. `replace_beside_after` asks it before the create
+   (:7287) and again after the rename (:7354), as before. On a platform other than macOS and Linux
+   it answers false, and `replace_beside` refuses there anyway. The walk's doc comment no longer
+   says `replace_beside` asks `inside_tervin` for every caller (the review's P3 on :9959).
+   Note what the identity of the held directory is taken from: the kernel's name for it, asked
+   again with `lstat`, not `fstat` on the held descriptor, because the predicate is handed a path.
+   That is a sample, as the comparison of names was.
+   Tests in crates/tervin-app/src/work.rs, on real temporary directories:
+   - `a_spec_save_writes_into_a_committed_specs_directory_spelled_in_another_case` (:4601), the
+     review's input: a committed `.tervin/Specs` holding `demo.md`, listed, saved. Seen failing
+     first with "is no longer the directory Tervin checked: it is now .../.tervin/Specs".
+   - `a_spec_save_writes_through_a_case_only_rename_of_its_specs_directory` (:4622), the review's
+     second input: `.tervin/specs` renamed to `.tervin/Specs` at `SpecPoint::Walked`. Seen failing
+     first the same way.
+   Both return early, saying so, on a volume where `.tervin/SPECS` does not open the directory
+   (`spelled_specs`, :4585), so on a case-sensitive volume they exercise nothing.
+   - `a_spec_save_does_not_write_through_a_tervin_directory_swapped_for_a_link_after_the_walk`
+     (:4647): at `SpecPoint::Walked`, `.tervin` is renamed away and a link to a directory outside
+     holding its own `specs` is left at its name. The old comparison refused this too. It was seen
+     failing with the identity taken by path through the link instead, which wrote `demo.md`
+     outside.
+   ARCHITECTURE.md:1464-1468 says how the directory is compared.
+
+Not built here, by the coordinating session's decision: the code review's item 4, the read-back
+through an ancestor link after the write, is GitHub issue #216 and named in tasks.md under T034.
+The code review's two inherited P3s (the unsupported-platform refusal code, the Specs view keeping
+a former approval after a writer refusal) are unchanged.
+
+Questions:
+
+1. Pane writes item D: CLOSED or OPEN, with the line that shows it. For OPEN, the line, the
+   candidate, the editor state, and what reaches the PTY.
+2. Pane writes round 2, finding 2: CLOSED or OPEN, with the line that shows it.
+3. File writes item 2: CLOSED or OPEN, with the line that shows it.
+4. Writing only the rest of an extending candidate: does it still depend on editor behaviour
+   Tervin cannot see in a way that changes text before the typed word, or runs the line? Leave aside
+   the vi command-mode limit above unless the head makes it worse than before.
+5. Does `is_directory_below` accept, at either of its two samples, any directory other than this
+   project's own `.tervin/specs` that the comparison by name refused: through a link at `.tervin`
+   or `specs`, a link in the root, a rename while the save is in flight, or a different volume?
+   Does taking the held directory's identity from its path rather than its descriptor admit a case
+   the second sample does not catch?
+6. Does any caller of `writeToPane` or `pasteIntoPane` now report a refusal as a success, report a
+   success as a refusal, close or switch over a refusal, or write after it switches? Round 2's
+   caller table is the starting point.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input. For a pane
+write: the picker, the text it is handed and the line at the prompt (as code points), the state of
+the pane and its editor, and what reaches the PTY or what the person is told. For a file write: the
+directory layout, each operation and the moment it happens, and what is written where. Anything
+without a concrete input is a P3. Give file:line for each. End with CLOSED or OPEN for pane writes
+D, pane writes round 2 finding 2, and file writes item 2; then GO or NO-GO for signing off the pane
+writes (baa2418, 359965c and the follow-up commits through d90a6e3c), and GO or NO-GO for merging
+T034. For a NO-GO, say exactly what must change.

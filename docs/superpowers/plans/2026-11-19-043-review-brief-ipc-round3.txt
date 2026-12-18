@@ -1,0 +1,43 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; this is the third and last round. Read-only:
+do not change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule)
+- specs/043-review-loop/reviews/ipc-round1.md and ipc-round2.md (the earlier findings)
+- specs/043-review-loop/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  "Surface 1: the IPC command surface, outside reviewers", pieces R1, R2 and R3 as revised after
+  round 2. That is the whole change under review.
+- crates/tervin-app/src/commands.rs: `confined_to_project`, `git_diff`.
+- crates/tervin-work/src/findings.rs (the reader the run's stdout goes to).
+- GitHub issues #270 and #271 are referenced as filed; their text is in the plan's own words.
+
+What changed since round 2. The sheet now promises the argv as the file names it, not the file's
+identity, and says a path is resolved at the press and a script runs under its interpreter. The
+payload is frozen when the sheet opens, from Review's whole change set (staged and unstaged), and
+the sheet lists every path in it; that exact text is sent. Nothing says "only": the sheet names
+argv, stdin, working directory, HOME and PATH, and inherited descriptors are filed as #271 for
+every spawn. The 1 MiB bound is stated as bytes read. `input_written` is a pipe write, not a read
+by the reviewer. Stop after the process exited says "Stopped waiting for its output after it
+exited".
+
+What the safeguards are for. The person names a program by absolute path in their own config
+file; the sheet says exactly what that program is handed; the payload sent is the payload the
+sheet listed; Tervin's own process opens no connection and runs no git for this; nothing is
+written; output is bounded as stated; no finding is drawn from a stopped, overflowed, failed or
+partially written run; Stop and publication are exclusive; no sentence claims more than observed.
+
+Questions, each HOLDS or DOES NOT HOLD, with a concrete input for every DOES NOT HOLD:
+1. Is every sentence the sheet and the answer carry true for every input (R2 steps 2, 3, 5, 8;
+   R3)?
+2. Is the payload sent byte for byte the payload the sheet listed, for every change set Review can
+   hold (staged and unstaged in one file, untracked, binary, renamed, a file past the untracked
+   bound)?
+3. Is leaving Review's existing `git_diff` read as it is (#270), given the sheet lists every path,
+   and inherited descriptors as they are for every spawn (#271), sound for this change, or does
+   either make a sentence in this plan false?
+4. R2 steps 7 and 8, R3: anything still open from round 2's finding 4?
+
+Severity: P1 or P2 only with a concrete input that shows the failure; everything else is P3 and
+does not block. Then give a verdict per piece, GO or NO-GO, for R1, R2 and R3 separately, and an
+overall line. Keep the answer under 700 words.

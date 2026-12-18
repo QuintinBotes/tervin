@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tervin: Logo</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+.tv{--radius:10px;--background:#0d111c;--sidebar:#0a0e17;--card:#121827;--accent:#1a2236;--muted:#1a2236;--border:#242d44;--foreground:#e6ecfa;--muted-foreground:#94a1bd;--primary:#45b8ff;--primary-foreground:#03131f;--ring:#45b8ff;--attention:#ff5fc4;--attention-foreground:#1f0716;--attention-text:#ff7fd0;--success:#4ade80;--destructive:#f87171;--add:rgba(74,222,128,.12);--del:rgba(248,113,113,.12);--terminal:#05070c;--terminal-foreground:#dbe4f5;--terminal-muted:#8a97b3;--terminal-border:#182033;--terminal-card:#090d16;--scrim:rgba(2,4,10,.6);--live-border:rgba(69,184,255,.55);--live-glow:0 0 0 1px rgba(69,184,255,.12),0 0 18px rgba(69,184,255,.22);--live-filter:drop-shadow(0 0 4px rgba(69,184,255,.9));position:relative;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.45;color:var(--foreground);background:var(--background)}
+.tv.light{--background:#ffffff;--sidebar:#f3f6fc;--card:#ffffff;--accent:#e6ecf7;--muted:#e6ecf7;--border:#d5ddec;--foreground:#0c1424;--muted-foreground:#4a5670;--primary:#0f62e6;--primary-foreground:#ffffff;--ring:#0f62e6;--attention-text:#a8126f;--success:#15803d;--destructive:#b91c1c;--add:#dcfce7;--del:#fee2e2;--terminal:#f8fafd;--terminal-foreground:#1a2233;--terminal-muted:#56627a;--terminal-border:#dde4f0;--terminal-card:#ffffff;--scrim:rgba(12,20,36,.35);--live-border:#0f62e6;--live-glow:none;--live-filter:none}
+.tv *{box-sizing:border-box}
+.tv input::placeholder{color:var(--muted-foreground);opacity:1}
+.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}
+.lbl{font-size:12px;color:var(--muted-foreground)}
+.ok{color:var(--success)}
+.bad{color:var(--destructive)}
+.attx{color:var(--attention-text)}
+.neo{color:var(--primary)}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ic.s14{width:14px;height:14px}
+.spin{color:var(--primary);filter:var(--live-filter);animation:tvspin 1.2s linear infinite}
+@keyframes tvspin{to{transform:rotate(360deg)} }
+@media (prefers-reduced-motion:reduce){.spin{animation:none} }
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--foreground);font:500 14px Inter,system-ui,sans-serif;white-space:nowrap;cursor:pointer;text-decoration:none}
+.btn.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-weight:400;font-size:13px}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.btn.sm{height:32px;padding:0 12px;gap:6px;font-size:13px}
+.btn.ghost{border-color:transparent;color:var(--muted-foreground)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 4px;border-radius:4px;background:var(--muted);color:var(--muted-foreground);font:500 12px Inter,system-ui,sans-serif}
+.btn.pri .kbd{background:rgba(0,0,0,.14);color:inherit}
+.nav{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--muted-foreground);font:500 14px Inter,system-ui,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+.nav.on{background:var(--accent);color:var(--foreground)}
+.nav.on .ic:not(.attx){color:var(--primary)}
+.tab{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.tab.on{background:var(--accent);color:var(--foreground)}
+.badge{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--border);font:500 12px Inter,system-ui,sans-serif;color:var(--muted-foreground);white-space:nowrap}
+.badge.att{background:var(--attention);border-color:var(--attention);color:var(--attention-foreground);font-weight:600}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px}
+.term{background:var(--terminal);color:var(--terminal-foreground);font:13px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace}
+.term .dim{color:var(--terminal-muted)}
+.term .lbl{color:var(--terminal-muted)}
+.term input::placeholder{color:var(--terminal-muted)}
+.tc{flex:none;border:1px solid var(--terminal-border);border-radius:8px;background:var(--terminal-card)}
+.tc.live{border-color:var(--live-border);box-shadow:var(--live-glow)}
+.tch{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:6px 12px;border-bottom:1px solid var(--terminal-border)}
+.tco{padding:8px 12px}
+.tco div{white-space:pre-wrap;overflow-wrap:anywhere}
+.tlink{padding:0;border:0;background:transparent;color:var(--terminal-muted);font:12px Inter,system-ui,sans-serif;text-decoration:underline;cursor:pointer}
+.pbtn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--terminal-muted);cursor:pointer}
+.pg{padding:8px 8px 4px;font-size:12px;font-weight:500;color:var(--muted-foreground)}
+.sh{margin:28px 0 10px;font-size:15px;font-weight:600}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--border)}
+.segs{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--muted)}
+.seg{height:28px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--muted-foreground);font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.seg.on{background:var(--background);color:var(--foreground);box-shadow:0 0 0 1px var(--border)}
+.sw{position:relative;flex:none;width:32px;height:18px;padding:0;border:0;border-radius:999px;background:var(--border);cursor:pointer}
+.sw::after{content:"";position:absolute;top:1px;left:1px;width:16px;height:16px;border-radius:50%;background:var(--muted-foreground)}
+.sw.on{background:var(--primary)}
+.sw.on::after{left:15px;background:var(--primary-foreground)}
+.dl{display:grid;grid-template-columns:44px 44px 22px minmax(0,1fr);padding-right:12px;font:13px/1.6 'JetBrains Mono',ui-monospace,Menlo,monospace;white-space:pre}
+.dl .n{padding-right:10px;text-align:right;color:var(--muted-foreground)}
+.dl.add{background:var(--add)}
+.dl.del{background:var(--del)}
+</style>
+</head>
+<body>
+<div class="tv dark" style="width:1280px;height:800px;overflow:hidden">
+<div style="width:1280px;height:800px;padding:64px 72px;display:flex;flex-direction:column;justify-content:center;gap:44px">
+<h1 style="margin:0;font-size:22px;font-weight:600">Tervin logo</h1>
+<div style="display:flex;align-items:center;gap:56px">
+<img src="../tervin-logo.svg" alt="Tervin logo: a bar above a block cursor, forming a T" style="width:320px;height:320px;flex:none">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:20px;padding:28px 32px;border-radius:14px;background:#0a0e17;border:1px solid var(--border);color:#e6ecfa"><img src="../tervin-logo.svg" alt="" style="width:48px;height:48px"><span style="flex:1;font-size:32px;font-weight:600;letter-spacing:-.02em">Tervin</span><img src="../tervin-logo.svg" alt="" style="width:64px;height:64px"><img src="../tervin-logo.svg" alt="" style="width:32px;height:32px"><img src="../tervin-logo.svg" alt="" style="width:20px;height:20px"><img src="../tervin-logo.svg" alt="" style="width:16px;height:16px"></div>
+<div style="display:flex;align-items:center;gap:20px;padding:28px 32px;border-radius:14px;background:#f3f6fc;border:1px solid var(--border);color:#0c1424"><img src="../tervin-logo.svg" alt="" style="width:48px;height:48px"><span style="flex:1;font-size:32px;font-weight:600;letter-spacing:-.02em">Tervin</span><img src="../tervin-logo.svg" alt="" style="width:64px;height:64px"><img src="../tervin-logo.svg" alt="" style="width:32px;height:32px"><img src="../tervin-logo.svg" alt="" style="width:20px;height:20px"><img src="../tervin-logo.svg" alt="" style="width:16px;height:16px"></div>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:16px 36px">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:40px;height:40px;border-radius:8px;background:#45b8ff"></span><div style="display:flex;flex-direction:column"><span style="font-weight:500">Neon blue</span><span class="lbl mono">#45B8FF · primary and live</span></div></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:40px;height:40px;border-radius:8px;background:#8a7bff"></span><div style="display:flex;flex-direction:column"><span style="font-weight:500">Violet</span><span class="lbl mono">#8A7BFF · logo only</span></div></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:40px;height:40px;border-radius:8px;background:#ff5fc4"></span><div style="display:flex;flex-direction:column"><span style="font-weight:500">Neon magenta</span><span class="lbl mono">#FF5FC4 · waiting on you</span></div></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:40px;height:40px;border-radius:8px;background:#05070c;border:1px solid var(--border)"></span><div style="display:flex;flex-direction:column"><span style="font-weight:500">Terminal</span><span class="lbl mono">#05070C</span></div></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:40px;height:40px;border-radius:8px;background:#0d111c;border:1px solid var(--border)"></span><div style="display:flex;flex-direction:column"><span style="font-weight:500">Surface</span><span class="lbl mono">#0D111C</span></div></div>
+</div>
+</div>
+</div>
+</body>
+</html>

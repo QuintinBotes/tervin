@@ -2,7 +2,7 @@
   "how": {
     "generator": "scripts/test-counts.mjs",
     "rule": "A floor, not a total. CI fails when a run reports fewer tests than this file records, because a lower number means a suite was skipped, a file failed to load, or a binary never ran. Raising it is deliberate: run the suite and record it.",
-    "halves": "Recorded separately because .github/workflows/ci.yml runs the Rust suite on macos-14 and the UI suite on ubuntu-latest, and no job has both.",
+    "halves": "Recorded separately because .github/workflows/ci.yml runs the Rust suite on macos-15 and the UI suite on ubuntu-latest, and no job has both.",
     "record": [
       "mkdir -p artifacts/test-counts",
       "cargo test --workspace --no-fail-fast 2>&1 | tee artifacts/test-counts/cargo.log",
@@ -13,8 +13,8 @@
   },
   "rust": {
     "command": "cargo test --workspace --no-fail-fast",
-    "tests": 1887,
-    "binaries": 80,
+    "tests": 1976,
+    "binaries": 75,
     "ignored": 0,
     "shells": [
       "bash",
@@ -23,13 +23,13 @@
       "zsh"
     ],
     "machine": "Darwin 25.6.0 arm64",
-    "recorded": "2026-08-24"
+    "recorded": "2026-09-06"
   },
   "vitest": {
     "command": "vitest run",
-    "tests": 3354,
-    "files": 243,
+    "tests": 4902,
+    "files": 352,
     "machine": "Darwin 25.6.0 arm64",
-    "recorded": "2026-08-24"
+    "recorded": "2026-09-13"
   }
 }

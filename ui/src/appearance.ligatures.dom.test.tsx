@@ -26,7 +26,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace } from "./app.harness";
 import { useWorkspace } from "./lib/store";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsSurface } from "./surfaces/settings/SettingsSurface";
 
 beforeAll(installBrowserGaps);
 
@@ -61,34 +61,36 @@ describe("the ligature setting", () => {
     expect(monoLigatures()).toBe("none");
   });
 
-  it("leaves the terminal font preview unligated even when it is on", () => {
+  it("previews the terminal font with the grid's switch, not the interface's", () => {
     useWorkspace.setState({
       appearance: { ...useWorkspace.getState().appearance, ligatures: true },
     });
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
 
-    // The preview carries `className="mono"`, so `base.css` would otherwise give it
-    // ligatures from the variable above. It is pinned off inline instead: xterm
-    // draws the grid one cell at a time and shapes nothing, so a preview showing
-    // `=>` as a single glyph would be a promise the terminal cannot keep.
+    // The interface switch alone leaves the grid unligated (#564), so its preview too.
     expect(view.getByTestId("terminal-font-preview").style.fontVariantLigatures).toBe(
       "none",
     );
+    act(() => useWorkspace.getState().setAppearance({ gridLigatures: true }));
+    expect(view.getByTestId("terminal-font-preview").style.fontVariantLigatures).toBe(
+      "common-ligatures",
+    );
+    expect(view.getByTestId("grid-ligatures").textContent).toContain("On in the terminal grid");
   });
 
-  it("says which text it reaches, rather than naming the terminal", () => {
-    const view = render(<SettingsPanel />);
-    const text = view.getByTestId("settings-dialog").textContent ?? "";
+  it("says which text it reaches, and where the grid's stops", () => {
+    const view = render(<SettingsSurface />);
+    const text = view.getByTestId("settings-surface").textContent ?? "";
 
     expect(text).toContain("Ligatures in the interface");
-    expect(text).toContain("does not reach the terminal grid");
+    expect(text).toContain("a ligature your font has for anything else is not drawn");
     // The old label. It named no surface at all, which is what let it read as a
     // terminal setting while sitting between "Blinking cursor" and "Copy on select".
     expect(text).not.toContain("Font ligatures");
   });
 
   it("is previewed by the same variable it sets, not by a separate imitation", () => {
-    const view = render(<SettingsPanel />);
+    const view = render(<SettingsSurface />);
     const preview = view.getByTestId("interface-ligature-preview");
 
     // Asserted on the attribute rather than the parsed property: jsdom's CSS

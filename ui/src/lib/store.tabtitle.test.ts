@@ -119,8 +119,17 @@ describe("what the strip shows and what the hover says", () => {
     expect(tabFullTitle(pinned, panes("q@host:~/Projects/tervin"))).toBe("~/deploy");
   });
 
-  it("falls_back_to_the_tabs_own_name_when_no_program_has_said_one", () => {
-    expect(tabDisplayTitle(tab(), panes())).toBe("Shell");
-    expect(tabFullTitle(tab(), panes())).toBe("Shell");
+  it("names_the_pane_by_its_directory_when_no_program_has_said_one", () => {
+    // The design names a tab by its project (`shop-api`), not by a fixed "Shell".
+    expect(tabDisplayTitle(tab(), panes())).toBe("repo");
+    expect(tabFullTitle(tab(), panes())).toBe("/repo");
+  });
+
+  it("falls_back_to_the_tabs_own_name_when_neither_a_program_nor_a_directory_says_one", () => {
+    // `.` is the placeholder a pane is opened with before any directory is known.
+    const p = panes();
+    p["pane-1"]!.cwd = ".";
+    expect(tabDisplayTitle(tab(), p)).toBe("Shell");
+    expect(tabFullTitle(tab(), p)).toBe("Shell");
   });
 });

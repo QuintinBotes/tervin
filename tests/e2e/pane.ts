@@ -188,6 +188,14 @@ export async function openScratchPane(): Promise<string> {
   );
 
   const opened = after.find((id) => !before.includes(id))!;
+  // **This selector takes the first `.xterm-helper-textarea` under the pane, which is the
+  // shell's only while a pane holds one terminal.** It holds one today: a Block is drawn as
+  // decorations over the live terminal's own rows. The deleted second prototype put a
+  // read-only terminal per finished Block ahead of the shell in document order, each with a
+  // helper textarea of its own and each `disableStdin`, so this resolved a *card* and a
+  // command typed at one went nowhere with the shell simply never running it. Anything that
+  // puts a second terminal in a pane again has to resolve the live one through the pane's
+  // own handles rather than through this selector.
   const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
   await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
   await textarea.click();
@@ -198,7 +206,13 @@ export async function openScratchPane(): Promise<string> {
   return opened;
 }
 
-/** Type into a named pane, whether or not it is the one holding the keyboard. */
+/**
+ * Type into a named pane, whether or not it is the one holding the keyboard.
+ *
+ * The selector takes the first `.xterm-helper-textarea` under the pane, which is the shell's
+ * while a pane holds one terminal. See `openScratchPane` for what a pane with more than one
+ * costs this line, and for what has to replace it if that ever comes back.
+ */
 export async function typeInNamedPane(paneId: string, text: string): Promise<void> {
   await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(text);
 }

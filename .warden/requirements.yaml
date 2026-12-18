@@ -1,0 +1,334 @@
+# What this tree claims, and the test that holds each claim.
+#
+# Read by `warden ingest --requirements .warden/requirements.yaml`, which turns every
+# entry under `tests` into the same content id the ingested results carry, and then says
+# whether each requirement is covered by what actually ran. A key that no run produces is
+# printed as an `unlinked:` line, and the pipeline treats one of those as a failure of
+# this file rather than of the run: a requirement linked to a test that does not exist is
+# a coverage number with nothing behind it, which is the one thing worse than no number.
+#
+# ## The shape of a key
+#
+# `<filePath>::<name>`, exactly as the CTRF report the converter writes spells both.
+#
+# For vitest that is the test file relative to the checkout, in posix separators, and the
+# `fullName` vitest's JSON reporter prints, which for a top-level `it` is the describe
+# titles and the `it` title joined with single spaces. Relative to the checkout and not to
+# `ui/`, because `warden convert` makes a path relative to `--repo-root` and the pipeline
+# hands it the root of this checkout.
+#
+# For a desktop scenario the file is the spec, relative to the checkout for the same
+# reason, and the name is the `describe` title and the `it` title with ` > ` between them.
+# That is what `tests/e2e/warden-reporter.ts` writes into `artifacts/e2e/warden/` and what
+# the converter reads back, so both ends of the key come from one derivation.
+#
+# For cargo there is no file path at all, because libtest never prints one, and a result
+# carrying none is keyed by its suite instead. The suite is the test binary with its
+# trailing `-<hash>` removed, which is the crate name with underscores (`block_engine`,
+# `tervin_core`) or the integration test's own file stem (`capability_surface`), and the
+# name is the module path libtest prints.
+#
+# Every key here was read out of a real run rather than typed from memory: the vitest ones
+# from `vitest run --reporter=json` over the files named below, the cargo ones from a
+# `cargo test --workspace --no-fail-fast` log, and the two desktop ones out of the report
+# that `wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/terminal-pane.e2e.ts` wrote here
+# on 2026-09-06.
+#
+# ## The two types
+#
+# Warden's vocabulary is a web team's: story, bug, feature, epic. The eight surfaces are
+# `feature`, which is what they are. The load-bearing invariants are `story`, because they
+# are promises the product makes rather than parts of it, and neither `bug` nor `epic`
+# says anything true about a standing constraint.
+
+# ---------------------------------------------------------------------------------------
+# The eight surfaces, which are `SURFACES` in `ui/src/App.tsx` and are one list.
+#
+# There is no per-surface test and there should not be: the claim CLAUDE.md makes is about
+# the list, and a test per surface would be eight copies of one rule, free to disagree.
+# So each requirement links to the tests that walk every member, and the eight entries
+# exist so that Warden's coverage answer is per surface rather than one row for all of
+# them. The four that are places link to the test that finds each as a row; the four
+# under More link to the one that opens the menu. Usage was hidden while it was not built
+# and linked to the tests that proved nothing offered it; spec 011 built it.
+#
+# Twelve entries stood here until spec 048 phase 2. Overview was removed, Specs became a
+# view of Board, and Runs and the Ledger became views of History, so those four have no
+# entry: a requirement for a surface that is not in the list would link to nothing. Debug
+# is Diagnostics and Insights is Usage.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-SURFACE-terminal
+  title: >-
+    The Terminal surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
+
+- id: REQ-SURFACE-board
+  title: >-
+    The Board surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
+
+- id: REQ-SURFACE-agents
+  title: >-
+    The Agents surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
+
+- id: REQ-SURFACE-review
+  title: >-
+    The Review surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
+
+- id: REQ-SURFACE-history
+  title: >-
+    The History surface is in the one list, has an action and a status, and is reached from
+    the More menu at the sidebar's foot, which carries the mark while the menu is closed
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+
+- id: REQ-SURFACE-usage
+  title: >-
+    The Usage surface is in the one list, has an action and a status, is reached from the
+    More menu, draws only what was recorded or reported, and says what it cannot show
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage draws_this_windows_agents_and_the_ledgers_gate_results_from_one_read"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage draws_no_progress_bar_no_meter_no_percentage_and_no_rate"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage says_what_it_cannot_show_on_its_face"
+
+- id: REQ-SURFACE-diagnostics
+  title: >-
+    The Diagnostics surface is in the one list, has an action and a status, and is reached
+    from the More menu at the sidebar's foot, which carries the mark while the menu is closed
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+
+- id: REQ-SURFACE-settings
+  title: >-
+    The Settings surface is in the one list, has an action and a status, and is reached from
+    the More menu at the sidebar's foot, which carries the mark while the menu is closed
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+
+# ---------------------------------------------------------------------------------------
+# The load-bearing invariants CLAUDE.md names a test for.
+#
+# Each of these looks harmless to break, which is why the test rather than the sentence is
+# what holds it. The ones with no named test are not here: a requirement whose `tests` list
+# is a guess is exactly the coverage number this file exists not to produce.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-INV-capability-reasons
+  title: >-
+    Every capability a runtime declares absent says why, so Unsupported carries a reason
+    and Partial carries a note
+  type: story
+  tests:
+    - "capability_surface::every_capability_a_runtime_declares_absent_says_why"
+
+- id: REQ-INV-tervin-dir-no-write
+  title: >-
+    Nothing on the .tervin/ path writes a file or runs a process, because that directory
+    arrives with a clone from whoever wrote it
+  type: story
+  tests:
+    - "block_engine::workspace_dir::tests::no_route_here_writes_or_runs_anything"
+
+- id: REQ-INV-path-resolution
+  title: >-
+    PATH resolution is one implementation, so the name handed to a spawn is the absolute
+    path the discovery row reported
+  type: story
+  tests:
+    - "tervin_core::binaries::tests::the_name_handed_to_a_spawn_is_absolute_when_it_resolves"
+
+- id: REQ-INV-task-progress
+  title: >-
+    A task's progress is a count with no denominator, so no determinate bar can be drawn
+    from what crosses the wire
+  type: story
+  tests:
+    - "tervin_core::task::tests::progress_is_a_count_that_no_bar_can_be_drawn_from"
+
+- id: REQ-INV-gradient-and-glow
+  title: >-
+    Glow marks something running and nothing else, nothing blurs a backdrop, and the one
+    gradient is the logo's
+  type: story
+  tests:
+    - "ui/src/design/tailwind-usage.test.ts::what the redrawn interface is allowed to ask Tailwind for the_live_tokens_are_read_only_under_a_live_selector"
+    - "ui/src/design/tailwind-usage.test.ts::what the redrawn interface is allowed to ask Tailwind for nothing_blurs_a_backdrop_and_nothing_draws_a_gradient_but_the_logo"
+    - "ui/src/design/tailwind-usage.test.ts::what the redrawn interface is allowed to ask Tailwind for nothing_of_the_old_system_remains"
+
+- id: REQ-INV-motion
+  title: >-
+    Nothing that runs once is timed past the 400ms ceiling, and a loop runs only on
+    something live
+  type: story
+  tests:
+    - "ui/src/design/motion.test.ts::what the stylesheet is allowed to animate nothing_that_runs_once_is_timed_longer_than_the_ceiling"
+    - "ui/src/design/motion.test.ts::what the stylesheet is allowed to animate a_loop_runs_only_on_something_live"
+    - "ui/src/design/motion.test.ts::what a class is allowed to animate a_class_starts_a_loop_only_on_something_live"
+    - "ui/src/design/motion.test.ts::what a class is allowed to animate no_class_times_a_one_shot_longer_than_the_ceiling"
+    - "ui/src/design/motion.test.ts::what a class is allowed to animate one_unlayered_rule_stops_every_animating_class_under_reduced_motion"
+
+- id: REQ-INV-geometry
+  title: >-
+    One geometry, shadcn's: one radius with every rung derived from it, and no text in the
+    chrome below 12px but the sites named as kept
+  type: story
+  tests:
+    - "ui/src/design/theme.test.ts::the theme the new interface is drawn in the_radius_is_one_value"
+    - "ui/src/design/type-floor.test.ts::the 12px type floor draws_no_text_below_it_but_the_sites_named_as_kept"
+    - "ui/src/design/type-floor.test.ts::the 12px type floor keeps_no_exemption_that_has_stopped_matching"
+    - "ui/src/design/tailwind-usage.test.ts::what the redrawn interface is allowed to ask Tailwind for no_class_sets_text_below_twelve_pixels"
+
+- id: REQ-INV-theme
+  title: >-
+    Two themes, every colour written in theme.css alone, and the terminal its own surface
+    and the darkest in the dark theme
+  type: story
+  tests:
+    - "ui/src/design/theme.test.ts::the theme the new interface is drawn in every_token_holds_the_value_the_design_pack_gives_it"
+    - "ui/src/design/theme.test.ts::the theme the new interface is drawn in the_terminal_is_the_darkest_colour_the_dark_theme_writes"
+    - "ui/src/design/theme.test.ts::the theme the new interface is drawn in foreground_on_each_surface_meets_contrast_in_both_themes"
+    - "ui/src/design/tailwind-usage.test.ts::what the redrawn interface is allowed to ask Tailwind for no_colour_is_written_outside_the_theme_file"
+
+- id: REQ-INV-attention-colour
+  title: >-
+    The attention colour means waiting on you, is read only by the components that say so,
+    and never states a state by colour alone
+  type: story
+  tests:
+    - "ui/src/design/tailwind-usage.test.ts::what the redrawn interface is allowed to ask Tailwind for the_attention_colour_is_read_by_the_waiting_components_and_no_other_file"
+    - "ui/src/design/tervin/stateglyph.dom.test.tsx::StateGlyph every_state_draws_a_glyph_and_a_word"
+    - "ui/src/design/dots.test.ts::the status dots every_dot_says_whether_it_is_the_state_or_only_the_colour_on_it"
+
+- id: REQ-INV-approval-in-the-pane
+  title: >-
+    An approval is drawn in the pane that asked, is answered by a press on its buttons
+    through the sheet's own call, and no key answers it
+  type: story
+  tests:
+    - "ui/src/app.approval.inline.dom.test.tsx::an approval drawn in its pane draws_the_request_in_the_pane_whose_thread_asked_and_not_as_the_sheet"
+    - "ui/src/app.approval.inline.dom.test.tsx::an approval drawn in its pane the_card_draws_no_key_caps_and_no_edit_rule_link"
+    - "ui/src/app.approval.inline.dom.test.tsx::an approval drawn in its pane plain_return_with_an_approval_pending_answers_nothing"
+    - "ui/src/app.approval.inline.dom.test.tsx::an approval drawn in its pane answers_through_the_same_call_the_sheet_makes"
+    - "ui/src/app.approval.inline.dom.test.tsx::an approval drawn in its pane a_request_tervin_cannot_stop_says_observed_and_offers_no_allow"
+
+- id: REQ-INV-one-surface-list
+  title: >-
+    There are eight surfaces and exactly one list of them, and every id in it that can be
+    reached has an action and a status while no other id does
+  type: story
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/components/palette.dom.test.tsx::what the design does not draw the_rows_for_a_merged_surface_open_the_view_it_became"
+
+- id: REQ-INV-one-navigation
+  title: >-
+    The sidebar is the one navigation and there is no top bar, it marks the place you are
+    on exactly once whether More is open or closed, and More offers the four surfaces under it
+  type: story
+  tests:
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else there_is_no_top_bar"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
+
+- id: REQ-INV-waiting-slot
+  title: >-
+    What is waiting on you is said at the top of the sidebar on every surface, in words
+    and in a status region, and a row goes to the agent and answers nothing
+  type: story
+  tests:
+    - "ui/src/shell/shell.dom.test.tsx::the waiting slot, in the frame the_waiting_slot_is_present_with_nothing_waiting_and_says_so"
+    - "ui/src/shell/shell.dom.test.tsx::the waiting slot, in the frame a_waiting_agent_is_announced_and_not_only_drawn"
+    - "ui/src/design/tervin/waitingblock.dom.test.tsx::the waiting slot the_status_region_says_what_the_block_draws"
+    - "ui/src/design/tervin/waitingblock.dom.test.tsx::the waiting slot a_click_on_an_agent_in_a_pane_goes_to_that_pane_and_answers_nothing"
+    - "ui/src/design/tervin/waitingblock.dom.test.tsx::the waiting slot in_the_rail_it_is_a_square_with_the_count_and_the_sentence_as_its_name"
+
+- id: REQ-STATUS-parsed-or-refused
+  title: >-
+    A program's own status report (OSC 7501) is parsed to the state it spells or refused
+    whole, and no input produces a state the program did not report
+  type: story
+  tests:
+    - "terminal_core::signals::tests::each_state_the_protocol_defines_parses_to_its_own_variant"
+    - "terminal_core::signals::tests::a_state_this_build_does_not_model_is_refused_and_not_guessed"
+    - "terminal_core::signals::tests::no_payload_produces_a_state_the_payload_did_not_spell"
+
+- id: REQ-STATUS-the-programs-claim
+  title: >-
+    A reported status is drawn with the words "reported by the program" wherever it
+    appears, changes no Thread, and goes when the claim stops standing
+  type: story
+  tests:
+    - "ui/src/app.programstatus.dom.test.tsx::a program's reported status on the pane and its tab a_reported_status_is_drawn_with_the_words_reported_by_the_program"
+    - "ui/src/app.programstatus.dom.test.tsx::a program's reported status on the pane and its tab a_lost_supervisor_removes_the_status_and_says_nothing_finished"
+    - "ui/src/app.programstatus.dom.test.tsx::what a reported status is not a_reported_status_changes_no_thread_state"
+
+- id: REQ-STATUS-blocked-wants-you
+  title: >-
+    A pane whose program reports it is blocked on input is ringed, marked on its tab in
+    its own sentence and reached by the chord, and the three agree
+  type: story
+  tests:
+    - "ui/src/app.attention.dom.test.tsx::a program reporting it is blocked the_ring_the_tab_marker_and_the_chord_agree_on_a_blocked_pane"
+    - "ui/src/app.attention.dom.test.tsx::a program reporting it is blocked the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence"
+
+# ---------------------------------------------------------------------------------------
+# What the desktop suite holds, which is the only claim here evidenced against the
+# assembled application rather than against a module of it.
+#
+# One requirement, because one is what that suite honestly covers at this altitude. A pane
+# is a promise the product makes about a shell it starts, and both scenarios of
+# `tests/e2e/terminal-pane.e2e.ts` are about that one promise. The rest of the suite
+# asserts things no requirement here would be phrased as, a picture, a divider's
+# arithmetic, a restart, and a requirement written to give one of those a row would be a
+# title invented for a test rather than a test found for a claim.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-PANE-clean-shell
+  title: >-
+    A pane is a clean shell rather than a continuation of the session Tervin was launched
+    in, and it runs the whole of what is typed into it
+  type: story
+  tests:
+    - "tests/e2e/terminal-pane.e2e.ts::A terminal pane > is a clean shell rather than a continuation of the session Tervin was launched in"
+    - "tests/e2e/terminal-pane.e2e.ts::A terminal pane > runs the whole of what you type into it, including the first character"

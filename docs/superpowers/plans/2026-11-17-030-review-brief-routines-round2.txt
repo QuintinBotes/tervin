@@ -1,0 +1,93 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace with a board of Tasks that launches coding agents into their own
+worktrees, and a Rules engine that answers their permission requests). Change no file and run
+nothing that starts an agent. This is round 2 of at most three for this surface; the owner and the
+coordinating session agreed that cap on 2026-11-17.
+
+Read CLAUDE.md first, then SECURITY.md ("Triggers, which act with nobody at the keyboard"), then
+specs/030-steer-routines-remote/reviews/routines-review-round1.md, which is round 1's answer
+verbatim. Then specs/030-steer-routines-remote/: plan.md ("Spec claims checked against the tree"
+item 9; "Protected surfaces: exactly what changes" part B, which ends with a table mapping each
+round 1 finding to where it is met; "What crosses the machine's edge" items 6 to 8; "Decisions";
+"Deferred" D3 to D7), research.md R5 to R7, data-model.md (Routine, RoutineFire,
+RoutineFireTask), contracts/routines-ipc.md, spec.md (User Story 2's amendment note, FR-004 to
+FR-007, SC-002) and tasks.md Phase 4. Spec 012's own round 1 changed what this builds on: read
+`git show 5411fc16:specs/012-coordinator/plan.md`, its decisions D7 and D8.
+
+The code part B will change is in crates/tervin-work/src/store.rs (SCHEMA_VERSION at :53, the
+migration at :689 to :760, the version stamp at :1004), crates/tervin-app/src/work.rs
+(PreparedLaunch at :3871, preview_launch at :3945, attempt_launch at :4346 and its actor at :4417,
+launch_preview at :4731, task_launch at :5047), crates/tervin-app/src/commands.rs
+(register_launched_thread at :5229) and crates/tervin-app/src/lib.rs (generate_handler, app
+setup). Nothing in part B is built.
+
+What changed since round 1, and why:
+- Round 1 was NO-GO until the plan specified three things: preservation of existing board rows,
+  a durable pre-launch fire claim, and shared preparation with runtime attachment.
+- Spec 012's round 1 (commit 5411fc16, D7) took 012's board rules into a `board_rules` table of
+  012's alone, with no `kind` column, so the shared `automations` table this plan built on no
+  longer exists. The coordinating session decided that routines get a table of their own,
+  `routines`, created by 030's own board schema step, whose number is fixed when the first of
+  012, 030 and 031 lands. The step is three CREATE TABLEs and an index (plan part B item 1):
+  `routines`, `routine_fires` (one row per routine per local date, the claim, `UNIQUE
+  (routine_id, fire_key)`) and `routine_fire_tasks` (one row per Task a fire considered). It
+  alters no existing table.
+- The claim (plan part B item 2) is a `routine_fires` row inserted with `ON CONFLICT DO NOTHING`
+  in an immediate transaction before any Task is read or launched; empty fires, interrupted fires,
+  missed dates and clock changes are each specified there.
+- Shared preparation (plan part B item 3): `prepare_launch` and `launch_prepared` are moved,
+  bodies unchanged, out of `launch_preview` and `task_launch`; a fire runs `prepare_launch`,
+  `by_routine`, `launch_prepared`, never `attempt_launch` itself, and never the window's ticket
+  cache. `PreparedLaunch` gains only its private `actor`.
+- By the coordinating session's rule (converge by narrowing: where a finding can be met by more
+  mechanism or by taking a feature out, take it out unless a story is left with nothing), event
+  routines (D3), fire-now (D4), delete (D5), the "nobody was present" deadline sentence and
+  `launched_by` (D6), and a per-minute guard across routines (D7) are out of 030. Routines add two
+  commands of their own, `routine_save` and `routine_list`.
+- The owner decided on 2026-11-17 that a routine may not launch Claude Code: only an adapter
+  declaring `native_permission_bridge: Supported` qualifies, ACP today.
+
+Answer each question with what you found, citing file:line, and say plainly when something cannot
+be settled from the text or the code.
+
+1. Round 1's findings. For each one below, answer CLOSED (the plan meets it, and where) or OPEN
+   (what is still missing):
+   B1.1  P2  preserving existing board rows across the schema step.
+   B1.2  P3  the fire-claim contract: a reservation row, empty fires, interruption recovery,
+             and two windows on one board file.
+   B2.1  P2  the fire's ticket has no runtime attached, and direct `attempt_launch` would skip
+             Thread registration and event draining.
+   B2.2  (sound) actor attribution: routine tickets stay out of the window's ticket cache.
+   B3.1  P3  "every permission request parks" and the absence of `permission.granted` are too
+             broad; Rules' own policy can allow.
+   B4.1  P3  admission safety is not capability evidence.
+   B5.1  P3  whether a manual fire consumes a date key.
+   B5.2  P3  validation at fire as well as at save.
+   B5.3  P3  deletion semantics against retained fire rows.
+   B6.1  P3  `launched_by` has no source or setter, and launch origin is not presence.
+   B7.1  P3  saving is a standing authorization, and the fetch runs before the Task claim.
+   B7.2  P3  an event Task's body never reaches the composed prompt.
+   B7.3  (sound) no `.tervin/` file can create or change a routine.
+2. Requirement 1 against the new table. A board at the previous version holds rows in every
+   table, 012's `board_rules` among them if 012 lands first. Does a step of only CREATE TABLE and
+   CREATE INDEX, run as `Upgrade::Sql` in the migration's immediate transaction with the version
+   stamp, leave every one of those rows as it was? Is the test the plan names
+   (`a_board_written_at_the_previous_schema_keeps_every_row_of_every_table`) able to see a row
+   that changed?
+3. Requirement 2 against the new table. Give any clock, any pair of windows on one board file, any
+   tick timing or any interruption under which one routine launches twice for one local date, or
+   launches anything without a committed claim. Check `DUE_GRACE`, the missed rows written on each
+   tick, and that a missed row and a fire cannot both hold one key.
+4. Requirement 3 against the moved functions. Is moving `launch_preview`'s body into
+   `prepare_launch` and `task_launch`'s body after `take` into `launch_prepared` a move with no
+   change in what a press does? Does a fire, run as specified, attach the runtime, register the
+   Thread and drain its events as a press does? Is there any route by which a press is filed as a
+   routine, or a routine's launch as a person?
+5. The narrowing. Does anything still in part B, the data model or the two commands depend on a
+   deferred item? Is US2 left with a story a person can use once 016 E4 draws the rows?
+6. Anything else in part B as amended that would let a launch nobody pressed answer a gate,
+   merge, or run on a host whose gate the owner excluded.
+
+Rank findings P1 to P3. A new P1 or P2 must give a concrete input: the rows, the clock, the
+sequence of calls, and what happens. Everything without one is P3. End with GO or NO-GO for
+starting code on part B (T017 to T024).

@@ -6,19 +6,68 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Two moments, and no others
+//! ## Twelve moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. There are exactly two moments where an outcome
-//! becomes known:
+//! chain cannot survive a mutation. This module owns the first two of the twelve moments
+//! where an outcome becomes known, and the other ten are named here so that this list is
+//! the whole of them (spec 001's review gate, section D, read against every
+//! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
-//!  1. **A Block finishes.** Something ran and Tervin watched it end.
-//!  2. **A gate refuses.** Something did not run, and Tervin is the reason.
+//!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
+//!     end; a Block that closed without its completion mark says `Unobserved` rather than
+//!     guess. A command an agent's session ran is this moment too
+//!     ([`record_agent_block`], #303): an ACP terminal Tervin started, or a call the host
+//!     named, paired with its own result and its own decision by the host's call id.
+//!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
+//!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
+//!     held request that ended unanswered.
+//!  3. **An MCP Ledger tool answers** (`mcp_server.rs`). `tervin mcp` records a supported
+//!     tool call that produced a result, as the actor `External { tool: "mcp" }`: the same
+//!     name for every client, because a process on a pipe cannot prove who it is.
+//!  4. **A Task launch attempt returns** (`task_launch` in `work.rs`). A claimed launch
+//!     records its attempt once it succeeds or fails, a failure before the runtime started
+//!     included, caused by the Task, and by the approved Spec digest where the Task has one.
+//!  5. **A pull request is opened or merged** (`pull_request.rs`). One row for each run of `gh`
+//!     that a person's press started, `Unobserved` where Tervin stopped waiting for it. A read
+//!     of GitHub writes nothing.
+//!  6. **A project's check ends** (`gates.rs`). One that Rules or a person refused, or that
+//!     nobody answered for, is a Run too, and says it was refused.
+//!  7. **A person's press writes a notes file** (`knowledge.rs`). A note approved, added or
+//!     taken back in the window is rendered under `.tervin/`, or an approved one promoted to
+//!     a skill there, and the row names the file. A write that failed has no row: the window
+//!     says so, and no file changed.
+//!  8. **A person's press approves and runs a Proofmesh verification recipe**
+//!     (`verification.rs`, #344). One row for `proofmesh verification approve` and one for
+//!     `run`, each the person's and each put to Rules first; a command Rules refused started
+//!     nothing and has no row.
+//!  9. **A person's press hands a packet to an agent** (`deliver_handoff` in `commands.rs`,
+//!     spec 028 US3). One row once the adapter handed the bytes over, filed under the
+//!     receiving Thread and naming both Threads and the sha256 of the bytes sent. A send
+//!     refused, failed, possibly sent or only queued has no row, as it has no receipt.
 //!
-//! Nothing else writes here. In particular, an *allowed* action does not get a row when
-//! it is allowed — it gets one when it finishes, as a Block, because until then there is
-//! no outcome to record and a row saying "allowed" would be a row about a decision rather
-//! than about a thing that happened.
+//! 10. **A person's press tests a connector** (`test_with` in `connect.rs`, spec 015). One
+//!     row once the one request to GitHub or Slack has an answer or ran out of time,
+//!     `Actor::Human` and `ungated` because the press is the consent, naming the host and the
+//!     path (Slack's host alone: its path is the secret). A variable that is not set sent
+//!     nothing and has no row. A notification posted to Slack is not a moment here: its
+//!     record is the board's `notifications` table.
+//! 11. **An Orbit run or resume child ends** (`orbit.rs`, spec 018). One row per child a
+//!     person's press started, as the actor `External { tool: "orbit" }`, with the gate
+//!     Rules gave the press: Orbit's workers ran outside Tervin's hooks. A child whose end
+//!     a closed window missed is `Unobserved` at the next start.
+//! 12. **A person's press reads SCF, or a follow of an SCF run ends** (`scf.rs`, spec 042).
+//!     One row per `scf-cli` or `forge-cli` read once it answered, failed or ran out of
+//!     time, and one per follow once the run ended, SCF refused the stream or the person
+//!     stopped following, filed under the Thread it drew; a follow a closed window missed is
+//!     `Unobserved` at the next start. `Actor::Human` and `ungated`: the press is the consent.
+//!     SCF's rows and events are never rows here.
+//!
+//! Nothing else writes here; a thirteenth moment moves this list in the same commit. In
+//! particular, an *allowed* action does not get a row when it is allowed — it gets one
+//! when it finishes, as a Block, because until then there is no outcome to record and a
+//! row saying "allowed" would be a row about a decision rather than about a thing that
+//! happened.
 //!
 //! ## Under-claiming on purpose
 //!
@@ -32,15 +81,20 @@
 //! recoverable; one that overstates it is the whole product broken.
 //!
 //! **An under-claim is still a false sentence, and three routes were making it for every
-//! row.** `Store::gate_for` keys on a Thread; a trigger's command, a `send-text --submit`
-//! and a `.tervin/` workflow step have none, and all three write their audit pair with
-//! `thread_id` NULL. So an enforceable rule would allow the command, record that it had,
-//! and the Run said `Ungated` — *nothing asked about this* — with the decision sitting in
-//! the database three columns away. [`Store::gate_of_decision`] is the second key that
-//! reaches it, and what carries the key is the gate itself: an origin holds the id of the
-//! row it wrote, so the gate a Run reports is the gate that ran for *that* command and not
-//! for a command that reads the same. Where the origin carries no id, or the row it names
-//! is not a decision, the Run is `Ungated` again — the direction above, unchanged.
+//! row.** A trigger's command, a `send-text --submit` and a `.tervin/` workflow step write
+//! their audit pair with `thread_id` NULL, and the Run said `Ungated` — *nothing asked
+//! about this* — with the decision sitting in the database three columns away.
+//! [`Store::gate_of_decision`] is the key that reaches it, and what carries the key is the
+//! gate itself: an origin holds the id of the row it wrote, so the gate a Run reports is
+//! the gate that ran for *that* command and not for a command that reads the same. Where
+//! the origin carries no id, or the row it names is not a decision, the Run is `Ungated`
+//! again — the direction above, unchanged.
+//!
+//! **It is the only key.** A lookup by a Block's Thread and command line was here until
+//! #226 and #313, and every decision it found was another call's: a managed agent's own
+//! commands reach [`record_agent_block`] and never [`record_block`], so the Blocks
+//! carrying a Thread there are a pane's, from a pane opened for that Thread, and the newest decision about the same
+//! line in that Thread was made for some earlier call, of any age.
 //!
 //! The third of those routes was closed last and separately, because it is the one where
 //! the two columns come apart. A step is the user by decision rather than by default, so
@@ -84,45 +138,42 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 /// Three answers and an order, and the order is what makes each of them evidence rather
 /// than a guess.
 ///
-/// **A Block carrying a `thread_id` was run by an agent**, and the runtime's own id names
-/// which one — read from the stored Thread rather than guessed, because one arbiter
-/// serves every adapter and a hardcoded name would attribute a Gemini session's command
-/// to Claude Code. A Thread that cannot be read back still names an agent: the id is a
-/// worse label than the runtime's name and a far better one than `human`, which would put
-/// an agent's command in the user's own name. This is asked first because it is the only
-/// answer the Block itself carries, and nothing else may overrule it.
+/// **A claimed dispatch names its dispatcher**: a trigger, a tool over the control socket,
+/// or a `.tervin/` step, matched to the Block by [`PendingOrigins::claim`] in the pane its
+/// bytes were seen going to, narrowly, once, and inside a window. A command the rules merely
+/// *allowed* is not one of them: an unsent dispatch is never claimed. What the match will and
+/// will not rule out is that module's header.
 ///
-/// **A Block with no Thread may still be nobody's.** A trigger fires from a line of
-/// output and a control-socket verb arrives from another process, and both dispatch a
-/// command line into a pane with the user elsewhere. Neither leaves anything on the
-/// Block, so the dispatch is matched to it by [`PendingOrigins::claim`] — in the pane its
-/// bytes were seen going to, narrowly, once, and inside a window. A command the rules
-/// merely *allowed* is not one of them: the third answer below is what an unsent dispatch
-/// gets, because that Block is somebody typing. What the match will and will not rule out
-/// is that module's header.
+/// **A pane's Block nothing claimed is [`Actor::Human`]**, which is what a command typed at a
+/// prompt in this window is, and what a `.tervin/` step is too: a decision, not the place the
+/// other answers ran out. A step's origin names `Actor::Human` as well, for its gate. The
+/// person pressing Run had every line of the sequence in front of them, so the person who
+/// gave that consent is who is asking for step three. Every route into `lib/steprunner.ts`
+/// is that press except `lib/triggers.ts`, which names its trigger, and
+/// `every_sequence_a_person_did_not_start_names_who_did` keeps a fifth from arriving
+/// unnoticed. docs/ARCHITECTURE.md carries the argument.
 ///
-/// **Everything else is [`Actor::Human`]**, which is what a command typed at a prompt in
-/// this window actually is — and what a `.tervin/` workflow or notebook step is too,
-/// which is a decision rather than the place the other two answers ran out. A step does
-/// leave an origin, for its gate, and that origin names `Actor::Human` as well: it reaches
-/// this answer by the same route as a Block nothing claimed, which is the point. A step is
-/// the one thing in `ui/src` that presses Return, and it may do that because the person
-/// pressing Run had every line of the sequence in front of them: the consent was given
-/// earlier and over all of it, so the person who gave it is who is asking for step three.
-/// Every route into `lib/steprunner.ts` is that press except `lib/triggers.ts`, which is
-/// the one that names its trigger, and
-/// `every_sequence_a_person_did_not_start_names_who_did` is what keeps a fifth from
-/// arriving unnoticed. docs/ARCHITECTURE.md carries the argument, including the fifth
-/// `Actor` arm that was considered and declined.
+/// **Unless the pane was opened for a Thread** (#307). A line there nothing claimed was
+/// typed by the person at that prompt, by the Thread's agent, or sent by a dispatch the
+/// claim missed, and nothing recorded says which, so it is [`Actor::Unresolved`]: naming
+/// any of them would be a guess, and a wrong name is worse than none. The Thread stays on the Run as the pane's tag.
 ///
 /// `dispatched_by` is the claim [`record_block`] has already taken, rather than one taken
 /// here: a claim is spent when it is made and it settles the gate as well as the name, so
 /// taking it in the function that answers only half of it would leave the other half with
 /// nothing to read.
-fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor {
-    let Some(thread_id) = block.thread_id.as_ref() else {
-        return dispatched_by.unwrap_or(Actor::Human);
-    };
+fn actor_of(block: &Block, dispatched_by: Option<Actor>) -> Actor {
+    match (dispatched_by, &block.thread_id) {
+        (Some(actor), _) => actor,
+        (None, Some(_)) => Actor::Unresolved,
+        (None, None) => Actor::Human,
+    }
+}
+
+/// The agent a managed session's Block was run by, named by the runtime's own id, read from
+/// the stored Thread rather than guessed, because one arbiter serves every adapter. A Thread
+/// that cannot be read back still names an agent, by its id.
+fn agent_of(store: &Store, thread_id: &tervin_core::ThreadId) -> Actor {
     let runtime_id = store
         .get_thread(thread_id)
         .ok()
@@ -134,11 +185,10 @@ fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor
 
 /// Which gate ran for a Block, as the audit table recorded it.
 ///
-/// **Two keys, and the Block decides which one it has.** An agent's command is keyed by
-/// its Thread and its command line, which is where `TervinArbiter` wrote the decision. A
-/// command with no Thread was gated on its way to a pane — in which case the gate kept the
-/// id of the row it wrote, and that row is the answer — or it was typed, in which case
-/// nothing gated it and `Ungated` is the truth rather than a fallback.
+/// **One key: the row a dispatch's gate wrote.** A command was gated on its way to a pane
+/// — in which case the gate kept the id of the row it wrote, and that row is the answer —
+/// or it was typed, in which case nothing gated it and `Ungated` is the truth rather than
+/// a fallback. A Block's Thread is not a key: see the header.
 ///
 /// **A `.tervin/` workflow or notebook step is the third thing that reaches the second
 /// key, and it used to be the case this paragraph said could not be closed.** Tervin holds
@@ -152,23 +202,12 @@ fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor
 /// same decision it always did. `Asker` is where the three routes are told apart.
 ///
 /// Every way of failing to find a decision lands on [`Gate::Ungated`], and that is the
-/// whole design rather than a convenience. An agent's command whose text reached the pane
-/// changed no longer matches the audit row; a dispatch whose audit write failed carries no
+/// whole design rather than a convenience. A dispatch whose audit write failed carries no
 /// id; a row written by a build that spelled the verdict differently parses as nothing.
 /// None of those is a licence to say a gate ran. `EnforcedAllow` beside a command that did
 /// not pass that gate is the mis-attribution this module is arranged to avoid, and it is
 /// worse than saying too little.
-fn gate_of(store: &Store, block: &Block, decision: Option<&str>) -> Gate {
-    // Looked up by the command line, which is what the arbiter classified and what it
-    // wrote into the audit row. An agent's command reaching a pane unchanged is the
-    // ordinary case; where it does not match, no gate is found and the row under-claims.
-    if let Some(thread_id) = block.thread_id.as_ref() {
-        return store
-            .gate_for(thread_id, &block.command)
-            .ok()
-            .flatten()
-            .unwrap_or(Gate::Ungated);
-    }
+fn gate_of(store: &Store, decision: Option<&str>) -> Gate {
     decision
         .and_then(|id| store.gate_of_decision(id).ok().flatten())
         .unwrap_or(Gate::Ungated)
@@ -201,19 +240,104 @@ pub fn record_block(
     let Some(ended_at) = block.ended_at else {
         return Ok(None);
     };
+    record_claimed(store, origins.claim(block), block, ended_at).map(Some)
+}
 
-    // One claim, answering two columns. A dispatch is spent when it is claimed, so asking
-    // twice would let this row take one dispatch's name and a different dispatch's gate —
-    // a pair of facts that never happened together.
-    let claimed = origins.claim(block);
-    let gate = gate_of(
-        store,
-        block,
-        claimed.as_ref().and_then(|c| c.decision.as_deref()),
-    );
-    let actor = actor_of(store, block, claimed.map(|c| c.actor));
+/// [`record_block`], with the claim taken by the caller in the order the shell finished its
+/// Blocks (#306): a claim taken on a worker that races another takes the older dispatch.
+pub fn record_claimed_block(
+    store: &Store,
+    claimed: Option<crate::origin::Claimed>,
+    block: &Block,
+) -> Result<Option<RunId>, block_engine::StoreError> {
+    let Some(ended_at) = block.ended_at else {
+        return Ok(None);
+    };
+    record_claimed(store, claimed, block, ended_at).map(Some)
+}
 
-    let run = Run {
+/// One claim, answering two columns. A dispatch is spent when it is claimed, so asking
+/// twice would let this row take one dispatch's name and a different dispatch's gate — a
+/// pair of facts that never happened together.
+fn record_claimed(
+    store: &Store,
+    claimed: Option<crate::origin::Claimed>,
+    block: &Block,
+    ended_at: tervin_core::Timestamp,
+) -> Result<RunId, block_engine::StoreError> {
+    let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
+    let actor = actor_of(block, claimed.map(|c| c.actor));
+    append_block_run(store, block, ended_at, actor, gate)
+}
+
+/// Record a command an agent's session ran, once it has finished (#303).
+///
+/// **A command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
+/// `CommandStarted::allowed`) is evidence of both columns: it ran, because Tervin's own
+/// waiter saw it end, and an enforceable gate let it through.
+///
+/// **A call the host named** is recorded once the host reported its result, and its gate
+/// is the decision made for that call, found by the host's own id and never by text. No
+/// Run when the host said it refused the call, when its decision was a denial or went
+/// unanswered (the arbiter recorded that call's refusal already), or when a Run already
+/// names the Block (a replayed transcript's call is the same Block). With no decision for
+/// the call, Tervin was never asked and could not have stopped it: `Observed`. The actor
+/// is the person where the host says they ran it, else the Thread's agent.
+///
+/// A command with neither writes nothing: nothing pairs it with its own result.
+pub fn record_agent_block(
+    store: &Store,
+    block: &Block,
+    update: &crate::agent_blocks::BlockUpdate,
+) -> Result<Option<RunId>, block_engine::StoreError> {
+    let Some(ended_at) = block.ended_at else {
+        return Ok(None);
+    };
+    if update.finished_allowed {
+        let actor = block
+            .thread_id
+            .as_ref()
+            .map_or(Actor::Human, |thread_id| agent_of(store, thread_id));
+        return append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some);
+    }
+    let (Some(call), Some(thread_id)) = (&update.finished_call, &block.thread_id) else {
+        return Ok(None);
+    };
+    if update.finished_refused {
+        return Ok(None);
+    }
+    let gate = match store.gate_of_call(thread_id, call)? {
+        Some(Gate::EnforcedDeny | Gate::EnforcedUnanswered) => return Ok(None),
+        Some(gate) => gate,
+        None => Gate::Observed,
+    };
+    let actor = if update.finished_by_person {
+        Actor::Human
+    } else {
+        agent_of(store, thread_id)
+    };
+    // Checked in the append's own transaction: a replayed call is the same Block.
+    let run = block_run(block, ended_at, actor, gate);
+    Ok(store
+        .append_run_once_for_block(&run)?
+        .map(|sealed| sealed.run.id))
+}
+
+/// The Run for a finished Block, appended.
+fn append_block_run(
+    store: &Store,
+    block: &Block,
+    ended_at: tervin_core::Timestamp,
+    actor: Actor,
+    gate: Gate,
+) -> Result<RunId, block_engine::StoreError> {
+    let run = block_run(block, ended_at, actor, gate);
+    Ok(store.append_run(&run)?.run.id)
+}
+
+/// The Run a finished Block is recorded as.
+fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
+    Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is
         // no id for the turn a command belonged to — so this is `None` rather than
@@ -237,9 +361,16 @@ pub fn record_block(
         thread_id: block.thread_id.clone(),
         block_id: Some(block.id.clone()),
         cost_json: None,
-    };
-    let sealed = store.append_run(&run)?;
-    Ok(Some(sealed.run.id))
+        // A Block carries no Task and no Spec, and neither may be derived from the
+        // Thread it does carry. A launch is what knows which card it came from, so the
+        // flow that performs one writes the row that names it (phase 3, task 12);
+        // working back from a Thread to a Task here would put a causal claim in the
+        // ledger that nothing recorded, which is the one thing a trace may not do.
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    }
 }
 
 /// Record an action a gate stopped, or let go of before anybody answered.
@@ -289,6 +420,13 @@ pub fn record_refusal(
         thread_id: Some(thread_id.clone()),
         block_id: None,
         cost_json: None,
+        // The arbiter is handed an action and a set of roots, not a card, for the same
+        // reason `branch` above is absent: what reaches this function is what was known
+        // at the gate.
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
     };
     Ok(store.append_run(&run)?.run.id)
 }
@@ -390,8 +528,8 @@ mod tests {
         decision: Option<&str>,
         at: tervin_core::Timestamp,
     ) {
-        origins.gated_for_trigger(name, command, "/tmp/project", decision, at);
-        origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+        let id = origins.gated_for_trigger(name, command, "/tmp/project", decision, at);
+        origins.written_to_a_pane(pane.as_str(), id);
     }
 
     #[test]
@@ -440,7 +578,8 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_command_names_the_runtime_that_ran_it_and_never_the_user() {
+    fn a_line_run_in_a_pane_opened_for_a_thread_names_nobody_it_cannot_show_ran_it() {
+        // #307: the person at that prompt or the Thread's agent, and nothing here says which.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let thread = tervin_core::thread::Thread::new(
@@ -455,36 +594,27 @@ mod tests {
         record_block(&store, &origins, &block).unwrap();
 
         let rows = store.recent_runs(1).unwrap();
+        assert_eq!(rows[0].run.actor, Actor::Unresolved);
         assert_eq!(
-            rows[0].run.actor,
-            Actor::Agent {
-                runtime_id: "gemini-acp".to_string()
-            }
+            rows[0].run.thread_id.as_ref(),
+            Some(&thread.id),
+            "the pane's tag is kept"
+        );
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
     }
 
     #[test]
-    fn a_gate_that_was_recorded_is_the_gate_the_run_reports() {
-        // The ledger and the audit trail must not disagree about whether a gate was real,
-        // which is why the gate is read back out of the audit table rather than kept in a
-        // second place.
+    fn a_dispatch_into_a_pane_opened_for_a_thread_is_the_dispatchers() {
+        // #307: a trigger's command in a tagged pane, under its own name and gate.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
-        let thread = tervin_core::thread::Thread::new(
-            tervin_core::AgentIdentity::new(
-                "claude-code",
-                "Claude Code",
-                tervin_core::Tier::Structured,
-            ),
-            "/tmp/project",
-            "a task",
-        );
-        store.upsert_thread(&thread).unwrap();
-        store
+        let decision = store
             .append_audit(
-                Some(&thread.id),
+                None,
                 "tervin",
-                "rm -rf ./build",
+                "cargo fmt",
                 "decided",
                 Some("allowed"),
                 Some("tervin"),
@@ -493,15 +623,56 @@ mod tests {
                 None,
             )
             .unwrap();
-
-        let mut block = finished("rm -rf ./build", BlockStatus::Succeeded, Some(0));
-        block.thread_id = Some(thread.id.clone());
+        let mut block = finished("cargo fmt", BlockStatus::Succeeded, Some(0));
+        block.thread_id = Some(tervin_core::ThreadId::new());
+        let at = block.started_at - jiff::SignedDuration::from_millis(5);
+        let id =
+            origins.gated_for_trigger("Rust error", "cargo fmt", &block.cwd, Some(&decision), at);
+        origins.written_to_a_pane(block.pane_id.as_str(), id);
         record_block(&store, &origins, &block).unwrap();
 
+        let run = &store.recent_runs(1).unwrap()[0].run;
         assert_eq!(
-            store.recent_runs(1).unwrap()[0].run.gate,
-            Gate::EnforcedAllow
+            run.actor,
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            }
         );
+        assert_eq!(run.gate, Gate::EnforcedAllow);
+    }
+
+    #[test]
+    fn a_decision_about_the_same_line_in_the_same_thread_is_not_lent_to_a_later_run() {
+        // #226, #313: a pane opened for a Thread, and a line run in it that nothing gated
+        // this time. The newest decision about that line in that Thread was made for some
+        // other call, possibly in an earlier launch, and sealing it here would put a
+        // decision beside a command it was never made for. Both verdicts, because the
+        // pair a text key confuses is an `allowed` and a `denied`; a timed-out hold writes
+        // `unanswered` the same way.
+        for verdict in ["allowed", "denied", "unanswered"] {
+            let (store, _dir) = store();
+            let origins = PendingOrigins::default();
+            let thread = tervin_core::ThreadId::new();
+            store
+                .append_audit(
+                    Some(&thread),
+                    "tervin",
+                    "make deploy",
+                    "decided",
+                    Some(verdict),
+                    Some("tervin"),
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+
+            let mut block = finished("make deploy", BlockStatus::Succeeded, Some(0));
+            block.thread_id = Some(thread.clone());
+            record_block(&store, &origins, &block).unwrap();
+
+            assert_eq!(newest_gate(&store), Gate::Ungated, "{verdict} was lent");
+        }
     }
 
     #[test]
@@ -529,28 +700,6 @@ mod tests {
     }
 
     #[test]
-    fn a_held_request_that_was_still_being_decided_is_not_read_as_a_decision() {
-        // `held` is the row written on the way *into* a wait. Reading it as a gate
-        // outcome would report a decision that had not been taken.
-        let (store, _dir) = store();
-        let thread = tervin_core::ThreadId::new();
-        store
-            .append_audit(
-                Some(&thread),
-                "tervin",
-                "rm -rf /",
-                "decided",
-                Some("held"),
-                Some("tervin"),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        assert_eq!(store.gate_for(&thread, "rm -rf /").unwrap(), None);
-    }
-
-    #[test]
     fn a_refusal_is_written_with_nothing_having_run() {
         // The half a record of executions cannot contain.
         let (store, _dir) = store();
@@ -560,6 +709,7 @@ mod tests {
             worktree_root: Some("/tmp/project/wt/thr1".to_string()),
             project_root: Some("/tmp/project".to_string()),
             home: None,
+            repository: None,
         };
         record_refusal(
             &store,
@@ -626,7 +776,7 @@ mod tests {
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
@@ -634,6 +784,7 @@ mod tests {
             None,
             tervin_core::now(),
         );
+        origins.written(written);
 
         record_block(&store, &origins, &finished_in(&pane, "make release")).unwrap();
 
@@ -649,9 +800,9 @@ mod tests {
     fn an_unattended_dispatch_reports_the_gate_that_ran_rather_than_no_gate_at_all() {
         // The lie this closes, and it was in every row either unattended route wrote. The
         // arbiter held a trigger's command, an enforceable rule allowed it, and the
-        // decision went into the audit table — where `gate_for`'s key, a Thread these
-        // routes do not have, could not reach it. So the Run said `Ungated`: *no rule asked
-        // about this*, beside a command a rule had just answered.
+        // decision went into the audit table with `thread_id` NULL, where nothing reached
+        // it. So the Run said `Ungated`: *no rule asked about this*, beside a command a
+        // rule had just answered.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
@@ -689,8 +840,8 @@ mod tests {
         let pane = tervin_core::PaneId::new();
         let decision = gate_decided(&store, "user", "cargo fmt", "allowed");
         let at = tervin_core::now();
-        origins.gated_for_a_step("cargo fmt", "/tmp/project", Some(&decision), at);
-        origins.written_to_a_pane(pane.as_str(), b"cargo fmt\r");
+        let id = origins.gated_for_a_step("cargo fmt", "/tmp/project", Some(&decision), at);
+        origins.written_to_a_pane(pane.as_str(), id);
 
         record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
             .unwrap()
@@ -832,7 +983,7 @@ mod tests {
         let (allowed_pane, denied_pane) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
         let allowed = gate_decided(&store, "external tool “a”", "cargo fmt", "allowed");
         let denied = gate_decided(&store, "external tool “b”", "cargo fmt", "denied");
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "a",
             "cargo fmt",
             "/tmp/project",
@@ -840,7 +991,8 @@ mod tests {
             Some(&allowed),
             tervin_core::now(),
         );
-        origins.dispatched_by_external(
+        origins.written(written);
+        let written = origins.dispatched_by_external(
             "b",
             "cargo fmt",
             "/tmp/project",
@@ -848,6 +1000,7 @@ mod tests {
             Some(&denied),
             tervin_core::now(),
         );
+        origins.written(written);
 
         // The allowed one finishes second, so the newest decision in the table is not the
         // one its row must report.
@@ -942,7 +1095,7 @@ mod tests {
             "cargo fmt",
             &pane,
             None,
-            tervin_core::now() - chrono::Duration::minutes(5),
+            tervin_core::now() - jiff::SignedDuration::from_mins(5),
         );
 
         record_block(&store, &origins, &finished_in(&pane, "cargo fmt")).unwrap();
@@ -1099,7 +1252,7 @@ mod tests {
             Some(&allowed),
             now,
         );
-        origins.dispatched_by_external(
+        let written = origins.dispatched_by_external(
             "deploy.sh",
             "make release",
             "/tmp/project",
@@ -1107,6 +1260,7 @@ mod tests {
             Some(&released),
             now,
         );
+        origins.written(written);
         record_block(&store, &origins, &finished_in(&trigger_pane, "cargo fmt")).unwrap();
         record_block(&store, &origins, &finished_in(&tool_pane, "make release")).unwrap();
 
@@ -1125,9 +1279,8 @@ mod tests {
             }
         );
         assert_eq!(rows[1].run.gate, Gate::EnforcedAllow);
-        assert_eq!(
-            store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 5 }
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 5)
         );
     }
 }

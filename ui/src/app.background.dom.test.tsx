@@ -190,14 +190,31 @@ async function secondTab(): Promise<string> {
   return pane.id;
 }
 
+/**
+ * Every tab marker in the strip.
+ *
+ * The marker is a bracketed glyph rather than a coloured dot since the v3 design pass:
+ * colour as the only statement of a state is on the instant-reject list and a 5px dot was
+ * exactly that. What the two readers below select on is the sentence it carries, which is
+ * the same sentence they were already asserting; the shape and the colour are held
+ * together in `app.zones.dom.test.tsx`, where the vocabulary is.
+ */
+function markers(container: HTMLElement): Element[] {
+  return [...container.querySelectorAll('[role="tab"] [data-tab-activity]')];
+}
+
 /** Tabs whose strip entry is showing the running marker. */
 function runningTabs(container: HTMLElement): Element[] {
-  return [...container.querySelectorAll('[role="tab"] .dot-teal')];
+  return markers(container).filter((el) =>
+    (el.getAttribute("title") ?? "").startsWith("Still running:"),
+  );
 }
 
 /** Tabs carrying a result that has not been looked at. */
 function finishedTabs(container: HTMLElement): Element[] {
-  return [...container.querySelectorAll('[role="tab"] .dot-unread')];
+  return markers(container).filter((el) =>
+    (el.getAttribute("title") ?? "").startsWith("Finished ("),
+  );
 }
 
 beforeAll(() => {
@@ -300,7 +317,10 @@ describe("the tab a running command is in", () => {
 
     const done = finishedTabs(container);
     expect(done).toHaveLength(1);
-    expect(done[0]!.className).toContain("dot-red");
+    // The shape and the colour, because the shape is what a reader who cannot tell red
+    // from green has. `✗` is the failed rung of the vocabulary in `App.tsx`.
+    expect(done[0]!.textContent).toBe("[✗]");
+    expect(done[0]!.className).toContain("tone-red");
     expect(done[0]!.getAttribute("title")).toBe("Finished (failed): sleep 30 && echo done");
   });
 
@@ -577,16 +597,20 @@ describe("a notification a program in a pane asked for", () => {
       body: "23 passed, 1 failed",
     });
 
-    expect(useWorkspace.getState().notices).toContain("Build finished: 23 passed, 1 failed");
-    expect(container.textContent).toContain("Build finished: 23 passed, 1 failed");
+    // Under Tervin's own words, so the program's text is never read as Tervin's.
+    const said = "A program in a pane: Build finished: 23 passed, 1 failed";
+    expect(useWorkspace.getState().notices).toContain(said);
+    expect(container.textContent).toContain(said);
   });
 
   it("does_not_become_a_system_notification_now_that_tervin_can_post_one", async () => {
     // Slice 18.1b gave Tervin a way to reach Notification Center, and this is the line
     // that gaining it must not move: OSC 777 is a *program* asking for a banner, which
     // is not the same as the person wanting one, and the request can arrive over `ssh`
-    // from a machine the user does not administer. So it ends in Tervin's own rail,
-    // where it is read by someone who is already looking at Tervin.
+    // from a machine the user does not administer. So the window puts it in Tervin's
+    // own rail and asks the host for nothing. Whether a banner is raised as well is
+    // the host's decision alone, on a switch that is off until the person turns it on
+    // (`macos::notify::program`); the webview has no route to that decision.
     //
     // Asserted against the bridge rather than against a named command, because the
     // failure this guards is a *new* command being added — one this test could not know
@@ -606,7 +630,9 @@ describe("a notification a program in a pane asked for", () => {
     expect(invoked).toEqual([]);
     // And it really did arrive, so the empty list above is a handler that stayed local
     // rather than an event nothing was listening for.
-    expect(useWorkspace.getState().notices).toContain("Deploy complete: production");
+    expect(useWorkspace.getState().notices).toContain(
+      "A program in a pane: Deploy complete: production",
+    );
   });
 });
 

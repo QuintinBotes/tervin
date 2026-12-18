@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--add --no-add
+## usage
+usage: git remote set-branches <name> <branch>...
+   or: git remote set-branches --add <name> <branch>...
+
+    --[no-]add            add branch
+
+## dry-run
+(none)

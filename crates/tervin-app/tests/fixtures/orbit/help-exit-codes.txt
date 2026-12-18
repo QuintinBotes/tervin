@@ -1,0 +1,18 @@
+# orbit 0.4.1, recorded 2026-12-17 from the real binary: orbit help exit-codes; exit 0
+Exit codes:
+   0  OK                 the command succeeded (a foreground run reached SUCCEEDED)
+   1  FAILURE            an unexpected error, or doctor reported at least one failing check
+   2  USAGE              unknown command or option, or a missing argument
+   3  NOT_FOUND          no such run, question, lesson, overlay, model or file
+   4  CONFIG             configuration, policy snapshot, contract or input failed validation, or an action was refused by policy
+   5  CONFLICT           the run is in a state that does not allow this (owned by a live controller, open questions, already finished)
+   7  ENVIRONMENT        a provider CLI, credential, isolation provider or other capability is missing
+  10  BLOCKED            a foreground run ended BLOCKED; resolve the reason, then orbit resume, or, when it holds a verified candidate, deliver or discard it as the reason says
+  11  EXHAUSTED          a foreground run ended EXHAUSTED (a hard budget cap was reached and it holds no verified candidate to offer)
+  12  IMPOSSIBLE         a foreground run ended IMPOSSIBLE (the goal cannot be met under the policy)
+  13  CANCELLED          a foreground run ended CANCELLED
+  14  VERIFY_FAILED      orbit verify: the evidence verdict is FAIL; orbit repair hands the failure to a repair
+  15  VERIFY_INCOMPLETE  orbit verify: the verdict is INCOMPLETE, so a mandatory criterion is unproven (treat as not done)
+  20  PAUSED             a foreground run was interrupted (Ctrl-C) and is paused; orbit resume continues it
+
+"orbit hook pre-tool-use" is the exception: it follows Claude Code's hook protocol and exits 0 (allow, or a deny decision on stdout) or 2 (block).

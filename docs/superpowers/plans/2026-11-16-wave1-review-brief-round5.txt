@@ -1,0 +1,135 @@
+You are reviewing, read-only, one amended design plan in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine, with agent Threads, a
+board that launches coding agents into worktrees, and a rules engine that asks the person before an
+agent runs something destructive. This is a design and correctness review, written by the project's
+owner, asking whether the plan, as amended, is right before it is built. Read CLAUDE.md first: its
+"Repository-specific agent policy", "The honesty rule" and "The testing standard" are the bar. Then
+read the parts of docs/ARCHITECTURE.md the gate touches. Answer in plain text.
+
+This is the fifth round of the review of wave 1 of
+docs/superpowers/plans/2026-11-14-road-to-standard.md, and it is for spec 008 only. Round 4 returned
+GO for 007 and 009, and NO-GO for 008 on exactly two recovery defects; its answer is recorded
+unedited in docs/superpowers/plans/2026-11-16-wave1-review-round4.md. Read it first: both questions
+below refer to it. The records of rounds 1 to 3 (2026-11-15-wave1-review-round1.md,
+2026-11-16-wave1-review-round2.md, 2026-11-16-wave1-review-round3.md, in the same directory) are the
+background for the row numbers. Since round 4, 008 has been amended in one commit, 8269719, and
+nothing else has:
+
+  specs/008-isolation/architecture-decision.md   "A1 completed after round 4", parts 8 and 9,
+                                                 and the markers in parts 3 and 7
+  specs/008-isolation/review-gate.md             "Round 4 findings and answers" (008-R4-1,
+                                                 008-R4-2); item 1 and threat 6
+  specs/008-isolation/plan.md                    "Round 4 amendments"
+  specs/008-isolation/tasks.md                   T019's and T050's "Round 4" text
+
+The commit changes documents only; the cited code is unchanged since 5fc74f1, so read it at HEAD.
+Do not take a paragraph as evidence of what the code does: open the line it cites.
+
+Taken as given, not reopened: the owner's decisions (A1, the session owns its container; A2, one
+pinned local socket with the contract "local socket; where its daemon runs is not checked"; A3,
+config_dir()/isolation.toml; T002, Container held back for Claude profiles; T003, only a dedicated
+config directory the profile names), and the two designs the coordinating session, which holds the
+architecture decisions, chose for round 4's findings:
+  - restart attribution: the record carries the docker client's pid, its start time as the kernel
+    reports it and its executable path, written after the spawn and before anything else; a
+    process is signalled only when all three still match, checked again immediately before each
+    signal; anything ambiguous or unreadable is not signalled and its Task stays quarantined,
+    saying why; command-line text is never authority;
+  - recovery versus disposition: the record carries the launch's outcome; recovery after a crash
+    only cleans the container; a launch whose record says it succeeded keeps its checkout and
+    board ownership; a record with no outcome is uncertain and is kept and marked for the person;
+    only a record that says the launch failed may take the failed-launch retirement.
+Review whether the documents follow them and are correct under them.
+
+How this round converges. Please hold to these rules, so that a GO means the design is ready to
+build and a NO-GO names exactly what is left.
+
+  Blocking, and a reason for NO-GO:
+    - a round 4 finding you mark OPEN, with a concrete input the amended design still gets wrong;
+    - a new P1 or P2 with a concrete input: a process table, the kernel's answer about a pid, a
+      record file in config_dir()/containers/, an ordering of two calls or of a crash between two
+      steps, two builds sharing config_dir() and the board, a docker daemon's answer, or a file
+      system layout.
+  Not blocking, and listed as P3:
+    - wording, a test that could assert more, a line number, a naming choice;
+    - a concern without a concrete input;
+    - a limit the documents already state as not established or not excluded (for example, the
+      two residuals part 8 writes for the window between the last read and the signal), unless
+      the design claims more than that statement;
+    - disagreement with an owner decision or with the two designs listed above.
+  Severity: P1 is a design under which the product claims something it does not hold, loses or
+  exposes data, or runs or signals something the person did not consent to; P2 is a correctness
+  defect with a concrete input that the gate's own named tests would not catch; P3 is everything
+  else. Rows that rounds 1 to 4 closed stay closed unless a round 4 amendment changed the line that
+  closed them; if one did, say which line and why it reopens. GO with non-blocking P3 notes is a
+  valid answer, and is the expected one when nothing blocking remains.
+
+What is asked:
+
+  a. 008-R4-1, restart attribution (architecture-decision.md, part 8). CLOSED, with the line that
+     resolves it, or OPEN, with the concrete input.
+     - What is read: proc_pidinfo with PROC_PIDTBSDINFO (pbi_start_tvsec, pbi_start_tvusec,
+       pbi_status) and proc_pidpath, the same two calls at record time and at every check. Are
+       these the right reads for "the process Tervin spawned", and is the classification right:
+       gone (ESRCH, another start time, a zombie), the recorded client (all three match, read
+       again immediately before SIGKILL), ambiguous (the path differs, a read refused, no identity
+       in the record)?
+     - When it is written: record_client, called by LaunchGuard's constructor after the spawn and
+       before the adapter writes to the client or awaits a reply; and, found while answering, a
+       later client of the same record (each Codex exec turn, exec after the app-server's
+       fallback) preceded by a rewrite that clears the previous client. Find an ordering of a
+       crash, a spawn, record_client, a turn's end and the next turn's start in which recovery
+       reads a client as gone while a client Tervin spawned for that record can still create or
+       start the container.
+     - The record without an identity is quarantined until the person deletes it, because "never
+       spawned" and "spawned, not recorded" cannot be told apart. Is that the right answer to the
+       window between the spawn and record_client under the decided design?
+     - The window between the last read and the signal: part 8 writes two residuals, a process
+       passing the check with the client's pid, start time to the microsecond and executable path,
+       and the client exiting, being reaped and its pid being issued again between the last read
+       and kill. Are they stated accurately and completely, and is there a third?
+     - The negative test, an_unrelated_process_carrying_the_container_name_is_never_signalled,
+       with round 4's input and four records: does it fail if the command-line match came back,
+       or if any one of the three comparisons were dropped?
+
+  b. 008-R4-2, recovery versus disposition (part 9, and the markers in parts 3 and 7). CLOSED, with
+     the line, or OPEN, with the concrete input.
+     - The outcome is written by attempt_launch: "launched" in the Ok arm after the Ledger row and
+       finish_task_launch (work.rs:3992-4015), "failed" with the error's code first in the Err arm
+       (work.rs:4017), before the Ledger row and anything retired or released. Find an ordering of
+       a crash between the record's write, the spawn, record_client, start's return, the outcome
+       write, the Ledger row, finish_task_launch, a Stop or a verdict, and the record's removal in
+       which recovery retires a checkout, deletes a branch or releases a claim for a launch that
+       did not fail; or a record that says "failed" for a launch whose session was handed over.
+     - Disposition after a confirmed cleanup reads the outcome and nothing else, in process as
+       after a restart: "launched" removes the record and leaves the Task to the existing verdict
+       paths (work.rs:1372, :1564; store.rs:2385-2389); "failed" takes the ordinary failure
+       branch's retirement (work.rs:4024-4041); no outcome keeps everything and leaves the record,
+       rewritten with cleaned_at, as a mark that quarantines nothing and that the reaper removes
+       once the Task's claim has moved on. Find a mark that blocks a person's own act on the Task,
+       one that can never be removed, or one that lets a container Tervin started still run.
+     - The tests: a_successful_launch_recovered_after_a_crash_keeps_its_checkout_for_its_verdict
+       (round 4's input, then Approve merges),
+       a_crash_before_the_outcome_was_recorded_keeps_the_checkout_and_claim_and_marks_the_task, and
+       only_a_record_that_says_the_launch_failed_takes_the_failed_launch_retirement. Would each fail
+       if part 3's unconditional retirement came back?
+
+  c. Anything the round 4 amendments introduced that is wrong, as P1 to P3, each with file:line (a
+     line of the decision file or the gate is fine for a design that is not built), a concrete
+     input, and "blocking" or "non-blocking" under the rules above. Include RECORD_LIMIT at 8 KiB
+     and its argument, the libc dependency edge for agent-runtime, and the statement that outside
+     macOS record_client cannot read the identity and a container launch fails.
+
+  d. Protected areas: the record directory stays a file under config_dir(), not a SQLite schema;
+     UnconfirmedContainer gains an outcome and a state inside IsolationStatus, a payload the gate
+     already lists; attempt_launch's two arms gain a file write and no board write. Confirm, or
+     name a protected area on CLAUDE.md's list that the amendments touch and the gate does not
+     list.
+
+  e. GO or NO-GO for 008, including the decided and completed designs. For a NO-GO, say exactly
+     what must change in the gate, its plan, its tasks or the decision file before the [REVIEW]
+     tasks may start, and whether it needs an architectural change.
+
+Report: one line each for 008-R4-1 and 008-R4-2, CLOSED (with the line that resolves it) or OPEN
+(with the input); new findings, P1 to P3, each with file:line, a concrete input, and "blocking" or
+"non-blocking"; the protected-area line; then GO or NO-GO.

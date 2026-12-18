@@ -1,36 +1,52 @@
 /**
- * Spec 20.11's rule, read back out of everything that can declare motion.
+ * Spec 4.3's motion table, read back out of everything that can declare motion.
  *
- * The rule is one sentence — *120ms, for colour, border and opacity only, and never
- * for layout* — and it is the kind of rule that decays a declaration at a time. Each
- * addition looks reasonable beside the one before it, and nothing in a review diff
+ * The rule used to be one sentence (*120ms, for colour, border and opacity only, and
+ * never for layout*) and it is the kind of rule that decays a declaration at a time.
+ * Each addition looks reasonable beside the one before it, and nothing in a review diff
  * says "this is the sixth easing curve" or "this one moves a control's position".
  *
- * So this file is a census rather than a spot check. It resolves the stylesheet's
- * `var()` chains, takes apart every `transition` and `animation` shorthand it finds,
- * and asserts three things about the set: every transitioned property is paint,
- * nothing names a layout property, and no time anywhere exceeds 180ms. The keyframes
- * are walked into for the layout half as well — `@keyframes slide { to { left: 200px } }`
- * declares no `transition` and would cross a shorthand-only audit untouched. Then it
- * does the same scan over the components, because a `style={{ transition: … }}` in a
- * JSX attribute is the one place a stylesheet audit cannot see and is exactly where
- * the next one would be written.
+ * The v3 design replaced the sentence with a table of nine interactions, and the table is
+ * looser in two places and stricter in one. Looser: the ceiling is 400ms rather than
+ * 180ms, because a modal that scales in and a graph node that springs are motion somebody
+ * is meant to watch; and `transform` may move, because the design expresses every one of
+ * those as a transform. Stricter: an *infinite* animation is now allowed at all, and the
+ * three conditions on it are the whole of what keeps "no ambient animation" true: a loop
+ * runs between 1s and 2s, it runs only on a selector that says the element is doing
+ * something, and `prefers-reduced-motion` stops it by name.
  *
- * The layout half is not hypothetical. `.toggle::after` transitioned `left` from 2px
- * to 15px — the switch's knob sliding across its track — and it was the only layout
- * transition the product had. 20.11 removed it; the named test below is what stops it
- * coming back with the animation everyone expects a switch to have.
+ * So this file is a census rather than a spot check. It resolves the stylesheet's `var()`
+ * chains, takes apart every `transition` and `animation` shorthand it finds, and asserts
+ * over the set: no transitioned property is a box-model property, every transitioned
+ * property is paint or a transform, no one-shot duration exceeds the ceiling, and every
+ * loop satisfies all three of its conditions. The keyframes are walked into for the
+ * layout half as well, because `@keyframes slide { to { left: 200px } }` declares no
+ * `transition` and would cross a shorthand-only audit untouched. Then it does the same
+ * scan over the components, because a `style={{ transition: … }}` in a JSX attribute is
+ * the one place a stylesheet audit cannot see and is exactly where the next one would be
+ * written.
  *
- * Three things this cannot say, all of them the same shape. Nothing here renders:
- * jsdom performs no layout, resolves no `var()`, and runs no clock, so "the hover
- * settles in 120ms on screen" is a screenshot's job and spec 22 owns it. Whether the
- * reduced-motion override actually reaches these declarations is
- * `components/accessibility.dom.test.tsx`, which walks the mounted document's real
- * cascade — this file deliberately makes no claim about `!important` ordering, so the
- * two do not both half-own it. And a transition Tervin does not declare is not
- * Tervin's: a program drawing its own animation inside the terminal is output, and
- * xterm's own stylesheet is checked for `!important` motion in that file rather than
- * held to this product's duration.
+ * The layout half is not hypothetical. `.toggle::after` transitioned `left` from 2px to
+ * 15px, the switch's knob sliding across its track, and it was the only layout
+ * transition the product had. Spec 20.11 removed it; the box-model ban below is what
+ * stops it coming back as `left` rather than as the transform the design asks for.
+ *
+ * **No stylesheet declares a loop now.** The redrawn interface starts its loops through
+ * classes (`data-[live]:animate-spin`, and the graph's `data-[live]:animate-[edge-flow_…]`),
+ * which the last describe reads, so the three loop predicates over the sheets each run over
+ * an empty set and each keeps a positive control beside it: the same predicate is run over
+ * a stylesheet written to fail it, so a green run is evidence the scan works rather than
+ * evidence it found nothing to check. The old sheets' loops retired with them in phase 8.
+ *
+ * Three things this cannot say, all of them the same shape. Nothing here renders: jsdom
+ * performs no layout, resolves no `var()`, and runs no clock, so "the hover settles in
+ * 120ms on screen" is a screenshot's job and spec 22 owns it. Whether the reduced-motion
+ * override actually reaches these declarations is `components/accessibility.dom.test.tsx`,
+ * which walks the mounted document's real cascade. This file deliberately makes no claim
+ * about `!important` ordering, so the two do not both half-own it. And a transition Tervin
+ * does not declare is not Tervin's: a program drawing its own animation inside the
+ * terminal is output, and xterm's own stylesheet is checked for `!important` motion in
+ * that file rather than held to this product's duration.
  */
 
 import { describe, expect, it } from "vitest";
@@ -42,9 +58,9 @@ const SRC = join(DESIGN, "..");
 
 /**
  * Comments blanked rather than removed, so every offset and line number below still
- * points at the real file. Prose about motion is dense in this stylesheet — the rule
+ * points at the real file. Prose about motion is dense in this stylesheet: the rule
  * itself is written above the tokens, and it names `left` and `transition` while
- * explaining why neither is there — so a scan that read comments would fail on its
+ * explaining why neither is there, so a scan that read comments would fail on its
  * own documentation.
  */
 function blankComments(text: string, lineComments: boolean): string {
@@ -63,12 +79,12 @@ function stylesheets(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+// Every sheet under `ui/src`: the ones the page loads (`tailwind.css`, `theme.css`,
+// `app.css` and the three in `tervin/`) and `fonts.css`, which declares no motion.
 const SHEETS = stylesheets(SRC).map((path) => ({
   name: path.slice(SRC.length + 1),
   text: blankComments(readFileSync(path, "utf8"), false),
 }));
-
-const BASE = SHEETS.find((s) => s.name === "design/base.css")!;
 
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
@@ -93,13 +109,18 @@ function at(name: string, text: string, index: number): string {
 // ------------------------------------------------------------------ the stylesheet
 
 /**
- * A style rule, with the at-rules it sits under folded into its name.
+ * A style rule: its own selector, the at-rules it sits under, and its declarations.
  *
  * A brace walk rather than a regex: `@media` and `@keyframes` both nest, and the
  * failure message has to say *which* rule so that "a transition names a layout
  * property" is a place to go rather than a fact about the file.
+ *
+ * `selector` and `context` are kept apart from `where` because the loop census asks two
+ * different questions of them, whether the selector says the element is live and
+ * whether the rule sits inside the reduced-motion block, and both were string surgery
+ * on `where` before they had names.
  */
-type Rule = { where: string; body: string };
+type Rule = { where: string; selector: string; context: string[]; body: string };
 
 function rules(name: string, css: string): Rule[] {
   const out: Rule[] = [];
@@ -124,6 +145,8 @@ function rules(name: string, css: string): Rule[] {
       }
       out.push({
         where: `${at(name, css, i)} ${[...stack, prelude].join(" ")}`,
+        selector: prelude,
+        context: [...stack],
         body: css.slice(i + 1, j - 1),
       });
       i = j - 1;
@@ -139,7 +162,7 @@ function rules(name: string, css: string): Rule[] {
 /** The `:root` custom properties, so a declaration reading `var()` can be resolved. */
 const ROOT: Map<string, string> = (() => {
   const map = new Map<string, string>();
-  for (const rule of rules(BASE.name, BASE.text)) {
+  for (const rule of SHEETS.flatMap((sheet) => rules(sheet.name, sheet.text))) {
     if (!rule.where.endsWith(":root")) continue;
     for (const match of rule.body.matchAll(/(--[A-Za-z0-9_-]+)\s*:([^;]*)/g)) {
       map.set(match[1]!, match[2]!.trim());
@@ -150,9 +173,8 @@ const ROOT: Map<string, string> = (() => {
 
 /**
  * `var(--x)` expanded through the `:root` block. Bounded rather than looped to
- * exhaustion: the token file aliases at most a rung or two deep — `--radius-sm` to
- * `--radius-control` — and an unresolved name left in place fails the assertions
- * below loudly instead of hanging here.
+ * exhaustion: the token file aliases at most a rung or two deep, and an unresolved name
+ * left in place fails the assertions below loudly instead of hanging here.
  */
 function resolve(value: string): string {
   let out = value;
@@ -226,7 +248,14 @@ function transitionedProperties(value: string): string[] {
   return out;
 }
 
-/** One rule's declarations, each carrying the rule it came from. */
+/**
+ * One rule's declarations, each carrying the rule it came from.
+ *
+ * `!important` is stripped from the value rather than kept, because every scan below
+ * asks what a declaration animates and none of them asks how loudly. Keeping it made
+ * `animation: none !important`, the reduced-motion stop, parse as an animation named
+ * `!important`, which is the shape of mistake this file exists to catch elsewhere.
+ */
 function declarations(rule: Rule): { where: string; property: string; value: string }[] {
   return rule.body
     .split(";")
@@ -239,7 +268,10 @@ function declarations(rule: Rule): { where: string; property: string; value: str
         {
           where: rule.where,
           property: decl.slice(0, colon).trim(),
-          value: decl.slice(colon + 1).trim(),
+          value: decl
+            .slice(colon + 1)
+            .replace(/!\s*important\s*$/, "")
+            .trim(),
         },
       ];
     });
@@ -259,11 +291,15 @@ const TRANSITIONS = DECLARATIONS.filter((d) =>
 );
 
 /**
- * What motion is allowed to move: colour, border colour and opacity, and nothing
- * else. An allowlist rather than a list of forbidden properties, because the failure
- * this guards against is a property nobody thought to forbid — `box-shadow` and
- * `filter` are paint too, and neither is on the list, so adding one is a decision
- * somebody makes here rather than a declaration that slips through.
+ * What motion is allowed to move.
+ *
+ * An allowlist rather than a list of forbidden properties, because the failure this
+ * guards against is a property nobody thought to forbid. Colour, border colour and
+ * opacity were the whole of it under Paper Chrome; the v3 table adds four, and each is
+ * here because a row of the table asks for it: `box-shadow` is the glow a card gains
+ * while it runs, `transform` is how the design moves everything that moves, `filter` is
+ * the primary button's hover brightness, and `stroke-dashoffset` is the graph edge's
+ * flow. The list is still short so that widening it is a decision somebody makes here.
  */
 const MAY_MOVE = new Set([
   "background",
@@ -272,15 +308,23 @@ const MAY_MOVE = new Set([
   "color",
   "opacity",
   "outline-color",
+  "box-shadow",
+  "transform",
+  "filter",
+  "stroke-dashoffset",
 ]);
 
 /**
- * Properties whose animation moves something on screen.
+ * Properties whose animation reflows the page.
  *
- * `transform`, `translate`, `scale` and `rotate` are on the list even though they are
- * composited and trigger no reflow. The rule is about what the user sees — a control
- * that is briefly between two positions — and a transform moves it exactly as far as
- * `left` does. `all` is here because it names every property including these.
+ * `transform`, `translate`, `scale` and `rotate` were on this list until the v3 table
+ * and are deliberately off it now. The old rule was about what the user sees, a control
+ * briefly between two positions, and it was written when nothing in the product moved
+ * at all. The table moves several things and specifies every one of them as a transform,
+ * which is the composited spelling: the box model is what may not move, because moving
+ * it relays out the page and drags text somebody is reading with it.
+ *
+ * `all` is here because it names every property including these.
  */
 const LAYOUT = new Set([
   "all",
@@ -319,14 +363,229 @@ const LAYOUT = new Set([
   "line-height",
   "letter-spacing",
   "border-width",
-  "transform",
-  "translate",
-  "scale",
-  "rotate",
 ]);
 
-/** The ceiling. 120ms is the duration; 180ms is what nothing may exceed. */
-const CEILING_MS = 180;
+/**
+ * The ceiling, and it is a bound on a one-shot rather than on everything.
+ *
+ * 400ms is the design's own figure and the longest row in the table is 320. A loop is
+ * exempt by construction, because an infinite animation has no total length, and the three
+ * conditions below are what stand in for a ceiling there.
+ */
+const CEILING_MS = 400;
+
+/** A loop's period may not be shorter than this: below a second it reads as a flicker. */
+const LOOP_FLOOR_MS = 1000;
+
+/** Nor longer than this: above two seconds it is a slow drift that reads as a fault. */
+const LOOP_CEILING_MS = 2000;
+
+/**
+ * The selector a loop may be read from: the attribute a component sets only while the thing
+ * it draws is running. The class scans below read the same state as the `data-[live]:`
+ * variant, so the sheets and the classes key a loop on one word.
+ */
+const LIVE = ["[data-live]"];
+
+/**
+ * One selector with every `:not(...)` argument taken out, because `:not([data-live])` names
+ * the state and says the element is not in it. Four passes: `:not(:not(x))` is legal and
+ * nothing here nests further.
+ */
+function withoutNegations(selector: string): string {
+  let out = selector;
+  for (let pass = 0; pass < 4 && out.includes(":not("); pass++) {
+    out = out.replace(/:not\([^()]*\)/g, "");
+  }
+  return out;
+}
+
+/** Whether a rule sits inside the block that answers `prefers-reduced-motion: reduce`. */
+function underReduce(rule: Rule): boolean {
+  return rule.context.some((query) => query.includes("prefers-reduced-motion: reduce"));
+}
+
+/** Anything that is a keyword, a count or a time rather than the name of a keyframe. */
+const NOT_AN_ANIMATION_NAME = new Set([
+  ...NOT_A_PROPERTY,
+  "infinite",
+  "reverse",
+  "alternate",
+  "alternate-reverse",
+  "forwards",
+  "backwards",
+  "both",
+  "running",
+  "paused",
+]);
+
+/** One `animation` shorthand segment, taken apart. */
+type Animation = { name: string | null; ms: number | null; infinite: boolean };
+
+/**
+ * Every animation a rule starts.
+ *
+ * The shorthand is the spelling the product uses, and the longhands are read as well
+ * because `animation-iteration-count: infinite` beside an `animation-name` is the same
+ * loop written differently, and a census that only knew the shorthand would report a
+ * loop declared that way as no loop at all, which is the quiet direction.
+ */
+function animations(rule: Rule): Animation[] {
+  const declared = declarations(rule);
+  const out: Animation[] = [];
+
+  for (const declaration of declared) {
+    if (declaration.property !== "animation") continue;
+    for (const segment of segments(resolve(declaration.value))) {
+      const bare = segment.replace(/[A-Za-z-]+\([^()]*\)/g, " ");
+      const animation: Animation = { name: null, ms: null, infinite: false };
+      for (const token of bare.split(/\s+/).filter(Boolean)) {
+        const time = milliseconds(token);
+        if (time !== null) {
+          // The first time is the duration and the second is the delay, which is the
+          // shorthand's own rule and the only place order matters here.
+          if (animation.ms === null) animation.ms = time;
+          continue;
+        }
+        if (token === "infinite") animation.infinite = true;
+        else if (!NOT_AN_ANIMATION_NAME.has(token) && !/^[\d.]+$/.test(token)) {
+          animation.name ??= token;
+        }
+      }
+      if (animation.name !== null) out.push(animation);
+    }
+  }
+
+  const longhand = (property: string): string | null => {
+    const found = declared.find((d) => d.property === property);
+    return found ? resolve(found.value).trim() : null;
+  };
+
+  const count = longhand("animation-iteration-count");
+  if (count?.split(/\s+/).includes("infinite")) {
+    for (const animation of out) animation.infinite = true;
+    const name = longhand("animation-name");
+    if (out.length === 0 && name !== null && name !== "none") {
+      out.push({
+        name,
+        ms: milliseconds(longhand("animation-duration") ?? ""),
+        infinite: true,
+      });
+    }
+  }
+
+  return out;
+}
+
+/** One animation, paired with the rule that starts it. */
+type Started = { rule: Rule; animation: Animation };
+
+/** Every animation a set of rules starts, outside the block that stops them all. */
+function started(all: Rule[]): Started[] {
+  return all
+    .filter((rule) => !underReduce(rule))
+    .flatMap((rule) => animations(rule).map((animation) => ({ rule, animation })));
+}
+
+const ANIMATED = started(ALL_RULES);
+
+const LOOPS = ANIMATED.filter(({ animation }) => animation.infinite);
+
+/**
+ * The selectors the reduced-motion block stops: `animation: none`, or an iteration count of
+ * one, which ends a loop after a single 0.01ms pass under the blanket rule.
+ */
+function stoppedSelectors(all: Rule[]): Set<string> {
+  const out = new Set<string>();
+  for (const rule of all) {
+    if (!underReduce(rule)) continue;
+    const stops = declarations(rule).some(
+      (d) =>
+        (d.property === "animation" && resolve(d.value).trim() === "none") ||
+        (d.property === "animation-iteration-count" && resolve(d.value).trim() === "1"),
+    );
+    if (!stops) continue;
+    for (const part of rule.selector.split(",")) out.add(part.trim());
+  }
+  return out;
+}
+
+const STOPPED = stoppedSelectors(ALL_RULES);
+
+/*
+ * The three loop predicates, as functions rather than as expressions inside their tests.
+ *
+ * Each is called twice: once over the product's own stylesheets, where all three answer
+ * with an empty list, and once over a fixture written to fail it. That is the only reason
+ * the green above is worth reading, and it only works if the two calls run the same code.
+ * Written inline in both places, the control would have been a second implementation free
+ * to agree with a broken original.
+ */
+
+/** A loop whose period is outside the band, or which declares no period at all. */
+function loopsOutsideTheBand(loops: Started[]): string[] {
+  return loops
+    .filter(
+      ({ animation }) =>
+        animation.ms === null || animation.ms < LOOP_FLOOR_MS || animation.ms > LOOP_CEILING_MS,
+    )
+    .map(
+      ({ rule, animation }) =>
+        `${rule.where} { ${animation.name}: ${
+          animation.ms === null ? "no period" : `${animation.ms}ms`
+        } }`,
+    );
+}
+
+/**
+ * A loop on a selector that does not say the element is doing anything.
+ *
+ * `withoutNegations` first, because `:not([data-live])` is the one place a state name means
+ * the opposite of itself and `includes` cannot tell the two apart. A state anywhere else in
+ * the selector counts, including on an ancestor: a loop on a child of something live is live.
+ */
+function loopsOnSomethingIdle(loops: Started[]): string[] {
+  return loops
+    .filter(({ rule }) => {
+      const selector = withoutNegations(rule.selector);
+      return !LIVE.some((state) => selector.includes(state));
+    })
+    .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
+}
+
+/**
+ * A loop with no rule in the reduced-motion block that reaches the element it is on: the
+ * universal selector, which reaches everything, or the loop's own selector.
+ *
+ * Deliberately not a substring match: `[data-live] .dot` contains `[data-live]`, and a rule
+ * on `[data-live]` stops the parent rather than the dot inside it.
+ */
+function unstoppedLoops(loops: Started[], stopped: Set<string>): string[] {
+  return loops
+    .filter(({ rule }) => !stopped.has("*") && !stopped.has(rule.selector))
+    .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
+}
+
+/**
+ * Which segments of one animation declaration belong to a loop.
+ *
+ * Per segment rather than per rule, because `animation: fade-in 200ms, glow-pulse 1.6s
+ * infinite` is one declaration with a one-shot in it, and exempting the whole rule from
+ * the ceiling on the strength of the loop beside it would let a four-second enter through
+ * on a technicality. An `animation-iteration-count` of one value applies to every
+ * animation in the list, which is the shorthand's own repetition rule and is why the
+ * single-value case is read before the positional one.
+ */
+function loopingPerSegment(rule: Rule, property: string, parts: string[]): boolean[] {
+  const declared = declarations(rule).find((d) => d.property === "animation-iteration-count");
+  const counts = declared ? segments(resolve(declared.value)) : [];
+  const everyOne = counts.length === 1 && counts[0]!.split(/\s+/).includes("infinite");
+  return parts.map((part, index) => {
+    if (property === "animation" && /\binfinite\b/.test(part)) return true;
+    if (everyOne) return true;
+    return counts[index]?.split(/\s+/).includes("infinite") ?? false;
+  });
+}
 
 describe("what the stylesheet is allowed to animate", () => {
   it("no_transition_in_the_product_names_a_layout_property", () => {
@@ -340,7 +599,7 @@ describe("what the stylesheet is allowed to animate", () => {
     // A keyframe is the other way to move something, and it is checked here rather
     // than in its own test because it is the same rule: `@keyframes slide { to { left:
     // 200px } }` names no `transition` and would otherwise cross the whole census
-    // untouched. Only the layout list applies — the paint allowlist does not, because
+    // untouched. Only the layout list applies, and the paint allowlist does not, because
     // a keyframe legitimately animates properties a transition should not be reaching
     // for at all: `bell-pulse` fades a `box-shadow`, which is the mark on the pane.
     for (const rule of KEYFRAME_STEPS) {
@@ -353,14 +612,15 @@ describe("what the stylesheet is allowed to animate", () => {
 
     expect(
       moving,
-      `A transition names a layout property. The inspector appears and disappears ` +
-        `rather than sliding, a pane drag follows the pointer with no easing, and a ` +
-        `toggle's knob arrives in one frame — animate the colour instead, or drop the ` +
-        `transition and let the state change be instant.`,
+      `A transition names a box-model property. Animating one relays out the page for ` +
+        `the length of the animation and drags text somebody is reading with it, which ` +
+        `is the one thing a terminal must never do. The design's own spelling for ` +
+        `everything that moves is a transform; use that, or drop the transition and ` +
+        `let the state change be instant.`,
     ).toEqual([]);
   });
 
-  it("every_transition_animates_colour_border_or_opacity_and_nothing_else", () => {
+  it("every_transition_animates_paint_or_a_transform_and_nothing_else", () => {
     const unexpected: string[] = [];
     for (const declaration of TRANSITIONS) {
       for (const property of transitionedProperties(declaration.value)) {
@@ -369,129 +629,323 @@ describe("what the stylesheet is allowed to animate", () => {
     }
     expect(
       unexpected,
-      `A transition animates something outside colour, border and opacity. If the ` +
-        `property is paint and the motion is right, add it to MAY_MOVE with the reason; ` +
-        `the list is short so that widening it is a decision rather than an accident.`,
+      `A transition animates something outside the table's list. If the property is ` +
+        `paint or a transform and the motion is in the table, add it to MAY_MOVE with ` +
+        `the reason; the list is short so that widening it is a decision rather than ` +
+        `an accident.`,
     ).toEqual([]);
   });
 
-  it("nothing_in_the_product_is_timed_longer_than_the_ceiling", () => {
+  it("nothing_that_runs_once_is_timed_longer_than_the_ceiling", () => {
     const slow: string[] = [];
-    for (const declaration of DECLARATIONS) {
-      if (!/^(transition|animation)(-duration|-delay)?$/.test(declaration.property)) continue;
-      for (const token of resolve(declaration.value).replace(/[(),]/g, " ").split(/\s+/)) {
-        const ms = milliseconds(token);
-        if (ms !== null && ms > CEILING_MS) {
-          slow.push(`${declaration.where} { ${declaration.property}: ${token} }`);
-        }
+    for (const rule of ALL_RULES) {
+      for (const declaration of declarations(rule)) {
+        if (!/^(transition|animation)(-duration|-delay)?$/.test(declaration.property)) continue;
+        const parts = segments(resolve(declaration.value));
+        // A loop has no total length, so its period is not a duration this bound is
+        // about; `every_infinite_keyframe_runs_between_one_and_two_seconds` owns it. The
+        // exemption is per animation and not per rule, because a one-shot listed beside a
+        // loop in the same shorthand is still a one-shot. `animation-delay` is never
+        // exempt, on a loop or otherwise: a wait before an animation starts is a one-shot
+        // pause and reads as one.
+        const exempt = /^animation(-duration)?$/.test(declaration.property)
+          ? loopingPerSegment(rule, declaration.property, parts)
+          : parts.map(() => false);
+        parts.forEach((part, index) => {
+          if (exempt[index]) return;
+          for (const token of part.replace(/[(),]/g, " ").split(/\s+/)) {
+            const ms = milliseconds(token);
+            if (ms !== null && ms > CEILING_MS) {
+              slow.push(`${declaration.where} { ${declaration.property}: ${token} }`);
+            }
+          }
+        });
       }
     }
     expect(
       slow,
-      `Motion in this product is 120ms and nothing exceeds ${CEILING_MS}ms. A duration ` +
-        `above the ceiling is long enough to be watched rather than felt, and a delay ` +
-        `above it is a control that looks unresponsive before it responds.`,
+      `A one-shot duration is above the ${CEILING_MS}ms ceiling docs/DESIGN.md ` +
+        `publishes. Longer than that is watched rather than felt, and a delay above it ` +
+        `is a control that looks unresponsive before it responds.`,
     ).toEqual([]);
   });
 
-  it("the_scale_carries_one_duration_and_the_deleted_rungs_stay_deleted", () => {
-    expect(ROOT.get("--motion-fast")).toBe("120ms");
+  it("no_stylesheet_declares_a_loop", () => {
+    // The non-vacuity guard for the three scans below, inverted: the old sheets declared
+    // two loops and phase 8 deleted both with them. A loop arriving in a sheet is a decision
+    // the brief has to carry, and the three predicates below are what it would meet.
+    expect(
+      LOOPS.map(({ rule, animation }) => `${rule.selector} { ${animation.name} }`),
+      `A stylesheet declares a loop. The redrawn interface loops through a class under ` +
+        `data-[live]:, which the last describe holds; a loop in a sheet has to pass the ` +
+        `three scans below as well.`,
+    ).toEqual([]);
+  });
 
-    // 20.11 deleted these. They were 180ms and 220ms, they timed nothing, and 220
-    // fails the ceiling outright — so a redefinition is a scale growing back rather
-    // than a token being reused, and the assertion above would not notice it.
-    expect([...ROOT.keys()].filter((name) => name.startsWith("--motion-"))).toEqual([
-      "--motion-fast",
+  it("every_infinite_keyframe_runs_between_one_and_two_seconds", () => {
+    expect(
+      loopsOutsideTheBand(LOOPS),
+      `A loop runs outside the ${LOOP_FLOOR_MS}ms to ${LOOP_CEILING_MS}ms band, or ` +
+        `declares no period at all. Faster than a second reads as a flicker beside text ` +
+        `somebody is reading; slower than two is a drift that reads as a fault rather ` +
+        `than as a state.`,
+    ).toEqual([]);
+  });
+
+  it("a_loop_runs_only_on_something_live", () => {
+    expect(
+      loopsOnSomethingIdle(LOOPS),
+      `A loop is declared on a selector that does not say the element is doing ` +
+        `anything. An animation running forever on an idle element is ambient motion, ` +
+        `which the brief refuses: put the loop behind ${LIVE.join(", ")}.`,
+    ).toEqual([]);
+  });
+
+  it("every_loop_has_a_reduced_motion_rule_that_stops_it", () => {
+    // The universal half is what makes this hold over a set that is empty today: a block
+    // that ends every animation on every element ends every loop that can legally exist,
+    // so a sheet adding the first one has no hole to fall into.
+    expect(STOPPED.has("*"), "no reduced-motion rule reaches every element").toBe(true);
+    expect(unstoppedLoops(LOOPS, STOPPED)).toEqual([]);
+  });
+
+  it("the_reduced_motion_block_ends_every_animation_and_transition_on_every_element", () => {
+    // `tervin/app.css`'s block, unconditional on anything but the preference. `!important`
+    // because that is what beats an inline style and a utility; read off the text, since
+    // `declarations` strips the flag. `components/accessibility.dom.test.tsx` reads the
+    // same block through a real CSSOM.
+    const app = SHEETS.find((sheet) => sheet.name === "design/tervin/app.css")!;
+    const universal = rules(app.name, app.text).find(
+      (rule) => underReduce(rule) && rule.selector.split(",").map((x) => x.trim()).includes("*"),
+    );
+    expect(universal, "tervin/app.css has no universal reduced-motion rule").toBeDefined();
+    for (const declaration of [
+      /animation-duration:\s*0\.01ms\s*!important/,
+      /animation-iteration-count:\s*1\s*!important/,
+      /transition-duration:\s*0\.01ms\s*!important/,
+    ]) {
+      expect(universal!.body).toMatch(declaration);
+    }
+    expect(universal!.context, "the block sits inside something other than the preference")
+      .toEqual(["@media (prefers-reduced-motion: reduce)"]);
+  });
+
+  it("the_same_three_scans_fail_on_a_stylesheet_written_to_break_them", () => {
+    // The positive control, and it is what makes the three green results above worth
+    // reading: no rule the product ships takes any branch here, so without a fixture a scan
+    // that had stopped working would look exactly like a sheet that was clean.
+    //
+    // Seven rules, one per branch each predicate can take, and one of them is correct so
+    // the control cannot pass by rejecting everything. The band has three ways to fail:
+    // below the floor, above the ceiling, and no period at all, which a filter written as
+    // `ms < floor || ms > ceiling` would let through as a `null` that compares false both
+    // ways. `.ghost:not([data-live])` names the state and says the element is not in it;
+    // `[data-live] .inner` is a loop on a child, which a stop on `[data-live]` does not reach.
+    const broken = rules(
+      "control.css",
+      `
+        .spinner { animation: edge-flow 800ms linear infinite; }
+        .drift[data-live] { animation: edge-flow 3s linear infinite; }
+        .timeless[data-live] { animation: edge-flow linear infinite; }
+        .badge { animation: edge-flow 1.6s ease-in-out infinite; }
+        .ok[data-live] { animation: edge-flow 1.2s linear infinite; }
+        .ghost:not([data-live]) { animation: edge-flow 1.6s ease-in-out infinite; }
+        [data-live] .inner { animation: edge-flow 1.6s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .ok[data-live], .drift[data-live], .timeless[data-live] { animation: none; }
+        }
+      `,
+    );
+    const loops = started(broken).filter(({ animation }) => animation.infinite);
+
+    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(7);
+
+    expect(loopsOutsideTheBand(loops)).toEqual([
+      "control.css:2 .spinner { edge-flow: 800ms }",
+      "control.css:3 .drift[data-live] { edge-flow: 3000ms }",
+      "control.css:4 .timeless[data-live] { edge-flow: no period }",
+    ]);
+
+    expect(loopsOnSomethingIdle(loops)).toEqual([
+      "control.css:2 .spinner { edge-flow }",
+      "control.css:5 .badge { edge-flow }",
+      "control.css:7 .ghost:not([data-live]) { edge-flow }",
+    ]);
+
+    expect(unstoppedLoops(loops, stoppedSelectors(broken))).toEqual([
+      "control.css:2 .spinner { edge-flow }",
+      "control.css:5 .badge { edge-flow }",
+      "control.css:7 .ghost:not([data-live]) { edge-flow }",
+      "control.css:8 [data-live] .inner { edge-flow }",
     ]);
   });
 
-  it("the_toggle_knob_arrives_without_animating_its_position", () => {
-    const toggle = rules(BASE.name, BASE.text).filter((r) => /\.toggle(\[|::|$| )/.test(r.where));
-    // Four rules: the track, the checked track, the knob, the checked knob. If the
-    // control is restyled into fewer, this count is what asks for the test to be
-    // re-read rather than letting it pass over a `.toggle` that no longer exists.
-    expect(toggle.map((r) => r.where.replace(/^\S+ /, ""))).toEqual([
-      ".toggle",
-      '.toggle[aria-checked="true"]',
-      ".toggle::after",
-      '.toggle[aria-checked="true"]::after',
+  it("a_one_shot_listed_beside_a_loop_is_still_held_to_the_ceiling", () => {
+    // The ceiling's exemption is per animation: one `animation` shorthand with a loop in it
+    // and a 900ms enter beside it. A rule-wide exemption reads the `infinite` on the second
+    // and lets the first through.
+    const rule = rules(
+      "control.css",
+      `.card[data-live] { animation: fade-in 900ms ease-out 1, edge-flow 1.2s linear infinite; }`,
+    )[0]!;
+    const parts = segments(rule.body.slice(rule.body.indexOf(":") + 1));
+
+    expect(loopingPerSegment(rule, "animation", parts)).toEqual([false, true]);
+
+    // And the longhand spelling, where one iteration count applies to every animation.
+    const longhand = rules(
+      "control.css",
+      `.card[data-live] { animation-name: bell-pulse, edge-flow; animation-iteration-count: infinite; }`,
+    )[0]!;
+    expect(loopingPerSegment(longhand, "animation-duration", ["1.6s", "1.2s"])).toEqual([
+      true,
+      true,
     ]);
+  });
 
-    const knob = toggle.filter((r) => r.where.includes("::after"));
-    for (const rule of knob) {
-      expect(rule.body, `${rule.where} animates the knob`).not.toMatch(/transition/);
-    }
+  it("no_keyframe_is_declared_twice_across_the_stylesheets", () => {
+    // Two declarations of one name is the last one winning silently, which is how a
+    // measured animation becomes a different one on screen.
+    const declared = SHEETS.flatMap((sheet) =>
+      [...sheet.text.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)].map(
+        (match) => `${sheet.name} ${match[1]}`,
+      ),
+    );
+    const names = declared.map((entry) => entry.split(" ")[1]!);
+    const twice = declared.filter((entry) => {
+      const name = entry.split(" ")[1]!;
+      return names.filter((other) => other === name).length > 1;
+    });
+    expect(twice, `A keyframe is declared in two stylesheets.`).toEqual([]);
+  });
 
-    // And the state change is still felt. Deleting the knob's slide and the track's
-    // colour together would satisfy every assertion above and leave a switch that
-    // changes with no feedback at all, which is the other way to fail this slice.
-    expect(toggle[0]!.body).toMatch(/transition:\s*background var\(--motion-fast\)/);
-    expect(toggle[1]!.body).toMatch(/background:\s*var\(--tervin-accent\)/);
+  it("every_keyframe_is_started_by_a_rule_or_by_a_class_under_a_live_state", () => {
+    // The census that replaced the old sheets' loop list. A keyframe nothing starts is a
+    // decision nobody is making; one a class starts is read here off the class string,
+    // because no sheet scan can see `animate-[edge-flow_…]` until the build.
+    const census = SHEETS.flatMap((sheet) =>
+      [...sheet.text.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)].map((match) => match[1]!),
+    )
+      .sort()
+      .map((name) => {
+        const byRule = ANIMATED.filter(({ animation }) => animation.name === name).map(
+          ({ rule }) =>
+            `${rule.selector}${rule.context.length ? ` under ${rule.context.join(" ")}` : ""}`,
+        );
+        const byClass = SOURCES.flatMap((file) =>
+          [...file.text.matchAll(new RegExp(`[\\w:\\[\\]-]*animate-\\[${name}_[^\\]\\s"'\`]*\\]`, "g"))].map(
+            (match) => `${file.name}: ${match[0]}`,
+          ),
+        );
+        const by = [...byRule, ...byClass];
+        return `${name}: ${by.length ? by.join("; ") : "started by nothing"}`;
+      });
+
+    expect(census).toEqual([
+      // A pane ringing its bell: once, and only where the preference allows motion at all.
+      "bell-pulse: .terminal-surface[data-bell] under @media (prefers-reduced-motion: no-preference)",
+      // The one loop, on a graph edge carrying a handoff still in flight.
+      "edge-flow: design/tervin/Graph.tsx: data-[live]:animate-[edge-flow_1.2s_linear_infinite]",
+      "overlay-scrim-in: .overlay-scrim",
+    ]);
   });
 
   it("the_scrim_fades_and_the_card_it_covers_is_legible_from_the_first_frame", () => {
-    const scrim = ALL_RULES.find((r) => r.where.endsWith(".overlay-scrim"))!;
-    expect(scrim.body).toMatch(/animation:\s*overlay-scrim-in var\(--motion-fast\)/);
+    const scrim = ALL_RULES.find((r) => r.selector === ".overlay-scrim")!;
+    expect(scrim.body).toMatch(/animation:\s*overlay-scrim-in 120ms ease 1/);
 
-    // Every dialog in the product is a child of the scrim, so this is the assertion
-    // that matters and it is easy to lose: fading `opacity` here would be a shorter
-    // rule that looks equivalent and would hold the card's own text at partial
-    // contrast for 120ms — motion applied to something somebody is trying to read.
-    const step = KEYFRAME_STEPS.find((r) => r.where.includes("overlay-scrim-in"))!;
-    expect(declarations(step).map((d) => d.property)).toEqual(["background-color"]);
-    expect(step.body).toContain("rgba(4, 4, 6, 0)");
+    // Every dialog in the product is a child of the scrim, so this is the assertion that
+    // matters and it is easy to lose: fading `opacity` here would hold the card's own text
+    // at partial contrast for 120ms, which is motion applied to something being read.
+    const steps = KEYFRAME_STEPS.filter((r) => r.where.includes("overlay-scrim-in"));
+    expect(steps.flatMap((step) => declarations(step).map((d) => d.property))).toEqual([
+      "background-color",
+    ]);
+    // `from` alone: the end of the fade is the element's own computed value, so the scrim's
+    // colour is written once.
+    expect(steps.map((r) => r.selector)).toEqual(["from"]);
+  });
 
-    // `from` alone: the end of the fade is the element's own computed value, so the
-    // 0.42 is written once. A `to` here would be a second copy of the scrim's colour
-    // that nothing compares against the first.
-    expect(
-      KEYFRAME_STEPS.filter((r) => r.where.includes("overlay-scrim-in")).map((r) =>
-        r.where.split(" ").pop(),
-      ),
-    ).toEqual(["from"]);
+  it("the_bell_pulse_the_sheet_animates_is_the_pulse_the_pane_times", () => {
+    // Moved from `bell-pulse.test.ts`, which retired with the old sheet. `TerminalPane.tsx`
+    // owns how long `data-bell` stays on; `tervin/app.css` owns what the pane looks like
+    // meanwhile. An animation longer than the attribute is cut off mid-fade, and a shorter
+    // one leaves the border at full strength for the rest.
+    const pane = readFileSync(join(SRC, "components", "TerminalPane.tsx"), "utf8");
+    const timed = /BELL_PULSE_MS = (\d+)/.exec(pane);
+    const pulse = ALL_RULES.find(
+      (r) => r.selector === ".terminal-surface[data-bell]" && /animation:/.test(r.body),
+    );
+    expect(timed, "TerminalPane.tsx no longer declares BELL_PULSE_MS").not.toBeNull();
+    expect(pulse?.body).toMatch(new RegExp(`animation:\\s*bell-pulse ${timed![1]}ms`));
+
+    // The blanket reduced-motion rule collapses every animation to 0.01ms, so a fade that
+    // ends on a transparent border would end unseen. The fade is guarded by the opposite
+    // preference, and the mark itself sits outside both blocks where neither reaches it.
+    expect(pulse!.context).toEqual(["@media (prefers-reduced-motion: no-preference)"]);
+    const mark = ALL_RULES.filter(
+      (r) =>
+        r.context.length === 0 &&
+        r.selector.split(",").map((x) => x.trim()).includes(".terminal-surface[data-bell]"),
+    );
+    expect(mark.some((r) => /box-shadow:\s*inset/.test(r.body)), "the bell draws no mark of its own")
+      .toBe(true);
   });
 
   it("reads_enough_of_the_stylesheet_that_a_broken_parse_cannot_pass_silently", () => {
-    // Every assertion above is a filter over a set, and an empty set passes all of
-    // them. The counts are the ones the product has today: seven transitions before
-    // 20.11 and six after, since the knob's was the one deleted — and seven again now
-    // that `.terminal-surface` times the switch between the two wells. That one is also
-    // the only duration in the sheet that is not `--motion-fast`: 160ms is the redesign's
-    // own figure for it and the reason is written at the rule.
-    expect(SHEETS.length).toBeGreaterThanOrEqual(2);
+    // Every assertion above is a filter over a set, and an empty set passes all of them.
+    // The counts are the product's today and are equalities, because a transition or a
+    // keyframe arriving is what this file exists to notice: the button's ink, the column
+    // handle's fill and the switch between the two wells.
+    expect(SHEETS.map((sheet) => sheet.name).sort()).toEqual([
+      "design/app.css",
+      "design/fonts.css",
+      "design/tailwind.css",
+      "design/tervin/app.css",
+      "design/tervin/cards.css",
+      "design/tervin/terminal.css",
+      "design/theme.css",
+    ]);
     expect(ROOT.size).toBeGreaterThan(40);
-    expect(TRANSITIONS.length).toBe(7);
+    expect(TRANSITIONS.map((d) => d.where.replace(/^\S+ /, ""))).toEqual([
+      ".btn",
+      ".handle-col",
+      ".terminal-surface",
+    ]);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
-    // Two animations, and the walk reaches inside both. `@keyframes` nests, so a brace
-    // walk that treated it as a style rule would collect one body of gibberish here
-    // and check nothing — which is the failure the layout test above would not notice,
-    // since it reports what it found rather than what it looked at.
-    expect(
-      ALL_RULES.filter((r) => r.where.includes("@keyframes")).map((r) =>
-        r.where.replace(/^\S+ /, ""),
-      ),
-    ).toEqual([
+    // The walk reaches inside every keyframe. `@keyframes` nests, so a brace walk that
+    // treated it as a style rule would collect one body of gibberish here and check nothing.
+    expect(KEYFRAME_STEPS.map((r) => r.where.replace(/^\S+ /, ""))).toEqual([
+      "@keyframes edge-flow to",
       "@keyframes overlay-scrim-in from",
       "@keyframes bell-pulse from",
       "@keyframes bell-pulse to",
     ]);
 
-    // The parser resolves and takes apart a real declaration, rather than being
-    // trusted because the file it read happened to contain nothing wrong.
-    expect(transitionedProperties("background var(--motion-fast) var(--ease), left 1s")).toEqual([
+    // The parser resolves and takes apart real declarations, rather than being trusted
+    // because the files it read happened to contain nothing wrong.
+    expect(transitionedProperties("background 120ms ease, left 1s")).toEqual([
       "background",
       "left",
     ]);
     expect(milliseconds("0.2s")).toBe(200);
+    expect(
+      animations({
+        where: "x",
+        selector: ".x",
+        context: [],
+        body: "animation: edge-flow 1.2s linear infinite;",
+      }),
+    ).toEqual([{ name: "edge-flow", ms: 1200, infinite: true }]);
   });
 });
 
 // ------------------------------------------------------------------- the call sites
 
 /**
- * A style object key that declares motion. React accepts both spellings — the
- * camelCase property and the hyphenated one in a `cssText`-style string — so both are
+ * A style object key that declares motion. React accepts both spellings, the
+ * camelCase property and the hyphenated one in a `cssText`-style string, so both are
  * matched, and `animation` is included because the Web Animations API is not the only
  * way to start one from a component.
  */
@@ -513,8 +967,8 @@ describe("what the components are allowed to animate", () => {
     // arrive. If a surface genuinely needs one, it gets a class.
     expect(
       declared,
-      `A component declares motion inline. Motion belongs in base.css, where the ` +
-        `duration is one value and this file can read it.`,
+      `A component declares motion inline. Motion belongs in a class or a sheet, where ` +
+        `this file can read it.`,
     ).toEqual([]);
   });
 
@@ -536,7 +990,7 @@ describe("what the components are allowed to animate", () => {
     expect(SOURCES.length).toBeGreaterThan(20);
 
     // The scan is over blanked comments, and the comments in this product discuss
-    // motion at length — `TerminalPane.tsx` alone explains three times why something
+    // motion at length. `TerminalPane.tsx` alone explains three times why something
     // does not animate. A blanking bug goes wrong in the quiet direction, blanking
     // the code as well and leaving both assertions above true of nothing, so the file
     // carrying the most such prose is checked to still have its code.
@@ -546,7 +1000,7 @@ describe("what the components are allowed to animate", () => {
 
     // Both comment forms, asserted on input written for it rather than on the corpus.
     // No `//` comment in the product happens to contain a motion declaration today,
-    // so the corpus cannot tell a working line-comment blank from a broken one — and
+    // so the corpus cannot tell a working line-comment blank from a broken one, and
     // the first prose sentence that mentions `transition: left` while explaining why
     // it is gone would then fail this file against itself. Line numbers survive on
     // both paths, because a failure above is only useful if it names a real line.
@@ -559,5 +1013,94 @@ describe("what the components are allowed to animate", () => {
     expect(blanked.split("\n").length).toBe(4);
     expect(blanked).not.toMatch(/left|width/);
     expect(blanked).toContain("transition: color;");
+  });
+});
+
+/**
+ * The same rules over the class strings, where the redrawn interface writes its motion.
+ *
+ * Spec 048's components animate through Tailwind classes, which no stylesheet scan above
+ * can see: `animate-spin` is text in a `.tsx` until the build. So the rules are read off
+ * the class strings of every source file. A loop is a stock looping utility or an arbitrary
+ * `animate-[…]` with `infinite` in it; a one-shot's time is a `duration-N` or the time
+ * inside an arbitrary `animate-[…]`.
+ */
+// `_` separates the parts of an arbitrary value and is a word character, so `\b` cannot.
+const LOOPING_CLASS = /animate-(?:spin|ping|pulse|bounce)\b|animate-\[(?:[^\]]*_)?infinite(?:_[^\]]*)?\]/;
+
+function classTokens(folderFiles: { name: string; text: string }[]) {
+  return folderFiles.flatMap((file) =>
+    file.text.split(/[\s"'`]+/).map((token) => ({ file: file.name, token })),
+  );
+}
+
+const loopsOffSomethingLive = (tokens: { file: string; token: string }[]) =>
+  tokens
+    .filter(({ token }) => LOOPING_CLASS.test(token))
+    .filter(({ token }) => !/(?:^|:)data-\[live\]:/.test(token))
+    .map(({ file, token }) => `${file}: ${token}`);
+
+/** A class's one-shot time in milliseconds, or null where it names none or loops. */
+function classMs(token: string): number | null {
+  const duration = /(?:^|:)duration-(\d+)$/.exec(token);
+  if (duration) return Number(duration[1]);
+  const arbitrary = /animate-\[([^\]]*)\]/.exec(token);
+  if (!arbitrary || arbitrary[1]!.split("_").includes("infinite")) return null;
+  const time = arbitrary[1]!.split("_").map(milliseconds).find((ms) => ms !== null);
+  return time ?? null;
+}
+
+const slowerThanTheCeiling = (tokens: { file: string; token: string }[]) =>
+  tokens
+    .filter(({ token }) => (classMs(token) ?? 0) > CEILING_MS)
+    .map(({ file, token }) => `${file}: ${token}`);
+
+describe("what a class is allowed to animate", () => {
+  const CLASSES = classTokens(SOURCES);
+
+  it("a_class_starts_a_loop_only_on_something_live", () => {
+    expect(
+      loopsOffSomethingLive(CLASSES),
+      `A component loops an animation on something that is not running. The one loop the ` +
+        `product may draw is under a live state: write it as \`data-[live]:animate-spin\` ` +
+        `and set \`data-live\` only while the thing runs.`,
+    ).toEqual([]);
+  });
+
+  it("no_class_times_a_one_shot_longer_than_the_ceiling", () => {
+    expect(slowerThanTheCeiling(CLASSES)).toEqual([]);
+  });
+
+  it("one_unlayered_rule_stops_every_animating_class_under_reduced_motion", () => {
+    // Unlayered matters: a rule inside `@layer` would lose to nothing here, but the
+    // utilities are in the last layer and only an unlayered rule beats them outright.
+    const theme = readFileSync(join(DESIGN, "theme.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const block = /\n@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(theme);
+    expect(block, "theme.css has no top-level reduced-motion block").not.toBeNull();
+    expect(block![1]).toMatch(/\[class\*="animate-"\]\s*\{\s*animation:\s*none;\s*\}/);
+    expect(theme).not.toMatch(/@layer[^{;]*\{[^}]*prefers-reduced-motion/);
+  });
+
+  it("the_class_scans_fail_on_classes_written_to_break_them", () => {
+    const broken = classTokens([
+      {
+        name: "x.tsx",
+        text: `<i className="animate-spin hover:animate-pulse animate-[edge-flow_1s_infinite] duration-700 animate-[fade_900ms]" />`,
+      },
+    ]);
+    expect(loopsOffSomethingLive(broken)).toHaveLength(3);
+    expect(slowerThanTheCeiling(broken)).toHaveLength(2);
+    const allowed = classTokens([
+      {
+        name: "x.tsx",
+        text: `<i className="data-[live]:animate-spin data-[live]:animate-[edge-flow_1.2s_linear_infinite] data-open:animate-in duration-200" />`,
+      },
+    ]);
+    expect([...loopsOffSomethingLive(allowed), ...slowerThanTheCeiling(allowed)]).toEqual([]);
+  });
+
+  it("reads_class_strings_so_an_empty_walk_cannot_pass", () => {
+    expect(CLASSES.filter(({ token }) => LOOPING_CLASS.test(token)).length).toBeGreaterThan(3);
+    expect(CLASSES.some(({ token }) => classMs(token) !== null)).toBe(true);
   });
 });

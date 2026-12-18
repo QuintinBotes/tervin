@@ -1,0 +1,18 @@
+/*
+ * The sheets that reach the page as written, in the `app` cascade layer.
+ *
+ * `tailwind.css` declares where the layer sits and says why. These are imported here rather
+ * than from that file because Tailwind rewrites whatever passes through it, and xterm.js's
+ * own sheet is meant to reach the page as its package ships it.
+ */
+@import "@xterm/xterm/css/xterm.css" layer(app);
+@import "./tervin/app.css" layer(app);
+
+/*
+ * The file editor's focus ring, outside the layers. CodeMirror injects its own unlayered
+ * sheet, and an unlayered rule beats any layered one, so this has to be unlayered to win.
+ */
+.cm-editor.cm-focused {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}

@@ -1,0 +1,75 @@
+You are reviewing, read-only, an amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine. `tervin mcp` is a read-only MCP
+server over stdio that answers an agent's questions about what has run on this machine; it is off
+until the person switches it on, by its own switch. This is round 2 of a design and correctness
+review before any code is written. Round 1 said NO-GO; its record is
+specs/037-boundary-hardening/reviews/mcp-server-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 1 record; crates/tervin-app/src/mcp_server.rs (its module doc
+says why it may exist at all); specs/037-boundary-hardening/spec.md, User Story 6, scenarios 2 and
+3; specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 3, which is the amended design; and tasks T062 and T063 in
+specs/037-boundary-hardening/tasks.md. Read the code at the head of branch
+wave-3-boundary-hardening. No code has changed since round 1 (only documents), so every line round
+1 cited still holds. All lines below are in crates/tervin-app/src/mcp_server.rs unless named.
+
+The amended design, in short:
+
+1. The switch is read once per request, at admission, inside `handle` (:394-490): after reading
+   `id`, `method` and the `_meta` revision and answering an unsupported revision (:409-421, which
+   writes nothing), and before `record_seen` (:422-429), the argument clone, the tool and
+   `record` (:342-373).
+2. While off: a notification gets no reply and writes nothing; `initialize`, legacy `ping`,
+   `tools/list` in both eras, modern `server/discover` and `tools/call` get one JSON-RPC error,
+   code -32050 (`SWITCHED_OFF_CODE`), message `SWITCHED_OFF` (:138-140), data
+   `{ "switchedOff": true }`; a modern `ping` and any unimplemented method keep `-32601`.
+3. A refused request writes nothing: no Ledger row, no `protocol.seen.tervin-mcp`.
+4. `enabled` (:376-381) is kept: a failed read is off, only the exact value "on" is on, and no
+   earlier "on" is remembered. Off means a committed change observed when a request is admitted;
+   an admitted call is not cancelled.
+5. `TOOLS_TTL_MS`'s comment (:93-97) is corrected: a client may hold a list it already has, and
+   the refused call, not the TTL, is what withdraws access; a legacy list has no TTL.
+6. `serve` (:501-528) reads each line with `take(MAX_LINE_BYTES + 1)` and `read_until(b'\n')`,
+   matching crates/tervin-app/src/ctl.rs:531-555: bytes counted with the newline, at most
+   `MAX_LINE_BYTES` accepted. Over it: one error, code -32600, `id: null`, flushed, tail not
+   drained, and `serve` returns an `InvalidData` error so the process exits failed.
+   `MAX_LINE_BYTES` is this file's own constant, 1 MiB, with the reason that it bounds what an
+   unterminated client can make the process buffer; ctl.rs's constant keeps its own reason.
+7. A line that is not UTF-8, checked strictly with `std::str::from_utf8`, gets one -32700 with
+   `id: null`, and the session carries on. Real read or write errors still end it.
+8. Tests (T062) over a real `UnixStream::pair()` and a real SQLite file, each refusal asserting an
+   unchanged Ledger row count and head hash and an unchanged `SEEN_KEY`; the cases are listed in
+   T062.
+
+Round 1's findings, as this review numbers them:
+
+M1 (P2) The switch check must come before `record_seen`, argument cloning, tool execution and
+   Ledger recording; off notifications must have no side effects and no reply; T062 lacked the
+   modern-request case.
+M2 (P3) Refuse every supported method while off, keep modern `ping` unimplemented, and be
+   accurate about what a client's cached tool list then means.
+M3 (P3) Record nothing for a refusal; assert unchanged Ledger and `SEEN_KEY`.
+M4 (P3) The bound: its own reason, ctl's exact byte semantics, an error code and `id: null`,
+   exact-limit and one-over tests, and an unterminated-input test that cannot pass on EOF.
+M5 (P3) Strict UTF-8, a parse error, and carry on.
+M6 (P3) A failed switch read is off; test it on a real file; define off at admission.
+
+Questions:
+
+1. For each of M1 to M6: CLOSED or OPEN. For OPEN, say exactly what the amended design still
+   lacks.
+2. The code -32050: does either revision this server speaks (2025-06-18 and 2026-07-28) assign it,
+   or any code a common MCP client treats specially? If a different code is right, name it and why.
+3. The oversized-line answer: is -32600 with `id: null` the right code for a line refused before it
+   was parsed, or is -32700 more accurate? Is returning `InvalidData` from `serve`, so the process
+   exits failed, right, or should it return `Ok` after answering as ctl does?
+4. Is there any request that, while off, still reaches a database write or a tool through the
+   order in point 1, for example a request whose `method` is `initialize` but that also carries a
+   modern `_meta`, or a batch, or a request whose `id` is null?
+5. Anything else the amended design leaves a client, the Ledger or the person believing that is
+   not true.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a sequence of
+JSON-RPC lines and switch changes, or bytes written to stdin, with what the server then does.
+Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO for
+starting code on T062 and T063, and for a NO-GO exactly what must change in the design.

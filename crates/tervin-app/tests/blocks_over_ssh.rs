@@ -1,38 +1,40 @@
 //! Blocks over a real `ssh` connection, against a real `sshd`.
 //!
-//! Every piece of the remote story had been proven alone — the install script
-//! against a real filesystem, the hook at real prompts, the marker gate both
-//! ways (`crates/shell-integration/tests/remote_install.rs`), the local
-//! pipeline end to end (`blocks_end_to_end.rs`) — and the join between them
-//! had not: nothing had ever watched a prompt mark cross an actual `sshd`-owned
-//! TTY into a `BlockBuilder`. This file is that join, with nothing stubbed:
+//! The pieces had been proven alone, the hook at real prompts and the local
+//! pipeline end to end (`blocks_end_to_end.rs`), and the join between them had
+//! not: nothing had ever watched a prompt mark cross an actual `sshd`-owned TTY
+//! into a `BlockBuilder`. This file is that join, with nothing stubbed:
 //!
 //! real local PTY → real `ssh` (the argument list `session_manager::resolve`
 //! builds) → a throwaway `sshd` on loopback → `LC_TERVIN` through `AcceptEnv`
-//! → a login zsh whose hook the real install script placed → OSC marks back
-//! across the hop → the escape tap → a finished `Block`
+//! → a login zsh whose hook this test placed → OSC marks back across the hop
+//! → the escape tap → a finished `Block`
 //!
 //! ## What this does not prove, said plainly
 //!
-//! The far side is this machine wearing a different port. A genuinely foreign
-//! host — its own sshd build, its own login chain, real latency — and a real
-//! container remain unproven, and nobody has installed the hook on one by
-//! hand. One consequence is dealt with below rather than hidden: a loopback
-//! hop's true hostname is this machine's own, which `terminal_core`'s
-//! `remote_host` correctly folds into "local", so an unmodified run could
-//! never show a remote name in a Block no matter how well the transport
-//! worked. The scratch `.zshrc` therefore names the far side the way a foreign
-//! host's own `$HOST` would have — which makes the host assertion mean *the
-//! name the remote hook reported crossed the connection*, and impossible to
-//! satisfy from anything local.
+//! The hook on the far side is put there by [`install_hook_into`], which writes
+//! the script and appends the fence itself. Tervin renders no script for a
+//! remote machine any more, so nothing here can prove that one installs: the
+//! claim is about the transport and the hook, and it stops there. Somebody
+//! placing this hook by hand is doing what the test does.
+//!
+//! The far side is also this machine wearing a different port. A genuinely
+//! foreign host, its own sshd build, its own login chain, real latency, and a
+//! real container remain unproven. One consequence is dealt with below rather
+//! than hidden: a loopback hop's true hostname is this machine's own, which
+//! `terminal_core`'s `remote_host` correctly folds into "local", so an
+//! unmodified run could never show a remote name in a Block no matter how well
+//! the transport worked. The scratch `.zshrc` therefore names the far side the
+//! way a foreign host's own `$HOST` would have, which makes the host assertion
+//! mean *the name the remote hook reported crossed the connection*, and
+//! impossible to satisfy from anything local.
 
 use block_engine::{BlockBuilder, BlockEvent, BlockStatus};
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};
 use session_manager::{resolve, SessionKind};
-use shell_integration::{remote, remote::RemoteEntry, Shell};
+use shell_integration::{Shell, BEGIN_MARKER, END_MARKER};
 use std::io::Write as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terminal_core::{PtyConfig, PtyEvent, ShellSignal};
@@ -40,9 +42,9 @@ use tervin_core::{PaneId, SessionId};
 
 /// One clock for "the far side has drawn a prompt" and "a Block has closed",
 /// for the reason `blocks_end_to_end.rs` gives at length: they are the same
-/// question asked twice. Sized like `remote_install.rs`'s rather than the local
-/// file's — an sshd handshake and a second login shell sit between this test
-/// and its first prompt.
+/// question asked twice. Longer than the local file's, because an sshd
+/// handshake and a second login shell sit between this test and its first
+/// prompt.
 const TIMEOUT: Duration = Duration::from_secs(45);
 
 /// What the scratch `.zshrc` sets `$HOST` to on the far side.
@@ -71,36 +73,43 @@ fn have(program: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Run the real install script against a scratch home, exactly as
-/// `remote_install.rs` delivers it: on standard input to `sh`, with `HOME` and
-/// both XDG variables pinned so that nothing of the contributor's own account
-/// is read or written. The fence this appends is the fence a user's consent
-/// installs; a hand-written stand-in would prove a different product.
+/// Place the hook in a scratch home, by hand.
+///
+/// The test does the placing, and that is the honest description of it: there
+/// is no script Tervin renders for another machine, so nothing here can show
+/// that one installs. What is still the product's own is every piece being
+/// written: [`shell_integration::write_script`] writes the shipped hook,
+/// [`Shell::source_line`] renders the line that loads it, and the fence is
+/// [`BEGIN_MARKER`] and [`END_MARKER`]. Everything is confined to `home`, so
+/// nothing of the contributor's own account is read or written.
+///
+/// The line before the loader is the one piece a local install never needs.
+/// `tervin.zsh` opens by returning unless `TERM_PROGRAM` says Tervin, and
+/// `TERM_PROGRAM` does not survive an `ssh` hop: what crosses is
+/// [`tervin_core::SSH_INTEGRATION_MARKER`], which `session_manager::resolve`
+/// puts on the command line as a `SendEnv`. Without the translation the hook
+/// returns on its first line and this test times out waiting for a prompt mark,
+/// which is exactly what it did while the line was missing.
 fn install_hook_into(home: &Path) {
-    let script = remote::plan(Shell::Zsh, RemoteEntry::Login).install_script();
-    let mut child = Command::new("/bin/sh")
-        .arg("-s")
-        .env("HOME", home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("could not start sh");
-    child
-        .stdin
-        .as_mut()
-        .expect("sh has a stdin")
-        .write_all(script.as_bytes())
-        .expect("could not send the install script");
-    let out = child.wait_with_output().expect("sh did not finish");
-    assert!(
-        out.status.success(),
-        "the install script failed:\n{}\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let script = shell_integration::write_script(Shell::Zsh, &home.join(".config").join("tervin"))
+        .expect("could not write the hook script");
+    let marker = tervin_core::SSH_INTEGRATION_MARKER;
+    let line = Shell::Zsh.source_line(&script);
+    // Appended rather than written, because the caller has already seeded this
+    // file with the far side's `$HOST` and that has to run first.
+    let rc = home.join(".zshrc");
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&rc)
+        .expect("could not open the far side's .zshrc");
+    file.write_all(
+        format!(
+            "\n{BEGIN_MARKER}\n[ -n \"${marker}\" ] && TERM_PROGRAM=Tervin\n{line}\n{END_MARKER}\n"
+        )
+        .as_bytes(),
+    )
+    .expect("could not append the hook to the far side's .zshrc");
 }
 
 /// Drain events until the far shell reports a prompt, keeping Blocks that close.
@@ -152,11 +161,10 @@ fn a_block_forms_at_a_prompt_reached_over_a_real_ssh_connection() {
     };
 
     // The far side's home. sshd hands the login shell this user's real one, so
-    // the inner shell is pointed here explicitly — the real install script
-    // against the real `$HOME` would fence the contributor's own `.zshrc`,
-    // which no test has the right to do. `$HOST` is seeded before the install
-    // appends its fence, so the hook reads the far side's name the way it
-    // would read a foreign machine's.
+    // the inner shell is pointed here explicitly: fencing the contributor's own
+    // `.zshrc` is not something a test has the right to do. `$HOST` is seeded
+    // before the fence is appended, so the hook reads the far side's name the
+    // way it would read a foreign machine's.
     let far_home = tempfile::TempDir::new().expect("could not create the far side's home");
     std::fs::write(far_home.path().join(".zshrc"), format!("HOST={FAR_SIDE}\n"))
         .expect("could not seed the far side's .zshrc");

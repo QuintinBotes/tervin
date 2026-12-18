@@ -92,7 +92,7 @@ function entryFor(view: api.WorkflowView): api.WorkspaceEntry {
     name: view.name,
     description: view.description,
     commands: view.steps,
-    triggers: [],
+    triggers: [], routing: [],
     panes: null,
     bytes: view.bytes,
   };
@@ -111,7 +111,7 @@ function directory(): api.WorkspaceDirectory {
         name: "Bring the database up",
         description: null,
         commands: [{ name: null, command: CELL }],
-        triggers: [],
+        triggers: [], routing: [],
         panes: null,
         bytes: 512,
       },
@@ -123,7 +123,7 @@ function directory(): api.WorkspaceDirectory {
         name: "Desk",
         description: null,
         commands: [],
-        triggers: [],
+        triggers: [], routing: [],
         panes: 3,
         bytes: 128,
       },
@@ -134,6 +134,8 @@ function directory(): api.WorkspaceDirectory {
     command_count: 4,
     consent,
     digest: "fixture-digest",
+    consent_key: "workspace_dir.consent:/fixture",
+    answer_seen: null,
   };
 }
 
@@ -211,6 +213,7 @@ beforeEach(() => {
     consent,
     digest: "fixture-digest",
     runs_dropped: 0,
+    text: "",
   }));
   vi.spyOn(api, "notebookPlan");
   vi.spyOn(api, "rulesEvaluate");

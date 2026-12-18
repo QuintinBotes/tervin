@@ -49,6 +49,7 @@
 use crate::parse::AnsiStrip;
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How many enabled triggers may be compiled into one set.
@@ -106,6 +107,16 @@ const MAX_FIRES_PER_WINDOW: u32 = 1_000;
 
 /// The window [`MAX_FIRES_PER_WINDOW`] is counted over.
 const FIRE_WINDOW: Duration = Duration::from_secs(1);
+
+/// How many times a minute one trigger's `run` or `start_thread` may be carried out
+/// before it turns itself off.
+///
+/// D:1449's number, the one `tervin_work::RULE_MOVES_PER_CHANGE` also holds. Counted as each
+/// command is written or Thread launched, after the renderer has already held a trigger to
+/// one action per Block and a quiet time after each: what still reaches eleven in a minute
+/// is a trigger whose action makes it fire again, directly or through another trigger or an
+/// agent it started.
+pub const LOOP_GUARD_PER_MINUTE: u32 = 10;
 
 /// Where a trigger came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +184,10 @@ pub struct Trigger {
     pub enabled: bool,
     pub actions: Vec<TriggerAction>,
     pub source: TriggerSource,
+    /// When the loop guard turned this trigger off, read only while it is off: a person
+    /// turning it on again is the answer to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tripped: Option<tervin_core::Timestamp>,
 }
 
 impl Trigger {
@@ -185,6 +200,7 @@ impl Trigger {
             enabled: true,
             actions: Vec::new(),
             source: TriggerSource::Global,
+            tripped: None,
         }
     }
 
@@ -310,6 +326,11 @@ impl TriggerProblem {
             TriggerTrouble::SetTooLarge { detail } => {
                 format!("{name} did not fit alongside the other triggers: {detail}")
             }
+            TriggerTrouble::LoopGuard { at } => format!(
+                "{name} turned itself off at {}: its action was carried out {LOOP_GUARD_PER_MINUTE} times within a minute, and the {}th was not. A trigger whose action makes it fire again stops here; turn it on again once it no longer does.",
+                at.local().strftime("%H:%M"),
+                LOOP_GUARD_PER_MINUTE + 1
+            ),
         }
     }
 }
@@ -355,6 +376,8 @@ pub enum TriggerTrouble {
     OverCap { limit: usize },
     /// Compiled on its own and did not fit alongside the rest of the set.
     SetTooLarge { detail: String },
+    /// Turned off by the loop guard at `at`; see [`LOOP_GUARD_PER_MINUTE`].
+    LoopGuard { at: tervin_core::Timestamp },
 }
 
 /// A compiled trigger set: what `RegexSet` scans, and the individual patterns that
@@ -368,10 +391,24 @@ pub struct CompiledTriggers {
     /// but not where, so the span comes from running that one pattern alone — paid
     /// only by the triggers that actually matched.
     entries: Vec<Compiled>,
+    /// The read of the project its own triggers in here came from, if any did.
+    pub project: Option<ProjectRead>,
+}
+
+/// One reading of a project's `.tervin/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRead {
+    /// Where the answer about this project is stored, worked out as it was read: a path
+    /// resolved again later can lead to another project (#491).
+    pub key: String,
+    /// [`Workspace::digest`](crate::Workspace::digest) of what was read, which is what
+    /// consent is given to.
+    pub digest: String,
 }
 
 struct Compiled {
-    trigger: Trigger,
+    /// Shared with every match's event, which a prompt is too long to be copied into.
+    trigger: Arc<Trigger>,
     regex: Regex,
 }
 
@@ -386,8 +423,12 @@ impl CompiledTriggers {
         let mut accepted: Vec<Compiled> = Vec::new();
 
         for trigger in triggers {
-            // A trigger switched off is not a problem, it is a trigger switched off.
+            // A trigger switched off is not a problem, it is a trigger switched off,
+            // unless the loop guard is what switched it off.
             if !trigger.enabled {
+                if let Some(at) = trigger.tripped {
+                    problems.push(problem(trigger, TriggerTrouble::LoopGuard { at }));
+                }
                 continue;
             }
             if accepted.len() >= MAX_TRIGGERS {
@@ -424,7 +465,7 @@ impl CompiledTriggers {
             }
             match build_one(&trigger.pattern) {
                 Ok(regex) => accepted.push(Compiled {
-                    trigger: trigger.clone(),
+                    trigger: Arc::new(trigger.clone()),
                     regex,
                 }),
                 // An invalid pattern matches nothing rather than everything, the same
@@ -450,6 +491,7 @@ impl CompiledTriggers {
                 Self {
                     set,
                     entries: accepted,
+                    project: None,
                 },
                 problems,
             ),
@@ -479,6 +521,7 @@ impl CompiledTriggers {
         Self {
             set: RegexSet::empty(),
             entries: Vec::new(),
+            project: None,
         }
     }
 
@@ -492,7 +535,7 @@ impl CompiledTriggers {
 
     /// The trigger behind [`TriggerHit::trigger_index`], for a caller that wants its
     /// actions. `actions` is deliberately not copied onto every hit.
-    pub fn trigger(&self, index: usize) -> Option<&Trigger> {
+    pub fn trigger(&self, index: usize) -> Option<&Arc<Trigger>> {
         self.entries.get(index).map(|c| &c.trigger)
     }
 
@@ -508,7 +551,10 @@ impl CompiledTriggers {
     /// Linear over at most [`MAX_TRIGGERS`] entries, which is cheaper than the map that
     /// would have to be kept in step with them, and is paid only by a match.
     pub fn trigger_by_id(&self, id: &str) -> Option<&Trigger> {
-        self.entries.iter().map(|c| &c.trigger).find(|t| t.id == id)
+        self.entries
+            .iter()
+            .map(|c| &*c.trigger)
+            .find(|t| t.id == id)
     }
 }
 

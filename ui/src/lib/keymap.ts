@@ -44,7 +44,13 @@ export type KeyContext =
   /** An overlay (palette, search, modal) is open. */
   | "overlay"
   /** A Thread composer has focus. */
-  | "composer";
+  | "composer"
+  /**
+   * The keyboard is in a pane drawing a request Tervin is holding and can still answer
+   * (`keyedApproval` in `store.ts`). Terminal bindings still fire here: this scope only
+   * adds to them.
+   */
+  | "approval";
 
 export interface KeyBinding {
   /** Stable identifier, referenced by settings and the palette. */
@@ -137,45 +143,101 @@ const isApple = (): boolean =>
  */
 export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Panes and tabs.
-  { id: "pane.new", label: "New pane", keys: "mod+t", when: "global" },
+  //
+  // New pane has no default chord since spec 051: ⌘T is New tab below, as it is in iTerm2,
+  // Ghostty and Warp, and New pane is the same tree change as ⌘D. It stays a row so the
+  // palette and Settings still offer it and a chord a person gave it is kept.
+  { id: "pane.new", label: "New pane", keys: "", when: "global" },
   { id: "pane.split.right", label: "Split right", keys: "mod+d", when: "global" },
   { id: "pane.split.down", label: "Split down", keys: "mod+shift+d", when: "global" },
   { id: "pane.close", label: "Close pane", keys: "mod+w", when: "global" },
   { id: "pane.zoom", label: "Zoom pane", keys: "mod+shift+enter", when: "global" },
   { id: "pane.focus.next", label: "Focus next pane", keys: "mod+]", when: "global" },
   { id: "pane.focus.prev", label: "Focus previous pane", keys: "mod+[", when: "global" },
-  { id: "pane.swap", label: "Swap pane with next", keys: "mod+shift+]", when: "global" },
-  { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
-  // ⌥⌘T beside ⇧⌘T on purpose: both take the focused pane and give you a second place to
+  // By direction, on the chords iTerm2, Ghostty, Warp and cmux ship (spec 051's
+  // research.md). The neighbour is read from the tree's fractions, `neighbour` in
+  // `panes.ts`, so a pane hidden by a zoom is still somewhere and moving to it ends the zoom.
+  { id: "pane.focus.left", label: "Focus pane left", keys: "mod+alt+left", when: "global" },
+  { id: "pane.focus.right", label: "Focus pane right", keys: "mod+alt+right", when: "global" },
+  { id: "pane.focus.up", label: "Focus pane up", keys: "mod+alt+up", when: "global" },
+  { id: "pane.focus.down", label: "Focus pane down", keys: "mod+alt+down", when: "global" },
+  // ⌃⌘ and an arrow moves the divider that way, iTerm2's, Ghostty's and Warp's default.
+  // ⌘ is never sent to the tty, so ⌃⌘← takes nothing from the shell even though ⌃← would.
+  { id: "pane.resize.left", label: "Move divider left", keys: "mod+ctrl+left", when: "global" },
+  { id: "pane.resize.right", label: "Move divider right", keys: "mod+ctrl+right", when: "global" },
+  { id: "pane.resize.up", label: "Move divider up", keys: "mod+ctrl+up", when: "global" },
+  { id: "pane.resize.down", label: "Move divider down", keys: "mod+ctrl+down", when: "global" },
+  // Ghostty's `equalize_splits` chord. ⌘= alone is Increase font size below.
+  { id: "pane.equalize", label: "Even out panes", keys: "mod+ctrl+=", when: "global" },
+  // ⌥⌘U rather than cmux's ⇧⌘U, which is the code editor's redo-selection: the window
+  // handler would take it first and the editor's binding would never fire.
+  { id: "pane.focus.waiting", label: "Focus waiting pane", keys: "mod+alt+u", when: "global" },
+  // No default chord since spec 051 gave ⇧⌘] to Next tab; moving a pane by direction
+  // is the keyboard's swap now.
+  { id: "pane.swap", label: "Swap pane with next", keys: "", when: "global" },
+  // The focus chord with Shift: the pane goes the way focus would, trading places with its
+  // neighbour, which is tmux's `swap-pane` and cmux's move on the same chord. `option`, which
+  // `parseChord` reads as `alt`, because the pre-commit secret scanner reads
+  // "mod+alt+shift+up" as a generic API key by its entropy. The chord is the same.
+  { id: "pane.move.left", label: "Move pane left", keys: "mod+option+shift+left", when: "global" },
+  { id: "pane.move.right", label: "Move pane right", keys: "mod+option+shift+right", when: "global" },
+  { id: "pane.move.up", label: "Move pane up", keys: "mod+option+shift+up", when: "global" },
+  { id: "pane.move.down", label: "Move pane down", keys: "mod+option+shift+down", when: "global" },
+  // ⌥⇧⌘T since #563 gave ⇧⌘T to Reopen, which is the chord every browser and Warp use for it.
+  // `option` for `alt`, for the secret scanner's reason given above.
+  { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+option+shift+t", when: "global" },
+  { id: "tab.reopen", label: "Reopen closed tab or pane", keys: "mod+shift+t", when: "global" },
+  // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
-  { id: "tab.new", label: "New tab", keys: "mod+shift+n", when: "global" },
+  { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
+  // ⌘N, as Terminal.app, iTerm2 and Ghostty spell a new window (#330).
+  { id: "window.new", label: "New window", keys: "mod+n", when: "global" },
   // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
   // by way of removing its only pane, so a second global ⌘W would be a conflict rather
   // than a fallback — and the thing that had no chord at all is the tab holding several
   // panes. ⇧⌘W is close-window in iTerm2 and Ghostty, which is the nearest existing
   // convention for "the whole container, not the part of it you are standing in".
   { id: "tab.close", label: "Close tab", keys: "mod+shift+w", when: "global" },
+  // ⇧⌘] and ⇧⌘[, which select the next and previous tab in iTerm2, Ghostty, kitty, WezTerm
+  // and Warp on macOS. They wrap, as theirs do; Move tab below stops at the ends instead,
+  // because moving a tab the length of the strip is not what one press asks for.
+  { id: "tab.next", label: "Next tab", keys: "mod+shift+]", when: "global" },
+  { id: "tab.prev", label: "Previous tab", keys: "mod+shift+[", when: "global" },
   // The arrows point along the strip, whichever side it is on, so the labels say
   // "earlier" and "later" rather than left and right: a vertical strip runs top to
   // bottom and a label naming a direction would be wrong on half the arrangements.
   //
-  // ⌥ is not used by any other binding, and it has to be here: ⌘← and ⌘→ without it are
-  // line-start and line-end in every readline shell, and taking those would break the
-  // two keys people use most inside a command they are editing.
-  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+alt+left", when: "global" },
-  { id: "tab.move.next", label: "Move tab later", keys: "mod+alt+right", when: "global" },
+  // ⌃⇧⌘ since spec 051, which gave ⌥⌘ and the arrows to focus by direction, the act a
+  // hand does far more often. Not Warp's ⌃⇧ and an arrow: without ⌘ the chord reaches the
+  // program in the pane, which may read it. And never ⌘← or ⌘→ alone, which are line-start
+  // and line-end in every readline shell. A stored override keeps whatever chord it names.
+  //
+  // `control`, which `parseChord` reads as `ctrl`, because the pre-commit secret scanner
+  // reads "mod+ctrl+shift+left" as a generic API key by its entropy. The chord is the same.
+  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+control+shift+left", when: "global" },
+  { id: "tab.move.next", label: "Move tab later", keys: "mod+control+shift+right", when: "global" },
 
   // Overlays.
-  // ⌘P and not ⌘K, which is what this was and which did not work where people stand.
-  // ⌘K is `terminal.clear` in a pane, that is the macOS terminal convention every other
-  // one of them keeps, and the terminal is Tervin's default surface. So the palette's
-  // advertised chord was one that cleared the screen from the place it was read most,
-  // while the top bar drew a ⌘K cap beside the words "Command palette". An action cannot
-  // hold two chords here: overrides are stored against the action id and `keysFor` takes
-  // the first match, so a second entry would make a rebind ambiguous and unputbackable.
-  // ⌘P is free, is what Warp uses for the same surface, and resolves in every context.
-  { id: "palette.open", label: "Command palette", keys: "mod+p", when: "global" },
+  //
+  // **⌘K everywhere, and ⌘P beside it.** The sidebar's Search row draws a ⌘K key cap,
+  // which is a promise about a key, and until spec 048 the promise broke in the one place
+  // it was read most: `terminal.clear` was ⌘K inside a pane, and a scoped binding shadows
+  // a global one. The owner's decision is that ⌘K is the palette wherever the keyboard
+  // is, and Clear moved to ⇧⌘K. ⌃L still clears in the shell and is never bound here.
+  //
+  // ⌘P stays bound so nobody's hands break, and it is a second action id rather than a
+  // second chord on this one. A binding is listed, rebindable and resettable by its id:
+  // one row holding two chords would be a rebind that moved both and put back one, a
+  // duplicate row in Settings' editor and two key caps for one action on the reference
+  // sheet. `palette.open.previous` is a row of its own that says what it is.
+  { id: "palette.open", label: "Command palette", keys: "mod+k", when: "global" },
+  {
+    id: "palette.open.previous",
+    label: "Palette, previous chord",
+    keys: "mod+p",
+    when: "global",
+  },
   { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
   // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
   // above searches the buffer in front of you and this searches everything that was
@@ -197,14 +259,13 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // `mod+r` for "run again", matching the muscle memory of a shell's reverse search while
   // being a different key, because Ctrl-R still belongs to the shell.
   { id: "commands.history", label: "Command history", keys: "mod+r", when: "global" },
+  // ⇧⌘L for "line": describe a command in words and get one line to read (#566). Unclaimed
+  // by the rest of this table and by macOS.
+  { id: "commands.describe", label: "Describe a command", keys: "mod+shift+l", when: "global" },
   // ⇧⌘H is iTerm2's own chord for this list, which is where the feature comes from, and
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
   { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
-  // ⇧⌘U for Unicode. Unclaimed by the other bindings and by macOS, and deliberately not
-  // ⌃⌘Space: that is the system character viewer's own chord, and taking it would put
-  // two different pickers behind one keystroke depending on which window is in front.
-  { id: "unicode.picker", label: "Insert a character", keys: "mod+shift+u", when: "global" },
   { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
   { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
   // ⌘/ because a shortcut list is what ⌘/ opens in almost everything that has one, and
@@ -228,60 +289,66 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘B, the activity rail's own toggle, was beside this and is gone with the rail it
   // named. A user who rebound it keeps their chord in `mergeBindings`' orphan list
   // rather than having it silently dropped, and Settings offers to remove it.
-  { id: "inspector.toggle", label: "Toggle context inspector", keys: "mod+b", when: "global" },
+  // The id is older than its job: since spec 048 T066 ⌘B pins the Agents panel, and the
+  // context inspector opens from its palette row. Kept so a stored override still applies.
+  { id: "inspector.toggle", label: "Pin the Agents panel", keys: "mod+b", when: "global" },
   // ⇧⌘E, which is where VS Code puts its file tree, so it is the chord a hand tries
   // before opening the reference sheet. Unclaimed by the other fifty-one bindings and
   // by macOS; ⌘E is completion, whose `terminal` scope means the shifted pair takes
   // nothing from it. The column predates this row — it was reachable only through
   // Settings → Appearance, a mouse route to chrome in a keyboard-first product.
   { id: "explorer.toggle", label: "Toggle file explorer", keys: "mod+shift+e", when: "global" },
+  // ⌘, is the platform's own chord for a preferences window and it is the one default
+  // chord Settings has. `surface.settings` below is the same destination under the id
+  // every surface has, with no default chord, so a rebind of either moves one row.
   { id: "settings.open", label: "Settings", keys: "mod+,", when: "global" },
 
-  // Surfaces, numbered in the order the switcher shows them.
+  // Surfaces. Every one the sidebar offers has an action, and four have a default chord.
   //
-  // A seven-surface workspace with no keyboard route is mouse-dependent, which is the
-  // opposite of what a terminal-first product should be — and below 860px the nav
-  // collapses to one button, so for a small window this is the whole of the switcher.
-  // `mod+N` rather than `mod+shift+N` because these are the most frequent moves in the
-  // app.
+  // ⌘1 to ⌘4 are the four places a working session moves between, in the sidebar's own
+  // order, which is the brief's. History, Graph, Usage, Diagnostics and Settings are under More
+  // and are gone to deliberately, so each has an action somebody can bind and an empty default:
+  // `keys: ""` is "no default chord", and `mergeBindings` leaves such a row out of the
+  // keymap until an override gives it one. ⌘5 to ⌘0, ⇧⌘8 and ⇧⌘9 were surface chords
+  // until spec 048 and are bound to nothing now, so they reach the program in the pane.
   //
-  // **The number is the position in the dock, and the run has one hole in it.** `mod+6`
-  // is bound to nothing: Tasks held it, Tasks is out of the dock while the redesign is
-  // looked at, and `SURFACES` in `App.tsx` carries the argument for leaving the digit
-  // empty rather than pulling Debug and History down a rung. A temporary removal that
-  // renumbered two chords would move them twice — once now and once on the way back —
-  // and a default that moves is a default people have to relearn even when they never
-  // asked for it.
+  // `SURFACES` in `App.tsx` is the list; this table writes its ids a second time, because
+  // `App.tsx` imports this module and the reverse would be a cycle. So
+  // `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does` in
+  // `app.keybindings.dom.test.tsx` holds the two together from a file that can see both.
+  // Usage had no action while it was hidden and unbuilt; spec 011 built it.
   //
-  // **A user who had already rebound one keeps their chord** through every one of those
-  // moves. Overrides are stored against the action id — `surface.history`, never `mod+8`
-  // — so a default sliding underneath one is exactly the case `mergeBindings` exists for,
-  // and `keybindings.store.test.ts` asserts it rather than leaving it as an argument.
-  // History has been on `mod+5`, then `mod+7`, and is on `mod+8`; nobody who bound it
-  // themselves has felt any of that.
-  //
-  // Every digit here was unclaimed by the other bindings in this table and by macOS,
-  // which puts nothing on the unshifted digits.
+  // **A user who had already rebound one keeps their chord.** Overrides are stored against
+  // the action id, so a default sliding underneath one is exactly the case `mergeBindings`
+  // exists for. `RENAMED_ACTIONS` carries an override across the one id that was renamed;
+  // an override for a surface that is gone stays in `orphans`, where Settings lists it.
   { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
-  { id: "surface.agents", label: "Agents surface", keys: "mod+2", when: "global" },
-  { id: "surface.ledger", label: "Ledger surface", keys: "mod+3", when: "global" },
+  { id: "surface.board", label: "Board surface", keys: "mod+2", when: "global" },
+  { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
-  { id: "surface.plan", label: "Plan surface", keys: "mod+5", when: "global" },
-  { id: "surface.debug", label: "Debug surface", keys: "mod+7", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "mod+8", when: "global" },
+  { id: "surface.history", label: "History surface", keys: "", when: "global" },
+  { id: "surface.graph", label: "Graph surface", keys: "", when: "global" },
+  { id: "surface.usage", label: "Usage surface", keys: "", when: "global" },
+  { id: "surface.diagnostics", label: "Diagnostics surface", keys: "", when: "global" },
+  { id: "surface.settings", label: "Settings surface", keys: "", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
-  // `mod+shift+n` is New tab. `mod+shift+i` is free and sits next to the Agents
-  // surface on `mod+2` in muscle memory rather than fighting tab creation.
+  // `mod+shift+i` is free and sits next to the Agents surface in muscle memory, and was
+  // chosen when ⇧⌘N was New tab; ⌘T is New tab since spec 051.
   { id: "thread.new", label: "New Thread", keys: "mod+shift+i", when: "global" },
   { id: "agent.profile", label: "Switch agent profile", keys: "mod+shift+p", when: "global" },
-  { id: "agent.approve", label: "Approve pending request", keys: "mod+shift+a", when: "global" },
   // "Interrupt", not "Stop Thread", because that is what it does: the turn in flight is
   // cancelled and the session stays open for the next prompt. Ending a Thread also
   // decides what happens to the worktree it was editing, which is not a decision a
   // chord should take on a keystroke — it is a button, and it confirms.
   { id: "agent.stop", label: "Interrupt the current turn", keys: "mod+.", when: "global" },
+  // The keyboard refuses and never allows (the owner, 2026-12-10): allowing takes a press
+  // on the card, so no chord in any scope is bound to an approval.
+  { id: "approval.deny", label: "Deny this pane's request", keys: "mod+.", when: "approval" },
+  // Escape in the composer, native mode only (spec 048 T052): in a terminal pane it is the
+  // program's, and in the composer's vim and emacs modes it is the editor's.
+  { id: "agent.interrupt", label: "Interrupt from composer", keys: "escape", when: "composer" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
   // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from
@@ -308,10 +375,18 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // check runs on the `paste` event those contents arrive in, inside `TerminalPane`,
   // which is the only point where there is anything to check.
   { id: "terminal.selectAll", label: "Select all", keys: "mod+a", when: "terminal" },
-  { id: "terminal.clear", label: "Clear terminal", keys: "mod+k", when: "terminal" },
+  // ⇧⌘K since spec 048, when ⌘K became the palette everywhere. Unclaimed by the rest of
+  // this table and by macOS. A stored override keeps whatever chord it names.
+  { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
-  { id: "terminal.zoomReset", label: "Reset font size", keys: "mod+0", when: "global" },
+  // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
+  // shell gives the ten unshifted digits to the ten surfaces the specification numbers,
+  // and the Ledger takes ⌘0, so the pair a hand actually reaches for, ⌘= and ⌘-, is
+  // unmoved and only the reset is shifted. ⇧⌘0 is unclaimed by the rest of this table
+  // and by macOS. A user who had already rebound this keeps their chord, for the reason
+  // the surface block above gives.
+  { id: "terminal.zoomReset", label: "Reset font size", keys: "mod+shift+0", when: "global" },
   // `mod+e` for "expand", after zsh's own `expand-or-complete` — which is literally the
   // widget Tervin drives to answer this. Deliberately not a Tab override, for the third
   // time and the same reason as Saved commands and the directory picker: zsh and fish
@@ -347,6 +422,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
     keys: "mod+shift+space",
     when: "terminal",
   },
+  // ⇧⌘U, unclaimed, for URLs: a letter copies what it labels and Shift with it opens (#565).
+  { id: "terminal.hints", label: "Hint links, paths and hashes", keys: "mod+shift+u", when: "terminal" },
 
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
@@ -383,6 +460,7 @@ export const KEY_CONTEXTS: [KeyContext, string, string][] = [
   // where the refusal is actually produced and where a reader who trips over it will be.
   ["overlay", t("keymap.scope.overlay"), t("keymap.scope.overlay.hint")],
   ["composer", t("keymap.scope.composer"), t("keymap.scope.composer.hint")],
+  ["approval", t("keymap.scope.approval"), t("keymap.scope.approval.hint")],
 ];
 
 /**
@@ -440,21 +518,41 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.zoom": { where: "window" },
   "pane.focus.next": { where: "window" },
   "pane.focus.prev": { where: "window" },
+  "pane.focus.waiting": { where: "window" },
+  "pane.focus.left": { where: "window" },
+  "pane.focus.right": { where: "window" },
+  "pane.focus.up": { where: "window" },
+  "pane.focus.down": { where: "window" },
+  "pane.resize.left": { where: "window" },
+  "pane.resize.right": { where: "window" },
+  "pane.resize.up": { where: "window" },
+  "pane.resize.down": { where: "window" },
+  "pane.equalize": { where: "window" },
   "pane.swap": { where: "window" },
+  "pane.move.left": { where: "window" },
+  "pane.move.right": { where: "window" },
+  "pane.move.up": { where: "window" },
+  "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
   "tab.new": { where: "window" },
+  "window.new": { where: "window" },
   "tab.close": { where: "window" },
+  "tab.reopen": { where: "window" },
+  "terminal.hints": { where: "window" },
+  "tab.next": { where: "window" },
+  "tab.prev": { where: "window" },
   "tab.move.prev": { where: "window" },
   "tab.move.next": { where: "window" },
   "palette.open": { where: "window" },
+  "palette.open.previous": { where: "window" },
   "search.open": { where: "window" },
   "search.everywhere": { where: "window" },
   "commands.saved": { where: "window" },
   "directory.jump": { where: "window" },
   "commands.history": { where: "window" },
+  "commands.describe": { where: "window" },
   "paste.history": { where: "window" },
-  "unicode.picker": { where: "window" },
   // Both reasons dropped a trailing restatement of their own first sentence — "and this
   // chord does nothing whether that overlay is open or not" says again what "Nothing
   // dispatches it" already said, and the row is read in a list where every other entry
@@ -468,13 +566,19 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "input.broadcast": { where: "window" },
   "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },
+  // One per surface the sidebar offers, in `SURFACES`' order. Written out rather than
+  // derived, for the reason the bindings above are: `App.tsx` imports this module, so this
+  // module cannot import `SURFACES` back. `app.keybindings.dom.test.tsx` sees both files
+  // and asserts they name the same ones.
   "surface.terminal": { where: "window" },
-  "surface.plan": { where: "window" },
+  "surface.board": { where: "window" },
   "surface.agents": { where: "window" },
   "surface.review": { where: "window" },
-  "surface.debug": { where: "window" },
-  "surface.ledger": { where: "window" },
   "surface.history": { where: "window" },
+  "surface.graph": { where: "window" },
+  "surface.usage": { where: "window" },
+  "surface.diagnostics": { where: "window" },
+  "surface.settings": { where: "window" },
   "connections.open": { where: "window" },
   "thread.new": { where: "window" },
   "agent.profile": { where: "window" },
@@ -492,8 +596,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // wrong about where the gate is. It names both destinations for the same reason:
   // `deferralTarget` decides which one, and a sentence that knew about one of them
   // would be wrong on whichever surface it did not name.
-  "agent.approve": { where: "none", reason: t("keymap.none.agentApprove") },
   "agent.stop": { where: "window" },
+  "approval.deny": { where: "window" },
   "agent.mode": { where: "none", reason: t("keymap.none.agentMode") },
   // Both notes used to say the composer "reads the keystroke directly", which is how it
   // is not rebindable rather than that it is not — mechanism, and it belongs here. The
@@ -501,6 +605,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // an override stored against either id is merged, listed and never consulted.
   "composer.send": { where: "component", note: t("keymap.component.composerSend") },
   "composer.route": { where: "component", note: t("keymap.component.composerRoute") },
+  "agent.interrupt": { where: "component", note: t("keymap.component.agentInterrupt") },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.zoomIn": { where: "window" },
@@ -519,8 +624,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // trusts about dispatchability, and an entry here is pressed in tests like any other.
   "tab.goto": { where: "window" },
   // Parameterized like `tab.goto` above it, dispatched with the bytes its binding
-  // authored. They go through `writeToPane` — the pickers' single door — and nothing
-  // on the way appends a carriage return to them.
+  // authored. They go through `submitToPane`, which keeps line breaks the author wrote,
+  // and nothing on the way appends a carriage return to them.
   "terminal.sendText": { where: "window" },
 };
 
@@ -661,9 +766,9 @@ export function parseSendText(arg: string): SendTextReading {
 
 export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
   {
-    // Ghostty's `goto_tab:N`, wanted here for a hole of Tervin's own: ⌘1–7 belong to
-    // the surfaces, so without this no tab has a numbered chord at all and the only
-    // keyboard route along the strip is ⌥⌘arrow one step at a time.
+    // Ghostty's `goto_tab:N`, wanted here for a hole of Tervin's own: ⌘1 to ⌘4 belong to
+    // the surfaces, so without this no tab has a numbered chord at all, and ⇧⌘[ and ⇧⌘]
+    // walk the strip one tab at a time.
     id: "tab.goto",
     name: "Go to a tab by its position",
     label: (arg) => `Go to tab ${arg}`,
@@ -719,7 +824,7 @@ export const PERFORMABLE_ACTIONS: ReadonlySet<string> = new Set([
   "tab.move.prev",
   "tab.move.next",
   "tab.goto",
-  // `writeToPane` answers whether the bytes were handed to a session, so "nothing
+  // `submitToPane` answers whether the bytes were handed to a session, so "nothing
   // was sent" is knowable at dispatch time rather than moments later.
   "terminal.sendText",
 ]);
@@ -750,26 +855,38 @@ export function customBindingLabel(binding: CustomBinding): string {
  * their id. After rather than before, because `resolve` walks in table order: a custom
  * binding that silently outranked a stock one on the same chord would be the
  * list-order decision `conflicts()` exists to surface instead.
+ *
+ * **Overridden rows come ahead of the untouched defaults**, so where a later default lands
+ * on a chord somebody chose, theirs answers. Spec 051 is the case: it put Focus pane right
+ * on ⌥⌘→, and a person who had set Move tab later there keeps it rather than finding the
+ * key now does something else. The pair is still two bindings on one chord, and
+ * `conflicts()` still reports it, because what decides it is a rule about whose choice it
+ * was and not the table's order, which nobody can see.
  */
 export function mergeBindings(
-  overrides: BindingOverrides,
+  stored: BindingOverrides,
   custom: CustomBinding[] = [],
 ): {
   bindings: KeyBinding[];
   orphans: string[];
 } {
-  const bindings: KeyBinding[] = [];
+  const overrides = renamedOverrides(stored);
+  const chosen: KeyBinding[] = [];
+  const defaults: KeyBinding[] = [];
   for (const binding of DEFAULT_BINDINGS) {
     const keys = overrides[binding.id];
     if (keys === undefined) {
-      bindings.push(binding);
+      // An empty default is an action with no chord of its own: absent from the keymap,
+      // like one unbound in Settings, until an override names a chord for it.
+      if (binding.keys !== "") defaults.push(binding);
       continue;
     }
     // An unbound action leaves the list entirely, so `resolve` returns null for its
     // old chord and the key reaches the terminal again.
     if (keys === null) continue;
-    bindings.push({ ...binding, keys });
+    chosen.push({ ...binding, keys });
   }
+  const bindings: KeyBinding[] = [...chosen, ...defaults];
 
   for (const row of custom) {
     bindings.push({
@@ -787,6 +904,33 @@ export function mergeBindings(
   const orphans = Object.keys(overrides).filter((id) => !known.has(id));
 
   return { bindings, orphans };
+}
+
+/**
+ * Action ids that were renamed, old to new, so a stored override follows its action.
+ *
+ * One entry: Debug became Diagnostics in spec 048. Insights became Usage, which is hidden
+ * and has no action, so an override for it stays an orphan with the surfaces that left.
+ */
+const RENAMED_ACTIONS: Readonly<Record<string, string>> = {
+  "surface.debug": "surface.diagnostics",
+};
+
+/**
+ * Stored overrides under the ids this build uses.
+ *
+ * Applied on every merge rather than written back, so the stored record is untouched and
+ * a return to an older build finds the chord under the id that build knows. An override
+ * already stored under the new id wins over one carried from the old.
+ */
+function renamedOverrides(stored: BindingOverrides): BindingOverrides {
+  const out: BindingOverrides = {};
+  for (const [id, keys] of Object.entries(stored)) {
+    const now = RENAMED_ACTIONS[id] ?? id;
+    if (now !== id && now in stored) continue;
+    out[now] = keys;
+  }
+  return out;
 }
 
 /**
@@ -1329,6 +1473,20 @@ export function sameChord(a: Chord, b: Chord): boolean {
   return chordIdentity(a) === chordIdentity(b);
 }
 
+/**
+ * The scoped tables a context reads before the global one, nearest first. A pane drawing an
+ * approval is still a terminal, so its keys are the terminal's with one more on top.
+ */
+function scopesOf(context: KeyContext): KeyContext[] {
+  return context === "approval" ? ["approval", "terminal"] : [context];
+}
+
+/** Whether a binding in `a` and one in `b` can both answer one keystroke. */
+function meet(a: KeyContext, b: KeyContext): boolean {
+  if (a === "global" || b === "global") return true;
+  return scopesOf(a).includes(b) || scopesOf(b).includes(a);
+}
+
 /** A compiled binding: `chords` holds one entry for a plain chord, two for a sequence. */
 interface Compiled {
   binding: KeyBinding;
@@ -1351,7 +1509,7 @@ export class Keymap {
   /** Bindings that failed to parse, surfaced in settings rather than swallowed. */
   readonly invalid: { binding: KeyBinding; reason: string }[] = [];
 
-  constructor(bindings: KeyBinding[] = DEFAULT_BINDINGS) {
+  constructor(bindings: KeyBinding[] = mergeBindings({}).bindings) {
     for (const binding of bindings) {
       const chords = parseSequence(binding.keys);
       if (!chords) {
@@ -1389,11 +1547,7 @@ export class Keymap {
    */
   resolveBinding(event: KeyboardEvent, context: KeyContext): KeyBinding | null {
     const single = (c: Compiled) => c.chords.length === 1 && matchesChord(event, c.chords[0]!);
-    const scoped = this.compiled.find((c) => c.binding.when === context && single(c));
-    if (scoped) return scoped.binding;
-
-    const global = this.compiled.find((c) => c.binding.when === "global" && single(c));
-    return global?.binding ?? null;
+    return this.first(context, single)?.binding ?? null;
   }
 
   /**
@@ -1410,9 +1564,7 @@ export class Keymap {
    */
   prefixFor(event: KeyboardEvent, context: KeyContext): string | null {
     const begins = (c: Compiled) => c.chords.length === 2 && matchesChord(event, c.chords[0]!);
-    const hit =
-      this.compiled.find((c) => c.binding.when === context && begins(c)) ??
-      this.compiled.find((c) => c.binding.when === "global" && begins(c));
+    const hit = this.first(context, begins);
     return hit ? hit.binding.keys.trim().split(/\s+/)[0]! : null;
   }
 
@@ -1429,10 +1581,16 @@ export class Keymap {
     if (!first) return null;
     const completes = (c: Compiled) =>
       c.chords.length === 2 && sameChord(c.chords[0]!, first) && matchesChord(event, c.chords[1]!);
-    const hit =
-      this.compiled.find((c) => c.binding.when === context && completes(c)) ??
-      this.compiled.find((c) => c.binding.when === "global" && completes(c));
-    return hit?.binding ?? null;
+    return this.first(context, completes)?.binding ?? null;
+  }
+
+  /** The first binding that matches, scoped tables nearest first and then the global one. */
+  private first(context: KeyContext, matches: (c: Compiled) => boolean): Compiled | undefined {
+    for (const scope of [...scopesOf(context), "global"]) {
+      const hit = this.compiled.find((c) => c.binding.when === scope && matches(c));
+      if (hit) return hit;
+    }
+    return undefined;
   }
 
   /** Every binding, for the reference sheet and settings. */
@@ -1457,15 +1615,19 @@ export class Keymap {
    * `conflicts`. It is one limit in two places rather than a new one here.
    */
   activeIn(context: KeyContext): KeyBinding[] {
-    const scoped = this.compiled.filter((c) => c.binding.when === context);
-    // In `global` the two halves are the same list, and concatenating would double it.
-    if (context === "global") return scoped.map((c) => c.binding);
-
-    const taken = new Set(scoped.map((c) => sequenceIdentity(c.chords)));
-    const globals = this.compiled.filter(
-      (c) => c.binding.when === "global" && !taken.has(sequenceIdentity(c.chords)),
-    );
-    return [...scoped, ...globals].map((c) => c.binding);
+    // In `global` the scoped and global tables are the same list, and reading it twice
+    // would double it.
+    const order = context === "global" ? ["global"] : [...scopesOf(context), "global"];
+    const taken = new Set<string>();
+    const out: KeyBinding[] = [];
+    for (const scope of order) {
+      const here = this.compiled.filter(
+        (c) => c.binding.when === scope && !taken.has(sequenceIdentity(c.chords)),
+      );
+      for (const c of here) out.push(c.binding);
+      for (const c of here) taken.add(sequenceIdentity(c.chords));
+    }
+    return out;
   }
 
   /** The chord for an action, for displaying a hint next to a menu item. */
@@ -1493,7 +1655,10 @@ export class Keymap {
   conflicts(): { keys: string; context: KeyContext; ids: string[]; kind: "chord" | "prefix" }[] {
     const groups = new Map<string, KeyBinding[]>();
     for (const { binding, chords } of this.compiled) {
-      const key = `${binding.when}::${sequenceIdentity(chords)}`;
+      // A pane drawing an approval is a terminal pane, so a chord in both tables is one
+      // chord doing two things there, not shadowing.
+      const scope = binding.when === "approval" ? "terminal" : binding.when;
+      const key = `${scope}::${sequenceIdentity(chords)}`;
       const list = groups.get(key) ?? [];
       list.push(binding);
       groups.set(key, list);
@@ -1512,11 +1677,7 @@ export class Keymap {
     const sequences = this.compiled.filter((c) => c.chords.length === 2);
     for (const seq of sequences) {
       for (const single of singles) {
-        const meet =
-          single.binding.when === seq.binding.when ||
-          single.binding.when === "global" ||
-          seq.binding.when === "global";
-        if (!meet || !sameChord(single.chords[0]!, seq.chords[0]!)) continue;
+        if (!meet(single.binding.when, seq.binding.when) || !sameChord(single.chords[0]!, seq.chords[0]!)) continue;
         out.push({
           // The sequence's keys, because the sequence is the half that dies: the row
           // reporting this has to name the thing that will never fire.

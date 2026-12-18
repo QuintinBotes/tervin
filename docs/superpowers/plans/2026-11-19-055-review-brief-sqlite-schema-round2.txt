@@ -1,0 +1,85 @@
+This review is a safeguard the owner of this repository wrote for their own project. CLAUDE.md
+requires a written plan and a review before the SQLite schema in block-engine changes, so that a
+change to what the workspace database stores, and how, is checked before any code exists. The
+feature under review is the owner's own: spec 055, restore after a restart. You are reviewing,
+read-only, a design in the repository in the current directory. Change no file. This is a design
+and correctness review before code is written.
+
+This is round 2 of at most three. Round 1 ran on 2026-11-19 with
+docs/superpowers/plans/2026-11-17-055-review-brief-sqlite-schema.txt and said NO-GO; its record is
+specs/055-restore-after-restart/reviews/sqlite-schema-round1.md. The owner's rule for converging is
+to take a feature out rather than add mechanism, so several answers narrow what spec 055 claims
+instead of adding machinery. Judge each answer against what the documents now claim.
+
+Read the head of branch spec-055-restore-after-restart; every line cited here is its line. Read
+CLAUDE.md first (the honesty rule). Then:
+- specs/055-restore-after-restart/plan.md lines 18-29 (round 1 findings S1-S4 and their answers),
+  55-69 (what 055 no longer does), 165-194 (section 5, the schema) and 117-163 (section 4, the
+  seal, for the store API's callers). Lines 151-153 say what switching restore off deletes.
+- specs/055-restore-after-restart/spec.md lines 79-92 (US3, especially AS6), 158-159 (FR-006,
+  FR-007) and 182-201 (Not claimed).
+- crates/block-engine/src/store.rs lines 20-79 (SCHEMA_VERSION, ADOPTED_VERSION, UPGRADES and the
+  doctrine above them), 138-160 (Store::open), 186-200 (the future-schema refusal), 251-285
+  (configure), 286-300 and 596-636 (migrate: the IMMEDIATE transaction, the additive batch with the
+  existing triggers runs_refuse_update and runs_refuse_delete, the stamp and the commit), 678-
+  (reindex_annotations, which runs on every open), 480-489 (pane_scrollback), 2258-2354 (today's
+  scrollback functions; the old write is INSERT OR REPLACE at 2285), 5353 (the adoption shape
+  test), 5559 (no_upgrade_step_is_numbered_above_the_schema_version) and 6076- (the scrollback
+  tests).
+- crates/tervin-app/src/state.rs lines 1202-1206 (the startup prune) and
+  crates/tervin-app/src/mcp_server.rs line 649 (a second process that opens the same file).
+- ui/src/lib/store.ts lines 5436-5443 (the off branch of saveSession, which runs on every save
+  while restore is off) and 5472-5479 (a failed scrollback save is discarded).
+
+THE REVISED DESIGN, IN SHORT (plan.md section 5 is the authority):
+1. No version bump. SCHEMA_VERSION stays 2 and UPGRADES stays empty.
+2. In the additive batch inside migrate's IMMEDIATE transaction: CREATE TABLE IF NOT EXISTS
+   pane_scrollback_sealed (pane_key TEXT PRIMARY KEY, saved_at TEXT NOT NULL, program TEXT, cwd
+   TEXT, nonce BLOB NOT NULL, sealed BLOB NOT NULL); an index on saved_at; and CREATE TRIGGER IF
+   NOT EXISTS pane_scrollback_retired BEFORE INSERT ON pane_scrollback BEGIN SELECT RAISE(ABORT,
+   '...'); END. No key id column: the key has one fixed Keychain account (plan.md 123-136).
+3. After the batch, in the same transaction, on every open: DELETE FROM pane_scrollback. A no-op
+   once the table is empty, after the precedent of reindex_annotations.
+4. No secure_delete, no VACUUM, no checkpoint verification, no cleanup-pending flag, and no record
+   of which panes lost a row. In their place the claim is narrowed: earlier plaintext rows are
+   deleted and no build can add one; their bytes are not claimed gone from free pages or the WAL;
+   VACUUM with Tervin closed removes them; Settings and SECURITY.md say so; a pane says only that it
+   is a new shell.
+5. Store API: save_sealed_scrollback, load_sealed_scrollback (with today's program filter),
+   any_sealed_scrollback, retain_sealed_scrollback, prune_sealed_scrollback. The plaintext save,
+   load, retain and prune are removed; the startup prune moves to the sealed table.
+6. Tests named in plan.md lines 192-194 and tasks.md T012, on real files with a second connection.
+
+ROUND 1 FINDINGS. For each, answer CLOSED or OPEN against the revised design. OPEN needs a
+concrete input: a database file in a stated state, a sequence of opens by named builds, a
+statement, and what follows from it in the revised design as written.
+- S1 (P1): plaintext a prune freed before the upgrade survives on the freelist. Answer: narrowed;
+  plan.md line 26.
+- S2 (P1): a committed stamp with a failed TRUNCATE checkpoint leaves plaintext in the WAL and the
+  next open skips the step. Answer: narrowed, and there is no stamp or step; plan.md line 27.
+- S3 (P1): an already-open schema-2 app writes plaintext after the upgrade. Answer: changed, the
+  trigger, which also stands in for the version bump; plan.md line 28.
+- S4 (P2): a migrated pane loses the reason its output is missing. Answer: narrowed; plan.md line
+  29.
+
+QUESTIONS:
+1. Does the trigger abort the statement a schema-2 build actually runs (INSERT OR REPLACE INTO
+   pane_scrollback, store.rs:2285), on a connection that was opened before this build installed
+   the trigger, and on one opened after? Name any write path into pane_scrollback that does not
+   pass through an INSERT.
+2. With the trigger in the file, does anything still need the version bump round 1 kept? A
+   schema-2 build opening the file runs its own batch: does anything in it remove, replace or
+   fail on the new table, index or trigger?
+3. Is a DELETE inside migrate on every open correct under the busy timeout and the IMMEDIATE
+   transaction, including when tervin mcp (mcp_server.rs:649) opens the file at the same time?
+4. Does the adoption argument at store.rs:41-57 and the shape test at 5353 still hold with a new
+   trigger in the batch, for a fresh file and a file adopted from the schema-1 fixture?
+5. Does the narrowed claim in spec.md US3 AS6 and Not claimed say no more than the design does?
+   Name a sentence a person could read as a stronger promise.
+6. Is anything else in block-engine or tervin-app reading or writing pane_scrollback that the
+   design misses?
+
+A P1 or a P2 must name a concrete input and what follows from it in the design as written. Only
+an OPEN round 1 finding, or a new P1 or P2, with a concrete input blocks GO. Anything without
+one is a P3, which is recorded and does not block. End with GO or NO-GO for starting code on this
+design and, for NO-GO, the smallest change that would make it GO.

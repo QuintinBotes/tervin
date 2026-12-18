@@ -1,137 +1,43 @@
 /*
- * The interface typefaces, bundled.
+ * The interface typefaces, bundled: Inter for the interface, JetBrains Mono for the
+ * terminal, and Geist Mono for one glyph slot in the tab strip.
  *
- * docs/DESIGN.md has claimed since it was written that Tervin "bundles them
- * locally instead". It did not: this file did not exist, `@font-face` appeared
- * nowhere in the repository, and `--font-ui` named Geist, which has never been
- * present. Every frame the app has ever drawn used a system fallback. This is the
- * file that makes the sentence true.
+ * A desktop tool must not need a network round-trip to render its first frame. Nothing
+ * here reaches off the machine: the `url()`s are bare package specifiers that Vite
+ * resolves at build time and emits as `/assets/*.woff2` next to the stylesheet, so the
+ * shipped CSS contains local paths only. `tauri.conf.json` sets `font-src 'self' data:`,
+ * and `crates/tervin-app/tests/capability_surface.rs` fails if any directive is ever
+ * widened past this machine, so a later "just use the CDN" edit is a red Rust test rather
+ * than a silent egress.
  *
- * The reason for bundling is the one DESIGN.md gives and it is sound: a desktop
- * tool must not need a network round-trip to render its first frame. Nothing here
- * reaches off the machine — the `url()`s are bare package specifiers that Vite
- * resolves at build time and emits as `/assets/*.woff2` next to the stylesheet, so
- * the shipped CSS contains local paths only. `tauri.conf.json` sets `font-src
- * 'self' data:`, and `crates/tervin-app/tests/capability_surface.rs` fails if any
- * directive is ever widened past this machine, so a later "just use the CDN" edit
- * is a red Rust test rather than a silent egress.
+ * The latin subset files are imported rather than the packages' `index.css`, which pulls
+ * latin-ext, cyrillic, greek and vietnamese as well and would multiply the emitted woff2
+ * count for coverage this interface's own strings do not use.
  *
- * The specific latin subset files are imported rather than the packages'
- * `index.css`, which pulls latin-ext, cyrillic, greek and vietnamese as well and
- * would multiply the emitted woff2 count for coverage this interface's own strings
- * do not use. Owning the `@font-face` block rather than re-exporting fontsource's
- * is also what makes `font-display` and the weight set decisions with reasons
- * attached, below, rather than someone else's defaults inherited by accident.
+ * The packages are pinned exactly in package.json rather than taking the caret every
+ * other dependency there takes. A font package is binary assets and nothing else, so a
+ * minor bump is new glyph outlines and new metrics arriving under a layout that was
+ * judged by eye against the old ones.
  *
- * Both packages are pinned exactly in package.json rather than taking the caret
- * every other dependency there takes. A font package is binary assets and nothing
- * else, so a minor bump is new glyph outlines and new metrics arriving under a
- * layout that was judged by eye against the old ones. The pin is what makes the
- * screenshot in the pull request still describe what ships.
+ * No `.woff` alongside each `.woff2`: the WebView is WKWebView on the only platform this
+ * project claims, and it has supported woff2 for years. No `unicode-range`: the font file
+ * is the only coverage claim there is, and a codepoint a face lacks falls through to the
+ * next family per character. No italic face: an italic call site gets the WebView's
+ * synthetic oblique, and `font-synthesis` is left at `auto` so it still slants.
  *
- * No `.woff` alongside each `.woff2`. Tervin runs in the system WebView, which is
- * WKWebView on the only platform this project claims; it has supported woff2 for
- * years. The second format would double the shipped bytes for a browser this app
- * never runs in — the same reasoning that puts `target: "es2022"` in vite.config.
- *
- * No `unicode-range`. Declaring one is a second claim about what these files cover,
- * hand-copied from the package and able to drift from the subset it describes with
- * nothing to notice. The font file is the only coverage claim there is. A codepoint
- * Geist-latin lacks already falls through to the next family per character, which is
- * what the fallback chain in `--font-ui` is for.
- *
- * No italic face is bundled. Three call sites ask for one — a symlinked entry in
- * FileExplorer and two `<em>` in HistorySurface — and they get the WebView's
- * synthetic oblique. `font-synthesis` is deliberately left at its `auto` default so
- * those three still slant; pinning it to `none` would make them render upright and
- * silently identical to the text around them, which is worse than a slanted
- * approximation.
+ * `font-display: swap` throughout. These files come off local disk, well inside swap's
+ * 100ms block period, so the first paint is already in the face; what `swap` buys is the
+ * failure case, where a missing face shows the fallback at 100ms rather than a blank
+ * window for up to three seconds (`block`) or a face the WebView decided to skip
+ * (`optional`).
  */
 
 /*
- * `swap` rather than `block` or `optional`, and the difference matters more here
- * than on a web page.
- *
- * These files come off local disk, well inside `swap`'s 100ms block period, so in
- * practice the first paint is already Geist and there is no flash of fallback. What
- * `swap` buys is the failure case: if a face is ever missing from the bundle, text
- * appears in the fallback at 100ms instead of the window staying blank. `block`
- * would hold text invisible for up to three seconds, which is the failure mode
- * main.tsx exists to prevent. `optional` is worse still — it lets the WebView
- * decide to skip a bundled face entirely, leaving the app rendering in a typeface
- * it says it ships.
- */
-
-/*
- * Three upright weights, one per weight the interface actually renders.
- *
- * 400 is the body default. 600 is written in eight places: `.btn-primary` and
- * `.nav-item[aria-selected]` in base.css, two field labels in SettingsPanel, the
- * matched-character weight in PathComplete, two in main.tsx's fatal overlay — which
- * pins its own `ui-monospace` stack, so those two never land on this face — and the
- * selected tab in App.tsx's tab strip, which pins `--font-mono` and so never lands on
- * it either.
- *
- * 700 is written nowhere in this repository. It is the user agent's `bolder` on the
- * eleven `<strong>` elements in the interface, computed against the body's 400.
- * Without a real face at that weight the WebView draws them in the 600 file, which
- * is a visible difference with nothing anywhere to say it happened.
- *
- * 500 is bundled now, and by exactly one request: `.wordmark`. It went in with the
- * redesign's identity lockup and it is the only call site — a logotype is set at the
- * weight it was drawn at, and 400 beside a 20px mark reads as thin while 600 reads as
- * a heading. The rule this comment used to state has not changed, only its answer: a
- * weight nothing reads is bytes shipped for a claim that is not true, and
- * `fonts.test.ts` is what keeps the two lists equal in both directions.
- */
-@font-face {
-  font-family: "Geist";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2")
-    format("woff2");
-}
-
-@font-face {
-  font-family: "Geist";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("@fontsource/geist-sans/files/geist-sans-latin-500-normal.woff2")
-    format("woff2");
-}
-
-@font-face {
-  font-family: "Geist";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("@fontsource/geist-sans/files/geist-sans-latin-600-normal.woff2")
-    format("woff2");
-}
-
-@font-face {
-  font-family: "Geist";
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url("@fontsource/geist-sans/files/geist-sans-latin-700-normal.woff2")
-    format("woff2");
-}
-
-/*
- * Geist Mono is chrome only, and one weight is the whole of it.
- *
- * It is not the terminal's face and must not become it: `App.tsx` overwrites
- * `--font-mono` from the appearance setting at every change, whose default is a
- * Nerd Font chain chosen so powerlevel10k and starship glyphs render. Geist Mono has
- * no Nerd Font glyphs and taking that token would either do nothing or break a
- * setting the user chose. It lands on `--font-meta` instead, read by `.tag` and
- * `kbd` — see base.css.
- *
- * Both of those inherit the body's 400 and neither sits inside a bolded ancestor,
- * so 400 is the only weight this face is ever asked for.
+ * Geist Mono, one weight, for the tab strip's activity marker alone: `App.tsx` draws it in
+ * `"Geist Mono", var(--font-mono)` so its brackets keep the same advance whatever face the
+ * terminal is set in. It is the only reader; removing this face would move the marker onto
+ * the terminal's font and change the Main screen. Not the terminal's face and must not
+ * become it: `--font-mono` follows the font chosen in Settings.
  */
 @font-face {
   font-family: "Geist Mono";
@@ -139,5 +45,77 @@
   font-weight: 400;
   font-display: swap;
   src: url("@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2")
+    format("woff2");
+}
+
+/*
+ * Inter, the face the redrawn interface is set in (spec 048).
+ *
+ * Its reader is Tailwind's `--font-sans` in `theme.css`. Four weights, which are the four
+ * the design pack's screens load: a weight written as a Tailwind class is not a
+ * declaration `fonts.test.ts` can read, so the test reads the pack's own list instead.
+ *
+ * SIL Open Font License 1.1, which permits bundling with software. The licence text as it
+ * came in `@fontsource/inter` 5.3.0 is kept in `licenses/Inter-OFL-1.1.txt`.
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-600-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2");
+}
+
+/*
+ * JetBrains Mono, the terminal's face (spec 048), at the two weights the design pack's
+ * screens load. Its reader is the default terminal font stack in `store.ts`, which names
+ * it first; a font somebody chose in Settings is still theirs.
+ *
+ * xterm.js measures a cell when a pane opens, which can be before this file has loaded,
+ * and keeps that measurement. `lib/terminalfont.ts` waits for the face and has xterm
+ * measure again.
+ *
+ * SIL Open Font License 1.1. The licence text as it came in `@fontsource/jetbrains-mono`
+ * 5.3.0 is kept in `licenses/JetBrainsMono-OFL-1.1.txt`.
+ */
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2")
+    format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2")
     format("woff2");
 }

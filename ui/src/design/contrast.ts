@@ -1,5 +1,5 @@
 /**
- * Contrast measurement for chromes and palettes.
+ * Contrast measurement for palettes and theme tokens.
  *
  * WCAG 2.1 relative luminance and contrast ratio, implemented from the definitions
  * in the standard rather than approximated. Three reasons this lives in the tree at
@@ -11,11 +11,11 @@
  *    honesty rule exists to stop.
  * 2. A user-authored palette is the most likely place legibility breaks, and the
  *    interface has to be able to say by how much.
- * 3. Since spec 20.4 the background a palette is drawn on belongs to the chrome, so
- *    every palette has two measurements rather than one and neither is the palette
- *    author's to decide. Four of the fifteen shipped palettes were drawn for a light
- *    page and read low on the well; that is a fact this module produces on demand
- *    instead of a footnote somebody has to remember.
+ * 3. The background a palette is drawn on belongs to the theme, so every palette has
+ *    two measurements, one per terminal surface, and neither is the palette author's to
+ *    decide. Four of the fifteen shipped palettes were drawn for a light page and read
+ *    low on the dark terminal; that is a fact this module produces on demand instead of
+ *    a footnote somebody has to remember.
  *
  * Everything here returns a *measurement*, never a verdict. `paletteContrast` hands
  * back named pairs with their ratios; `wcagLevel` names the band a ratio falls in.
@@ -24,7 +24,7 @@
  * and the caller is the one that knows which it is drawing.
  */
 
-import type { ChromeTheme, TerminalPalette } from "./themes";
+import type { TerminalPalette, TerminalSurface } from "./themes";
 
 /** `#RGB` or `#RRGGBB`. Anything else is not a colour this module can measure. */
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -77,6 +77,43 @@ function linearise(channel255: number): number {
 export function relativeLuminance(hex: string): number {
   const [r, g, b] = parseHex(hex);
   return 0.2126 * linearise(r) + 0.7152 * linearise(g) + 0.0722 * linearise(b);
+}
+
+/** `rgba(r, g, b, a)` or `rgb(r, g, b)`, with whitespace anywhere a browser allows it. */
+const RGBA =
+  /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)$/;
+
+/**
+ * A translucent colour resolved against the colour behind it, as an opaque hex.
+ *
+ * Every ratio in this module needs two opaque colours, and a translucent token (`--add`,
+ * `--scrim`) is not one until it is laid over what it is drawn on.
+ *
+ * Alpha-blended per channel, source-over, which is what a compositor does: each channel
+ * is `a * source + (1 - a) * backdrop`, rounded to the 8-bit value a screen can show.
+ *
+ * A hex passes straight through, because a fully opaque colour composited over anything
+ * is itself, so a caller can composite every token without asking which are translucent.
+ */
+export function composite(colour: string, over: string): string {
+  const backdrop = parseHex(over);
+  if (HEX.test(colour)) {
+    const [r, g, b] = parseHex(colour);
+    return hex([r, g, b]);
+  }
+  const parts = RGBA.exec(colour.trim());
+  if (!parts) {
+    throw new TypeError(`Not a colour this module can composite: ${JSON.stringify(colour)}`);
+  }
+  // A bare `rgb()` is opaque, which is the same rule CSS itself applies.
+  const alpha = parts[4] === undefined ? 1 : Number(parts[4]);
+  const source = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  return hex(source.map((c, i) => Math.round(alpha * c + (1 - alpha) * backdrop[i]!)));
+}
+
+/** Three 0-255 channels as `#RRGGBB`. */
+function hex(channels: number[]): string {
+  return `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
 }
 
 /**
@@ -135,14 +172,8 @@ const BOLD = 700;
  *
  * It returns AA rather than AAA because AA is the level 1.4.3 makes a floor and 1.4.6
  * makes an enhancement — a measurement that reported everything below 7:1 as a problem
- * would fire on both chromes' secondary text, which is the always-on warning
+ * would fire on every theme's secondary text, which is the always-on warning
  * `docs/DESIGN.md` refuses.
- *
- * Worth knowing before reading a table of results: **no rung on Tervin's type scale is
- * large scale.** The top of the scale is the 18px section title, which is under 24 and
- * under 18.67 even at 600 — and 600 is not bold. So every text colour in the chrome is
- * held to 4.5:1 whatever rung it lands on, and `contrast.test.ts` derives that from
- * `base.css` rather than taking it on faith here.
  */
 export function requiredRatio(px: number, weight: number = 400): number {
   const large = px >= LARGE_SCALE_PX || (weight >= BOLD && px >= LARGE_SCALE_BOLD_PX);
@@ -195,45 +226,14 @@ function pair(name: string, foreground: string, background: string): ContrastPai
 }
 
 /**
- * The chrome's own text, measured. Two pairs, and no palette is involved in either.
+ * Every pair in a palette whose legibility matters, measured against one terminal surface.
  *
- * This is the half of the old `themeContrast` that survived the split intact, and it
- * moved rather than being deleted: `ink` is primary text and `muted` is secondary
- * information, and whether the workspace can be read is now a property of the chrome
- * alone. There are exactly two chromes, so there are exactly four numbers here and
- * `contrast.test.ts` pins all four.
- *
- * Deliberately not exhaustive. `line` on `panel` is a divider, not text, and measuring
- * it against a text threshold would produce a number that means nothing.
- */
-export function chromeContrast(c: ChromeTheme): ContrastPair[] {
-  return [
-    pair("ink on panel", c.tokens.ink, c.tokens.panel),
-    pair("muted on panel", c.tokens.muted, c.tokens.panel),
-  ];
-}
-
-/**
- * Every pair in a palette whose legibility matters, measured against one chrome's well.
- *
- * **Two arguments, and that is the change.** Before the split a palette carried its own
- * background and there was one number per slot; now a palette is drawn on `#0F0E13`
- * under Graphite and `#0A0A0C` under Paper, so every slot has two measurements and the
- * weaker one is the one that decides whether a user can read their output. Graphite's
- * well is the lighter of the two, so for a light-on-dark palette Graphite is the harder
- * case — but that is an observation about today's two values rather than a rule, which is
- * why nothing here assumes it, and the observation has already reversed once. This
- * paragraph named `#141514` and `#0E0F0E` and said Paper was always the harder side,
- * which was true until the redesign lifted Graphite's ordinary well off the floor so a
- * second, darker well had somewhere to be. The two hexes were the fused themes', two
- * specs dead by then; the sentence about them was wrong the moment the lift landed.
- *
- * `ansi.black` is included even though it is close to invisible against either well —
+ * `ansi.black` is included even though it is close to invisible against a dark surface:
  * that is true of every terminal ever shipped, and hiding the measurement would be the
  * dishonest half.
  */
-export function paletteContrast(p: TerminalPalette, c: ChromeTheme): ContrastPair[] {
-  const { text, background, palette } = contrastGroups(p, c);
+export function paletteContrast(p: TerminalPalette, surface: TerminalSurface): ContrastPair[] {
+  const { text, background, palette } = contrastGroups(p, surface);
   return [text, background, ...palette];
 }
 
@@ -261,13 +261,13 @@ export function paletteContrast(p: TerminalPalette, c: ChromeTheme): ContrastPai
  */
 export function contrastGroups(
   p: TerminalPalette,
-  c: ChromeTheme,
+  surface: TerminalSurface,
 ): {
   text: ContrastPair;
   palette: ContrastPair[];
   background: ContrastPair;
 } {
-  const well = c.tokens.well;
+  const well = surface.background;
   const slot = (name: (typeof ANSI_ORDER)[number]) =>
     pair(`ansi ${name} on the well`, p.ansi[name], well);
 
@@ -279,14 +279,14 @@ export function contrastGroups(
 }
 
 /**
- * The worst pair a palette has under one chrome, which is the one a warning should name.
+ * The worst pair a palette has on one surface, which is the one a warning should name.
  *
  * The foreground and the fifteen slots are ranked together on purpose: a palette whose
  * foreground is fine but whose `ansi.blue` disappears is still a palette somebody cannot
  * read `ls` output in.
  *
  * `background` is the one measurement left out, for the reason `contrastGroups` states
- * about it: `ansi black` is a fill, it lands between 1.0 and 1.3 against either well in
+ * about it: `ansi black` is a fill, it lands between 1.0 and 1.3 against a dark well in
  * every palette that has ever shipped, and it is therefore the minimum of *every*
  * palette's pairs. Ranking it here made this function a constant dressed as a
  * measurement — the picker printed `weakest 1.1:1` for `tervin-contrast`, whose weakest
@@ -294,8 +294,8 @@ export function contrastGroups(
  * cannot be read on the well. A number used to compare palettes has to move with the
  * thing it claims to compare, and this one moved the wrong way.
  */
-export function weakestPair(p: TerminalPalette, c: ChromeTheme): ContrastPair {
-  const { text, palette } = contrastGroups(p, c);
+export function weakestPair(p: TerminalPalette, surface: TerminalSurface): ContrastPair {
+  const { text, palette } = contrastGroups(p, surface);
   const ranked = [text, ...palette];
   return ranked.reduce((worst, x) => (x.ratio < worst.ratio ? x : worst), ranked[0]!);
 }

@@ -148,6 +148,19 @@ describe("Where the sheet says a command is pointed", () => {
     expect(container.textContent).not.toContain("Where this is pointed");
   });
 
+  it("an_edit_says_its_reach_was_not_worked_out_though_the_host_sends_an_empty_radius", () => {
+    // The host fills the field for every request (#512), so only `kind` tells an edit
+    // from a command line that named nothing.
+    useWorkspace.setState({
+      pendingApprovals: [{ ...requestWith({ named: [], widenings: [] }), kind: "file_write" }],
+      notices: [],
+    });
+    const { container } = render(<ApprovalSheet />);
+    expect(container.querySelector('[data-testid="approval-reaches"]')?.textContent).toContain(
+      "did not work this out",
+    );
+  });
+
   it("only_a_path_that_stayed_inside_the_worktree_is_drawn_quietly", () => {
     // The tone carries the whole signal at a glance, so it has to follow the reach and
     // not the risk level — which is `high` in both of these cases.
@@ -163,7 +176,7 @@ describe("Where the sheet says a command is pointed", () => {
       widenings: [],
     });
     expect(
-      inside.querySelector('[data-testid="approval-blast-paths"] .tone-amber'),
+      inside.querySelector('[data-testid="approval-blast-paths"] [data-reach="outside"]'),
       "a path inside the worktree was drawn as a warning",
     ).toBeNull();
     cleanup();
@@ -180,7 +193,7 @@ describe("Where the sheet says a command is pointed", () => {
       widenings: [],
     });
     expect(
-      outside.querySelector('[data-testid="approval-blast-paths"] .tone-amber'),
+      outside.querySelector('[data-testid="approval-blast-paths"] [data-reach="outside"]'),
       "a path in a system directory was drawn as though it were ordinary",
     ).not.toBeNull();
   });

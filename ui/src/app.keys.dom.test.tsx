@@ -62,15 +62,22 @@ function paneInput(container: HTMLElement): Element {
 
 describe("the context a keystroke is resolved in", () => {
   it("reads the terminal from the element the key came from", async () => {
-    // ⌘K is bound twice: `terminal.clear` in a pane, `palette.open` everywhere
-    // else. Which one fires is decided by `target.closest(".terminal-surface")`,
-    // so this is the assertion that the pane element is what makes the difference.
+    // ⇧⌘K is `terminal.clear`, bound in a pane and nowhere else. Whether it fires is
+    // decided by `target.closest(".terminal-surface")`, so this is the assertion that
+    // the pane element is what makes the difference.
+    //
+    // This was ⌘K, which was bound twice: Clear terminal in a pane and the palette
+    // everywhere else. Spec 048 gave ⌘K to the palette in every context and moved
+    // clearing to ⇧⌘K, so no chord resolves two ways any more and the same decision is
+    // read off one that resolves in a pane and not at all outside it.
     const { container } = await mountApp();
 
-    const { reachedTarget } = pressKey(paneInput(container), "k", { meta: true });
+    const { reachedTarget } = pressKey(paneInput(container), "k", { meta: true, shift: true });
 
     expect(reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
+    // The same chord from outside the pane is nobody's, and is let go of.
+    expect(pressKey(document.body, "k", { meta: true, shift: true }).reachedTarget).toBe(true);
   });
 
   it("resolves a global chord as global when it came from outside a pane", async () => {
@@ -78,11 +85,9 @@ describe("the context a keystroke is resolved in", () => {
     // every key resolved as `terminal`, which would silently disable every global
     // binding.
     //
-    // ⌘P and not ⌘K. This pair used to be one chord resolving two ways, which made the
-    // point compactly; the palette moved off ⌘K because the terminal is the default
-    // surface and ⌘K clears there, so ⌘K outside a pane is now bound to nothing and
-    // cannot show that a global binding resolved. What is under test is the target
-    // decision, which ⌘P asks just as well from the other side.
+    // ⌘P, the palette's previous chord, which is global and has never meant anything
+    // else. ⌘K would not do: it opens the palette from inside a pane as well since spec
+    // 048, so it cannot show which side of the target decision a key landed on.
     const { container } = await mountApp();
     // Prove the pane exists, so this is a decision about the target rather than
     // about a workspace that happens to have no terminal in it.
@@ -97,12 +102,14 @@ describe("the context a keystroke is resolved in", () => {
   it("treats the pane's own textarea as a terminal rather than as a composer", async () => {
     // `inTerminal` is checked before `tagName === "TEXTAREA"`, and it has to be:
     // every keystroke in a terminal arrives at a textarea. Reversed, the terminal
-    // would resolve as `composer` and ⌘K would clear the screen from inside vim.
+    // would resolve as `composer`, where no pane binding applies: ⇧⌘K, which is Clear
+    // terminal since spec 048 moved it off ⌘K, would resolve to nothing and go
+    // unconsumed, which is what this press would then report.
     const { container } = await mountApp();
     const input = paneInput(container);
     expect(input.tagName).toBe("TEXTAREA");
 
-    expect(pressKey(input, "k", { meta: true }).reachedTarget).toBe(false);
+    expect(pressKey(input, "k", { meta: true, shift: true }).reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
   });
 
@@ -140,15 +147,16 @@ describe("keys the workspace refuses to consume", () => {
   });
 
   it("does not fire a binding for a chord carrying an extra modifier", async () => {
-    // ⇧⌘K is bound to nothing. ⌘K is Clear terminal in a pane, and a resolver that
-    // ignored the extra modifier would clear the terminal here — so this is the
-    // ordinary case of a keystroke Tervin has no opinion about, which is most of
-    // them, and every one of them has to reach the program in the pane.
+    // ⌥⌘K is bound to nothing. ⌘K opens the palette, and a resolver that ignored the
+    // extra modifier would open it here, so this is the ordinary case of a keystroke
+    // Tervin has no opinion about, which is most of them, and every one of them has to
+    // reach the program in the pane. It was ⇧⌘K until spec 048 bound that to Clear
+    // terminal; Option is the modifier still free beside ⌘K.
     const { container } = await mountApp();
 
     const { reachedTarget } = pressKey(paneInput(container), "k", {
       meta: true,
-      shift: true,
+      alt: true,
     });
 
     expect(reachedTarget).toBe(true);
@@ -279,7 +287,7 @@ describe("keys the workspace refuses to consume", () => {
 });
 
 /**
- * ⇧⌘T, which has to produce the pane it says it produces.
+ * ⌥⇧⌘T, which has to produce the pane it says it produces.
  *
  * These are the only tests in this file that assert on what a chord *made*, rather
  * than on where the keystroke went. They belong here anyway: the chord is the only
@@ -287,7 +295,7 @@ describe("keys the workspace refuses to consume", () => {
  * key press is the product's own path to it rather than a way of reaching a function.
  */
 describe("duplicating a pane", () => {
-  /** Give the pane ⇧⌘T will act on the profile it is supposed to carry. */
+  /** Give the pane ⌥⇧⌘T will act on the profile it is supposed to carry. */
   function seedActivePane(fields: Partial<Pane>): string {
     const paneId = useWorkspace.getState().tabs[0]?.activePaneId;
     if (!paneId) throw new Error("mountApp left no pane, so there is none to duplicate");
@@ -311,7 +319,7 @@ describe("duplicating a pane", () => {
   it("opens another ssh session, rather than a local shell wearing its name", async () => {
     // The defect this covers, in full: duplicate built its pane with `makePane`, which
     // sets id, title, cwd and nothing else. `program`, `args`, `env` and `remote` are
-    // the entire difference between an `ssh prod` pane and a login shell, so ⇧⌘T on a
+    // the entire difference between an `ssh prod` pane and a login shell, so ⌥⇧⌘T on a
     // remote pane opened a local one called "Shell" and said nothing about it.
     const { container } = await mountApp();
     const sourceId = seedActivePane({
@@ -331,6 +339,7 @@ describe("duplicating a pane", () => {
 
     const { reachedTarget } = pressKey(paneInput(container), "t", {
       meta: true,
+      alt: true,
       shift: true,
     });
     expect(reachedTarget).toBe(false);
@@ -369,7 +378,7 @@ describe("duplicating a pane", () => {
     const { container } = await mountApp();
     const sourceId = seedActivePane({ cwd: "/work/tervin" });
 
-    pressKey(paneInput(container), "t", { meta: true, shift: true });
+    pressKey(paneInput(container), "t", { meta: true, alt: true, shift: true });
 
     const copy = duplicate(sourceId);
     expect(copy.title).toBe("Shell");
@@ -391,7 +400,7 @@ describe("duplicating a pane", () => {
     pressKey(paneInput(container), "w", { meta: true });
     expect(useWorkspace.getState().panes).toEqual({});
 
-    const { reachedTarget } = pressKey(document.body, "t", { meta: true, shift: true });
+    const { reachedTarget } = pressKey(document.body, "t", { meta: true, alt: true, shift: true });
 
     expect(reachedTarget).toBe(true);
     expect(useWorkspace.getState().panes).toEqual({});

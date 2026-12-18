@@ -1,0 +1,136 @@
+You are reviewing, read-only, three amended designs in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine. It keeps two SQLite
+files: the workspace database (crates/block-engine/src/store.rs, schema 2) and the board database
+(crates/tervin-work/src/store.rs, schema 5). CLAUDE.md lists the block-engine schema and the IPC
+command surface as surfaces that need a plan and a review before code, and treats the board's
+schema the same way. This is round 2 of a design and correctness review before any code is
+written. Round 1 said NO-GO on all three parts; its record is
+specs/037-boundary-hardening/reviews/stores-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/037-boundary-hardening/spec.md, User Story 9;
+specs/037-boundary-hardening/plan.md, section "Round 1 of the seven reviews, and what round 2
+asks" (decisions 1 to 3 govern here), section "The open protected work, grouped for review",
+part 5, which is the amended design, and entries D3 to D6 under "Deferred"; and tasks T077 to T091
+and T112 to T114 in specs/037-boundary-hardening/tasks.md. Read the code at the head of branch
+wave-3-boundary-hardening. No code has changed since round 1; one document has, and part A asks
+about it. Every code line round 1 cited still holds. Give a verdict for each part separately.
+
+PART A. What the retention window keeps (US9.1; T081, T114; D3, D4).
+
+1. No Block is pruned. Round 1 accepted the code's stated policy (`prune_events`'s doc,
+   crates/block-engine/src/store.rs:1397-1402) and named docs/ARCHITECTURE.md's sentence as the
+   defect. Commit 809d0a1 corrected it: the paragraph "A notebook's output is never in the
+   notebook" (docs/ARCHITECTURE.md:1402-1413) now says the store keeps a Block for as long as the
+   database exists, that the window prunes agent transcripts and saved pane output and never a
+   Block, that the store grows by policy, and why an unresolved reference is still never called
+   "aged out".
+2. T081 removes the one other place that offers retention as a reason: the notebook's
+   unresolved-run copy, "It may have passed the history retention setting, or the run may have
+   happened on another machine" (ui/src/components/Notebook.tsx:910-913), keeps the second half,
+   and gains a DOM test that it never names retention. The Settings hint
+   (ui/src/lib/strings.ts:1840-1841) is unchanged.
+3. Aging `audit` is deferred (D4): the condition for keeping it, that no decision an unfinished
+   execution needs is aged across processes, needs every process's in-flight origins to be visible
+   to every other, and nothing provides that.
+
+Round 1's findings for part A: A1 (P3) H19 conflated a policy with a defect, and keeping Blocks with
+the document corrected is acceptable; A2 (P2) aging `audit` can change the gate a later Run is sealed
+with; A3 (P2) an aged audit list says "Nothing recorded yet" under an "Append-only" hint.
+
+Questions for part A:
+1. For each of A1 to A3: CLOSED or OPEN, and for OPEN what is still missing.
+2. Is the corrected paragraph in docs/ARCHITECTURE.md true against the code, including "a run
+   recorded on another machine ... or a database that was replaced" as the reasons a reference does
+   not resolve? Is there a route in the code that deletes a `blocks` row after all?
+3. After T081, does any other sentence the product shows or any document still say or imply that
+   retention removes a Block, its output or a decision?
+
+PART B. Two processes opening a database one version behind (US9.2; T082 to T085; D5).
+
+1. Both `migrate` functions take `TransactionBehavior::Immediate`. Under the lock each re-reads the
+   stamp and refuses a future one before any statement; the early, unlocked refusal stays.
+2. Workspace (crates/block-engine/src/store.rs:251-599), under the lock: refuse a future stamp;
+   read `from` before the batch; the batch; `add_missing_columns` and the three indexes;
+   `reindex_annotations`; the numbered steps when behind; the stamp when it changed; commit. On a
+   current file this maintenance still runs under the lock; only the steps and the restamp are
+   skipped.
+3. Board (crates/tervin-work/src/store.rs:668 onward): the unlocked "already current, return" stays
+   as a fast path that writes nothing; otherwise, under the lock, refuse a future stamp, return if
+   current, read `from`, run the steps before the batch (the reason at :694-709 still holds), stamp,
+   commit.
+4. The lock waits as long as the busy timeout both `configure` functions already set, five seconds
+   (block-engine :233-241, tervin-work :646-660). Past it, `BEGIN IMMEDIATE`'s `SQLITE_BUSY` becomes
+   a named error, "Another Tervin process is updating this database ({path}); nothing was changed.
+   Open it again when that finishes." `tervin mcp` prints it and exits failed; the app's launch
+   returns it through `AppState::with_terminals` (crates/tervin-app/src/state.rs:1150-1157) to
+   main.rs, which prints it and exits 1, which a Finder launch does not show. The claim "both
+   succeed" is withdrawn (D5): the kept claim is no half-migration, no step run twice, no doubled
+   annotation index, no newer file stamped back, and a named failure that changes nothing.
+5. Tests: deterministic cases first (a lock wait, a newer stamp committed while an opener waits, the
+   named failure past the wait, current-file maintenance repairing a doubled annotation index, the
+   real schema-1 workspace shape, the board one version behind), each waiting opener on its own
+   connection with a short busy timeout set before `migrate`; the barrier-released twenty-round runs
+   kept as stress coverage only.
+
+Round 1's findings for part B: B1 (P2) the future-schema check must run under the lock; B2 (P2)
+"current means do nothing" drops block-engine's current-file maintenance; B3 (P2) five seconds
+does not make both opens succeed, and the waiting and failure path must be specified; B4 (P3) the
+tests' claims (empty `UPGRADES`, annotation uniqueness by id, deterministic interleavings).
+
+Questions for part B:
+1. For each of B1 to B4: CLOSED or OPEN, and for OPEN what is still missing.
+2. Does every statement in both orders run inside the immediate transaction as specified, and does
+   any of them (`add_missing_columns`'s `ALTER TABLE`, the FTS5 rebuild, `PRAGMA user_version`)
+   behave differently inside it than outside?
+3. Is the named failure reachable for any reason other than a migration in progress, for example
+   the app holding an ordinary write transaction, such that the sentence would name the wrong cause?
+4. Is leaving a failed launch's message on stderr, the path every open failure takes today, an
+   honest specification of the user-visible failure, given D5?
+
+PART C. A recorded Thread opens on its newest events (US9.4 as narrowed; T112, T113; D6).
+
+1. A new store read, `Store::thread_events_newest(thread_id, limit)`: `ORDER BY rowid DESC LIMIT ?`,
+   reversed to chronological order, returned with the rows read, the rows stored for the Thread and
+   its opening events (the first `thread.started` and first `user.prompted`, found by `kind` in
+   insertion order, only when older than the page), all from one hold of the connection as
+   `thread_events_counted` does (crates/block-engine/src/store.rs:1498-1511). `read_thread_events`
+   (:2981-3002) and its callers keep oldest-first, the handoff included
+   (crates/tervin-app/src/commands.rs:5359-5373).
+2. `thread_events` (commands.rs:5292-5306) keeps its name and two arguments and answers
+   `{ events, rowsRead, stored, opening }`. Its one caller is `openStoredThread`
+   (ui/src/lib/store.ts:7495-7545), which takes the state from the newest page, the title, runtime
+   and pane from the opening events when the page lacks them, and on a failed read pushes a notice
+   and leaves the Thread unopened.
+3. The Thread panel draws a coverage line only when true: "Showing the newest {decoded} of the
+   {stored} events this machine holds for this Thread. Earlier ones are not loaded." when fewer rows
+   were read than are stored, and "{n} stored events could not be read and are not shown." when
+   rows did not decode. Neither gives a reason for earlier events being absent from the store.
+4. Deferred (D6): the cap on a live Thread, the cursor and "Show earlier events", semantic
+   summaries for the 45 readers, bounded browsing, and scrolling. Live Threads are not re-read.
+   Readers other than the panel draw from the newest 5000 where they drew from the oldest 5000, for
+   recorded Threads longer than 5000 events, and say nothing of coverage.
+
+Round 1's findings for part C: C1 (P2) dropping events needs persistent summaries and migrated
+readers; C2 (P2) initial load and cursor must share one insertion-order boundary, newest first,
+without reversing the shared reader; C3 (P2) restoring history needs a bounded browsing model; C4
+(P2) an empty page is not proof of no earlier history, and unreadable rows must be counted; C5 (P3)
+scrolling with paging.
+
+Questions for part C:
+1. For each of C1 to C5: CLOSED or OPEN. A finding is CLOSED if the narrowed design does not build
+   what it was about and nothing kept claims it, or if the kept design meets it. For OPEN, say what
+   is still missing.
+2. For a recorded Thread of more than 5000 events, does any reader now say something false that it
+   did not say when it read the oldest 5000 (the Agents duration and cost, Fleet, the Specs refusal
+   list, `threadsAwaitingPlan`, the panel)? Judge against today's behaviour, not against a complete
+   list.
+3. Is `kind` in insertion order a sound way to find a Thread's opening events, given that
+   `INSERT OR REPLACE` (store.rs:1283) can move a row's `rowid`?
+4. Are the two coverage sentences true in every state they can be drawn in, including a Thread
+   whose earliest events were pruned by retention or forgotten?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a database
+state and a sequence of opens, a Block and what still names it, a Thread's events and what a reader
+then shows, with what the code then does. Anything without a concrete input is a P3. Give file:line
+for each. End with GO or NO-GO separately for part A (starting T081), part B (starting T082 to
+T085) and part C (starting T112 and T113), and for each NO-GO exactly what must change in the design.

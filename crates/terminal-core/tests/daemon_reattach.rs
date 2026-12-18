@@ -137,15 +137,16 @@ impl Client {
         self.wait_for("the daemon's answer to a spawn", |client| {
             !client.controls.is_empty()
         });
-        assert_eq!(
-            self.controls.first(),
-            Some(&ControlMessage::Panes {
-                panes: vec![PaneStatus {
-                    pane_id: pane_id.clone(),
-                    alive: true,
-                }]
-            }),
-            "a spawn is answered with the pane it opened"
+        assert!(
+            matches!(
+                self.controls.first(),
+                Some(ControlMessage::Panes { panes }) if matches!(
+                    panes.as_slice(),
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_) }] if id == pane_id
+                )
+            ),
+            "a spawn is answered with the pane it opened and its child; saw {:?}",
+            self.controls
         );
         self.controls.clear();
     }
@@ -159,14 +160,14 @@ impl Client {
 
         // The answer comes before the replay, so a client is never reading frames
         // for a pane it has not yet been told it has.
-        assert_eq!(
-            self.controls.first(),
-            Some(&ControlMessage::Panes {
-                panes: vec![PaneStatus {
-                    pane_id: pane_id.clone(),
-                    alive: true,
-                }]
-            }),
+        assert!(
+            matches!(
+                self.controls.first(),
+                Some(ControlMessage::Panes { panes }) if matches!(
+                    panes.as_slice(),
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_) }] if id == pane_id
+                )
+            ),
             "an attach is answered before anything is replayed; saw {:?}",
             self.controls
         );

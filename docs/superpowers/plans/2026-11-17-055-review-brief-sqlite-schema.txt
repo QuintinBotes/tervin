@@ -1,0 +1,75 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. CLAUDE.md lists the SQLite schema
+in block-engine as a surface that needs a plan and a review before code. Read CLAUDE.md first, then
+crates/block-engine/src/store.rs lines 20-330 (SCHEMA_VERSION, ADOPTED_VERSION, UPGRADES and the
+doctrine above them, Store::open, migrate), specs/055-restore-after-restart/spec.md (US3, FR-004,
+FR-006, FR-007) and plan.md ("4. The seal", "Protected surfaces"). This is a design and
+correctness review before any code is written. Read the code at the head of branch
+spec-055-restore-after-restart (cut from origin/v3-p4-models at d46bfe69); every line cited here is
+its line. The companion brief 2026-11-17-055-review-brief-keychain.txt covers the key and the
+cipher; take its proposal as given here.
+
+TODAY:
+- The workspace database is at schema 2 (store.rs:39); UPGRADES is empty (:79). A new table is one
+  more CREATE TABLE IF NOT EXISTS in the batch; a step in UPGRADES is for "a table that has to be
+  rebuilt, a column whose stored meaning changed under it, or a backfill that must run once rather
+  than on every open" (:62-79). A file whose user_version is above SCHEMA_VERSION is refused whole
+  with FutureSchema (:93-109, :186-200). The adopted-database argument rests on nothing ever having
+  been dropped or renamed (:47-57), asserted by
+  the_schema_an_adopted_database_ends_up_with_is_the_one_a_fresh_database_gets.
+- pane_scrollback (:474-489): pane_key TEXT PRIMARY KEY, saved_at, program, cwd, body TEXT NOT
+  NULL, plaintext terminal output up to 256 KiB per row (MAX_SCROLLBACK_BYTES, :2258), written by
+  save_scrollback (:2265-2296), read by load_scrollback (:2303-2316), deleted by retain_scrollback
+  (:2323-2341) and prune_scrollback (:2344-2354).
+- The board's database is a different file at its own schema 5; this brief is about the workspace
+  file only.
+
+PROPOSED (FR-007):
+1. In the batch: CREATE TABLE IF NOT EXISTS pane_scrollback_sealed (pane_key TEXT PRIMARY KEY,
+   saved_at TEXT NOT NULL, program TEXT, cwd TEXT, key_id TEXT NOT NULL, nonce BLOB NOT NULL,
+   sealed BLOB NOT NULL), and an index on saved_at.
+2. SCHEMA_VERSION becomes 3, with one step (3, ...) that runs once: it deletes every row of
+   pane_scrollback. The table itself stays, empty, so that nothing is ever dropped and the adoption
+   argument holds; nothing writes to it again. Because a plain DELETE leaves the freed pages' bytes
+   in the file and old page images in the WAL, Store::open sets PRAGMA secure_delete = ON for the
+   connection before migrating, and after the step commits runs PRAGMA wal_checkpoint(TRUNCATE).
+3. Store API: save_sealed_scrollback(pane_key, program, cwd, key_id, nonce, sealed),
+   load_sealed_scrollback(pane_key, program) -> Option<SealedRow { saved_at, key_id, nonce,
+   sealed }>, retain and prune over the new table with the same placeholders discipline as
+   :2323-2341, and delete_sealed_scrollback_under(key_id) for the keychain brief's missing-key
+   path. The plaintext functions are removed. block-engine has no crypto and is never handed text.
+4. secure_delete stays ON for the connection's life. Sealed rows rewritten every 30 s by the
+   checkpoint free ciphertext pages, which do not need zeroing, but leaving the pragma on is one
+   setting rather than a toggle around one statement.
+
+ALTERNATIVE CONSIDERED: no version bump. The same CREATE TABLE in the batch, and DELETE FROM
+pane_scrollback on every open (cheap once it is empty). It keeps the file readable by a schema-2
+build after a rollback, where the bump makes the older build refuse the whole database (Blocks,
+Threads, history) with FutureSchema. The cost: a rolled-back build writes plaintext rows again
+until the newer build next opens the file and deletes them.
+
+QUESTIONS:
+1. Does a step that only deletes rows justify a version bump under the doctrine at :62-79, given
+   that the bump makes every schema-2 build refuse the database? Which of the proposal and the
+   alternative does the doctrine pick, and which does the owner's decision ("never written in
+   plaintext") need?
+2. With secure_delete ON and journal_mode=WAL (configure, :251-285), does DELETE FROM a table whose
+   256 KiB bodies sit in overflow pages zero those pages in the main file after the checkpoint, and
+   does wal_checkpoint(TRUNCATE) leave no copy of the old pages in the -wal file? Name any copy that
+   remains (the -shm file, a page still on the freelist, a pending checkpoint blocked by a reader).
+3. Store::open runs refuse_a_future_schema, configure, then migrate (:142-160; the three at :186, :251, :286). Where should
+   secure_delete be set so that the step's DELETE is covered, and does setting it before migrate
+   write to a file that the refusal path promised not to write to?
+4. Is keeping pane_scrollback empty forever (rather than dropping it in the step) the right reading
+   of the adoption argument at :47-57, and does
+   the_schema_an_adopted_database_ends_up_with_is_the_one_a_fresh_database_gets still hold?
+5. Is anything else in store.rs or tervin-app reading pane_scrollback that the proposal misses
+   (prune at state.rs:1203-1206, any export or debug dump, any test fixture)?
+6. no_upgrade_step_is_numbered_above_the_schema_version and the future-schema tests: which existing
+   tests must change in the same commit, and is any of them asserting the number 2 where it should
+   assert SCHEMA_VERSION?
+
+Findings: a P1 or a P2 must name a concrete input (a database file in a stated state, a sequence of
+opens by named builds, a statement) and what follows from it in the proposal as written. Anything
+without one is P3. End with GO or NO-GO for starting code on this design, and, for NO-GO, the
+smallest change that would make it GO.

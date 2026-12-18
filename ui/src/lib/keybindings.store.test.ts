@@ -121,19 +121,22 @@ describe("loading bindings at startup", () => {
 
   it("a_rebound_surface_keeps_its_chord_when_the_default_moves_underneath_it", async () => {
     // The claim spec 21 rests its keyboard renumbering on, made real rather than argued.
-    // History has now moved twice: `mod+5` until Debug and Tasks went into the nav ahead
-    // of it, `mod+7` until the redesign put Agents and the Ledger at the front, and
-    // `mod+8` now. That it has moved twice is the point — a user who had already moved
-    // History to ⌘9 must keep ⌘9 through both, and must *not* acquire the new default as
-    // well. An override is a replacement, and a merge that added the new default beside
-    // the old override would leave the surface on two chords, one of which the user never
-    // asked for.
-    stored.keybindings = '{"surface.history":"mod+9"}';
+    // History has now moved three times: `mod+5` until Debug and Tasks went into the nav
+    // ahead of it, `mod+7` until the redesign put Agents and the Ledger at the front,
+    // `mod+8` until the v3 shell numbered twelve surfaces, and `mod+shift+8` now. That it
+    // has moved three times is the point: a user who had already moved History to ⇧⌘7
+    // must keep ⇧⌘7 through all of them, and must *not* acquire the new default as well.
+    // An override is a replacement, and a merge that added the new default beside the old
+    // override would leave the surface on two chords, one of which the user never asked
+    // for.
+    stored.keybindings = '{"surface.history":"mod+shift+7"}';
 
     await mountApp();
-    expect(useWorkspace.getState().keybindings).toEqual({ "surface.history": "mod+9" });
+    expect(useWorkspace.getState().keybindings).toEqual({
+      "surface.history": "mod+shift+7",
+    });
 
-    const rebound = pressKey(document.body, "9", { meta: true });
+    const rebound = pressKey(document.body, "7", { meta: true, shift: true });
     expect(useWorkspace.getState().surface).toBe("history");
     expect(rebound.reachedTarget).toBe(false);
 
@@ -143,7 +146,7 @@ describe("loading bindings at startup", () => {
       useWorkspace.getState().setSurface("terminal");
     });
 
-    const movedDefault = pressKey(document.body, "8", { meta: true });
+    const movedDefault = pressKey(document.body, "8", { meta: true, shift: true });
     expect(
       useWorkspace.getState().surface,
       "the new default reached History as well as the user's own chord",
@@ -211,16 +214,55 @@ function paneInput(container: HTMLElement): Element {
   return input;
 }
 
+describe("a default that moves under a chord somebody chose", () => {
+  it("a_stored_override_of_a_moved_action_is_kept", async () => {
+    // Spec 051 moved Move tab later from ⌥⌘→ to ⌃⇧⌘→ and gave ⌥⌘→ to Focus pane right, and
+    // moved ⌘T from New pane to New tab. This person had set Move tab later on ⌥⌘→ and New
+    // pane on ⌘T themselves, so the new table puts a default on each of their chords. Their
+    // choice answers: a chord that changed meaning under someone who chose it is a
+    // keystroke doing something they never asked for.
+    stored.keybindings = '{"tab.move.next":"mod+alt+right","pane.new":"mod+t"}';
+    const { container } = await mountApp();
+    await secondTab();
+    await secondTab();
+    const input = paneInput(container);
+    const [a, b, c] = useWorkspace.getState().tabs.map((t) => t.id);
+
+    // Their Move tab later, not Focus pane right.
+    expect(pressKey(input, "ArrowRight", { meta: true, alt: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([b, a, c]);
+
+    // An override replaces a default rather than joining it: the new default chord does not
+    // move the tab as well, and reaches the program because nothing else holds it.
+    expect(
+      pressKey(input, "ArrowRight", { meta: true, ctrl: true, shift: true }).reachedTarget,
+    ).toBe(true);
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([b, a, c]);
+
+    // Their New pane, not New tab: a pane in the tab that is open.
+    const panes = Object.keys(useWorkspace.getState().panes).length;
+    expect(pressKey(input, "t", { meta: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().tabs).toHaveLength(3);
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(panes + 1);
+
+    // And the collisions are still reported rather than hidden by the rule that settled
+    // them, so the recorder in Settings names the rival as it would for any other.
+    const ids = keymapFor(useWorkspace.getState().keybindings)
+      .conflicts()
+      .map((c) => c.ids.sort());
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        ["pane.focus.right", "tab.move.next"],
+        ["pane.new", "tab.new"],
+      ]),
+    );
+  });
+});
+
 describe("two-chord sequences at the window handler", () => {
   const sequence = JSON.stringify([
     { id: "c-seq", action: "palette.open", keys: "mod+y mod+p", when: "global" },
   ]);
-
-  // First run answered, so the presses below happen in the context each name claims:
-  // with the onboarding overlay up, every keystroke resolves in `overlay` instead.
-  beforeEach(() => {
-    stored.onboarding = "seen";
-  });
 
   it("a_stored_sequence_dispatches_after_both_chords_and_the_held_prefix_is_visible", async () => {
     stored["keybindings.custom"] = sequence;
@@ -230,17 +272,18 @@ describe("two-chord sequences at the window handler", () => {
     // Consumed on the possibility of a sequence, and nothing has fired yet.
     expect(first.reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
-    // The wait is on screen, not a silent half-second: the rail holds the prefix.
+    // The wait is on screen, not a silent half-second: the focused pane's header holds
+    // the prefix.
     expect(useWorkspace.getState().pendingKeyPrefix).toBe("mod+y");
-    const rail = container.querySelector('[data-testid="rail-key-prefix"]');
-    expect(rail?.textContent).toContain("pending");
+    const held = container.querySelector('[data-testid="pane-head-key-prefix"]');
+    expect(held?.textContent).toContain("pending");
 
     const second = pressKey(document.body, "p", { meta: true });
     expect(second.reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(true);
-    // Settled, so the rail slot is gone with it.
+    // Settled, so the header's mark is gone with it.
     expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
-    expect(container.querySelector('[data-testid="rail-key-prefix"]')).toBeNull();
+    expect(container.querySelector('[data-testid="pane-head-key-prefix"]')).toBeNull();
   });
 
   it("the_second_key_of_a_broken_sequence_reaches_the_terminal", async () => {
@@ -328,11 +371,6 @@ describe("two-chord sequences at the window handler", () => {
 });
 
 describe("parameterized bindings at the window handler", () => {
-  // See the sequences describe: the press must happen in the context its name claims.
-  beforeEach(() => {
-    stored.onboarding = "seen";
-  });
-
   it("a_stored_parameterized_binding_goes_to_the_tab_it_names", async () => {
     stored["keybindings.custom"] = JSON.stringify([
       { id: "c-goto", action: "tab.goto", arg: "2", keys: "mod+alt+2", when: "global" },
@@ -348,11 +386,6 @@ describe("parameterized bindings at the window handler", () => {
 });
 
 describe("per-binding fall-through", () => {
-  // See the sequences describe: the press must happen in the context its name claims.
-  beforeEach(() => {
-    stored.onboarding = "seen";
-  });
-
   it("a_performable_binding_lets_the_key_through_when_the_tab_it_names_is_absent", async () => {
     stored["keybindings.custom"] = JSON.stringify([
       {
@@ -392,14 +425,16 @@ describe("per-binding fall-through", () => {
 
   it("a_stock_no_op_still_consumes_its_chord_rather_than_leaking_it_to_the_pane", async () => {
     // The other half of the flag's meaning: nothing changed for the stock table. One
-    // tab, so moving it later has nothing to do — and ⌥⌘→ stays consumed, because a
+    // tab, so moving it later has nothing to do — and ⌃⇧⌘→ stays consumed, because a
     // bound chord that sometimes reached the shell would send an arrow into whatever
     // is running there.
     const { container } = await mountApp();
     const input = paneInput(container);
 
     expect(useWorkspace.getState().tabs).toHaveLength(1);
-    expect(pressKey(input, "ArrowRight", { meta: true, alt: true }).reachedTarget).toBe(false);
+    expect(
+      pressKey(input, "ArrowRight", { meta: true, ctrl: true, shift: true }).reachedTarget,
+    ).toBe(false);
   });
 });
 
@@ -464,6 +499,6 @@ describe("the keymap the overrides are compiled into", () => {
     // The rest of the table came along, which is the whole reason only overrides are
     // stored. Asserted on the keymap the app actually resolves against, not on the
     // merge in isolation.
-    expect(moved.all().find((b) => b.id === "pane.new")?.keys).toBe("mod+t");
+    expect(moved.all().find((b) => b.id === "tab.new")?.keys).toBe("mod+t");
   });
 });

@@ -1,0 +1,70 @@
+You are reviewing a design for correctness before it is built. The owner of this repository
+(Tervin, a desktop terminal workspace written in Rust and React, in the current directory) wrote
+the feature and asks for a careful design and correctness review of how it reads project files and
+records work on its own local board. Read-only: do not edit any file. Keep the answer to the
+verdict format at the end; describe each concrete input as a short sequence of ordinary file and
+board operations.
+
+This is round 3, the last. The design is specs/001-factory-pipeline/review-gate.md, revision 3.
+Rounds 1 and 2 are specs/001-factory-pipeline/review-round1.md and review-round2.md, and the two
+tables at the end of the design say what was done about each finding. Round 2 was GO on D. Four
+features have been taken out rather than given more mechanism: the tasks.md writer (B3), the gate
+runner with its ledger rows (C), task_file (B4) and the launch's SPECIFY_* variables (B5). What
+remains is the board table and dependency guard (A), the spec-kit listing, read and import (B1,
+B2), and the ledger header (D). Read the design in full first, then check each resolution against
+the code.
+
+The design changes two surfaces this repository treats as protected: the board's SQLite schema in
+crates/tervin-work/src/store.rs, and the IPC command surface in crates/tervin-app/src/work.rs and
+crates/tervin-app/src/lib.rs (generate_handler!).
+
+What the safeguards are for:
+- specs/ arrives with git clone and is someone else's text. Nothing read from it may choose a path
+  outside the project, set an environment variable that changes behaviour, start a process, or
+  change a permission. B1's reads now use the held-handle walker in
+  crates/block-engine/src/workspace_dir.rs (open_without_links, read_bounded), reviewed under
+  spec 051; judge the two pub functions the design adds over it.
+- The board database is one file shared by every worktree and every build on the machine
+  (paths::board_db()). A schema version number, once any build has written it, is spent.
+- A writing command must act on the project the person was looking at when they pressed.
+- The dependency guard's claim is now "a Task cannot start while a Task it depends on is not
+  done". Judge whether the code paths named as starts are all the starts, and whether the paths
+  named as not starts are honestly not starts.
+- The ledger is the record the product asks to be believed about. Section D now changes only a
+  module header comment; judge whether the rewritten header would be true.
+
+Useful code:
+- crates/tervin-work/src/store.rs: SCHEMA_VERSION, UPGRADES, Store::migrate, Store::file,
+  move_in, fire_board_rules, claim_task_launch, finish_task_launch, decide_verdict,
+  holds_board_rules.
+- crates/tervin-app/src/work.rs: list_specs, read_spec, row, read_snapshot, specs_dir,
+  project_key, create_task, task_launch (worktree creation and config.env).
+- crates/block-engine/src/workspace_dir.rs: open_read_only, open_without_links, read_bounded,
+  no_route_here_writes_or_runs_anything.
+- crates/block-engine/src/speckit.rs (already built): feature_key, parse_spec, parse_tasks,
+  TasksFile::dependencies.
+- crates/tervin-app/src/ledger.rs header, crates/tervin-app/src/mcp_server.rs append_run sites.
+
+Questions, one answer each:
+(a) A: is the step, with its create-if-absent defence and table-presence reads, correct on every
+    file it can meet, including a file stamped 6 by another branch's build?
+(b) A: is "start" exactly the move_in paths (other than from in_review) and claim_task_launch, and
+    is the guard's refusal and its "only a done Task on the board satisfies" rule correct?
+(c) B1: can a spec-kit id reach any writer? Do the listing and every read stay inside the
+    project directory and within the byte limit, given that each path component is opened from
+    the directory handle before it without resolving symbolic links? Is the sentence about a
+    directory moved after it was opened accurate?
+(d) B2: is the import idempotent, all-or-nothing, and is the stated identity rule (a renamed
+    directory is a different feature) honest about what the board shows?
+(e) The root check: does comparing the host's own key from the row, exactly, against the key
+    computed once at admission, close round 2's repointed-symlink sequence?
+(f) D: GO in round 2; has anything since changed that?
+(g) Is anything the design says is out (B3, B4, B5, C, the D rows) still reachable?
+
+For each question answer HOLDS or DOES NOT HOLD. For each finding give a severity, P1 (data loss,
+a write outside its bound, or a false record), P2 (a correctness defect with a concrete input),
+or P3 (anything else), and for P1 and P2 the concrete input or sequence that shows it.
+Only a P1 or P2 with a concrete input blocks GO; everything else is a non-blocking P3.
+
+End with a verdict for each of A, B and D as GO or NO-GO, and an overall GO or NO-GO.
+This is the last round: a section that is NO-GO here is taken out of the build.

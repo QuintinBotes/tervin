@@ -21,7 +21,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use terminal_core::daemon::{DaemonClient, Supervisor};
 use terminal_core::{
-    PrivateMode, ProgressState, PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal,
+    PrivateMode, ProgramStatus, ProgressState, PtyChunk, PtyConfig, PtyEvent, PtySession,
+    ShellSignal,
 };
 use tervin_core::PaneId;
 
@@ -147,11 +148,10 @@ impl Transport for Daemon {
             .client
             .spawn(config, sink)
             .expect("the daemon could not open a pane");
+        // `alive` is not asserted: a child that exits at once can be gone before the
+        // daemon answers, and that is a pane that ran. Whether its status still
+        // arrives is the claim's to check, through the sink.
         assert_eq!(status.pane_id, pane_id);
-        assert!(
-            status.alive,
-            "the daemon answered a spawn with a pane that was not running"
-        );
         Box::new(DaemonPane {
             client: Arc::clone(&self.client),
             pane_id,
@@ -584,6 +584,63 @@ pub mod claims {
         );
     }
 
+    /// OSC 7501, the Program Status Protocol, from a real program in a real PTY.
+    ///
+    /// One report per state revision 0.4 defines, then the withdrawal, each ended
+    /// with one of the two terminators the protocol allows. The bytes are the ones
+    /// `specs/039-program-status/research.md` quotes. **Printed by this test**: no
+    /// program on the machine this was written on is known to emit the sequence,
+    /// so "observed from a real program" is not what passing here means. Through
+    /// the socket this is also the claim protocol 4 was taken for.
+    pub fn every_state_the_protocol_defines_survives_a_real_terminal(transport: &dyn Transport) {
+        let script = format!(
+            concat!(
+                r#"printf '\033]7501;state=idle\033\\';"#,
+                r#"printf '\033]7501;state=working:app=rsync:progress=40\033\\';"#,
+                r#"printf '\033]7501;state=done\007';"#,
+                r#"printf '\033]7501;state=blocked:kind=permission\033\\';"#,
+                r#"printf '\033]7501;state=error\007';"#,
+                r#"printf '\033]7501;state=clear\033\\';"#,
+                "echo {}\n",
+            ),
+            only_in_output("STATUS-DONE"),
+        );
+        let pane = run(transport, "/bin/sh", &[], &[&script], |text| {
+            text.contains("STATUS-DONE")
+        });
+
+        assert!(
+            pane.plain().contains("STATUS-DONE"),
+            "{}: the script never ran, so nothing reported a status:\n{:?}",
+            pane.transport,
+            pane.text
+        );
+        let reported: Vec<Option<ProgramStatus>> = pane
+            .signals
+            .iter()
+            .filter_map(|s| match s {
+                ShellSignal::ProgramStatus { status } => Some(*status),
+                _ => None,
+            })
+            .collect();
+        // In order, because a withdrawal overtaking the state it withdraws would
+        // leave the pane holding a claim the program had already taken back.
+        assert_eq!(
+            reported,
+            vec![
+                Some(ProgramStatus::Idle),
+                Some(ProgramStatus::Working),
+                Some(ProgramStatus::Done),
+                Some(ProgramStatus::Blocked),
+                Some(ProgramStatus::Error),
+                None,
+            ],
+            "{}: the program's own states did not survive the round trip: {:?}",
+            pane.transport,
+            pane.signals
+        );
+    }
+
     /// Both halves of OSC 52 in one real stream.
     ///
     /// The write is surfaced as a request carrying the decoded bytes — the terminal
@@ -718,8 +775,10 @@ pub mod claims {
     /// makes it the one an encoder can drop without any output going missing.
     pub fn a_child_that_exits_is_reported_with_its_status(transport: &dyn Transport) {
         // 3 rather than 0 or 1: neither the status a success produces nor the one a
-        // failed command would, so it cannot be arrived at by accident.
-        let mut pane = Pane::open(transport, "/bin/sh", &["-c", "exit 3"]);
+        // failed command would, so it cannot be arrived at by accident. The pause keeps the
+        // child alive past the spawn answer, which `open` requires to say it is running: a
+        // bare `exit 3` could end first on a loaded machine.
+        let mut pane = Pane::open(transport, "/bin/sh", &["-c", "sleep 0.2; exit 3"]);
 
         assert!(
             pane.wait_for(|p| p.exit.is_some()),

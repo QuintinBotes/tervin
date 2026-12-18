@@ -1,0 +1,119 @@
+You are reviewing, read-only, a change in the repository in the current directory. Change no file
+and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own machine.
+Read CLAUDE.md first, "The honesty rule" and "The testing standard": Tervin never claims a capability
+it does not have, and never records a decision nobody took.
+
+This is round 2 of the design and correctness review of spec 033's code on branch
+wave-3-protocol-currency-2. Round 1 is recorded in specs/033-protocol-currency/code-review-round1.md:
+NO-GO on one P1 and two P2s, each with a concrete input. Read it in full first. The change under
+review is `git diff b2d1f494..HEAD`; run `git log --oneline b2d1f494..HEAD` to see it as commits.
+Three of them change code, each one concern:
+
+  T069  an unanswered note says "sent" only once the answer reached the pipe   (round 1's first P2)
+  T066  the argv test adds through Add's body and launches through the Thread's
+        assembly                                                               (round 1's second P2)
+  #213  an ACP agent added in Settings is rebuilt at startup, and one under a
+        built-in's id is refused                                               (round 1's P1)
+
+The rest change documents only (tasks.md, docs/superpowers/TODO.md, this brief). Review those only for
+whether they describe the code accurately.
+
+Read the code:
+  crates/agent-runtime/src/acp/mod.rs          Shared::note_unanswered (854-859); Conn::write and
+                                               Conn::respond (963-1100); handle_permission
+                                               (1636-1779), in particular the match at 1706 and the
+                                               note at 1768
+  crates/agent-runtime/tests/acp_session.rs    FAKE_AGENT's scenario_deaf (127-144) and prompt_id
+                                               (435); an_unanswered_request_is_not_recorded_as_a_denial
+                                               (1432) and
+                                               an_unanswered_request_the_agent_never_read_the_answer_to_is_not_said_to_be_sent
+                                               (1465)
+  crates/tervin-app/src/commands.rs            agents_add_acp (3616); add_acp_agent (3634), its
+                                               refusal of a built-in's id; added_acp_agent (3672);
+                                               added_acp_spec (3727); built_in_named (3734);
+                                               refuse_an_added_agent_over_a_built_in (3745);
+                                               resolve_launch (4894); launch_thread (4945);
+                                               thread_launch_config (5035)
+  crates/tervin-app/src/state.rs               AppState::with_terminals' registry set-up (1382-1411):
+                                               the added agents rebuilt before the saved endpoints
+  crates/tervin-app/src/work.rs                task_launch's refusal (4094); the Task launch's
+                                               profile copy (3985)
+  crates/agent-runtime/src/registry.rs         RuntimeRegistry::new (133), add_acp_agent (215), get
+                                               (229)
+  crates/agent-runtime/src/acp/mod.rs          known_acp_agents (127-165) and AcpRuntime::start's
+                                               argument assembly (280-290)
+  crates/tervin-app/tests/added_acp_agents.rs  the whole file (290 lines): World::start, add and
+                                               launch, and its four tests
+
+Questions:
+
+1. Round 1's P1 (#213). Take round 1's input: a profile named Gemini, binary /usr/bin/python3,
+   arguments ["/absolute/argv_agent.py", "--acp", "--model=x"], runtime id gemini-acp, saved to
+   agents.toml, then Tervin restarted and the profile launched. Can that input, or any profile with
+   an id a built-in adapter answers to, now reach a spawned process with the built-in's arguments
+   appended, through a Thread (resolve_launch), a handoff (also resolve_launch) or a Task
+   (task_launch)? Can an added agent whose id matches no built-in still fail to launch after a
+   restart, or launch with different arguments from the ones it launched with in the session that
+   added it? Is added_acp_spec's test of "Add wrote this profile" (the id Add mints from the name
+   is the id the profile carries) sound, and which saved profiles does it take for added that Add
+   did not write, or miss that it did? Is Add's new refusal of a built-in's id correct, and does it
+   leave the built-in adapter and agents.toml as they were? Is each refusal sentence true, and does
+   it say what to do instead? Answer CLOSED or OPEN.
+2. Round 1's first P2. Take round 1's input: an initialized agent requests permission offering
+   {"optionId":"no","kind":"reject_once"}, closes its stdin read descriptor while keeping stdout,
+   and the arbiter returns Unanswered; then the same with only allow_once offered. Can any Warning
+   now say Tervin sent an answer that did not reach the pipe, or say it could not deliver one that
+   did? Is the reply on the wire, and what is recorded for an answered (Allow or Deny) request,
+   unchanged from b2d1f494? Does the new test exercise a failed write against a live process, or
+   could it pass because the session had already ended? Answer CLOSED or OPEN.
+3. Round 1's second P2. Would an_added_acp_agent_launches_with_its_arguments_once now fail if
+   duplication were restored in add_acp_agent (for instance `spec.args = profile.args.clone()` before
+   registration), in added_acp_agent, or in thread_launch_config? Is there still a place where the
+   Thread launch path could pass an argument twice while every test passes, given that the test
+   drives resolve_launch, thread_launch_config and the adapter's launch but not launch_thread itself
+   (which places a worktree and needs an AppHandle)? Are add_acp_agent and thread_launch_config
+   the code agents_add_acp and launch_thread run, rather than copies of it? Answer CLOSED or OPEN.
+4. Anything new. Do the three commits change behaviour anywhere they do not say they do: the IPC
+   command list, the SQLite schemas, Tervin Rules, the shell hooks, the order in which startup
+   registers adapters and saved endpoints, or the profiles lock and the registry lock being held
+   together? Is each new test named as a claim, run against a real process over real pipes, and able
+   to fail for the reason its name gives? Does any assertion pass for a reason other than the one
+   stated?
+5. Documents. Do tasks.md and docs/superpowers/TODO.md, as changed, say anything about this code
+   that it does not do, or count a gate result they do not have?
+
+Known and left as they are, for you to weigh rather than to rediscover:
+  - A profile Add wrote and somebody later renamed by hand in agents.toml no longer passes
+    added_acp_spec, so it is not rebuilt and fails as before with "has no structured adapter".
+    Settings has no rename; the file is the only route.
+  - A profile written by hand for the built-in Gemini CLI under exactly Add's shape (id gemini-acp,
+    name Gemini, runtime_id gemini-acp) is now refused, though its author may have meant the
+    built-in. The file does not say which, and that is the ambiguity the refusal names.
+  - The config watcher's reload (config_watch.rs) registers saved endpoints and does not rebuild
+    added agents, so an added profile typed into agents.toml while Tervin runs needs a restart.
+  - task_launch's refusal is one call to the same function resolve_launch calls; task_launch needs
+    an AppHandle and no test drives it.
+  - built_in_named builds RuntimeRegistry::new(None) on each call, at Add and at each launch:
+    fourteen adapters, whose constructors spawn nothing and send nothing, though the nine model
+    endpoints each build a reqwest::Client. Chosen over listing known_acp_agents' ids so that every
+    id a built-in answers to is covered without an argument about suffixes; not measured.
+  - In the answered branch with no once-only option, the Warning "the request was cancelled" is
+    still written before the write; round 1 read it as describing Tervin's local cancellation.
+  - The gates on 1310cc8d (tasks.md T063) had one failure:
+    the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide in
+    crates/agent-runtime/tests/muse_session.rs:876, in Muse code this diff does not touch. It passed
+    alone 5 of 5, and its binary 40 of 40. It is recorded as a timing race in that test, not fixed here.
+  - Round 1's known items still apply: first_answer_at records delivery, permissions()'s "honoured"
+    sentence and Normalizer::decided's doc are unchanged.
+
+Severity: P1 when an approval or a refusal reaches the agent wider than it was given, an unanswered
+request is recorded as a decision anywhere, or an added agent runs with arguments it was not given;
+P2 when a test, a note, a record or a document says something untrue about this code, or a test
+would pass with the defect it names restored. A new P1 or P2 must name a concrete input (a saved
+profile, a permission request and its options, an arbiter decision, a sequence of calls) and what
+Tervin then does at a file:line. Everything else, including any finding without a concrete input,
+is P3.
+
+Report: CLOSED or OPEN for each of round 1's three findings, with the reason; an answer to questions
+4 and 5; each new finding with its severity, its location and its concrete input; then GO or NO-GO
+for merging this diff, and for a NO-GO exactly what must change first.

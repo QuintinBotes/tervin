@@ -1,0 +1,49 @@
+You are reviewing, read-only, a set of amended changes to the IPC command surface of the repository
+in the current directory. Change no file and run nothing that writes. Tervin is a terminal
+workspace the owner builds from source for their own machine; its window is a React webview that
+reaches the Rust host only through the commands registered in crates/tervin-app/src/lib.rs.
+CLAUDE.md lists that surface, and what leaves the machine, as changes that need a written plan and
+a review before code. The owner wrote this feature (spec 005, Roles). This is round 3, the last, of
+a design and correctness review before any code is written. Round 1 is
+specs/005-roles/reviews/ipc-round1.md; round 2 is specs/005-roles/reviews/ipc-round2.md, which said
+GO on parts A and D and NO-GO on parts B and C. Whatever is still open after this round is deferred
+with its finding and not built, so say plainly what, if anything, stands between parts B and C and
+GO.
+
+What the safeguards are for, unchanged: the bytes a person read in the launch preview are the bytes
+sent to the agent and sealed in the ledger; nothing leaves the machine that the person did not attach
+(CLAUDE.md, the honesty rule; crates/tervin-app/src/disclosure.rs, module header); a record says what
+was true when it was written.
+
+Read, in order: CLAUDE.md; the two round records; specs/005-roles/plan.md, section "Protected
+changes, exactly (2026-11-19, against `42145c00`)", parts A to D, then its subsections "Round 1 ...
+and what round 2 asks" and "Round 2 (`reviews/ipc-round2.md`) and what round 3 asks", which amend
+them in that order and govern where they differ. Code at HEAD of branch wave-4-005-roles has not
+changed on the reviewed paths since round 2 (one unrelated commit moved `RoleGlyph` into
+crates/tervin-core/src/work.rs, unchanged on the wire, and one fixed the Settings Roles form). Read
+in particular ui/src/components/LaunchModal.tsx (the preview effect, the opening docker read that
+bumps `retry`, `change`, `launch`, the footer), crates/tervin-app/src/disclosure.rs (`run_row`,
+`withheld`, `Wider`), crates/tervin-app/src/work.rs (`attempt_launch`'s `intent` closure,
+`render_run_trace_markdown`) and crates/tervin-work/src/store.rs (`finish_task_launch`, `role`).
+
+For each open round 2 finding say CLOSED or OPEN, and for OPEN give the concrete input that still
+gets through:
+- B1 (P2) a refresh that changes the prompt under a person who read the earlier one: the modal now
+  holds a same-draft preview whose prompt differs until the person presses "Read the new prompt".
+- B3 (P2) the launch error echoing the prompt: `error` withheld beside `prompt`.
+- N2 (P2) the finish's Role scope.
+- N4 (P2) Markdown in a Role's name: the export's prose no longer prints it.
+
+New questions:
+R1. Is there a path by which the modal launches a preview whose prompt differs from the last one
+    drawn for the same draft without the hold, for example two refreshes in a row, a refresh that
+    lands while Launch is pressed, or a "Read preview again" after a failure? Is the hold cleared by
+    anything but the person's press or a change of field?
+R2. With `prompt` and `error` withheld for an eligible row, does any other field of a task-launch
+    intent (`mounts`, `isolation_detail`, `role`, `base`) carry prompt or Role-instructions text to
+    an MCP or ctl reader?
+
+Answer CLOSED / OPEN per finding and HOLDS / DOES NOT HOLD per new question, each with a concrete
+input where it does not hold, and a severity: P1 or P2 only with that concrete input; anything else
+is a non-blocking P3. Then GO or NO-GO for parts B and C separately, and say whether A and D stay
+GO. Keep the answer under 1,000 words.

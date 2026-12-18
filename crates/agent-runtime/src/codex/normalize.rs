@@ -37,11 +37,17 @@
 //! adapters follow.
 
 use serde::Deserialize;
-use tervin_core::events::{FileChange, FileChangeKind, OutputStream, Severity};
+use tervin_core::events::{
+    FileChange, FileChangeKind, OutputStream, Severity, TestOutcome, TokenScope,
+};
 use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 
 /// Longest text kept on a single event.
 const MAX_TEXT: usize = 16 * 1024;
+
+/// Hook runs kept for the session's metadata. A hook can fire on every tool call, so the
+/// list is bounded, and the newest are the ones a reader is looking at.
+const MAX_HOOK_RUNS: usize = 100;
 
 /// State carried across lines, since an event alone does not say what turn it belongs to.
 pub struct CodexNormalizer {
@@ -57,8 +63,24 @@ pub struct CodexNormalizer {
     project: Option<String>,
     /// The id Codex reported for its own session, which is also its resume handle.
     codex_session: Option<String>,
+    /// What a `codex exec` process's item ids are scoped by: each process counts them from
+    /// `item_0` again under the same Thread, so the bare id names a different command in
+    /// the next turn (#303). Not set on the app server, whose ids are the approval's own.
+    call_scope: Option<String>,
+    /// A fresh app-server thread's explicit launch model, until a reroute mixes rates.
+    app_server_cost_model: Option<String>,
     /// Lines that were not JSON, or were JSON of a shape this build cannot use.
     unrecognised: usize,
+    /// Codex's own hook runs, by the id Codex gave each, so `hook/completed` replaces
+    /// the `hook/started` row rather than adding a second one.
+    hook_runs: Vec<(Option<String>, crate::runtime::HookRun)>,
+    /// The whole body of each message kept as unclassified, by the pointer its event
+    /// carries, until the session takes them. `None` when nobody drains them: a list
+    /// nothing empties would grow for the life of the Thread.
+    raws: Option<Vec<(String, String)>>,
+    raw_seq: u64,
+    /// The thread's running token count, where the app-server has reported one (#111).
+    pub(crate) tokens: Option<u64>,
 }
 
 impl CodexNormalizer {
@@ -74,8 +96,37 @@ impl CodexNormalizer {
             cwd: cwd.into(),
             project,
             codex_session: None,
+            call_scope: None,
+            app_server_cost_model: None,
             unrecognised: 0,
+            hook_runs: Vec::new(),
+            raws: None,
+            raw_seq: 0,
+            tokens: None,
         }
+    }
+
+    pub(super) fn with_app_server_cost_model(mut self, model: Option<String>) -> Self {
+        self.app_server_cost_model = model;
+        self
+    }
+
+    /// Keep the whole body of every unclassified message for [`Self::take_raws`]. The
+    /// caller undertakes to drain it.
+    pub fn keeping_raw(mut self) -> Self {
+        self.raws = Some(Vec::new());
+        self
+    }
+
+    /// The bodies kept since the last call, each with the pointer its event carries.
+    pub fn take_raws(&mut self) -> Vec<(String, String)> {
+        self.raws.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// The hooks Codex said it ran, oldest first. None of them is Tervin's: Tervin
+    /// installs no hook on Codex.
+    pub fn hook_runs(&self) -> Vec<crate::runtime::HookRun> {
+        self.hook_runs.iter().map(|(_, run)| run.clone()).collect()
     }
 
     /// Codex's own session id, once it has reported one. This is what `codex exec resume`
@@ -88,7 +139,7 @@ impl CodexNormalizer {
         self.unrecognised
     }
 
-    fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
+    pub(crate) fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
         // Stamped here as well as at the session's send, which is not redundant: this
         // type is public, and a second consumer of it would otherwise reproduce the
         // orphaning with nothing failing.
@@ -118,6 +169,12 @@ impl CodexNormalizer {
             }
         };
 
+        if matches!(
+            parsed,
+            Envelope::ThreadStarted { .. } | Envelope::TurnStarted
+        ) {
+            self.call_scope = Some(uuid::Uuid::new_v4().simple().to_string());
+        }
         match parsed {
             Envelope::ThreadStarted { thread_id } => {
                 self.codex_session = Some(thread_id.clone());
@@ -144,54 +201,12 @@ impl CodexNormalizer {
                 // Only when Codex actually reported usage. A cost event with zeroes reads
                 // as "this turn was free", which is a different claim from "not reported".
                 if let Some(usage) = usage {
-                    // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
-                    // counts it beside them, and `CostSnapshot`'s four token fields are
-                    // the Anthropic shape — disjoint, so that a reader adding them up
-                    // gets tokens processed rather than one bucket twice. The cached
-                    // prefix therefore comes out of the input count here, which is the
-                    // same `non_cached_input` codex-rs computes for its own display.
-                    // `saturating_sub` rather than `-`: a cached count larger than the
-                    // input count is not a shape Codex has produced, and if a release
-                    // ever does produce it the honest answer is zero fresh input, not a
-                    // number in the exabytes.
-                    let cached = usage.cached_input_tokens;
-                    let fresh_input = match (usage.input_tokens, cached) {
-                        (Some(total), Some(cached)) => Some(total.saturating_sub(cached)),
-                        // No input count to take it out of: reporting the cache read on
-                        // its own says what was observed and invents nothing.
-                        (input, _) => input,
-                    };
-                    out.push(self.event(
-                        match cached {
-                            // The same numbers as the snapshot, so a timeline row and
-                            // the status rail cannot describe one turn two ways.
-                            Some(cached) if cached > 0 => format!(
-                                "{} in, {} cache read, {} out",
-                                fresh_input.unwrap_or(0),
-                                cached,
-                                usage.output_tokens.unwrap_or(0)
-                            ),
-                            _ => format!(
-                                "{} in, {} out",
-                                fresh_input.unwrap_or(0),
-                                usage.output_tokens.unwrap_or(0)
-                            ),
-                        },
-                        EventPayload::CostUpdated {
-                            snapshot: tervin_core::events::CostSnapshot {
-                                input_tokens: fresh_input,
-                                output_tokens: usage.output_tokens,
-                                cache_read_tokens: cached,
-                                cache_write_tokens: None,
-                                // Codex reports tokens, not money. Deriving a figure from
-                                // a price list that changes would be worse than none.
-                                total_cost_usd: None,
-                                context_window: None,
-                                context_used: None,
-                                // Codex reports the model on the turn, not on usage.
-                                model: None,
-                            },
-                        },
+                    out.push(self.cost_event(
+                        usage.input_tokens,
+                        usage.cached_input_tokens,
+                        usage.output_tokens,
+                        None,
+                        None,
                     ));
                 }
                 out.push(self.event(
@@ -247,6 +262,492 @@ impl CodexNormalizer {
                 vec![self.unclassified(&kind, &value.to_string())]
             }
         }
+    }
+
+    /// A turn's or a thread's token counts as one `cost.updated`.
+    fn cost_event(
+        &self,
+        input_tokens: Option<u64>,
+        cached: Option<u64>,
+        output_tokens: Option<u64>,
+        token_scope: Option<TokenScope>,
+        model: Option<&str>,
+    ) -> TervinEvent {
+        // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
+        // counts it beside them, and `CostSnapshot`'s four token fields are
+        // the Anthropic shape — disjoint, so that a reader adding them up
+        // gets tokens processed rather than one bucket twice. The cached
+        // prefix therefore comes out of the input count here, which is the
+        // same `non_cached_input` codex-rs computes for its own display.
+        // `saturating_sub` rather than `-`: a cached count larger than the
+        // input count is not a shape Codex has produced, and if a release
+        // ever does produce it the honest answer is zero fresh input, not a
+        // number in the exabytes.
+        let fresh_input = match (input_tokens, cached) {
+            (Some(total), Some(cached)) => Some(total.saturating_sub(cached)),
+            // No input count to take it out of: reporting the cache read on
+            // its own says what was observed and invents nothing.
+            (input, _) => input,
+        };
+        self.event(
+            match cached {
+                // The same numbers as the snapshot, so a timeline row and
+                // the status rail cannot describe one turn two ways.
+                Some(cached) if cached > 0 => format!(
+                    "{} in, {} cache read, {} out",
+                    fresh_input.unwrap_or(0),
+                    cached,
+                    output_tokens.unwrap_or(0)
+                ),
+                _ => format!(
+                    "{} in, {} out",
+                    fresh_input.unwrap_or(0),
+                    output_tokens.unwrap_or(0)
+                ),
+            },
+            EventPayload::CostUpdated {
+                snapshot: tervin_core::events::CostSnapshot {
+                    input_tokens: fresh_input,
+                    output_tokens,
+                    cache_read_tokens: cached,
+                    cache_write_tokens: None,
+                    // Codex reports tokens. Usage can price a complete, single-model total.
+                    total_cost_usd: None,
+                    context_window: None,
+                    context_used: None,
+                    model: model.map(str::to_owned),
+                    token_scope,
+                },
+            },
+        )
+    }
+
+    /// The thread a `thread/start` answer named, as the start of the session.
+    pub fn app_server_thread(&mut self, thread_id: &str) -> Vec<TervinEvent> {
+        self.codex_session = Some(thread_id.to_string());
+        vec![self.event(
+            "Session started · codex app-server".to_string(),
+            EventPayload::ThreadStarted {
+                tier: tervin_core::Tier::Structured,
+                task_title: None,
+                resume_id: Some(thread_id.to_string()),
+            },
+        )]
+    }
+
+    /// One notification from `codex app-server`.
+    ///
+    /// The items are the same vocabulary `exec --json` carries, in the app-server's own
+    /// camelCase, so they go through the same mapping. Anything this build does not use
+    /// is kept as unclassified with its raw params and counted, as a line is.
+    pub fn app_server_notification(
+        &mut self,
+        method: &str,
+        params: &serde_json::Value,
+    ) -> Vec<TervinEvent> {
+        let raw = || params.to_string();
+        match method {
+            // The prompt Tervin sent, echoed back: already on the timeline as the user's.
+            "item/started" | "item/completed"
+                if params.pointer("/item/type").and_then(|v| v.as_str()) == Some("userMessage") =>
+            {
+                Vec::new()
+            }
+            "item/started" | "item/completed" => {
+                match params
+                    .get("item")
+                    .cloned()
+                    .map(serde_json::from_value::<Item>)
+                {
+                    Some(Ok(item)) => self.item(item, method == "item/completed"),
+                    _ => {
+                        self.unrecognised += 1;
+                        vec![self.unclassified(method, &raw())]
+                    }
+                }
+            }
+            "item/commandExecution/outputDelta" => {
+                let delta = params.get("delta").and_then(|v| v.as_str()).unwrap_or("");
+                if delta.is_empty() {
+                    return Vec::new();
+                }
+                vec![self.event(
+                    first_line(delta, 120),
+                    EventPayload::CommandOutput {
+                        // The app-server streams the command's combined output and does
+                        // not say which descriptor a chunk came from.
+                        stream: OutputStream::Stdout,
+                        excerpt: clamp(delta),
+                        block_id: None,
+                        call_id: params
+                            .get("itemId")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                    },
+                )]
+            }
+            "thread/tokenUsage/updated" => {
+                // `total` keeps the same thread-wide baseline across reports.
+                let total = params.pointer("/tokenUsage/total");
+                let count = |key: &str| total.and_then(|t| t.get(key)).and_then(|v| v.as_u64());
+                let (input, cached, output) = (
+                    count("inputTokens"),
+                    count("cachedInputTokens"),
+                    count("outputTokens"),
+                );
+                if input.is_none() && output.is_none() {
+                    return Vec::new();
+                }
+                // The cached prefix is inside `inputTokens`, so this is every token once.
+                self.tokens = Some(input.unwrap_or(0) + output.unwrap_or(0));
+                let thread = params.get("threadId").and_then(|v| v.as_str());
+                // Saturation keeps the token display usable, but contradictory counts
+                // cannot support a price.
+                let invalid_cache = input
+                    .zip(cached)
+                    .is_some_and(|(input, cached)| cached > input);
+                let model = self.app_server_cost_model.as_deref().filter(|_| {
+                    thread.is_some() && thread == self.codex_session.as_deref() && !invalid_cache
+                });
+                vec![self.cost_event(input, cached, output, Some(TokenScope::RunningTotal), model)]
+            }
+            "turn/plan/updated" => {
+                let steps: Vec<tervin_core::events::PlanStep> = params
+                    .get("plan")
+                    .and_then(|p| p.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s.get("step").and_then(|v| v.as_str()))
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| tervin_core::events::PlanStep {
+                        description: s.trim().to_string(),
+                        touches: Vec::new(),
+                    })
+                    .collect();
+                if steps.is_empty() {
+                    return Vec::new();
+                }
+                vec![self.event(
+                    format!("Plan, {} steps", steps.len()),
+                    EventPayload::PlanProposed {
+                        steps,
+                        raw_text: None,
+                    },
+                )]
+            }
+            // Reported from the `thread/start` answer instead, which every launch waits on.
+            // The session reads the resolution notice itself: it knows which requests are open.
+            "thread/started" | "serverRequest/resolved" => Vec::new(),
+            "thread/status/changed" => {
+                // Read from Codex's source and not yet from a live turn, so the flags are
+                // taken from either nesting the `active` variant could serialise as.
+                let waiting = params
+                    .get("status")
+                    .and_then(|s| {
+                        s.get("activeFlags")
+                            .or_else(|| s.pointer("/active/activeFlags"))
+                    })
+                    .and_then(|f| f.as_array())
+                    .is_some_and(|flags| {
+                        flags.iter().any(|f| {
+                            matches!(f.as_str(), Some("waitingOnApproval" | "waitingOnUserInput"))
+                        })
+                    });
+                if !waiting {
+                    // Idle and plain active are what the turn notices already say.
+                    return Vec::new();
+                }
+                vec![self.event(
+                    "Codex is waiting for an answer".to_string(),
+                    EventPayload::ThreadState {
+                        state: ThreadState::WaitingForPermission,
+                    },
+                )]
+            }
+            "hook/started" | "hook/completed" => self.hook(method, params),
+            "item/autoApprovalReview/completed" => self.auto_review(method, params),
+            "model/rerouted" => {
+                let thread = params.get("threadId").and_then(|v| v.as_str());
+                if self.codex_session.is_none()
+                    || thread.is_none()
+                    || thread == self.codex_session.as_deref()
+                {
+                    self.app_server_cost_model = None;
+                }
+                let Some((from, to)) = reroute(params) else {
+                    self.unrecognised += 1;
+                    return vec![self.unclassified(method, &raw())];
+                };
+                let why = params
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Codex gave no reason");
+                let message = format!("Codex switched this turn from {from} to {to} ({why}).");
+                vec![self.event(
+                    first_line(&message, 120),
+                    EventPayload::DiagnosticDetected {
+                        diagnostic_id: tervin_core::DiagnosticId::new(),
+                        severity: Severity::Warning,
+                        message,
+                        path: None,
+                        line: None,
+                        source: Some("codex".to_string()),
+                    },
+                )]
+            }
+            // Known and not drawn, each for a reason: a delta is the text the completed item
+            // carries whole; the account, rate-limit, remote-control and MCP start-up notices
+            // are about the user's Codex installation, not about this Thread's work. Observed
+            // on codex-cli 0.163.0, where they were 78 rows of noise in one turn.
+            "item/agentMessage/delta"
+            | "item/reasoning/textDelta"
+            | "item/reasoning/summaryTextDelta"
+            | "item/reasoning/summaryPartAdded"
+            | "item/plan/delta"
+            | "account/updated"
+            | "account/rateLimits/updated"
+            | "remoteControl/status/changed"
+            | "mcpServer/startupStatus/updated" => Vec::new(),
+            "warning" => {
+                let message = params
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Codex reported a warning and gave no message.")
+                    .to_string();
+                vec![self.event(
+                    first_line(&message, 120),
+                    EventPayload::DiagnosticDetected {
+                        diagnostic_id: tervin_core::DiagnosticId::new(),
+                        severity: Severity::Warning,
+                        message: clamp(&message),
+                        path: None,
+                        line: None,
+                        source: Some("codex".to_string()),
+                    },
+                )]
+            }
+            "thread/closed" => vec![self.event(
+                "Codex closed the thread".to_string(),
+                EventPayload::ThreadState {
+                    state: ThreadState::Disconnected,
+                },
+            )],
+            "error" => {
+                let message = params
+                    .pointer("/error/message")
+                    .or_else(|| params.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Codex reported an error and gave no message.")
+                    .to_string();
+                vec![self.event(
+                    first_line(&message, 120),
+                    EventPayload::DiagnosticDetected {
+                        diagnostic_id: tervin_core::DiagnosticId::new(),
+                        severity: Severity::Error,
+                        message: clamp(&message),
+                        path: None,
+                        line: None,
+                        source: Some("codex".to_string()),
+                    },
+                )]
+            }
+            "turn/started" => vec![self.event(
+                "Working".to_string(),
+                EventPayload::ThreadState {
+                    state: ThreadState::Understanding,
+                },
+            )],
+            "turn/completed" => {
+                let turn = params.get("turn");
+                let status = turn.and_then(|t| t.get("status")).and_then(|v| v.as_str());
+                let duration_ms = turn
+                    .and_then(|t| t.get("durationMs"))
+                    .and_then(|v| v.as_u64());
+                match status {
+                    Some("failed") => {
+                        let reason = turn
+                            .and_then(|t| t.pointer("/error/message"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("The turn failed and the runtime gave no reason.")
+                            .to_string();
+                        vec![self.event(
+                            format!("Failed: {}", first_line(&reason, 120)),
+                            EventPayload::ThreadFailed {
+                                reason,
+                                recoverable: None,
+                            },
+                        )]
+                    }
+                    _ => vec![self.event(
+                        if status == Some("interrupted") {
+                            "Turn interrupted".to_string()
+                        } else {
+                            "Turn finished".to_string()
+                        },
+                        EventPayload::ThreadCompleted {
+                            result: None,
+                            duration_ms,
+                            cost: None,
+                        },
+                    )],
+                }
+            }
+            _ => {
+                self.unrecognised += 1;
+                vec![self.unclassified(method, &raw())]
+            }
+        }
+    }
+
+    /// One of Codex's own hook runs, kept for the session's metadata.
+    ///
+    /// A blocked run is a refusal, and it is credited to Codex: the hook came from the
+    /// user's Codex configuration and Tervin neither installed nor ran it.
+    fn hook(&mut self, method: &str, params: &serde_json::Value) -> Vec<TervinEvent> {
+        let run = params.get("run");
+        let text = |key: &str| {
+            run.and_then(|r| r.get(key))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(String::from)
+        };
+        let Some(event) = text("eventName") else {
+            self.unrecognised += 1;
+            return vec![self.unclassified(method, &params.to_string())];
+        };
+        let outcome = text("status").unwrap_or_else(|| "not reported".to_string());
+        let message = text("statusMessage");
+        let record = crate::runtime::HookRun {
+            name: event.clone(),
+            event: event.clone(),
+            // Codex reports a status and no exit code. These are the codes a hook
+            // conventionally exits with for that status; `outcome` is what Codex said.
+            exit_code: match outcome.as_str() {
+                "blocked" => 2,
+                "failed" => 1,
+                _ => 0,
+            },
+            outcome: outcome.clone(),
+            message: message.clone(),
+            is_tervin: false,
+        };
+        let id = text("id");
+        match self
+            .hook_runs
+            .iter_mut()
+            .find(|(known, _)| id.is_some() && *known == id)
+        {
+            Some((_, known)) => *known = record,
+            None => self.hook_runs.push((id, record)),
+        }
+        let excess = self.hook_runs.len().saturating_sub(MAX_HOOK_RUNS);
+        self.hook_runs.drain(..excess);
+
+        if outcome != "blocked" {
+            return Vec::new();
+        }
+        let from = text("sourcePath")
+            .map(|p| format!(" from {p}"))
+            .unwrap_or_default();
+        let said = message.map(|m| format!(": {m}")).unwrap_or_default();
+        vec![self.event(
+            format!("Blocked by Codex hook {event}"),
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action: format!("Codex hook {event}"),
+                authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                role: None,
+                reason: Some(format!(
+                    "Blocked by the hook Codex ran for {event}{from}{said}. It is a hook in Codex's own configuration, not Tervin's."
+                )),
+            },
+        )]
+    }
+
+    /// Codex's own auto-review deciding an action, credited to Codex: Tervin was not asked.
+    ///
+    /// Only `approved` and `denied` are decisions. A review that timed out or was aborted
+    /// says nothing about what Codex did next, and an action of a type the schema did not
+    /// list cannot be described, so both are kept whole rather than guessed at.
+    fn auto_review(&mut self, method: &str, params: &serde_json::Value) -> Vec<TervinEvent> {
+        let action = params.get("action");
+        let text = |key: &str| action.and_then(|a| a.get(key)).and_then(|v| v.as_str());
+        let list = |key: &str| {
+            action
+                .and_then(|a| a.get(key))
+                .and_then(|v| v.as_array())
+                .map(|items| items.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>())
+                .filter(|items| !items.is_empty())
+        };
+        let described = match text("type") {
+            Some("command") => text("command").map(String::from),
+            // The program, then its argv: `argv[0]` is only the name the program is told it
+            // was called by, and an execve of /bin/rm can say `echo` there.
+            Some("execve") => text("program")
+                .filter(|p| !p.trim().is_empty())
+                .zip(list("argv"))
+                .map(|(program, argv)| {
+                    format!(
+                        "{} with argv {}",
+                        shell_words::quote(program),
+                        shell_words::join(argv)
+                    )
+                }),
+            Some("writeStdin") => Some("input to a running terminal".to_string()),
+            Some("applyPatch") => list("files").map(|f| format!("a change to {}", f.join(", "))),
+            Some("networkAccess") => text("target").map(|t| format!("network access to {t}")),
+            Some("mcpToolCall") => text("toolName")
+                .zip(text("server"))
+                .map(|(tool, server)| format!("MCP tool {tool} on {server}")),
+            Some("requestPermissions") => Some("wider permissions".to_string()),
+            _ => None,
+        }
+        .filter(|d| !d.trim().is_empty());
+        let allowed = match params.pointer("/review/status").and_then(|v| v.as_str()) {
+            Some("approved") => Some(true),
+            Some("denied") => Some(false),
+            _ => None,
+        };
+        let (Some(action), Some(allowed)) = (described, allowed) else {
+            self.unrecognised += 1;
+            return vec![self.unclassified(method, &params.to_string())];
+        };
+        let authority = tervin_core::events::DecisionAuthority::ProviderNative;
+        if allowed {
+            return vec![self.event(
+                format!(
+                    "Allowed by Codex's auto-review: {}",
+                    first_line(&action, 120)
+                ),
+                EventPayload::PermissionGranted {
+                    request_id: None,
+                    action,
+                    authority,
+                    scope: "decided by Codex's auto-review".to_string(),
+                },
+            )];
+        }
+        let rationale = params
+            .pointer("/review/rationale")
+            .and_then(|v| v.as_str())
+            .filter(|r| !r.trim().is_empty())
+            .map(|r| format!(": {r}"))
+            .unwrap_or_else(|| ", which gave no rationale.".to_string());
+        vec![self.event(
+            format!(
+                "Declined by Codex's auto-review: {}",
+                first_line(&action, 120)
+            ),
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action,
+                authority,
+                role: None,
+                reason: Some(format!(
+                    "Decided by Codex's auto-review, not by Tervin{rationale}"
+                )),
+            },
+        )]
     }
 
     /// One thread item.
@@ -307,14 +808,30 @@ impl CodexNormalizer {
             )],
 
             Item::CommandExecution {
+                id,
+                source,
                 command,
                 cwd,
                 status,
                 exit_code,
                 duration_ms,
                 aggregated_output,
-                ..
             } => {
+                let call_id =
+                    Some(id)
+                        .filter(|id| !id.is_empty())
+                        .map(|id| match &self.call_scope {
+                            Some(scope) => format!("{scope}:{id}"),
+                            None => id,
+                        });
+                // The command may run somewhere other than where the Thread started. Taken
+                // before its own events are built, because a Block takes its directory from
+                // the start event (#243), and kept for every later event.
+                if let Some(cwd) = cwd {
+                    if !cwd.trim().is_empty() {
+                        self.cwd = cwd;
+                    }
+                }
                 let mut out = Vec::new();
                 if !completed {
                     out.push(self.event(
@@ -322,15 +839,12 @@ impl CodexNormalizer {
                         EventPayload::CommandStarted {
                             command: command.clone(),
                             block_id: None,
+                            allowed: false,
+                            call_id,
+                            // The person's own command in Codex's session is theirs (#307).
+                            by_person: source.as_deref() == Some("userShell"),
                         },
                     ));
-                    // The command may run somewhere other than where the Thread started,
-                    // and every later event should read as coming from there.
-                    if let Some(cwd) = cwd {
-                        if !cwd.trim().is_empty() {
-                            self.cwd = cwd;
-                        }
-                    }
                     return out;
                 }
 
@@ -344,6 +858,7 @@ impl CodexNormalizer {
                                 stream: OutputStream::Stdout,
                                 excerpt: clamp(output),
                                 block_id: None,
+                                call_id: call_id.clone(),
                             },
                         ));
                     }
@@ -361,6 +876,7 @@ impl CodexNormalizer {
                             // Tervin. Saying otherwise would credit a gate that never
                             // fired, which is the exact claim Tervin must not make.
                             authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                            role: None,
                             reason: Some("Codex declined to run it.".to_string()),
                         },
                     ));
@@ -387,13 +903,46 @@ impl CodexNormalizer {
                         }
                     ),
                     EventPayload::CommandCompleted {
-                        command,
+                        command: command.clone(),
                         exit_code: code,
                         duration_ms: duration_ms.unwrap_or(0),
                         exit_code_reported: reported,
+                        exit_observed: false,
                         block_id: None,
+                        call_id,
+                        refused: false,
                     },
                 ));
+
+                // Counted here, from the whole aggregated output, because this is the only
+                // place that holds it: the output event above is clamped to `MAX_TEXT`, and the
+                // deltas before it are trimmed chunks that do not add up to what was printed.
+                // Right after its completion, which is how a handoff packet pairs the two.
+                let tests = aggregated_output
+                    .as_deref()
+                    .and_then(|output| block_engine::parse::extract(output, &self.cwd).tests);
+                if let Some(t) = tests {
+                    let outcome = if t.failed > 0 || status == CommandStatus::Failed {
+                        TestOutcome::Failed
+                    } else {
+                        TestOutcome::Passed
+                    };
+                    out.push(self.event(
+                        match outcome {
+                            TestOutcome::Passed => format!("Tests passed ({})", t.passed),
+                            _ => format!("Tests failed ({} failing)", t.failed),
+                        },
+                        EventPayload::TestCompleted {
+                            suite: command,
+                            outcome,
+                            passed: t.passed,
+                            failed: t.failed,
+                            skipped: t.skipped,
+                            duration_ms,
+                            block_id: None,
+                        },
+                    ));
+                }
                 out
             }
 
@@ -420,17 +969,34 @@ impl CodexNormalizer {
                 server,
                 tool,
                 status,
-                ..
-            } if completed => vec![self.event(
-                format!("{server}/{tool}"),
-                EventPayload::ToolCompleted {
-                    tool_use_id: String::new(),
-                    tool_name: format!("{server}/{tool}"),
-                    is_error: status == CommandStatus::Failed,
-                    output_summary: String::new(),
-                    duration_ms: None,
-                },
-            )],
+                result,
+            } if completed => {
+                let name = format!("{server}/{tool}");
+                let is_error = status == CommandStatus::Failed;
+                // Only what Proofmesh's own server answered is read (#344); any other call's
+                // answer stays unsaid, as it was.
+                let text: String = result
+                    .as_ref()
+                    .and_then(|r| r["content"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|block| block["text"].as_str())
+                    .collect();
+                // Only a call Codex says completed answered anything (a declined one never ran).
+                let output_summary =
+                    crate::mcp::proofmesh_summary(&name, status != CommandStatus::Completed, &text)
+                        .unwrap_or_default();
+                vec![self.event(
+                    name.clone(),
+                    EventPayload::ToolCompleted {
+                        tool_use_id: String::new(),
+                        tool_name: name,
+                        is_error,
+                        output_summary,
+                        duration_ms: None,
+                    },
+                )]
+            }
 
             Item::WebSearch { query, .. } if completed => vec![self.event(
                 format!("Searched the web: {}", first_line(&query, 90)),
@@ -477,13 +1043,28 @@ impl CodexNormalizer {
     }
 
     /// Kept rather than dropped, and shown as unrecognised rather than guessed at.
-    fn unclassified(&self, kind: &str, raw: &str) -> TervinEvent {
-        self.event(
+    fn unclassified(&mut self, kind: &str, raw: &str) -> TervinEvent {
+        let event = self.event(
             format!("Unrecognised from codex: {kind}"),
             EventPayload::RuntimeUnclassified {
                 source_type: format!("codex/{kind} · {}", first_line(raw, 200)),
             },
-        )
+        );
+        // The row shows an excerpt; the pointer is to all of it, so what Codex actually
+        // sent can still be read when the excerpt is not enough to say what it was.
+        let Some(raws) = self.raws.as_mut() else {
+            return event;
+        };
+        self.raw_seq += 1;
+        let pointer = format!("{}#codex-{}", self.tervin_thread, self.raw_seq);
+        raws.push((pointer.clone(), raw.to_string()));
+        event.with_raw(tervin_core::events::RawRef {
+            kind: "codex/app-server".to_string(),
+            pointer,
+            byte_len: raw.len(),
+            // Stored as Codex sent it; redaction is the export's job.
+            redacted: false,
+        })
     }
 }
 
@@ -567,6 +1148,12 @@ enum Item {
     },
     #[serde(rename = "commandExecution", alias = "command_execution")]
     CommandExecution {
+        /// The item's id, which the app server's approval request names as `itemId`.
+        #[serde(default)]
+        id: String,
+        /// Who started it: `agent`, or `userShell` for the person's own command.
+        #[serde(default)]
+        source: Option<String>,
         #[serde(default)]
         command: String,
         #[serde(default)]
@@ -593,6 +1180,9 @@ enum Item {
         tool: String,
         #[serde(default)]
         status: CommandStatus,
+        /// The server's answer: `content` blocks, as MCP sends them.
+        #[serde(default)]
+        result: Option<serde_json::Value>,
     },
     #[serde(rename = "webSearch", alias = "web_search")]
     WebSearch {
@@ -628,8 +1218,26 @@ enum CommandStatus {
 struct Change {
     #[serde(default)]
     path: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "change_kind")]
     kind: ChangeKind,
+}
+
+/// `exec` writes a change's kind as a string; the app-server writes it as an object
+/// tagged by `type` (`{"type":"add"}`). Both are read, because a kind that fails to parse
+/// would lose the whole item and with it the file.
+fn change_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ChangeKind, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Repr {
+        Name(ChangeKind),
+        Tagged {
+            #[serde(rename = "type")]
+            kind: ChangeKind,
+        },
+    }
+    Ok(match Repr::deserialize(d)? {
+        Repr::Name(kind) | Repr::Tagged { kind } => kind,
+    })
 }
 
 #[derive(Debug, Deserialize, Default, Clone, Copy)]
@@ -653,6 +1261,19 @@ impl From<ChangeKind> for FileChangeKind {
             ChangeKind::Update | ChangeKind::Other => Self::Modified,
         }
     }
+}
+
+/// The model a `model/rerouted` notice left and the one it moved to, each named and not
+/// blank. The session's model and the timeline both read the notice through this, so one
+/// cannot take a notice the other kept as unclassified.
+pub(crate) fn reroute(params: &serde_json::Value) -> Option<(&str, &str)> {
+    let model = |key: &str| {
+        params
+            .get(key)
+            .and_then(|v| v.as_str())
+            .filter(|m| !m.trim().is_empty())
+    };
+    Some((model("fromModel")?, model("toModel")?))
 }
 
 fn first_line(text: &str, max: usize) -> String {
@@ -700,6 +1321,52 @@ mod tests {
             "/proj",
             Some("proj".to_string()),
         )
+    }
+
+    fn started_call(events: &[TervinEvent]) -> (Option<String>, bool) {
+        events
+            .iter()
+            .find_map(|e| match &e.payload {
+                EventPayload::CommandStarted {
+                    call_id, by_person, ..
+                } => Some((call_id.clone(), *by_person)),
+                _ => None,
+            })
+            .expect("no command started")
+    }
+
+    #[test]
+    fn an_exec_items_id_names_one_command_however_many_turns_count_from_item_0() {
+        // #303, review round 1: each `codex exec` process counts from `item_0`, so the
+        // second turn's command became the first's Block and lost its Run.
+        let mut n = normalizer();
+        let item = |command: &str| {
+            format!(
+                r#"{{"type":"item.started","item":{{"id":"item_0","type":"command_execution","command":"{command}","status":"in_progress"}}}}"#
+            )
+        };
+        n.line(REAL_THREAD_STARTED);
+        n.line(REAL_TURN_STARTED);
+        let first = started_call(&n.line(&item("cargo check"))).0;
+        n.line(REAL_THREAD_STARTED);
+        n.line(REAL_TURN_STARTED);
+        let second = started_call(&n.line(&item("cargo test"))).0;
+        assert!(first.is_some() && second.is_some());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn the_persons_own_command_in_codexs_session_is_theirs() {
+        // #303, review round 1: `source: userShell` was discarded and the Run named Codex.
+        let mut n = normalizer();
+        let item = |source: &str| {
+            serde_json::json!({"item": {"id": "c1", "type": "commandExecution", "source": source,
+                "command": "git status", "cwd": "/proj", "status": "inProgress"}})
+        };
+        let person = n.app_server_notification("item/started", &item("userShell"));
+        assert_eq!(started_call(&person), (Some("c1".to_string()), true));
+        let agent = n.app_server_notification("item/started", &item("agent"));
+        assert_eq!(started_call(&agent), (Some("c1".to_string()), false));
     }
 
     #[test]
@@ -889,6 +1556,42 @@ mod tests {
     }
 
     #[test]
+    fn a_codex_run_reports_its_tests_from_the_whole_output() {
+        // The summary sits past the clamp of the output event, as it does in any long cargo run:
+        // only the whole aggregated output can be counted, and it is counted once.
+        let mut n = normalizer();
+        n.line(r#"{"type":"item.started","item":{"id":"c1","type":"commandExecution","command":"cargo test","cwd":"/proj","status":"inProgress"}}"#);
+        let delta = serde_json::json!({"itemId": "c1", "delta": "test result: ok. 3 passed; 0 failed; 0 ignored\n"});
+        n.app_server_notification("item/commandExecution/outputDelta", &delta);
+        let mut whole = "test a ... ok\n".repeat(MAX_TEXT / 10);
+        whole.push_str("test result: ok. 3 passed; 0 failed; 0 ignored\n");
+        whole.push_str("test result: FAILED. 4 passed; 1 failed; 2 ignored\n");
+        let done = serde_json::json!({"type": "item.completed", "item": {
+            "id": "c1", "type": "commandExecution", "command": "cargo test", "cwd": "/proj",
+            "status": "failed", "exitCode": 101, "aggregatedOutput": whole}});
+        let events = n.line(&done.to_string());
+        assert_eq!(
+            kinds(&events),
+            vec!["command.output", "command.completed", "test.completed"]
+        );
+        match &events[2].payload {
+            EventPayload::TestCompleted {
+                suite,
+                passed,
+                failed,
+                skipped,
+                outcome,
+                ..
+            } => {
+                assert_eq!(suite, "cargo test");
+                assert_eq!((*passed, *failed, *skipped), (7, 1, 2));
+                assert_eq!(*outcome, TestOutcome::Failed);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
     fn a_command_with_no_exit_code_keeps_the_outcome_and_admits_the_gap() {
         // `exitCode` is nullable in Codex's own schema. Inventing 1 would put a number in
         // the Block that nothing reported.
@@ -955,6 +1658,261 @@ mod tests {
     }
 
     #[test]
+    fn an_app_server_file_change_with_a_tagged_kind_reaches_review() {
+        // codex-cli 0.163.0's schema: `kind` is `{"type": "add"}`, not `"add"`. Read as a
+        // string it would fail, and the item, and the file, would be lost.
+        let mut n = normalizer();
+        let params: serde_json::Value = serde_json::from_str(
+            r#"{"threadId":"t","turnId":"u","item":{"id":"f1","type":"fileChange","status":"completed","changes":[{"path":"/proj/a.rs","kind":{"type":"update","move_path":null},"diff":""},{"path":"/proj/b.rs","kind":{"type":"add"},"diff":""},{"path":"/proj/c.rs","kind":{"type":"delete"},"diff":""}]}}"#,
+        )
+        .unwrap();
+        let events = n.app_server_notification("item/completed", &params);
+        let kinds: Vec<FileChangeKind> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::FileChanged { change } => Some(change.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                FileChangeKind::Modified,
+                FileChangeKind::Created,
+                FileChangeKind::Deleted
+            ]
+        );
+        assert_eq!(n.unrecognised(), 0);
+    }
+
+    #[test]
+    fn an_app_server_item_maps_through_the_same_item_vocabulary() {
+        let mut exec = normalizer();
+        let mut app = normalizer();
+        for item in [
+            r#"{"id":"m","type":"agentMessage","text":"Done."}"#,
+            r#"{"id":"c","type":"commandExecution","command":"cargo test","cwd":"/proj","status":"completed","exitCode":0,"durationMs":12,"aggregatedOutput":"ok"}"#,
+        ] {
+            let via_exec = exec.line(&format!(r#"{{"type":"item.completed","item":{item}}}"#));
+            let params: serde_json::Value =
+                serde_json::from_str(&format!(r#"{{"item":{item}}}"#)).unwrap();
+            let via_app = app.app_server_notification("item/completed", &params);
+            assert_eq!(kinds(&via_exec), kinds(&via_app), "{item}");
+            assert!(!via_app.is_empty());
+        }
+    }
+
+    #[test]
+    fn codex_waiting_on_an_answer_is_waiting_and_any_other_status_is_not_a_row() {
+        let mut n = normalizer();
+        for status in [
+            serde_json::json!({"type": "active", "activeFlags": ["waitingOnApproval"]}),
+            serde_json::json!({"active": {"activeFlags": ["waitingOnUserInput"]}}),
+        ] {
+            let events = n.app_server_notification(
+                "thread/status/changed",
+                &serde_json::json!({"threadId": "t", "status": status}),
+            );
+            assert!(
+                matches!(
+                    events.as_slice(),
+                    [TervinEvent {
+                        payload: EventPayload::ThreadState {
+                            state: ThreadState::WaitingForPermission
+                        },
+                        ..
+                    }]
+                ),
+                "{status}"
+            );
+        }
+        for status in [
+            serde_json::json!({"type": "idle"}),
+            serde_json::json!({"type": "active", "activeFlags": []}),
+        ] {
+            let events = n.app_server_notification(
+                "thread/status/changed",
+                &serde_json::json!({"threadId": "t", "status": status}),
+            );
+            assert!(events.is_empty(), "{status}");
+        }
+        assert_eq!(n.unrecognised(), 0);
+    }
+
+    #[test]
+    fn a_codex_hook_run_is_one_row_that_its_completion_replaces() {
+        let mut n = normalizer();
+        let run = |status: &str| {
+            serde_json::json!({"threadId": "t", "run": {
+                "id": "h1", "eventName": "PreToolUse", "status": status,
+                "sourcePath": "/home/u/.codex/hooks.json", "statusMessage": "no rm here"}})
+        };
+        assert!(n
+            .app_server_notification("hook/started", &run("running"))
+            .is_empty());
+        assert_eq!(n.hook_runs()[0].outcome, "running");
+
+        let events = n.app_server_notification("hook/completed", &run("blocked"));
+        let runs = n.hook_runs();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0].event, "PreToolUse");
+        assert_eq!(runs[0].outcome, "blocked");
+        assert!(!runs[0].is_tervin, "Tervin installs no hook on Codex");
+        match &events[0].payload {
+            EventPayload::PermissionDenied {
+                authority, reason, ..
+            } => {
+                assert_eq!(
+                    *authority,
+                    tervin_core::events::DecisionAuthority::ProviderNative
+                );
+                let reason = reason.as_deref().unwrap();
+                assert!(reason.contains("PreToolUse"), "{reason}");
+                assert!(reason.contains("/home/u/.codex/hooks.json"), "{reason}");
+                assert!(reason.contains("no rm here"), "{reason}");
+            }
+            other => panic!("a blocking hook is a refusal: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_hook_notice_that_names_no_event_is_kept_rather_than_guessed_at() {
+        let mut n = normalizer();
+        let events =
+            n.app_server_notification("hook/completed", &serde_json::json!({"run": {"id": "h"}}));
+        assert_eq!(kinds(&events), vec!["runtime.unclassified"]);
+        assert!(n.hook_runs().is_empty());
+        assert_eq!(n.unrecognised(), 1);
+    }
+
+    #[test]
+    fn command_output_deltas_are_command_output() {
+        let mut n = normalizer();
+        let params = serde_json::json!({"threadId":"t","turnId":"u","itemId":"c","delta":"running 3 tests\n"});
+        let events = n.app_server_notification("item/commandExecution/outputDelta", &params);
+        assert_eq!(kinds(&events), vec!["command.output"]);
+    }
+
+    #[test]
+    fn token_usage_is_tokens_and_never_money() {
+        let mut n = normalizer();
+        let params = serde_json::json!({"threadId":"t","turnId":"u","tokenUsage":{
+            "last":{"inputTokens":10,"cachedInputTokens":0,"outputTokens":5,"reasoningOutputTokens":0,"totalTokens":15},
+            "total":{"inputTokens":120,"cachedInputTokens":100,"outputTokens":30,"reasoningOutputTokens":4,"totalTokens":150}}});
+        let events = n.app_server_notification("thread/tokenUsage/updated", &params);
+        assert_eq!(n.tokens, Some(150));
+        match &events[..] {
+            [e] => match &e.payload {
+                EventPayload::CostUpdated { snapshot } => {
+                    // The running total, with the cached prefix taken out of input.
+                    assert_eq!(snapshot.token_scope, Some(TokenScope::RunningTotal));
+                    assert_eq!(snapshot.model, None);
+                    assert_eq!(snapshot.input_tokens, Some(20));
+                    assert_eq!(snapshot.cache_read_tokens, Some(100));
+                    assert_eq!(snapshot.output_tokens, Some(30));
+                    assert_eq!(snapshot.total_cost_usd, None);
+                }
+                other => panic!("expected cost.updated, got {other:?}"),
+            },
+            other => panic!("expected one event, got {other:?}"),
+        }
+        let empty = serde_json::json!({"threadId":"t","turnId":"u","tokenUsage":{}});
+        assert!(n
+            .app_server_notification("thread/tokenUsage/updated", &empty)
+            .is_empty());
+    }
+
+    #[test]
+    fn a_rerouted_thread_cannot_attribute_any_later_total_to_one_model() {
+        let mut n = normalizer().with_app_server_cost_model(Some("gpt-5.4".into()));
+        n.app_server_thread("t");
+        let usage = serde_json::json!({"threadId":"t","tokenUsage":{
+            "total":{"inputTokens":120,"cachedInputTokens":100,"outputTokens":30}}});
+        let model = |n: &mut CodexNormalizer| {
+            let events = n.app_server_notification("thread/tokenUsage/updated", &usage);
+            let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
+                panic!("expected a cost report");
+            };
+            snapshot.model.clone()
+        };
+
+        assert_eq!(model(&mut n).as_deref(), Some("gpt-5.4"));
+        n.app_server_notification(
+            "model/rerouted",
+            &serde_json::json!({"threadId":"other","fromModel":"gpt-5.4","toModel":"gpt-5-mini"}),
+        );
+        assert_eq!(model(&mut n).as_deref(), Some("gpt-5.4"));
+        n.app_server_notification(
+            "model/rerouted",
+            &serde_json::json!({"threadId":"t","fromModel":"gpt-5.4","toModel":"gpt-5-mini"}),
+        );
+        assert_eq!(model(&mut n), None);
+        n.app_server_notification(
+            "model/rerouted",
+            &serde_json::json!({"threadId":"t","fromModel":"gpt-5-mini","toModel":"gpt-5.4"}),
+        );
+        assert_eq!(model(&mut n), None);
+    }
+
+    #[test]
+    fn turn_plan_updates_are_the_plan() {
+        let mut n = normalizer();
+        let params = serde_json::json!({"threadId":"t","turnId":"u","plan":[
+            {"step":"Read the parser","status":"completed"},{"step":"Add a test","status":"pending"}]});
+        let events = n.app_server_notification("turn/plan/updated", &params);
+        assert_eq!(kinds(&events), vec!["plan.proposed"]);
+    }
+
+    #[test]
+    fn a_failed_turn_is_a_failure_and_an_interrupted_one_is_not() {
+        let mut n = normalizer();
+        let failed = serde_json::json!({"threadId":"t","turn":{"id":"u","status":"failed","error":{"message":"quota"},"items":[]}});
+        let events = n.app_server_notification("turn/completed", &failed);
+        assert_eq!(kinds(&events), vec!["thread.failed"]);
+        let interrupted =
+            serde_json::json!({"threadId":"t","turn":{"id":"u","status":"interrupted","items":[]}});
+        let events = n.app_server_notification("turn/completed", &interrupted);
+        assert_eq!(kinds(&events), vec!["thread.completed"]);
+    }
+
+    #[test]
+    fn codexs_installation_notices_and_the_echoed_prompt_are_not_timeline_rows() {
+        let mut n = normalizer();
+        for method in [
+            "item/agentMessage/delta",
+            "account/rateLimits/updated",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+        ] {
+            assert!(
+                n.app_server_notification(method, &serde_json::json!({}))
+                    .is_empty(),
+                "{method}"
+            );
+        }
+        let echo = serde_json::json!({"item": {"id": "u1", "type": "userMessage", "content": []}});
+        assert!(n
+            .app_server_notification("item/completed", &echo)
+            .is_empty());
+        let warning = serde_json::json!({"message": "skill failed to load"});
+        assert_eq!(
+            kinds(&n.app_server_notification("warning", &warning)),
+            vec!["diagnostic.detected"]
+        );
+        assert_eq!(n.unrecognised(), 0, "none of these is unknown");
+    }
+
+    #[test]
+    fn an_unparseable_item_or_unknown_notification_is_unclassified_and_counted() {
+        let mut n = normalizer();
+        let unknown = n.app_server_notification("thread/somethingNew", &serde_json::json!({}));
+        assert_eq!(kinds(&unknown), vec!["runtime.unclassified"]);
+        let no_item = n.app_server_notification("item/completed", &serde_json::json!({}));
+        assert_eq!(kinds(&no_item), vec!["runtime.unclassified"]);
+        assert_eq!(n.unrecognised(), 2);
+    }
+
+    #[test]
     fn a_file_change_reaches_review() {
         let mut n = normalizer();
         let line = r#"{"type":"item.completed","item":{"id":"f1","type":"fileChange","status":"completed","changes":[{"path":"/proj/src/main.rs","kind":"update"},{"path":"/proj/new.rs","kind":"add"},{"path":"/proj/old.rs","kind":"delete"}]}}"#;
@@ -1004,6 +1962,8 @@ mod tests {
         assert_eq!(kinds(&events), vec!["cost.updated", "thread.completed"]);
         match &events[0].payload {
             EventPayload::CostUpdated { snapshot } => {
+                assert_eq!(snapshot.token_scope, None);
+                assert_eq!(snapshot.model, None);
                 assert_eq!(snapshot.input_tokens, Some(300));
                 assert_eq!(snapshot.cache_read_tokens, Some(900));
                 // Codex reports tokens, never money.
@@ -1093,5 +2053,41 @@ mod tests {
         let events = n.line(REAL_THREAD_STARTED);
         assert_eq!(events[0].project.as_deref(), Some("proj"));
         assert_eq!(events[0].cwd.as_deref(), Some("/proj"));
+    }
+
+    #[test]
+    fn a_proofmesh_claim_codex_checked_carries_its_verdict() {
+        let said = r#"{\"tool\":\"verify_claim\",\"data\":{\"verdict\":\"refuted\"}}"#;
+        let summary = |server: &str, status: &str| {
+            let item = format!(
+                r#"{{"id":"m1","type":"mcpToolCall","server":"{server}","tool":"verify_claim","status":"{status}","arguments":{{}},"result":{{"content":[{{"type":"text","text":"{said}"}}]}}}}"#
+            );
+            let mut exec = normalizer();
+            let mut app = normalizer();
+            let via_exec = exec.line(&format!(r#"{{"type":"item.completed","item":{item}}}"#));
+            let params: serde_json::Value =
+                serde_json::from_str(&format!(r#"{{"item":{item}}}"#)).unwrap();
+            let via_app = app.app_server_notification("item/completed", &params);
+            let read = |events: Vec<TervinEvent>| {
+                events.into_iter().find_map(|e| match e.payload {
+                    EventPayload::ToolCompleted { output_summary, .. } => Some(output_summary),
+                    _ => None,
+                })
+            };
+            let (exec, app) = (read(via_exec), read(via_app));
+            assert_eq!(exec, app);
+            exec.unwrap()
+        };
+        assert_eq!(
+            summary("proofmesh", "completed"),
+            "Proofmesh verdict: refuted"
+        );
+        // Another server's tool of the same name, and a call that failed.
+        assert_ne!(summary("other", "completed"), "Proofmesh verdict: refuted");
+        assert_ne!(summary("proofmesh", "failed"), "Proofmesh verdict: refuted");
+        assert_ne!(
+            summary("proofmesh", "declined"),
+            "Proofmesh verdict: refuted"
+        );
     }
 }

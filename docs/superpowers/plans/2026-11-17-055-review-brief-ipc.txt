@@ -1,0 +1,111 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine: a Tauri host
+(crates/tervin-app) and a React window (ui/src) that reaches the host only through registered
+commands. CLAUDE.md lists the IPC command surface in tervin-app as a surface that needs a plan and
+a review before code. Read CLAUDE.md first (the honesty rule; the consent rule for anything sent to
+a pane or an agent; "A pane may say its session is live only if a supervisor handed that pane
+back"), then docs/AGENTS.md lines 30-80 (Codex resume and fork), specs/027-codex-app-server/spec.md
+US4, specs/055-restore-after-restart/spec.md (D2, G5, US5, FR-008 to FR-010) and plan.md ("5. The
+resume"). This is a design and correctness review before any code is written. Read the code at the
+head of branch spec-055-restore-after-restart (cut from origin/v3-p4-models at d46bfe69); every line
+cited here is its line. Companion briefs cover the schema and the Keychain; take their proposals as
+given.
+
+THE OWNER'S DECISION, 2026-11-17 (not under review): agent Threads resume automatically after a
+restart. Each is relaunched with its own resume id, so the conversation is back and idle. A line
+says that a turn in progress was not continued. Nothing is sent to the agent until the person
+types.
+
+TODAY:
+- A Thread Tervin launched is a child of the window; after any relaunch it is a row read back from
+  the database and marked interrupted (loadRecentThreads, ui/src/lib/store.ts:5571-5639;
+  "did not survive the restart", ui/src/lib/strings.ts:804-806).
+- thread_start (crates/tervin-app/src/commands.rs:4998-) -> launch_thread (:5092-5127) ->
+  start_thread_agent (:5140-5205): mints ThreadId::new() (:5147), places a worktree for that new
+  id (place_thread, :5163-5170), builds LaunchConfig (thread_launch_config, :5208-), then calls
+  runtime.resume(id, config) when request.resume_id is set, else launch (:5188-5191). Then
+  register_launched_thread (:5258-) builds a fresh Thread::new(...) row with the new id, upserts it
+  (:5280-5293), registers the worktree as a confinement grant (:5272-5277), inserts the
+  ThreadRuntime and emits thread://launched.
+- ThreadStartRequest.resume_id exists (ui/src/lib/api.ts:2676); no window code sets it
+  (ui/src/screens.tsx:573 writes null).
+- The Thread row (crates/tervin-core/src/thread.rs:146-174) records agent (runtime_id, model),
+  cwd, worktree, git_branch, resume_id, permission_mode, task_title; no profile id. It is stored as
+  JSON in threads.json, with resume_id denormalised (crates/block-engine/src/store.rs:442-450,
+  :1703-1716).
+- Adapters: Claude Code --resume <id> (crates/agent-runtime/src/claude/mod.rs:464-466,
+  capability Supported :308); Codex thread/resume where the thread ran, thread/fork elsewhere
+  (codex/app_server.rs:674-710, observed on codex-cli 0.169.0 per docs/AGENTS.md:58-65); codex exec
+  mode runs one process per turn (docs/AGENTS.md:75-79); ACP resume only for an agent declaring
+  loadSession (acp/mod.rs:257-260); Muse unobserved and not launchable; a local model Unsupported
+  (local/mod.rs:401-404, :933-938).
+- scrollback_load (commands.rs:8141-8153) answers Option<String>.
+
+PROPOSED:
+1. thread_resume(thread_id: String) -> ThreadStartResponse. On a blocking thread it reads the
+   stored Thread and refuses, each with a sentence the Deck draws: an unknown id; a Thread already
+   live in this window (state.threads has it); no resume_id ("this Thread never reported a session
+   id, so there is nothing to resume"); a runtime whose capabilities().resume is Unsupported (its
+   own reason); a cwd that no longer exists, or a recorded worktree git no longer lists ("its
+   directory is gone; it was not resumed anywhere else"). Then it resolves the profile (point 3),
+   builds the LaunchConfig with the stored ThreadId, the stored cwd, the stored model and
+   permission_mode and prompt: None, calls runtime.resume(resume_id, config), re-registers the
+   stored worktree as the confinement grant, and registers the session through a
+   register_resumed_thread that updates the stored row (state Starting, updated_at) rather than
+   writing Thread::new over it, so created_at, task_title, resume_id, cost and counts are kept.
+   It emits thread://launched as a launch does.
+2. No worktree is placed and no ThreadId is minted on this path. start_thread_agent is split so
+   that the launch and the resume share thread_launch_config and the adapter call, and only the
+   launch runs place_thread.
+3. Thread gains profile_id: Option<String> (serde default), written by register_launched_thread.
+   A Thread from before has none: thread_resume then uses the runtime's current default profile
+   and the response names which profile it resumed with, which the Deck shows. (Alternative:
+   refuse such a Thread. Question 3.)
+4. The window. SessionSnapshot gains threads?: string[], the ids of Threads live in this window
+   (not storedOnly, not observed in a pane) when it was saved. After loadRecentThreads, the window
+   calls thread_resume for each id in the snapshot's list, one at a time, and nothing else: a Thread
+   cut off by an earlier restart, or finished, is not relaunched. Each row reads "resuming" until
+   its answer; a refusal leaves the row interrupted with the refusal's sentence. A Thread that was
+   mid-turn (interruptedByRestart.wasDoing not idle) gets a line on its timeline: "A turn in
+   progress when Tervin closed was not continued; it was {doing}. Nothing has been sent since."
+5. scrollback_load(pane_key, program) answers { body: Option<String>, saved_at: Option<String>,
+   unreadable: Option<String> }, where unreadable is the keychain brief's sentence for a row that
+   exists and could not be opened. The pane's restore line then names the row's own saved time.
+6. The boot time. A new field, booted_at (RFC 3339, from sysctl kern.boottime), on the answer the
+   window already reads at startup about who owns its panes, so a pane can say "after this Mac
+   restarted at HH:MM" when booted_at is later than the snapshot's savedAt and "after Tervin
+   restarted" otherwise. If no existing startup read is the right home, a one-field command.
+
+QUESTIONS:
+1. Does any adapter send anything to the agent's model when started with resume and prompt: None?
+   In particular: Claude Code started with --resume and stream-json input and no first message;
+   Codex app-server thread/resume with no turn/start; ACP session/load. Name the line that would
+   send, if one does.
+2. Point 1 resumes in the stored cwd. For a Codex Thread whose stored cwd is a worktree, is that
+   the directory thread/read reports, so that it is a thread/resume and not a fork (same_dir,
+   app_server.rs:702)? For Claude Code, does --resume from the directory the session ran in find it
+   in every case Tervin launches (an isolated worktree, a shared tree)?
+3. Profile resolution for a Thread with no profile_id: resume with the runtime's default profile
+   and say which, or refuse? A different profile can change the binary, the environment and the
+   permission mode a resumed agent runs under.
+4. Point 4 relaunches agent processes with nobody pressing anything, on the owner's decision.
+   Is there an existing consent or gate that a launch passes and a resume would skip (an audit or
+   ledger row that thread_start writes, a confinement grant, a container placement for a Task
+   launched into a container), and must the resume write the same?
+5. A Task launched from the board records its thread_id. Is resuming under the same ThreadId safe
+   for the board's verdict path and for a Run whose Thread is resumed while its Task is in review?
+   Should a Thread whose Task is closed or archived be refused?
+6. Codex exec mode keeps no process between turns. Is "resume" for such a Thread only the
+   re-registration of a session whose next prompt runs codex exec resume, and is that what
+   runtime.resume does for it today?
+7. The snapshot's threads list is written by the checkpoint every 30 s and on every layout save.
+   Is there an ordering in which a Thread the person stopped (thread_stop) is still in the last
+   saved list and is relaunched after a restart, and what should prevent it?
+8. booted_at on an existing startup read versus a new command: which keeps ipc.registered.test.ts
+   and the window's existing readers honest, and is kern.boottime the right source (it moves after
+   sleep on some macOS versions)?
+
+Findings: a P1 or a P2 must name a concrete input (a stored Thread row, a runtime, a directory
+state, a sequence of saves, quits and launches) and what follows from it in the proposal as
+written. Anything without one is P3. End with GO or NO-GO for starting code on this design, and, for
+NO-GO, the smallest change that would make it GO.

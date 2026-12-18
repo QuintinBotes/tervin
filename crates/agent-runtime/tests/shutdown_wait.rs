@@ -1,0 +1,351 @@
+//! A cleanup caller needs a reaped child, not a shutdown request or a state bit.
+#![cfg(unix)]
+
+use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+use std::{os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration};
+use tervin_core::ThreadId;
+
+fn process_exists(pid: &str) -> bool {
+    Command::new("/bin/kill")
+        .args(["-0", pid])
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+async fn waits_for_a_stubborn_protocol_child(claude: bool) {
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(Path::to_path_buf)
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("agent");
+    let protocol = dir.path().join("agent.py");
+    let source = r#"import json,os,sys,threading,time
+open('agent.pid','w').write(str(os.getpid()))
+def write_forever():
+ while True:
+  with open('heartbeat','a') as f: f.write('working\n')
+  time.sleep(0.01)
+threading.Thread(target=write_forever,daemon=True).start()
+for line in sys.stdin:
+ request=json.loads(line)
+ if request.get('type')=='control_request':
+  response={'type':'control_response','response':{'subtype':'success','request_id':request['request_id'],'response':{}}}
+ else:
+  method=request.get('method')
+  result={'protocolVersion':1,'agentCapabilities':{}} if method=='initialize' else {'sessionId':'fixture'}
+  response={'jsonrpc':'2.0','id':request['id'],'result':result}
+ print(json.dumps(response),flush=True)
+open('saw-eof','w').write('stdin was actually closed')
+while True: time.sleep(1)
+"#;
+    std::fs::write(&protocol, source).unwrap();
+    // A discovered Python may itself be a pyenv shell shim. A shell wrapper can
+    // execute that shim, whereas a kernel shebang cannot chain interpreters.
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nexec {} {} \"$@\"\n",
+            shell_words::quote(python.to_str().unwrap()),
+            shell_words::quote(protocol.to_str().unwrap())
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string());
+    let runtime: Box<dyn AgentRuntime> = if claude {
+        config.binary = Some(script.display().to_string());
+        Box::new(agent_runtime::claude::ClaudeCodeRuntime::new())
+    } else {
+        Box::new(agent_runtime::acp::AcpRuntime::custom(
+            "shutdown-fixture",
+            "Shutdown fixture",
+            python.display().to_string(),
+            vec![protocol.display().to_string()],
+        ))
+    };
+    // The outer limit is longer than the adapter's graceful shutdown period, but
+    // short enough that a missing escalation cannot leave this test hanging.
+    let launched = tokio::time::timeout(Duration::from_secs(10), runtime.launch(config))
+        .await
+        .unwrap()
+        .unwrap();
+    let pid = std::fs::read_to_string(dir.path().join("agent.pid")).unwrap_or_else(|e| {
+        panic!(
+            "fixture did not start: {e}; {:?}",
+            launched.session.diagnostics()
+        )
+    });
+    assert!(process_exists(&pid), "fixture child must really be running");
+    // Waited for rather than asserted at launch: the writer is a thread the fixture starts
+    // beside its protocol loop, and under load the handshake can finish before it is first
+    // scheduled (#132). What matters below is that it was writing before shutdown. Ten
+    // seconds is the launch's own bound above.
+    let heartbeat = dir.path().join("heartbeat");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::fs::metadata(&heartbeat).map_or(0, |m| m.len()) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the fixture's writer never wrote"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        launched.session.shutdown_and_wait(),
+    )
+    .await;
+    let still_running = process_exists(&pid);
+    let eof_seen = dir.path().join("saw-eof").exists();
+    let before = std::fs::metadata(dir.path().join("heartbeat"))
+        .unwrap()
+        .len();
+    // Several writer intervals distinguish a stopped writer from a quiet instant.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after = std::fs::metadata(dir.path().join("heartbeat"))
+        .unwrap()
+        .len();
+    if still_running {
+        let _ = Command::new("/bin/kill").args(["-KILL", &pid]).output();
+    }
+    assert!(
+        result.is_ok_and(|r| r.is_ok()),
+        "shutdown must observe a reaped process"
+    );
+    assert!(
+        !still_running,
+        "shutdown returned before the child was reaped"
+    );
+    assert!(eof_seen, "the child must receive EOF before escalation");
+    assert_eq!(after, before, "a child wrote after shutdown returned");
+    launched.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn acp_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes() {
+    waits_for_a_stubborn_protocol_child(false).await;
+}
+
+#[tokio::test]
+async fn claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes() {
+    waits_for_a_stubborn_protocol_child(true).await;
+}
+
+struct DelayedPermission {
+    requested: tokio::sync::Notify,
+    released: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl agent_runtime::runtime::PermissionArbiter for DelayedPermission {
+    async fn decide(
+        &self,
+        _: agent_runtime::runtime::ArbiterRequest<'_>,
+    ) -> agent_runtime::runtime::ArbiterDecision {
+        self.requested.notify_one();
+        self.released.notified().await;
+        agent_runtime::runtime::ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn acp_shutdown_prevents_an_earlier_permission_request_from_writing_afterward() {
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(Path::to_path_buf)
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("agent.py");
+    std::fs::write(&script, r#"import json,os,sys
+for line in sys.stdin:
+ r=json.loads(line)
+ method=r.get('method')
+ result={'protocolVersion':1,'agentCapabilities':{}} if method=='initialize' else {'sessionId':'fixture'}
+ print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
+ if method=='session/new':
+  print(json.dumps({'jsonrpc':'2.0','id':999,'method':'fs/write_text_file','params':{'sessionId':'fixture','path':os.path.join(os.getcwd(),'late-write'),'content':'too late'}}),flush=True)
+"#).unwrap();
+    let permission = std::sync::Arc::new(DelayedPermission {
+        requested: tokio::sync::Notify::new(),
+        released: tokio::sync::Notify::new(),
+    });
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "fixture",
+        "Fixture",
+        python.display().to_string(),
+        vec![script.display().to_string()],
+    )
+    .with_arbiter(permission.clone());
+    let mut launched = runtime
+        .launch(LaunchConfig::new(
+            ThreadId::new(),
+            dir.path().display().to_string(),
+        ))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), permission.requested.notified())
+        .await
+        .unwrap();
+    assert!(
+        !dir.path().join("late-write").exists(),
+        "fixture must be waiting before it writes"
+    );
+    launched.session.shutdown_and_wait().await.unwrap();
+    permission.released.notify_one();
+    // Waiting for the emitted patch observes the actual write if a held callback
+    // survives shutdown. The bound lets the correctly refused path settle too.
+    let _ = tokio::time::timeout(Duration::from_millis(250), async {
+        while let Some(event) = launched.events.recv().await {
+            if matches!(
+                event.payload,
+                tervin_core::EventPayload::PatchApplied { .. }
+            ) {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(
+        !dir.path().join("late-write").exists(),
+        "a pending request wrote after shutdown returned"
+    );
+}
+
+async fn codex_fixture(
+    finish: bool,
+) -> Option<(tempfile::TempDir, agent_runtime::runtime::LaunchedSession)> {
+    let python = tervin_core::binaries::locate("python3")
+        .path()?
+        .to_path_buf();
+    let dir = tempfile::tempdir().unwrap();
+    let protocol = dir.path().join("codex.py");
+    let binary = dir.path().join("codex");
+    std::fs::write(&protocol, r#"import json,os,time
+with open('launches','a') as f: f.write('turn\n')
+open('agent.pid','w').write(str(os.getpid()))
+print(json.dumps({'type':'thread.started','thread_id':'fixture-session'}),flush=True)
+if os.environ['FIXTURE_FINISH']=='yes':
+ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'cached_input_tokens':0,'output_tokens':0}}),flush=True)
+else:
+ while True:
+  with open('heartbeat','a') as f: f.write('working\n')
+  time.sleep(0.01)
+"#).unwrap();
+    std::fs::write(
+        &binary,
+        format!(
+            "#!/bin/sh\nexec {} {} \"$@\"\n",
+            shell_words::quote(python.to_str().unwrap()),
+            shell_words::quote(protocol.to_str().unwrap())
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string())
+        .with_prompt("first turn");
+    config.binary = Some(binary.display().to_string());
+    // This fake speaks `codex exec`; the app-server is tested in `codex_app_server.rs`.
+    config.permission_mode = Some(agent_runtime::codex::runtime::EXEC_MODE.to_string());
+    config.env = vec![(
+        "FIXTURE_FINISH".into(),
+        if finish { "yes" } else { "no" }.into(),
+    )];
+    let launched = agent_runtime::codex::CodexRuntime::new()
+        .launch(config)
+        .await
+        .unwrap();
+    // The adapter launches before its first protocol event arrives. Observe that
+    // event's session id so the fixture really can resume a second turn.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while launched.session.session_metadata().resume_id.is_none()
+            || (finish && launched.session.is_running())
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    Some((dir, launched))
+}
+
+#[tokio::test]
+async fn codex_shutdown_reaps_the_active_turn_and_stops_its_writes_before_returning() {
+    let Some((dir, launched)) = codex_fixture(false).await else {
+        return;
+    };
+    let pid = std::fs::read_to_string(dir.path().join("agent.pid")).unwrap();
+    assert!(
+        process_exists(&pid),
+        "fixture must have an active Codex process"
+    );
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        launched.session.shutdown_and_wait(),
+    )
+    .await;
+    let still_running = process_exists(&pid);
+    let before = std::fs::metadata(dir.path().join("heartbeat"))
+        .unwrap()
+        .len();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after = std::fs::metadata(dir.path().join("heartbeat"))
+        .unwrap()
+        .len();
+    if still_running {
+        let _ = Command::new("/bin/kill").args(["-KILL", &pid]).output();
+    }
+    assert!(
+        result.is_ok_and(|r| r.is_ok()),
+        "Codex shutdown must observe a reaped process"
+    );
+    assert!(
+        !still_running,
+        "Codex shutdown returned before the child was reaped"
+    );
+    assert_eq!(before, after, "Codex wrote after shutdown returned");
+}
+
+#[tokio::test]
+async fn codex_shutdown_closes_an_idle_resumable_session_without_spawning_again() {
+    let Some((dir, launched)) = codex_fixture(true).await else {
+        return;
+    };
+    assert!(
+        launched.session.accepts_input(),
+        "fixture must have a resumable session"
+    );
+    assert!(
+        !launched.session.is_running(),
+        "fixture must be between turns"
+    );
+    launched
+        .session
+        .shutdown_and_wait()
+        .await
+        .expect("an idle session can be closed");
+    assert!(
+        launched
+            .session
+            .send_input("too late".into(), Vec::new())
+            .await
+            .is_err(),
+        "shutdown allowed a fresh turn to start"
+    );
+    assert!(
+        !launched.session.accepts_input(),
+        "a stopped session still offers another prompt"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("launches")).unwrap(),
+        "turn\n",
+        "shutdown spawned another process"
+    );
+    launched.session.shutdown_and_wait().await.unwrap();
+}

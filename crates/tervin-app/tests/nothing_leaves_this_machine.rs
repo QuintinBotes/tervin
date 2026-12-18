@@ -1,11 +1,10 @@
 //! The enumeration behind the strongest sentence in the product.
 //!
 //! `README.md` and `SECURITY.md` both say it: **nothing leaves your machine that you did
-//! not attach**. Spec 19.5 wants onboarding to print the mockup's absolute — *"Nothing
-//! leaves this machine until you run an agent"* — and is explicit that it may do so only
-//! once a test proves it, because a claim on a first-run screen is read once, by somebody
-//! with nothing to check it against, and a regression under it would sit unnoticed for a
-//! year.
+//! not attach**. `surfaces/settings/about.tsx`'s Local-first Field is the one place the
+//! interface says it, and it may say it only because this test holds it: a claim like
+//! that is read once, by somebody with nothing to check it against, and a regression
+//! under it would sit unnoticed for a year.
 //!
 //! ## The exit criterion had to be reworded before a test could match it
 //!
@@ -94,7 +93,7 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
     (
         "TcpListener",
         "a listening port. Inbound rather than outbound, and here because SECURITY.md \
-         claims there is no listening port in any downloadable build.",
+         claims a downloadable build opens none but the browser preview's guard.",
     ),
     ("UdpSocket", "UDP, which needs no connection to send"),
     ("connect_timeout", "the bounded form of a TCP connect"),
@@ -130,6 +129,50 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          `Command::new` on this answer, so the resolution is the scannable shape the \
          spawn itself does not have.",
     ),
+    (
+        "locate(\"proofmesh\")",
+        "resolving proofmesh in order to spawn it as a local child. Not a network client, \
+         and scanned for so that a second place that starts it has to say what for.",
+    ),
+    (
+        "locate(\"gh\")",
+        "resolving gh in order to ask it, which is asking a program to reach GitHub. The \
+         spawn itself is `Command::new` on this answer.",
+    ),
+    (
+        "locate(\"orbit\")",
+        "resolving Orbit to start the person's own CLI, whose workers send the goal \
+         and repository to providers. The spawn uses the absolute path this returns.",
+    ),
+    (
+        "bin/stack-partner",
+        "the stack's partner wrapper, which hands a brief and code to Codex (OpenAI) or Muse \
+         (Meta). Tervin spawns it by this absolute path inside the stack's install folder.",
+    ),
+    (
+        "locate(\"scf-cli\")",
+        "resolving SCF's command line to ask it for one read, which is asking a program to \
+         reach the SCF server the person named. The spawn uses the absolute path this returns.",
+    ),
+    (
+        "locate(\"forge-cli\")",
+        "the same command under its old name, which SCF keeps working",
+    ),
+    (
+        "\"fetch\"",
+        "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
+         from. `GitService::run` takes its program from one place and its verb from the \
+         caller, so the verb is the only scannable shape a network git call has. Quoted, \
+         because the bare word is ordinary English; a file that only matches on the word \
+         is listed and says so.",
+    ),
+    ("\"push\"", "git's verb for writing to a remote"),
+    ("\"pull\"", "a fetch and a merge in one verb"),
+    ("\"clone\"", "a fetch into a new directory"),
+    (
+        "\"ls-remote\"",
+        "asks a remote for its refs, which is a connection though it stores nothing",
+    ),
 ];
 
 /// One module that reaches the network, what it reaches, and what it carries.
@@ -149,7 +192,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Five, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Twenty rows, fourteen of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -157,41 +200,120 @@ struct Site {
 /// a discovery row can be named after what replied rather than after the port. It is a
 /// separate entry rather than a footnote on the row above because this list is keyed on
 /// file and construct, and because what it sends and what it withholds are its own.
-/// The fifth is the update check of spec 30.1, and it is the one deliberate reach past
-/// this machine's own neighbourhood: every other destination here is an address the
-/// user configured or a host from their own `~/.ssh/config`, where `api.github.com` is
-/// Tervin's choice — which is exactly why it is the one site behind a stored consent,
-/// off until given, with `tests/update_check.rs` counting connections to prove the off
-/// state opens none.
 ///
-/// The sixth is spec 32.5's forward manager, which spawns the user's own `ssh` for a
+/// The fifth is spec 32.5's forward manager, which spawns the user's own `ssh` for a
 /// host's declared forwards: the same reachability as a pane running `ssh`, on the
 /// same explicit per-host click, held here as a child process instead of on a pty.
-/// The seventh is not the product at all — the sshd test fixture of spec 32.3, which
+/// The sixth is not the product at all: the sshd test fixture of spec 32.3, which
 /// binds loopback and probes it, compiled only behind a cargo feature that nothing but
 /// dev-dependencies enables. It is declared rather than exempted because this sweep
 /// reads source text, not feature graphs, and an exemption clever enough to verify
 /// "dev-only" would be more machinery than one honest row.
+///
+/// The seventh is spec 037's: `git fetch --all`, which a launch runs and a preview used
+/// to. The eighth, ninth and tenth reach nothing. They are the three files that hold one of
+/// git's network verbs as a word to *recognise*, spec 054's reader of git commands among
+/// them, and they are rows for the reason the fixture is: the sweep reads text, and a verb
+/// that starts being run in any of them is the edit this list is for.
+///
+/// The eleventh is spec 009's provider test: one `GET` to a provider's own list route, sent
+/// only when a person presses the button that names the host and the variable first.
+///
+/// The twelfth is #341's Proofmesh client, which reaches nothing either: a program on this
+/// machine, asked over a pipe. Its row is the owner's condition for starting it at all.
+///
+/// The thirteenth is spec 043's `gh`, the person's own, asked about a Task's pull request.
+///
+/// The fourteenth is spec 044's network guard for a browser preview, which is here the other
+/// way round from the rest: it opens connections so that a page cannot.
+/// A drive session (spec 044 step B) opens none: what the page says reaches the agent's runtime
+/// through `tervin ctl browser-act`, on this machine, and onward only as that runtime sends it,
+/// as `SECURITY.md`'s "What a session sends to the agent's runtime" says. A preview's read an
+/// agent asks for with `tervin ctl browser-read` (spec 034 US3) opens none either: it is attached
+/// by the person, once, in the main window, and reaches the runtime of the Thread that asked the
+/// same way, as `SECURITY.md`'s "A read of a preview is attached by you, once" says.
+///
+/// The fifteenth is #176's HTTP MCP configuration. Tervin checks the URL with `reqwest`
+/// and the ACP agent makes the connection.
+///
+/// The seventeenth is spec 014's embedder, the one route that sends a project's file text:
+/// only to the embedder a person chose for that project, and to one off this machine only
+/// after they saw the folders it would be sent.
+///
+/// The eighteenth is spec 015's connectors: one client for GitHub's test and Slack's post,
+/// each sent only from a press or a notification cell the person switched on.
+/// The nineteenth is spec 018's Orbit. A worker runs outside Tervin's hooks, so
+/// consent covers the goal and repository before the CLI starts the run.
+///
+/// The twentieth is spec 026's partner run: the stack's wrapper sends code to another
+/// vendor, so it starts only from a sheet that names the vendor and what it is sent.
+/// The twenty-second is spec 042's SCF: one read through the person's own `scf-cli` or
+/// `forge-cli`, and one run's event stream followed, each on a press.
 const OUTBOUND: &[Site] = &[
+    Site {
+        path: "crates/agent-runtime/src/local/embeddings.rs",
+        constructs: &["reqwest"],
+        reaches: "the embedder the person chose for one project in Diagnostics, Project \
+                  search, on `POST /v1/embeddings`: a model on this machine (a loopback \
+                  address), or a remote one, which is sent nothing until the person has seen \
+                  the project's folders listed and said yes, and nothing again once a folder \
+                  they did not see appears. On a reindex, the one the startup walk begins \
+                  among them, and on a search from the window; never on a timer.",
+        carries: "the model id and the text of the passages of that project's files that \
+                  have no vector yet (never a Thread's transcript), or the words of one \
+                  search; and the key from the variable the person named, where they named \
+                  one. No path, no project name, no environment.",
+    },
+    Site {
+        path: "crates/tervin-connect/src/http.rs",
+        constructs: &["reqwest"],
+        reaches: "api.github.com, with `GET /repos/{owner}/{repo}` for the open project's \
+                  github.com `origin`, when the person presses Test connection on the GitHub \
+                  row; and an `https://hooks.slack.com/` webhook URL read from the variable the \
+                  person named, when they press Test connection on the Slack row or an event \
+                  whose Slack cell they switched on happens. No redirect is followed and no \
+                  proxy is used, so the request goes to the host the row named.",
+        carries: "To GitHub: the token from the named variable as a bearer, `User-Agent: \
+                  Tervin`, two fixed `Accept` and version headers, and the repository in the \
+                  path; no body. To Slack: `{\"text\": ...}` holding the event, the Thread's \
+                  title, the Task's key, what it waits on and the time, and the command text \
+                  only with its own switch on. A token or webhook URL is read for one request \
+                  and never written down.",
+    },
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
         constructs: &["reqwest"],
         reaches: "the base URL of an OpenAI-compatible endpoint the user configured — \
                   `http://127.0.0.1:1234/v1` and its neighbours by default, or any \
-                  address typed into Settings. reqwest is built with its default proxy \
-                  behaviour, so a proxy set in the environment or in macOS's network \
-                  settings applies here as it does to curl.",
+                  address typed into Settings. reqwest follows a redirect only within that origin (#611) and consults \
+                  the proxy settings in the environment.",
         carries: "on `POST /v1/chat/completions`, the conversation: each turn is the \
                   prompt the user typed with the text of the `Attachment`s they chose, \
-                  and nothing else. On `GET /v1/models`, which runs at discovery and so \
+                  or, for Describe a command, the description and a fixed instruction \
+                  asking for one line. On `GET /v1/models`, which runs at discovery and so \
                   outside any turn, no body at all — including when the port turns out \
                   to be held by something that is not a model server, which on a stock \
-                  Mac `:5000` is.",
+                  Mac `:5000` is. Both requests carry the endpoint's bearer token if configured.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/models.rs",
+        constructs: &["reqwest"],
+        reaches: "one of three hosts Tervin names in its provider table, `api.anthropic.com`, \
+                  `api.openai.com` and `generativelanguage.googleapis.com`, on the route \
+                  that lists models, and only when a person presses Test on that \
+                  provider's row in Settings, a button that names the host and the \
+                  variable before anything is sent. Nothing at startup, at discovery or \
+                  when the panel opens. The client follows no redirect and uses no proxy, \
+                  so the connection goes to the host the button named.",
+        carries: "one header holding the value of the variable the button named \
+                  (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), \
+                  read from Tervin's environment or the login shell for that request \
+                  only, and nothing else: no body, no query, no other header of Tervin's.",
     },
     Site {
         path: "crates/agent-runtime/src/local/identify.rs",
         constructs: &["reqwest"],
-        reaches: "the same host and port as the entry above, on a product's own route \
+        reaches: "the configured model endpoint's host and port, on a product's own route \
                   (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than \
                   under `/v1`. No route is tried until that endpoint's `GET /v1/models` \
                   has answered, and the search stops at the first route that replies, so \
@@ -200,6 +322,17 @@ const OUTBOUND: &[Site] = &[
                   token — the key was configured for the model API, not for a route \
                   whose semantics Tervin does not know. Like the model list it runs at \
                   discovery, outside any turn.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/mcp.rs",
+        constructs: &["reqwest"],
+        reaches: "the MCP server URL the person configured in `mcp.json` (HTTPS, or HTTP \
+                  on loopback only). Tervin uses `reqwest::Url` to check the address. The \
+                  ACP agent opens the connection.",
+        carries: "over stdio to an ACP agent that declares HTTP MCP support, the enabled \
+                  server's name, checked URL and headers. If `bearerTokenEnv` names a \
+                  variable, its value goes in the Authorization header. An absent or \
+                  unusable token leaves that server out.",
     },
     Site {
         path: "crates/session-manager/src/probe.rs",
@@ -231,22 +364,21 @@ const OUTBOUND: &[Site] = &[
                   the promise about environment variables is made.",
     },
     Site {
-        path: "crates/tervin-app/src/update.rs",
-        constructs: &["reqwest"],
-        reaches: "api.github.com, this repository's releases route, and only once the \
-                  user has turned the check on: the stored consent is read before any \
-                  client is built, so the off state — which is the shipped state — \
-                  opens no socket at all. That host is where the request lands and not \
-                  only where it is addressed: `same_origin_redirects` follows a redirect \
-                  while it stays on this host and scheme and refuses one that leaves \
-                  them, naming the host it declined — reqwest's default would have \
-                  followed up to ten hops anywhere. reqwest's default proxy behaviour \
-                  applies here as it does to the model endpoint above.",
-        carries: "a bare `GET` with no body. The one header beyond reqwest's defaults \
-                  is a User-Agent naming Tervin and its version, which GitHub requires \
-                  of an API caller. The reply becomes a sentence naming both versions \
-                  and the upgrade command; nothing is downloaded, on this path or any \
-                  other.",
+        path: "crates/session-manager/src/tmux_control.rs",
+        constructs: &["locate(\"ssh\")"],
+        reaches: "the host named by an alias in `Attach.via`, to run that host's own `tmux -C \
+                  attach-session` (spec 045). Only a plain alias (letters, digits, `.`, `_`, \
+                  `-`) is accepted, so `user@host` or an `ssh://` destination is refused and the \
+                  person's `~/.ssh/config` decides host, user, port and keys. Tervin adds `-T` \
+                  and `ConnectTimeout=10` and no `-A`; a `ForwardAgent` in that config is the \
+                  person's own. With `via` unset it spawns nothing but a local tmux.",
+        carries: "the remote command line, every word single-quoted, and refused if a word \
+                  holds a quote, backslash, `!` or control character any login shell could read \
+                  differently: the tmux path, socket and config the caller named and the exact \
+                  session name. The child's environment is cleared to `HOME`, `LOGNAME`, \
+                  `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
+                  nothing of Tervin's to send. Then control-mode commands and the bytes typed \
+                  into that session's panes.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
@@ -262,6 +394,92 @@ const OUTBOUND: &[Site] = &[
                   programs put through the forwarded ports.",
     },
     Site {
+        path: "crates/tervin-app/src/proofmesh.rs",
+        constructs: &["locate(\"proofmesh\")"],
+        reaches: "nowhere: local stdio child; opens no connection; reads the code graph \
+                  Proofmesh built. It is the person's own `proofmesh`, started as `mcp` \
+                  (and, to learn which repository a project is, as `repo list`) when \
+                  something in Tervin asks it a question. `verification.rs` starts it as \
+                  `verification approve` and `run` on a person's press after the binding \
+                  is drawn; the run is the agent's recipe, the project's code on this \
+                  machine, whose network Proofmesh does not stop without a container. That it opens no connection is \
+                  its documentation's word and what `lsof` showed of one running, not \
+                  something this sweep can see.",
+        carries: "over a pipe: the name of one of eight read tools, and paths, lines and \
+                  symbol names in the project. Its environment is cleared down to `PATH` \
+                  and `PROOFMESH_DATA_DIR`.",
+    },
+    Site {
+        path: "crates/tervin-app/src/pull_request.rs",
+        constructs: &["locate(\"gh\")"],
+        reaches: "github.com, through the person's own `gh` and the sign-in it already has, \
+                  about the one repository `origin` names. Reads run when a person chooses \
+                  a Task in Review whose `origin` is on github.com, when the window regains \
+                  focus with one chosen, on Refresh, and on ticking a failed check. Create \
+                  and Merge run on their own press, and only the window reaches them. \
+                  `issues.rs` uses the same `gh` for a spec-kit feature's issue sheet: it \
+                  reads the repository's name, issues and labels, and the body of an issue \
+                  titled for one of the feature's Tasks, when the sheet is opened, and \
+                  Create issues runs one `gh issue create` per issue the sheet showed, on its \
+                  own press. Nothing at startup and nothing on a timer.",
+        carries: "on a read, the repository's name, the Task's branch name and a pull \
+                  request or job number. On Create, the title, body, base and branch on \
+                  screen at the press, the body on stdin. On Merge, the number and the \
+                  approved commit. On Create issues, each issue's title, labels and body \
+                  as the sheet showed them. `gh` adds its own token, which Tervin never \
+                  reads. Nothing is pushed.",
+    },
+    Site {
+        path: "crates/tervin-app/src/orbit.rs",
+        constructs: &["locate(\"orbit\")"],
+        reaches: "Claude through Orbit's workers, and Codex only when .orbit/config.yaml \
+                  sets providers.codex.data_policy_eligible to true. At startup only \
+                  `orbit status` for a record whose child has no end. Run, resume, verify \
+                  and init each require a person's press through Tervin Rules.",
+        carries: "the repository path, the run id for an existing run, and the goal \
+                  on stdin for a new run. Orbit's workers have the repository.",
+    },
+    Site {
+        path: "crates/tervin-app/src/partner.rs",
+        constructs: &["bin/stack-partner"],
+        reaches: "OpenAI through `codex` or Meta through `muse`, by the stack's \
+                  `stack-partner`, started only from the partner sheet after the person's \
+                  press and Tervin Rules. `stack-partner check` runs when the sheet or \
+                  Settings opens and reaches nothing.",
+        carries: "the brief file, for a review the diff `<base>...HEAD`, and whatever the \
+                  partner reads in the worktree; the sheet names all three. The wrapper \
+                  appends one line per run to `<config>/stack/partner-ledger.jsonl`. \
+                  Tervin's own process opens no connection.",
+    },
+    Site {
+        path: "crates/tervin-app/src/scf.rs",
+        constructs: &["reqwest", "locate(\"scf-cli\")", "locate(\"forge-cli\")"],
+        reaches: "the SCF server the person named in Settings, Integrations (HTTPS, or HTTP \
+                  on loopback only), on a press and never at startup: through the person's \
+                  own `scf-cli` or `forge-cli` for one read of the board, a project's specs, \
+                  the approvals or one run; and with `reqwest` on \
+                  `GET <url>/agent/runs/<id>/events` while a person follows that run, \
+                  reconnecting until it ends or they stop. No redirect is followed and no \
+                  proxy is used.",
+        carries: "to the CLI, the read's name, a project or run id, the URL and the \
+                  variable's name as arguments, and the token only as that one variable in \
+                  an environment cleared down to `PATH` and `HOME`. On the stream, the run \
+                  id in the path, `Last-Event-ID`, `Accept` and the token as a bearer. No \
+                  scrollback, file or environment. The token is read for one use and never \
+                  written down.",
+    },
+    Site {
+        path: "crates/tervin-app/src/preview_guard.rs",
+        constructs: &["TcpListener", "TcpStream"],
+        reaches: "this machine only: the loopback addresses and ports a preview was opened \
+                  on, or named with `--also`, dialled as `127.0.0.1` and `::1` and never \
+                  looked up by name. It is the proxy a preview's page is given, listening \
+                  on `127.0.0.1` while that preview is open and answering nobody without \
+                  the password made for it. Every other address is refused.",
+        carries: "what the page in the preview sends to the dev server it came from. \
+                  Nothing of Tervin's.",
+    },
+    Site {
         path: "crates/session-manager/src/sshd_fixture.rs",
         constructs: &["TcpListener", "TcpStream"],
         reaches: "nowhere off this machine, and nothing in a shipped build: this is the \
@@ -273,6 +491,56 @@ const OUTBOUND: &[Site] = &[
         carries: "nothing. The connections through it are the test suite's own ssh \
                   sessions, made and torn down inside one test run, authenticated by a \
                   key that exists for minutes inside a TempDir.",
+    },
+    Site {
+        path: "crates/git-service/src/lib.rs",
+        constructs: &["\"fetch\""],
+        reaches: "every remote the repository's own git configuration names, with `git \
+                  fetch --all`, when the user launches a Task. `fetch_if_remote` has one \
+                  caller, `attempt_launch` in `tervin-app/src/work.rs`; the launch preview \
+                  does not call it, and `a_launch_preview_runs_no_fetch` holds that. A \
+                  repository with no remote is asked nothing.",
+        carries: "what git's fetch protocol sends: the refs and object names this clone \
+                  already has, to the remotes it was cloned from or the user added, with \
+                  whatever credentials git's own helpers supply. Nothing is pushed, and \
+                  nothing of Tervin's is added: no scrollback, no file contents, no \
+                  environment beyond what the `git` process inherits.",
+    },
+    Site {
+        path: "crates/rules-engine/src/classify.rs",
+        constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
+        reaches: "nowhere. The classifier reads a command somebody else is about to run \
+                  and matches these words in it (`gem push`, `docker push`, the `fetch` \
+                  downloader, `gh label clone`) to rate the risk; git's own are `git.rs`'s \
+                  since spec 054. It spawns nothing.",
+        carries: "nothing.",
+    },
+    Site {
+        path: "crates/rules-engine/src/git.rs",
+        constructs: &[
+            "\"clone\"",
+            "\"fetch\"",
+            "\"ls-remote\"",
+            "\"pull\"",
+            "\"push\"",
+        ],
+        reaches: "nowhere. Spec 054's reader of git commands names these as subcommands in \
+                  git's own option tables, to rate a command somebody else is about to run. \
+                  It spawns nothing.",
+        carries: "nothing.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/acp/normalize.rs",
+        constructs: &["\"fetch\""],
+        reaches: "nowhere. `fetch` here is an ACP tool kind an agent reported, matched to \
+                  decide which state the Thread is drawn in.",
+        carries: "nothing.",
+    },    Site {
+        path: "crates/agent-runtime/src/acp/mod.rs",
+        constructs: &["\"fetch\""],
+        reaches: "nowhere. `fetch` here is an ACP tool kind an agent named in a permission \
+                  request, matched to the Role's Web kind to decide whether the Role allows it.",
+        carries: "nothing.",
     },
 ];
 
@@ -595,8 +863,9 @@ fn every_outbound_network_call_site_is_named_and_justified() {
         unlisted.is_empty(),
         "{unlisted:?} reaches off this machine and is not in OUTBOUND. Add it with what \
          it reaches and what it carries, and then check that SECURITY.md's enumeration \
-         and the onboarding closing line are both still true — that sentence is the \
-         strongest claim in the product and this list is the whole of the evidence for it."
+         and the Local-first Field in surfaces/settings/about.tsx are both still true: \
+         that sentence is the strongest claim in the product and this list is the whole of \
+         the evidence for it."
     );
 
     let stale: Vec<&(String, &str)> = declared.difference(&found).collect();
@@ -613,6 +882,19 @@ fn every_outbound_network_call_site_is_named_and_justified() {
             "{} is listed with nothing said about it. The point of the list is the \
              sentence, not the path.",
             site.path
+        );
+    }
+}
+
+/// Spec 037, US6.1: a launch preview ran `git fetch --all` for a release and this file
+/// said nothing, because nothing it scanned for was a git verb.
+#[test]
+fn the_outbound_constructs_name_gits_network_verbs() {
+    for verb in ["fetch", "push", "pull", "clone", "ls-remote"] {
+        let literal = format!("\"{verb}\"");
+        assert!(
+            OUTBOUND_CONSTRUCTS.iter().any(|(n, _)| *n == literal),
+            "nothing scans for git {verb} as an argv literal"
         );
     }
 }
@@ -648,8 +930,30 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 8] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven",
+    const NUMERAL: [&str; 23] = [
+        "Zero",
+        "One",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        "Six",
+        "Seven",
+        "Eight",
+        "Nine",
+        "Ten",
+        "Eleven",
+        "Twelve",
+        "Thirteen",
+        "Fourteen",
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
+        "Eighteen",
+        "Nineteen",
+        "Twenty",
+        "Twenty-one",
+        "Twenty-two",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

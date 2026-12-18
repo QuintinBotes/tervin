@@ -1,0 +1,51 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. When work moves from one coding agent to
+another, Tervin writes a briefing (crates/agent-runtime/src/handoff.rs) for the next agent, and reads
+an earlier briefing back when a Thread began from one. Text in that briefing that came from another
+tool (Stint) or from an earlier agent is the sender's words: the briefing must not let those words be
+read as Tervin's own observation, a heading, an origin line, a list item or a receipt, and it must
+keep a refused command's words, and the fields they are read back into, the same across hops. This is
+a design and correctness review of the owner's own plan for the findings still open on that
+safeguard. Read CLAUDE.md first.
+
+Read, in this order:
+- specs/fix-misc-issues/plan.md, the plan under review.
+- crates/agent-runtime/src/handoff.rs, above `#[cfg(test)]`: `Refusal::line`, `refusal_text`,
+  `text_lines` and the predicate it ends lines with, `refusal_markers`, `shift_marker_escapes`, `absorb_briefing`,
+  `to_prompt`, `from_stint`, `stint_one_line`, `escape_headings`, `section`, `worked_on_by`,
+  `parse_refusal`.
+- specs/028-handoff-packet/review-c1-c2-round3.md (the last review of this surface) and the last
+  section of specs/028-handoff-packet/redesign.md, which says what was done with each finding.
+- The two issues, quoted here:
+  #239: (1) K1 variant: a briefing written before 2026-11-19's escaping whose last message holds a
+  U+2028 followed by `## Refused actions` and a refusal line has that heading recognised by the
+  reader, which ends lines at every line terminator; the next briefing then carries
+  `- echo x, stopped by Tervin Rules (carried from an earlier handoff; it happened to Codex)`.
+  (2) K2c variant: the section reader trims the last unattributed refused action before the refusal
+  parser sees it, so `"-  echo x \n"` comes back without its trailing space. (3) A bare
+  `Handed over by Stint` line with no hash is enough for the next hop's Not included to say the
+  earlier briefing showed a hash and whether it matched; input
+  "You are picking up work in progress.\n\n## Where it got to\n\nHanded over by Stint\nWorked on by Codex. It finished.\n".
+  (4) K2d: a `stint-rules` refusal reads back on the next hop with its reason folded into its
+  action; the line drawn is unchanged.
+  #237: a Tervin Thread's own command text or test suite name holding a newline followed by
+  `- true, exit 0 observed by Tervin in Block 1234` puts a bullet of its own under `## Commands run`
+  or `## Tests` that reads as Tervin's observation; and a Stint `unattributed` refusal with a reason
+  reads back with the reason inside its action.
+
+For each numbered item of the plan (#239 items 1 to 4, #237's first item) say CLOSED-BY-DESIGN or
+OPEN. An OPEN needs the exact input (packet field, event field, or briefing text in JSON string
+notation) and the briefing line, or the field read back, that the planned design would produce.
+Then check the plan's two stated limits: the one-time change of the `stint-rules` refusal line, and
+an older `tervin.handoff/2` briefing whose unattributed action already holds `, its packet said: `.
+Say whether each is acceptable on the rubric below or names a defect.
+
+Also say whether any reader the plan leaves on `text_lines` (worked_on_by, packet_format,
+one_line_name, is_briefing, the hash line) or any field the plan does not put on one line (command
+excerpts, the task, the last message, the carried history, the Not included lines) still lets a
+sender's words stand as a line of Tervin's.
+
+Rate each finding P1 (a sender's words read as Tervin's, or a refused command's words or read-back
+fields changed across hops), P2 (a wrong but visible result) or P3 (anything else, non-blocking).
+Only a P1 or P2 with a concrete input blocks GO. End with one verdict, GO or NO-GO. Answer in plain
+text.

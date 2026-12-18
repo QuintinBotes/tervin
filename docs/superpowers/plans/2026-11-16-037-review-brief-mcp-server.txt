@@ -1,0 +1,65 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. `tervin mcp` is a read-only MCP
+server over stdio that answers an agent's questions about what has run on this machine; it is off
+until the person switches it on, by its own switch. Read CLAUDE.md first, then
+crates/tervin-app/src/mcp_server.rs (its module doc says why it may exist at all),
+specs/037-boundary-hardening/spec.md (User Story 6, scenarios 2 and 3) and
+specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 3. The specification puts the MCP surface under review before code (FR-007). This is a
+design and correctness review before any code is written. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
+
+What is true today, read from the code (all in crates/tervin-app/src/mcp_server.rs unless named):
+
+- `run_subcommand` (:541-583) opens the workspace database, reads the switch once with
+  `enabled(&store)` (:562; `enabled` is :376-381, which reads the `mcp.server_enabled` row and
+  is on only for the exact value "on"), and then calls `serve`.
+- `handle` (:394-490) never reads the switch. So a `tervin mcp` process started while the switch
+  was on keeps answering `tools/call` (:454-466), and keeps recording each answered call in the
+  Ledger (`record`, :342-373), after the person switches it off in Settings, for as long as the
+  client keeps stdin open.
+- `serve` (:501-528) reads with `input.lines()` (:507): there is no bound on a line's length, so
+  a client that writes without a newline makes the process buffer without limit. A line that is
+  not UTF-8 ends `serve` with an error.
+- The control socket bounds its read: `MAX_LINE_BYTES` is 1 MiB (crates/tervin-app/src/ctl.rs:127)
+  and `serve_connection` reads through `take(MAX_LINE_BYTES + 1)` and `read_until`, answering one
+  error and ending the connection for an over-long line (ctl.rs:531-555). `ctl` also reads its own
+  switch on every verb (ctl.rs:41 and `is_enabled`).
+
+The proposed change (tasks T062, T063 in specs/037-boundary-hardening/tasks.md):
+
+1. `handle` reads `enabled(store)` on every `tools/call` and, when it is off, answers a JSON-RPC
+   error whose message is `SWITCHED_OFF` (:138-140), runs no tool and records nothing.
+2. `serve` reads each line through `take(MAX_LINE_BYTES + 1)` and `read_until(b'\n')`, as `ctl`
+   does. A line longer than the bound is answered with one JSON-RPC error naming the bound, and
+   the session ends. `MAX_LINE_BYTES` is `ctl`'s constant made `pub(crate)` and reused if its
+   reason holds here; otherwise a constant of its own with its reason beside it.
+3. Tests first, in mcp_server.rs's mod tests, over a real `UnixStream::pair()` with `serve` on a
+   thread and a real SQLite file:
+   a_call_made_after_the_switch_goes_off_is_refused_and_says_the_server_is_off (handshake, set
+   the switch off through a second connection to the same file, then `tools/call`),
+   a_call_made_while_it_is_on_is_still_answered,
+   a_client_that_never_sends_a_newline_is_cut_off_at_the_bound (write MAX + 2 bytes with no
+   newline; one error line comes back and `serve` returns), a_line_just_under_the_bound_is_answered.
+   The existing the_server_is_off_until_the_user_switches_it_on_and_by_its_own_switch and
+   one_malformed_line_is_answered_and_the_session_carries_on stay green.
+
+Questions:
+
+1. Should `tools/list`, `server/discover`, `initialize` and `ping` also refuse once the switch is
+   off, or only `tools/call`? Say what a client that caches the tool list for `TOOLS_TTL_MS`
+   (:97) then believes in each case.
+2. Should a refused call be recorded in the Ledger as the external actor's refused request, or
+   not at all? Recording writes to the database the person just told this surface to stop using.
+3. Is 1 MiB the right bound for an MCP line, given the largest request this server accepts (a
+   `tools/call` with a `limit` and a flag), and does the same reason as ctl's hold?
+4. A line that is not UTF-8: answered with an error and the session continued, or ended as
+   today?
+5. Reading the switch per call reads the `kv` table per call while the app may be writing (WAL,
+   busy timeout 5 s in crates/block-engine/src/store.rs:233-241). Is there a state in which the
+   read fails, and is "fails" then read as on or as off? It must be off.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a sequence
+of JSON-RPC lines and switch changes, or bytes written to stdin, with what the server then does.
+Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO for
+starting code on T062 and T063, and for a NO-GO exactly what must change in the design.

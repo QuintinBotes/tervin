@@ -1,57 +1,24 @@
 /**
- * Tervin's colour, in two halves that used to be one.
+ * The terminal's colours.
  *
- * Until spec 20.4 a `Theme` fused the workspace chrome and the terminal's own sixteen
- * colours into a single object, and fifteen of them shipped. That made the terminal
- * background a property of the theme, which is what Paper Chrome forbids: **the well is
- * chrome-owned**, and a palette must not be able to break that.
+ * A {@link TerminalPalette} is the sixteen ANSI colours, plus a foreground and a cursor
+ * that only the palette editor and its contrast report read. Fifteen ship and more can be
+ * authored or imported. They are not decoration: prompt frameworks such as oh-my-zsh,
+ * powerlevel10k, starship and spaceship draw themselves out of the ANSI palette, so **the
+ * palette is the user's prompt**, and none of them changes with the window's theme.
  *
- * So there are now two types and they are chosen independently.
+ * **A palette carries no background.** The terminal's background, ink and selection are
+ * the theme's `--terminal` tokens in `theme.css`, light under the light theme and dark
+ * under the dark one; `toXtermTheme` reads them off the root. `TERMINAL_SURFACES` names
+ * the two backgrounds for code that has to measure against them.
  *
- * 1. **{@link ChromeTheme} — exactly two.** Paper and Graphite: the same layout and the
- *    same type with a different token set. Everything the workspace draws itself with
- *    lives here, including the well's own background and outline, and every value is
- *    pinned rather than derived so that nothing about the chrome is a colour nobody
- *    chose. A component never branches on which chrome is active — only tokens do.
- *
- * 2. **{@link TerminalPalette} — fifteen, and more can be added.** The sixteen ANSI
- *    colours plus the foreground and the cursor. This is not decoration: prompt
- *    frameworks such as oh-my-zsh, powerlevel10k, starship and spaceship draw
- *    themselves out of the ANSI palette, so **the palette is the user's prompt**. That
- *    is why the split keeps fifteen of these rather than collapsing to two — deleting
- *    palettes to satisfy a sentence about chrome would break every prompt in exchange
- *    for nothing.
- *
- * **A palette carries no background at all.** Not an optional one, not a defaulted one:
- * the field is gone, and `chrome.test.ts` asserts that no palette has grown one back.
- *
- * **There are two wells, and only one of them is the floor.** `tokens.well` is what a
- * shell draws into — `#0F0E13` under Graphite, `#0A0A0C` under Paper — and `tokens.wellAlt`
- * is what replaces it while a program owns the grid, `#050506` under both. Until this
- * change there was one well at `#050506`, which is the alt-screen value: the product was
- * already at the bottom of its range, had nowhere darker to go, and drew a full-screen
- * `vim` on exactly the same rectangle as the shell above it.
- *
- * So the rule moved rather than went. It used to read *the well is the darkest surface on
- * screen*; it now reads **the alt-screen well is the darkest colour either chrome writes**,
- * and `chrome.test.ts` holds that with no exceptions where the old one needed two. Under
- * Graphite the ordinary well is now *lighter* than `panel`, and that is the point rather
- * than a cost: a well is identified by being a bounded surface with its own ink, not by
- * being the darkest thing in the room, and a design with two wells needs the room to
- * distinguish them.
- *
- * The consequence an implementer meets first, and it is correct: **the selection colour
- * follows the chrome, not the palette.** Since the well is always dark, a selection
- * tinted from the palette would be tinted for a background the palette no longer owns.
- *
- * The ids are unchanged from the fused themes, so a workspace, a terminal profile or a
- * pane that stored one still resolves — with one exception. The `paper` palette was
- * renamed `parchment`, because "Paper" now names a chrome and one settings panel cannot
- * hold two incompatible meanings of the word. A stored `paper` does not resolve, which
- * `resolvePalette`'s `matched: false` is what reports rather than swallows.
+ * The ids are the ones the fused themes before spec 20.4 had, so a workspace, a terminal
+ * profile or a pane that stored one still resolves, with one exception: the `paper`
+ * palette was renamed `parchment`. A stored `paper` does not resolve, and
+ * `resolvePalette`'s `matched: false` reports that rather than swallowing it.
  */
 
-import { isHexColor, relativeLuminance } from "./contrast";
+import { isHexColor } from "./contrast";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -71,175 +38,6 @@ export interface AnsiPalette {
   brightMagenta: string;
   brightCyan: string;
   brightWhite: string;
-}
-
-/**
- * The workspace chrome, as design names.
- *
- * These are Paper Chrome's names, not the CSS property names — `applyChrome` maps one
- * onto the other in a single place and the mapping is written out there. The two sets
- * disagree in three places for a reason worth stating once: `panel2`, `line2` and `acc`
- * are what the brief calls `raised`, `hairline` and `accent`, and 167 call sites in this
- * repository already read the second set. Renaming a CSS property is a legitimate change
- * and it is not this one, so the design names stop at the edge of this module.
- *
- * Every value is a hex colour with no derivation behind it. Fourteen of the fifteen
- * fused themes mixed their secondary tokens out of four anchors, which kept each theme a
- * short list; with exactly two chromes that trade is gone, and pinning them buys
- * something the mix could not — every colour the chrome writes can be *measured*, which
- * is what lets a test assert the alt-screen well is the darkest of them.
- */
-export interface ChromeTokens {
-  /** Main app background. */
-  bg: string;
-  /** Panels and surfaces. */
-  panel: string;
-  /** Raised surfaces: popovers, hovered controls, a selected row. */
-  panel2: string;
-  /** Dividers between regions. */
-  line: string;
-  /** Borders inside lists and panels, as opposed to between regions. */
-  line2: string;
-  /** Primary text. */
-  ink: string;
-  /** Secondary body text, between `ink` and `muted`. */
-  ink2: string;
-  /** Secondary information. */
-  muted: string;
-  /** Timestamps, keyboard hints, placeholder text. */
-  dim: string;
-  /** Focus, primary action, and the brand seam. */
-  acc: string;
-  /** Hover state on accent *text*: a link, a file path, an accent-coloured label. */
-  accHi: string;
-  /**
-   * Hover state on an accent *fill*: the primary button, and anything else the accent
-   * paints rather than writes.
-   *
-   * Split from `accHi`, which served both until a primary button's label went white.
-   * The two roles want opposite directions under a dark chrome. Accent text on a
-   * near-black surface gets more readable by lifting, which is what `accHi` does. An
-   * accent fill carrying a light label gets more readable by darkening, and lifting it
-   * took the label to 3.07:1. Under Paper both roles already darkened, which is why one
-   * token had held: the divergence is Graphite's alone, and a token that is only wrong
-   * on one chrome is still a token that is wrong.
-   */
-  accFill: string;
-  /** Text drawn *on* the accent, which is the opposite of `ink`. */
-  accInk: string;
-  /** Overlay surface: palette, modals, menus. */
-  overlay: string;
-  /** Block row hover background. One step from the panel. */
-  blockHover: string;
-  /** The fill of an amber block: a pending approval, a plan awaiting a decision. */
-  amBg: string;
-  /** The outline of an amber block. */
-  amLine: string;
-  /** Text inside an amber block. */
-  amInk: string;
-  /** Warning, plan mode, pending review — the state colour itself. */
-  amDot: string;
-  /** Passing command or test state. */
-  grn: string;
-  /** Failure and destructive-action warnings. */
-  red: string;
-  /**
-   * The terminal well: the surface a shell draws into.
-   *
-   * Chrome-owned rather than palette-owned so that no palette, shipped or authored, can
-   * put a light rectangle in the middle of the workspace. That is the whole of what the
-   * ownership rule protects — it is **not** a claim that this is the darkest colour here,
-   * which it no longer is under Graphite. See `wellAlt`, which is.
-   */
-  well: string;
-  /**
-   * The alt-screen well: what `well` becomes while a program owns the grid.
-   *
-   * The floor, and the one ordering claim the chrome still makes: nothing either chrome
-   * writes is as dark as this. `vim`, `less` and `top` take the whole rectangle and stop
-   * Tervin recording it, and the surface going darker is what says so before any word
-   * does — which only works if there is somewhere darker to go, and until this token
-   * existed there was not.
-   *
-   * The same value under both chromes, unlike `well`. Under Graphite that is the design's
-   * own pair; under Paper it is the consequence of Paper's well not having migrated to
-   * white yet, so the two wells there are one step apart rather than the design's full
-   * inversion. `docs/DESIGN.md` says so where a reader will meet it.
-   */
-  wellAlt: string;
-  /**
-   * The well's outline.
-   *
-   * Equal to `well` under Paper, and that is deliberate rather than a copy error: against
-   * light chrome a dark slab needs no outline, because the value gap already draws the
-   * edge and a lighter rim around a dark rectangle reads as a bevel.
-   *
-   * Under Graphite it is one step *below* the well rather than above it, which is the
-   * half that inverted when the well lifted off the floor. The well used to be the floor
-   * and needed a lighter rim to have any edge at all against near-black chrome; it now
-   * sits above `bg` and `panel`, so the value gap draws the edge on its own and this is a
-   * seam between the slab and the page under it rather than a rim around it.
-   */
-  wellLine: string;
-  /**
-   * The well's interior: a bar Tervin draws *on* the well, one step up from it.
-   *
-   * The sticky command header, the broadcast and secure-input marks, the scrollback
-   * strip. Before spec 20.5 each of those mixed its fill out of `well` and `ink`, which
-   * lifts under Graphite and *darkens* under Paper — the chrome's ink is near-black
-   * there — so under the light chrome the well's own furniture sank into it.
-   */
-  wellRaised: string;
-  /** An edge inside the well: the hairline under a bar, the border of a control on one. */
-  wellHairline: string;
-  /** Text on the well drawn by Tervin rather than by the program: a command, a title. */
-  wellInk: string;
-  /** Secondary text on the well: a count, a label, a hint. */
-  wellInk2: string;
-  /** The accent inside the well: a focused pane's hairline, the vi cursor, a live mark. */
-  wellAcc: string;
-  /** The state colour inside the well: an unechoed read, a session that has stopped. */
-  wellAmber: string;
-  /**
-   * Selection inside the well.
-   *
-   * Translucent rather than opaque, and the one value here that is not a hex colour: it
-   * is handed to xterm.js, which composites it over whatever the cell already holds, so
-   * text stays readable under a selection without the palette having to know about it.
-   * It is not written as a custom property — nothing in any stylesheet reads it.
-   */
-  selection: string;
-  /**
-   * Selection inside the well while the pane does not have focus.
-   *
-   * The same hue at roughly half the alpha, and it exists because the alternative is not
-   * "no inactive colour" — it is xterm.js's own default, a flat grey that has nothing to
-   * do with either chrome. A split with a selection in each pane drew one violet and one
-   * grey, and the grey read as a different kind of thing rather than as the same
-   * selection somewhere else.
-   *
-   * Translucent and unwritten as a custom property for the same two reasons `selection`
-   * is; `chrome.test.ts` names both rather than leaving the second as a gap somebody
-   * would later close by writing it.
-   */
-  selectionInactive: string;
-}
-
-/**
- * One of exactly two chrome themes.
- *
- * `appearance` is the chrome's, and after the split it is the only appearance in the
- * product: a palette has no light or dark of its own because it is always drawn on a
- * dark well.
- */
-export interface ChromeTheme {
-  id: string;
-  name: string;
-  /** Drives `prefers-color-scheme` and the window's own light/dark. */
-  appearance: "dark" | "light";
-  /** One line on what this chrome is for. */
-  note: string;
-  tokens: ChromeTokens;
 }
 
 /**
@@ -269,330 +67,6 @@ export interface TerminalPalette {
   cursor: string;
   ansi: AnsiPalette;
 }
-
-/**
- * The Tervin palette from the brand system.
- * Kept as named constants so the brand values appear exactly once.
- */
-export const BRAND = {
-  /** The application background: the darkest thing the chrome itself paints. */
-  ink950: "#08080A",
-  /** Panels sitting on it. */
-  ink900: "#0D0D10",
-  /** Raised: overlays, and the surface a hovered row lifts to. */
-  ink800: "#141418",
-  /**
-   * A separating line, and the hairline under it.
-   *
-   * The redesign writes these as `rgba(255,255,255,.13)` and `.07`; they are composited
-   * over the application background and written out, because every other colour in this
-   * file is a flat value and a chrome that mixed the two would have some lines that move
-   * with what is behind them and some that do not.
-   */
-  line: "#28282A",
-  hair: "#19191B",
-  ink: "#F4F4F6",
-  /** Terminal output and secondary body text. */
-  ink2: "#C6C6CE",
-  muted: "#8D8D99",
-  /**
-   * Timestamps, keyboard hints, placeholders.
-   *
-   * `#5E5E6A` for one release, and it was the least readable colour in the product. It
-   * measured 2.87:1 on `overlay` through 3.13:1 on `bg`, which is under AA and under the
-   * 3:1 large-text bar on four of the five chrome surfaces, and it is drawn at
-   * `--text-chip`, the 10.5px floor. A key cap, a badge count and every timestamp were
-   * set in it. `#80808B` takes the worst surface to 4.71:1 and the rest to 4.86 through
-   * 5.12, so the token clears AA everywhere it is drawn.
-   *
-   * It stays a step below `muted`, which is the point of having both: 4.97:1 against
-   * muted's 5.92:1 on `panel`. The step is smaller than it was, and that is the cost.
-   * Three levels of quiet ink cannot all be quiet when the quietest one has to be
-   * legible at ten and a half pixels, and of the two ways to resolve that, moving the
-   * colour is the one that does not require auditing every call site for size.
-   */
-  dim: "#80808B",
-  /**
-   * The brand accent, and it is violet rather than the indigo it was.
-   *
-   * `#6E7BFF` for one release, replaced deliberately and with a cost that is measured
-   * rather than glossed: violet reaches this hue by dropping the green channel from 123
-   * to 92, green carries 0.7152 of relative luminance, and the accent therefore falls
-   * from 5.20:1 to 3.93:1 against the surface it reads weakest on. That is under AA and
-   * above AA large. Six pairs went with it — the five chrome surfaces the accent is drawn
-   * as text on, and `accent-ink` on the accent itself at 4.28:1, which is a primary
-   * button's label. `contrast.test.ts` enumerates every one of them with its measurement
-   * beside it, which is what this project does with a colour that reads low: name it, not
-   * move the threshold under it.
-   */
-  accent: "#625CFF",
-  /**
-   * The hover, one lift above the accent — `#8B95FF` was the indigo's and this is the
-   * violet's. It is the value the spec also names for the terminal cursor, which is not a
-   * coupling: a cursor is the palette's and this is the chrome's, and they are written out
-   * separately so either can move without dragging the other.
-   */
-  accentHi: "#8B84FF",
-  green: "#4ADE80",
-  /**
-   * Caution and failure, and the one deviation in this palette.
-   *
-   * **The redesign defines neither.** Its whole set is a neutral ramp, an indigo accent
-   * and a green; there is one warm value in the entire document and no token, pair or
-   * background/line/ink set behind it. The product needs them in a hundred and
-   * forty-five places, and the ones that matter are the sentences the honesty rule
-   * exists for — *Tervin cannot block this action*, *Tervin could not have stopped
-   * this*, *the agent has stopped waiting for this one*. A palette with no colour for
-   * those makes the sentence saying Tervin could not enforce something look exactly
-   * like the sentence saying it did.
-   *
-   * So these two are carried over from Paper Chrome unchanged rather than invented, and
-   * that is deliberately visible: they are warm values chosen against warm graphite and
-   * they will read as slightly foreign against a cool near-black. That is the correct
-   * state for a deviation — noticeable, and cheap to correct once the redesign says what
-   * a caution colour is. Inventing two colours here would make the gap invisible and
-   * permanent.
-   */
-  amber: "#D5AB68",
-  red: "#D77D79",
-} as const;
-
-/** Paper: the light chrome. */
-export const PAPER_CHROME_ID = "paper";
-/** Graphite: the dark chrome, and the one a new workspace starts on. */
-export const GRAPHITE_CHROME_ID = "graphite";
-
-/**
- * What the inside of the well is drawn with, under both chromes.
- *
- * Paper Chrome's one idea has a second half that outlived the first: the well does not
- * move with the chrome, so a screenshot of output is the same artefact under Paper as
- * under Graphite. Everything Tervin draws inside the well — a strip, its hairline, its
- * text — is part of that artefact, so it is graphite under a light chrome too. The values
- * are the ones the design brief pins for well content, and they are not invented: they are
- * `tervin-dark`'s, which is what the brief was written against.
- *
- * Spread into both chromes rather than written twice, because two copies of a value
- * that must not differ is a drift waiting to happen; and held in `ChromeTokens` rather
- * than in `base.css` even though no chrome varies it, because `chrome.test.ts` measures
- * everything `applyChrome` writes against the alt-screen well. A well-interior colour
- * defined outside that set could go below the floor with nothing to catch it.
- *
- * `wellAcc` and `wellAmber` are the same two constants `searchPane` hands to xterm.js
- * for its match decorations, for the same stated reason: a highlight tinted for light
- * chrome is a dark mark on a dark background.
- */
-const WELL_INTERIOR = {
-  // The redesign's `--raised` and not its `--panel`, and it moved up one rung when the
-  // ordinary well did. A bar Tervin draws on the well is one step above whichever well is
-  // under it; at `ink900` it was one step above `#050506` and one step *below* the lifted
-  // well, so every strip in the product would have sunk into the shell's well the moment
-  // that well lifted. The interior is shared between the chromes and between the two
-  // wells, so the binding case is the lightest well any chrome writes — Graphite's
-  // `well`, which at `#0F0E13` is still a rung under this.
-  wellRaised: BRAND.ink800,
-  wellHairline: BRAND.hair,
-  wellInk: BRAND.ink,
-  wellInk2: BRAND.ink2,
-  wellAcc: BRAND.accent,
-  wellAmber: BRAND.amber,
-} as const;
-
-export const CHROMES: ChromeTheme[] = [
-  {
-    id: GRAPHITE_CHROME_ID,
-    name: "Graphite",
-    appearance: "dark",
-    note: "Warm graphite furniture around a near-black well.",
-    tokens: {
-      bg: BRAND.ink950,
-      panel: BRAND.ink900,
-      // The redesign's `--sunk`, not its `--raised`, and the difference is the status
-      // rail. Paper Chrome's `panel2` sits *between* the page and a panel — under Paper
-      // it is darker than `panel`, which is a recess rather than a lift whatever the CSS
-      // name says — and the rail is painted from it. Mapped to `--raised` it became the
-      // brightest surface Graphite writes, which makes the floor the brightest thing in
-      // the room; `never_makes_the_floor_the_brightest_surface_either_chrome_paints` is
-      // what caught it. `--raised` is a lifted surface and lands on `overlay` below.
-      panel2: "#0A0A0C",
-      line: BRAND.line,
-      // The hairline, which the redesign separates from `line` where Paper Chrome used
-      // one value for both. A rail's own divisions are quieter than the seam between two
-      // regions, and having one value for the two made every division as loud as the
-      // loudest.
-      line2: BRAND.hair,
-      ink: BRAND.ink,
-      ink2: BRAND.ink2,
-      muted: BRAND.muted,
-      dim: BRAND.dim,
-      acc: BRAND.accent,
-      accHi: BRAND.accentHi,
-      // One step *down* from the accent, where `accHi` is one step up. White on the
-      // resting fill is 4.67:1 and on this 5.65:1, so the label clears AA through the
-      // whole interaction rather than only at rest.
-      accFill: "#5750E8",
-      // White, and it is the one place under this chrome where text is not a hole in
-      // the surface behind it.
-      //
-      // `ink950` was the reading, and it is the prettier one: text on the accent is a
-      // hole in the accent, and under a dark chrome the hole is the colour the chrome
-      // sits on. It measured 4.28:1. That is a primary button's own label, at
-      // `--text-control`, on the loudest control the product draws, and it is under AA.
-      //
-      // The violet caps what any label can reach: white is 4.67:1 against it and
-      // `#FAFAFC`, which is what Paper uses for the same slot, is 4.48:1 and misses. So
-      // this is pure white rather than the near-white the palette prefers elsewhere,
-      // because the two hundredths matter and nothing else clears the bar without
-      // moving the accent.
-      accInk: "#FFFFFF",
-      overlay: BRAND.ink800,
-      // One step above the panel it sits on and one below `overlay`, so a hovered row
-      // lifts without becoming a card.
-      blockHover: "#101014",
-      amBg: "#221F17",
-      amLine: "#4A4030",
-      amInk: "#E0C48F",
-      amDot: BRAND.amber,
-      grn: BRAND.green,
-      red: BRAND.red,
-      // One step *above* `panel` rather than two below it. This is the value the whole
-      // two-well change is about: `#050506` was the design's alt-screen colour and the
-      // product painted it all the time, so a full-screen `vim` arrived on the same
-      // rectangle the shell had been on and the depth the design gets from the pair was
-      // not available at all.
-      //
-      // Violet-tinted rather than the neutral `#101014` it was, and marginally darker
-      // with it: the ground the accent is read against carries a trace of the same hue,
-      // which is what stops a violet caret on a neutral near-black reading as a colour
-      // borrowed from somewhere else. It sits between `panel` at `#0D0D10` and
-      // `blockHover` at `#101014`, so the ramp is unbroken and every ordering claim
-      // `chrome.test.ts` makes about the two wells still holds.
-      well: "#0F0E13",
-      // The redesign's `--dark`. The floor: see `ChromeTokens.wellAlt`.
-      wellAlt: "#050506",
-      wellLine: BRAND.ink900,
-      ...WELL_INTERIOR,
-      // The accent at a third, which is the spec's `#625CFF55` written the way every
-      // other translucent value in this file is written. It was a quarter of the old
-      // indigo; the violet is darker, so the same alpha over the same well would have
-      // marked less than the indigo did.
-      selection: "rgba(98,92,255,0.33)",
-      // Roughly half of it — the spec's `#625CFF2D` against its `#625CFF55`.
-      selectionInactive: "rgba(98,92,255,0.18)",
-    },
-  },
-  {
-    id: PAPER_CHROME_ID,
-    name: "Paper",
-    appearance: "light",
-    note: "Warm off-white furniture around the same dark well.",
-    tokens: {
-      bg: "#FAFAFC",
-      panel: "#FFFFFF",
-      // The redesign's `--sunk`. See Graphite's `panel2`.
-      panel2: "#F4F4F7",
-      // The redesign's `rgba(18,18,26,.15)` and `.08`, composited over the panel and
-      // written out for the reason `BRAND.line` gives.
-      line: "#DBDBDD",
-      line2: "#ECECED",
-      ink: "#12121A",
-      ink2: "#3B3B48",
-      muted: "#63636E",
-      // Graphite's `dim` problem, in the other direction and with less room to solve it.
-      //
-      // `#93939F` measured 2.77:1 through 3.04:1, so Paper's quietest ink failed by the
-      // same margin the dark chrome's did. `#6E6E79` takes the worst surface to 4.59:1.
-      //
-      // The band here is narrower than Graphite's and worth naming: `muted` is 5.40:1 on
-      // this chrome, so a `dim` at 4.59 sits 0.81 below it where Graphite's sits 0.95
-      // below. Two quiet inks that close together are nearly one, and the alternative
-      // was to darken `muted` as well to reopen the gap. That was not taken: `muted` is
-      // the most-drawn ink in the chrome after `ink2`, moving it re-measures the whole
-      // census, and a light page has less headroom to spend than a dark one. The gap is
-      // smaller and both are legible, which is the trade in the right direction.
-      dim: "#6E6E79",
-      // Graphite's accent taken down for a light page, by the same per-channel ratios
-      // that produced `#4C58D0` from the indigo it replaces. Moved because the brand has
-      // one hue and a chrome does not get its own: leaving this at `#4C58D0` while
-      // Graphite went violet would have shipped a product whose accent changes hue with
-      // the furniture. Every measurement it is in improved — the worst surface goes from
-      // 5.29:1 to 6.52:1 — because a light chrome wants a darker accent and the violet is
-      // the darker of the two.
-      acc: "#4442D0",
-      // The accent 76% of the way to black, which is the direction hover moves under a
-      // light chrome — the same relationship the fused light themes derived.
-      accHi: "#3534B4",
-      // The same value as the text hover, and here that is not a shortcut. Under a light
-      // chrome both roles darken, so the split that Graphite needs collapses to one
-      // colour. Written out rather than aliased to `accHi`, because the two are equal by
-      // coincidence and either may move on its own.
-      accFill: "#3534B4",
-      accInk: "#FAFAFC",
-      // Between `panel` and `panel2`, which under a light chrome is a step down.
-      overlay: "#F7F7FA",
-      // A hovered row darkens under both chromes. Under Paper that means a step *down*
-      // in value, which is the same move Graphite makes and looks like the same
-      // gesture even though the arithmetic runs the other way.
-      blockHover: "#F4F4F7",
-      amBg: "#F7EEDC",
-      amLine: "#E4CD9E",
-      amInk: "#6B4E14",
-      amDot: "#B98A3A",
-      // The redesign's `--sageDeep`, not its `--sage`: the lighter green measures 3.63:1
-      // on white and the deep one 5.40:1, and the redesign ships the pair for exactly
-      // this. Under Graphite the two are the same value, so only Paper takes the deep one.
-      grn: "#137A40",
-      red: "#A4504C",
-      // Unmoved, and it is now a measured refusal rather than a deferral. The redesign
-      // makes Paper's well **white** — `--paper: #ffffff`, with `--dark: #101015` above
-      // it — and this comment used to say that costs "all 240 [palette colours] re-picked
-      // against white". That was an estimate with nothing under it, and
-      // `contrast.test.ts`'s "the white well the design specifies, priced" is the
-      // measurement it needed. Two things it says that the estimate did not:
-      //
-      // **It is the foreground and not the sixteen.** Every palette that ships reads
-      // between 1.00 and 1.58:1 on white — `tervin-contrast` is the exact 1.00, because
-      // its foreground *is* `#FFFFFF` — so a white well here does not degrade the light
-      // chrome, it turns the terminal off in all fifteen. There is no threshold to argue
-      // over and nothing marginal about it.
-      //
-      // **And no colour anybody could pick would fix it.** AAA on white puts a ceiling on
-      // a foreground's luminance and AAA on a near-black well puts a floor above that
-      // ceiling, so one palette cannot serve both grounds. The white well is therefore not
-      // a value this token can hold: it is a question about who owns the well, because the
-      // ground a pane paints would have to follow the palette's own `drawnFor` rather than
-      // the chrome. Answering it here would make `well` mean two things.
-      //
-      // What the measurement also found, and it is the encouraging half: the four palettes
-      // marked `drawnFor: "light"` already carry everything a white well needs. Their
-      // sixteen hues clear AA large on it at 3.06–3.32:1, where on this well they are the
-      // four worst that ship, and the dark ink each was drawn with is still in the file as
-      // its own `brightWhite` at 13.24–15.31:1. Four foregrounds restored, not 240 colours
-      // re-picked.
-      //
-      // `#0A0A0C` is the redesign's `--sunk` and stays below `WELL_INTERIOR.wellRaised`, so
-      // the six pinned interior colours are legible on it exactly as before.
-      well: "#0A0A0C",
-      // The same floor Graphite uses, because Paper's well is still a dark one, so the
-      // two wells here are one step apart where the redesign has them a full inversion
-      // apart. That step is real and it is small — `#0A0A0C` to `#050506` is the same
-      // arithmetic as `bg` to `panel` under Graphite — and it is the honest amount of
-      // distinction available until the white well lands, at which point this becomes the
-      // redesign's `#101015` and the pair becomes the loudest change in the product.
-      wellAlt: "#050506",
-      // Equal to `well` on purpose. See `ChromeTokens.wellLine`.
-      wellLine: "#0A0A0C",
-      // The same interior as Graphite, which is the point of it. See `WELL_INTERIOR`.
-      ...WELL_INTERIOR,
-      // Paper's own accent, re-hued with it. The alpha stays where it was rather than
-      // taking Graphite's third: this chrome's accent is the darker of the two, so the
-      // same tint marks more.
-      selection: "rgba(68,66,208,0.22)",
-      // The same proportion Graphite's pair holds — a little over half the active alpha.
-      selectionInactive: "rgba(68,66,208,0.12)",
-    },
-  },
-];
 
 /**
  * Build a palette with less repetition. Every colour is still explicit per palette — a
@@ -626,7 +100,7 @@ function palette(
  *
  * What that does *not* fix, and what is reported rather than hidden: their sixteen hues
  * are dark-on-light hues and read low against the well. `contrast.test.ts` carries the
- * measured floor for every palette under both chromes, the picker prints the weakest
+ * measured floor for every palette on both terminal surfaces, the picker prints the weakest
  * slot beside the name, and each of the four says so in its own note.
  */
 export const PALETTES: TerminalPalette[] = [
@@ -635,14 +109,13 @@ export const PALETTES: TerminalPalette[] = [
     "Tervin Dark",
     "dark",
     "The default. Violet, green, amber and red on the violet well.",
-    // The spec's own foreground, not `BRAND.ink`: the default text of the well is a
-    // palette colour and belongs to the palette even when it is near-white, and this one
-    // is warmed a half-step toward the violet ground it is read on.
+    // The spec's own foreground: the default text of the well is a palette colour and
+    // belongs to the palette even when it is near-white, and this one is warmed a
+    // half-step toward the violet ground it is read on.
     "#D9D5DD",
-    // Written out rather than read off `BRAND.accentHi`, which currently holds the same
-    // hex. A palette is the user's prompt and must not change because the furniture
-    // around it did — the last time these two were one value, the chrome was teal and the
-    // palette's cursor followed it out.
+    // Written out rather than shared with any interface colour. A palette is the user's
+    // prompt and must not change because the furniture around it did: the last time the
+    // cursor shared a value, the chrome was teal and the palette's cursor followed it out.
     "#8B84FF",
     // The spec's sixteen, in fourteen of the sixteen slots. This palette was the
     // teal-and-sage set drawn for the retired chrome, and it moved with the accent for
@@ -1074,14 +547,29 @@ export const PALETTES: TerminalPalette[] = [
 /** The palette applied on first run. */
 export const DEFAULT_PALETTE_ID = "tervin-dark";
 
+/** One of the two backgrounds the terminal is drawn on. */
+export interface TerminalSurface {
+  name: "Dark" | "Light";
+  /** `--terminal` in `theme.css`, under `.dark` and `:root`; `theme.test.ts` holds them equal. */
+  background: string;
+}
+
+/** The terminal's two backgrounds, for measuring a palette without a stylesheet. */
+export const TERMINAL_SURFACES: readonly TerminalSurface[] = [
+  { name: "Dark", background: "#05070c" },
+  { name: "Light", background: "#f8fafd" },
+];
+
+/** The surface the terminal is on: dark under the dark theme or "Always dark". */
+export function terminalSurface(dark: boolean): TerminalSurface {
+  return TERMINAL_SURFACES[dark ? 0 : 1]!;
+}
+
 /**
- * The chrome a workspace starts on, and the one "follow the system" resolves dark to.
- *
- * Graphite rather than Paper because it is the chrome every screenshot, every doc and
- * every reviewer of this product has ever seen, and a first launch that arrives in the
- * other one would be a change nobody asked for dressed as a default.
+ * xterm's search-match decorations, which take hex and not a CSS variable: amber for
+ * every match and violet for the one the search is on.
  */
-export const DEFAULT_CHROME_ID = GRAPHITE_CHROME_ID;
+export const SEARCH_MATCH = { match: "#D5AB68", active: "#625CFF" } as const;
 
 /*
  * ---------------------------------------------------------------- the registry
@@ -1094,9 +582,6 @@ export const DEFAULT_CHROME_ID = GRAPHITE_CHROME_ID;
  *
  * The registry is replaced wholesale rather than appended to. The persisted list is the
  * whole truth about what the user has, so loading it twice must not produce thirty.
- *
- * There is no registry for chromes. Two is the number, `CHROMES` is the list, and a
- * third would be a product decision rather than a stored row.
  */
 
 /** Palettes registered at runtime. Replaced by `registerCustomPalettes`, never mutated. */
@@ -1179,74 +664,6 @@ export const ANSI_REQUIRED = keysOf<RequiredKeys<AnsiPalette>>({
   brightWhite: true,
 });
 
-/** Every colour a `ChromeTheme` pins, so a test can measure the whole set. */
-export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
-  bg: true,
-  panel: true,
-  panel2: true,
-  line: true,
-  line2: true,
-  ink: true,
-  ink2: true,
-  muted: true,
-  dim: true,
-  acc: true,
-  accHi: true,
-  accFill: true,
-  accInk: true,
-  overlay: true,
-  blockHover: true,
-  amBg: true,
-  amLine: true,
-  amInk: true,
-  amDot: true,
-  grn: true,
-  red: true,
-  well: true,
-  wellAlt: true,
-  wellLine: true,
-  wellRaised: true,
-  wellHairline: true,
-  wellInk: true,
-  wellInk2: true,
-  wellAcc: true,
-  wellAmber: true,
-  selection: true,
-  selectionInactive: true,
-});
-
-/**
- * The sixteen ANSI colours in the order every terminal indexes them.
- *
- * Written out rather than derived from `ANSI_REQUIRED`, even though that list happens
- * to be in this order today. The difference matters because *this* order crosses a
- * process boundary: `session_manager::palette` reads another terminal's configuration
- * and hands back sixteen colours as a list, and nothing but the index says which is
- * which. That crate is untouched by the chrome/palette split — it only ever spoke about
- * the sixteen. Reordering the map above is a harmless edit; reordering it while an index
- * was quietly relying on it would recolour every imported palette. A test asserts the
- * two lists hold the same sixteen names, so a field added to `AnsiPalette` cannot pass
- * validation while being absent from an import.
- */
-export const ANSI_ORDER = [
-  "black",
-  "red",
-  "green",
-  "yellow",
-  "blue",
-  "magenta",
-  "cyan",
-  "white",
-  "brightBlack",
-  "brightRed",
-  "brightGreen",
-  "brightYellow",
-  "brightBlue",
-  "brightMagenta",
-  "brightCyan",
-  "brightWhite",
-] as const satisfies readonly (keyof AnsiPalette)[];
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -1278,8 +695,7 @@ export function bringForwardStoredTheme(
     note:
       `${id} was written before the chrome and the palette were separate. Its sixteen ` +
       `colours, its foreground and its cursor were kept; its chrome colours were ` +
-      `dropped, because the chrome is now Paper or Graphite and the terminal ` +
-      `background belongs to it.`,
+      `dropped, because the terminal background belongs to the window's theme.`,
   };
 }
 
@@ -1397,7 +813,7 @@ export function paletteExists(id: string): boolean {
  * What the table is for is the other kind of question: not "which palette is this" but
  * "what was this drawn for". `paper` was a light theme, and that fact is still true and
  * still useful after the id stopped resolving — `appearanceFromStored` needs it to work
- * out which chrome a pre-split workspace was living in. A caller reconstructing state
+ * out which theme a pre-split workspace was living in. A caller reconstructing state
  * the user never chose may use it; a caller resolving a choice the user *did* make may
  * not.
  */
@@ -1424,164 +840,37 @@ export function findPalette(id: string): TerminalPalette {
   return resolvePalette(id).palette;
 }
 
-/** Resolve a chrome id, falling back to the default. There are two; there is no registry. */
-export function findChrome(id: string): ChromeTheme {
-  return CHROMES.find((c) => c.id === id) ?? CHROMES[0]!;
-}
-
 /**
- * Apply a chrome by writing CSS custom properties onto the document root.
+ * The xterm.js theme for one palette, drawn on the terminal's own surface.
  *
- * Done as variables rather than by swapping a stylesheet so a chrome change is a single
- * style recalculation with no reflow and no flash — which is also what makes the live
- * preview in Settings feel instant, and what makes "switching Paper to Graphite changes
- * nothing but custom properties" a testable claim rather than a convention.
+ * The background, the ink, the cursor and the selection are the theme's `--terminal`
+ * tokens (`theme.css`), read from the root's computed style when this is called, so the
+ * terminal is light under the light theme and `#05070c` under the dark one. The palette
+ * supplies the sixteen ANSI colours and nothing else. The alternate screen is on the same
+ * background.
  *
- * **The design name on the left, the property name on the right.** Three of them differ
- * and the mapping lives here and nowhere else:
+ * Read when called rather than passed in, so the caller has to call it after the `dark`
+ * class has moved. `App` applies the theme in a layout effect for that reason. A token
+ * that is not there (jsdom without `theme.css`) is left out, and xterm uses its own.
  *
- * | Paper Chrome | CSS property           | why they differ                      |
- * |--------------|------------------------|--------------------------------------|
- * | `panel2`     | `--tervin-raised`      | 167 call sites already read `raised` |
- * | `line2`      | `--tervin-hairline`    | likewise                             |
- * | `acc`        | `--tervin-accent`      | likewise                             |
- * | `amDot`      | `--tervin-amber`       | the state colour, under its old name |
- *
- * `--tervin-hover` has no token of its own: the selected row in an overlay list is the
- * raised surface, so it tracks `panel2` rather than being a fourth near-identical value
- * somebody would have to keep in step.
- *
- * The `well*` family below writes the same abbreviations out in full — `wellAcc` is
- * `--tervin-well-accent`, `wellInk2` is `--tervin-well-ink-2` — so a property name says
- * which side of the well's edge it belongs on without anyone having to remember.
+ * The scrollbar and the inactive selection are left to xterm, which derives them from the
+ * foreground and the selection, so they follow the theme with nothing written here.
  */
-export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documentElement): void {
-  const t = c.tokens;
-  const set = (k: string, v: string) => root.style.setProperty(k, v);
-
-  set("--tervin-bg", t.bg);
-  set("--tervin-panel", t.panel);
-  set("--tervin-raised", t.panel2);
-  set("--tervin-line", t.line);
-  set("--tervin-hairline", t.line2);
-  set("--tervin-ink", t.ink);
-  set("--tervin-ink-2", t.ink2);
-  set("--tervin-muted", t.muted);
-  set("--tervin-dim", t.dim);
-  set("--tervin-accent", t.acc);
-  set("--tervin-accent-hi", t.accHi);
-  set("--tervin-accent-fill-hover", t.accFill);
-  set("--tervin-accent-ink", t.accInk);
-  set("--tervin-overlay", t.overlay);
-  set("--tervin-block-hover", t.blockHover);
-  set("--tervin-hover", t.panel2);
-  set("--tervin-amber-bg", t.amBg);
-  set("--tervin-amber-line", t.amLine);
-  set("--tervin-amber-ink", t.amInk);
-  set("--tervin-amber", t.amDot);
-  set("--tervin-green", t.grn);
-  set("--tervin-red", t.red);
-  set("--tervin-well", t.well);
-  // The floor, written on the root beside the well rather than swapped into it. A pane on
-  // the alternate screen redefines `--tervin-well` to this on its own element — see
-  // `.terminal-surface[data-alt-screen]` in `base.css` — so one pane can be on the dark
-  // well while its sibling is not, which a root-level swap could not express.
-  set("--tervin-well-alt", t.wellAlt);
-  set("--tervin-well-line", t.wellLine);
-  set("--tervin-well-raised", t.wellRaised);
-  set("--tervin-well-hairline", t.wellHairline);
-  set("--tervin-well-ink", t.wellInk);
-  set("--tervin-well-ink-2", t.wellInk2);
-  set("--tervin-well-accent", t.wellAcc);
-  set("--tervin-well-amber", t.wellAmber);
-
-  root.dataset.appearance = c.appearance;
-  root.style.colorScheme = c.appearance;
-}
-
-/**
- * Whether a program drawing in the well should assume a dark background.
- *
- * Measured off the well rather than read off the chrome's `appearance`, and the
- * difference is the whole point of the split: under Paper the *chrome* is light and the
- * well is still near-black, so a TUI told "light" would draw dark text into a black
- * rectangle. This is what answers a DEC mode 2031 query.
- *
- * **Both wells, and it takes no argument saying which.** The program asking is usually the
- * one about to claim the grid, so the well it is answered about and the well it will draw
- * on are not the same rectangle — and the answer has to be right for both. It is, because
- * every well either chrome writes is dark; `chrome.test.ts` holds that rather than leaving
- * it as an assumption this function quietly rests on. If a light well ever ships, this
- * needs the argument, and the test is what will say so.
- */
-export function wellIsDark(c: ChromeTheme): boolean {
-  // 0.5 is the midpoint of the relative-luminance range, which is where "is this
-  // background dark" stops having a better answer than the obvious one.
-  return relativeLuminance(c.tokens.well) < 0.5 && relativeLuminance(c.tokens.wellAlt) < 0.5;
-}
-
-/**
- * Which of a chrome's two wells a pane is on.
- *
- * xterm's own two words for its two buffers, deliberately: `term.buffer.active.type`
- * returns exactly this union, so the call site hands the terminal's answer straight
- * through instead of translating it into a vocabulary of ours that could drift from it.
- */
-export type BufferKind = "normal" | "alternate";
-
-/** The well one chrome paints under one buffer. */
-export function wellFor(c: ChromeTheme, buffer: BufferKind): string {
-  return buffer === "alternate" ? c.tokens.wellAlt : c.tokens.well;
-}
-
-/**
- * The xterm.js theme for one palette drawn inside one chrome's well.
- *
- * The first two arguments are needed and neither is optional, which is the split made
- * unavoidable at the call site: the sixteen colours and the foreground are the
- * palette's, and the background, the cursor's own contrast colour and the selection are
- * the chrome's. A caller that had only the palette would have to invent a background,
- * which is exactly what this change exists to stop.
- *
- * The third defaults to `"normal"` rather than being required, and that is the one place
- * a default is safe here: a caller that does not know about the alternate screen is a
- * caller building a terminal that is not on it yet, since a pane starts on the normal
- * buffer. `TerminalPane` re-applies the theme on `onBufferChange`, which is the only
- * event that can make this answer stale.
- */
-export function toXtermTheme(
-  p: TerminalPalette,
-  c: ChromeTheme,
-  buffer: BufferKind = "normal",
-): Record<string, string> {
-  const well = wellFor(c, buffer);
-  return {
-    background: well,
-    foreground: p.foreground,
-    cursor: p.cursor,
-    // What the cursor punches through to, so it is the well and not the palette's.
-    cursorAccent: well,
-    selectionBackground: c.tokens.selection,
-    // Without this xterm falls back to a flat grey of its own, which is the one colour
-    // in the well that belongs to neither the chrome nor the palette.
-    selectionInactiveBackground: c.tokens.selectionInactive,
-    // xterm computes selection foreground itself when omitted, which keeps text
-    // readable across palettes better than a fixed value would.
-    black: p.ansi.black,
-    red: p.ansi.red,
-    green: p.ansi.green,
-    yellow: p.ansi.yellow,
-    blue: p.ansi.blue,
-    magenta: p.ansi.magenta,
-    cyan: p.ansi.cyan,
-    white: p.ansi.white,
-    brightBlack: p.ansi.brightBlack,
-    brightRed: p.ansi.brightRed,
-    brightGreen: p.ansi.brightGreen,
-    brightYellow: p.ansi.brightYellow,
-    brightBlue: p.ansi.brightBlue,
-    brightMagenta: p.ansi.brightMagenta,
-    brightCyan: p.ansi.brightCyan,
-    brightWhite: p.ansi.brightWhite,
+export function toXtermTheme(p: TerminalPalette): Record<string, string> {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name: string) => style.getPropertyValue(name).trim();
+  const surface = token("--terminal");
+  const ink = token("--terminal-foreground");
+  const theme: Record<string, string> = {
+    background: surface,
+    foreground: ink,
+    cursor: ink,
+    // What the cursor punches through to.
+    cursorAccent: surface,
+    // Opaque, and xterm draws an opaque selection at 0.3 over the cell, so the text under
+    // it keeps its own colour. xterm computes the selection's foreground when omitted.
+    selectionBackground: token("--terminal-muted"),
+    ...p.ansi,
   };
+  return Object.fromEntries(Object.entries(theme).filter(([, value]) => value !== ""));
 }

@@ -1,0 +1,115 @@
+# Each file was written and checkpointed using the Store from its archived commit.
+
+[[fixture]]
+version = 1
+file = "v1.sqlite3"
+commit = "9b61bbc60ba63a36d45d37e27d22b6b071c4c1a3"
+reason = "Last build before 437ba7db scoped Specs to a project and stamped 2."
+
+[[fixture]]
+version = 2
+file = "v2.sqlite3"
+commit = "e33bf5110b54cbe82a3616b0965ecfe57701eece"
+reason = "Last build before d5f1aaa4 scoped Tasks to a project and stamped 3."
+
+[[fixture]]
+version = 3
+file = "v3.sqlite3"
+commit = "d5f1aaa4645d34142d5be4cd73f2d1ff23de6719"
+reason = "Last build stamping the first shape of 3, without plan_approvals or tasks.plan_id."
+
+[[fixture]]
+version = 3
+file = "v3-plan.sqlite3"
+commit = "f878172b162c3250f9b9e214d73d9796027eb3e9"
+reason = "Last build stamping the second shape of 3, which could file a plan but did not store its task digest."
+
+[[fixture]]
+version = 4
+file = "v4.sqlite3"
+commit = "1d1e6cfc37cde2c8ff5a89e07bb9ac61013a4a03"
+reason = "Last build before bc999743 scoped Roles to a project and stamped 5. This shape already stores plan digests."
+
+[[fixture]]
+version = 5
+file = "v5.sqlite3"
+commit = "392c39fb9790baa3395dd951021c9bcfe7c62cd7"
+reason = "Latest commit affecting the board store at fixture selection, still stamping 5. This shape supports scoped Roles and glyphs."
+
+[[fixture]]
+version = 6
+file = "v6.sqlite3"
+commit = "66a54ec420b8079c962a9086efa0da7628b3b5ea"
+reason = "Last build stamping the pull-request shape of 6 (#544), with verdicts.head and pull_requests."
+
+[[fixture]]
+version = 6
+file = "v6-factory.sqlite3"
+commit = "2d8aea7cc9d22fd03dd459cd12e8bb9a862c0c72"
+reason = "Last feat-factory build stamping its own shape of 6, with the factory tables and no verdicts.head, before 035641fd renumbered it to 7."
+
+[[fixture]]
+version = 7
+file = "v7.sqlite3"
+commit = "780cb6139035beefb2c0727975556133a0f4e235"
+reason = "Latest commit at fixture selection, still stamping 7. Its board store is 035641fd's, which first stamped 7."
+
+[[fixture]]
+version = 8
+file = "v8.sqlite3"
+commit = "a701f6bb507a1d90f18453d7f617abdf92c57f5a"
+reason = "Latest commit at fixture selection, still stamping 8. It adds a Role's permission level and a Task's token limit and use; the fixture has a Role at Ask and a Task with a limit of 100 and 42 used."
+
+[[fixture]]
+version = 9
+file = "v9.sqlite3"
+commit = "f1b79668"
+reason = "v8.sqlite3 opened by integration-22's own Store (fix-gate-22 f1b79668, the first tree stamping 9: feat-knowledge's memory_notes step), then one note proposed and one proposed and approved through Store::propose_note and Store::decide_note; checkpointed, WAL as v8."
+
+[[fixture]]
+version = 10
+file = "v10.sqlite3"
+commit = "0c232d27"
+reason = "v9.sqlite3 opened by feat-skills' own Store (0c232d27, the first tree stamping 10: the roles.skills step), then the fixture Role saved naming one skill through Store::save_role; checkpointed, WAL as v9."
+
+[[fixture]]
+version = 11
+file = "v11.sqlite3"
+commit = "46a0731e"
+reason = "v10.sqlite3 opened by feat-001-008's own Store (46a0731e, the first tree stamping 11: the task_issues step), then one closed issue noted on the first Task through Store::note_issue; checkpointed, WAL as v10."
+
+[[fixture]]
+version = 12
+file = "v12.sqlite3"
+commit = "6f927553"
+reason = "v11.sqlite3 opened by feat-connect-015's own Store (6f927553, the merge of v3-p4-models 098feff1 and the first tree stamping 12: the connect step), then the GitHub connector's variable named FIXTURE_TOKEN and one successful test recorded through Store::save_integration_variable and Store::record_integration_test; checkpointed, WAL as v11."
+
+[[fixture]]
+version = 13
+file = "v13.sqlite3"
+commit = "feat-forge-023"
+reason = "v12.sqlite3 opened by feat-forge-023's own Store (the first tree stamping 13: the spec_criterion step), then one criterion linked to C1 saved on the first Task through Store::set_criteria; checkpointed, WAL as v12."
+
+[[fixture]]
+version = 14
+file = "v14.sqlite3"
+commit = "feat-remote-045"
+reason = "v13.sqlite3 opened by feat-remote-045's own Store (the first tree stamping 14: the remote_run step), then the first Task recorded on host fixture-host through Store::set_task_remote; checkpointed, WAL as v13."
+
+[[fixture]]
+version = 15
+file = "v15.sqlite3"
+commit = "feat-routing-002"
+reason = "v14.sqlite3 opened by feat-routing-002's own Store (the first tree stamping 15: the routes step), then one rated window route on the first Task saved through Store::record_route; checkpointed, WAL as v14."
+
+[[fixture]]
+version = 16
+file = "v16.sqlite3"
+commit = "feat-decisions-032"
+reason = "v15.sqlite3 opened by feat-decisions-032's own Store (the first tree stamping 16: the decisions step), then one spec-kit answer recorded through Store::record_decision; checkpointed, WAL as v15."
+
+[[fixture]]
+version = 17
+file = "v17.sqlite3"
+commit = "feat-review-043b"
+reason = "v16.sqlite3 opened by feat-review-043b's own Store (the first tree stamping 17: the line_comments step), then one comment on line 2 of src/lib.rs saved on the first Task through Store::save_line_comment; checkpointed, WAL as v16."

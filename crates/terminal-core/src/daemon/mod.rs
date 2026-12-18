@@ -38,6 +38,6 @@ pub mod server;
 pub use client::{ClientError, DaemonClient, Disconnect, Replay};
 pub use protocol::{
     control_name, encode_chunk, encode_control, encode_input, ControlMessage, Decoder, Message,
-    PaneStatus, ProtocolError, SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    PaneStatus, ProtocolError, Request, SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,
 };
 pub use server::{Supervisor, SupervisorError};

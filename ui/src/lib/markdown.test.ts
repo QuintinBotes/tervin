@@ -92,11 +92,13 @@ describe("the repository's own README parses into the document it is", () => {
       // makes a viewer show a README as one grey box.
       expect(block.closed, `a fence was never closed: ${block.text.slice(0, 40)}`).toBe(true);
     }
-    const install = code.find((b) => b.kind === "code" && b.text.includes("install.sh"));
-    expect(install, "the install command is not in a code block").toBeDefined();
+    // The build command, since 2026-09-01; it was the `curl … install.sh` line until the
+    // install routes went and building from source became the one way in.
+    const build = code.find((b) => b.kind === "code" && b.text.includes("pnpm app:build"));
+    expect(build, "the build command is not in a code block").toBeDefined();
   });
 
-  it("reads the runtime table as a table, with the pipe inside a command left alone", () => {
+  it("reads the runtime table as a table, and leaves a pipe inside a command alone", () => {
     const tables = blocksOfKind(blocks, "table");
     // Found by their headers, not by their position. The count was pinned at 2 and the
     // index was the lookup, so a third table anywhere in the file — the keybindings one
@@ -114,14 +116,25 @@ describe("the repository's own README parses into the document it is", () => {
     expect(runtimes.header.map(inlineText)).toEqual(["Runtime", "How", "Real permission gate?"]);
     expect(runtimes.rows.length).toBe(4);
 
-    // `curl … install.sh \| sh` — an escaped pipe inside a cell. Split naively, this
-    // row gains a column and every cell after it moves one to the left.
-    const routes = byHeader("Route")!;
-    expect(routes, "no table headed Route").toBeDefined();
-    // The claim is that no row gained a column, not how many columns the table has. It has
-    // grown one since this was written — `tervin` on PATH? — and a pinned 3 failed here while
-    // the parser was doing exactly the right thing, which is the wrong way round for a test
-    // about a parser.
+    // `curl … install.sh \| sh`: an escaped pipe inside a cell. Split naively, this row
+    // gains a column and every cell after it moves one to the left. README's install-route
+    // table carried that row until 2026-09-01, when the routes went with the release
+    // pipeline, so the row is held here as the exact text it was rather than looked up in a
+    // table the README no longer has. The claim is that no row gained a column, not how many
+    // columns the table has: a pinned 3 once failed here while the parser was doing exactly
+    // the right thing, which is the wrong way round for a test about a parser.
+    const routes = blocksOfKind(
+      parseMarkdown(
+        [
+          "| Route | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |",
+          "| --- | --- | --- | --- |",
+          "| `curl … install.sh \\| sh` | **No** | No | Never uses `sudo`. |",
+          "| Build from source | **No** | No | Your checkout. |",
+        ].join("\n"),
+      ),
+      "table",
+    )[0]!;
+    expect(routes, "the inline route table did not parse as a table").toBeDefined();
     expect(routes.header.length).toBeGreaterThan(2);
     for (const row of routes.rows) expect(row.length).toBe(routes.header.length);
     const curl = routes.rows.find((row) => inlineText(row[0]!).includes("curl"));

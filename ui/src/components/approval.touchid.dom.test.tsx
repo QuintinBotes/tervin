@@ -160,6 +160,17 @@ describe("an approval that was not confirmed on the sensor", () => {
     expect(view.queryByTestId("approval-not-confirmed")).toBeNull();
   });
 
+  it("tells_the_person_when_their_approval_stood_but_was_not_recorded", async () => {
+    // #587: the host could not write the row, and a person's own approval stands.
+    const notice = "Your approval stood, but Tervin could not write it to the audit log: no room.";
+    vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "approved", command: null, notice });
+
+    const view = render(<ApprovalSheet />);
+    approveOnce(view.container);
+
+    await waitFor(() => expect(useWorkspace.getState().notices).toContainEqual(expect.stringContaining(notice)));
+  });
+
   it("clears_the_sentence_when_a_different_request_comes_to_the_front", async () => {
     vi.spyOn(api, "rulesResolve").mockResolvedValue({
       result: "unconfirmed",

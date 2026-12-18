@@ -1,0 +1,16 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--verbose --dry-run --force --sparse --no-verbose -- --no-dry-run --no-force --no-sparse
+## usage
+usage: git mv [-v] [-f] [-n] [-k] <source> <destination>
+   or: git mv [-v] [-f] [-n] [-k] <source>... <destination-directory>
+
+    -v, --[no-]verbose    be verbose
+    -n, --[no-]dry-run    dry run
+    -f, --[no-]force      force move/rename even if target exists
+    -k                    skip move/rename errors
+    --[no-]sparse         allow updating entries outside of the sparse-checkout cone
+
+## dry-run
+-n	builtin/mv.c:217
+--dry-run	builtin/mv.c:217

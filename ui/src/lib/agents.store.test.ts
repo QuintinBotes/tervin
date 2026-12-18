@@ -46,9 +46,21 @@ const OVERVIEW: api.AgentsOverview = {
       modes: [{ value: "plan", label: "Plan" }],
     },
   },
-  tiers: {},
+  tiers: {}, model_selection: {},
   profiles_path: "~/.config/tervin/agents.toml",
   mcp_path: "~/.config/tervin/mcp.json",
+};
+
+const DISCOVERED_OVERVIEW: api.AgentsOverview = {
+  ...OVERVIEW,
+  launch_options: {
+    ...OVERVIEW.launch_options,
+    codex: {
+      models: [{ value: "catalogue-model", label: "Catalogue model" }],
+      efforts: [],
+      modes: [],
+    },
+  },
 };
 
 beforeEach(() => {
@@ -57,6 +69,10 @@ beforeEach(() => {
     agents: null,
     agentsDiscovery: null,
     activeProfileId: null,
+    profileChosenByUser: false,
+    activeModel: "",
+    activeEffort: "",
+    activeMode: "",
     notices: [],
   });
 });
@@ -87,6 +103,116 @@ describe("refreshAgents", () => {
 
     expect(useWorkspace.getState().agentsDiscovery).toEqual(discovery);
     expect(useWorkspace.getState().agents?.profiles).toHaveLength(2);
+  });
+
+  it("reads the catalogue after discovery without restoring an unavailable default", async () => {
+    let finishDiscovery!: (value: api.AgentsDiscovery) => void;
+    const discovery = vi.spyOn(api, "agentsDiscovery").mockReturnValue(
+      new Promise((resolve) => { finishDiscovery = resolve; }),
+    );
+    const overview = vi.spyOn(api, "agentsOverview")
+      .mockResolvedValueOnce(OVERVIEW)
+      .mockResolvedValueOnce(DISCOVERED_OVERVIEW);
+    useWorkspace.setState({ activeProfileId: "work", activeModel: "opus", activeEffort: "high" });
+
+    const refresh = useWorkspace.getState().refreshAgents();
+    await vi.waitFor(() => expect(discovery).toHaveBeenCalledOnce());
+    expect(overview).toHaveBeenCalledOnce();
+    expect(useWorkspace.getState().agents?.launch_options).toEqual(OVERVIEW.launch_options);
+
+    finishDiscovery({ discovered: [], import_candidates: [] });
+    await refresh;
+
+    const s = useWorkspace.getState();
+    expect(s.agents?.launch_options).toEqual(DISCOVERED_OVERVIEW.launch_options);
+    expect(s.agents?.profiles).toEqual(OVERVIEW.profiles);
+    expect(s.activeProfileId).toBeNull();
+    expect(s.activeModel).toBe("");
+    expect(s.activeEffort).toBe("");
+  });
+
+  it("keeps the user's launch selection when the discovered catalogue arrives", async () => {
+    vi.spyOn(api, "agentsOverview")
+      .mockResolvedValueOnce(OVERVIEW)
+      .mockResolvedValueOnce(DISCOVERED_OVERVIEW);
+    vi.spyOn(api, "agentsDiscovery").mockResolvedValue({ discovered: [], import_candidates: [] });
+    useWorkspace.getState().setActiveProfile("personal");
+    useWorkspace.setState({ activeModel: "profile-model", activeEffort: "high", activeMode: "plan" });
+
+    await useWorkspace.getState().refreshAgents();
+
+    const s = useWorkspace.getState();
+    expect(s.agents?.launch_options).toEqual(DISCOVERED_OVERVIEW.launch_options);
+    expect(s.activeProfileId).toBe("personal");
+    expect(s.profileChosenByUser).toBe(true);
+    expect(s.activeModel).toBe("profile-model");
+    expect(s.activeEffort).toBe("high");
+    expect(s.activeMode).toBe("plan");
+  });
+
+  it("keeps discovery and profiles when rereading the catalogue fails", async () => {
+    const discovery: api.AgentsDiscovery = { discovered: [], import_candidates: [] };
+    vi.spyOn(api, "agentsOverview")
+      .mockResolvedValueOnce(OVERVIEW)
+      .mockRejectedValueOnce(new Error("Could not reread launch options"));
+    vi.spyOn(api, "agentsDiscovery").mockResolvedValue(discovery);
+
+    await useWorkspace.getState().refreshAgents();
+
+    const s = useWorkspace.getState();
+    expect(s.agentsDiscovery).toEqual(discovery);
+    expect(s.agents).toEqual(OVERVIEW);
+    expect(s.activeProfileId).toBeNull();
+    expect(s.notices).toContain("Could not reread launch options");
+  });
+
+  it("does not replace a newer profile refresh with an earlier catalogue response", async () => {
+    let finishCatalogue!: (value: api.AgentsOverview) => void;
+    const newerOverview: api.AgentsOverview = {
+      ...OVERVIEW,
+      profiles: [profile("new-profile")],
+      default_profile: "new-profile",
+      launch_options: {},
+    };
+    const overview = vi.spyOn(api, "agentsOverview")
+      .mockResolvedValueOnce(OVERVIEW)
+      .mockReturnValueOnce(new Promise((resolve) => { finishCatalogue = resolve; }))
+      .mockResolvedValueOnce(newerOverview);
+    vi.spyOn(api, "agentsDiscovery").mockResolvedValue({ discovered: [], import_candidates: [] });
+
+    const refresh = useWorkspace.getState().refreshAgents();
+    await vi.waitFor(() => expect(overview).toHaveBeenCalledTimes(2));
+    await useWorkspace.getState().refreshAgentProfiles();
+    finishCatalogue(DISCOVERED_OVERVIEW);
+    await refresh;
+
+    const s = useWorkspace.getState();
+    expect(s.agents).toEqual(newerOverview);
+    expect(s.activeProfileId).toBe("new-profile");
+  });
+
+  it("ignores a late catalogue response after another discovery has committed", async () => {
+    let finishEarlier!: (value: api.AgentsOverview) => void;
+    let finishLater!: (value: api.AgentsOverview) => void;
+    const overview = vi.spyOn(api, "agentsOverview")
+      .mockResolvedValueOnce(OVERVIEW)
+      .mockReturnValueOnce(new Promise((resolve) => { finishEarlier = resolve; }))
+      .mockResolvedValueOnce(OVERVIEW)
+      .mockReturnValueOnce(new Promise((resolve) => { finishLater = resolve; }));
+    vi.spyOn(api, "agentsDiscovery")
+      .mockResolvedValueOnce({ discovered: [], import_candidates: [] })
+      .mockResolvedValueOnce({ discovered: [], import_candidates: [] });
+
+    const earlier = useWorkspace.getState().refreshAgents();
+    await vi.waitFor(() => expect(overview).toHaveBeenCalledTimes(2));
+    const later = useWorkspace.getState().refreshAgents();
+    await vi.waitFor(() => expect(overview).toHaveBeenCalledTimes(4));
+    finishEarlier({ ...OVERVIEW, launch_options: {} });
+    await earlier;
+    finishLater(DISCOVERED_OVERVIEW);
+    await later;
+
+    expect(useWorkspace.getState().agents?.launch_options).toEqual(DISCOVERED_OVERVIEW.launch_options);
   });
 
   it("drops the model and effort when the profile changes", async () => {

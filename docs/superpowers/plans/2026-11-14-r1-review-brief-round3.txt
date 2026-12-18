@@ -1,0 +1,57 @@
+You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
+terminal workspace with a rules engine that classifies the risk of shell commands). Change no
+file. Read CLAUDE.md first for the project's rules. This is round 3. Rounds 1 and 2 are recorded,
+unedited, in docs/superpowers/plans/2026-11-14-r1-review-round1.md and -round2.md; both returned
+NO-GO on all three items. A second set of fixes was written against round 2. Say whether each
+round 2 finding is closed, and find what the fixes broke or missed. Answer in plain text.
+
+The base for "lower than before" is commit c1a352a (`git show c1a352a:crates/rules-engine/src/classify.rs`).
+The classifier's current state is the working tree: `git diff c1a352a -- crates/rules-engine/`.
+The write paths: `git diff c1a352a -- crates/tervin-app/src/commands.rs crates/tervin-app/tests
+crates/agent-runtime/src/claude SECURITY.md`.
+
+1. The classifier. Round 2's findings, each to be marked CLOSED or OPEN with a concrete input:
+   a. Any command rated lower than at c1a352a (round 2 named `git commit -c core.editor=vim`).
+   b. Quadratic work in the awk scanner.
+   c. An assignment-only segment hiding a substitution: `X="$(rm -rf ~)"`, and the same past the
+      nesting bound.
+   d. `git $'\0'push --force`.
+   e. A leading redirection hiding the program: `</dev/null rm -rf ~`.
+   f. awk: `awk 'BEGIN{x=1./2; system("id"); y=1/2}'` must ask; `awk 'BEGIN { print /a|b/ }'`
+      must not.
+   g. Attached git configuration `git -calias.wipe='!rm -rf ~' wipe`, and `include.path`.
+   h. The six forms round 2 said must fail closed: a function defined then called, brace expansion
+      in a git command line or a program word, a `$` expansion as a program word or as git's
+      subcommand, `coproc`, `trap` with a command string, `alias name=...`.
+   Then attack it afresh. Find a destructive command (a recursive delete of the home directory, a
+   force push, a hard reset, a pipe of a download into a shell) that is still Low. Find a panic,
+   unbounded recursion, or super-linear work. Find ordinary daily commands that now ask and did
+   not at c1a352a; the fix's author made a variable program word (`"$EDITOR" file`) ask, and
+   `awk -f file`, any `case` statement, and a function definition ask: say whether that cost is
+   acceptable or which of them is a defect.
+
+2. The plan, docs/superpowers/plans/2026-11-14-037-policy-follows-the-classifier.md, "Revision 3".
+   It answers round 2: `GitMark` gains `Clean` so the replacement rule matches everything the old
+   regex `git\s+clean\b.*-[a-zA-Z]*[fdx]` matched, a test pins that no new rule matches less than
+   the regex it replaces, and the stale `R` test is removed. Is revision 3 sound against
+   `crates/rules-engine/src/policy.rs`? Name any line the three old regexes match that the
+   proposed marks would not.
+
+3. The write paths. Round 2's findings, each CLOSED or OPEN with a concrete sequence:
+   a. A plan save or read reaching another profile's plans directory, or any file outside the
+      root the plan was recorded under (`authorised_plan`, `names_a_file_under`).
+   b. A held directory moved out of the allowed tree during a save. The fix detects it after the
+      rename, removes what it wrote, and says so; the contract is stated on `replace_beside` and
+      in SECURITY.md under "The files Tervin writes for you". The author states one residue: if a
+      file already existed at that name, the rename has replaced it before the move is detected.
+      Is the stated contract accurate, and is the residue acceptable as stated?
+   c. Notebook directory creation by path (now `mkdirat` and `openat` on held descriptors).
+   d. Platforms other than macOS and Linux now refuse.
+   e. EINTR retries.
+   Review the unsafe blocks again: descriptor leaks on every error path, the F_GETPATH buffer,
+   the `fstatat` use, the retry helper looping forever, a NUL in a path. Find a sequence that
+   still writes, creates or reads outside the allowed roots.
+
+Report: each round 2 finding CLOSED or OPEN; new findings P1 to P3 with file:line and a concrete
+input; then GO or NO-GO for the classifier diff, for the plan, and for the write-path diff. If a
+verdict is NO-GO, say exactly which findings must close for it to become GO.

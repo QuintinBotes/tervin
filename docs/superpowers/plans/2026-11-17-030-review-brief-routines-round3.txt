@@ -1,0 +1,84 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace with a board of Tasks that launches coding agents into their own
+worktrees, and a Rules engine that answers their permission requests). Change no file and run
+nothing that starts an agent. This is round 3, the last of at most three for this surface; the
+owner and the coordinating session agreed that cap on 2026-11-17. There is no round 4: a P2 still
+open after this round is not amended again. Part B (schedule routines, US2, T017 to T024) is then
+deferred out of spec 030 with that finding recorded as the reason, and nothing of routines is
+built in 030.
+
+Read CLAUDE.md first, then SECURITY.md ("Triggers, which act with nobody at the keyboard"), then
+specs/030-steer-routines-remote/reviews/routines-review-round2.md, which is round 2's answer
+verbatim (round 1's is beside it). Then specs/030-steer-routines-remote/: plan.md ("Protected
+surfaces: exactly what changes" part B, which now opens with a round 2 paragraph and ends with two
+tables, one per round, mapping each finding to where it is met; "What crosses the machine's edge"
+item 6; "Deferred" D3 to D7), data-model.md (Routine, RoutineFire, RoutineFireTask),
+contracts/routines-ipc.md and tasks.md Phase 4.
+
+The code part B will change is in crates/tervin-work/src/store.rs (`Store` and its one connection
+at :540, `version_to_upgrade_from` at :655, `configure` and its `synchronous=NORMAL` at :664 to
+:681, the migration from :689), crates/tervin-app/src/work.rs (`PreparedLaunch` at :3952,
+`Launches::take` at :3993, `preview_launch` at :4026 and its profile fallback at :4093 to :4105,
+`attempt_launch` at :4427 and its `config.binary` at :4661 to :4668, `launch_preview` at :4812,
+`task_launch` at :5128), crates/tervin-app/src/commands.rs (`register_launched_thread`) and
+crates/tervin-app/src/lib.rs. Nothing in part B is built.
+
+What changed since round 2, and why. These are the coordinating session's decisions:
+- Round 2 was NO-GO on two P2s: fire-time admission was not bound to the prepared runtime (a
+  profile replaced under the same id between the fire's check and preparation launched a host the
+  owner excluded), and a committed fire claim could be lost to a system crash under the board's
+  WAL `synchronous=NORMAL`, permitting a second launch for one date.
+- Admission (plan part B item 5). There is no fire-wide check of a profile id any more.
+  `routines::admit(routine, &PreparedLaunch)` reads only its two arguments and runs on each
+  prepared launch between `prepare_launch` and `launch_prepared`, on the value then moved into
+  `launch_prepared`: the prepared profile's id must be the routine's (a re-resolved profile is
+  refused, never launched), the attached `prepared.runtime` must be that profile's runtime and
+  declare `native_permission_bridge: Supported`, and the `Located` preparation recorded for the
+  profile, which is the path the spawn uses, must resolve. A failure is `refused` on the claim row
+  and the fire launches nothing further. The save-time check stays, from the current snapshot.
+  The source scan of `routines.rs` gains `profiles.read` and `agents.read`.
+- The claim (plan part B item 2.2). `claim_fire` holds the board's one connection lock, sets
+  `synchronous=FULL` and `fullfsync=ON` on that connection, runs `BEGIN IMMEDIATE`, the insert and
+  `COMMIT`, and sets both back to `NORMAL` and off on success and on failure, before releasing the
+  lock. Both settings are per connection, and SQLite refuses to change the safety level inside a
+  transaction (observed on 2026-11-17), which is why they bracket the transaction. Missed rows stay
+  under NORMAL. The plan states the cost (one `F_FULLFSYNC` per claim, at most one per routine per
+  local date) and what an OS crash or power loss still leaves: storage that does not honour a
+  flush; the Task rows and `ended_at` written after the claim under NORMAL, so a fire can read as
+  interrupted; and a launched Task's own claim under NORMAL, so a Task whose agent ran can return
+  to `ready_for_agent` and be launched again on the next listed date or by a press.
+- Round 2's three P3s: the three tables and the index are also in the current-schema batch, since
+  a fresh board runs no step; a missed row's reason says only "No fire was recorded between 02:00
+  and 02:02."; `prepare_launch` takes the `root` its caller captured (`launch_preview` keeps
+  reading it before `blocking`), a fire captures the root once at its tick, and before each
+  `launch_prepared` a fire compares the project key as `Launches::take` does for a press.
+
+Answer each question with what you found, citing file:line, and say plainly when something cannot
+be settled from the text or the code.
+
+1. Round 2's findings. For each one below, answer CLOSED (the amended plan meets it, and where) or
+   OPEN (what is still missing):
+   R2.6  P2  fire-time admission is not bound to the prepared runtime.
+   R2.3a P2  a system crash can erase a committed fire claim under the board's SQLite settings.
+   R2.2  P3  fresh boards skip the step, so the new tables must be in the current-schema batch.
+   R2.3b P3  the missed reason claims a cause it did not observe.
+   R2.4  P3  the preview's captured project root must be preserved by the moved helper.
+2. Admission. Give any sequence of profile saves, adapter registrations, binary installs or
+   removals, at any point relative to the claim, `prepare_launch`, `admit` and `launch_prepared`,
+   under which the profile, adapter or binary that is launched differs from the one `admit`
+   accepted, or under which a runtime not declaring `native_permission_bridge: Supported` is
+   launched by a routine. Check every read of `state.profiles` and `state.agents` on the path from
+   `prepare_launch` to the spawn, `launch_isolation` included.
+3. Durability. Given the bracketing described, can the claim's own transaction commit under
+   NORMAL, or another statement commit under FULL, on that connection? Is the plan's statement of
+   what remains after an OS crash or power loss accurate and complete against SQLite's documented
+   behaviour for WAL with FULL and with `fullfsync`? Is there a crash point that still lets one
+   routine launch twice for one local date?
+4. Anything else in part B as amended that would let a launch nobody pressed answer a gate,
+   merge, or run on a host whose gate the owner excluded, or that would change what a person's
+   press of Launch does.
+
+Rank findings P1 to P3. A new P1 or P2 must give a concrete input: the rows, the clock, the
+sequence of calls, and what happens. Everything without one is P3. End with GO or NO-GO for
+starting code on part B (T017 to T024). Since this is the last round, also say, for every P2 you
+leave open, the one sentence that should be recorded as the reason routines leave spec 030.

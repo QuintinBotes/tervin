@@ -1,0 +1,35 @@
+You are reviewing, read-only, a small change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. When it saves a notebook it creates
+directories under the project's `.tervin/`, and it must never leave a directory it created somewhere
+else without saying so, nor claim more than it checked. Read CLAUDE.md first.
+
+This is round 7, and it is deliberately narrow. Round 6 is recorded in
+docs/superpowers/plans/2026-11-16-r1-review-round6.md. On 2026-11-16 the owner decided how the
+classifier half of that review proceeds: this branch merges on the evidence of rounds 5 and 6 that
+no line is rated lower than at c1a352a and no allow rule covers more than it did, and the
+classifier's completeness (round 6 findings 1 to 10) moves to a new specification that changes git
+classification from a list of dangerous forms to a list of safe ones. The classifier is therefore
+not under review in this round.
+
+Review only round 6's two write-path findings and the two commits that answer them:
+
+  1083733  finding 11: a directory made whose identity cannot be read refuses the save
+  622e135  finding 12: the held directories' locations are sampled one at a time, and SECURITY.md and
+           the doc comment now say a successful save does not establish that every held directory
+           was inside at the same moment
+
+Read `git show 1083733` and `git show 622e135`, `notebook_directory_inside_after` in
+crates/tervin-app/src/commands.rs, and SECURITY.md "The files Tervin writes for you".
+
+1. Finding 11: CLOSED or OPEN, with the reviewer's five-step sequence or another. Does every path
+   on which the identity of a just-made directory is unknown now refuse, and does the refusal's
+   accounting name that directory?
+2. Finding 12: does SECURITY.md and the doc comment on `notebook_directory_inside` now state the
+   serial-sampling limit exactly, without claiming more than the code does or less than it does?
+3. Anything in these two commits that introduces a new way to leave a created directory outside
+   `.tervin/` without naming it, other than the limits now documented; unsafe-block soundness; and
+   that the new `WalkMoment::Sampled` hook does nothing in a release build.
+
+Report: finding 11 and finding 12, each CLOSED or OPEN with an example; any new finding with
+file:line and an example; then GO or NO-GO for the write-path commits, and for a NO-GO exactly what
+must change.

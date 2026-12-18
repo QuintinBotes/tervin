@@ -1,0 +1,14 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--porcelain --verbose --expire= --no-porcelain -- --no-verbose --no-expire
+## usage
+usage: git worktree list [-v | --porcelain [-z]]
+
+    --[no-]porcelain      machine-readable output
+    -v, --[no-]verbose    show extended annotations and reasons, if available
+    --[no-]expire <expiry-date>
+                          add 'prunable' annotation to missing worktrees older than <time>
+    -z                    terminate records with a NUL character
+
+## dry-run
+(none)

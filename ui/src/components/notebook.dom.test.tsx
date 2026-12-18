@@ -110,6 +110,7 @@ function viewOf(path: string, runsDropped = 0): api.NotebookView {
     segments,
     problems: [],
     bytes: 200,
+    text: JSON.stringify(segments),
     consent: { state: "given", at: "2026-08-12T09:00:00Z" },
     digest: "d1d1d1",
     runs_dropped: runsDropped,
@@ -253,7 +254,8 @@ function finishBlock(command: string, over: Partial<api.BlockSummary> = {}) {
     cwd: "/fixture",
     host: "local",
     project: null,
-    started_at: "2026-08-12T09:30:00.000Z",
+    // Now, after the step was written: a Block that started before it is not the step (#534).
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: 0,
     status: "succeeded",
@@ -336,6 +338,14 @@ describe("notebooks", () => {
 
     fireEvent.click(getByTestId("notebook-save"));
     await waitFor(() => expect(queryByTestId("notebook-unsaved-run")).toBeNull());
+    // #246: a new notebook has no file to compare with, and every later save names the
+    // file as the save before it left it, so an edit made elsewhere since is not replaced.
+    const saves = vi.mocked(api.notebookSave).mock;
+    const left = await Promise.all(saves.results.map((r) => r.value as Promise<api.NotebookView>));
+    expect(saves.calls.map((call) => call[2])).toEqual([
+      null,
+      ...left.slice(0, -1).map((view) => view.text),
+    ]);
 
     // Close it and open it again from the listing: the run is in the file, resolved
     // against the Block, with what the command printed.
@@ -356,7 +366,7 @@ describe("notebooks", () => {
     expect(cell?.kind === "cell" && cell.runs).toEqual([
       {
         block_id: "block_cargo_fmt_check",
-        at: "2026-08-12T09:30:00.000Z",
+        at: expect.any(String),
         exit_code: 0,
         status: "succeeded",
         command: "cargo fmt --check",
@@ -368,9 +378,9 @@ describe("notebooks", () => {
 
   it("a_run_whose_block_is_gone_reads_as_recorded_rather_than_as_never_run", async () => {
     // The distinction this format is built around. The Block is not in this machine's
-    // history — retention dropped it, or the reference arrived with somebody else's
-    // commit — and the two are indistinguishable from here, so the panel must claim
-    // neither. What it must not do is show a cell that ran and one that never did in the
+    // history — the reference arrived with somebody else's commit, or this database was
+    // replaced — and those are indistinguishable from here, so the panel must claim
+    // none of them. What it must not do is show a cell that ran and one that never did in the
     // same words.
     files.set("notebooks/database.md", [
       { kind: "prose", text: "# Getting a database locally\n" },
@@ -425,6 +435,41 @@ describe("notebooks", () => {
     const cells = getAllByTestId("notebook-cell");
     expect(cells[1]!.textContent).not.toContain("Recorded here");
     expect(cells[1]!.textContent).not.toContain("not in this machine's history");
+  });
+
+  it("an_unresolved_run_never_names_retention_as_a_reason", async () => {
+    // The retention window prunes agent transcripts and saved pane output and never a
+    // Block (`prune_events`'s doc in block-engine's store.rs), so a sentence offering it
+    // as the reason a Block is missing names something that cannot have happened.
+    files.set("notebooks/database.md", [
+      {
+        kind: "cell",
+        index: 0,
+        info: "sh tervin",
+        command: "docker compose up -d",
+        runs: [
+          {
+            block_id: "blk_gone",
+            at: "2026-08-01T08:00:00Z",
+            exit_code: 0,
+            status: "succeeded",
+            command: "docker compose up -d",
+            unrecognised: [],
+          },
+        ],
+        evidence: [],
+      },
+    ]);
+
+    const { findByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+
+    const recorded = await findByTestId("notebook-run-unresolved");
+    expect(recorded.textContent).toContain("not in this machine's history");
+    expect(recorded.textContent).toContain("another machine");
+    expect(recorded.textContent?.toLowerCase(), "retention was offered as a reason").not.toContain(
+      "retention",
+    );
   });
 
   it("a_run_that_finishes_after_the_panel_moved_on_is_not_recorded_in_the_other_notebook", async () => {

@@ -1,0 +1,382 @@
+# git 2.54.0 (tag v2.54.0, commit 94f057755b7941b321fd11fec1b2e3ca5313a4e0): the words
+# setup_revisions reads by hand, which no --git-completion-helper-all prints (research R4),
+# and the diff-merges and diff options handle_revision_opt hands them on to. Read by hand from
+# the source at the tag on 2026-11-16. scripts/git-option-tables.sh leaves this file as it is
+# and fails unless each cited line names the option it is cited for.
+#
+# One spelling per line: <spelling>\t<file>:<line>.
+#   --x            the word is exactly --x
+#   --x=<value>    the word begins --x= and the rest of it is the value
+#   --x <value>    the word is exactly --x and the next word is the value
+#   -x<value>      the word begins -x and the rest of it is the value
+#   -x <value>     the word is exactly -x and the next word is the value
+#   -<number>      a dash and then a digit
+# None of these is abbreviated: revision.c compares with strcmp, skip_prefix and
+# parse_long_opt (diff.c:5353, which takes --x=<value> and --x <value>), and diff_opt_parse runs
+# parse_options with PARSE_OPT_KEEP_UNKNOWN_OPT (diff.c:6304-6309), under which register_abbrev
+# returns at once (parse-options.c:502-503). A parse_options option without PARSE_OPT_NONEG
+# also takes --no-<name>, listed below where diff.c's table allows it; parse-options.c:530-560
+# also accepts --no-no-<name> for an option whose own name begins no-, which is not listed.
+#
+# setup_revisions (revision.c:2986) reads every word that begins with a dash first through
+# handle_revision_pseudo_opt (:3022), then --stdin and --end-of-options, then
+# handle_revision_opt (:3046); handle_revision_opt hands what it does not know to
+# diff_merges_parse_opts (:2540) and then to diff_opt_parse (:2701). shortlog reaches
+# handle_revision_opt through parse_revision_opt (:2710) without the pseudo options' own
+# parser, which is why :2326-2335 queue them for it.
+
+# setup_revisions
+--	revision.c:2999
+--stdin	revision.c:3030
+--end-of-options	revision.c:3041
+
+# handle_revision_pseudo_opt
+--all	revision.c:2788
+--branches	revision.c:2798
+--bisect	revision.c:2804
+--tags	revision.c:2810
+--remotes	revision.c:2816
+--glob=<pattern>	revision.c:2822
+--glob <pattern>	revision.c:2822
+--exclude=<pattern>	revision.c:2832
+--exclude <pattern>	revision.c:2832
+--exclude-hidden=<section>	revision.c:2835
+--exclude-hidden <section>	revision.c:2835
+--branches=<pattern>	revision.c:2838
+--tags=<pattern>	revision.c:2852
+--remotes=<pattern>	revision.c:2866
+--reflog	revision.c:2880
+--indexed-objects	revision.c:2882
+--alternate-refs	revision.c:2884
+--not	revision.c:2886
+--no-walk	revision.c:2888
+--no-walk=<sorted|unsorted>	revision.c:2890
+--do-walk	revision.c:2902
+--single-worktree	revision.c:2904
+--filter=<filter-spec>	revision.c:2906
+--no-filter	revision.c:2908
+
+# handle_revision_opt
+--max-count=<number>	revision.c:2341
+--max-count <number>	revision.c:2341
+--skip=<number>	revision.c:2345
+--skip <number>	revision.c:2345
+-<number>	revision.c:2348
+-n <number>	revision.c:2352
+-n<number>	revision.c:2358
+--max-age=<timestamp>	revision.c:2361
+--max-age <timestamp>	revision.c:2361
+--since=<date>	revision.c:2364
+--since <date>	revision.c:2364
+--since-as-filter=<date>	revision.c:2367
+--since-as-filter <date>	revision.c:2367
+--after=<date>	revision.c:2370
+--after <date>	revision.c:2370
+--min-age=<timestamp>	revision.c:2373
+--min-age <timestamp>	revision.c:2373
+--before=<date>	revision.c:2376
+--before <date>	revision.c:2376
+--until=<date>	revision.c:2379
+--until <date>	revision.c:2379
+--maximal-only	revision.c:2382
+--first-parent	revision.c:2384
+--exclude-first-parent-only	revision.c:2386
+--ancestry-path	revision.c:2388
+--ancestry-path=<commit>	revision.c:2393
+-g	revision.c:2409
+--walk-reflogs	revision.c:2409
+--default <revision>	revision.c:2411
+--merge	revision.c:2416
+--topo-order	revision.c:2418
+--simplify-merges	revision.c:2421
+--simplify-by-decoration	revision.c:2427
+--date-order	revision.c:2435
+--author-date-order	revision.c:2438
+--parents	revision.c:2441
+--dense	revision.c:2444
+--sparse	revision.c:2446
+--in-commit-order	revision.c:2448
+--remove-empty	revision.c:2450
+--merges	revision.c:2452
+--no-merges	revision.c:2454
+--min-parents=<number>	revision.c:2456
+--no-min-parents	revision.c:2458
+--max-parents=<number>	revision.c:2460
+--no-max-parents	revision.c:2462
+--boundary	revision.c:2464
+--left-right	revision.c:2466
+--left-only	revision.c:2468
+--right-only	revision.c:2474
+--cherry	revision.c:2479
+--count	revision.c:2486
+--cherry-mark	revision.c:2488
+--cherry-pick	revision.c:2493
+--objects	revision.c:2498
+--objects-edge	revision.c:2502
+--objects-edge-aggressive	revision.c:2507
+--verify-objects	revision.c:2513
+--unpacked	revision.c:2519
+# --unpacked=<packfile> is recognised only to die, "no longer supported" (revision.c:2521-2522).
+--no-kept-objects	revision.c:2523
+--no-kept-objects=<in-core|on-disk>	revision.c:2527
+-r	revision.c:2533
+-t	revision.c:2536
+-v	revision.c:2542
+--pretty	revision.c:2544
+# --pretty and --format take their value only attached (the comment at revision.c:2550-2553).
+--pretty=<format>	revision.c:2548
+--format=<format>	revision.c:2549
+--expand-tabs	revision.c:2557
+--no-expand-tabs	revision.c:2559
+--expand-tabs=<n>	revision.c:2561
+--show-notes	revision.c:2566
+--notes	revision.c:2566
+--show-signature	revision.c:2569
+--no-show-signature	revision.c:2571
+--show-linear-break	revision.c:2573
+--show-linear-break=<barbreak>	revision.c:2577
+--show-notes-by-default	revision.c:2581
+--show-notes=<ref>	revision.c:2583
+--notes=<ref>	revision.c:2584
+--no-notes	revision.c:2590
+--standard-notes	revision.c:2593
+--no-standard-notes	revision.c:2596
+--oneline	revision.c:2598
+--graph	revision.c:2603
+--no-graph	revision.c:2606
+--encode-email-headers	revision.c:2609
+--no-encode-email-headers	revision.c:2611
+--root	revision.c:2613
+--no-commit-id	revision.c:2615
+--always	revision.c:2617
+--no-abbrev	revision.c:2619
+--abbrev	revision.c:2621
+--abbrev=<n>	revision.c:2623
+--abbrev-commit	revision.c:2629
+--no-abbrev-commit	revision.c:2632
+--full-diff	revision.c:2634
+--show-pulls	revision.c:2637
+--full-history	revision.c:2639
+--relative-date	revision.c:2641
+--date=<format>	revision.c:2644
+--date <format>	revision.c:2644
+--log-size	revision.c:2648
+--author=<pattern>	revision.c:2654
+--author <pattern>	revision.c:2654
+--committer=<pattern>	revision.c:2657
+--committer <pattern>	revision.c:2657
+--grep-reflog=<pattern>	revision.c:2660
+--grep-reflog <pattern>	revision.c:2660
+--grep=<pattern>	revision.c:2663
+--grep <pattern>	revision.c:2663
+--basic-regexp	revision.c:2666
+--extended-regexp	revision.c:2668
+-E	revision.c:2668
+--regexp-ignore-case	revision.c:2670
+-i	revision.c:2670
+--fixed-strings	revision.c:2673
+-F	revision.c:2673
+--perl-regexp	revision.c:2675
+-P	revision.c:2675
+--all-match	revision.c:2677
+--invert-grep	revision.c:2679
+--encoding=<encoding>	revision.c:2681
+--encoding <encoding>	revision.c:2681
+--reverse	revision.c:2688
+--children	revision.c:2690
+--ignore-missing	revision.c:2693
+# Only where the caller allows it (opt->allow_exclude_promisor_objects, revision.c:2695).
+--exclude-promisor-objects	revision.c:2696
+
+# diff_merges_parse_opts, called from revision.c:2540
+# -m is skipped where the caller set suppress_m_parsing (diff-merges.c:125).
+-m	diff-merges.c:125
+-c	diff-merges.c:128
+--cc	diff-merges.c:131
+--dd	diff-merges.c:134
+--remerge-diff	diff-merges.c:137
+--no-diff-merges	diff-merges.c:140
+--combined-all-paths	diff-merges.c:142
+--diff-merges=<format>	diff-merges.c:144
+--diff-merges <format>	diff-merges.c:144
+
+# add_diff_options' table (diff.c:6011-6290), parsed by diff_opt_parse from revision.c:2701.
+# git diff --git-completion-helper-all prints the long names of this table.
+-p	diff.c:6013
+--patch	diff.c:6013
+-s	diff.c:6016
+--no-patch	diff.c:6016
+-u	diff.c:6018
+-U	diff.c:6021
+-U<n>	diff.c:6021
+--unified	diff.c:6021
+--unified=<n>	diff.c:6021
+-W	diff.c:6024
+--function-context	diff.c:6024
+--no-function-context	diff.c:6024
+--raw	diff.c:6026
+--patch-with-raw	diff.c:6029
+--patch-with-stat	diff.c:6033
+--numstat	diff.c:6037
+--shortstat	diff.c:6040
+-X	diff.c:6043
+-X<param>	diff.c:6043
+--dirstat	diff.c:6043
+--dirstat=<param>	diff.c:6043
+--cumulative	diff.c:6047
+--dirstat-by-file	diff.c:6051
+--dirstat-by-file=<param>	diff.c:6051
+--check	diff.c:6055
+--summary	diff.c:6058
+--name-only	diff.c:6061
+--name-status	diff.c:6064
+--stat	diff.c:6067
+--stat=<width>	diff.c:6067
+--stat-width=<width>	diff.c:6070
+--stat-width <width>	diff.c:6070
+--stat-name-width=<width>	diff.c:6073
+--stat-name-width <width>	diff.c:6073
+--stat-graph-width=<width>	diff.c:6076
+--stat-graph-width <width>	diff.c:6076
+--stat-count=<count>	diff.c:6079
+--stat-count <count>	diff.c:6079
+--compact-summary	diff.c:6082
+--no-compact-summary	diff.c:6082
+--binary	diff.c:6085
+--full-index	diff.c:6088
+--no-full-index	diff.c:6088
+--color	diff.c:6090
+--color=<when>	diff.c:6090
+--no-color	diff.c:6090
+--ws-error-highlight=<kind>	diff.c:6092
+--ws-error-highlight <kind>	diff.c:6092
+-z	diff.c:6095
+--abbrev	diff.c:6098
+--abbrev=<n>	diff.c:6098
+--no-abbrev	diff.c:6098
+--src-prefix=<prefix>	diff.c:6099
+--src-prefix <prefix>	diff.c:6099
+--dst-prefix=<prefix>	diff.c:6102
+--dst-prefix <prefix>	diff.c:6102
+--line-prefix=<prefix>	diff.c:6105
+--line-prefix <prefix>	diff.c:6105
+--no-prefix	diff.c:6108
+--default-prefix	diff.c:6111
+--inter-hunk-context=<n>	diff.c:6114
+--inter-hunk-context <n>	diff.c:6114
+--output-indicator-new=<char>	diff.c:6117
+--output-indicator-new <char>	diff.c:6117
+--output-indicator-old=<char>	diff.c:6122
+--output-indicator-old <char>	diff.c:6122
+--output-indicator-context=<char>	diff.c:6127
+--output-indicator-context <char>	diff.c:6127
+-B	diff.c:6134
+-B<n>	diff.c:6134
+--break-rewrites	diff.c:6134
+--break-rewrites=<n>	diff.c:6134
+-M	diff.c:6138
+-M<n>	diff.c:6138
+--find-renames	diff.c:6138
+--find-renames=<n>	diff.c:6138
+-D	diff.c:6142
+--irreversible-delete	diff.c:6142
+-C	diff.c:6145
+-C<n>	diff.c:6145
+--find-copies	diff.c:6145
+--find-copies=<n>	diff.c:6145
+--find-copies-harder	diff.c:6149
+--no-find-copies-harder	diff.c:6149
+--no-renames	diff.c:6151
+--rename-empty	diff.c:6154
+--no-rename-empty	diff.c:6154
+--follow	diff.c:6156
+--no-follow	diff.c:6156
+-l<n>	diff.c:6159
+-l <n>	diff.c:6159
+--minimal	diff.c:6163
+-w	diff.c:6167
+--ignore-all-space	diff.c:6167
+-b	diff.c:6170
+--ignore-space-change	diff.c:6170
+--ignore-space-at-eol	diff.c:6173
+--ignore-cr-at-eol	diff.c:6176
+--ignore-blank-lines	diff.c:6179
+-I<regex>	diff.c:6182
+-I <regex>	diff.c:6182
+--ignore-matching-lines=<regex>	diff.c:6182
+--ignore-matching-lines <regex>	diff.c:6182
+--no-ignore-matching-lines	diff.c:6182
+--indent-heuristic	diff.c:6185
+--no-indent-heuristic	diff.c:6185
+--patience	diff.c:6188
+--histogram	diff.c:6192
+--diff-algorithm=<algorithm>	diff.c:6196
+--diff-algorithm <algorithm>	diff.c:6196
+--anchored=<text>	diff.c:6199
+--anchored <text>	diff.c:6199
+--word-diff	diff.c:6202
+--word-diff=<mode>	diff.c:6202
+--word-diff-regex=<regex>	diff.c:6205
+--word-diff-regex <regex>	diff.c:6205
+--color-words	diff.c:6208
+--color-words=<regex>	diff.c:6208
+--color-moved	diff.c:6211
+--color-moved=<mode>	diff.c:6211
+--no-color-moved	diff.c:6211
+--color-moved-ws=<mode>	diff.c:6214
+--color-moved-ws <mode>	diff.c:6214
+--no-color-moved-ws	diff.c:6214
+--relative	diff.c:6219
+--relative=<prefix>	diff.c:6219
+--no-relative	diff.c:6219
+-a	diff.c:6223
+--text	diff.c:6223
+--no-text	diff.c:6223
+-R	diff.c:6225
+--exit-code	diff.c:6227
+--no-exit-code	diff.c:6227
+--quiet	diff.c:6229
+--no-quiet	diff.c:6229
+--ext-diff	diff.c:6231
+--no-ext-diff	diff.c:6231
+--textconv	diff.c:6233
+--no-textconv	diff.c:6233
+--ignore-submodules	diff.c:6236
+--ignore-submodules=<when>	diff.c:6236
+--submodule	diff.c:6240
+--submodule=<format>	diff.c:6240
+--ita-invisible-in-index	diff.c:6244
+--ita-visible-in-index	diff.c:6247
+-S<string>	diff.c:6250
+-S <string>	diff.c:6250
+-G<regex>	diff.c:6253
+-G <regex>	diff.c:6253
+--pickaxe-all	diff.c:6256
+--pickaxe-regex	diff.c:6259
+-O<orderfile>	diff.c:6262
+-O <orderfile>	diff.c:6262
+--rotate-to=<path>	diff.c:6264
+--rotate-to <path>	diff.c:6264
+--skip-to=<path>	diff.c:6267
+--skip-to <path>	diff.c:6267
+--find-object=<object-id>	diff.c:6270
+--find-object <object-id>	diff.c:6270
+--diff-filter=<filter>	diff.c:6273
+--diff-filter <filter>	diff.c:6273
+--max-depth=<depth>	diff.c:6276
+--max-depth <depth>	diff.c:6276
+--output=<file>	diff.c:6282
+--output <file>	diff.c:6282
+
+# git diff only: words builtin/diff.c reads by hand from what setup_revisions leaves. --cached
+# and --staged at :145 are diff_index's (also :557-558, where they make HEAD the default),
+# --merge-base at :147 (and diff_tree's at :184), the stage selectors at :257-263, and
+# --no-index, which cmd_diff looks for before anything else is parsed, at :452.
+--cached	builtin/diff.c:145
+--staged	builtin/diff.c:145
+--merge-base	builtin/diff.c:147
+--base	builtin/diff.c:257
+--ours	builtin/diff.c:259
+--theirs	builtin/diff.c:261
+-q	builtin/diff.c:263
+--no-index	builtin/diff.c:452

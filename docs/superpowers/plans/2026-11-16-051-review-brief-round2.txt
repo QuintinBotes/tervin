@@ -1,0 +1,67 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. Spec 051 adds pane layouts that can be
+saved per project, including layout files committed to a repository's `.tervin/layouts/`. Such a
+file arrives with `git clone` from whoever wrote it, so it must never choose what runs on the
+owner's machine, and opening one goes through the existing consent for that directory. This is a
+design and correctness review written by the project's owner, round 2, before the parts that
+change the IPC command surface are built. Read CLAUDE.md first.
+
+Round 1 ran twice against a559ac9 and is recorded unedited in specs/051-pane-layouts/
+review-round1.md (run A) and review-round1b.md (run B). Both said NO-GO for T039 and T041, and
+they split on T036. specs/051-pane-layouts/review-gate.md now holds "Round 1 findings and
+answers", one row per finding of either run, and the brief amended to the design those answers
+produced: sections (a), (a′), (b), (c), (d) and (e), each with numbered claims. plan.md's notes
+"Broadcast (US9)" and "Committed layout (US10)", tasks.md's T036 to T043 and T057, and spec.md's
+US9, US10, FR-009 to FR-011 are the same design in more detail. None of it is built. Two test
+files are written and skipped: crates/tervin-app/tests/committed_layout.rs (T038, every test
+#[ignore]d) and the describe.skip block at the end of ui/src/lib/layouts.test.ts (T040). Read the
+code as it is on branch spec-051-pane-layouts.
+
+Out of scope, fixed on its own branch: GitHub issue #190, `writeToPane` refusing C0, DEL and C1 at
+the picker write boundary. T041 and T042 depend on it, and this branch does not change
+`writeToPane`.
+
+Answer in plain text:
+
+1. For each row of "Round 1 findings and answers": does the answer, as the amended documents
+   specify it, close the finding? CLOSED or OPEN, and for OPEN a concrete input (a layout file's
+   bytes, a sequence of edits to the directory, a broadcast membership) that shows it. Rows 26
+   and 30 disagree with part of a finding; say whether the reasoning given there holds.
+
+2. For each numbered claim in the amended brief, (a)1 to (e): HOLDS, with the line or the design
+   text that shows it, or DOES NOT HOLD, with a concrete input. For an unbuilt task, HOLDS means
+   the design holds against the code it will sit in; it does not claim an implementation exists.
+
+3. Specific questions.
+   a. (a)3 applies "no link at any component" to layouts only. Workflows, notebooks, saved
+      commands and triggers keep the written admission of a link inside .tervin/
+      (workspace_dir.rs:44-62) and gain only the handle checks. Is that split sound, given that a
+      layout's text is the only member text that leaves discovery for a route that opens panes?
+   b. (a)3 reads through rustix's safe openat and fstat, so workspace_dir.rs gains neither
+      `unsafe` nor `OpenOptions`. Is adding rustix's writing flags to
+      no_route_here_writes_or_runs_anything's needles enough to keep that file read-only by
+      construction?
+   c. (a′) is not gated on consent, on the reasoning that fs_list_dir already says where a
+      directory in the project leads. Should it be gated?
+   d. (a′)2 leaves a residual: pty_spawn changes directory by path, so a link swapped in after the
+      host's answer is followed. Must it be closed for a committed layout, and where?
+   e. (b)3 refuses Unicode control characters (Cc) only. A command holding bidirectional format
+      characters (U+202A to U+202E, U+2066 to U+2069) is typed as written while the review draws
+      its characters in a different order. Should the review refuse those too, or show them?
+   f. (b)4 bounds a committed tree at 16 levels, 128 nodes and 32 panes, for the reasons plan.md
+      gives, and only at the committed boundary: a session or a layout saved on this machine keeps
+      today's recursive fromShape. Are the bounds right, and is that scope acceptable?
+   g. (c)2 does not switch broadcast on when fewer than two panes are left in, so a tab of one
+      shell and one agent cannot broadcast to both. Is that the right default to put to the owner
+      as Q5?
+   h. The T038 and T040 tests: does each assert the claim its name makes, or something weaker?
+      T038 reaches the routes through two functions whose bodies are the round 1 design, so each
+      test can be seen failing against it; its header names the four that pass against that
+      design as guards. Is that sound, and is each test's claim one the real route will be held
+      to once T039 replaces those bodies?
+
+4. Anything the amended design still misses, ranked P1 to P3, each with file:line and a concrete
+   example.
+
+5. GO or NO-GO for each of T036, T039, T041, T042, and T043 (design only: T043 stays blocked
+   until the owner answers Q7), and for each NO-GO exactly what must change.

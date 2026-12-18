@@ -1,0 +1,118 @@
+You are reviewing, read-only, one amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine. It keeps two SQLite files: the
+workspace database (crates/block-engine/src/store.rs) and the board database
+(crates/tervin-work/src/store.rs, SCHEMA_VERSION 5 at :53). CLAUDE.md lists the block-engine schema
+as a surface that needs a plan and a review before code, and spec 031 treats the board's the same
+way (its task T002). This is round 2 of a design and correctness review before any code is written.
+Round 1 said NO-GO; its record is specs/031-arena/reviews/board-schema-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/031-arena/plan.md, section "Round 1 of the two
+design reviews, and what round 2 asks" (the coordinating session's rules recorded there govern this
+round, and its table says where each finding went), section "Protected surfaces", part A, which is
+the amended design, and section "Deferred" (D1 to D5); specs/031-arena/data-model.md, rewritten;
+specs/031-arena/research.md, R1, R4 and R5; and tasks T002, T004 to T007 and T054 in
+specs/031-arena/tasks.md. Part B of the plan and specs/031-arena/contracts/ipc.md are the companion
+IPC design, under a round 2 brief of its own; take them as given here, except where part A relies
+on them, which is named below. Read the code at the head of branch wave-4-031-arena. No code has
+changed since round 1 (3756c587); every code line round 1 cited still holds.
+
+Names used here, as plan.md uses them: B1 to B11 are round 1's numbered findings in its own order;
+B4a and B6a are the two P3s it wrote after findings 4 and 6; B12 is its closing remark that a judge
+as a kind of lane needs scoping. I1 to I13 are the IPC review's round 1 findings.
+
+What changed since round 1:
+
+1. Identity and phase (B2). Two tables replace three. `arenas`: one row per Task (task_id UNIQUE),
+   phase `launching`, `open` or `closed`, the one pick as four columns (picked_lane_id, picked_at,
+   picked_actor_kind, picked_actor_name), and the id of the verdict whose transaction closed it.
+   `arena_lanes`: members by arena_id; a lane's claim is open exactly while ended_at IS NULL;
+   outcome `claimed`, `running`, `failed`, `stopped` or `won`; checkout `absent`, `present` or
+   `task`. Branch and worktree are written at reservation from the preview. No `kind` column, no
+   evidence table, no arena_picks table.
+2. Reservation (B1). reserve_arena makes, once and in one immediate transaction, every check
+   claim_task_launch makes today (store.rs:1759, :1763-1806, moved into one helper both call), plus
+   two: the Task's thread_id, branch, worktree and port are all NULL, and no arenas row exists for
+   it. It writes the arena and every lane together. Each later lane step (port, finish, failure)
+   names its lane and is refused unless that lane is `claimed` in a `launching` arena; no lane step
+   re-reads the Task.
+3. One owner (B3, B4a). The arena owns the Task from reservation to the verdict; claim_task_launch
+   refuses while the Task has an arena that is not `closed` or any lane whose claim is open. The
+   pick writes the picked lane's thread_id, branch, worktree and port onto tasks as an alias, in
+   the transaction that records the pick. decide_verdict (store.rs:2364-2505), which is part A's
+   surface and not one of the three functions spec SC-004 freezes, now reads the arena inside its
+   transaction: Approve and Send back need phase `open`, a pick, and tasks.thread_id equal to the
+   picked lane's Thread; Reject needs neither; it closes the arena with the verdict's id and ends
+   the picked lane `won` with checkout `task`, before before_commit runs the squash. Losing lanes
+   this window holds are stopped, confirmed and ended `stopped` before give_verdict is called (part
+   B). A lane no window holds keeps its claim (part A, "What a claim nobody holds costs"; D4).
+4. The pick (B4). One per arena, MoveActor::Person only, refused unless the arena is `open` with no
+   pick, the lane is a member, the Task is in_review and not archived with exactly one pending Pr
+   gate, and the Task's four launch columns are NULL. A second pick, a second arena on a Task and
+   an arena on a Task launched before are deferred (D3).
+5. The number (B5). SCHEMA_VERSION stays 5 on this branch until the first of specs 012, 030 and 031
+   lands. The store tests open fresh in-memory files, where the batch runs at any number. The
+   landing commit (T054) is rebased onto whichever sibling landed first and takes the number free
+   then. A shaped repair is written only if a board file somebody keeps was given an earlier shape
+   of these tables by a development build of this branch (data-model.md, "The schema number").
+6. Ports (B6, B6a). Because an arena is reserved only on a Task with no launch record, tasks.port is
+   NULL until the pick writes the winner's. taken = tasks.port together with the port of every lane
+   whose claim is open or whose checkout is `present`; a failed attempt releases the number it
+   allocated. PortRangeExhausted (store.rs:375-376) gets a sentence naming lane allocations and how
+   each kind is released.
+7. Deletion (B7). delete_task (store.rs:2108-2115) runs in an immediate transaction and refuses
+   while any lane of the Task's arena has its claim open or its checkout `present`. Part B's
+   task_delete first records `absent` for a `present` checkout that git's own worktree list no longer
+   names; that is the one place part A relies on part B.
+8. Deferred: D1 per-lane criterion evidence (B8, B9, B10); D2 the judge (B11, B12); D3 a second
+   arena, an arena on a launched Task and a second pick (B6, and B2's several arenas); D4 releasing
+   a lane claim no window holds; D5 container lanes (an IPC matter).
+
+Round 1's findings, by its own summary: B1 (P1) finishing lane A invalidates lane B's consented
+snapshot; B2 (P2) no arena identity or membership; B3 (P2) the pick creates overlapping claims and
+the winner's claim has no retirement rule, so both Send back paths leave a lane open; B4 (P2) a pick
+can change the Task after its approval committed; B4a (P3) the remaining interleavings need
+preconditions, delayed-call behaviour and confirmed-stop rules; B5 (P2) a sibling reusing the
+schema number skips the arena tables; B6 (P2) a later arena starts with the previous winner's
+tasks.port; B6a (P3) port retention needs a reclamation policy and an honest exhaustion sentence;
+B7 (P2) task deletion destroys lane cleanup ownership; B8 (P2) saving unchanged criteria erases
+evidence; B9 (P2) observed_passing asserts more than was observed; B10 (P2) evidence pointers
+become unresolvable; B11 (P2) judge reports need scoped validation and immutable provenance; B12
+the judge as a kind of lane.
+
+Questions:
+
+1. For each of B1 to B12, B4a and B6a included: CLOSED or OPEN. A finding is CLOSED if the amended
+   design meets the change round 1 required, or if the part it was about is deferred and nothing
+   kept claims it. For OPEN, say what is still missing.
+2. Part A's operation table. Is there a sequence of those operations, each in its own immediate
+   transaction, on one connection or several, that leaves a Task with an agent the board records as
+   possibly running and no owner, with two owners, or with a lane claim that no operation in the
+   table can end, other than the case part A names under "What a claim nobody holds costs"?
+3. decide_verdict now closes the arena inside the verdict's transaction while give_verdict
+   (crates/tervin-app/src/work.rs:1368-1526) is unchanged. Does the arena check hold on each path
+   give_verdict takes (Approve, Reject, Send back with and without a live Thread, and Send back
+   followed by recover_ended_return), and does an Approve whose squash fails in before_commit
+   leave the arena open?
+4. The number. With SCHEMA_VERSION left at 5 on this branch until it lands, can any board file reach
+   a state in which a later build skips the arena tables or a sibling's step? Is the shaped-repair
+   condition in data-model.md, "The schema number", rule 3, the complete set of cases that needs
+   one?
+5. The pick writes four columns onto tasks while a Pr gate is pending, a gate opened when
+   tasks.thread_id was still NULL (gate_requests.thread_id, insert_gate at store.rs:2719). Is the
+   pick's precondition sufficient for what it writes, and does anything that reads the gate or the
+   Task during Review then read a value the pick made false?
+6. Ports and deletion. Is taken correct for every lane state in data-model.md, including a `failed`
+   lane whose removal git refused and a `won` lane after the verdict? Is the deletion refusal
+   complete, given that the only route from `present` to `absent` other than a removal git accepted
+   is git's own worktree list no longer naming the path?
+7. What a claim nobody holds costs (D4). Is part A's statement of the consequence accurate (the
+   Task can still be given a verdict and archived; it cannot be launched again or deleted; the lane
+   keeps its port)? Is there any route in the table by which such a claim ends without an
+   observation that its agent stopped or never started?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a database
+state and a sequence of store calls, with what the code would then do. Anything without a concrete
+input is a P3. Give file:line for each. End with GO or NO-GO for starting code on tasks T004 to
+T007 (T054 waits on the first of specs 012, 030 and 031 to land, whatever this review says), and for
+a NO-GO say exactly what must change in the design. This is round 2 of at most three for this
+surface.

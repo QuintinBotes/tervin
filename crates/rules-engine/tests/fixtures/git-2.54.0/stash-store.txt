@@ -1,0 +1,12 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--quiet --message= --no-quiet -- --no-message
+## usage
+usage: git stash store [(-m | --message) <message>] [-q | --quiet] <commit>
+
+    -q, --[no-]quiet      be quiet
+    -m, --[no-]message <message>
+                          stash message
+
+## dry-run
+(none)

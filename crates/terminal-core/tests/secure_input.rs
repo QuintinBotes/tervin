@@ -125,20 +125,27 @@ fn a_password_prompt_is_reported_for_exactly_as_long_as_it_lasts(transport: &dyn
 fn the_same_string_typed_with_echo_on_does_reach_the_stream(transport: &dyn Transport) {
     let mut pane = shell(transport);
 
-    pane.send(b"read secret; echo DONE-READING\n");
-    pane.send(format!("{SECRET}\n").as_bytes());
+    pane.send(b"echo AT-$((40+2)); read secret; echo DONE-READING\n");
+    // Typed once the command is running and not before. The shell's editor does not
+    // echo through the terminal, so a string that arrives while the editor still holds
+    // it is drawn by nobody, and two writes sent back to back can reach the terminal as
+    // one. The arithmetic is so the echo of the command line cannot pass for its output.
     assert!(
-        pane.wait_for_text("DONE-READING"),
-        "{}: the shell never came back from `read`; output was {:?}",
+        pane.wait_for_text("AT-42"),
+        "{}: the command never started; output was {:?}",
         pane.transport,
         pane.plain()
     );
+    pane.send(format!("{SECRET}\n").as_bytes());
 
+    // Waited for by the string itself. `DONE-READING` is in the command line the editor
+    // drew, so waiting on it returns before the terminal has echoed anything.
     assert!(
-        pane.text.contains(SECRET),
+        pane.wait_for_text(SECRET),
         "{}: a `read` with echo on did not echo — this test can no longer tell a \
-         suppressed string from one it failed to look for",
-        pane.transport
+         suppressed string from one it failed to look for; output was {:?}",
+        pane.transport,
+        pane.plain()
     );
     assert!(
         pane.secure_input.is_empty(),

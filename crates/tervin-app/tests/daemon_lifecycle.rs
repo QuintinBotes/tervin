@@ -13,6 +13,8 @@
 //! of `run/` and into a hashed directory under the temp directory, and a test that
 //! guessed the path would quietly test a path nothing uses.
 
+mod throwaway_home;
+
 use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
@@ -240,12 +242,11 @@ impl Drop for Sandbox {
         }
 
         // The socket directory usually is not inside the home — see the module docs —
-        // so removing the home alone would leave it behind.
-        if let Some(dir) = self.socket.parent() {
-            if !dir.starts_with(&self.home) {
-                let _ = std::fs::remove_dir_all(dir);
-            }
-        }
+        // so removing the home alone would leave it behind. A daemon killed above leaves
+        // its own two files in it.
+        let _ = std::fs::remove_file(&self.socket);
+        let _ = std::fs::remove_file(lock_path(&self.socket));
+        throwaway_home::remove_socket_dir(&self.home);
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }

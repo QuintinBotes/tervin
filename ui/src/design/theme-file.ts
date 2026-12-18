@@ -32,16 +32,21 @@
  * across, the chrome colours are dropped, and the reader says so, because the chrome is
  * Paper or Graphite now and a background silently discarded is a setting somebody would
  * go looking for.
+ *
+ * A **Ghostty theme file** is the third shape, read by `readGhosttyTheme`, and an **iTerm2
+ * `.itermcolors` scheme** the fourth, read by `readItermColors` (#574). The host's gate lets
+ * each through rebuilt from its colours alone (`ghostty_colours` and
+ * `itermcolors_colours` in `commands.rs`); this module still decides what is applicable.
  */
 
 import {
-  ANSI_ORDER,
   ANSI_REQUIRED,
   PALETTE_REQUIRED,
   bringForwardStoredTheme,
   describePaletteProblem,
 } from "./themes";
 import type { AnsiPalette, TerminalPalette } from "./themes";
+import { relativeLuminance } from "./contrast";
 
 /**
  * A palette being written, with every colour held as typed.
@@ -62,6 +67,15 @@ export interface PaletteDraft {
 
 /** A palette, or the one sentence saying why there is not one yet. */
 export type PaletteOrProblem = { palette: TerminalPalette } | { problem: string };
+
+/** A palette read from another terminal's file, with the colours it read and did not keep. */
+type ForeignRead = { palette: TerminalPalette; carried?: string } | { problem: string };
+
+/** What a foreign reader read and dropped, said beside the draft rather than left unsaid. */
+function withDropped(read: PaletteOrProblem, dropped: string[]): ForeignRead {
+  if ("problem" in read || dropped.length === 0) return read;
+  return { ...read, carried: `Read and not kept, as a palette has no place for them: ${dropped.join(", ")}.` };
+}
 
 /**
  * The longest id a palette may have.
@@ -229,73 +243,219 @@ export function readPaletteFile(
 }
 
 /**
- * A palette read out of another terminal's configuration.
+ * The keys a Ghostty theme file may hold, and no others.
  *
- * The shape `session_manager::palette` hands back, narrowed to what building a palette
- * needs. Structural rather than imported from `lib/api`, because `design/` does not know
- * the IPC boundary exists and should not learn: the caller maps one onto the other, and
- * this stays a function of sixteen colours and the file they came from.
+ * Exactly the colour keys iTerm2-Color-Schemes writes into its `ghostty/` themes. Ghostty
+ * reads a theme file and a whole config in the same `key = value` syntax, so a file that
+ * sets `font-size` is a config somebody pointed at this. Taking its colours and ignoring
+ * the rest would be using half of a file nobody meant as a palette.
  */
-export interface ImportedPalette {
-  /** The terminal's own name for itself — "iTerm2", "Ghostty", "Alacritty". */
-  source: string;
-  /** The file the colours were read from, abbreviated. The evidence for the claim. */
-  path: string;
-  /** The profile inside that file, when the format has profiles in it. */
-  profile?: string;
-  /** Sixteen `#rrggbb` colours in `ANSI_ORDER`'s order. */
-  colors: readonly string[];
+const GHOSTTY_COLOUR_KEYS = new Set([
+  "palette",
+  "background",
+  "foreground",
+  "cursor-color",
+  "cursor-text",
+  "selection-background",
+  "selection-foreground",
+]);
+
+/**
+ * `#rrggbb` and no other spelling.
+ *
+ * Narrower than `isHexColor`, which also takes `#rgb`. Ghostty accepts colour names and
+ * other forms as well, and a theme written in one is refused by name rather than read
+ * through a guess about what Ghostty would have made of it.
+ */
+const GHOSTTY_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * Relative luminance above which a theme's background makes its palette one drawn for a
+ * light page.
+ *
+ * Half way between black (0) and white (1). Theme backgrounds sit near one end or the
+ * other (Dracula's `#282a36` is about 0.02, Solarized Light's `#fdf6e3` about 0.92), so
+ * the midpoint separates them without a tuned number, and `drawnFor` is a field the
+ * person can change in the form before anything is saved.
+ */
+const LIGHT_BACKGROUND = 0.5;
+
+/**
+ * A Ghostty theme file's text as a palette, or the sentence naming what is wrong with it.
+ *
+ * `name` is the palette's name and the seed of its id, because the format carries no name
+ * of its own: a Ghostty theme is named by its file.
+ *
+ * The result goes through `paletteFromDraft`, so the palette is validated by the same
+ * code a typed one is, and the editor measures and reports it exactly as it does any
+ * other draft.
+ *
+ * `background` is read, decides `drawnFor` and is named in the note, but it is not kept:
+ * a palette carries no background, because the well is the theme's. `cursor-text` and the
+ * two `selection-*` keys are checked as colours and then dropped for the same reason. Any
+ * other key refuses the whole file, and so does a key set twice, a slot missing, or a
+ * colour that is not `#rrggbb`. Each refusal names the key.
+ */
+export function readGhosttyTheme(text: string, name: string): ForeignRead {
+  const seen = new Map<string, string>();
+  const lines = text.split(/\r?\n/);
+  for (const [at, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const pair = /^([^=\s]+)\s*(?:=\s*(.*))?$/.exec(line);
+    if (!pair) {
+      return {
+        problem: `Line ${at + 1} of that file is not a key = value line, so it is not a Ghostty theme.`,
+      };
+    }
+    const [, key = "", value = ""] = pair;
+    if (!GHOSTTY_COLOUR_KEYS.has(key)) {
+      return {
+        problem:
+          `That file sets ${key}, which Tervin does not read. Only a Ghostty theme holding nothing ` +
+          `but its colours is read, so a whole config is refused rather than half used.`,
+      };
+    }
+    let slot = key;
+    let colour = value;
+    if (key === "palette") {
+      const entry = /^(\d+)\s*=\s*(\S+)$/.exec(value);
+      const index = entry ? Number(entry[1]) : Number.NaN;
+      if (!entry || !(index < ANSI_REQUIRED.length)) {
+        return {
+          problem: `"palette = ${value}" is not one of palette 0 to 15 followed by a colour.`,
+        };
+      }
+      slot = `palette ${index}`;
+      colour = entry[2] ?? "";
+    }
+    if (seen.has(slot)) {
+      return { problem: `That file sets ${slot} twice, and there is no way to know which was meant.` };
+    }
+    if (!GHOSTTY_COLOUR.test(colour)) {
+      return {
+        problem: `That file gives ${slot} as ${JSON.stringify(colour)}, which is not a #rrggbb colour.`,
+      };
+    }
+    seen.set(slot, colour);
+  }
+
+  const required = [
+    ...ANSI_REQUIRED.map((_, index) => `palette ${index}`),
+    "background",
+    "foreground",
+    "cursor-color",
+  ];
+  const missing = required.find((key) => !seen.has(key));
+  // Nothing is invented for a missing colour, for the reason a fused theme missing its
+  // foreground is refused: the value a terminal falls back to is not a value to make up.
+  if (missing) return { problem: `That Ghostty theme has no ${missing}.` };
+
+  const background = seen.get("background")!;
+  const ansi: Record<string, string> = {};
+  ANSI_REQUIRED.forEach((key, index) => {
+    ansi[key] = seen.get(`palette ${index}`)!;
+  });
+  const dropped = ["cursor-text", "selection-background", "selection-foreground"].filter((k) => seen.has(k));
+  const result = paletteFromDraft({
+    id: themeIdFromName(name) || "ghostty-theme",
+    name: name.trim() || "Ghostty theme",
+    note: `Imported from a Ghostty theme drawn for ${background}.`,
+    drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
+    text: { foreground: seen.get("foreground")!, cursor: seen.get("cursor-color")! },
+    ansi,
+  });
+  return withDropped(result, dropped);
 }
 
 /**
- * A palette carrying imported colours, or the sentence saying why there is not one.
+ * An iTerm2 `.itermcolors` file's text as a palette, or the sentence naming what is wrong.
  *
- * **The sixteen colours are the user's; the foreground and the cursor are `base`'s.**
- * That split is the point rather than a shortcut. The sixteen are what a prompt
- * framework draws itself out of — oh-my-zsh, powerlevel10k and starship all do, which is
- * why importing them is worth doing at all — so those have to be exact. The other two
- * have no reliable equivalent across the formats this reads, and a foreground guessed
- * wrong is a terminal you cannot read.
+ * The file is a property list: one dictionary of `<name> Color` entries, each a dictionary of
+ * red, green and blue components between 0 and 1. `name` is the palette's name and the seed
+ * of its id, as for a Ghostty theme, because the format carries no name of its own.
  *
- * The background is nobody's here any more: it is the chrome's, so an import cannot
- * bring one across and there is nothing to explain away. The note says what did come.
+ * What is kept and dropped follows `readGhosttyTheme`: the sixteen slots, the foreground and
+ * the cursor are kept, the background decides `drawnFor` and is named in the note, and every
+ * other `… Color` entry (bold, selection, link, badge) is read as a colour and dropped. A key
+ * that is not a colour refuses the file, so iTerm2's whole preferences file is not half used.
+ *
+ * shortcut: components are read as sRGB whatever `Color Space` says (absent is Calibrated, as
+ * iTerm2 reads it); the note names any other space, and any alpha below 1 that was dropped.
+ * Convert Calibrated and P3 components if a scheme someone uses looks wrong.
  */
-export function paletteFromImportedPalette(
-  imported: ImportedPalette,
-  base: TerminalPalette,
-): PaletteOrProblem {
-  if (imported.colors.length !== ANSI_ORDER.length) {
-    // Refused rather than padded or truncated. A palette is exactly sixteen: fifteen
-    // leaves the terminal drawing the sixteenth out of a palette that is not the user's,
-    // and a seventeenth silently dropped is a colour they set and cannot find.
-    return {
-      problem:
-        `A palette is ${ANSI_ORDER.length} colours and ${imported.source} gave ` +
-        `${imported.colors.length}, so nothing was imported from ${imported.path}.`,
-    };
+export function readItermColors(text: string, name: string): ForeignRead {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  const top = doc.documentElement.tagName === "plist" ? doc.documentElement.firstElementChild : null;
+  if (doc.getElementsByTagName("parsererror").length > 0 || top?.tagName !== "dict") {
+    return { problem: "That file is not a property list holding one dictionary, so it is not an iTerm2 colour scheme." };
+  }
+  const colours = new Map<string, string>();
+  const spaces = new Set<string>();
+  const translucent: string[] = [];
+  const entries = [...top.children];
+  for (let at = 0; at < entries.length; at += 2) {
+    const key = entries[at]!;
+    const value = entries[at + 1];
+    const slot = key.textContent ?? "";
+    // iTerm2 can write a light and a dark variant of each colour as well; they are dropped.
+    if (/ Color \((Light|Dark)\)$/.test(slot) && value?.tagName === "dict") continue;
+    if (key.tagName !== "key" || value?.tagName !== "dict" || !slot.endsWith(" Color")) {
+      return {
+        problem:
+          `That file holds ${JSON.stringify(slot)}, which is not a colour. Only an iTerm2 colour ` +
+          `scheme is read, so a whole preferences file is refused rather than half used.`,
+      };
+    }
+    if (colours.has(slot)) {
+      return { problem: `That file sets ${slot} twice, and there is no way to know which was meant.` };
+    }
+    const parts = new Map<string, string>();
+    const fields = [...value.children];
+    for (let f = 0; f < fields.length; f += 2) {
+      const field = fields[f]?.textContent ?? "";
+      if (parts.has(field)) {
+        return { problem: `That file gives ${slot} its ${field} twice, and there is no way to know which was meant.` };
+      }
+      parts.set(field, fields[f + 1]?.textContent ?? "");
+    }
+    const rgb = ["Red", "Green", "Blue"].map((c) => Number(parts.get(`${c} Component`) ?? Number.NaN));
+    if (!rgb.every((c) => c >= 0 && c <= 1)) {
+      return { problem: `That file gives ${slot} without a red, green and blue component between 0 and 1.` };
+    }
+    colours.set(slot, `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`);
+    // iTerm2 reads a colour that names no space as Calibrated.
+    const space = parts.get("Color Space") ?? "Calibrated";
+    if (space !== "sRGB") spaces.add(space);
+    if (Number(parts.get("Alpha Component") ?? 1) < 1) translucent.push(slot);
   }
 
-  const name = imported.profile
-    ? `${imported.source} · ${imported.profile}`
-    : `${imported.source} palette`;
-  // One palette per source, so re-importing after retuning a colour replaces the entry
-  // rather than adding a second one beside it with no way to tell them apart.
-  const draft = draftFrom(base, `imported-${themeIdFromName(imported.source) || "palette"}`, name);
-  ANSI_ORDER.forEach((key, index) => {
-    draft.ansi[key] = imported.colors[index] ?? "";
+  const required = [
+    ...ANSI_REQUIRED.map((_, index) => `Ansi ${index} Color`),
+    "Background Color",
+    "Foreground Color",
+    "Cursor Color",
+  ];
+  const missing = required.find((key) => !colours.has(key));
+  if (missing) return { problem: `That iTerm2 colour scheme has no ${missing}.` };
+
+  const background = colours.get("Background Color")!;
+  const ansi: Record<string, string> = {};
+  ANSI_REQUIRED.forEach((key, index) => {
+    ansi[key] = colours.get(`Ansi ${index} Color`)!;
   });
-  draft.note =
-    `Sixteen ANSI colours from ${imported.source}, ${imported.path}. ` +
-    `The foreground and the cursor are ${base.name}'s: only the sixteen came across, ` +
-    `and the background is the chrome's under either theme.`;
-
-  const built = paletteFromDraft(draft);
-  if ("problem" in built) {
-    // Wrapped rather than passed through: `paletteFromDraft` answers about a field, and
-    // whoever is reading this needs to know which file the field came out of.
-    return {
-      problem: `The palette from ${imported.source} (${imported.path}) was not imported: ${built.problem}`,
-    };
-  }
-  return built;
+  const read =
+    (spaces.size > 0 ? ` Its colours are given in ${[...spaces].join(" and ")} and read as sRGB.` : "") +
+    (translucent.length > 0 ? ` ${translucent.join(", ")} carried transparency, which a palette has none of.` : "");
+  const kept = new Set(required);
+  const dropped = [...colours.keys()].filter((slot) => !kept.has(slot));
+  const result = paletteFromDraft({
+    id: themeIdFromName(name) || "iterm-theme",
+    name: name.trim() || "iTerm2 theme",
+    note: `Imported from an iTerm2 colour scheme drawn for ${background}.${read}`,
+    drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
+    text: { foreground: colours.get("Foreground Color")!, cursor: colours.get("Cursor Color")! },
+    ansi,
+  });
+  return withDropped(result, dropped);
 }

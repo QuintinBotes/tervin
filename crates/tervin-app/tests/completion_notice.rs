@@ -22,6 +22,8 @@
 //! Named `completion` inside so `cargo test -p tervin-app -- completion` still runs it
 //! beside the rest of the slice's tests.
 
+mod throwaway_home;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -77,7 +79,7 @@ mod completion {
         // is process-wide, which is why this test has a binary to itself — see the
         // module comment. The directory is held until the test returns, so `HOME` never
         // names something that has been deleted.
-        let home = tempfile::tempdir().expect("a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
 

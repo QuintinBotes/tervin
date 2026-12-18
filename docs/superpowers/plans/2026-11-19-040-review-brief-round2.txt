@@ -1,0 +1,51 @@
+You are reviewing, read-only, a written design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. It serves a local control socket,
+`ctl.sock` (crates/tervin-app/src/ctl.rs), that `tervin ctl` and scripts use to list panes, read
+records, type at a prompt and open a tab. This is a design and correctness review, by the project's
+owner, of a safeguard the owner decided on: by default only programs started inside a Tervin pane
+may use the socket, and each new acting verb is decided by Tervin Rules and held for the person by
+default. Read CLAUDE.md first (the honesty rule, the testing standard), then
+specs/040-gated-control-surface/spec.md, then the design under review,
+specs/040-gated-control-surface/review-gate.md (revision 2), and the observations it rests on,
+specs/040-gated-control-surface/research.md. None of the design is built yet; judge it against the
+code as it is now: crates/tervin-app/src/ctl.rs (serve_connection, handle, audit_pair, open_tab,
+send_text), crates/tervin-app/src/state.rs (Terminals, CTL_KEY), crates/terminal-core/src/pty.rs
+(PtySession), crates/terminal-core/src/registry.rs, crates/terminal-core/src/daemon/protocol.rs
+(PROTOCOL_VERSION, PaneStatus) and server.rs, crates/rules-engine/src/policy.rs (decide,
+evaluate_subject, covers_everything_that_runs) and classify.rs (Subject, classify_subject), and
+crates/tervin-app/src/commands.rs (ctl_status, ctl_set, settings_set).
+
+This is round 2. Round 1 is recorded in specs/040-gated-control-surface/reviews/round1.md: Part A
+NO-GO, Part B GO, Part C NO-GO. Revision 2 of review-gate.md answers each finding in its last
+section, "Round 1 findings and answers", and amends Parts A and C to match. Part B is not asked again.
+Some of the design may already be present in the working tree; judge the written design, and use the
+code only as evidence of the tree it must fit.
+
+The threat model, as the owner decided it and as revision 2 states it: the mode narrows who can use
+the socket by default, so a script, tool or agent started outside Tervin gets nothing until the
+person widens the setting. It is not a boundary against a program already running as the user that
+sets out to get in; that route is conceded in A.7 and named in the documents. Rate a finding that
+needs such a deliberate program (one that edits shell startup files, types into a pane, controls a
+pane process, attaches a debugger from a pane, or races for a process id) P3, unless the design
+claims to stop that exact route. Rate P1 or P2 anything else.
+
+Part A questions: Does each round 1 finding stand closed or stated as revision 2 says? With the
+origin read after each request line and the walk's re-read of the child's parent, can a program
+started outside every pane, acting without a pane process's help, get a request answered under the
+default, or get an audit row naming a pane? Is any refusal sentence, audit origin or Settings
+sentence stronger than what was read?
+
+Part C questions: With only an Exact allow rule able to allow a control request, the effective
+directory always resolved by the host and present in the action text, and directories holding a
+whitespace run or a control character refused, can a split be allowed by anything but an exact rule
+the person wrote for that exact request, or open a pane anywhere but the directory that rule names?
+Is the quick terminal refused, and does the listener as described split the named pane and no other?
+Is the event emitted only on an allow, after both audit rows, and is the reply no stronger than the
+hand-off?
+
+For each part answer GO or NO-GO. Rate each finding P1 (a program outside every pane is answered
+under the default without a deliberate program's help, an acting verb acts without an exact allow
+rule, or the audit says something that did not happen), P2 (a wrong but visible result, or a claim
+stronger than the mechanism) or P3 (anything else, non-blocking). A P1 or P2 needs a concrete input:
+the process arrangement, request line or rule, and what happens. Only a P1 or P2 blocks GO. Answer in
+plain text, findings first, then one line per part: "Part A: GO" or "Part A: NO-GO", and the same for C.

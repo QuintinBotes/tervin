@@ -715,48 +715,24 @@ pub fn zdotdir_path(dir: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    fn tmp() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tervin-inject-{}", uuid_like()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    /// Handed out once per scratch directory, so that no two of them can be the same.
-    ///
-    /// The name used to be the pid and the wall clock in nanoseconds, and that is not
-    /// unique: `CLOCK_REALTIME` on this machine steps in microseconds — measured, 1µs at
-    /// best and 11µs typically — which is far wider than the window in which two of
-    /// libtest's threads can both be inside `uuid_like`. The same expression from sixteen
-    /// threads repeats about two names in three. Two tests then got the same path,
-    /// `create_dir_all` succeeded for both without saying so, and whichever finished
-    /// first removed the directory the other was still reading:
-    /// `bash_wrapper_reproduces_the_shell_startup_order` failed with `NotFound` on a file
-    /// that had just been written for it, once, in a full-workspace run.
-    static SCRATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-    fn uuid_like() -> String {
-        // The clock stays, and it is not redundant with the counter: a test that panics
-        // leaks its directory, pids are reused, and a name made of pid and counter alone
-        // would eventually land on a leftover from a crashed run and inherit its files.
-        format!(
-            "{}-{:?}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        )
+    /// Removed when the test ends however it ends (#400), and unique by `mkdir`'s own
+    /// refusal of a name that exists, which a pid and a clock were not.
+    fn tmp() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("tervin-inject-")
+            .tempdir()
+            .unwrap()
     }
 
     #[test]
     fn zsh_injection_sets_zdotdir_and_writes_all_four_rc_files() {
         // Missing any one of these silently stops part of the user's setup.
-        let dir = tmp();
-        let injection = prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
         assert!(injection.is_active());
 
-        let zdotdir = zdotdir_path(&dir);
+        let zdotdir = zdotdir_path(dir);
         for name in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
             assert!(zdotdir.join(name).exists(), "{name} was not written");
         }
@@ -767,61 +743,58 @@ mod tests {
             Some(zdotdir.display().to_string().as_str())
         );
         assert!(env.contains_key("TERVIN_USER_ZDOTDIR"));
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn zsh_sources_the_users_config_before_the_hook() {
         // Order matters: the hook appends a prompt marker, so it must see the
         // user's final prompt.
-        let dir = tmp();
-        prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
-        let zshrc = std::fs::read_to_string(zdotdir_path(&dir).join(".zshrc")).unwrap();
+        let scratch = tmp();
+        let dir = scratch.path();
+        prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
+        let zshrc = std::fs::read_to_string(zdotdir_path(dir).join(".zshrc")).unwrap();
 
         let user_at = zshrc
             .find("TERVIN_USER_ZDOTDIR/.zshrc")
             .expect("user rc not sourced");
         let hook_at = zshrc.find("tervin.zsh").expect("hook not sourced");
         assert!(user_at < hook_at, "the hook must load after the user's rc");
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn zsh_restores_zdotdir_for_anything_that_reads_it_later() {
         // A plugin manager or `exec zsh` must see the user's value, not Tervin's.
-        let dir = tmp();
-        prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
-        let zshrc = std::fs::read_to_string(zdotdir_path(&dir).join(".zshrc")).unwrap();
+        let scratch = tmp();
+        let dir = scratch.path();
+        prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
+        let zshrc = std::fs::read_to_string(zdotdir_path(dir).join(".zshrc")).unwrap();
         assert!(zshrc.contains(r#"ZDOTDIR="$TERVIN_USER_ZDOTDIR""#));
         assert!(zshrc.contains("export ZDOTDIR"));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn zsh_generated_files_guard_against_a_missing_user_file() {
         // A machine with no .zprofile must not produce an error on every launch.
-        let dir = tmp();
-        prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
         for name in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
-            let body = std::fs::read_to_string(zdotdir_path(&dir).join(name)).unwrap();
+            let body = std::fs::read_to_string(zdotdir_path(dir).join(name)).unwrap();
             assert!(body.contains("[ -f"), "{name} does not check for existence");
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn bash_injection_uses_init_file_and_requires_interactive() {
         // --init-file is ignored unless the shell is interactive.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         assert!(injection.is_active());
         let args = injection.apply_args(&[]);
         assert!(args.iter().any(|a| a == "--init-file"));
         assert!(args.iter().any(|a| a == "-i"));
         assert!(dir.join("tervin-bash-init.sh").exists());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -831,8 +804,9 @@ mod tests {
         // it prints `--: invalid option` and a usage dump and exits. `--norc` is
         // exactly how someone asks for a pane Tervin does not touch, so the flag
         // has to survive in a launch that still runs.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["--norc".to_string()]);
 
         let norc = args
@@ -848,8 +822,6 @@ mod tests {
             "a short option precedes the user's long option, so bash will refuse to \
              start: {args:?}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -859,8 +831,9 @@ mod tests {
         // so concatenating produced `bash --init-file W -i -l`, a pane in which
         // the wrapper never ran and no Block ever formed. `real_shells.rs` drives
         // the real binary; this is the claim about the list a pane builds.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["-l".to_string()]);
 
         assert!(
@@ -882,8 +855,9 @@ mod tests {
         // profile configured without `-l` wants an interactive bash, which reads
         // `.bashrc` and no profile chain. Pointing it at the login wrapper would
         // run the user's login files in a shell that asked not to.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&[]);
 
         let plain_wrapper = dir.join("tervin-bash-init.sh").display().to_string();
@@ -900,8 +874,6 @@ mod tests {
             !body.contains(".bash_profile"),
             "the plain wrapper runs the login files: {body}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// A generated wrapper with its comments stripped.
@@ -922,8 +894,9 @@ mod tests {
         // bash does not read one. Sourcing it here would run it twice on every
         // machine whose `.bash_profile` already does — which is the common idiom —
         // and that is a user's PATH edits and PROMPT_COMMAND chain applied twice.
-        let dir = tmp();
-        prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let body =
             code_of(&std::fs::read_to_string(dir.join("tervin-bash-login-init.sh")).unwrap());
 
@@ -939,8 +912,6 @@ mod tests {
         // The fallbacks bash itself tries, in bash's order. Missing one silently
         // stops that part of a user's setup from running.
         assert!(body.contains(".bash_login") && body.contains(".profile"));
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -948,8 +919,9 @@ mod tests {
         // `bash -il` is one token carrying two flags and only one of them is
         // Tervin's. Dropping the whole token is how a `-lr` pane would quietly
         // stop being a restricted shell.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
 
         let args = injection.apply_args(&["-il".to_string()]);
         assert!(
@@ -978,8 +950,6 @@ mod tests {
             unrelated.contains(&"--noprofile".to_string()),
             "a long option was eaten by the short-flag rule: {unrelated:?}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -988,8 +958,9 @@ mod tests {
         // and `~/.profile` only when it is a login shell, and reads `$ENV` either
         // way — so taking `-l` off an `sh` pane would buy nothing and cost the
         // user their profile.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/sh", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/sh", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["-l".to_string()]);
 
         assert!(
@@ -998,8 +969,6 @@ mod tests {
         );
         assert!(injection.removes_args.is_empty());
         assert!(injection.login_args.is_empty());
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1008,8 +977,9 @@ mod tests {
         // `sh` row in Connections the argument list is decoration and `$ENV` is the
         // whole mechanism. `real_shells.rs` drives the actual `/bin/sh`; this is
         // the claim that the file it needs is written and pointed at.
-        let dir = tmp();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
 
         let env: std::collections::HashMap<_, _> = injection.env.clone().into_iter().collect();
         let posix = env.get("ENV").expect("ENV was not set");
@@ -1029,18 +999,17 @@ mod tests {
             body.contains("BASH_VERSION"),
             "the sh startup file is not guarded to bash: {body}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn fish_uses_its_own_vendor_extension_point() {
         // fish is designed for this, so no wrapper and no override is needed.
-        let dir = tmp();
+        let scratch = tmp();
+        let dir = scratch.path();
         let injection = prepare(
             Shell::Fish,
             "/usr/local/bin/fish",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         assert!(injection.is_active());
@@ -1051,17 +1020,16 @@ mod tests {
         assert!(dirs.starts_with(&dir.display().to_string()));
         // Never replace the system entries: completions and functions live there.
         assert!(dirs.contains("/usr/share") || dirs.contains(':'));
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn powershell_runs_the_hook_after_the_profile() {
-        let dir = tmp();
+        let scratch = tmp();
+        let dir = scratch.path();
         let injection = prepare(
             Shell::PowerShell,
             "/usr/local/bin/pwsh",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         assert!(injection.trailing_args.iter().any(|a| a == "-NoExit"));
@@ -1071,7 +1039,6 @@ mod tests {
             .any(|a| a.contains("tervin.ps1")));
         // -NoProfile would skip the user's profile entirely.
         assert!(!injection.trailing_args.iter().any(|a| a == "-NoProfile"));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1083,11 +1050,12 @@ mod tests {
         //
         // A claim about the list Tervin builds, which is all this can be: no
         // machine that has run this suite has had pwsh on it.
-        let dir = tmp();
+        let scratch = tmp();
+        let dir = scratch.path();
         let injection = prepare(
             Shell::PowerShell,
             "/usr/local/bin/pwsh",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         let args = injection.apply_args(&["-NoLogo".to_string()]);
@@ -1104,16 +1072,16 @@ mod tests {
             no_logo < command,
             "-Command precedes the shell's own flags and will swallow them: {args:?}"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn nushell_uses_its_vendor_directory_and_leaves_the_users_config_alone() {
-        let dir = tmp();
+        let scratch = tmp();
+        let dir = scratch.path();
         let injection = prepare(
             Shell::Nushell,
             "/opt/homebrew/bin/nu",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         assert!(injection.is_active());
@@ -1128,8 +1096,6 @@ mod tests {
         // to source first and no argument to pass.
         assert!(injection.args.is_empty());
         assert!(injection.trailing_args.is_empty());
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1177,7 +1143,8 @@ mod tests {
         // nushell is the exception in both directions and it is checked as one:
         // it has no line to give — `source` resolves at parse time — and it is
         // also the one shell whose nested prompt still produces Blocks.
-        let dir = tmp();
+        let scratch = tmp();
+        let dir = scratch.path();
         for shell in crate::ALL_SHELLS {
             let script = dir.join(shell.script_name());
             let line = shell.source_line(&script);
@@ -1191,27 +1158,27 @@ mod tests {
                 shell.name()
             );
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn off_mode_injects_nothing() {
-        let dir = tmp();
-        let injection = prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Off);
+        let scratch = tmp();
+        let dir = scratch.path();
+        let injection = prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Off);
         assert!(!injection.is_active());
         assert!(injection.args.is_empty());
         assert!(injection.env.is_empty());
         // And writes nothing.
-        assert!(!zdotdir_path(&dir).exists());
-        std::fs::remove_dir_all(&dir).ok();
+        assert!(!zdotdir_path(dir).exists());
     }
 
     #[test]
     fn injection_never_writes_outside_tervins_own_directory() {
         // The whole promise of this module: no file the user owns is touched.
-        let dir = tmp();
+        let scratch = tmp();
+        let dir = scratch.path();
         for shell in crate::ALL_SHELLS {
-            prepare(shell, shell.name(), &dir, InjectionMode::Automatic);
+            prepare(shell, shell.name(), dir, InjectionMode::Automatic);
         }
 
         // Everything created is inside `dir`.
@@ -1226,9 +1193,7 @@ mod tests {
                 }
             }
         }
-        walk(&dir, &mut count);
+        walk(dir, &mut count);
         assert!(count > 0, "nothing was written at all");
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

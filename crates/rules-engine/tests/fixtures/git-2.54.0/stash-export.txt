@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--print --to-ref= --no-to-ref
+## usage
+usage: git stash export (--print | --to-ref <ref>) [<stash>...]
+
+    --print               print the object ID instead of writing it to a ref
+    --[no-]to-ref <ref>   save the data to the given ref
+
+## dry-run
+(none)

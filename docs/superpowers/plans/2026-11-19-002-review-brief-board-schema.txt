@@ -1,0 +1,79 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds for their own machine, and the owner wrote
+this feature. CLAUDE.md asks for a written plan and an independent design review before the
+SQLite schema changes; the board database (crates/tervin-work/src/store.rs) is treated the same
+way. This is a design and correctness review before any code is written. Read CLAUDE.md, then
+specs/002-agent-routing/spec.md (User Story 4, FR-007, FR-010), then
+specs/002-agent-routing/plan.md, sections "Narrowed from the spec before review" (N1 to N4) and
+"Protected surfaces", part A. The code is the head of branch wave-4-002-routing (cut from
+origin/v3-p4-models at 42145c00); every line cited is its line.
+
+What spec 002 is. A pure function, agent_runtime::routing::route (crates/agent-runtime/src/
+routing.rs, already built and unit-tested), picks which of the person's agent profiles a launch
+goes to, from the Task's words and keyword rules, and returns a sentence naming the rule or the
+choice that picked it. Part A records each launch that routing explained as a row, so a person can
+later list and rate it. The safeguards the rows exist under: no row holds task or prompt text
+(the board file is plain SQLite on disk); a rating changes nothing but its own row and can never
+change a rule; and the schema must stay correct while several feature branches each want a board
+schema step.
+
+Today, in crates/tervin-work/src/store.rs:
+- SCHEMA_VERSION is 5 (:56), with the history of why a number any build could have written is
+  spent (:44-55). The schema is one CREATE TABLE IF NOT EXISTS batch inside migrate
+  (:702-1049) plus numbered UPGRADES steps (:126-) for what the batch cannot express (:74-90).
+  migrate returns early on a file already stamped current (:711-713); otherwise steps, batch and
+  stamp run in one immediate transaction, steps first (:735-1047).
+- Spec 012 added two things under the stamp 5 with no step: the board_rules table in the batch
+  (:1016-1038), read through holds_board_rules (:3377-3390, a recorded shortcut), and a
+  roles.tools column (:965-969) added on first write by save_role (:2204-2216) and read with an
+  InvalidColumnName fallback (:3722-3735). Specs 001 and 032 are being built in parallel and also
+  plan board steps.
+- refuse_a_later_stamp (:3368) is how a write refuses a file a newer build migrated; save_role
+  shows the pattern (immediate transaction, refuse first).
+- crates/tervin-app/src/work.rs: attempt_launch (:4482-) is the testable body of a launch from
+  the modal; it calls the `start` callback that starts the agent process, and task_launch
+  (:5183-5257) registers the Thread even when persistence after the start failed.
+
+Proposed (plan.md part A, items 1 to 4, and N1 to N3):
+1. One `routes` table in the batch, columns as plan.md A1 lists, a partial unique index on
+   thread_id WHERE thread_id IS NOT NULL, an index on started_at, task_id REFERENCES tasks(id) ON
+   DELETE SET NULL. No UPGRADES entry. SCHEMA_VERSION rises to the next free number at merge time
+   (6 on this branch); the coordinating session renumbers on merge if another spec lands first,
+   and the number is never shared with another spec's step. Nothing on this branch has opened the
+   shared board file (tests use temporary files and a temporary HOME).
+2. Composition with 012 (plan.md A2): the rise makes a stamp-5 file run the batch, creating
+   board_rules; roles.tools stays under 012's runtime shortcuts, unchanged.
+3. Store methods (plan.md A3), each an immediate transaction that refuses a later stamp first:
+   record_route, finish_route, rate_route, rate_thread_route, route, thread_route, routes,
+   delete_route, clear_routes.
+4. Writers (plan.md A4): attempt_launch after a started process (a failed row write is logged and
+   does not fail the launch); `tervin route --run` from a separate process, recording before the
+   spawn and finishing after waitpid; `tervin route rate|delete|history --clear --yes`. The app and
+   the CLI are two connections to one WAL file with a five-second busy timeout.
+5. N1 to N3: no row for a composer Thread; a window row never records an end, exit or signal;
+   no version column.
+
+Questions. For each, answer HOLDS or DOES NOT HOLD, with a concrete input (a file state, a
+sequence of opens and writes, or a row) wherever it does not hold:
+Q1. Does raising SCHEMA_VERSION with the table only in the batch bring every file this repository
+    could have written (stamped 1 to 5, including both 012 shapes: with and without board_rules,
+    with and without roles.tools) to a shape every reader and writer in the crate can use, with no
+    UPGRADES entry?
+Q2. Is the composition with 012 in plan.md A2 correct: after the rise, is any of 012's shortcuts
+    wrong, or does any reader of roles.tools or board_rules misbehave on a file the rise produced?
+Q3. Is "the next free number at merge time, never shared" safe given parallel branches, and given
+    that a later step must not be confused by a file stamped by this one? Name any sequence of
+    builds that leaves a file stamped with a number whose shape it does not hold.
+Q4. Can any column, as the plan defines what writes it, come to hold task, prompt or body text?
+Q5. Can a rating, through any method in A3 or any writer in A4, change anything but its own row's
+    rating and rated_at?
+Q6. Is the partial unique index on thread_id correct with SQLite's handling of NULL and with
+    task_id ON DELETE SET NULL, and is anything lost when a Task is deleted?
+Q7. Are the CLI's writes from a second process safe beside the running app (locking, a CLI build
+    newer or older than the app, a busy file), and is logging a failed row write after a started
+    process the right answer?
+Q8. Anything else in part A that is wrong.
+
+Severity: P1 (data loss, a schema that cannot be opened, or a broken safeguard above, with a
+concrete input), P2 (a wrong row or a wrong refusal, with a concrete input), P3 (anything else,
+non-blocking). Only a P1 or P2 with a concrete input blocks. End with one line: GO or NO-GO.

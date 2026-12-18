@@ -89,8 +89,15 @@ describe("A terminal pane", () => {
     //
     // Compared through realpath because the shell reports the directory it resolved
     // and the profile lives under macOS's /var, which is a symlink to /private/var.
+    //
+    // Inside the project rather than at its root since spec 051: a new tab opens in the
+    // directory the focused shell reported (US1, Q2's default), and the spec before this one
+    // can leave that shell in `docs/`. Which directory exactly is
+    // `a_new_pane_starts_its_shell_in_the_directory_the_focused_shell_is_in_by_every_route`'s.
     const environment = await ipc<{ project_root: string }>("environment");
-    expect(fs.realpathSync(block.cwd)).toBe(fs.realpathSync(environment.project_root));
+    const root = fs.realpathSync(environment.project_root);
+    const cwd = fs.realpathSync(block.cwd);
+    expect(cwd === root || cwd.startsWith(`${root}/`) ? root : cwd).toBe(root);
     const earlier = await waitForBlock(`echo "session:[$CLAUDE_CODE_CHILD_SESSION]"`);
     expect(block.pane_id).not.toBe(earlier.pane_id);
   });

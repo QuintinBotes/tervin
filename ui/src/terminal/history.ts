@@ -1,0 +1,511 @@
+/**
+ * Finished Blocks leave the grid and become cards (spec 049). At each `133;A` on the normal
+ * buffer, every row above the cursor line is read into a card and only then is the grid
+ * cleared, from inside the parser's own OSC 133 handler, so the bytes after the mark land on
+ * the cleared grid exactly where the shell put them (`spike.md`, unknown 1).
+ *
+ * No React here. The pane's terminal calls the four marks in (`promptStart`, `commandStart`,
+ * `bind`, `finish`) from the handler and the pairing it already has, and the column reads
+ * the cards through `subscribeHistory`, which changes once per release or record and never
+ * per frame.
+ *
+ * **The order is the whole design: a card holds the rows, then the grid drops them.** A
+ * release reads `[0, cursor line)` into cards and clears in the same turn, or, for a buffer
+ * too large to read in one, pauses the parser (an OSC handler may return a promise) and reads
+ * it in slices before it clears. Nothing about it is cheaper by clearing first.
+ *
+ * A card's body is the rows read at the release: the snapshot. The redraw from the Block's
+ * stored bytes waits for the paged output command (spec 049 T011 to T013, under review), so a
+ * Block the grid had already trimmed the head of says so rather than drawing it whole.
+ */
+
+import type { IMarker, Terminal } from "@xterm/xterm";
+import type { BlockSummary } from "../lib/api";
+import { logicalLines, type CardRow } from "./wellc";
+
+/** Where rows no Block owns came from, which is what their card says about them. */
+export type UnattributedSource = "replay" | "restore" | "before" | "unpaired";
+
+export interface HistoryCard {
+  /** Stable across the record arriving: `o<ordinal>` for a command, `u<n>` otherwise. */
+  key: string;
+  /** Which command of this pane, as the pane's pairing counts them, or null. */
+  ordinal: number | null;
+  /** The Block record, once its `block://started` has met its mark; null until then. */
+  block: BlockSummary | null;
+  /** For rows no Block owns, where they came from. Null on a command's card. */
+  source: UnattributedSource | null;
+  /**
+   * The prompt and the echoed command line, as the screen drew them. Held, so no row is
+   * lost, and drawn only when no record arrived: the header takes the command from the
+   * record, because zsh hard-breaks a long echo (`spike.md`, finding 4).
+   */
+  prompt: CardRow[];
+  /** The output, as logical lines. */
+  lines: CardRow[];
+  /** The grid had trimmed this Block's first rows before the release. */
+  trimmed: boolean;
+}
+
+/**
+ * The most cards one pane holds before the oldest go to History.
+ *
+ * Spike 049 scrolled 2,000 folded cards at under 1 ms of main-thread rendering a frame in
+ * headless Chromium (`spike.md`, unknown 3). Not yet re-taken in WKWebView (T034), so this is
+ * the measured population and not a budget.
+ */
+export const MAX_PANE_CARDS = 2_000;
+
+/**
+ * Rows read per slice of a release too large to read in one turn.
+ *
+ * Spike 049 read 10,000 styled rows in 446 to 1,024 ms with the parser blocked throughout.
+ * 500 rows is a twentieth of that, about 25 to 50 ms a slice on the same measurement, so a
+ * reattach replay holds the parser for a few frames at a time rather than for a second.
+ */
+export const SLICE_ROWS = 500;
+
+/** Records that arrived before their command was released, keyed by ordinal. */
+const MAX_PENDING_RECORDS = 500;
+
+interface Open {
+  ordinal: number;
+  /** The row the prompt began on, or null when the `C` had no prompt before it. */
+  from: IMarker | null;
+  /** The row output began on: the cursor's at `133;C`. */
+  out: IMarker | null;
+  /** The row the next prompt or command began on, once one has. */
+  end: IMarker | null;
+}
+
+interface Segment {
+  ordinal: number | null;
+  from: number;
+  out: number;
+  to: number;
+  trimmed: boolean;
+}
+
+export interface PaneHistory {
+  /** `133;A`. Returns the handler's answer: false, or a promise of it while a slice reads. */
+  promptStart(): false | Promise<false>;
+  /** `133;C`, with the ordinal the pane's pairing gives this command. */
+  commandStart(ordinal: number): void;
+  /** A `block://started` met its mark. */
+  bind(ordinal: number, block: BlockSummary): void;
+  /** A `block://finished` arrived. */
+  finish(block: BlockSummary): void;
+  /** A supervisor is about to replay: its marks have no events coming, so none is recorded. */
+  suspend(): void;
+  /** The replay has been parsed. The rows it left become one card, named `source`, at the next release. */
+  resume(source: UnattributedSource | null): void;
+  /** The next release's rows no Block owns came from `source` (a restored session). */
+  markSource(source: UnattributedSource): void;
+  /** ⌘K, after the grid is cleared: the cards leave the pane, with any release still reading. The Blocks stay in History. */
+  removeCards(): void;
+  cards(): readonly HistoryCard[];
+  dispose(): void;
+}
+
+const EMPTY: readonly HistoryCard[] = [];
+type Entry = PaneHistory & {
+  snapshot: readonly HistoryCard[];
+  /**
+   * The newest card when the shell last cleared the screen (`clear`, `ESC[2J`), or null. The
+   * column scrolls everything up to it out of view and keeps it (spec Q4's default); ⌘K is
+   * what removes cards.
+   */
+  clearedAfter: string | null;
+  evicted: number;
+  /** Records bound to a command that has not been released: the one running, usually. */
+  pending: readonly BlockSummary[];
+};
+const byPane = new Map<string, Entry>();
+const listeners = new Set<() => void>();
+const notify = () => {
+  for (const l of listeners) l();
+};
+
+export function subscribeHistory(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The cards a pane is holding, oldest first; the same array until one changes. */
+export function historyCards(paneId: string): readonly HistoryCard[] {
+  return byPane.get(paneId)?.snapshot ?? EMPTY;
+}
+
+/**
+ * The lines a card draws: its output, or, for a command no record reached, the screen's own
+ * prompt rows as well, since they are all that says what ran.
+ */
+export const bodyOf = (card: HistoryCard): CardRow[] =>
+  card.block || card.source ? card.lines : [...card.prompt, ...card.lines];
+
+/** The find bar's current match in a card, per pane: the card opens its fold to show it. */
+const finds = new Map<string, { key: string; line: number }>();
+
+export function currentFind(paneId: string): { key: string; line: number } | null {
+  return finds.get(paneId) ?? null;
+}
+
+export function setCurrentFind(paneId: string, match: { key: string; line: number } | null): void {
+  const was = finds.get(paneId);
+  if (!match && !was) return;
+  if (match && was && was.key === match.key && was.line === match.line) return;
+  if (match) finds.set(paneId, match);
+  else finds.delete(paneId);
+  notify();
+}
+
+/** Records of this pane's commands that are not cards yet, which is the running one. */
+export function pendingBlocks(paneId: string): readonly BlockSummary[] {
+  return byPane.get(paneId)?.pending ?? NO_BLOCKS;
+}
+
+const NO_BLOCKS: readonly BlockSummary[] = [];
+
+/**
+ * Every agent Block this window has heard of, by id: the ones `block://` events carried with a
+ * `thread:` pane id, and the ones `blocksQuery({ thread_id })` returned for a bound Thread.
+ */
+const agents = new Map<string, BlockSummary>();
+let agentSnapshot: readonly BlockSummary[] = NO_BLOCKS;
+
+/**
+ * The most agent Blocks held. `AgentBlocks` keeps each to 64 KiB of output in the store and
+ * this keeps only the summary, so the bound is on count: 2,000 is the card ceiling's.
+ */
+const MAX_AGENT_BLOCKS = 2_000;
+
+export function noteAgentBlocks(blocks: readonly BlockSummary[]): void {
+  let changed = false;
+  for (const b of blocks) {
+    if (!b.pane_id.startsWith("thread:")) continue;
+    agents.delete(b.id);
+    agents.set(b.id, b);
+    changed = true;
+  }
+  if (!changed) return;
+  for (const oldest of agents.keys()) {
+    if (agents.size <= MAX_AGENT_BLOCKS) break;
+    agents.delete(oldest);
+  }
+  agentSnapshot = [...agents.values()];
+  notify();
+}
+
+export function agentBlocks(): readonly BlockSummary[] {
+  return agentSnapshot;
+}
+
+/** The card a shell's `clear` left above the fold of the column, or null. */
+export function clearedAfter(paneId: string): string | null {
+  return byPane.get(paneId)?.clearedAfter ?? null;
+}
+
+/** How many of this pane's oldest cards went to History at the ceiling. */
+export function evictedCards(paneId: string): number {
+  return byPane.get(paneId)?.evicted ?? 0;
+}
+
+let held = false;
+
+/**
+ * Hold every pane's release, so a finished command stays as form A's decorations over the
+ * grid. Nothing in the product sets it. `components/terminal-blockcards.dom.test.tsx` does: its
+ * claims are about the start and end pairing (which command each mark belongs to), read off
+ * the rows a finished card kept in the grid before spec 049, and the pairing is unchanged and
+ * is what `bind` matches a card to its record by. The release itself is held by
+ * `history.dom.test.ts` and by that file's own `pairs_each_released_card_with_its_own_record`.
+ */
+export function holdReleases(hold: boolean): void {
+  held = hold;
+}
+
+const lineOf = (m: IMarker | null) => (m && !m.isDisposed && m.line >= 0 ? m.line : null);
+
+/**
+ * Start releasing this pane's finished commands into cards.
+ *
+ * `clear` is what drops the rows once the cards hold them. The pane passes its own, which
+ * disposes form A's decorations first, as `clearPane` orders it.
+ */
+export function attachHistory(paneId: string, term: Terminal, clear: () => void = () => term.clear()): PaneHistory {
+  let open: Open[] = [];
+  let pendingPrompt: IMarker | null = null;
+  let suspended = false;
+  let source: UnattributedSource | null = null;
+  let released = 0;
+  let unattributed = 0;
+  let reading: Promise<false> | null = null;
+  /** Moved by ⌘K and by disposal. A sliced read that sees it move has been overtaken. */
+  let generation = 0;
+  const records = new Map<number, BlockSummary>();
+
+  const syncPending = () => {
+    const entry = byPane.get(paneId);
+    if (!entry) return;
+    entry.pending = records.size === 0 ? NO_BLOCKS : [...records.values()];
+    notify();
+  };
+
+  const cursorLine = () => term.buffer.active.baseY + term.buffer.active.cursorY;
+
+  const publish = (next: readonly HistoryCard[]) => {
+    const entry = byPane.get(paneId);
+    if (!entry) return;
+    let cards = next;
+    if (cards.length > MAX_PANE_CARDS) {
+      entry.evicted += cards.length - MAX_PANE_CARDS;
+      cards = cards.slice(cards.length - MAX_PANE_CARDS);
+    }
+    entry.snapshot = cards;
+    notify();
+  };
+
+  const forget = () => {
+    for (const b of open) {
+      b.from?.dispose();
+      b.out?.dispose();
+      b.end?.dispose();
+    }
+    open = [];
+    pendingPrompt?.dispose();
+    pendingPrompt = null;
+  };
+
+  /** Split `[0, to)` among the open commands; rows none owns are their own segment. */
+  const segments = (to: number): Segment[] => {
+    const out: Segment[] = [];
+    let y = 0;
+    const take = (ordinal: number | null, from: number, start: number, end: number, trimmed: boolean) => {
+      if (end > from || ordinal !== null) out.push({ ordinal, from, out: start, to: end, trimmed });
+      y = Math.max(y, end);
+    };
+    for (const b of open) {
+      // A prompt row the scrollback trimmed starts the command at the first row still held.
+      const trimmed = b.from !== null && lineOf(b.from) === null;
+      const from = Math.min(Math.max(trimmed ? y : (lineOf(b.from) ?? lineOf(b.out) ?? y), y), to);
+      if (from > y) take(null, y, y, from, false);
+      const end = Math.min(Math.max(lineOf(b.end) ?? to, from), to);
+      const start = Math.min(Math.max(lineOf(b.out) ?? from, from), end);
+      take(b.ordinal, from, start, end, trimmed);
+    }
+    if (to > y) take(null, y, y, to, false);
+    return out;
+  };
+
+  const toCards = (segs: Segment[], read: (from: number, to: number) => CardRow[]): HistoryCard[] =>
+    segs.map((s) => {
+      if (s.ordinal === null) {
+        const named = source ?? (released === 0 ? "before" : "unpaired");
+        return {
+          key: `u${unattributed++}`,
+          ordinal: null,
+          block: null,
+          source: named,
+          prompt: [],
+          lines: read(s.from, s.to),
+          trimmed: false,
+        };
+      }
+      const block = records.get(s.ordinal) ?? null;
+      records.delete(s.ordinal);
+      return {
+        key: `o${s.ordinal}`,
+        ordinal: s.ordinal,
+        block,
+        source: null,
+        prompt: read(s.from, s.out),
+        lines: read(s.out, s.to),
+        trimmed: s.trimmed,
+      };
+    });
+
+  /** `overtaken`: ⌘K cleared the grid and the cards while the rows were read, so neither is touched again. */
+  const finishRelease = (cards: HistoryCard[], overtaken = false) => {
+    forget();
+    source = null;
+    released += 1;
+    const entry = byPane.get(paneId);
+    if (!overtaken && cards.length > 0 && entry) publish([...entry.snapshot, ...cards]);
+    syncPending();
+    if (!overtaken) clear();
+    pendingPrompt = term.registerMarker(0) ?? null;
+  };
+
+  const release = (to: number): false | Promise<false> => {
+    if (to <= SLICE_ROWS) {
+      finishRelease(toCards(segments(to), (from, end) => logicalLines(term, from, end)));
+      return false;
+    }
+    // Too many rows for one turn: the parser waits on this promise, so no output moves the
+    // buffer while it is read. A resize can: a reflow, or a shorter grid trimming the top of a
+    // full buffer, which changes no width. xterm moves a marker with its row, so one on the
+    // cursor line says whether the rows read are still where they were read; if not, the read
+    // restarts. ⌘K is not output either: it clears the grid at once, and `getLine` past the
+    // new end still answers with the rows that were there, so the read stops and publishes
+    // none of them.
+    const started = generation;
+    reading = (async () => {
+      for (;;) {
+        const to = cursorLine();
+        const anchor = term.registerMarker(0);
+        const moved = () => anchor !== undefined && (anchor.isDisposed || anchor.line !== to);
+        const segs = segments(to);
+        const read = new Map<string, CardRow[]>();
+        for (const s of segs) {
+          for (const [a, b] of [[s.from, s.out], [s.out, s.to]] as const) {
+            const lines: CardRow[] = [];
+            for (let y = a; y < b && !moved() && generation === started; ) {
+              let next = Math.min(b, y + SLICE_ROWS);
+              // A chunk ends where a logical line begins, so the chunks concatenate exactly.
+              while (next < b && term.buffer.active.getLine(next)?.isWrapped) next += 1;
+              lines.push(...logicalLines(term, y, next));
+              y = next;
+              await new Promise((r) => setTimeout(r, 0));
+            }
+            read.set(`${a}:${b}`, lines);
+          }
+        }
+        const stale = moved();
+        anchor?.dispose();
+        if (generation !== started) {
+          reading = null;
+          // The records of the commands ⌘K removed go with them; a closed pane has nothing to end.
+          if (byPane.get(paneId) === history) finishRelease(toCards(segs, () => []), true);
+          return false as const;
+        }
+        if (stale) continue;
+        finishRelease(toCards(segs, (from, end) => read.get(`${from}:${end}`) ?? []));
+        reading = null;
+        return false as const;
+      }
+    })();
+    return reading;
+  };
+
+  // The shell clearing the screen. Erase-in-display 2 and 3 on the normal buffer is what
+  // `clear` and Ctrl-L write; the cards it leaves above are scrolled away, not deleted.
+  const clearSub = term.parser.registerCsiHandler({ final: "J" }, (params) => {
+    const mode = params[0];
+    if (term.buffer.active.type !== "normal" || (mode !== 2 && mode !== 3)) return false;
+    const entry = byPane.get(paneId);
+    const newest = entry?.snapshot[entry.snapshot.length - 1]?.key ?? null;
+    if (entry && newest && entry.clearedAfter !== newest) {
+      entry.clearedAfter = newest;
+      notify();
+    }
+    return false;
+  });
+
+  const history: Entry = {
+    snapshot: EMPTY,
+    clearedAfter: null,
+    evicted: 0,
+    pending: NO_BLOCKS,
+    promptStart() {
+      if (held || suspended || reading || term.buffer.active.type !== "normal") return false;
+      const line = cursorLine();
+      // Rows above the first prompt of this run belong to no command: a banner, a restored
+      // session, a replay. Prompt rows with no command after them (Return at an empty
+      // prompt) are not released on their own; the next command takes them as its prompt.
+      const prompted = lineOf(pendingPrompt);
+      const unowned = open.length === 0 ? (prompted ?? line) : 0;
+      if (open.length === 0 && unowned === 0) {
+        pendingPrompt ??= term.registerMarker(0) ?? null;
+        return false;
+      }
+      return release(line);
+    },
+    commandStart(ordinal) {
+      if (suspended || term.buffer.active.type !== "normal") return;
+      const out = term.registerMarker(0) ?? null;
+      // A `C` with a command still open ends that one here, as the builder's `start_command`
+      // does. A release leaves nothing open, so a prompt cannot sit between the two.
+      for (const b of open) b.end ??= term.registerMarker(0) ?? null;
+      open.push({ ordinal, from: pendingPrompt, out, end: null });
+      pendingPrompt = null;
+    },
+    bind(ordinal, block) {
+      const entry = byPane.get(paneId);
+      const at = entry?.snapshot.findIndex((c) => c.ordinal === ordinal) ?? -1;
+      if (entry && at >= 0) {
+        const next = entry.snapshot.slice();
+        next[at] = { ...next[at]!, block };
+        publish(next);
+        return;
+      }
+      records.set(ordinal, block);
+      for (const oldest of records.keys()) {
+        if (records.size <= MAX_PENDING_RECORDS) break;
+        records.delete(oldest);
+      }
+      syncPending();
+    },
+    finish(block) {
+      const entry = byPane.get(paneId);
+      const at = entry?.snapshot.findIndex((c) => c.block?.id === block.id) ?? -1;
+      if (entry && at >= 0) {
+        const next = entry.snapshot.slice();
+        next[at] = { ...next[at]!, block };
+        publish(next);
+        return;
+      }
+      for (const [ordinal, held] of records) if (held.id === block.id) records.set(ordinal, block);
+      syncPending();
+    },
+    suspend() {
+      suspended = true;
+    },
+    resume(next) {
+      if (!suspended) return;
+      suspended = false;
+      // What was open belonged to the marks before the replay, or to the replay's own.
+      forget();
+      records.clear();
+      syncPending();
+      if (next) source = next;
+    },
+    markSource(next) {
+      source = next;
+    },
+    removeCards() {
+      generation += 1;
+      const entry = byPane.get(paneId);
+      if (!entry || entry.snapshot.length === 0) return;
+      entry.clearedAfter = null;
+      publish(EMPTY);
+    },
+    cards() {
+      return byPane.get(paneId)?.snapshot ?? EMPTY;
+    },
+    dispose() {
+      generation += 1;
+      clearSub.dispose();
+      forget();
+      byPane.delete(paneId);
+      notify();
+    },
+  };
+  byPane.set(paneId, history);
+  return history;
+}
+
+/**
+ * Drive a history from a terminal's own marks, counting `C`s for ordinals.
+ *
+ * For the tests and the spike's harness page, which have no pane around the terminal. The
+ * pane calls the same four methods from its own OSC 133 handler, with the ordinal its
+ * pairing already keeps, which is this same count until a supervisor's replay realigns it.
+ */
+export function listenForMarks(term: Terminal, history: PaneHistory): { dispose(): void } {
+  let ordinal = 0;
+  return term.parser.registerOscHandler(133, (data) => {
+    if (data.startsWith("C")) history.commandStart(ordinal++);
+    else if (data.startsWith("A")) return history.promptStart();
+    return false;
+  });
+}

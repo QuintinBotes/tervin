@@ -1,0 +1,14 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--dry-run --verbose --expire= --no-dry-run -- --no-verbose --no-expire
+## usage
+usage: git worktree prune [-n] [-v] [--expire <expire>]
+
+    -n, --[no-]dry-run    do not remove, show only
+    -v, --[no-]verbose    report pruned working trees
+    --[no-]expire <expiry-date>
+                          prune missing working trees older than <time>
+
+## dry-run
+-n	builtin/worktree.c:252
+--dry-run	builtin/worktree.c:252

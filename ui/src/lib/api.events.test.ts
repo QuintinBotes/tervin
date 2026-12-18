@@ -189,3 +189,41 @@ describe("releasing a subscription the webview still knows about", () => {
     expect(unhandled).toEqual([]);
   });
 });
+
+describe("a subscription the host refuses (#396)", () => {
+  it("tells_the_caller_so_and_still_resolves_to_a_release", async () => {
+    const internals = (window as unknown as Record<string, { invoke: (c: string, a: Record<string, unknown>) => Promise<unknown> }>)
+      .__TAURI_INTERNALS__!;
+    const real = internals.invoke;
+    internals.invoke = (command, args) =>
+      command === "plugin:event|listen" ? Promise.reject(new Error("not allowed by ACL")) : real(command, args);
+    let failed = 0;
+
+    const release = await api.on<string>("thread://event", () => {}, () => failed++);
+    release();
+    await settle();
+
+    expect(failed).toBe(1);
+    expect(unhandled).toEqual([]);
+  });
+});
+
+describe("a subscription in one of several windows (#330)", () => {
+  const listenTarget = () =>
+    invoked.find((call) => call.command === "plugin:event|listen")?.args.target;
+
+  it("listens_for_events_sent_to_its_own_window", async () => {
+    const internals = (window as unknown as Record<string, Record<string, unknown>>).__TAURI_INTERNALS__!;
+    internals.metadata = { currentWebview: { label: "main-2" } };
+    await api.on<string>("trigger://fired", () => {});
+    // Not `Any`, which hears an event sent to another window; not `AnyLabel`, which
+    // Tauri's per-window theme event filters out.
+    expect(listenTarget()).toEqual({ kind: "WebviewWindow", label: "main-2" });
+  });
+
+  it("is_main_where_the_page_names_no_window", async () => {
+    await api.on<string>("trigger://fired", () => {});
+    expect(listenTarget()).toEqual({ kind: "WebviewWindow", label: "main" });
+    expect(api.windowLabel()).toBe("main");
+  });
+});

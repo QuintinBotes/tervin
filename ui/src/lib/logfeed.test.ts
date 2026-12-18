@@ -28,6 +28,7 @@ import {
   hiddenCount,
   lineFromEvent,
   lineFromPaneExit,
+  lineFromPairingReset,
   lineFromSupervisorLost,
   linesFromDiagnostics,
   sourcesPresent,
@@ -165,6 +166,59 @@ describe("a pane's lifecycle", () => {
     expect(lost.severity).toBe("error");
     expect(lost.source).toBe("pty");
   });
+});
+
+describe("a pane's command-start pairing", () => {
+  it.each([
+    [
+      "start-marks",
+      "command starts",
+      "terminal marks without matching Block events",
+      "released the rows they marked and kept the count, so those Blocks are drawn no card here",
+    ],
+    [
+      "start-events",
+      "command starts",
+      "Block events without matching terminal marks",
+      "kept the count, so the marks still to be parsed are spent against those events rather " +
+        "than given to a later command",
+    ],
+    [
+      "end-marks",
+      "command ends",
+      "terminal marks without matching Block events",
+      "released the rows they marked and kept the count, so those Blocks are closed with no " +
+        "observed end rather than with a later command's row",
+    ],
+    [
+      "end-events",
+      "command ends",
+      "Block events without matching terminal marks",
+      "kept the count, so the end marks still to be parsed are spent against those events " +
+        "rather than given to a later command",
+    ],
+  ] as const)(
+    "reports_unpaired_%s_and_what_the_recovery_actually_does_with_them",
+    (direction, counted, pending, kept) => {
+      const line = lineFromPairingReset("pane_2", 1025, direction, "2026-09-07T09:16:00Z");
+      expect(line).toEqual({
+        at: "2026-09-07T09:16:00Z",
+        source: "pty",
+        severity: "warning",
+        text: `pane pane_2: counted 1025 ${counted} from ${pending}; ${kept}.`,
+        raw: null,
+      });
+      // The count is of the queue that overflowed, and never of the other one. A pane that
+      // crossed the tripwire on its end marks used to report "command starts", which is a
+      // number it had not counted: the same kind of untrue sentence as the one below.
+      if (direction.startsWith("end")) expect(line.text).not.toContain("command starts");
+      // Never the sentence this replaced. "Headers at the cursor" named as the recovery's
+      // cost the one thing the recovery exists to prevent: the cursor in the state this
+      // fires in is a later command's row, so the reader was being promised a card in the
+      // wrong place rather than the missing card they actually get.
+      expect(line.text).not.toContain("at the cursor");
+    },
+  );
 });
 
 describe("an adapter diagnostic", () => {

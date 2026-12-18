@@ -24,6 +24,9 @@ interface Props {
   onAccept: (path: string) => void;
 }
 
+/** The popover look: the picker is anchored at the caret by its caller, not centred. */
+const POPUP = "tv overflow-hidden rounded-lg bg-popover text-popover-foreground ring-1 ring-foreground/10";
+
 export function PathComplete({
   query,
   relativeTo,
@@ -61,14 +64,12 @@ export function PathComplete({
     };
   }, [query, relativeTo, onCount]);
 
-  // `.empty-row` rather than a padded `.meta` span: this picker is one row tall and
-  // sits over a text field, so the surface rung's 26px inset would make the sentence
-  // taller than the list it replaces. The inset is the rule's now, which is why the
-  // surface no longer writes one.
+  // One row tall and over a text field, so the sentence is drawn at the list's own row
+  // inset rather than a card's: it must not be taller than the list it replaces.
   if (error) {
     return (
-      <div className="overlay-surface">
-        <div className="empty-row tone-amber" data-testid="path-complete-unread">
+      <div className={POPUP}>
+        <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="path-complete-unread">
           Could not complete paths: {error}
         </div>
       </div>
@@ -77,8 +78,8 @@ export function PathComplete({
 
   if (results.length === 0) {
     return (
-      <div className="overlay-surface">
-        <div className="empty-row" data-testid="path-complete-empty">
+      <div className={POPUP}>
+        <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="path-complete-empty">
           {query
             ? `No file matches “${query}”. The index walks the open project and honours .gitignore.`
             : "Type to search the project's files. The index walks the open project and honours .gitignore."}
@@ -88,12 +89,7 @@ export function PathComplete({
   }
 
   return (
-    <div
-      className="overlay-surface"
-      role="listbox"
-      aria-label="File completions"
-      style={{ maxHeight: 260, overflow: "auto" }}
-    >
+    <div className={`${POPUP} max-h-[260px] overflow-auto p-1`} role="listbox" aria-label="File completions">
       {results.map((result, index) => (
         <button
           key={result.path}
@@ -105,14 +101,9 @@ export function PathComplete({
             e.preventDefault();
             onAccept(result.path);
           }}
-          // `.palette-row`, which is the geometry `base.css` argues for exactly this
-          // control: a block of candidates under a query, walked with the eye while the
-          // keyboard moves the selection, where every row is a candidate and one is
-          // always current — so the mark is the fill and there is nothing left for a
-          // border to add. This drew a fourth row geometry inline instead, a
-          // `--tervin-raised` fill *and* a 2px accent border, which is the palette's
-          // answer and the list's answer at the same time.
-          className="palette-row"
+          // Every row is a candidate and one is always current, so the mark is the fill
+          // and there is nothing left for a border to add.
+          className="flex h-7 w-full min-w-0 items-center rounded-md px-2 text-left text-xs text-muted-foreground aria-selected:bg-accent aria-selected:text-foreground"
         >
           <Highlighted text={result.path} positions={result.positions} />
         </button>
@@ -136,18 +127,17 @@ function Highlighted({ text, positions }: { text: string; positions: number[] })
   const lastSlash = text.lastIndexOf("/");
 
   return (
-    <span className="mono truncate" style={{ fontSize: "var(--text-meta)" }}>
+    <span className="min-w-0 overflow-hidden font-mono text-ellipsis whitespace-nowrap">
       {chars.map((char, index) => (
         <span
           key={index}
-          style={{
-            color: marks.has(index)
-              ? "var(--tervin-accent)"
+          className={
+            marks.has(index)
+              ? "font-semibold text-primary"
               : index > lastSlash
-                ? "var(--tervin-ink)"
-                : "var(--tervin-muted)",
-            fontWeight: marks.has(index) ? 600 : 400,
-          }}
+                ? "text-foreground"
+                : "text-muted-foreground"
+          }
         >
           {char}
         </span>

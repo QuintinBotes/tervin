@@ -178,6 +178,19 @@ describe("the image gate, driven directly with a real terminal", () => {
     return lines.filter(Boolean);
   }
 
+  it("says when output held for the addon has been written, which is after it arrived", async () => {
+    // #436: a save in between reads a screen without it, and must not count it as saved.
+    const { term, gate } = gatedTerminal();
+    let released: string[] | null = null;
+    gate.onReleased = () => term.write("", () => (released = bufferLines(term)));
+    gate.write(encoder.encode(`\x1bP0;0;8q"1;1;4;4#0;2;100;0;0#0~~~~$\x1b\\BUILD DONE\r\n`));
+    expect(gate.state).toBe("loading");
+    expect(released).toBeNull();
+
+    await vi.waitFor(() => expect(released?.join(" ")).toContain("BUILD DONE"));
+    term.dispose();
+  });
+
   it("ordinary output, colours included, never triggers the load", async () => {
     const { term, gate } = gatedTerminal();
     gate.write(encoder.encode("plain\r\n\x1b[1;32mgreen\x1b[0m\r\n\x1b]0;a title\x07"));

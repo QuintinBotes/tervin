@@ -250,6 +250,59 @@ export function lineFromSupervisorLost(paneId: string, reason: string, at: strin
   };
 }
 
+/**
+ * Losing row ownership does not mean the command failed, so recovery is a warning
+ * naming the observed backlog and its visible cost, without guessing which channel lost data.
+ *
+ * The cost the line states is what the pane does now and not what it might do. It used to
+ * promise headers "at the cursor", and the cursor in the case this fires in is another
+ * command's row, so the sentence was offering as a fallback the exact defect the recovery
+ * exists to prevent. What actually happens is in the clauses below: the rows the marks held
+ * are released and the counting is kept, and the marks still to be parsed are spent against
+ * the events that are already owed them rather than handed to a command that ran after the
+ * reset.
+ *
+ * **Four values and not two, because the two queues count different things.** The pane
+ * bounds a queue of command *starts* and a queue of command *ends*, either of which can be
+ * the one that crosses the tripwire, and the line said "command starts" for all four: a pane
+ * that fell behind on its end marks reported a count of starts it had never counted, which
+ * is the same untrue sentence this function was rewritten to remove. The direction now
+ * carries which queue overflowed as well as which side of it was ahead, and the sentence
+ * says what was counted and what that costs a reader, which differ: a start released is a
+ * Block with no card at all, and an end released is a Block closed with no observed end.
+ */
+export function lineFromPairingReset(
+  paneId: string,
+  unpaired: number,
+  direction: "start-marks" | "start-events" | "end-marks" | "end-events",
+  at: string,
+): LogLine {
+  const counted = direction.startsWith("start") ? "command starts" : "command ends";
+  const pending = direction.endsWith("marks")
+    ? "terminal marks without matching Block events"
+    : "Block events without matching terminal marks";
+  const kept: Record<typeof direction, string> = {
+    "start-marks":
+      "released the rows they marked and kept the count, so those Blocks are drawn no card here",
+    "start-events":
+      "kept the count, so the marks still to be parsed are spent against those events rather " +
+      "than given to a later command",
+    "end-marks":
+      "released the rows they marked and kept the count, so those Blocks are closed with no " +
+      "observed end rather than with a later command's row",
+    "end-events":
+      "kept the count, so the end marks still to be parsed are spent against those events " +
+      "rather than given to a later command",
+  };
+  return {
+    at,
+    source: "pty",
+    severity: "warning",
+    text: `pane ${paneId}: counted ${unpaired} ${counted} from ${pending}; ${kept[direction]}.`,
+    raw: null,
+  };
+}
+
 /** What the three controls are set to. */
 export interface LogFilter {
   /** One severity, or null for every severity. */
