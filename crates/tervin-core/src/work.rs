@@ -336,9 +336,61 @@ pub struct Requirement {
     pub text: String,
 }
 
+/// Whether Tervin can hear a run it does not hold (spec 045, reused by 047's pods).
+///
+/// Never a process state: a dropped connection says nothing about the process on the far
+/// side, which its own supervisor owns. `since` is this machine's clock at the last byte
+/// received, because the host's clock may differ and is not what the person is reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Reach {
+    Connected,
+    OutOfReach {
+        since: chrono::DateTime<chrono::Utc>,
+    },
+}
+
+impl Reach {
+    /// The card's line for a run out of reach, in `pane://supervisor-lost`'s terms; `None`
+    /// while connected, when the supervisor's own report is what the card says.
+    pub fn sentence(&self, alias: &str) -> Option<String> {
+        match self {
+            Self::Connected => None,
+            Self::OutOfReach { since } => Some(format!(
+                "last seen running on {alias} at {} (this machine's clock); Tervin is not connected",
+                since.format("%Y-%m-%d %H:%M UTC")
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_reach_sentence_contains_a_process_state() {
+        let since = chrono::DateTime::parse_from_rfc3339("2026-12-18T09:30:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let text = Reach::OutOfReach { since }.sentence("build-box").unwrap();
+        assert!(text.contains("build-box"), "{text}");
+        assert!(text.contains("Tervin is not connected"), "{text}");
+        // The one phrase the spec gives is "last seen running"; anything else naming a
+        // process state is a claim nobody observed.
+        let rest = text.replacen("last seen running", "", 1).to_lowercase();
+        for word in [
+            "exited",
+            "exit status",
+            "finished",
+            "running",
+            "ended",
+            "live",
+        ] {
+            assert!(!rest.contains(word), "{word:?} in {text:?}");
+        }
+        assert_eq!(Reach::Connected.sentence("build-box"), None);
+    }
 
     #[test]
     fn a_spec_id_round_trips_through_its_string_form_and_carries_its_prefix() {

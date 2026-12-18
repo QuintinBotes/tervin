@@ -149,7 +149,7 @@ export type Surface =
   | "settings";
 
 /** What Board is showing: its columns of tasks, or the specs the Specs surface drew. */
-export type BoardView = "tasks" | "specs";
+export type BoardView = "tasks" | "specs" | "scf";
 
 /**
  * What History is showing: what ran, what was launched, and what was decided. Prompt
