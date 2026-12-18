@@ -163,6 +163,12 @@ impl SshdFixture {
         // the user's. `BatchMode` is what turns any authentication surprise into
         // an immediate failure instead of a prompt nobody is there to answer.
         let known_hosts = dir.path().join("known_hosts");
+        // The daemon's key, known before the first connection, as a host the person has
+        // reached before is: a launch refuses a host whose key it cannot read.
+        let host_pub = std::fs::read_to_string(host_key.with_extension("pub"))
+            .map_err(|e| format!("could not read the host key: {e}"))?;
+        std::fs::write(&known_hosts, format!("[127.0.0.1]:{port} {host_pub}"))
+            .map_err(|e| format!("could not write known_hosts: {e}"))?;
         let client_config_path = dir.path().join("ssh_config");
         let client_config = format!(
             "Host {ALIAS}\n\

@@ -144,3 +144,44 @@ Questions:
 - Anything else that is a real defect introduced by this diff.
 
 Report each finding as P1/P2/P3 with file:line and a concrete input that shows it. A P1 or P2 needs a concrete input. End with GO or NO-GO.
+
+## Part 2: independent Claude review instead, 2026-12-18 (REPAIR_REQUIRED)
+
+The coordinator ran an independent Claude review of `7313d9f9..aaf8d722` in place of the refused Codex run: 2 P1, 5 P2, 7 P3, all introduced by part 2. Codex was not run again on this diff. The findings, verbatim:
+
+
+All findings introduced by part 2. Each fix needs a test seen failing first.
+
+- P1-1 work.rs Launches::take (~6631), remote.rs:48-50, prepare_launch: with a host set to Pause, prepare_launch puts disconnect=Pause into the prepared draft, but HostDraft.disconnect is #[serde(skip)], so the UI's draft carries Wait and take() refuses every launch ("The project or launch fields changed"). Pause tests call preview_launch directly. Test: save Pause, prepare_launch, remember, take with the UI's draft; expect success. Fix: compare with disconnect normalised, or apply the stored value after take.
+- P1-2 remote.rs:911 hooks, :942 `sh -c` wrapper: dash (>=0.5.11) and bash >=5.1 exec the last command of -c, so the agent IS #{pane_pid} and `grep -vx #{pane_pid}` excludes it: Pause stops at most its children on Debian/Ubuntu. Fix: keep the wrapper alive (e.g. `; exit $?` / wait after the agent), or signal by pgid handling tmux's SIGCONT. Test under dash where available.
+- P2-1 remote.rs:911: hooks have no pane_dead guard; with remain-on-exit, a reused #{pane_pid} as another group's pgid gets SIGSTOPped on detach. Guard both hooks with !pane_dead (and session_attached==0 for STOP). Test: end run, detach, no kill.
+- P2-2 remote.rs:588-600: a signal death leaves #{pane_dead_status} empty (#{pane_dead_signal} set); parse falls to host_unreached, HEARD never Ended/Missing, fetch/resume refused for ever. Read pane_dead_signal; report "killed by signal N, as tmux recorded it". Test: SIGKILL the pane group, reconnect.
+- P2-3 remote.rs:461/299/372/747/985: host-key compare only on Reconnect, and silently skipped when no fingerprint was recorded (HostKeyAlias, cert-authority, global known_hosts only, no ssh-keygen). One check_host_key every path calls before its first connection; with none recorded, refuse or say so on the card. Tests for fetch, resume, remove after a changed key, and None.
+- P2-4 remote.rs:894: preview accepts a repo path with `'`, `\` or `!`; launch works (stdin script) but reconnect/fetch/remove refuse it via host_argv. Run host_argv over repo and worktree in preview. Test.
+- P2-5 remote.rs:672-707: prompt-off refusal misses Gemini `-y`, `--approval-mode yolo`/`=yolo`; Codex `-a never`, `--ask-for-approval never`, `-c approval_policy=never`; Copilot `--allow-all-tools`. Extend table and test list.
+- P3-1 work.rs:8186, remote.rs:734: host launch skips refuse_another_program_on_a_built_in and accepts an ACP bridge profile (stdio JSON-RPC, not a CLI). Refuse non own-UI CLIs in preview.
+- P3-2 remote.rs:515: closing the Reconnect tab of an ended run removes the Ended report (heard.remove for any report); remove only Live. Also an Ended arriving before the HEARD insert (:623) leaves a stale "live".
+- P3-3 remote.rs:789-801, 856: Resume shows no preview, does not re-apply Pause hooks on a new session, drops profile args/model, and the card claims "as it reports". Word it "started <cli> --continue on <alias>"; reuse hooks or name their absence.
+- P3-4 remote.rs:395-418: remove_after_merge deletes gitignored files (.env, build output), does not check the session is dead or that the host tip equals the fetched sha. Refuse while a live pane exists; compare rev-parse HEAD with the fetched sha and name any difference. Test with an ignored file.
+- P3-5 remote.rs:937: relaunching the same Task on a host fails (branch from the first launch still exists; remove never deletes it). Test: launch, send back, launch again.
+- P3-6 remote.rs:75-78, host_argv: Pause fires only on client-detached; after a lid close the host keeps the client attached until sshd timeouts (hours); no ServerAliveInterval. Say so in the setting's sentence or add -o ServerAliveInterval for control-mode attaches. A never-attached session is never paused.
+- P3-7 ui/src/surfaces/board/board.dom.test.tsx:1645: the out-of-reach card test asserts on a string it supplies, after removing the risky phrase; it cannot fail. Keep as a UI no-added-words test; point FR-005 in tasks.md at the Rust test.
+
+### Resolutions
+
+Every P1 and P2 has a test in `crates/tervin-app/tests/task_on_host.rs` that was seen failing before the fix.
+
+- **P1-1 fixed.** `Launches::take` compares the window's draft with the setting the held draft carries, since that setting is the app's and the window's never has it. Test: `a_pause_launch_is_taken_with_the_windows_draft_which_never_carries_the_setting` (failed with "The project or launch fields changed").
+- **P1-2 fixed.** The launch wrapper is `sh -c '"$@" "$(cat "$p")"; exit $?'`, so no `sh` can exec the agent in its own place; the agent is always the pane `sh`'s child. Resume runs its CLI through the same kind of `sh`. Test: `pause_stops_the_agent_where_the_hosts_sh_is_dash`, with `sh` on the host's PATH linked to `/bin/dash` (failed: no agent under the pane).
+- **P2-1 fixed.** Both hooks run only when `pane_dead` is 0 (`remote::STOP_WHEN`, `remote::CONTINUE_WHEN`). Test: `the_pause_hooks_never_signal_a_dead_pane` evaluates the installed conditions on a live and on a dead pane (failed with the old, unguarded conditions).
+- **P2-2 fixed.** The listing is `|`-separated and reads `#{pane_dead_signal}`; a pane killed by a signal is "ended on `<alias>` by signal `<tmux's word>`, as tmux recorded it". Test: `a_run_killed_by_a_signal_reports_the_signal_tmux_recorded` (failed: "answered the listing with").
+- **P2-3 fixed.** One `check_host_key` runs before the first connection of reconnect, fetch, resume and removal after a merge, and refuses a changed key and one never recorded. A launch reads the key before it claims or sends anything, and is refused when none can be read. `host_key` now honours `HostKeyAlias` and `GlobalKnownHostsFile`. The sshd fixture writes its host key into its own `known_hosts` at start, as a host the person has reached before. Tests: `fetch_resume_and_removal_refuse_a_host_key_that_changed_or_was_never_recorded`, `a_launch_is_refused_when_no_host_key_for_the_alias_can_be_read`.
+- **P2-4 fixed.** The preview runs `host_argv` over the repository and worktree paths. Test: `a_repository_path_a_host_shell_could_read_two_ways_is_refused_at_preview`.
+- **P2-5 fixed.** `unprompted` also refuses `-y`, `--allow-all-tools`, `--approval-mode yolo` and `=yolo`, `-a never`, `--ask-for-approval never` and `=never`, and `-c`/`--config approval_policy=never`, quoted or not. The existing flag test lists each one.
+- **P3-1 fixed.** A profile of a built-in ACP runtime is refused for a host in the preview. Test: `a_profile_that_speaks_acp_is_not_launched_on_a_host`. The resume test's ACP case went with it: such a run cannot exist now.
+- **P3-2 fixed in part.** A stream ending removes only a Live report; Ended and Missing stay. The race where an Ended event arrives before the report is stored is left: closing it needs the connection's liveness from `TmuxCc` at insert time, and the cost is a stale "live" until the next Reconnect.
+- **P3-3 fixed in part.** The card says "started `<cli> <words>` on `<alias>`". A session made again by a resume gets this host's pause hooks. Left: no preview before Resume, and the profile's own arguments and model are not repeated. Both need the launch's profile at resume time, which Tervin does not keep for a host run.
+- **P3-4 fixed in part.** Removal refuses while any pane of the session is alive, and `status --porcelain --ignored` names ignored files and leaves the worktree. Test: `removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone`. Left: comparing the host's HEAD with the fetched commit. Removing the worktree does not delete its branch on the host, so no commit is lost; the comparison needs the fetched sha kept for the Task.
+- **P3-5 left.** A relaunch of the same Task on a host fails on the existing branch. The fixes on offer (`-B`, or deleting the branch) can destroy commits not yet fetched, so it needs a decision about what a relaunch does with the first run's branch.
+- **P3-6 fixed as words.** The pause sentence, in `disconnect_note` and in Settings, says that a closed lid counts only once the host notices, which can take hours, and that a session no one has attached is never paused. A client-side `ServerAliveInterval` would not make the host notice sooner.
+- **P3-7 fixed as words.** T015's line in `tasks.md` says the UI test only holds that the card adds no words, and points FR-005 at the Rust tests.

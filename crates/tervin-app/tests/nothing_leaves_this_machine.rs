@@ -398,8 +398,10 @@ const OUTBOUND: &[Site] = &[
                   branch, worktree path and tmux session name, the agent's command line, and \
                   the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode \
                   attach `tmux_control.rs` describes. At Resume, a script naming the worktree, \
-                  the session and the CLI's own resume words (`--continue`, `resume --last`). After an approval, `git status \
-                  --porcelain` and `git worktree remove` (never `--force`) on that worktree. \
+                  the session and the CLI's own resume words (`--continue`, `resume --last`). After an approval, `tmux list-panes`, `git status \
+                  --porcelain --ignored` and `git worktree remove` (never `--force`) on that \
+                  worktree. Before every connection after a launch, the host key is compared \
+                  with the one recorded, which is local. \
                   No key, no environment variable, no file from this machine.",
     },
     Site {

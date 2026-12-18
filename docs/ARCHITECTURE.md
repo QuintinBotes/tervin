@@ -1946,9 +1946,11 @@ Fetch branch is offered only once this process heard the run end or its session 
 `remote::fetch` runs `GitService::fetch_from_host`, a `git fetch ssh://<alias><worktree>` of the
 Task's one branch with git's environment cleared to the six names `ssh` needs, and adds the
 fetched commit as a local worktree, so Review reads it like any other change set. After an approve
-lands the merge, `remote::remove_after_merge` names any uncommitted file `git status --porcelain`
-lists on the host and leaves the worktree; a clean one goes with `git worktree remove`, never
-`--force`.
+lands the merge, `remote::remove_after_merge` leaves the worktree while any pane of the session
+is alive, and names any uncommitted or ignored file `git status --porcelain --ignored` lists; a
+clean one goes with `git worktree remove`, never `--force`. Reconnect, fetch, resume and removal
+each compare the host key with the one recorded at launch before they connect, and a launch
+that cannot read one is refused.
 
 What a run does while no one is attached is the person's choice per alias, a `kv` row
 `remote.disconnect:<alias>` that `prepare_launch` reads into the draft (the window's draft never
@@ -1965,7 +1967,8 @@ declared `resume`: working where it is `Supported` and Tervin knows that CLI's o
 (`claude --continue`, `codex resume --last`), and otherwise the capability's note with no
 control. `remote::resume` opens a new window in the run's session, or the session again where tmux
 no longer lists it, in the same worktree, records one Run observed and not gated, and the card
-says only "resumed by `<cli>`, as it reports": Tervin held none of the conversation.
+says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
+does not say what the CLI resumed. A session made again gets this host's pause hooks.
 
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps

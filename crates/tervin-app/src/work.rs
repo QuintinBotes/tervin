@@ -6628,6 +6628,11 @@ impl Launches {
             })?;
         let mut asked = draft.clone();
         asked.preview_id = None;
+        // The disconnect setting is the app's, put into the held draft from the store; the
+        // window's never carries it.
+        if let (Some(asked), Some(held)) = (asked.host.as_mut(), held[at].draft.host.as_ref()) {
+            asked.disconnect = held.disconnect;
+        }
         if held[at].draft != asked || held[at].task.project_root != project_key(root) {
             return Err(CommandError::new(
                 "stale_preview",
@@ -7049,6 +7054,15 @@ pub fn preview_launch(
                 crate::remote::unprompted(&profile.args, profile.permission_mode.as_deref())
             {
                 unmet = Some(why);
+            } else if agent_runtime::known_acp_agents()
+                .iter()
+                .any(|acp| acp.runtime_id == profile.runtime_id)
+            {
+                unmet = Some(
+                    "This profile speaks ACP over its standard input, which a pane on a host does \
+                     not carry; a Task on a host runs a CLI with a terminal interface of its own."
+                        .into(),
+                );
             } else if isolation != Isolation::Worktree && unmet.is_none() {
                 unmet = Some(
                     "A Task on a host runs in a worktree there; a container is not offered on a host."

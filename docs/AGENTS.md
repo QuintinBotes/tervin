@@ -516,8 +516,8 @@ host's tmux lists, in tmux's words: live, ended with the status tmux recorded, o
 with no exit observed. Fetch branch brings the work back as a local worktree for Review; an
 approve removes the host's worktree after the merge, never with `--force`, and names any
 uncommitted file it leaves there. Where the CLI can resume (Claude Code, Codex), *Resume on
-`<alias>`* starts its own resume in the same worktree, and the card says only that it was resumed
-by that CLI, as it reports.
+`<alias>`* starts its own resume in the same worktree, and the card says only which command it
+started there.
 
 ## Choosing a model and an effort before a Thread starts
 

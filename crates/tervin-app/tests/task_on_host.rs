@@ -28,6 +28,8 @@ pub struct Options {
     pub tmux: bool,
     /// Record every command line and its standard input as they reach the host's shell.
     pub record: bool,
+    /// `sh` on the host is dash, which runs the last command of `sh -c` in place of itself.
+    pub dash: bool,
 }
 
 impl Default for Options {
@@ -35,6 +37,7 @@ impl Default for Options {
         Self {
             tmux: true,
             record: false,
+            dash: false,
         }
     }
 }
@@ -100,6 +103,12 @@ impl Host {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| e.to_string())?;
+        if options.dash {
+            if !Path::new("/bin/dash").exists() {
+                return Err("no /bin/dash on this machine".into());
+            }
+            std::os::unix::fs::symlink("/bin/dash", bin.join("sh")).map_err(|e| e.to_string())?;
+        }
         let tmux_tmpdir = work_path.join("tmux");
         std::fs::create_dir(&tmux_tmpdir).map_err(|e| e.to_string())?;
         let mut path = vec![bin.display().to_string()];
@@ -303,6 +312,27 @@ impl Host {
 
     /// The launch preview for `board`'s Task on this host, as the modal would ask for it.
     pub fn preview(&self, board: &Board) -> Result<PreparedLaunch, String> {
+        self.preview_draft(
+            board,
+            &LaunchDraft {
+                task_id: board.task.to_string(),
+                profile_id: Some("fixture".into()),
+                host: Some(HostDraft {
+                    alias: ALIAS.into(),
+                    repo: self.repo.display().to_string(),
+                    disconnect: board.disconnect,
+                }),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// The preview for `draft`, with `board`'s profile.
+    pub fn preview_draft(
+        &self,
+        board: &Board,
+        draft: &LaunchDraft,
+    ) -> Result<PreparedLaunch, String> {
         let profile: AgentProfile = serde_json::from_value(serde_json::json!({
             "id": "fixture", "name": "Fixture", "runtime_id": board.runtime,
             "binary": "fake-agent", "args": board.args, "model": "fixture-model",
@@ -323,16 +353,7 @@ impl Host {
             &self.local.join("trees"),
             &[profile],
             &options,
-            &LaunchDraft {
-                task_id: board.task.to_string(),
-                profile_id: Some("fixture".into()),
-                host: Some(HostDraft {
-                    alias: ALIAS.into(),
-                    repo: self.repo.display().to_string(),
-                    disconnect: board.disconnect,
-                }),
-                ..Default::default()
-            },
+            draft,
             &Default::default(),
         )
         .map_err(|e| e.message)
@@ -579,6 +600,16 @@ fn a_launch_with_a_flag_that_disables_the_hosts_permission_prompts_is_refused() 
         &["--permission-mode", "bypassPermissions"],
         &["--permission-mode=bypassPermissions"],
         &["--yolo"],
+        &["-y"],
+        &["--approval-mode", "yolo"],
+        &["--approval-mode=yolo"],
+        &["-a", "never"],
+        &["--ask-for-approval", "never"],
+        &["--ask-for-approval=never"],
+        &["-c", "approval_policy=never"],
+        &["-c", "approval_policy=\"never\""],
+        &["--config", "approval_policy=never"],
+        &["--allow-all-tools"],
     ] {
         let board = board_with(&host, flags);
         let prepared = host.preview(&board).unwrap();
@@ -1282,7 +1313,19 @@ fn wait_leaves_the_hosts_permission_prompt_holding_in_the_pane() {
 
 #[test]
 fn pause_stops_the_run_when_the_last_client_detaches_and_continues_it_on_reattach() {
-    let host = host_or_return!(Options::default());
+    pause_case(Options::default());
+}
+
+#[test]
+fn pause_stops_the_agent_where_the_hosts_sh_is_dash() {
+    pause_case(Options {
+        dash: true,
+        ..Options::default()
+    });
+}
+
+fn pause_case(options: Options) {
+    let host = host_or_return!(options);
     let board = Board {
         disconnect: Disconnect::Pause,
         ..host.board()
@@ -1409,7 +1452,10 @@ fn a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can() {
         .expect("an ACP adapter whose resume depends on the agent");
 
     let host = host_or_return!(Options::default());
-    for (runtime, words) in [("claude-code", "arg: --continue"), ("codex", "arg: resume")] {
+    for (runtime, words, line) in [
+        ("claude-code", "arg: --continue", "--continue"),
+        ("codex", "arg: resume", "resume --last"),
+    ] {
         let board = ended_run(&host, runtime);
         let offer = card_of(&board).resume.expect("a resume offer");
         assert_eq!(offer.label, format!("Resume on {ALIAS}"));
@@ -1434,15 +1480,17 @@ fn a_resume_is_offered_only_for_a_runtime_whose_capability_says_it_can() {
         host.pane_shows(&run.session, words);
         assert_eq!(
             card_of(&board).reach,
-            format!("resumed by fake-agent on {ALIAS}, as it reports")
+            format!("started fake-agent {line} on {ALIAS}")
         );
         clear(&host, &board);
     }
 
-    // An ACP agent's note is drawn and nothing is offered as working; a runtime Tervin does not
-    // know how to resume on a host is the same.
-    for runtime in [Box::leak(acp.into_boxed_str()) as &'static str, "fixture"] {
-        let board = ended_run(&host, runtime);
+    // A runtime Tervin does not know how to resume on a host: its note, and nothing offered as
+    // working. An ACP agent, whose resume is Partial, is not launched on a host at all
+    // (`a_profile_that_speaks_acp_is_not_launched_on_a_host`).
+    assert!(!acp.is_empty());
+    {
+        let board = ended_run(&host, "fixture");
         let offer = card_of(&board)
             .resume
             .expect("an offer drawn as unavailable");
@@ -1465,7 +1513,7 @@ fn a_resume_claims_nothing_about_the_conversation() {
     let card = card_of(&board);
     assert_eq!(card.heard, Some(remote::Heard::Resumed));
     // Nothing about the conversation or the process: the CLI's word, and only that it started.
-    claims_no_process_state(&card.reach.replace("resumed by", ""));
+    claims_no_process_state(&card.reach);
     for word in ["complete", "unchanged", "restored", "continued"] {
         assert!(!card.reach.contains(word), "{word:?} in {}", card.reach);
     }
@@ -1502,4 +1550,288 @@ fn a_resume_claims_nothing_about_the_conversation() {
         board.ledger.verify_ledger().unwrap(),
         block_engine::run::Verification::Intact { .. }
     ));
+}
+
+// ------------------------------------------------ Review of part 2 (review-gate.md)
+
+#[test]
+fn a_pause_launch_is_taken_with_the_windows_draft_which_never_carries_the_setting() {
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        disconnect: Disconnect::Pause,
+        ..host.board()
+    };
+    let prepared = host.preview(&board).unwrap();
+    let asked = LaunchDraft {
+        task_id: board.task.to_string(),
+        profile_id: Some("fixture".into()),
+        host: Some(HostDraft {
+            alias: ALIAS.into(),
+            repo: host.repo.display().to_string(),
+            ..Default::default()
+        }),
+        preview_id: Some(prepared.view.preview_id.clone()),
+        ..Default::default()
+    };
+    let launches = tervin_app::work::Launches::default();
+    launches.remember(prepared);
+    let taken = launches
+        .take(&asked, &host.local)
+        .map_err(|e| e.message)
+        .unwrap();
+    assert!(taken.view.host.unwrap().stdin.contains("client-detached"));
+}
+
+#[test]
+fn the_pause_hooks_never_signal_a_dead_pane() {
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        disconnect: Disconnect::Pause,
+        ..host.board()
+    };
+    let task = launch(&host, &board).unwrap();
+    let run = board.board.remote_run(&task.id).unwrap().unwrap();
+    host.pane_shows(&run.session, "allow this command? [y/n]");
+    let says = |condition: &str| {
+        let out = host.tmux(&[
+            "display-message",
+            "-p",
+            "-t",
+            &format!("={}:", run.session),
+            condition,
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    assert_eq!(
+        says(remote::STOP_WHEN),
+        "1",
+        "a live pane no one is attached to"
+    );
+    assert_eq!(says(remote::CONTINUE_WHEN), "1");
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "quit",
+        "Enter",
+    ]);
+    wait_for("tmux to record the pane dead", || {
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    // The pane's pid may now be another process group's: neither hook touches it.
+    assert_eq!(says(remote::STOP_WHEN), "0");
+    assert_eq!(says(remote::CONTINUE_WHEN), "0");
+    let hooks = host.tmux(&["show-hooks", "-t", &format!("={}:", run.session)]);
+    let hooks = String::from_utf8_lossy(&hooks.stdout).to_string();
+    assert!(
+        hooks.contains(remote::STOP_WHEN) && hooks.contains(remote::CONTINUE_WHEN),
+        "{hooks}"
+    );
+}
+
+#[test]
+fn a_run_killed_by_a_signal_reports_the_signal_tmux_recorded() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let pane = host.tmux(&[
+        "list-panes",
+        "-t",
+        &format!("={}:", run.session),
+        "-F",
+        "#{pane_pid}",
+    ]);
+    let pane = String::from_utf8_lossy(&pane.stdout).trim().to_string();
+    Command::new("kill")
+        .args(["-KILL", "--", &format!("-{pane}")])
+        .status()
+        .unwrap();
+    wait_for("tmux to record the pane dead", || {
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    assert!(
+        back.report
+            .starts_with(&format!("ended on {ALIAS} by signal "))
+            && back.report.ends_with(", as tmux recorded it"),
+        "{}",
+        back.report
+    );
+}
+
+/// Every connection after a launch, each refused for the same changed key.
+fn every_later_connection(host: &Host, board: &Board) -> Vec<String> {
+    let trees = tempfile::tempdir().unwrap();
+    vec![
+        reconnect(host, board, &TmuxCc::new(), &Events::default()).unwrap_err(),
+        fetch(host, board, trees.path()).unwrap_err(),
+        remote::resume(&board.board, &board.ledger, &board.task, &host.conn())
+            .unwrap_err()
+            .message,
+        remote::remove_after_merge(&board.board, &board.task, &host.conn())
+            .unwrap_err()
+            .message,
+    ]
+}
+
+#[test]
+fn fetch_resume_and_removal_refuse_a_host_key_that_changed_or_was_never_recorded() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let (board, mut run) = launched(&host);
+    work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    approve(&board);
+    let before = host.recorded().len();
+    for key in [Some("SHA256:not-the-key-the-host-has".to_string()), None] {
+        run.host_key_fingerprint = key.clone();
+        board.board.set_task_remote(&board.task, &run).unwrap();
+        for refused in every_later_connection(&host, &board) {
+            assert!(refused.contains("host key"), "{key:?}: {refused}");
+        }
+    }
+    assert_eq!(host.recorded().len(), before, "a connection was made");
+}
+
+#[test]
+fn a_launch_is_refused_when_no_host_key_for_the_alias_can_be_read() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let known = host
+        .sshd
+        .client_config()
+        .parent()
+        .unwrap()
+        .join("known_hosts");
+    std::fs::write(&known, "").unwrap();
+    let board = host.board();
+    let refused = launch(&host, &board).unwrap_err();
+    assert!(refused.contains("host key"), "{refused}");
+    assert!(host.recorded().is_empty(), "a connection was made");
+}
+
+#[test]
+fn a_repository_path_a_host_shell_could_read_two_ways_is_refused_at_preview() {
+    let host = host_or_return!(Options::default());
+    let board = host.board();
+    for repo in ["/srv/it's", "/srv/back\\slash", "/srv/bang!"] {
+        let draft = LaunchDraft {
+            task_id: board.task.to_string(),
+            profile_id: Some("fixture".into()),
+            host: Some(HostDraft {
+                alias: ALIAS.into(),
+                repo: repo.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let refused = host.preview_draft(&board, &draft).err().expect("refused");
+        assert!(!refused.is_empty(), "{repo}");
+    }
+}
+
+#[test]
+fn a_profile_that_speaks_acp_is_not_launched_on_a_host() {
+    let host = host_or_return!(Options::default());
+    let acp = agent_runtime::known_acp_agents()
+        .into_iter()
+        .next()
+        .unwrap()
+        .runtime_id;
+    let board = Board {
+        runtime: Box::leak(acp.into_boxed_str()),
+        ..host.board()
+    };
+    let unmet = host
+        .preview(&board)
+        .unwrap()
+        .view
+        .launch_unmet
+        .unwrap_or_default();
+    assert!(unmet.contains("ACP"), "{unmet}");
+}
+
+#[test]
+fn removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    // A resumed agent still working in the worktree.
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    board
+        .board
+        .move_task(
+            &board.task,
+            tervin_work::status::TaskStatus::InReview,
+            &tervin_work::MoveActor::External {
+                tool: "test".into(),
+            },
+            None,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    approve(&board);
+    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
+        .unwrap_err()
+        .message;
+    assert!(refused.contains("still running"), "{refused}");
+    assert!(Path::new(&run.worktree).exists());
+
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "quit",
+        "Enter",
+    ]);
+    wait_for("tmux to record the pane dead", || {
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    let tree = Path::new(&run.worktree);
+    std::fs::write(tree.join(".gitignore"), ".env\n").unwrap();
+    host.git_in(tree, &["add", ".gitignore"]);
+    host.git_in(
+        tree,
+        &[
+            "-c",
+            "user.name=A",
+            "-c",
+            "user.email=a@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "ignore",
+        ],
+    );
+    std::fs::write(tree.join(".env"), "SECRET=kept\n").unwrap();
+    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
+        .unwrap_err()
+        .message;
+    assert!(refused.contains(".env"), "{refused}");
+    assert!(tree.join(".env").exists(), "an ignored file was deleted");
 }
