@@ -40,6 +40,7 @@ pub mod drive;
 pub mod gates;
 pub mod handoff_snapshots;
 pub mod host_plugins;
+pub mod hostlog;
 pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
@@ -1060,13 +1061,18 @@ fn alert_before_quitting(message: &str) {
 
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("TERVIN_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_target(false)
-        .init();
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::EnvFilter::try_from_env("TERVIN_LOG")
+                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+            )
+            .with(tracing_subscriber::fmt::layer().with_target(false))
+            .with(hostlog::layer())
+            .init();
+    }
 
     let refused = |err: anyhow::Error| {
         if let Some(message) = refused_database(&err) {
@@ -1196,6 +1202,7 @@ pub fn run() -> anyhow::Result<()> {
         .setup(move |app| {
             let handle = app.handle().clone();
             connect::attach(handle.clone());
+            hostlog::attach(handle.clone());
 
             // First, and the reason it is first is in `window::build_main`: the window is
             // built here rather than by Tauri's own startup so that a navigation handler

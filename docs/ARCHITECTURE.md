@@ -3060,6 +3060,17 @@ Neither producer can be asked partway through, so a task is `Running` with no nu
 finished with one, said out loud rather than papered over with an estimate. And `TaskKind` is a
 closed enum, short on purpose: a variant is added together with the code that produces it.
 
+## The host's log reaches the window through an allowlist, not a filter
+
+`tervin-app/src/hostlog.rs` is a `tracing` layer beside the `fmt` one, under the same
+`TERVIN_LOG` filter. It sends a line as `log://line` (`level`, `target`, `message`, `dropped`) to
+the main window and nowhere else, at most 50 a second; the first line after a dropped run says how
+many went. A message is sent only when it equals, whole, one of the fixed sentences on its
+`ALLOWED` list. Filtering fields could not hold "no secrets, prompts or file contents": a message
+itself can quote what Tervin did not write (a TOML parse error quotes a line of `settings.toml`,
+`ui_log` interpolates an error's detail). Anything interpolated never equals a fixed sentence, so it
+stays on stdout only, and some lines lose their detail on the way to the window on purpose.
+
 ## A share of the machine is an attribution, not a measurement
 
 `tervin-app/src/system_load.rs` answers one question — what is this machine doing, and how much of
