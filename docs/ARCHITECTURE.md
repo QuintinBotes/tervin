@@ -2849,15 +2849,18 @@ command, tells the host by id with `pty_write_not_run` (#666). It reads starts f
 That report comes after the other Block's row is written, too late when a person's identical line
 finishes first, so the host applies the same rule where Blocks finish, in the shell's order, to
 every route including the control socket: if the first Block that started in the pane after the
-write is another command, it retires the dispatch (#679, #690). The report stays: the runner's
+write is another command, or its own line in another directory, it retires the dispatch (#679,
+#690, #697). The report stays: the runner's
 write boundary is earlier than the host's, and a Block started between the two can swallow the
 line without the host seeing it. The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late, a person's identical line or a later
 dispatch's, and nothing says which, so a step's is `unresolved` too. For the same reason every
-later dispatch of that line written before that Block started is retired with it (#690). No other
-dispatch moves up to a Block that is not its own while it is still queued; one written after that
-Block started can still be taken by the retired dispatch's own late Block.
+later dispatch of that line written before that Block started is retired with it (#690), and one
+written to that pane and directory inside the window after a retired dispatch is retired at birth:
+the retired dispatch's own Block may still be to come, after its take, expiry or eviction (#697).
+What is left is a dispatch written more than five seconds after a retired one whose line still
+waits in the pane's input; that one's late Block can take it.
 
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell
