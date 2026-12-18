@@ -607,7 +607,13 @@ impl Host {
     }
 
     async fn ask(&self, args: &[String]) -> CommandResult<Answer> {
-        use tokio::io::AsyncReadExt;
+        self.ask_with(args, None).await
+    }
+
+    /// [`Host::ask`], with `stdin` written to the child and closed: how `orbit decide -` is
+    /// given an answer, so it is never an argument any process listing shows.
+    async fn ask_with(&self, args: &[String], stdin: Option<&str>) -> CommandResult<Answer> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         async fn read(pipe: impl tokio::io::AsyncRead + Unpin) -> CommandResult<String> {
             let mut bytes = Vec::new();
             pipe.take(MAX_ANSWER + 1).read_to_end(&mut bytes).await?;
@@ -617,11 +623,19 @@ impl Host {
             Ok(String::from_utf8_lossy(&bytes).into_owned())
         }
         let limit = if args[0] == "verify" { VERIFY } else { READ };
-        let command = self.binary()?.command(&self.root, args);
+        let mut command = self.binary()?.command(&self.root, args);
+        if stdin.is_some() {
+            command.stdin(Stdio::piped());
+        }
         let mut child = tokio::process::Command::from(command)
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| problem(format!("Orbit could not start: {e}")))?;
+        if let Some(text) = stdin {
+            let mut pipe = child.stdin.take().ok_or_else(no_pipes)?;
+            pipe.write_all(text.as_bytes()).await?;
+            drop(pipe);
+        }
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             return Err(no_pipes());
         };
@@ -1008,6 +1022,10 @@ pub struct OpenQuestion {
     pub id: String,
     pub question: String,
     pub asked_at: Option<String>,
+    /// The digest of `question`, which a Resolve sends back so Orbit is given an answer only
+    /// to the words the person read (spec 032).
+    #[serde(default)]
+    pub text_sha256: String,
 }
 
 // Older records hold only ids. Keep those runs visible and blocked until the next refresh.
@@ -1026,6 +1044,7 @@ fn read_open_questions<'de, D: serde::Deserializer<'de>>(
         .map(|stored| match stored {
             Stored::Question(question) => question,
             Stored::Id(id) => OpenQuestion {
+                text_sha256: String::new(),
                 question: id.clone(),
                 id,
                 asked_at: None,
@@ -2069,11 +2088,131 @@ async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<OpenQuesti
         .filter(|q| q.run_id == record.run_id && q.status == "open")
         .map(|q| OpenQuestion {
             id: q.id,
+            text_sha256: block_engine::run::spec_hash(&q.question),
             question: q.question,
             asked_at: chrono::DateTime::from_timestamp_millis(q.created_at)
                 .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)),
         })
         .collect())
+}
+
+/// The parts of `orbit decide --json` (`decide.ts:103`) a decision keeps.
+#[derive(Deserialize)]
+struct DecideReply {
+    decision_id: String,
+    #[serde(default)]
+    chosen_option: Option<String>,
+    #[serde(default)]
+    unblocks: Vec<String>,
+}
+
+/// Answer one of a run's open questions through `orbit decide` (spec 032 US3).
+///
+/// `question_ref` is `<run>#<question>`. Orbit owns its question and records first; a
+/// decision is written here only after it exits 0, with its `decision_id`, and a refusal
+/// writes nothing and is Orbit's own line. No `--by`: Orbit records its own default, so the
+/// board holds no login name.
+pub async fn decide(
+    host: &Host,
+    question_ref: &str,
+    shown_sha256: &str,
+    chosen_option: Option<String>,
+    answer: &str,
+) -> CommandResult<tervin_work::Decision> {
+    use tervin_work::{Decision, DecisionSource, WorkError};
+    let answer = answer.trim();
+    host.binary()?;
+    let (run, question) = question_ref
+        .split_once('#')
+        .ok_or_else(|| CommandError::new("no_such_question", "That names no Orbit question."))?;
+    let (run, question) = (run.to_string(), question.to_string());
+    let project = project_key(&host.root);
+    let record = {
+        let run = run.clone();
+        host.off_thread(move |host| {
+            records(&host.dir)?
+                .into_iter()
+                .find(|r| r.root == host.root && r.run_id == run)
+                .ok_or_else(|| {
+                    CommandError::new("orbit_no_run", "This project has no such Orbit run.")
+                })
+        })
+        .await?
+    };
+    if let Some(first) = host
+        .board
+        .decision(&project, DecisionSource::Orbit, question_ref)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+    {
+        return Err(crate::work::decided_at(first.created_at));
+    }
+    let open = questions(host, &record).await?;
+    let Some(asked) = open.iter().find(|q| q.id == question) else {
+        return Err(CommandError::new(
+            "no_such_question",
+            format!("Orbit no longer lists this question as open for run {run}. Read it again."),
+        ));
+    };
+    if asked.text_sha256 != shown_sha256 {
+        return Err(CommandError::new(
+            "question_changed",
+            "This question changed after it was shown. Read it again.",
+        ));
+    }
+    let args = host.args(&["decide", &run, &question, "-"], &[]);
+    let line = format!("orbit {}", args.join(" "));
+    host.off_thread(move |h| (h.permit)(&line)).await?;
+    let reply = host.ask_with(&args, Some(answer)).await?;
+    if reply.code != Some(0) {
+        let first = reply.stderr.lines().map(str::trim).find(|l| !l.is_empty());
+        return Err(CommandError::new(
+            "orbit_refused",
+            first.map_or_else(
+                || format!("Orbit exited {:?} and said nothing.", reply.code),
+                String::from,
+            ),
+        ));
+    }
+    let decided: DecideReply = serde_json::from_str(reply.stdout.trim()).map_err(|e| {
+        problem(format!(
+            "Orbit recorded the answer, and its reply could not be read: {e}"
+        ))
+    })?;
+    let decision = Decision {
+        id: tervin_work::mint_id("dec"),
+        project_root: project,
+        source: DecisionSource::Orbit,
+        question_ref: question_ref.to_string(),
+        question: asked.question.clone(),
+        question_sha256: asked.text_sha256.clone(),
+        chosen_option: decided.chosen_option.or(chosen_option),
+        answer: answer.to_string(),
+        // The Task's and not its Spec's: Orbit's question is about the run, and an answer to
+        // it changes nothing the Spec says, so no approval comes off.
+        spec_id: None,
+        task_id: Some(record.task_id.clone()),
+        unblocks: decided.unblocks,
+        foreign_id: Some(decided.decision_id.clone()),
+        written_to_file_at: None,
+        actor: MoveActor::Person,
+        created_at: tervin_core::now(),
+    };
+    let foreign = decided.decision_id;
+    let written = decision.clone();
+    host.off_thread(move |h| {
+        h.board.record_decision(&written).map_err(|e| match e {
+            WorkError::AlreadyDecided { at } => crate::work::decided_at(at),
+            other => CommandError::new(
+                "board_unwritable",
+                format!("Orbit recorded this as {foreign}; Tervin could not record it: {other}"),
+            ),
+        })
+    })
+    .await?;
+    // What is still open is Orbit's to say; a failed re-read leaves the last list.
+    let _ = refresh_questions(host, &record).await;
+    (host.changed)();
+    Ok(decision)
 }
 
 async fn refresh_questions(host: &Host, record: &Record) -> CommandResult<Record> {

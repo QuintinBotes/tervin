@@ -6224,7 +6224,7 @@ export interface SpecCriterion {
  * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
  * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
  */
-export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "agent"] as const;
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit"] as const;
 export type DecisionSource = (typeof DECISION_SOURCES)[number];
 
 /** A recorded answer, as a row draws it. */
@@ -6689,7 +6689,8 @@ export interface OrbitRunView {
   mode: OrbitMode;
   state: string | null;
   pill: "running" | "waiting_on_you" | "paused" | "failed";
-  open_questions: { id: string; question: string; asked_at: string | null }[];
+  /** `text_sha256` is what a Resolve sends back, so Orbit is answered only about the words read (spec 032). */
+  open_questions: { id: string; question: string; asked_at: string | null; text_sha256?: string }[];
   cost_usd: number | null;
   problem: string | null;
   live: boolean;

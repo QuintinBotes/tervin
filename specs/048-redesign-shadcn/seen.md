@@ -1536,3 +1536,17 @@ machine", "Use as a remote embedder…" and "Stop using it"; and the consent she
 listing the folders sent and the host, with Cancel and "Send these folders". A search's ranking
 ("By words and meaning, fused." or "By words: <reason>") sits above its results. Not seen in the
 real window (T041).
+
+## Spec 032's open questions and decisions (2026-12-18)
+
+Composed, not drawn by the pack (032's owner decision 3, accepted as composed):
+
+| Screen | Composed from |
+| --- | --- |
+| A decided question in Specs: "Decided here at HH:MM: <answer>" in place of the answer field | the Spec panel's question row and its muted text |
+| A Board card's "N open questions on <slug>" line and its Clarifying word | one muted line under the card's facts; the design's amber is refused by the tailwind usage tests, so the line is muted |
+| An Orbit run's pending question answered in place on the Agents card | the card's question block, `Input` and `Button` |
+
+The Decided section and the spec-kit Save control were not built. None was opened in a running
+Tervin; jsdom holds them (`specs.files.dom.test.tsx`, `board.dom.test.tsx`,
+`agents.dom.test.tsx`).

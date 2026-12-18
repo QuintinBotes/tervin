@@ -4577,7 +4577,7 @@ fn decided(
         .record_decision(&tervin_work::Decision {
             id: tervin_work::mint_id("dec"),
             project_root: f.root().display().to_string(),
-            source: tervin_work::DecisionSource::Agent,
+            source: tervin_work::DecisionSource::Orbit,
             question_ref: format!("thr#{question}"),
             question: question.into(),
             question_sha256: block_engine::run::spec_hash(question),

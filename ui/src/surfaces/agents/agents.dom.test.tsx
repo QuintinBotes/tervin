@@ -41,7 +41,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
@@ -752,6 +752,37 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(view.querySelector('[data-testid="agents-inbox-empty"]')).toBeNull();
     // Nothing is running, so nothing is offered that would stop or answer an agent.
     expect([...row.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Stop");
+  });
+
+  it("an_open_orbit_question_is_answered_in_place_through_orbit_decide", async () => {
+    // Spec 032 US3: the answer goes to Orbit, which records it first; the sentence names
+    // what Orbit recorded it as.
+    vi.spyOn(api, "orbitRuns").mockResolvedValue([{
+      task_id: "task_a", run_id: "orb-1", mode: "supervised", state: "BLOCKED",
+      pill: "waiting_on_you",
+      open_questions: [{ id: "q-1", question: "Which cache?", asked_at: null, text_sha256: "d1" }],
+      cost_usd: null, problem: null, live: false, resume_offered: false, verify: null,
+    }]);
+    const resolve = vi.spyOn(api, "questionResolve").mockResolvedValue({
+      decision: { answer: "disk", chosen_option: "disk", decided_at: "2026-12-18T10:42:00Z", foreign_id: "dec-answer-q-1", unblocks: ["AC-1"], written_to_file: false },
+      spec: null,
+      reread_problem: null,
+    });
+    const view = show([]);
+    const row = await waitFor(() => {
+      const found = view.querySelector('[data-testid="agents-orbit-question"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(row.textContent).toContain("Answer it here; orbit decide records it for run orb-1.");
+    const resolveButton = within(row).getByRole("button", { name: "Resolve" });
+    expect((resolveButton as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      fireEvent.change(within(row).getByLabelText("Answer to: Which cache?"), { target: { value: "disk" } });
+    });
+    await act(async () => fireEvent.click(within(row).getByRole("button", { name: "Resolve" })));
+    expect(resolve).toHaveBeenCalledWith({ source: "orbit", questionRef: "orb-1#q-1", shownSha256: "d1", answer: "disk" });
+    expect(useWorkspace.getState().notices).toContain("Recorded by orbit as dec-answer-q-1.");
   });
 
   it("each_group_says_its_count", () => {

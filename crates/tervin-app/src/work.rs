@@ -1998,8 +1998,26 @@ pub async fn spec_approve(
 #[tauri::command]
 pub async fn question_resolve(
     state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     answer: QuestionAnswer,
 ) -> Result<QuestionResolved> {
+    if answer.source == DecisionSource::Orbit {
+        answered(&answer)?;
+        let host = orbit_for(&state, app).await?;
+        let decision = orbit::decide(
+            &host,
+            &answer.question_ref,
+            &answer.shown_sha256,
+            answer.chosen_option.clone(),
+            &answer.answer,
+        )
+        .await?;
+        return Ok(QuestionResolved {
+            decision: DecisionView::from(&decision),
+            spec: None,
+            reread_problem: None,
+        });
+    }
     let board = state.work.clone();
     let root = state.project_root();
     blocking(move || resolve_question(&board, &root, &answer)).await
@@ -4601,8 +4619,21 @@ pub struct QuestionResolved {
     pub reread_problem: Option<String>,
 }
 
+/// The answer trimmed, or the refusal of a blank one, which writes nothing anywhere.
+fn answered(request: &QuestionAnswer) -> Result<&str> {
+    let answer = request.answer.trim();
+    if answer.is_empty() {
+        return Err(CommandError::new(
+            "empty_resolution",
+            "A resolution cannot be blank. Leave the question open rather than \
+             answering it with nothing.",
+        ));
+    }
+    Ok(answer)
+}
+
 /// The sentence a second answer to a decided question is refused with.
-fn decided_at(at: Timestamp) -> CommandError {
+pub(crate) fn decided_at(at: Timestamp) -> CommandError {
     CommandError::new(
         "already_decided",
         format!(
@@ -4625,14 +4656,7 @@ pub fn resolve_question(
     root: &Path,
     request: &QuestionAnswer,
 ) -> Result<QuestionResolved> {
-    let answer = request.answer.trim();
-    if answer.is_empty() {
-        return Err(CommandError::new(
-            "empty_resolution",
-            "A resolution cannot be blank. Leave the question open rather than \
-             answering it with nothing.",
-        ));
-    }
+    let answer = answered(request)?;
     match request.source {
         DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
         other => Err(CommandError::new(
