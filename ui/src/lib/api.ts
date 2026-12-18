@@ -6726,8 +6726,9 @@ export interface LineComment {
 }
 export interface CommentDraft { path: string; side: "new" | "old"; line: number; patch: string; text: string }
 
-/** `null` where no Task of this project holds the checkout: nothing keeps its comments. */
-export const commentList = (worktree: string) => invoke<LineComment[] | null>("comment_list", { worktree });
+/** `null` where no one unfinished Task of this project holds the checkout: nothing keeps its comments. */
+export const commentList = (worktree: string) =>
+  invoke<{ task_id: string; comments: LineComment[] } | null>("comment_list", { worktree });
 export const commentSave = (worktree: string, draft: CommentDraft) =>
   invoke<LineComment>("comment_save", { worktree, draft });
 export const commentDelete = (worktree: string, id: string) => invoke<boolean>("comment_delete", { worktree, id });

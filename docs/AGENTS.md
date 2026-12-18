@@ -1348,7 +1348,7 @@ over a real ACP pipe, and nobody has watched it in a running window yet.
 A reviewer you name in `reviewers.toml` gets the change set only when you press Run on its sheet,
 which lists every file, the arguments and what else the program is handed. What it prints is read
 as findings, each the reviewer's claim and a candidate until you verify it; only a verified one is
-offered to the comment tray, and from there only Send sends it. This is **Partial**: it is tested
+offered to the comment tray, and from there only Send or Send back sends it. This is **Partial**: it is tested
 with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
 been run in a running window yet.
 

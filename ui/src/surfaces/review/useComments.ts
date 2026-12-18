@@ -44,7 +44,7 @@ export type CommentTarget =
   | { unavailable: string };
 
 /** What Send back carries of a change set's comments, and what to do once it has. */
-export interface Carried { text: string; done: () => void }
+export interface Carried { text: string; count: number; done: () => void }
 
 const PREFIX: Record<api.DiffLineKind, string> = { added: "+", removed: "-", context: " ", no_newline: "\\ " };
 
@@ -83,8 +83,10 @@ export function useComments({ here, tree, hunksOf, target }: {
   const [saving, setSaving] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  /** Per change set: `true` where its Task keeps comments, else why the window holds them. */
-  const [keeper, setKeeper] = useState<Record<string, true | { unread: string } | "no task">>({});
+  /** Per change set: the Task keeping its comments, or why the window holds them. Absent while read. */
+  const [keeper, setKeeper] = useState<Record<string, { task: string } | { unread: string } | "no task">>({});
+  /** Removals sent and not yet answered: never sent, and put back if the removal fails. */
+  const [removing, setRemoving] = useState<string[]>([]);
   const nextId = useRef(1);
   const generation = useRef(0);
   const [drawnAt, setDrawnAt] = useState(here);
@@ -107,11 +109,11 @@ export function useComments({ here, tree, hunksOf, target }: {
     api.commentList(tree).then(
       (found) => {
         if (!live || at !== generation.current) return;
-        setKeeper((k) => ({ ...k, [tree]: found ? true : "no task" }));
+        setKeeper((k) => ({ ...k, [tree]: found ? { task: found.task_id } : "no task" }));
         if (!found) return;
         setComments((all) => [
           ...all.filter((c) => !(c.tree === tree && c.kept)),
-          ...found.map((c) => ({ id: c.id, tree, path: c.path, side: c.side, line: c.line, patch: c.patch,
+          ...found.comments.map((c) => ({ id: c.id, tree, path: c.path, side: c.side, line: c.line, patch: c.patch,
             text: c.text, include: all.find((x) => x.id === c.id)?.include ?? false, kept: true })),
         ]);
       },
@@ -124,7 +126,8 @@ export function useComments({ here, tree, hunksOf, target }: {
 
   const stale = (c: LineComment) => !(hunksOf(c.tree, c.path) ?? []).some((h) => hunkPatch(h) === c.patch);
   const mine = tree === null ? [] : comments.filter((c) => c.tree === tree);
-  const chosenIn = (of: string | null) => comments.filter((c) => c.tree === of && (!stale(c) || c.include));
+  const chosenIn = (of: string | null) =>
+    comments.filter((c) => c.tree === of && !removing.includes(c.id) && (!stale(c) || c.include));
   const chosen = chosenIn(tree);
   const kept = tree === null ? undefined : keeper[tree];
 
@@ -180,7 +183,9 @@ export function useComments({ here, tree, hunksOf, target }: {
   function add() {
     if (!draft || !draft.text.trim() || saving) return;
     const written = { ...draft, text: draft.text.trim() };
-    if (keeper[written.tree] !== true) {
+    const keeps = keeper[written.tree];
+    if (keeps === undefined) return;
+    if (!(typeof keeps === "object" && "task" in keeps)) {
       setComments((all) => [...all, { ...written, id: `window-${nextId.current++}`, include: false, kept: false }]);
       setDraft(null);
       return;
@@ -193,7 +198,8 @@ export function useComments({ here, tree, hunksOf, target }: {
       (saved) => {
         if (at !== generation.current) return;
         setComments((all) => [...all, { ...written, text: saved.text, id: saved.id, include: false, kept: true }]);
-        setDraft(null);
+        // Only the draft this was: the person may have started another while it was saved.
+        setDraft((d) => (d && d.tree === where && d.path === path && d.side === side && d.line === line ? null : d));
       },
       (e: unknown) => {
         if (at === generation.current) setProblem(`The comment was not kept: ${describeError(e)}`);
@@ -207,10 +213,11 @@ export function useComments({ here, tree, hunksOf, target }: {
       return;
     }
     const at = generation.current;
+    setRemoving((ids) => [...ids, c.id]);
     api.commentDelete(c.tree, c.id).then(
       () => { if (at === generation.current) setComments((all) => all.filter((x) => x.id !== c.id)); },
       (e: unknown) => { if (at === generation.current) setProblem(`The comment was not removed: ${describeError(e)}`); },
-    );
+    ).finally(() => { if (at === generation.current) setRemoving((ids) => ids.filter((id) => id !== c.id)); });
   }
 
   const sendReason = !("threadId" in target) ? target.unavailable
@@ -219,9 +226,10 @@ export function useComments({ here, tree, hunksOf, target }: {
     : null;
 
   const held = mine.length === 0 && draft === null ? null
-    : kept === true
+    : kept === undefined ? "Reading the comments kept on this Task."
+    : typeof kept === "object" && "task" in kept
       ? `Comments are kept on the Task until they are sent.${"threadId" in target ? "" : " Send back carries them with its note."}`
-      : `${typeof kept === "object" ? `The comments kept on this Task could not be read: ${kept.unread} ` : ""}`
+      : `${typeof kept === "object" && "unread" in kept ? `The comments kept on this Task could not be read: ${kept.unread} ` : ""}`
         + "Comments are held in this window until you leave Review or switch projects. They are not saved on the Task.";
 
   return {
@@ -239,10 +247,10 @@ export function useComments({ here, tree, hunksOf, target }: {
       label: `Comment on ${address(draft)}`,
       text: draft.text,
       onText: (text: string) => setDraft((d) => d && { ...d, text }),
-      add: draft.text.trim() && !saving ? add : null,
+      add: draft.text.trim() && !saving && keeper[draft.tree] !== undefined ? add : null,
       cancel: () => setDraft(null),
     } : null,
-    rows: mine.map((c) => {
+    rows: mine.filter((c) => !removing.includes(c.id)).map((c) => {
       const old = stale(c);
       return {
         key: c.id,
@@ -266,9 +274,11 @@ export function useComments({ here, tree, hunksOf, target }: {
     held,
     sent,
     problem,
-    /** What Send back on the Task holding `worktree` carries: the comments Send would send. */
-    sendBack: (worktree: string | null): Carried | null => {
-      const these = chosenIn(worktree);
+    /** What Send back on Task `taskId` carries: the comments kept on it that Send would send. */
+    sendBack: (worktree: string | null, taskId: string): Carried | null => {
+      const keeps = worktree === null ? undefined : keeper[worktree];
+      if (!(typeof keeps === "object" && "task" in keeps && keeps.task === taskId)) return null;
+      const these = chosenIn(worktree).filter((c) => c.kept);
       if (these.length === 0) return null;
       const lines = ["Review comments on your change, each on the line it names, with the hunk it was written on:"];
       for (const patch of [...new Set(these.map((c) => c.patch))]) {
@@ -276,7 +286,7 @@ export function useComments({ here, tree, hunksOf, target }: {
           .map((c) => `${address(c)}${stale(c) ? ", written against an earlier diff" : ""}: ${c.text}`), ...fenced(patch));
       }
       const at = generation.current;
-      return { text: lines.join("\n"), done: () => void forget(these, at) };
+      return { text: lines.join("\n"), count: these.length, done: () => void forget(these, at) };
     },
   };
 }

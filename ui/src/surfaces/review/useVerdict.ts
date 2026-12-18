@@ -58,7 +58,7 @@ function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
  * Send back takes of the comments on a Task's checkout, read at the press.
  */
 export function useVerdict(chooseRoot: (path: string) => void,
-  carry: () => ((worktree: string | null) => Carried | null) | null = () => null) {
+  carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
   const switches = useWorkspace((state) => state.projectSwitches);
   const pushNotice = useWorkspace((state) => state.pushNotice);
@@ -208,7 +208,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     try {
       // Over Unknot the note is the reason, which the host writes into the verdict note itself.
       // Send back's note and the comments on its change set go as one prompt (spec 043 AS5).
-      const carried = verdict === "send_back" ? carry()?.(chosen.task.worktree) ?? null : null;
+      const carried = verdict === "send_back" ? carry()?.(chosen.task.worktree, chosen.task.id) ?? null : null;
       const written = overUnknot ? undefined
         : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
       const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];

@@ -96,6 +96,8 @@ describe("outside reviewers", () => {
       .toEqual(["/opt/bin/partner", "--json", "two words"]);
     expect(within(sheet.getByLabelText("Files sent")).getByText("src/lib.rs")).toBeTruthy();
     expect(sheet.getByText(`In ${WORKTREE}`)).toBeTruthy();
+    // The whole of what Run sends is on the sheet, staged hunks Review does not draw included.
+    const shown = sheet.getByTestId("reviewer-payload").textContent;
     expect(api.reviewerRun).not.toHaveBeenCalled();
 
     fireEvent.click(sheet.getByRole("button", { name: "Run" }));
@@ -107,6 +109,7 @@ describe("outside reviewers", () => {
       "diff --git a/src/lib.rs b/src/lib.rs", "--- a/src/lib.rs", "+++ b/src/lib.rs",
       "@@ -1,2 +1,2 @@", "-let a = 1;", "+let a = 2;", " let b = 0;", "",
     ].join("\n"));
+    expect(shown).toBe(input);
   });
 
   it("a_running_reviewer_shows_elapsed_time_and_stop_and_no_bar", async () => {
@@ -177,5 +180,45 @@ describe("outside reviewers", () => {
     const view = render(<ReviewSurface />);
     await waitFor(() => expect(view.getByText(/reviewers\.toml was not read: .*not an absolute path/)).toBeTruthy());
     expect(view.queryByRole("button", { name: /^Review with/ })).toBeNull();
+  });
+
+  it("leaving_the_project_stops_a_running_reviewer", async () => {
+    vi.mocked(api.reviewerRun).mockReturnValue(new Promise(() => {}));
+    const view = await mounted();
+    await ran(view);
+    const id = vi.mocked(api.reviewerRun).mock.calls[0]![0];
+    useWorkspace.setState((s) => ({ projectSwitches: (s.projectSwitches ?? 0) + 1 }));
+    await waitFor(() => expect(api.reviewerStop).toHaveBeenCalledWith(id));
+  });
+
+  it("a_stop_that_did_not_reach_the_run_is_offered_again", async () => {
+    vi.mocked(api.reviewerRun).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.reviewerStop).mockResolvedValue(false);
+    const view = await mounted();
+    await ran(view);
+    const run = within(view.getByTestId("reviewer-run"));
+    fireEvent.click(run.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(api.reviewerStop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(run.getByRole("button", { name: "Stop" })).toBeTruthy());
+  });
+
+  it("a_stopped_run_says_what_became_of_the_process", async () => {
+    vi.mocked(api.reviewerRun).mockResolvedValue(answer({ outcome: "stopped", read: null, exit: { code: 0, signal: null } }));
+    const view = await mounted();
+    await ran(view);
+    await waitFor(() => expect(view.getByText(
+      "Stopped. Nothing it printed was read. The process had already exited with 0; something it started may still be running.",
+    )).toBeTruthy());
+  });
+
+  it("a_verified_finding_whose_hunk_has_changed_is_not_offered_to_the_tray", async () => {
+    const view = await mounted();
+    await ran(view);
+    const finding = within(await view.findByTestId("reviewer-finding"));
+    fireEvent.click(finding.getByRole("button", { name: "Verify" }));
+    diff = fileDiff("let a = 3;");
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.getByText("The hunk it is on has changed since the review.")).toBeTruthy());
+    expect(view.queryByRole("button", { name: "Comment with it" })).toBeNull();
   });
 });

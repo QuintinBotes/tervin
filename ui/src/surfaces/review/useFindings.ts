@@ -32,6 +32,8 @@ interface Run {
   tree: string;
   reviewer: api.Reviewer;
   payload: string;
+  /** The files as the sheet froze them: a finding is placed on these, not on what is drawn now. */
+  files: api.FileDiff[];
   started: number;
   answer: api.ReviewerRun | null;
   problem: string | null;
@@ -50,11 +52,13 @@ export function useFindings({ here, tree, filesOf, propose }: {
 }) {
   const [list, setList] = useState<api.ReviewerList | null>(null);
   const [listProblem, setListProblem] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<{ reviewer: api.Reviewer; tree: string; payload: string; files: string[] } | null>(null);
+  const [sheet, setSheet] = useState<{ reviewer: api.Reviewer; tree: string; payload: string; files: api.FileDiff[] } | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const count = useRef(0);
   const generation = useRef(0);
+  /** Runs started and not yet answered, held apart from what is drawn so a project switch can stop them. */
+  const active = useRef(new Set<string>());
   const [drawnAt, setDrawnAt] = useState(here);
   if (drawnAt !== here) {
     setDrawnAt(here);
@@ -78,17 +82,23 @@ export function useFindings({ here, tree, filesOf, propose }: {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running.length]);
-  // A run of the project left behind is stopped, not left to run unseen.
-  const ids = useRef<string[]>([]);
-  ids.current = running.map((r) => r.id);
-  useEffect(() => () => { for (const id of ids.current) void api.reviewerStop(id).catch(() => false); }, [here]);
+  // A run of the project left behind, or of a Review closed, is stopped, not left to run unseen.
+  useEffect(() => {
+    const started = active.current;
+    return () => {
+      for (const id of started) void api.reviewerStop(id).catch(() => false);
+      started.clear();
+    };
+  }, [here]);
 
   async function start() {
     if (!sheet) return;
     const at = generation.current;
     const id = `rv-${Date.now().toString(36)}-${++count.current}`;
-    const run: Run = { id, tree: sheet.tree, reviewer: sheet.reviewer, payload: sheet.payload, started: Date.now(),
-      answer: null, problem: null, stopping: false, verified: {} };
+    const run: Run = { id, tree: sheet.tree, reviewer: sheet.reviewer, payload: sheet.payload, files: sheet.files,
+      started: Date.now(), answer: null, problem: null, stopping: false, verified: {} };
+    const started = active.current;
+    started.add(id);
     setSheet(null);
     setNow(Date.now());
     setRuns((all) => [run, ...all]);
@@ -99,7 +109,23 @@ export function useFindings({ here, tree, filesOf, propose }: {
       update({ answer: await api.reviewerRun(id, run.reviewer.name, run.reviewer.command, run.tree || undefined, run.payload) });
     } catch (e) {
       update({ problem: `It did not run: ${describeError(e)}` });
+    } finally {
+      started.delete(id);
     }
+  }
+
+  async function stop(run: Run) {
+    setRuns((all) => all.map((r) => (r.id === run.id ? { ...r, stopping: true } : r)));
+    const ended = await api.reviewerStop(run.id).catch(() => false);
+    // False while the run is still out: the request did not reach it, so Stop is offered again.
+    if (!ended) setRuns((all) => all.map((r) => (r.id === run.id && !r.answer && !r.problem ? { ...r, stopping: false } : r)));
+  }
+
+  /** What became of the process, as far as the answer observed it. */
+  function ending(a: api.ReviewerRun): string {
+    if (a.exit.signal !== null) return `The process ended on signal ${a.exit.signal}.`;
+    if (a.exit.code !== null) return `The process had already exited with ${a.exit.code}; something it started may still be running.`;
+    return "The process was not seen to end; it may still be running.";
   }
 
   function outcomeLines(run: Run): string[] {
@@ -107,14 +133,14 @@ export function useFindings({ here, tree, filesOf, propose }: {
     if (run.problem) return [run.problem];
     if (!a) return [];
     const lines: string[] = [];
-    if (a.outcome === "stopped") lines.push("Stopped. Nothing it printed was read.");
-    else if (a.outcome === "overflow") lines.push("Its output passed 1 MiB, so it was stopped and nothing was read.");
-    else if (a.outcome === "failed") lines.push("Its output could not be read, so it was stopped and nothing was read.");
+    if (a.outcome === "stopped") lines.push(`Stopped. Nothing it printed was read. ${ending(a)}`);
+    else if (a.outcome === "overflow") lines.push(`Its output passed 1 MiB, so Tervin stopped it and read nothing. ${ending(a)}`);
+    else if (a.outcome === "failed") lines.push(`Its output could not be read, so Tervin stopped it and read nothing. ${ending(a)}`);
     else if (a.exit.code !== 0) {
       lines.push(a.exit.code === null ? `Ended by signal ${a.exit.signal ?? "unknown"}. No finding is drawn from it.`
         : `exit ${a.exit.code}. No finding is drawn from partial output.`);
     } else if (!a.input_written.complete) {
-      lines.push(`It stopped reading after ${a.input_written.bytes} of ${new TextEncoder().encode(run.payload).length} bytes, so no finding is drawn from it.`);
+      lines.push(`It closed its input after ${a.input_written.bytes} of ${new TextEncoder().encode(run.payload).length} bytes had been written to it, so no finding is drawn from it.`);
     }
     if (a.stderr_tail) lines.push(`Its last error output: ${a.stderr_tail.trimEnd()}`);
     if (a.read?.kind === "raw") lines.push(`Not the findings shape: ${a.read.reason}`, a.read.text);
@@ -127,8 +153,11 @@ export function useFindings({ here, tree, filesOf, propose }: {
     return read.findings.map((f, i) => {
       const at = run.verified[i];
       const side: DiffSide = f.side;
-      const file = filesOf(run.tree).find((d) => d.path === f.path || d.old_path === f.path);
+      // Placed on the diff it reviewed, and offered on only while that hunk is still drawn.
+      const file = run.files.find((d) => d.path === f.path || d.old_path === f.path);
       const hunk = file?.hunks.find((h) => h.lines.some((l) => (side === "new" ? l.new_lineno : l.old_lineno) === f.line));
+      const now = filesOf(run.tree).find((d) => d.path === file?.path)?.hunks ?? [];
+      const current = hunk !== undefined && now.some((h) => hunkPatch(h) === hunkPatch(hunk));
       return {
         key: `${run.id}:${i}`,
         where: `${f.path}:${f.line}${f.end_line ? `-${f.end_line}` : ""} (${f.side})`,
@@ -137,11 +166,12 @@ export function useFindings({ here, tree, filesOf, propose }: {
         failingCase: f.failing_case,
         evidence: f.evidence,
         cut: f.cut.length > 0 ? `Shortened by Tervin: ${f.cut.join(", ")}.` : null,
-        placement: hunk ? null : "Listed under its file: that line is not in the diff drawn now.",
+        placement: !hunk ? "Listed under its file: that line is not in the diff it reviewed."
+          : !current ? "The hunk it is on has changed since the review." : null,
         state: at ? `Verified by you at ${clock(at)}` : "Candidate: the reviewer's claim, not verified",
         verify: at ? null : () => setRuns((all) => all.map((r) => (r.id === run.id ? { ...r, verified: { ...r.verified, [i]: new Date() } } : r))),
         // Only a verified finding goes anywhere, and then only into the tray, for the person to send.
-        propose: at && hunk ? () => propose(run.tree, file!.path, hunk, side, f.line, `Per ${run.reviewer.name}: ${f.text}`) : null,
+        propose: at && hunk && current ? () => propose(run.tree, file!.path, hunk, side, f.line, `Per ${run.reviewer.name}: ${f.text}`) : null,
       };
     });
   }
@@ -153,7 +183,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
       onPress: () => {
         read();
         const files = filesOf(tree);
-        setSheet({ reviewer, tree, payload: payloadOf(files), files: files.map((f) => (f.old_path && f.old_path !== f.path ? `${f.old_path} → ${f.path}` : f.path)) });
+        setSheet({ reviewer, tree, payload: payloadOf(files), files });
       },
     })),
     problem: listProblem ?? (list?.problem ? `${list.file} was not read: ${list.problem}` : null),
@@ -162,7 +192,10 @@ export function useFindings({ here, tree, filesOf, propose }: {
       sentence: `Sends this diff (${sheet.files.length} ${sheet.files.length === 1 ? "file" : "files"}) to ${sheet.reviewer.command[0]}. That program may send it elsewhere.`,
       command: sheet.reviewer.command,
       cwd: sheet.tree || "the project directory",
-      files: sheet.files,
+      files: sheet.files.map((f) => (f.old_path && f.old_path !== f.path ? `${f.old_path} → ${f.path}` : f.path)),
+      // Exactly the text Run sends, which can hold staged hunks Review does not draw.
+      scope: "The change against HEAD, staged and unstaged together, exactly as it will be sent:",
+      payload: sheet.payload,
       handed: "It is handed these arguments, this diff on its standard input, the directory above, your HOME and "
         + "PATH=/usr/bin:/bin:/usr/sbin:/sbin. It runs as you, can read your files and reach the network on its own, "
         + "and has no time limit. Stop ends the process Tervin started, not one it starts in the background.",
@@ -175,10 +208,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
         key: run.id,
         title: `per ${run.reviewer.name}, run ${run.id}`,
         status: run.answer || run.problem ? null : run.stopping ? "Stopping" : `Running for ${elapsed(now - run.started)}`,
-        stop: run.answer || run.problem || run.stopping ? null : () => {
-          setRuns((all) => all.map((r) => (r.id === run.id ? { ...r, stopping: true } : r)));
-          void api.reviewerStop(run.id).catch(() => false);
-        },
+        stop: run.answer || run.problem || run.stopping ? null : () => void stop(run),
         lines: outcomeLines(run),
         head: read?.kind === "findings" && read.head ? `Per ${run.reviewer.name}, it read ${read.head.slice(0, 8)}.` : null,
         changed: run.answer && payloadOf(filesOf(run.tree)) !== run.payload ? "The diff has changed since this review." : null,

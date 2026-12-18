@@ -353,6 +353,8 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
           <ul className="m-0 pl-4 font-mono text-xs" aria-label="Files sent">
             {sheet.files.map((file) => <li key={file} className="[overflow-wrap:anywhere]">{file}</li>)}
           </ul>
+          <p className="m-0 text-xs text-muted-foreground">{sheet.scope}</p>
+          <pre data-testid="reviewer-payload" className="m-0 max-h-64 overflow-auto rounded border bg-muted px-2 py-1 font-mono text-xs whitespace-pre">{sheet.payload}</pre>
           <p className="m-0 text-xs text-muted-foreground">{sheet.handed}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={sheet.onRun}>Run</Button>

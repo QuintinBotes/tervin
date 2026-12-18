@@ -135,6 +135,12 @@
 //! project key of the root `AppState` holds, never one the webview names; the draft
 //! refuses any field it does not name, so a window cannot set a trip, a time or a project.
 //!
+//! *The three `comment_*` commands take a checkout path and open no file.* [`comment_list`],
+//! [`comment_save`] and [`comment_delete`] compare `worktree` as a string with the `worktree`
+//! of this project's unfinished Tasks, and use it for nothing else: it names which Task's
+//! `line_comments` rows they read or write, scoped to the project key `AppState` holds, and a
+//! path no one Task holds reaches no row.
+//!
 //! *The slug*, on every route including the read ones, goes through [`spec_file`],
 //! which checks it component by component rather than by canonicalising: a Spec saved
 //! for the first time names a file that does not exist, and `confined_to_project`
@@ -2383,7 +2389,8 @@ pub struct CommentDraft {
     pub text: String,
 }
 
-/// The Task of this project holding `worktree`, if one does.
+/// The one unfinished Task of this project holding `worktree`. A finished Task's checkout path
+/// can be reused, and where two live Tasks name one checkout neither is guessed at.
 fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<Task>> {
     let tasks = board
         .tasks(&TaskFilter {
@@ -2391,25 +2398,36 @@ fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<T
             ..TaskFilter::default()
         })
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    Ok(tasks
-        .into_iter()
-        .find(|task| task.worktree.as_deref() == Some(worktree)))
+    let mut holding = tasks.into_iter().filter(|task| {
+        task.worktree.as_deref() == Some(worktree)
+            && !matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled)
+    });
+    Ok(match (holding.next(), holding.next()) {
+        (Some(task), None) => Some(task),
+        _ => None,
+    })
+}
+
+/// A Task's comments, with the Task they are on, so the window sends them only with its verdict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskComments {
+    pub task_id: TaskId,
+    pub comments: Vec<tervin_work::LineComment>,
 }
 
 /// The comments kept on the Task holding `worktree`, or `None` where no Task of this project
 /// holds it: the window then holds its comments for the visit.
-pub fn list_comments(
-    board: &Board,
-    project: &str,
-    worktree: &str,
-) -> Result<Option<Vec<tervin_work::LineComment>>> {
+pub fn list_comments(board: &Board, project: &str, worktree: &str) -> Result<Option<TaskComments>> {
     let Some(task) = task_holding(board, project, worktree)? else {
         return Ok(None);
     };
-    board
+    let comments = board
         .line_comments(&task.id)
-        .map(Some)
-        .map_err(|e| CommandError::new("board_unreadable", e))
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(Some(TaskComments {
+        task_id: task.id,
+        comments,
+    }))
 }
 
 /// Keep a comment on the Task holding `worktree`.
@@ -2440,7 +2458,7 @@ pub fn save_comment(
     let Some(task) = task_holding(board, project, worktree)? else {
         return Err(CommandError::new(
             "no_task",
-            "No Task on this project's board holds this change set, so nothing keeps its comments.",
+            "No one unfinished Task on this project's board holds this change set, so nothing keeps its comments.",
         ));
     };
     let comment = tervin_work::LineComment {
@@ -2475,7 +2493,7 @@ pub fn delete_comment(board: &Board, project: &str, worktree: &str, id: &str) ->
 pub async fn comment_list(
     state: State<'_, Arc<AppState>>,
     worktree: String,
-) -> Result<Option<Vec<tervin_work::LineComment>>> {
+) -> Result<Option<TaskComments>> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     blocking(move || list_comments(&board, &project, &worktree)).await
@@ -9240,9 +9258,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            61,
+            64,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             four spec-kit commands, the three check commands, the eight board Task \
+             four spec-kit commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, pr_compose, four pull request commands, the nine \

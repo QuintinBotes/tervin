@@ -80,6 +80,7 @@ let diff: api.FileDiff;
 
 const FIRST_HUNK = "@@ -1,2 +1,2 @@\n-let a = 1;\n+let a = 2;\n let b = 0;";
 let saved = 0;
+const kept = (comments: api.LineComment[], task_id = "task_a") => ({ task_id, comments });
 function stored(line: number, text: string, side: "new" | "old" = "new"): api.LineComment {
   return { id: `cmt_${++saved}`, task_id: "task_a", path: "src/lib.rs", side, line, patch: FIRST_HUNK, text,
     created_at: "2026-12-18T09:41:00Z" };
@@ -262,7 +263,7 @@ describe("a comment on a diff line", () => {
   });
 
   it("a_comment_on_a_tasks_checkout_is_kept_on_the_task_and_drawn_again_on_the_next_visit", async () => {
-    vi.mocked(api.commentList).mockResolvedValue([stored(1, "Written yesterday.")]);
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Written yesterday.")]));
     const view = await mounted();
     await waitFor(() => expect(view.getByText("Written yesterday.")).toBeTruthy());
     expect(api.commentList).toHaveBeenCalledWith(WORKTREE);
@@ -282,7 +283,7 @@ describe("a comment on a diff line", () => {
 
   it("with_no_thread_to_prompt_the_comments_are_kept_on_the_task_and_said_to_be_waiting", async () => {
     useWorkspace.setState({ threads: {} });
-    vi.mocked(api.commentList).mockResolvedValue([stored(1, "Use a constant.")]);
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")]));
     const view = await mounted();
     await waitFor(() => expect(view.getByText("Use a constant.")).toBeTruthy());
 
@@ -293,7 +294,7 @@ describe("a comment on a diff line", () => {
   });
 
   it("a_sent_comment_leaves_the_task_once_the_thread_has_it", async () => {
-    vi.mocked(api.commentList).mockResolvedValue([stored(1, "Use a constant.")]);
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")]));
     const view = await mounted();
     await waitFor(() => expect(view.getByText("Use a constant.")).toBeTruthy());
     fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" }));
@@ -305,7 +306,7 @@ describe("a comment on a diff line", () => {
   });
 
   it("a_comment_that_could_not_be_kept_says_so_and_stays_in_the_draft", async () => {
-    vi.mocked(api.commentList).mockResolvedValue([]);
+    vi.mocked(api.commentList).mockResolvedValue(kept([]));
     vi.mocked(api.commentSave).mockRejectedValue({ code: "board_unreadable", message: "The board is locked." });
     const view = await mounted();
     await waitFor(() => expect(api.commentList).toHaveBeenCalled());
@@ -318,7 +319,7 @@ describe("a comment on a diff line", () => {
 
   it("send_back_with_a_note_and_comments_sends_both_in_one_prompt", async () => {
     inReview();
-    vi.mocked(api.commentList).mockResolvedValue([stored(1, "Use a constant.")]);
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")]));
     const view = await mounted();
     await chooseTask(view);
     await waitFor(() => expect(view.getByText("Use a constant.")).toBeTruthy());
@@ -350,5 +351,77 @@ describe("a comment on a diff line", () => {
     await chooseTask(view);
     expect(view.queryByText(/Only this note is sent/)).toBeNull();
     expect(view.getByText("Required for Send back and Reject. Send back sends this note, with the comments on its change set, as the next prompt.")).toBeTruthy();
+  });
+
+  it("send_back_carries_only_comments_kept_on_the_task_it_answers_and_says_how_many", async () => {
+    inReview();
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")]));
+    const view = await mounted();
+    await chooseTask(view);
+    await waitFor(() => expect(view.getByText("Send back carries 1 comment from the tray below with the note, each with its hunk.")).toBeTruthy());
+  });
+
+  it("send_back_carries_nothing_when_the_comments_are_another_tasks", async () => {
+    inReview();
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")], "task_other"));
+    const view = await mounted();
+    await chooseTask(view);
+    await waitFor(() => expect(view.getByText("Use a constant.")).toBeTruthy());
+    expect(view.queryByText(/^Send back carries/)).toBeNull();
+    fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Fix it." } });
+    fireEvent.click(view.getByRole("button", { name: "Send back" }));
+    await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.taskVerdict).mock.calls[0]![2]).toBe("Fix it.");
+    expect(api.commentDelete).not.toHaveBeenCalled();
+  });
+
+  it("a_comment_waits_for_the_tasks_comments_to_be_read_before_it_can_be_added", async () => {
+    let answer!: (found: { task_id: string; comments: api.LineComment[] }) => void;
+    vi.mocked(api.commentList).mockReturnValue(new Promise((done) => { answer = done; }));
+    const view = await mounted();
+    fireEvent.click(view.getByRole("button", { name: "Comment on new line 1" }));
+    const tray = within(view.getByTestId("review-comments"));
+    fireEvent.change(tray.getByRole("textbox"), { target: { value: "Use a constant." } });
+    expect((tray.getByRole("button", { name: "Add comment" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(tray.getByText("Reading the comments kept on this Task.")).toBeTruthy();
+
+    answer(kept([]));
+    await waitFor(() => expect((tray.getByRole("button", { name: "Add comment" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(tray.getByRole("button", { name: "Add comment" }));
+    await waitFor(() => expect(api.commentSave).toHaveBeenCalledTimes(1));
+  });
+
+  it("a_comment_being_removed_is_not_carried_by_send_back", async () => {
+    inReview();
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant."), stored(2, "Keep this.")]));
+    vi.mocked(api.commentDelete).mockReturnValue(new Promise(() => {}));
+    const view = await mounted();
+    await chooseTask(view);
+    await waitFor(() => expect(view.getAllByTestId("review-comment")).toHaveLength(2));
+    fireEvent.click(within(view.getAllByTestId("review-comment")[0]!).getByRole("button", { name: /Remove/ }));
+    await waitFor(() => expect(view.getAllByTestId("review-comment")).toHaveLength(1));
+
+    fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Fix it." } });
+    fireEvent.click(view.getByRole("button", { name: "Send back" }));
+    await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledTimes(1));
+    const note = vi.mocked(api.taskVerdict).mock.calls[0]![2]!;
+    expect(note).toContain("Keep this.");
+    expect(note).not.toContain("Use a constant.");
+  });
+
+  it("send_back_carries_nothing_while_the_tray_is_not_on_screen", async () => {
+    inReview();
+    vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")]));
+    vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => {
+      if (root === WORKTREE) return [diff];
+      throw new Error("not a git repository");
+    });
+    const view = render(<ReviewSurface />);
+    await chooseTask(view);
+    await waitFor(() => expect(view.getByText("The diff could not be read.")).toBeTruthy());
+    fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Fix it." } });
+    fireEvent.click(view.getByRole("button", { name: "Send back" }));
+    await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.taskVerdict).mock.calls[0]![2]).toBe("Fix it.");
   });
 });

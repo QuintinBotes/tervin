@@ -6,6 +6,7 @@
 //! window for the visit.
 
 use std::collections::HashMap;
+use std::io::Read as _;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -110,13 +111,18 @@ pub fn read_reviewers(file: &Path) -> ReviewerList {
 
 fn parse(file: &Path) -> std::result::Result<Vec<Reviewer>, String> {
     let shown = file.display();
-    let bytes = match std::fs::metadata(file) {
+    match std::fs::metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("{shown} could not be read: {e}.")),
-        Ok(meta) if meta.len() > MAX_FILE_BYTES as u64 => None,
-        Ok(_) => Some(std::fs::read(file).map_err(|e| format!("{shown} could not be read: {e}."))?),
-    };
-    let Some(bytes) = bytes.filter(|b| b.len() <= MAX_FILE_BYTES) else {
+        // A pipe or a device could hold the read open, or never end it.
+        Ok(meta) if !meta.is_file() => return Err(format!("{shown} is not a regular file.")),
+        Ok(_) => {}
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .and_then(|f| f.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("{shown} could not be read: {e}."))?;
+    let Some(bytes) = Some(bytes).filter(|b| b.len() <= MAX_FILE_BYTES) else {
         return Err(format!(
             "{shown} is larger than {MAX_FILE_BYTES} bytes, so it was not read."
         ));
@@ -187,7 +193,21 @@ pub async fn run(file: &Path, request: RunRequest) -> Result<RunAnswer> {
             "A run's id is 1 to 64 letters, digits or dashes.",
         ));
     }
-    let listed = read_reviewers(file);
+    // Registered before anything else, so a Stop pressed while the file is read is not lost.
+    let (stops, mut stop_requests) = mpsc::unbounded_channel();
+    {
+        let mut runs = RUNS.lock();
+        if runs.contains_key(&run_id) {
+            return Err(CommandError::new(
+                "reviewer_running",
+                format!("Run {run_id} is already running."),
+            ));
+        }
+        runs.insert(run_id.clone(), stops);
+    }
+    let _registered = Registered(run_id.clone());
+    let path = file.to_path_buf();
+    let listed = crate::commands::blocking(move || Ok(read_reviewers(&path))).await?;
     if let Some(problem) = listed.problem {
         return Err(CommandError::new("reviewer_not_configured", problem));
     }
@@ -204,18 +224,23 @@ pub async fn run(file: &Path, request: RunRequest) -> Result<RunAnswer> {
             ),
         ));
     }
-    let (stops, mut stop_requests) = mpsc::unbounded_channel();
-    {
-        let mut runs = RUNS.lock();
-        if runs.contains_key(&run_id) {
-            return Err(CommandError::new(
-                "reviewer_running",
-                format!("Run {run_id} is already running."),
-            ));
-        }
-        runs.insert(run_id.clone(), stops);
+    // A Stop that arrived while the file was read ends the run before it starts.
+    if let Ok(reply) = stop_requests.try_recv() {
+        let _ = reply.send(true);
+        return Ok(RunAnswer {
+            run_id,
+            reviewer: name,
+            command,
+            input_written: InputWritten {
+                complete: false,
+                bytes: 0,
+            },
+            exit: Exit::default(),
+            outcome: Outcome::Stopped,
+            stderr_tail: String::new(),
+            read: None,
+        });
     }
-    let _registered = Registered(run_id.clone());
 
     let mut process = tokio::process::Command::new(&command[0]);
     process
@@ -265,11 +290,16 @@ pub async fn run(file: &Path, request: RunRequest) -> Result<RunAnswer> {
     let mut writing = tokio::spawn({
         let written = written.clone();
         async move {
-            for chunk in input.as_bytes().chunks(64 * 1024) {
-                if stdin.write_all(chunk).await.is_err() {
-                    return false;
+            // Each write counted as it lands: one that is cut short still put bytes in the pipe.
+            let mut rest = input.as_bytes();
+            while !rest.is_empty() {
+                match stdin.write(rest).await {
+                    Ok(0) | Err(_) => return false,
+                    Ok(n) => {
+                        written.fetch_add(n as u64, Ordering::Relaxed);
+                        rest = &rest[n..];
+                    }
                 }
-                written.fetch_add(chunk.len() as u64, Ordering::Relaxed);
             }
             stdin.shutdown().await.is_ok()
         }
@@ -284,7 +314,8 @@ pub async fn run(file: &Path, request: RunRequest) -> Result<RunAnswer> {
             break Outcome::Completed;
         }
         tokio::select! {
-            read = stdout.read(&mut chunk), if stdout_open => match read {
+            // Never more room than one byte past the bound: the probe is one byte, as said.
+            read = stdout.read(&mut chunk[..(MAX_OUTPUT_BYTES + 1 - output.len()).min(64 * 1024)]), if stdout_open => match read {
                 Ok(0) => stdout_open = false,
                 Ok(n) if output.len() + n > MAX_OUTPUT_BYTES => break Outcome::Overflow,
                 Ok(n) => output.extend_from_slice(&chunk[..n]),
@@ -295,7 +326,11 @@ pub async fn run(file: &Path, request: RunRequest) -> Result<RunAnswer> {
                 Err(_) => break Outcome::Failed,
             },
             Some(reply) = stop_requests.recv() => {
-                let _ = child.start_kill();
+                // After the process exited there is nothing to signal: Stop ends the wait for
+                // output something it started still holds, and the answer's exit says so.
+                if status.is_none() {
+                    let _ = child.start_kill();
+                }
                 let _ = reply.send(true);
                 break Outcome::Stopped;
             }

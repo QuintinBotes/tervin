@@ -42,6 +42,16 @@ fn draft(line: u32, text: &str) -> CommentDraft {
     }
 }
 
+/// The comments listed for `TREE`, checking they are said to be on the one Task holding it.
+fn comments_of(board: &Store) -> Option<Vec<tervin_work::LineComment>> {
+    work::list_comments(board, PROJECT, TREE)
+        .unwrap()
+        .map(|kept| {
+            assert!(kept.comments.iter().all(|c| c.task_id == kept.task_id));
+            kept.comments
+        })
+}
+
 fn board() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("board.sqlite3")).unwrap();
@@ -54,10 +64,7 @@ fn a_comment_on_a_tasks_checkout_is_kept_on_the_task_and_listed_again() {
     let task = a_task(PROJECT, "T-1", Some(TREE));
     board.create_task(&task, &MoveActor::Person).unwrap();
 
-    assert_eq!(
-        work::list_comments(&board, PROJECT, TREE).unwrap(),
-        Some(vec![])
-    );
+    assert_eq!(comments_of(&board), Some(vec![]));
     let saved = work::save_comment(
         &board,
         PROJECT,
@@ -70,16 +77,10 @@ fn a_comment_on_a_tasks_checkout_is_kept_on_the_task_and_listed_again() {
     assert_eq!(saved.text, "Use a constant.");
     assert_eq!((saved.side, saved.line), (Side::New, 1));
     assert!(saved.patch.starts_with("@@ -1,2 +1,2 @@"));
-    assert_eq!(
-        work::list_comments(&board, PROJECT, TREE).unwrap(),
-        Some(vec![saved.clone()])
-    );
+    assert_eq!(comments_of(&board), Some(vec![saved.clone()]));
 
     assert!(work::delete_comment(&board, PROJECT, TREE, &saved.id).unwrap());
-    assert_eq!(
-        work::list_comments(&board, PROJECT, TREE).unwrap(),
-        Some(vec![])
-    );
+    assert_eq!(comments_of(&board), Some(vec![]));
 }
 
 #[test]
@@ -125,6 +126,7 @@ fn a_comment_of_another_checkout_cannot_be_deleted_from_this_one() {
         work::list_comments(&board, PROJECT, "/data/worktrees/thr_other")
             .unwrap()
             .unwrap()
+            .comments
             .len(),
         1
     );
@@ -165,8 +167,35 @@ fn an_empty_comment_or_one_not_on_a_hunk_is_refused_and_nothing_is_kept() {
         let refused = work::save_comment(&board, PROJECT, TREE, &case, now()).unwrap_err();
         assert_eq!(refused.code, "comment_invalid", "{:?}", case.text.len());
     }
+    assert_eq!(comments_of(&board), Some(vec![]));
+}
+
+#[test]
+fn a_checkout_two_live_tasks_hold_keeps_no_comment_and_a_finished_task_does_not_count() {
+    let (_dir, board) = board();
+    let mut done = a_task(PROJECT, "T-OLD", Some(TREE));
+    done.status = TaskStatus::Done;
+    board.create_task(&done, &MoveActor::Person).unwrap();
+    let live = a_task(PROJECT, "T-NOW", Some(TREE));
+    board.create_task(&live, &MoveActor::Person).unwrap();
+    // The finished Task's checkout path is reused: the comment is the live Task's.
+    let saved =
+        work::save_comment(&board, PROJECT, TREE, &draft(1, "Why?"), tervin_core::now()).unwrap();
+    assert_eq!(saved.task_id, live.id);
     assert_eq!(
-        work::list_comments(&board, PROJECT, TREE).unwrap(),
-        Some(vec![])
+        work::list_comments(&board, PROJECT, TREE)
+            .unwrap()
+            .unwrap()
+            .task_id,
+        live.id
     );
+
+    board
+        .create_task(&a_task(PROJECT, "T-TWIN", Some(TREE)), &MoveActor::Person)
+        .unwrap();
+    assert_eq!(work::list_comments(&board, PROJECT, TREE).unwrap(), None);
+    let refused = work::save_comment(&board, PROJECT, TREE, &draft(1, "Why?"), tervin_core::now())
+        .unwrap_err();
+    assert_eq!(refused.code, "no_task");
+    assert!(!work::delete_comment(&board, PROJECT, TREE, &saved.id).unwrap());
 }

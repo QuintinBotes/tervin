@@ -250,3 +250,43 @@ async fn a_run_id_already_running_is_refused() {
     assert!(reviewers::stop("run-twice").await);
     first.await.unwrap();
 }
+
+#[test]
+fn a_reviewers_file_that_is_not_a_regular_file_is_refused_without_waiting_on_it() {
+    let f = Fixture::new();
+    let made = std::process::Command::new("/usr/bin/mkfifo")
+        .arg(f.file())
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let file = f.file();
+    std::thread::spawn(move || tx.send(reviewers::read_reviewers(&file)).unwrap());
+    let read = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("a pipe with no writer held the read");
+    assert!(read.reviewers.is_empty());
+    assert!(read.problem.unwrap().contains("not a regular file"));
+}
+
+#[tokio::test]
+async fn a_reviewer_that_closes_its_input_early_is_said_to_have_part_of_it_and_draws_nothing() {
+    let f = Fixture::new();
+    let command = f.reviewer(
+        "hasty",
+        &format!("head -c 10 >/dev/null; printf '%s' '{TWO_FINDINGS}'\n"),
+    );
+    let mut request = f.request("run-hasty", "hasty", &command);
+    request.input = "x".repeat(4 * 1024 * 1024);
+    let answer = reviewers::run(&f.file(), request).await.unwrap();
+    assert_eq!(answer.outcome, Outcome::Completed);
+    assert!(!answer.input_written.complete);
+    // What reached the pipe, counted per write: never nothing when the reviewer read some.
+    assert!(
+        answer.input_written.bytes >= 10,
+        "{:?}",
+        answer.input_written
+    );
+    assert!(answer.input_written.bytes < 4 * 1024 * 1024);
+    assert_eq!(answer.read, None);
+}
