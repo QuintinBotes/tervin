@@ -69,6 +69,7 @@ pub mod quick;
 pub mod recorder;
 pub mod review_git;
 pub mod route_cli;
+pub mod scf;
 pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
@@ -1224,6 +1225,9 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
 
+            // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
+            scf::reconcile(&orbit_state.store);
+
             // Every project opened from now on is reconciled too (`open_project`).
             let _ = work::ORBIT_APP.set(handle.clone());
             work::orbit_opened(&orbit_state);
@@ -1509,6 +1513,11 @@ pub fn run() -> anyhow::Result<()> {
             connect::integration_save,
             connect::integration_test,
             connect::notification_list,
+            scf::scf_settings_get,
+            scf::scf_settings_save,
+            scf::scf_read,
+            scf::scf_follow,
+            scf::scf_unfollow,
             knowledge::memory_append,
             knowledge::memory_decide,
             knowledge::memory_promote,

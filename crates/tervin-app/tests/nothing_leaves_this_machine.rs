@@ -145,6 +145,15 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          and repository to providers. The spawn uses the absolute path this returns.",
     ),
     (
+        "locate(\"scf-cli\")",
+        "resolving SCF's command line to ask it for one read, which is asking a program to \
+         reach the SCF server the person named. The spawn uses the absolute path this returns.",
+    ),
+    (
+        "locate(\"forge-cli\")",
+        "the same command under its old name, which SCF keeps working",
+    ),
+    (
         "\"fetch\"",
         "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
          from. `GitService::run` takes its program from one place and its verb from the \
@@ -178,7 +187,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Nineteen rows, thirteen of which reach something. Two of them are the ones spec 19.5's survey
+/// Twenty rows, fourteen of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -227,6 +236,8 @@ struct Site {
 /// each sent only from a press or a notification cell the person switched on.
 /// The nineteenth is spec 018's Orbit. A worker runs outside Tervin's hooks, so
 /// consent covers the goal and repository before the CLI starts the run.
+/// The twentieth is spec 042's SCF: one read through the person's own `scf-cli` or
+/// `forge-cli`, and one run's event stream followed, each on a press.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -399,6 +410,23 @@ const OUTBOUND: &[Site] = &[
                   and init each require a person's press through Tervin Rules.",
         carries: "the repository path, the run id for an existing run, and the goal \
                   on stdin for a new run. Orbit's workers have the repository.",
+    },
+    Site {
+        path: "crates/tervin-app/src/scf.rs",
+        constructs: &["reqwest", "locate(\"scf-cli\")", "locate(\"forge-cli\")"],
+        reaches: "the SCF server the person named in Settings, Integrations (HTTPS, or HTTP \
+                  on loopback only), on a press and never at startup: through the person's \
+                  own `scf-cli` or `forge-cli` for one read of the board, a project's specs, \
+                  the approvals or one run; and with `reqwest` on \
+                  `GET <url>/agent/runs/<id>/events` while a person follows that run, \
+                  reconnecting until it ends or they stop. No redirect is followed and no \
+                  proxy is used.",
+        carries: "to the CLI, the read's name, a project or run id, the URL and the \
+                  variable's name as arguments, and the token only as that one variable in \
+                  an environment cleared down to `PATH` and `HOME`. On the stream, the run \
+                  id in the path, `Last-Event-ID`, `Accept` and the token as a bearer. No \
+                  scrollback, file or environment. The token is read for one use and never \
+                  written down.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -862,7 +890,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 20] = [
+    const NUMERAL: [&str; 21] = [
         "Zero",
         "One",
         "Two",
@@ -883,6 +911,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Seventeen",
         "Eighteen",
         "Nineteen",
+        "Twenty",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

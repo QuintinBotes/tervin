@@ -399,6 +399,19 @@ covers the name of `<run_id>.ndjson` in the intent. The timeline beside the reco
 the seal and can grow on Resume. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
+`tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
+Orbit: through the person's own `scf-cli` (or `forge-cli`, its old name) and SCF's run event
+stream, and none of SCF's code. Everything read there is SCF's and drawn as SCF's. A board row is
+never a Task, and an SCF event is written "gated by SCF" or "observed by SCF", never as Tervin's
+gate, because Tervin's `enforceable` means a Rules denial stops the action and SCF's flag means
+SCF's gate decided. Only `forge.cli/v1` is read; another envelope id is refused by name, and one
+SCF ships later is added beside it with its fixture. The token is a variable's name in `kv`,
+read at use for one spawn or one connection, and never in an argument, row, Ledger entry or IPC
+payload. A follow reconnects from one second, doubling to a minute, sends `Last-Event-ID`, drops
+a repeated `seq`, says a gap and never fills it, calls 45 seconds without a keepalive silent, and
+never reconnects after the run's end. Each read and each follow is one Ledger Run by the person,
+`ungated`. Nothing there answers, starts or steers anything in SCF.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub

@@ -183,6 +183,24 @@ the update check off, asks it for its model list and closes it. Tervin has not o
 `muse serve` makes network attempts or starts anything from your Muse configuration. The
 control belongs to the Settings row spec 009 draws and is not in the window yet.
 
+## Swarm Code Factory
+
+Once you name an SCF server and the variable your token is in (Settings, Integrations), Board
+gains an **SCF** view. It reads SCF's board, a project's specs, the approvals or one run by its
+id, through your own `scf-cli` or `forge-cli`, one read per press, and draws each row as SCF's
+under where and when it was read. None becomes a Task. `forge-cli` has no command that lists
+runs, so a run is opened by its id.
+
+A run you open can be followed as a Thread in Agents. Its events come from SCF's run stream and
+read "gated by SCF" or "observed by SCF": they are SCF's decisions, never Tervin's. A lost
+connection says the run may still be going, never that it failed, and a missing event number is
+said, not filled in. Following is `Partial`: it has been tested against a recorded stream on
+this machine, not observed against a real SCF server.
+
+Nothing is answered or started: an SCF approval is answered in SCF, a run is started in SCF, and
+a followed run has no composer, no Stop and no approval, only **Stop following**, which leaves the
+run in SCF untouched. Tervin keeps the variable's name, never the token.
+
 ## Agents you start yourself
 
 You do not have to launch an agent from Tervin for Tervin to know about it. Open a
@@ -995,6 +1013,11 @@ unauthenticated. The file is refused, naming the server, for plain `http` to any
 machine, a user name or password in the URL, or an `Authorization` header written into
 `headers`. An HTTP server goes only to an agent that declares HTTP MCP support; any other is
 told it was left out. Stdio entries are read and passed on exactly as before.
+
+A stdio server may take `"envFrom": ["NAME", ...]`: each variable is read as the session starts,
+from Tervin's environment and then your login shell, and given to that server under its own name,
+so a token stays out of the file. A variable that is not set is said on the Thread, naming it, and
+the server still starts without it. Other clients ignore the key.
 
 `tervin ctl capabilities` shows an agent the same list, without a token or an `env` value.
 
