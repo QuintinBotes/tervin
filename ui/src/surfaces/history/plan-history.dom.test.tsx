@@ -32,6 +32,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
+import { status } from "../../design/unknot.testkit";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView, applyTheme, type Theme } from "../../lib/store";
 import { HistorySurface } from "./HistorySurface";
 import { SpecsSurface, forgetPlanRevisions } from "../specs/SpecsSurface";
@@ -199,6 +200,8 @@ beforeEach(() => {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (cmd: string) => {
       switch (cmd) {
+        case "unknot_status":
+          return Promise.resolve(status({ campaigns: [{ id: "CMP-1", status: "planned", objective: "Simplify" }] }));
         case "block_hosts_all":
           return Promise.resolve(["local"]);
         case "block_tags_all":
@@ -418,6 +421,7 @@ describe("the section label, at the twelve call sites this slice owns", () => {
         "Could be adopted",
         "Instructions in force",
         "MCP servers",
+        "Plan from an Unknot campaign",
         "Running",
         // Read again since phase 7 moved the census to the redesign's label shape: the
         // Specs surface's kicker and its file list's heading, and History's "Slowest here".

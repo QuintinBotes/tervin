@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import * as api from "../../lib/api";
 import { placeOf, whose } from "../../lib/overlap";
 import { useWorkspace } from "../../lib/store";
@@ -16,8 +17,10 @@ export function useOverlap() {
   const setActiveThread = useWorkspace((s) => s.setActiveThread);
   const setSurface = useWorkspace((s) => s.setSurface);
   const found = report.value;
+  const paths = useMemo(() => found?.rows.map((row) => row.path) ?? [], [found]);
   const at = found ? new Date(found.observed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   return {
+    paths,
     again: report.again,
     problem: report.problem ? `Overlap could not be read: ${report.problem}` : null,
     sentence: !found ? (report.problem ? null : "Reading which files changed.")

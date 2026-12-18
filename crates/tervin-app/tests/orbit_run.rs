@@ -297,6 +297,7 @@ fn criterion(task: &TaskId, id: &str, text: &str) -> Criterion {
         text: text.into(),
         test_name: None,
         met_at: None,
+        spec_criterion: None,
     }
 }
 
@@ -1277,15 +1278,16 @@ async fn task_verdicts_three_endings_are_unchanged() {
             orbit: f.host.dir.clone(),
         };
         if verdict == Verdict::Approve {
-            let refused = work::decide_verdict(host(), &f.task, None, verdict, None, None, None)
-                .await
-                .unwrap_err();
+            let refused =
+                work::decide_verdict(host(), &f.task, None, verdict, None, None, None, None)
+                    .await
+                    .unwrap_err();
             assert_eq!(refused.code, "orbit_verify_refuses");
             assert_eq!(f.status(), TaskStatus::InReview);
         }
         let reason = (verdict == Verdict::Approve).then_some("The check is flaky on CI only");
         let decided =
-            work::decide_verdict(host(), &f.task, None, verdict, note, None, reason).await;
+            work::decide_verdict(host(), &f.task, None, verdict, note, None, reason, None).await;
         if verdict == Verdict::Approve {
             // A reason answers the verify, and then the candidate Tervin cannot merge
             // is refused in its own words (T031 not built), with nothing recorded.

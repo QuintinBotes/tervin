@@ -54,6 +54,7 @@ function deferred<T>() {
 let traces: Record<string, Trace | Promise<Trace>>;
 let listing: (filter: RunFilter) => SealedRun[] | Promise<SealedRun[]>;
 let markdown: string | Promise<string>;
+const STATEMENT = '{"_type":"https://in-toto.io/Statement/v1"}';
 let verification: LedgerVerification | Promise<LedgerVerification>;
 let calls: { command: string; args: Record<string, unknown> }[];
 let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
@@ -76,6 +77,7 @@ beforeEach(() => {
       if (command === "run_list") return Promise.resolve(listing(args.filter as RunFilter));
       if (command === "run_trace") return Promise.resolve(traces[String(args.id)]);
       if (command === "run_trace_markdown") return Promise.resolve(markdown);
+      if (command === "run_trace_statement") return Promise.resolve(STATEMENT);
       if (command === "ledger_verify") return Promise.resolve(verification);
       throw new Error(`unstubbed command ${command}`);
     },
@@ -165,6 +167,12 @@ describe("Runs and the observed trace", () => {
     const view = await show();
     await select(view);
     expect(view.getByTestId("run-trace").textContent).toContain("observed: Tervin could not stop this action");
+  });
+
+  it("an_unknot_row_is_drawn_self_reported", async () => {
+    listing = () => [{ ...run("alpha", 1), actor: { kind: "external", tool: "unknot" } }];
+    const view = await show();
+    expect(view.getByText("intent alpha").closest("tr")!.textContent).toContain("unknot (self-reported)");
   });
 
   it("labels_external_actor_names_as_self_reported", async () => {
@@ -267,6 +275,26 @@ describe("Runs and the observed trace", () => {
     await view.findByText("The clipboard refused the trace.");
     expect(view.queryByText("Trace copied as Markdown.")).toBeNull();
     expect(pasteboard.entries()).toEqual([markdown]);
+  });
+
+  it("copy_as_in_toto_statement_copies_and_says_unsigned_and_not_a_signature", async () => {
+    const view = await show();
+    await select(view);
+    fireEvent.click(view.getByRole("button", { name: "Copy as in-toto statement" }));
+    await view.findByText(
+      "Copied as an unsigned in-toto statement. This is not a signature: anyone who can rewrite the whole file can rewrite the chain with it.",
+    );
+    expect(calls.at(-1)).toEqual({ command: "run_trace_statement", args: { id: "alpha" } });
+    expect(writeText).toHaveBeenCalledWith(STATEMENT);
+  });
+
+  it("a_refused_clipboard_says_the_clipboard_refused_the_statement_and_draws_no_copied", async () => {
+    writeText.mockRejectedValue(new Error("not permitted"));
+    const view = await show();
+    await select(view);
+    fireEvent.click(view.getByRole("button", { name: "Copy as in-toto statement" }));
+    await view.findByText("The clipboard refused the statement.");
+    expect(view.queryByText(/^Copied/)).toBeNull();
   });
 
   it("keeps_the_latest_selection_when_an_older_trace_succeeds_or_fails", async () => {

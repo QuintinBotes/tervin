@@ -25,7 +25,7 @@
  * A reviewed card leaves through the verdict bar, which owns its post-conditions.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import {
   DRAWN_COLUMNS,
@@ -42,6 +42,7 @@ import { announceVerdictRequest, pushVerbToast, showThreadInTerminal } from "../
 import { t } from "../../lib/strings";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
+import { useHostRead } from "../review/useHostRead";
 import { agentGlyph } from "../terminal/panefacts";
 
 /**
@@ -68,8 +69,14 @@ function roleOf(role: api.Role | undefined): BoardCardView["role"] {
   return role ? { name: role.name, colour: role.colour, letter: [...role.name][0]!.toUpperCase() } : null;
 }
 
+export function sliceState(body: string, states: ReadonlyMap<string, string>): string | null {
+  const match = api.unknotSliceOf(body);
+  return match ? states.get(match.slice) ?? null : null;
+}
+
 /** One card, with every word it draws already decided. */
 export interface BoardCardView {
+  slice: { label: string; map: api.UnknotMap } | null;
   id: string;
   /** The short human key, `TERV-14` style. Not the id. */
   key: string;
@@ -195,6 +202,7 @@ export type BoardFocus =
 
 /** Everything the Board surface draws. */
 export interface BoardView {
+  sliceProblem: string | null;
   /** Capability refusals, in addition to the gesture's transition-table answer. */
   refuseColumn: (column: Column, source?: TaskStatus) => string | null;
   dropCard: (id: string, column: Column) => void;
@@ -426,6 +434,11 @@ export function useBoard(): BoardView {
    */
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
+  // A board with no slice costs no processes, and the cards never wait on Unknot.
+  const readSlices = useMemo(() => cards.some(({ task }) => api.unknotSliceOf(task.body ?? ""))
+    ? () => api.unknotStatus() : null, [cards]);
+  const slices = useHostRead(readSlices);
+  const states = useMemo(() => new Map(slices.value?.slices.map(({ id, state }) => [id, state])), [slices.value]);
   /** This project's Role names by id, read beside the cards; null where the read failed. */
   const [rolesById, setRolesById] = useState<Record<string, api.Role> | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -811,6 +824,7 @@ export function useBoard(): BoardView {
         entry.criteria.map((criterion) => ({
           text: criterion.text,
           testName: criterion.test_name ?? undefined,
+          specCriterion: criterion.spec_criterion ?? undefined,
         })),
       );
     } catch (e: unknown) {
@@ -900,6 +914,7 @@ export function useBoard(): BoardView {
 
   const view = (entry: api.TaskCard, column: DrawnColumnId): BoardCardView => {
     const task = entry.task;
+    const state = sliceState(task.body ?? "", states);
     const orbit = orbitRuns.get(task.id);
     const thread = task.thread_id === null ? undefined : threads[task.thread_id];
     const met = entry.criteria.filter((c) => c.met_at !== null).length;
@@ -911,6 +926,7 @@ export function useBoard(): BoardView {
       id: task.id,
       key: task.key,
       title: task.title,
+      slice: state && slices.value ? { label: t("unknot.slice", { state }), map: slices.value.map } : null,
       status: task.status,
       column,
       repo: repoOf(task.project_root),
@@ -1053,6 +1069,7 @@ export function useBoard(): BoardView {
       );
     },
     loaded,
+    sliceProblem: slices.problem,
     problem,
     columns,
     offBoard:

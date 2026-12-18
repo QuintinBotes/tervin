@@ -36,10 +36,58 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty } from "@/design/tervin/Empty";
+import { MapHeader } from "@/design/tervin/UnknotMap";
+import { t } from "@/lib/strings";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import { IssuesSheet } from "./IssuesSheet";
-import { SPEC_STATUS_WORD, type ProposedPlan, type SpecsView } from "./useSpecs";
+import { SPEC_STATUS_WORD, TRACE_EMPTY, traceLine, type ProposedPlan, type SpecsView } from "./useSpecs";
+
+function Campaign({ specs }: { specs: SpecsView }) {
+  const { status, selected, choose, plan, problem, written, filed, write, file } = specs.campaign;
+  const reasonId = useId();
+  const reason = specs.busy ? t("unknot.specs.busy") : !specs.loaded ? t("unknot.specs.loading") : null;
+  if (!status?.campaigns.length && !problem) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+      <span className={LABEL}>{t("unknot.campaign")}</span>
+      {status && <>
+        <MapHeader map={status.map} />
+        <Picker
+          label={t("unknot.campaign")}
+          placeholder={t("unknot.campaigns")}
+          groups={[{ label: t("unknot.campaigns"), rows: status.campaigns.map(({ id }) => ({ id, label: id })) }]}
+          value={selected}
+          onChange={choose}
+        />
+      </>}
+      {problem && <p role="alert" className={NOTE}>{problem}</p>}
+      {selected && !plan && !problem && <p className={NOTE}>{t("unknot.reading")}</p>}
+      {plan && <>
+        <MapHeader map={plan.map} />
+        <span className="text-sm font-medium">{plan.objective}</span>
+        {plan.proposed.map((task, i) => (
+          <div key={i} data-testid="spec-proposed-row" className="text-sm [overflow-wrap:anywhere]">{task.title}</div>
+        ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {written ? (
+            <span className="font-mono text-xs [overflow-wrap:anywhere]">{written.path}</span>
+          ) : (
+            <Button variant="outline" disabled={!!reason} aria-describedby={reason ? reasonId : undefined} onClick={write}>
+              {t("unknot.write")}
+            </Button>
+          )}
+          {filed ? <span className={NOTE}>{t("unknot.filed")}</span> : plan.proposed.length > 0 && (
+            <Button disabled={specs.busy} aria-describedby={specs.busy ? reasonId : undefined} onClick={file}>
+              {t("unknot.file", { n: plan.proposed.length })}
+            </Button>
+          )}
+          {reason && <span className={NOTE} id={reasonId}>{reason}</span>}
+        </div>
+      </>}
+    </div>
+  );
+}
 
 /** The inset a line under a row starts at, to line up with the row's own text. */
 const LINE_INSET = "px-3";
@@ -133,6 +181,7 @@ export function SpecFiles({
         </span>
       )}
 
+      <Campaign specs={specs} />
       {specs.loaded && specs.problem === null && specs.specs.length === 0 && (
         <div data-testid="specs-empty">
           <Empty
@@ -271,6 +320,30 @@ function SpecRow({
  * Nothing here edits, approves or answers, because the file is spec-kit's and Tervin writes
  * nothing under `specs/`.
  */
+/** Spec 023: each hop drawn only where a link exists, the tag the last hop's state. */
+function TracePanel({ trace }: { trace: api.TraceRow[] }) {
+  return (
+    <div data-testid="spec-trace" className="flex min-w-0 flex-col gap-2">
+      <div className={`${LABEL} ${LINE_INSET}`}>Traceability</div>
+      {trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY}</p>}
+      {trace.map((row) => {
+        const drawn = traceLine(row);
+        return (
+          <div key={row.requirement_id} data-testid="trace-row" className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}>
+            <Badge variant="outline" className={drawn.met ? "text-success" : "text-muted-foreground"}>
+              {drawn.tag}
+            </Badge>
+            <div className="flex min-w-0 flex-col">
+              <span className="font-mono text-xs whitespace-pre-wrap select-text">{drawn.line}</span>
+              <span className={NOTE}>{drawn.sub}</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
   return (
     <div data-testid="feature-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
@@ -294,6 +367,8 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
           ))}
         </div>
       )}
+      {/* Spec 023 T014: FR lines are the requirements; a feature with none draws no panel. */}
+      {detail.trace.length > 0 && <TracePanel trace={detail.trace} />}
       {detail.tasks_md && <TasksMd specs={specs} file={detail.tasks_md} />}
       {detail.read_problem !== null && (
         <span className={`${LINE_INSET} ${NOTE}`}>{detail.read_problem}</span>
@@ -426,6 +501,8 @@ function SpecDetailPanel({
           ))}
         </div>
       )}
+
+      <TracePanel trace={detail.trace} />
 
       {detail.questions.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">

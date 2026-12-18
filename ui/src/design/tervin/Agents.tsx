@@ -21,6 +21,7 @@ import { RoleIcon } from "./roles";
 import type { ActionProps } from "./shapes";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
+import { NamedReaches } from "./UnknotReach";
 import { Literal } from "./Literal";
 import type { AgentRow, InboxRow, QuestionRow } from "@/surfaces/agents/useAgents";
 import { AttentionBadge, StateGlyph } from "./StateGlyph";
@@ -76,7 +77,7 @@ function WaitingFrame({ testId, children }: { testId: string; children: ReactNod
 }
 
 /** A request Tervin is holding, answered here. */
-export function DecisionCard({ request }: { request: InboxRow }) {
+export function DecisionCard({ request, run }: { request: InboxRow; run?: ReactNode }) {
   return (
     <WaitingFrame testId="approval-inbox-row">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -130,6 +131,8 @@ export function DecisionCard({ request }: { request: InboxRow }) {
           {request.deadline.word}
         </span>
       </div>
+      <NamedReaches blast={request.blast} />
+      {request.task && run}
       {request.observed && (
         <p className="text-xs" data-testid="approval-inbox-observed">
           {request.observed}
@@ -164,7 +167,7 @@ export function DecisionCard({ request }: { request: InboxRow }) {
 }
 
 /** An agent waiting with no request behind it. Its answers have no event, so none are drawn. */
-export function QuestionCard({ question }: { question: QuestionRow }) {
+export function QuestionCard({ question, run }: { question: QuestionRow; run?: ReactNode }) {
   return (
     <WaitingFrame testId="agents-question">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -177,6 +180,7 @@ export function QuestionCard({ question }: { question: QuestionRow }) {
         <span className="flex-1 text-xs text-muted-foreground">{question.sub}</span>
       </div>
       <span>{question.title}</span>
+      {run}
       {question.message && (
         <span className="font-medium [overflow-wrap:anywhere]" data-testid="agents-question-message">
           {question.message}
@@ -201,7 +205,7 @@ export function QuestionCard({ question }: { question: QuestionRow }) {
 }
 
 /** One agent in Running or Finished. */
-export function AgentRowView({ row }: { row: AgentRow }) {
+export function AgentRowView({ row, run }: { row: AgentRow; run?: ReactNode }) {
   return (
     <div
       data-testid="agents-row"
@@ -231,6 +235,7 @@ export function AgentRowView({ row }: { row: AgentRow }) {
         <span className="[overflow-wrap:anywhere]" data-testid="agents-title" title={row.titleWhy}>
           {row.outside ? t("agents.outside.note") : row.title}
         </span>
+        {run}
         {row.outside && <span className="text-xs text-muted-foreground">{row.title}</span>}
         <span className="text-xs text-muted-foreground empty:hidden" title={row.durationWhy}>
           {[row.activity, row.observedAt].filter(Boolean).join(" · ")}
@@ -277,11 +282,11 @@ export function AgentRowView({ row }: { row: AgentRow }) {
 }
 
 /** The rows of one group, on one card. */
-export function AgentGroup({ rows, label }: { rows: AgentRow[]; label: string }) {
+export function AgentGroup({ rows, label, run }: { rows: AgentRow[]; label: string; run?: ReactNode }) {
   return (
     <section aria-label={label} className="flex flex-col rounded-xl border bg-card text-card-foreground">
       {rows.map((row) => (
-        <AgentRowView key={row.id} row={row} />
+        <AgentRowView key={row.id} row={row} run={run} />
       ))}
     </section>
   );

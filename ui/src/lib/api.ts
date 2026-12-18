@@ -2099,6 +2099,8 @@ export interface Trace {
 export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
 export const runTrace = (id: string) => invoke<Trace>("run_trace", { id });
 export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdown", { id });
+/** The same trace as an unsigned in-toto v1 Statement (spec 023 US4); copied, never sent. */
+export const runTraceStatement = (id: string) => invoke<string>("run_trace_statement", { id });
 
 /**
  * What a verification pass found.
@@ -2666,6 +2668,152 @@ export interface ProofmeshReach {
 /** What one checkout's committed change reaches, per Proofmesh; `root` null is the project. */
 export const proofmeshReach = (root: string | null) =>
   invoke<ProofmeshReach>("proofmesh_reach", { root });
+
+/**
+ * Which map an Unknot answer was read from, and by which Unknot (spec 021). Mirrors
+ * `unknot::UnknotMap`. Every Unknot row draws "per unknot <version> at <mapped_commit>", and a
+ * stale map is drawn stale.
+ */
+export interface UnknotMap {
+  version: string;
+  mapped_commit: string | null;
+  head: string | null;
+  stale: boolean;
+}
+
+/** Mirrors `unknot::UnknotStatus`. */
+export interface UnknotStatus {
+  map: UnknotMap;
+  mode: string | null;
+  /** Unknot's own record of a run in progress; null when none is. */
+  active_run: unknown;
+  campaigns: { id: string; status: string; objective: string }[];
+  slices: { id: string; campaign_id: string; state: string; risk: string }[];
+}
+
+/** One fact's source, as `unknot graph node` printed it. */
+export interface UnknotProvenance {
+  source_type: string;
+  source_ref: string;
+  extractor: string;
+  confidence: string;
+}
+
+/** Mirrors `unknot::UnknotReach`: who imports or calls one path, per Unknot's map. */
+export interface UnknotReach {
+  map: UnknotMap;
+  path: string;
+  /** The map holds no node at this path. */
+  outside_map: boolean;
+  importers: string[];
+  edge_count: number;
+  /** Unknot cut the list at its `--limit` or its node cap. */
+  cut: boolean;
+  hub: { rank: number; listed: number; edge_type: string } | null;
+  /** The importer the person opened; `provenance` null where Unknot holds no such node. */
+  expanded: { id: string; provenance: UnknotProvenance[] | null } | null;
+}
+
+/** Mirrors `unknot::UnknotArchitecture`: hubs and cycles, reads that start no Unknot run. */
+export interface UnknotArchitecture {
+  map: UnknotMap;
+  edge_type: string;
+  hubs: { id: string; n: number }[];
+  /** As Unknot wrote them: `{size, members, cycles, cycles_truncated, cut}`. */
+  cycles: { size?: number; members?: string[]; cycles_truncated?: boolean; cut?: unknown }[];
+}
+
+/** Mirrors `unknot::UnknotExplain`: the ten answers under Unknot's own keys, in its order. */
+export interface UnknotExplain {
+  map: UnknotMap;
+  id: string;
+  answers: { key: string; answer: unknown }[];
+  alternatives: unknown;
+}
+
+/** Mirrors `unknot::UnknotFinding`. */
+export interface UnknotFinding {
+  id: string;
+  title: string;
+  kind: string;
+  risk: string;
+  priority: number | null;
+  evidence: { label: string; summary: string; source_ref: string | null }[];
+}
+
+/** Mirrors `unknot::UnknotDiagnosis`. */
+export interface UnknotDiagnosis {
+  map: UnknotMap;
+  ran_at: string;
+  findings: UnknotFinding[];
+}
+
+/** Mirrors `unknot::UnknotCampaign`: a campaign, and the Tasks the plan gate would file. */
+export interface UnknotCampaign {
+  map: UnknotMap;
+  id: string;
+  objective: string;
+  selected: unknown;
+  alternatives: unknown;
+  rationale: unknown;
+  slices: { id: string; state: string; risk: string; objective: string }[];
+  proposed: { title: string; body: string }[];
+  /** `unknot:<CMP-id>`, what makes approving twice file once. */
+  plan_id: string;
+}
+
+/** Mirrors `unknot::UnknotBundle`: a proof bundle Unknot's verifier wrote, as on disk. */
+export interface UnknotBundle {
+  run_id: string;
+  slice_id: string;
+  path: string;
+  diff: string;
+  obligations: {
+    id: string;
+    kind: string;
+    status: string;
+    evidence: unknown;
+    human: boolean;
+    description: string;
+  }[];
+  uncertainties: string;
+  recovery: string;
+  recorded: boolean;
+}
+
+/** Unknot's map of the open project. Two short processes; nothing is written. */
+export const unknotStatus = () => invoke<UnknotStatus>("unknot_status");
+
+/** Who imports `path`; `expand` opens one importer's provenance, on the person's click. */
+export const unknotReach = (path: string, expand: string | null = null) =>
+  invoke<UnknotReach>("unknot_reach", { path, expand });
+
+/** Unknot's hubs and cycles. */
+export const unknotArchitecture = () => invoke<UnknotArchitecture>("unknot_architecture");
+
+/** `unknot explain <F-id>`. */
+export const unknotExplain = (finding: string) =>
+  invoke<UnknotExplain>("unknot_explain", { finding });
+
+/** `unknot diagnose`: records a run in `.unknot/`, so only ever on a press. */
+export const unknotDiagnose = () => invoke<UnknotDiagnosis>("unknot_diagnose");
+
+/** An Unknot campaign with its slices and proposed Tasks. */
+export const unknotCampaign = (campaign: string) =>
+  invoke<UnknotCampaign>("unknot_campaign", { campaign });
+
+/** Write the campaign's Spec file, refused where one is already there. */
+export const unknotCampaignSpec = (campaign: string) =>
+  invoke<SpecSummary>("unknot_campaign_spec", { campaign });
+
+/** The newest proof bundle for a slice, recorded once in the ledger as Unknot's report. */
+export const unknotBundle = (slice: string) => invoke<UnknotBundle>("unknot_bundle", { slice });
+
+/** The slice a Task's body names in its first line, `From Unknot slice <id> of <CMP-id>`. */
+export function unknotSliceOf(body: string): { slice: string; campaign: string } | null {
+  const match = /^From Unknot slice (\S+) of (\S+)/.exec(body.split("\n", 1)[0] ?? "");
+  return match ? { slice: match[1]!, campaign: match[2]! } : null;
+}
 
 /** Mirrors `proofmesh_watch::Freshness`: how stale Proofmesh's snapshot is, and its watch (#343). */
 export interface ProofmeshFreshness {
@@ -5936,6 +6084,10 @@ export interface SpecCriterion {
   met: boolean;
   /** The test the item named, where it named one. */
   test_name: string | null;
+  /** The `C1:` the line opens with, where it carries one (spec 023). */
+  id?: string | null;
+  /** The requirement ids its `(for: ...)` names (spec 023). */
+  req_refs?: string[];
 }
 
 /** One open question, joined to the resolution the board holds for it. */
@@ -5955,7 +6107,7 @@ export interface SpecQuestion {
  * stops nobody, and an unresolved question stops everybody.
  */
 export interface SpecFinding {
-  /** `frontmatter`, `section`, `question`, `file`, `identity`. */
+  /** `frontmatter`, `section`, `question`, `file`, `identity`, `template`, `traceability`. */
   kind: string;
   message: string;
   blocks_approval: boolean;
@@ -5985,6 +6137,31 @@ export interface SpecDetail {
   task_count: number;
   /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
   tasks_md?: TasksMd | null;
+  /** The Requirements section a line at a time, with the ids `R1:` gives (spec 023). */
+  requirement_rows: Requirement[];
+  /** One row per requirement with an id, each hop drawn only where a link exists. */
+  trace: TraceRow[];
+}
+
+/** One requirement line, with the id an `R1:` prefix gave it. */
+export interface Requirement {
+  id: string | null;
+  text: string;
+}
+
+/**
+ * A requirement and the hops a link exists for (spec 023 US1). An empty list is a hop with no
+ * link. `tag` is `Open`, `Met`, or Warden's word for the test's latest execution, which the
+ * host gives only with the execution named in `sub`.
+ */
+export interface TraceRow {
+  requirement_id: string;
+  text: string;
+  criterion_ids: string[];
+  task_keys: string[];
+  test_keys: string[];
+  tag: string;
+  sub: string;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -6383,10 +6560,14 @@ export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_re
 export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
-export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride });
+/** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
+ * verify and over a slice Unknot has not accepted. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: string,
+  unknotOverride?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: string,
+  unknotOverride?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
 
 // -------------------------------------------------------------- insights (spec 011)
 
@@ -6806,6 +6987,8 @@ export interface Criterion {
   /** The test that proves it, where the checklist item named one. */
   test_name: string | null;
   met_at: string | null;
+  /** The Spec criterion's id it proves, where somebody linked it (spec 023). */
+  spec_criterion?: string | null;
 }
 
 /**
@@ -6899,9 +7082,11 @@ export interface CriterionDraft {
   text: string;
   testName?: string;
   met?: boolean;
+  /** The Spec criterion it proves (spec 023); refused unless the Task's Spec writes it. */
+  specCriterion?: string;
 }
 
-/** One Task a plan proposed, with the Role chosen on its row. Criteria are set after the card exists. */
+/** One Task a plan proposed, with the Role chosen on its row and the criteria filed with it. */
 export interface ProposedTask {
   title: string;
   body?: string;
@@ -6911,6 +7096,8 @@ export interface ProposedTask {
    * applies no Role, so the Specs view says the Roles chosen were not applied.
    */
   roleId?: string;
+  /** Filed unmet with the card; a `specCriterion` the Spec does not write refuses the filing. */
+  criteria?: CriterionDraft[];
 }
 
 /** What approving a plan filed. */
@@ -7028,7 +7215,7 @@ export const speckitSaveTicks = (expectedProject: string, specId: string) =>
 export const taskCreate = (
   expectedProject: string,
   draft: TaskDraft,
-  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+  criteria: Pick<CriterionDraft, "text" | "testName" | "specCriterion">[] = [],
 ) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */

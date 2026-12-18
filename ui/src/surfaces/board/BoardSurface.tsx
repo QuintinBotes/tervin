@@ -240,6 +240,7 @@ function BoardTasks({
         </div>
       )}
 
+      {board.sliceProblem && <p className="text-xs text-muted-foreground">{board.sliceProblem}</p>}
       {board.loaded && board.problem === null && !board.empty && (
         <BoardColumns board={board} />
       )}

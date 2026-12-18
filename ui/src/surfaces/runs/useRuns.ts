@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, ledgerVerify, runList, runTrace, runTraceMarkdown,
+  runTraceStatement,
   type LedgerVerification, type RunFilter, type SealedRun, type Trace } from "../../lib/api";
 import { writeClipboard } from "../../lib/clipboard";
 import { describeError, noteClipboardText, useWorkspace } from "../../lib/store";
@@ -130,18 +131,21 @@ export function useRuns() {
     useWorkspace.getState().runShown();
   }, [wanted, select]);
 
-  const copy = useCallback(async () => {
+  // One route for both copies: the statement is the same trace in another shape (spec 023).
+  const copyAs = useCallback(async (
+    render: (id: string) => Promise<string>, copiedLine: string, refusedLine: string,
+  ) => {
     if (!trace || copying) return;
     const generation = traceGeneration.current;
     setCopying(true);
     setCopyResult(null);
     try {
-      const markdown = await runTraceMarkdown(trace.run.id);
+      const text = await render(trace.run.id);
       if (!mounted.current || generation !== traceGeneration.current) return;
-      noteClipboardText(markdown);
-      const copied = await writeClipboard(markdown);
+      noteClipboardText(text);
+      const copied = await writeClipboard(text);
       if (!mounted.current || generation !== traceGeneration.current) return;
-      setCopyResult(copied ? "Trace copied as Markdown." : "The clipboard refused the trace.");
+      setCopyResult(copied ? copiedLine : refusedLine);
     } catch (error) {
       if (!mounted.current || generation !== traceGeneration.current) return;
       setCopyResult(`The trace could not be copied: ${describeError(error)}`);
@@ -193,7 +197,14 @@ export function useRuns() {
       if (last) void read({ ...filter, cursor: String(last.seq) });
     },
     retryTrace: () => { if (selectedId) void select(selectedId); },
-    copy: () => { void copy(); },
+    copy: () => { void copyAs(runTraceMarkdown, "Trace copied as Markdown.", "The clipboard refused the trace."); },
+    copyStatement: () => {
+      void copyAs(
+        runTraceStatement,
+        "Copied as an unsigned in-toto statement. This is not a signature: anyone who can rewrite the whole file can rewrite the chain with it.",
+        "The clipboard refused the statement.",
+      );
+    },
     verify: () => { void verify(); },
   };
 }

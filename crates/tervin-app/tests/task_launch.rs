@@ -17,6 +17,8 @@ use tervin_work::TaskEdit;
 
 struct Fixture {
     dir: tempfile::TempDir,
+    /// The fixture profile's own `env` table.
+    profile_env: serde_json::Value,
     board: tervin_work::Store,
     ledger: block_engine::Store,
 }
@@ -24,6 +26,7 @@ impl Fixture {
     fn new() -> Self {
         let f = Self {
             dir: tempfile::tempdir().unwrap(),
+            profile_env: serde_json::json!({}),
             board: tervin_work::Store::open_in_memory().unwrap(),
             ledger: block_engine::Store::open_in_memory().unwrap(),
         };
@@ -85,7 +88,7 @@ impl Fixture {
         options: &HashMap<String, LaunchOptions>,
         draft: &LaunchDraft,
     ) -> Result<tervin_app::work::PreparedLaunch, tervin_app::commands::CommandError> {
-        let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh","model":"fixture-model"})).unwrap();
+        let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh","model":"fixture-model","env":self.profile_env})).unwrap();
         preview_launch(
             &self.board,
             &git_service::GitService::new(),
@@ -320,6 +323,40 @@ fn a_runtime_refusal_is_a_sealed_failed_attempt_in_the_runtimes_own_words() {
         .unwrap()
         .thread_id
         .is_none());
+}
+
+#[test]
+fn a_task_launch_hands_the_runtime_tervin_agent_after_the_profile_env() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let mut f = Fixture::new();
+    f.profile_env = serde_json::json!({"TERVIN_AGENT": "a-person", "KEEP": "profile"});
+    let preview = f.preview(&f.draft());
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        &fixture_options(),
+        &Default::default(),
+        |config| {
+            let markers: Vec<_> = config
+                .env
+                .iter()
+                .filter(|(name, _)| name == "TERVIN_AGENT")
+                .collect();
+            assert_eq!(markers, [&("TERVIN_AGENT".into(), "fixture".into())]);
+            assert_eq!(
+                config.env.last(),
+                Some(&("TERVIN_AGENT".into(), "fixture".into())),
+                "the marker is the last pair, after the profile's and the port's"
+            );
+            assert!(config.env.contains(&("KEEP".into(), "profile".into())));
+            Ok(())
+        },
+    )
+    .unwrap();
 }
 
 #[test]
@@ -639,11 +676,13 @@ fn a_task_under_a_supervised_spec_does_not_launch_while_its_plan_gate_is_open() 
         Some(&spec),
         &[
             tervin_app::work::ProposedTask {
+                criteria: Vec::new(),
                 title: "Mirror the transition table".into(),
                 body: String::new(),
                 role_id: None,
             },
             tervin_app::work::ProposedTask {
+                criteria: Vec::new(),
                 title: "Write the drag".into(),
                 body: String::new(),
                 role_id: None,
@@ -916,6 +955,7 @@ fn a_later_plan_reopens_the_gate_over_tasks_already_filed() {
         "plan-1",
         Some(&spec),
         &["Mirror the table", "Write the drag"].map(|title| tervin_app::work::ProposedTask {
+            criteria: Vec::new(),
             title: title.into(),
             body: String::new(),
             role_id: None,
@@ -1081,6 +1121,7 @@ fn a_task_filed_with_siblings_by_one_plan_previews_single_and_is_never_called_in
         Some(&spec),
         &["Mirror the table", "Write the drag", "Draw the column"].map(|title| {
             tervin_app::work::ProposedTask {
+                criteria: Vec::new(),
                 title: title.into(),
                 body: "Needs the one before it.".into(),
                 role_id: None,

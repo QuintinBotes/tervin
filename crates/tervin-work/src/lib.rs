@@ -53,6 +53,7 @@ pub mod findings;
 pub mod model;
 pub mod status;
 pub mod store;
+pub mod traceability;
 
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{

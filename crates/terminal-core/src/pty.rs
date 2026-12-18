@@ -741,6 +741,9 @@ impl PtySession {
             "CLAUDE_CODE_ENTRYPOINT",
             "CLAUDE_PID",
             "CLAUDE_PARENT_SESSION_ID",
+            // Tervin's own mark on the Threads it launches (spec 021), inherited by a
+            // Tervin started from one.
+            "TERVIN_AGENT",
         ] {
             cmd.env_remove(key);
         }
@@ -766,7 +769,8 @@ impl PtySession {
             cmd.env_remove(key);
         }
 
-        for (k, v) in &config.env {
+        // Not `TERVIN_AGENT` either: a pane is never a Thread, whoever asked for the pair.
+        for (k, v) in config.env.iter().filter(|(k, _)| k != "TERVIN_AGENT") {
             cmd.env(k, v);
         }
 

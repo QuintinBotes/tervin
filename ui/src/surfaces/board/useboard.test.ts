@@ -18,7 +18,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { COLUMNS, DRAWN_COLUMNS, TASK_STATUSES, drawnColumnFor, type TaskStatus } from "../../lib/board";
 import { useWorkspace, type ThreadView } from "../../lib/store";
-import { useBoard } from "./useBoard";
+import { sliceState, useBoard } from "./useBoard";
 
 /** One card, with everything the board reads off it and nothing it does not. */
 function card(id: string, status: TaskStatus, over: Partial<api.Task> = {}): api.TaskCard {
@@ -546,6 +546,7 @@ describe("duplicating a card", () => {
     source.criteria = [criterion("a", true), criterion("a", false)];
     source.criteria[0]!.text = "The scanner is off its per-read buffer";
     source.criteria[0]!.test_name = "a_marker_split_across_reads_is_still_read";
+    source.criteria[0]!.spec_criterion = "C1";
     const view = await board([source]);
 
     await act(async () => {
@@ -561,6 +562,7 @@ describe("duplicating a card", () => {
       {
         text: "The scanner is off its per-read buffer",
         testName: "a_marker_split_across_reads_is_still_read",
+        specCriterion: "C1",
       },
       { text: "It works", testName: undefined },
     ]);
@@ -877,4 +879,12 @@ it("a_review_cards_start_action_opens_review_without_a_launch_preview", async ()
   act(() => view.result.current.launchCard("a", "menu"));
   expect(open).toHaveBeenCalledWith("review");
   expect(view.result.current.pendingLaunch).toBeNull();
+});
+
+it("the_chip_state_is_joined_to_a_task_by_its_body_line", () => {
+  const states = new Map([["UK-DB-0001", "PATCHING"], ["UK-0001", "ACCEPTED"]]);
+  const line = "From Unknot slice UK-DB-0001 of CMP-3";
+  expect(sliceState(`${line}\n\nWork on UK-0001`, states)).toBe("PATCHING");
+  expect(sliceState(`Work on UK-0001\n${line}`, states)).toBeNull();
+  expect(sliceState("From Unknot slice UK-0009 of CMP-3", states)).toBeNull();
 });

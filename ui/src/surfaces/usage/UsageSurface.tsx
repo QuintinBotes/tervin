@@ -1,4 +1,9 @@
 import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { MapHeader, mapSource } from "@/design/tervin/UnknotMap";
+import type { UnknotFinding, UnknotMap } from "../../lib/api";
+import { alternatives, answerText, useArchitecture, useFinding } from "./useArchitecture";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { t } from "../../lib/strings";
@@ -52,6 +57,106 @@ function Figure({ title, testId, about, figure }: { title: string; testId: strin
 const TH = "py-1.5 pr-4 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
 const TD = "py-1.5 pr-4 align-top";
 const NOTE = "text-xs text-muted-foreground";
+
+function Finding({ finding, map }: { finding: UnknotFinding; map: UnknotMap }) {
+  const { explanation, open, toggle, command, fill } = useFinding(finding.id);
+  const first = finding.evidence[0];
+  return (
+    <article className="flex flex-col gap-1 border-t py-2 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-baseline gap-2">
+        {first && <Badge variant="outline">{first.label.charAt(0).toUpperCase() + first.label.slice(1)}</Badge>}
+        <strong className="flex-1">{finding.title}</strong>
+        <span className="font-mono text-xs">{first?.source_ref}</span>
+      </div>
+      <p className={SENTENCE}>
+        {t("unknot.finding", { id: finding.id, kind: finding.kind, risk: finding.risk,
+          priority: finding.priority ?? t("unknot.unknown"), source: mapSource(map) })}
+      </p>
+      <ul className="m-0 list-none p-0 text-xs">
+        {finding.evidence.map((item, i) => (
+          <li key={i}>
+            <span className="text-muted-foreground">{item.label}</span>{" "}
+            <span>{item.summary}</span>{" "}
+            <span className="font-mono">{item.source_ref}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" aria-expanded={open} onClick={toggle}>{t("unknot.explain")}</Button>
+        {command && (
+          <Button size="sm" variant="outline" className="h-auto whitespace-normal" onClick={fill}>
+            {t("unknot.fill", { command })}
+          </Button>
+        )}
+      </div>
+      {explanation.loading && <p className={SENTENCE}>{t("unknot.reading")}</p>}
+      {explanation.problem && <p className={SENTENCE}>{explanation.problem}</p>}
+      {explanation.value && (
+        <div className="mt-1 flex flex-col gap-2 border-l pl-3">
+          <MapHeader map={explanation.value.map} />
+          <dl className="m-0 flex flex-col gap-1">
+            {explanation.value.answers.map(({ key, answer }) => (
+              <div key={key} className="flex flex-wrap gap-x-3">
+                <dt className="font-mono text-xs">{key}</dt>
+                <dd className="m-0 whitespace-pre-wrap">{answerText(answer)}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {t("unknot.alternatives")}
+            {alternatives(explanation.value.alternatives).map((id, i) => (
+              <span className="font-mono" key={i}>{id}</span>
+            ))}
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Architecture() {
+  const { architecture, current, diagnose } = useArchitecture();
+  const graph = architecture.value;
+  const last = current?.last;
+  return (
+    <Section title={t("unknot.architecture")} testId="usage-architecture">
+      {architecture.loading && <p className={SENTENCE}>{t("unknot.reading")}</p>}
+      {architecture.problem && <p className={SENTENCE}>{architecture.problem}</p>}
+      {graph && <>
+        <MapHeader map={graph.map} />
+        <h3 className="m-0 text-sm font-medium">{t("unknot.hubs", { type: graph.edge_type })}</h3>
+        {graph.hubs.length === 0 && <p className={SENTENCE}>{t("unknot.none")}</p>}
+        {graph.hubs.map((hub) => (
+          <div key={hub.id} className="flex gap-3 text-xs">
+            <span className="flex-1 font-mono [overflow-wrap:anywhere]">{hub.id}</span>
+            <span className="tabular-nums">{hub.n}</span>
+          </div>
+        ))}
+        <h3 className="m-0 text-sm font-medium">{t("unknot.cycles")}</h3>
+        {graph.cycles.length === 0 && <p className={SENTENCE}>{t("unknot.none")}</p>}
+        {graph.cycles.map((cycle, i) => (
+          <div key={i} className="text-xs [overflow-wrap:anywhere]">
+            <span className="font-mono">{answerText(cycle.members?.join(t("unknot.cycleLink")))}</span>
+            {(cycle.cycles_truncated || !!cycle.cut) && <p className={SENTENCE}>{t("unknot.cycleCut")}</p>}
+          </div>
+        ))}
+      </>}
+      <Button className="h-auto max-w-full self-start whitespace-normal" variant="outline"
+        disabled={current?.busy} onClick={() => void diagnose()}>
+        {current?.busy ? t("unknot.diagnosing") : t("unknot.diagnose")}
+      </Button>
+      {current?.problem && <p role="alert" className={SENTENCE}>{current.problem}</p>}
+      {last && <>
+        <p className={SENTENCE}>{t("unknot.ran", { time: last.ran_at })}</p>
+        <MapHeader map={last.map} />
+        {last.findings.length === 0 && <p className={SENTENCE}>{t("unknot.none")}</p>}
+        {last.findings.map((finding) => (
+          <Finding key={`${last.ran_at}:${finding.id}`} finding={finding} map={last.map} />
+        ))}
+      </>}
+    </Section>
+  );
+}
 
 export function UsageSurface() {
   const usage = useUsage();
@@ -156,6 +261,8 @@ export function UsageSurface() {
             </>
           )}
         </Section>
+
+        <Architecture />
 
         <Section title={t("usage.notDrawn")} testId="usage-not-drawn">
           <ul className="m-0 flex list-none flex-col gap-2 p-0">

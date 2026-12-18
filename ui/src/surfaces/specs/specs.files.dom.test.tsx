@@ -21,6 +21,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { map, status } from "@/design/unknot.testkit";
 import { installBrowserGaps, resetWorkspace } from "../../app.harness";
 import * as api from "../../lib/api";
 import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
@@ -78,6 +79,8 @@ function detail(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
     frontmatter_problem: null,
     findings: [],
     task_count: 0,
+    requirement_rows: [],
+    trace: [],
     ...over,
   };
 }
@@ -193,6 +196,24 @@ describe("a spec-kit feature in the list", () => {
     expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Check the file again",
     ]);
+  });
+
+  it("draws_its_fr_lines_in_the_traceability_panel_and_no_panel_without_one", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        trace: [{
+          requirement_id: "FR-001", text: "It MUST retry.", criterion_ids: [], task_keys: [],
+          test_keys: [], tag: "Open", sub: "no criterion names FR-001",
+        }],
+      }),
+    );
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    const panel = container.querySelector('[data-testid="feature-detail"] [data-testid="spec-trace"]')!;
+    expect(panel.textContent).toContain("FR-001 It MUST retry.  ->  no criterion  ->  no Task  ->  not written");
   });
 
   it("imports_its_tasks_and_says_what_was_filed_and_what_was_not", async () => {
@@ -899,5 +920,135 @@ describe("the proposed rows of a plan", () => {
         "This plan was already filed. Its Tasks are on the Board. The Roles chosen on these rows were not applied; change Roles on the Board.",
       ),
     );
+  });
+});
+
+describe("the Traceability panel (spec 023 US1)", () => {
+  const ROW = (over: Partial<api.TraceRow>): api.TraceRow => ({
+    requirement_id: "R1",
+    text: "A requirement names its proof.",
+    criterion_ids: [],
+    task_keys: [],
+    test_keys: [],
+    tag: "Open",
+    sub: "no criterion names R1",
+    ...over,
+  });
+
+  async function opened(trace: api.TraceRow[]) {
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ trace }));
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-trace"]')).not.toBeNull());
+    return container.querySelector('[data-testid="spec-trace"]')!;
+  }
+
+  it("the_traceability_panel_draws_one_mono_row_per_requirement_in_file_order_with_its_tag_and_sub", async () => {
+    const panel = await opened([
+      ROW({
+        criterion_ids: ["C1"], task_keys: ["TERV-1"], test_keys: ["ui/src/x.test.ts::name"],
+        tag: "Met", sub: "met 2026-12-16, recorded through `task_criteria_set`",
+      }),
+      ROW({ requirement_id: "R2", text: "Nothing names this.", sub: "no criterion names R2" }),
+    ]);
+    expect(panel.textContent).toContain("Traceability");
+    const rows = [...panel.querySelectorAll('[data-testid="trace-row"]')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("R1 A requirement names its proof.  ->  C1  ->  Task TERV-1  ->  ui/src/x.test.ts::name");
+    expect(rows[0]!.textContent).toContain("Met");
+    expect(rows[0]!.textContent).toContain("met 2026-12-16, recorded through `task_criteria_set`");
+    expect(rows[0]!.querySelector(".font-mono")).not.toBeNull();
+    expect(rows[1]!.textContent).toContain("R2 Nothing names this.  ->  no criterion  ->  no Task  ->  not written");
+    expect(rows[1]!.textContent).toContain("Open");
+  });
+
+  it("a_file_with_no_ids_draws_the_one_sentence_saying_how_to_start", async () => {
+    const panel = await opened([]);
+    expect(panel.textContent).toContain(
+      "No requirement in this file carries an id. Write `R1:` before a requirement and `(for: R1)` on the criterion that proves it.",
+    );
+    expect(panel.querySelectorAll('[data-testid="trace-row"]')).toHaveLength(0);
+  });
+
+  it("with_ids_and_no_task_every_task_position_reads_no_task", async () => {
+    const panel = await opened([
+      ROW({ criterion_ids: ["C1"], test_keys: ["k::a"], sub: "no Task names C1" }),
+      ROW({ requirement_id: "R2", criterion_ids: ["C2"], sub: "no Task names C2" }),
+    ]);
+    for (const row of panel.querySelectorAll('[data-testid="trace-row"]')) {
+      expect(row.textContent).toContain("->  no Task  ->");
+    }
+  });
+
+  it("observed_passing_is_drawn_only_with_an_execution_id_in_the_sub", async () => {
+    const observed = ROW({
+      criterion_ids: ["C1"], task_keys: ["TERV-1"], test_keys: ["k::a"],
+      tag: "Observed passing", sub: "per warden ingest EXEC-7 on 2026-12-14",
+    });
+    const withId = await opened([observed]);
+    expect(withId.textContent).toContain("Observed passing");
+    expect(withId.textContent).toContain("EXEC-7");
+    cleanup();
+    const withoutId = await opened([{ ...observed, sub: "no Warden store; `node scripts/warden.mjs` builds one" }]);
+    expect(withoutId.textContent).not.toContain("Observed passing");
+    expect(withoutId.textContent).toContain("Open");
+  });
+
+  it("no_tag_reads_satisfied", async () => {
+    const panel = await opened([
+      ROW({ tag: "Met", sub: "met 2026-12-16, recorded through `task_criteria_set`" }),
+      ROW({ requirement_id: "R2" }),
+    ]);
+    expect(panel.textContent).not.toMatch(/satisfied/i);
+  });
+});
+
+describe("Plan from an Unknot campaign", () => {
+  const proposed = [
+    { title: "UK-0001: Separate the reader", body: "From Unknot slice UK-0001 of CMP-1" },
+    { title: "UK-0002: Retire the shim", body: "From Unknot slice UK-0002 of CMP-1" },
+  ];
+  async function choose() {
+    const id = "CMP-1";
+    const objective = "Simplify the reader";
+    vi.spyOn(api, "unknotStatus").mockResolvedValue(status({ campaigns: [{ id, status: "planned", objective }] }));
+    const read = vi.spyOn(api, "unknotCampaign").mockResolvedValue({
+      map, id, objective, selected: null, alternatives: [], rationale: null,
+      slices: [], proposed, plan_id: "unknot:CMP-1",
+    });
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({ created: [], status: "backlog", replayed: false });
+    await mount([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Plan from an Unknot campaign" }));
+    fireEvent.click(await screen.findByRole("option", { name: "CMP-1" }));
+    await screen.findByText(proposed[0]!.title);
+    expect(read.mock.calls).toEqual([[id]]);
+    return gate;
+  }
+
+  it("a_campaign_files_one_row_per_slice_titled_with_its_id", async () => {
+    const spec = summary({ id: "campaign-spec", slug: "CMP-1", path: "/proj/.tervin/specs/CMP-1.md" });
+    const write = vi.spyOn(api, "unknotCampaignSpec").mockResolvedValue(spec);
+    const gate = await choose();
+    expect(screen.getAllByText(/^UK-\d+:/).map((el) => el.textContent)).toEqual(proposed.map((p) => p.title));
+    expect(write).not.toHaveBeenCalled();
+    expect(gate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Write the Spec file" }));
+    await screen.findByTestId("spec-row-CMP-1");
+    expect(write.mock.calls).toEqual([["CMP-1"]]);
+    fireEvent.click(screen.getByRole("button", { name: "File the 2 proposed Tasks" }));
+    await waitFor(() => expect(gate.mock.calls).toEqual([["unknot:CMP-1", spec.id, proposed]]));
+  });
+
+  it("an_existing_file_is_named_in_the_refusal", async () => {
+    const message = ".tervin/specs/CMP-1.md already exists";
+    vi.spyOn(api, "unknotCampaignSpec").mockRejectedValue({ code: "already_exists", message });
+    const gate = await choose();
+    fireEvent.click(screen.getByRole("button", { name: "Write the Spec file" }));
+    await screen.findByText(message);
+    expect(gate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "File the 2 proposed Tasks" }));
+    await waitFor(() => expect(gate.mock.calls).toEqual([["unknot:CMP-1", null, proposed]]));
   });
 });

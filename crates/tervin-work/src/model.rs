@@ -290,6 +290,11 @@ pub struct Criterion {
     /// The test that proves it, where the checklist item named one.
     pub test_name: Option<String>,
     pub met_at: Option<Timestamp>,
+    /// The id of the Spec criterion this one proves (`C2`, or `SC-003` for a spec-kit
+    /// Spec), where somebody linked it (spec 023). A criterion without one is on no
+    /// traceability row.
+    #[serde(default)]
+    pub spec_criterion: Option<String>,
 }
 
 /// One of a project's checks: a line a person wrote, run on a Task's branch when its Thread
