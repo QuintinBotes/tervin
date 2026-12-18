@@ -55,7 +55,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 /// What one numbered step does.
 ///
@@ -250,6 +250,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (11, Upgrade::Shaped(task_issues_step)),
     (12, Upgrade::Shaped(connect_step)),
     (13, Upgrade::Shaped(spec_criterion_step)),
+    (14, Upgrade::Shaped(remote_run_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -435,6 +436,23 @@ fn spec_criterion_step(conn: &Connection) -> Result<()> {
         "#,
     )?;
     add_column_if_missing(conn, "task_criteria", "spec_criterion", "TEXT")
+}
+
+/// Spec 045: a Task run on a host the person brings. Every Task written before it is local,
+/// which is what six empty columns say. The alias alone names the host: the person's `ssh`
+/// resolves host name, user and port each time, so none of those is stored.
+fn remote_run_step(conn: &Connection) -> Result<()> {
+    for column in [
+        "host_alias",
+        "remote_repo",
+        "remote_worktree",
+        "supervisor_session",
+        "host_key_fingerprint",
+        "last_seen_at",
+    ] {
+        add_column_if_missing(conn, "tasks", column, "TEXT")?;
+    }
+    Ok(())
 }
 
 /// Spec 038 lets a Role name skills. Every Role written before it named none.
@@ -754,6 +772,20 @@ impl TaskEdit {
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// Where a Task runs on a host the person brings (spec 045). The alias is from their own
+/// `~/.ssh/config`; the paths and the tmux session are on that host.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RemoteRun {
+    pub alias: String,
+    pub repo: String,
+    pub worktree: String,
+    pub session: String,
+    /// The host key as `ssh-keygen -F` gave it at launch, compared on reconnect.
+    pub host_key_fingerprint: Option<String>,
+    /// This machine's time of the last byte received, because the host's clock may differ.
+    pub last_seen_at: Option<Timestamp>,
 }
 
 /// A Task's token limit, and how much of it its agents have reported using (#111).
@@ -1120,7 +1152,16 @@ impl Store {
                 -- migrated from schema 2 could only carry the constraint by rebuilding
                 -- the table, and a schema that differs between a fresh file and a
                 -- migrated one is a worse thing to have than one constraint fewer.
-                plan_id        TEXT
+                plan_id        TEXT,
+                -- Spec 045: where a Task runs on another host, all NULL for a local one.
+                -- The alias and never a host name, user or port: `ssh` resolves those.
+                host_alias           TEXT,
+                remote_repo          TEXT,
+                remote_worktree      TEXT,
+                supervisor_session   TEXT,
+                host_key_fingerprint TEXT,
+                -- This machine's time of the last byte received, not the host's clock.
+                last_seen_at         TEXT
             );
             -- The board's own query is "every live Task, by status", so status earns an
             -- index and archived_at is what the same query filters on.
@@ -2445,6 +2486,93 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Record that a Task runs on a host. Its own writer, as [`Store::set_task_branch`] is,
+    /// so a whole-row [`Store::update_task`] from the window never erases it.
+    pub fn set_task_remote(&self, id: &TaskId, run: &RemoteRun) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET host_alias = ?2, remote_repo = ?3, remote_worktree = ?4,
+                    supervisor_session = ?5, host_key_fingerprint = ?6, last_seen_at = ?7
+              WHERE id = ?1",
+            params![
+                id.as_str(),
+                run.alias,
+                run.repo,
+                run.worktree,
+                run.session,
+                run.host_key_fingerprint,
+                run.last_seen_at.as_ref().map(rfc3339),
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::TaskNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// This machine's time of the last byte a host sent for this Task's run.
+    pub fn set_task_last_seen(&self, id: &TaskId, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET last_seen_at = ?2 WHERE id = ?1 AND host_alias IS NOT NULL",
+            params![id.as_str(), rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            let exists: bool = tx.query_row(
+                "SELECT count(*) > 0 FROM tasks WHERE id = ?1",
+                [id.as_str()],
+                |row| row.get(0),
+            )?;
+            return Err(if exists {
+                WorkError::Invalid("This Task runs on this machine, not on a host.".into())
+            } else {
+                WorkError::TaskNotFound(id.clone())
+            });
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Where a Task runs on a host, or `None` for a local Task or one that is gone.
+    pub fn remote_run(&self, id: &TaskId) -> Result<Option<RemoteRun>> {
+        let conn = self.conn.lock();
+        let row = conn
+            .query_row(
+                "SELECT host_alias, remote_repo, remote_worktree, supervisor_session,
+                        host_key_fingerprint, last_seen_at
+                   FROM tasks WHERE id = ?1 AND host_alias IS NOT NULL",
+                params![id.as_str()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((alias, repo, worktree, session, host_key_fingerprint, seen)) = row else {
+            return Ok(None);
+        };
+        let last_seen_at = seen
+            .map(|at| parse_ts("tasks", "last_seen_at", id.as_str(), &at))
+            .transpose()?;
+        Ok(Some(RemoteRun {
+            alias,
+            repo: repo.unwrap_or_default(),
+            worktree: worktree.unwrap_or_default(),
+            session: session.unwrap_or_default(),
+            host_key_fingerprint,
+            last_seen_at,
+        }))
     }
 
     pub fn token_use(&self, id: &TaskId) -> Result<Option<TokenUse>> {
@@ -5462,6 +5590,134 @@ mod tests {
         }
     }
 
+    /// The six columns spec 045's step adds, every one nullable.
+    const REMOTE_COLUMNS: [&str; 6] = [
+        "host_alias",
+        "remote_repo",
+        "remote_worktree",
+        "supervisor_session",
+        "host_key_fingerprint",
+        "last_seen_at",
+    ];
+
+    fn task_columns(path: &Path) -> Vec<String> {
+        let conn = Connection::open(path).expect("the file");
+        let mut stmt = conn
+            .prepare("SELECT name FROM pragma_table_info('tasks')")
+            .expect("the columns");
+        let names = stmt
+            .query_map([], |row| row.get(0))
+            .expect("the rows")
+            .collect::<std::result::Result<Vec<String>, _>>()
+            .expect("the names");
+        names
+    }
+
+    fn a_remote_run() -> RemoteRun {
+        RemoteRun {
+            alias: "build-box".to_string(),
+            repo: "/srv/src/tervin".to_string(),
+            worktree: "/srv/src/tervin/.git/tervin-worktrees/TERV-1".to_string(),
+            session: "tervin-TERV-1".to_string(),
+            host_key_fingerprint: Some("SHA256:abc".to_string()),
+            last_seen_at: None,
+        }
+    }
+
+    #[test]
+    fn a_board_at_the_schema_before_the_host_step_opens_with_every_task_local() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let task = a_task("TERV-1", TaskStatus::Backlog);
+        {
+            let store = Store::open(&path).expect("a fresh board");
+            store.create_task(&task, &MoveActor::Person).expect("filed");
+        }
+        // The shape the previous build wrote: the same file without the step's columns.
+        {
+            let conn = Connection::open(&path).expect("the file");
+            for column in REMOTE_COLUMNS {
+                conn.execute_batch(&format!("ALTER TABLE tasks DROP COLUMN {column}"))
+                    .expect("the previous shape");
+            }
+            conn.pragma_update(None, "user_version", 13)
+                .expect("stamp 13");
+        }
+        let store = Store::open(&path).expect("brought forward");
+        assert_eq!(store.remote_run(&task.id).expect("read"), None);
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("kept").title,
+            task.title
+        );
+        let columns = task_columns(&path);
+        for column in REMOTE_COLUMNS {
+            assert!(
+                columns.iter().any(|c| c == column),
+                "{column} in {columns:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_launched_on_a_host_reads_back_its_alias_path_session_and_fingerprint() {
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let run = a_remote_run();
+        store.set_task_remote(&task.id, &run).expect("recorded");
+        assert_eq!(store.remote_run(&task.id).expect("read"), Some(run.clone()));
+
+        let seen = tervin_core::now();
+        store.set_task_last_seen(&task.id, seen).expect("recorded");
+        let back = store.remote_run(&task.id).expect("read").expect("remote");
+        assert_eq!(back.last_seen_at.map(|t| rfc3339(&t)), Some(rfc3339(&seen)));
+
+        // A whole-row save from the window carries no host and must not erase it.
+        store.update_task(&task).expect("saved");
+        assert_eq!(
+            store
+                .remote_run(&task.id)
+                .expect("read")
+                .expect("kept")
+                .alias,
+            run.alias
+        );
+        assert!(matches!(
+            store.set_task_remote(&TaskId::new(), &run),
+            Err(WorkError::TaskNotFound(_))
+        ));
+        let local = a_task("TERV-2", TaskStatus::Backlog);
+        store
+            .create_task(&local, &MoveActor::Person)
+            .expect("filed");
+        assert!(matches!(
+            store.set_task_last_seen(&local.id, seen),
+            Err(WorkError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn no_column_holds_a_host_name_user_or_port() {
+        // The person's `ssh` resolves the alias every time; a copy taken at launch would
+        // diverge the moment a `Match` block applies. So the step adds exactly these.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let columns = task_columns(&path);
+        for column in &columns {
+            let lower = column.to_lowercase();
+            assert!(
+                !["hostname", "host_name", "user", "ssh_port", "host_port"]
+                    .iter()
+                    .any(|w| lower.contains(w)),
+                "{column} names something ssh resolves"
+            );
+        }
+        assert!(REMOTE_COLUMNS
+            .iter()
+            .all(|c| columns.iter().any(|n| n == c)));
+    }
+
     /// A Role on the same board [`a_task`] files onto.
     fn a_role(name: &str) -> Role {
         a_role_in("/proj", name)
@@ -8272,9 +8528,8 @@ mod tests {
                 "ALTER TABLE task_criteria DROP COLUMN spec_criterion;
                  INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
                  VALUES ('crit_old', '{}', 'It retries', NULL, NULL);
-                 PRAGMA user_version = {};",
+                 PRAGMA user_version = 12;",
                 task.id.as_str(),
-                SCHEMA_VERSION - 1
             ))
             .expect("the shape the step before wrote");
         drop(earlier);

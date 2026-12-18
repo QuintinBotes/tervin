@@ -66,6 +66,8 @@ export interface ThreadLike {
    * response — so reading this one is not a choice between two answers.
    */
   permissions: api.PermissionState | null;
+  /** The runtime the Thread is filed under; `scf` is a followed SCF run (spec 042). */
+  runtimeId?: string | null;
 }
 
 /**
@@ -96,7 +98,9 @@ export function threadStatus(
     enforceable,
     note: enforceable
       ? null
-      : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION),
+      : thread.runtimeId === "scf"
+        ? "SCF's gates decide this run. Tervin only reads it; answer and steer it in SCF."
+        : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION),
   };
 }
 
@@ -116,6 +120,8 @@ function enforceableFor(
   thread: ThreadLike,
   pendingApprovals: readonly api.ApprovalRequest[],
 ): boolean {
+  // A followed SCF run is gated by SCF, never held by Tervin, whatever else is absent.
+  if (thread.runtimeId === "scf") return false;
   const mine = pendingApprovals.filter((request) => request.thread_id === thread.id);
   // The weakest of the things waiting is what the word has to describe: one request
   // Tervin cannot intercept means the state as a whole is not a gate.

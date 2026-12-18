@@ -1127,7 +1127,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       )}
 
       {/* Composer — replaced by an explanation when the session is not ours to drive. */}
-      {showComposer && (thread && observedInPane ? (
+      {showComposer && (thread?.runtimeId === "scf" ? (
+        <ScfNotice threadId={thread.id} />
+      ) : thread && observedInPane ? (
         <ObservedNotice thread={thread} agent={thread.runtimeId} />
       ) : (
       <div
@@ -3579,6 +3581,35 @@ function describeAttachment(attachment: Record<string, unknown>): string {
  * absent: the existing rule, that a control jumping nowhere is worse than no control, is
  * unchanged and is now decided on a fact rather than on a mismatch.
  */
+/**
+ * A followed SCF run (spec 042): read from SCF's stream, and SCF's to steer. No composer, no
+ * stop of the run and no approval: the one control is to stop following, which leaves the
+ * run in SCF untouched.
+ */
+function ScfNotice({ threadId }: { threadId: string }) {
+  const [stopped, setStopped] = useState(false);
+  return (
+    <div className="flex-none border-t bg-card p-3" data-testid="scf-notice">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <Badge variant="outline">
+          <Eye aria-hidden />
+          {t("thread.observed.chip")}
+        </Badge>
+        <span className={cn(META, "min-w-0 flex-1 text-pretty")}>{t("scf.steer")}</span>
+        {!stopped && (
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => void api.scfUnfollow(threadId).then(() => setStopped(true), () => setStopped(true))}
+          >
+            {t("scf.unfollow")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ObservedNotice({ thread, agent }: { thread: ThreadView; agent: string }) {
   const s = useWorkspace();
   const paneId = thread.windowPaneId ?? null;

@@ -416,6 +416,19 @@ covers the name of `<run_id>.ndjson` in the intent. The timeline beside the reco
 the seal and can grow on Resume. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
+`tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
+Orbit: through the person's own `scf-cli` (or `forge-cli`, its old name) and SCF's run event
+stream, and none of SCF's code. Everything read there is SCF's and drawn as SCF's. A board row is
+never a Task, and an SCF event is written "gated by SCF" or "observed by SCF", never as Tervin's
+gate, because Tervin's `enforceable` means a Rules denial stops the action and SCF's flag means
+SCF's gate decided. Only `forge.cli/v1` is read; another envelope id is refused by name, and one
+SCF ships later is added beside it with its fixture. The token is a variable's name in `kv`,
+read at use for one spawn or one connection, and never in an argument, row, Ledger entry or IPC
+payload. A follow reconnects from one second, doubling to a minute, sends `Last-Event-ID`, drops
+a repeated `seq`, says a gap and never fills it, calls 45 seconds without a keepalive silent, and
+never reconnects after the run's end. Each read and each follow is one Ledger Run by the person,
+`ungated`. Nothing there answers, starts or steers anything in SCF.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub
@@ -593,7 +606,12 @@ since team sign-in is not built, and a table with no reader looks like a feature
 file of its own. `integrations` and `notifications` arrived with spec 015 at schema 12: what each
 connector's last test observed, and every notification sent off this machine. Schema 13 is
 spec 023's `task_criteria.spec_criterion`: the id of the Spec criterion a Task criterion proves,
-empty on every criterion written before it, because nobody linked those. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+empty on every criterion written before it, because nobody linked those. Schema 14 is spec 045's
+six nullable `tasks` columns for a Task run on another host: `host_alias`, `remote_repo`,
+`remote_worktree`, `supervisor_session`, `host_key_fingerprint` and `last_seen_at`, all empty on a
+local Task. The alias is the only name of the host stored, because the person's `ssh` resolves
+host name, user and port each time. They are read by `Store::remote_run` and written only by
+`set_task_remote` and `set_task_last_seen`, never by a whole-row save. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -793,7 +811,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 13 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 14 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -1894,6 +1912,16 @@ what lets a tmux window become a Tervin tab and a tmux pane a Tervin split. The 
 implemented and the multiplexer is not, which the module's own `capability_for` states and the user
 is shown verbatim.
 
+`Attach.via` names an alias from the person's own `~/.ssh/config`, and then the same client runs as
+`ssh -T -o ConnectTimeout=10 <alias> '<tmux>' '-C' 'attach-session' '-t' '=<session>'`. The `=` asks
+tmux for that exact session, never one whose name it prefixes. Every word is single-quoted by
+`sh_quote`, and a word holding a quote, backslash, `!` or control character is refused, because ssh
+hands the line to the account's login shell and fish or csh read those differently from `sh`. Only
+a plain alias is accepted, so `ssh` resolves the host, user, port and keys from the config; Tervin
+adds no `-A`, and the child's environment is cleared to what ssh needs, so `SendEnv` sends nothing
+of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
+is untouched (spec 045).
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.
@@ -2866,15 +2894,20 @@ command, tells the host by id with `pty_write_not_run` (#666). It reads starts f
 That report comes after the other Block's row is written, too late when a person's identical line
 finishes first, so the host applies the same rule where Blocks finish, in the shell's order, to
 every route including the control socket: if the first Block that started in the pane after the
-write is another command, it retires the dispatch (#679, #690). The report stays: the runner's
+write is another command, or its own line in another directory, it retires the dispatch (#679,
+#690, #697). The report stays: the runner's
 write boundary is earlier than the host's, and a Block started between the two can swallow the
 line without the host seeing it. The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late, a person's identical line or a later
 dispatch's, and nothing says which, so a step's is `unresolved` too. For the same reason every
-later dispatch of that line written before that Block started is retired with it (#690). No other
-dispatch moves up to a Block that is not its own while it is still queued; one written after that
-Block started can still be taken by the retired dispatch's own late Block.
+later dispatch of that line written before that Block started is retired with it (#690), and so is
+every dispatch of that line to that pane, in any directory, sent inside the window after a retired
+one, whether it was sent before or after the retirement was learnt: the retired dispatch's own Block
+may still be to come, after its take, expiry or eviction, and in another directory (#697). Such a
+Block then takes the later dispatch `unresolved`, and the later dispatch's own Block, finding
+nothing, is the person's. What is left is a dispatch sent more than five seconds after a retired
+one whose line still waits in the pane's input; that one's late Block can take it.
 
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell

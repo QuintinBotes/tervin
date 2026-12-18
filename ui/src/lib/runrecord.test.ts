@@ -45,9 +45,8 @@ let stored: { key: string; value: string }[];
 const ports = () =>
   livePorts({
     observe: () => readiness,
-    submit: (_paneId, text, origin) => {
-      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin);
-    },
+    submit: (_paneId, text, origin) =>
+      api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin),
     backendId: () => BACKEND_PANE,
   });
 

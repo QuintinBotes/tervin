@@ -120,6 +120,10 @@ pub struct McpServer {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// Variables a stdio server is given by name, read when a session starts (042 T016), so a
+    /// token stays out of this file. Other clients ignore the key.
+    #[serde(default, rename = "envFrom", skip_serializing_if = "Vec::is_empty")]
+    pub env_from: Vec<String>,
     /// Where an HTTP server answers: https anywhere, or http on this machine only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -164,10 +168,19 @@ impl McpServer {
             if self.command.is_empty() {
                 return Err("a stdio server needs a `command`".into());
             }
+            // Not quoted: a token pasted here would be repeated on the Thread. And macOS's
+            // `getenv("A=b")` answers with `A`'s value.
+            if !self.env_from.iter().all(|name| is_variable_name(name)) {
+                return Err("`envFrom` holds something that is not a variable's name".into());
+            }
             return Ok(());
         }
-        if !self.command.is_empty() || !self.args.is_empty() || !self.env.is_empty() {
-            return Err("`command`, `args` and `env` belong to a stdio server".into());
+        if !self.command.is_empty()
+            || !self.args.is_empty()
+            || !self.env.is_empty()
+            || !self.env_from.is_empty()
+        {
+            return Err("`command`, `args`, `env` and `envFrom` belong to a stdio server".into());
         }
         let url = self.url.as_deref().unwrap_or_default();
         let parsed = reqwest::Url::parse(url).map_err(|e| format!("`url` is not a URL: {e}"))?;
@@ -204,6 +217,13 @@ impl McpServer {
         if self.bearer_token_env.as_deref() == Some("") {
             return Err("`bearerTokenEnv` is empty; name a variable or leave it out".into());
         }
+        if !self
+            .bearer_token_env
+            .as_deref()
+            .is_none_or(is_variable_name)
+        {
+            return Err("`bearerTokenEnv` is not a variable's name".into());
+        }
         Ok(())
     }
 
@@ -223,6 +243,15 @@ impl McpServer {
                 .ascii_serialization(),
         )
     }
+}
+
+/// A shell variable's name: a letter or `_`, then letters, digits and `_`.
+pub fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// `localhost` or a loopback address, by the whole name a parsed URL reports.
@@ -342,13 +371,29 @@ impl McpConfig {
         let mut left_out = Vec::new();
         for (name, server) in self.enabled() {
             if !server.is_http() {
+                let mut env = server.env.clone();
+                for variable in &server.env_from {
+                    match var(variable) {
+                        Some(value) => {
+                            env.insert(variable.clone(), value);
+                        }
+                        // Started anyway: the server may not need it for every tool. A value
+                        // `env` also gives is taken out, or a stale token would go unsaid.
+                        None => {
+                            env.remove(variable);
+                            left_out.push(format!(
+                                "MCP server `{name}` was started without `{variable}`: Tervin \
+                                 could not read it from its environment or your login shell."
+                            ));
+                        }
+                    }
+                }
                 servers.push(json!({
                     "name": name,
                     "command": server.command,
                     "args": server.args,
                     // ACP spells environment as a list of name/value pairs.
-                    "env": server
-                        .env
+                    "env": env
                         .iter()
                         .map(|(k, v)| json!({ "name": k, "value": v }))
                         .collect::<Vec<_>>(),
@@ -378,8 +423,9 @@ impl McpConfig {
                     None => {
                         left_out.push(format!(
                             "MCP server `{name}` was not passed on: its token variable \
-                             `{variable}` is not set in Tervin's environment, or holds a space \
-                             or control character, and the server is not called without it."
+                             `{variable}` could not be read from Tervin's environment or your \
+                             login shell, or holds a space or control character, and the \
+                             server is not called without it."
                         ));
                         continue;
                     }
@@ -1025,5 +1071,88 @@ mod tests {
         ] {
             assert!(!shown.contains(secret), "`{secret}` was shown: {shown}");
         }
+    }
+
+    // ------------------------------------------------------- envFrom (042 T017)
+
+    fn named(env_from: &str) -> McpConfig {
+        config(&format!(
+            r#"{{"mcpServers":{{"scf":{{"command":"scf-mcp","env":{{"K":"V"}},
+                 "envFrom":{env_from}}}}}}}"#
+        ))
+    }
+
+    #[test]
+    fn an_entry_naming_a_variable_passes_its_value_to_the_server_and_writes_it_nowhere() {
+        let parsed = named(r#"["SCF_TOKEN"]"#);
+        assert_eq!(parsed.check(), Ok(()));
+        let (acp, left_out) = parsed.to_acp(false, |name| {
+            (name == "SCF_TOKEN").then(|| "tok-042".into())
+        });
+        assert!(left_out.is_empty(), "{left_out:?}");
+        assert_eq!(
+            acp[0]["env"],
+            json!([{ "name": "K", "value": "V" }, { "name": "SCF_TOKEN", "value": "tok-042" }])
+        );
+        // The file keeps the name, and no surface but the agent's session sees the value.
+        let written = serde_json::to_string(&parsed).unwrap();
+        let shown = serde_json::to_string(&parsed.describe()).unwrap();
+        let panel = serde_json::to_string(&parsed.declared_states()).unwrap();
+        for text in [written, shown, panel] {
+            assert!(!text.contains("tok-042"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_named_variable_that_is_unset_is_said_on_the_thread_and_the_server_still_starts() {
+        let parsed = named(r#"["SCF_TOKEN"]"#);
+        let (acp, left_out) = parsed.to_acp(false, |_| None);
+        assert_eq!(acp[0]["name"], json!("scf"));
+        assert_eq!(acp[0]["env"], json!([{ "name": "K", "value": "V" }]));
+        assert_eq!(left_out.len(), 1, "{left_out:?}");
+        assert!(left_out[0].contains("`scf`") && left_out[0].contains("`SCF_TOKEN`"));
+    }
+
+    #[test]
+    fn env_from_round_trips_and_is_absent_when_empty() {
+        let parsed = named(r#"["A","B"]"#);
+        assert_eq!(parsed.servers["scf"].env_from, vec!["A", "B"]);
+        let again: McpConfig =
+            serde_json::from_str(&serde_json::to_string(&parsed).unwrap()).unwrap();
+        assert_eq!(again, parsed);
+        let empty = serde_json::to_string(&named("[]")).unwrap();
+        assert!(!empty.contains("envFrom"), "{empty}");
+    }
+
+    #[test]
+    fn a_value_env_also_gives_is_not_sent_when_the_named_variable_is_unset() {
+        let parsed = named(r#"["K"]"#);
+        let (acp, left_out) = parsed.to_acp(false, |_| None);
+        assert_eq!(acp[0]["env"], json!([]));
+        assert!(left_out[0].contains("`K`"), "{left_out:?}");
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_variable_is_refused_and_never_quoted() {
+        for parsed in [
+            named(r#"["SCF_TOKEN=sk-pasted"]"#),
+            config(
+                r#"{"mcpServers":{"f":{"type":"http","url":"https://f.example",
+                     "bearerTokenEnv":"sk-pasted value"}}}"#,
+            ),
+        ] {
+            let refused = parsed
+                .check()
+                .expect_err("a name with `=` or a space is refused");
+            assert!(!refused.contains("sk-pasted"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn env_from_belongs_to_a_stdio_server() {
+        let parsed = config(
+            r#"{"mcpServers":{"f":{"type":"http","url":"https://f.example","envFrom":["A"]}}}"#,
+        );
+        assert!(parsed.check().is_err());
     }
 }

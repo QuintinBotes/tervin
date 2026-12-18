@@ -643,11 +643,12 @@ impl AcpRuntime {
             if let Some(error) = mcp_error {
                 shared.note(Severity::Warning, error);
             }
-            // shortcut: the process environment only; 042 T007's login-shell read is not
-            // built yet, and a token exported only in a shell profile reads as unset.
-            let (mut servers, left_out) = mcp.to_acp(init.agent_capabilities.mcp.http, |name| {
-                std::env::var(name).ok()
-            });
+            let http = init.agent_capabilities.mcp.http;
+            // Off the async worker: a login shell can take seconds to answer.
+            let (mut servers, left_out) =
+                tokio::task::spawn_blocking(move || mcp.to_acp(http, session_variables()))
+                    .await
+                    .unwrap_or_else(|_| (json!([]), vec!["MCP servers could not be read.".into()]));
             for sentence in left_out {
                 shared.note(Severity::Warning, sentence);
             }
@@ -3584,6 +3585,42 @@ pub fn declared_mcp_servers(names: &[String]) -> Vec<McpServerState> {
             status: "declared (ACP does not report connection state)".to_string(),
         })
         .collect()
+}
+
+/// How one session reads the variables `mcp.json` names: the process environment, then the login
+/// shell (042 T007), since an app opened from the Dock does not inherit what a profile exports.
+/// Each name is read once, and a shell that did not answer is not asked again, so a hanging
+/// profile costs one timeout rather than one per name.
+fn session_variables() -> impl Fn(&str) -> Option<String> {
+    use std::cell::{Cell, RefCell};
+    let read: RefCell<HashMap<String, Option<String>>> = RefCell::default();
+    let shell_answers = Cell::new(true);
+    move |name| {
+        if !crate::mcp::is_variable_name(name) {
+            return None;
+        }
+        if let Some(known) = read.borrow().get(name) {
+            return known.clone();
+        }
+        let value = std::env::var(name)
+            .ok()
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                if !shell_answers.get() {
+                    return None;
+                }
+                match tervin_core::binaries::login_env_var(name) {
+                    Ok(tervin_core::binaries::LoginVar::Set(value)) => Some(value),
+                    Ok(_) => None,
+                    Err(_) => {
+                        shell_answers.set(false);
+                        None
+                    }
+                }
+            });
+        read.borrow_mut().insert(name.to_string(), value.clone());
+        value
+    }
 }
 
 #[cfg(test)]

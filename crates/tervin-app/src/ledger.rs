@@ -6,11 +6,11 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Eleven moments, and no others
+//! ## Twelve moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the eleven moments
-//! where an outcome becomes known, and the other eight are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the twelve moments
+//! where an outcome becomes known, and the other ten are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
@@ -56,8 +56,14 @@
 //!     person's press started, as the actor `External { tool: "orbit" }`, with the gate
 //!     Rules gave the press: Orbit's workers ran outside Tervin's hooks. A child whose end
 //!     a closed window missed is `Unobserved` at the next start.
+//! 12. **A person's press reads SCF, or a follow of an SCF run ends** (`scf.rs`, spec 042).
+//!     One row per `scf-cli` or `forge-cli` read once it answered, failed or ran out of
+//!     time, and one per follow once the run ended, SCF refused the stream or the person
+//!     stopped following, filed under the Thread it drew; a follow a closed window missed is
+//!     `Unobserved` at the next start. `Actor::Human` and `ungated`: the press is the consent.
+//!     SCF's rows and events are never rows here.
 //!
-//! Nothing else writes here; a twelfth moment moves this list in the same commit. In
+//! Nothing else writes here; a thirteenth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

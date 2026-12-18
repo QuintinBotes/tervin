@@ -2228,6 +2228,41 @@ export const integrationTest = (kind: string) => invoke<IntegrationRow>("integra
 /** The log needs the host's record because an enabled switch cannot prove delivery. */
 export const notificationList = () => invoke<Delivery[]>("notification_list");
 
+/** Spec 042: the SCF server and the name of the variable its token is in. Never the token. */
+export interface ScfSettings {
+  url: string | null;
+  token_env: string | null;
+}
+
+/** One of SCF's reads, as `forge-cli --json` printed it: SCF's rows, whole, with provenance. */
+export interface ScfRead {
+  /** `scf-cli` or `forge-cli`: the name that ran. */
+  cli: string;
+  kind: string;
+  observed_by: string;
+  recorded_at: string;
+  rows: Array<Record<string, unknown>>;
+}
+
+/** The four reads `forge-cli` has. There is no list of runs. */
+export type ScfCommand = "board" | "specs" | "approvals" | "runs";
+
+export const scfSettingsGet = () => invoke<ScfSettings>("scf_settings_get");
+
+/** Saves a URL and a variable's name; the host refuses a token pasted into the name. */
+export const scfSettingsSave = (url: string, tokenEnv: string) =>
+  invoke<ScfSettings>("scf_settings_save", { url, tokenEnv });
+
+/** One press, one spawn of SCF's command line, one Ledger row. */
+export const scfRead = (command: ScfCommand, argument: string | null) =>
+  invoke<ScfRead>("scf_read", { command, argument });
+
+/** Follow one run's events into a read-only Thread, drawn as SCF's. */
+export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
+
+/** Stop following, by the run's id or the Thread it is drawn in. The run in SCF is not touched. */
+export const scfUnfollow = (id: string) => invoke<boolean>("scf_unfollow", { id });
+
 /** One entry in a directory listing. */
 export interface DirEntry {
   name: string;
