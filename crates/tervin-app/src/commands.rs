@@ -8322,12 +8322,15 @@ pub fn drive_sweep(state: &AppState) {
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
 /// Why an approved preview action was not done: its approval could not be written down.
-/// Whether an approval is of a held `browser-act`, which is not done unrecorded (044 D10). The
-/// socket puts it as a tool call; a shell line that starts with the same word is a shell line,
-/// whose approval stands unrecorded as any other's (#587).
+/// Whether an approval is of a held `browser-act`, or a `browser-read` the person attaches, which
+/// is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
+/// that starts with the same word is a shell line, whose approval stands unrecorded as any
+/// other's (#587).
 fn browse_approval(action: &str, kind: rules_engine::ActionKind) -> bool {
     kind == rules_engine::ActionKind::ToolCall
-        && action.starts_with(&format!("{} ", crate::cli::VERB_BROWSER_ACT))
+        && [crate::cli::VERB_BROWSER_ACT, crate::cli::VERB_BROWSER_READ]
+            .iter()
+            .any(|verb| action.starts_with(&format!("{verb} ")))
 }
 
 pub const BROWSE_NOT_RECORDED: &str =
@@ -15364,7 +15367,7 @@ fn inside_project(path: &Path, project_root: &Path, thread_worktrees: &[PathBuf]
 /// itself created and still holds in [`AppState::worktrees`] — the registry, never the
 /// shape of the path. `worktrees_dir()` is a directory anyone can name a child of, and
 /// "it looks like one of ours" is a check the caller can satisfy by typing.
-fn confined_to_project(
+pub(crate) fn confined_to_project(
     requested: Option<String>,
     project_root: &Path,
     thread_worktrees: &[PathBuf],
@@ -16572,12 +16575,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_browser_act_request_is_held_to_its_approval_row() {
+    fn only_a_browser_act_or_read_request_is_held_to_its_approval_row() {
         use rules_engine::ActionKind;
         assert!(browse_approval(
             "browser-act click at http://localhost:5173",
             ActionKind::ToolCall
         ));
+        // An attach is not handed over on an approval the audit does not hold (034 FR-008).
+        assert!(browse_approval(
+            "browser-read screenshot at http://localhost:5173",
+            ActionKind::ToolCall
+        ));
+        assert!(!browse_approval("browser-read --help", ActionKind::Command));
         // A shell line that happens to start with the verb's name is a shell line (#587).
         assert!(!browse_approval("browser-act --help", ActionKind::Command));
         assert!(!browse_approval("ls", ActionKind::ToolCall));

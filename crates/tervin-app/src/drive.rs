@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::preview_control::{Message, Reply, Said, Told, LONGEST_WAIT};
+use crate::preview_control::{Message, Reply, Said, Told, ATTACHED, LONGEST_WAIT};
 
 /// Four previews at once. Each is a process of its own with WebKit's page, network and GPU
 /// processes behind it: for a one-line page on macOS 27.2.1 (2026-12-16) the preview held
@@ -293,6 +293,9 @@ fn act_word(message: &Message) -> &'static str {
         Message::Console => "console",
         Message::Network => "network",
         Message::Capture => "capture",
+        Message::Screenshot => "screenshot",
+        Message::Snapshot => "snapshot",
+        Message::Document => "document",
         Message::Stop => "stop",
         Message::Driving { .. } => "driving",
     }
@@ -474,6 +477,8 @@ impl Previews {
                     break;
                 };
                 let now = open.session.as_ref().map(|s| s.driver.session);
+                // A read the person attaches is answered outside every session (034 US3).
+                let current = |session: u64| session == ATTACHED || now == Some(session);
                 if let Said::Reply {
                     session,
                     seq,
@@ -482,7 +487,7 @@ impl Previews {
                 } = &said
                 {
                     let sent = open.in_flight.remove(seq);
-                    let unheard = sent.as_ref().is_some_and(|s| s.gave_up) || now != Some(*session);
+                    let unheard = sent.as_ref().is_some_and(|s| s.gave_up) || !current(*session);
                     if unheard {
                         // Nobody takes it now; if it was done, the record says so.
                         if let (Some(sent), Reply::Dispatched | Reply::Picture { .. }) =
@@ -511,7 +516,7 @@ impl Previews {
                         seq,
                         reply,
                         document,
-                    } if now == Some(session) => {
+                    } if current(session) => {
                         let _ = tell.send((seq, reply, document));
                     }
                     Said::StoppedHere { session } if now == Some(session) => {
@@ -799,6 +804,56 @@ impl Previews {
         }
     }
 
+    /// Take one read from a preview for the person to attach (spec 034 US3): outside any drive
+    /// session, whoever is driving, and only a read. Nothing is recorded here; the caller asks
+    /// the person and records what they answer.
+    pub fn read(&self, preview: u64, message: Message) -> Result<Answered, String> {
+        if !crate::preview_control::attachable(&message) {
+            return Err("Only a read is taken for the person to attach.".to_string());
+        }
+        let not_open = || "That preview is not open.".to_string();
+        let said = {
+            let shared = lock(&self.shared);
+            Arc::clone(&shared.open.get(&preview).ok_or_else(not_open)?.said)
+        };
+        // One message at a time on a preview, as an action is.
+        let said = said.lock().unwrap_or_else(|e| e.into_inner());
+        let wait = Duration::from_millis(
+            self.answer_wait_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        let seq = {
+            let mut shared = lock(&self.shared);
+            let open = shared.open.get_mut(&preview).ok_or_else(not_open)?;
+            open.sent += 1;
+            let told = Told {
+                session: ATTACHED,
+                seq: open.sent,
+                generation: None,
+                message,
+                deadline_ms: Some(crate::preview_control::now_ms() + wait.as_millis() as u64),
+            };
+            send(&mut open.channel, &told)
+                .map_err(|e| format!("The preview did not take it: {e}"))?;
+            told.seq
+        };
+        let until = Instant::now() + wait;
+        loop {
+            match said.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok((answered, reply, document)) if answered == seq => {
+                    return Ok(Answered { reply, document })
+                }
+                Ok(_) => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Err("The preview did not answer in time.".to_string())
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("The preview closed before it answered.".to_string())
+                }
+            }
+        }
+    }
+
     /// [`Self::act_in`] for whichever session stands.
     pub fn act(
         &self,
@@ -987,7 +1042,9 @@ pub fn outcome(reply: &Reply) -> String {
         Reply::Dispatched
         | Reply::PageText { .. }
         | Reply::PageRows { .. }
-        | Reply::Picture { .. } => "dispatched".to_string(),
+        | Reply::Picture { .. }
+        | Reply::Png { .. }
+        | Reply::Shown { .. } => "dispatched".to_string(),
     }
 }
 

@@ -1340,9 +1340,17 @@ shortcut tempting.
 
 A comment you write on a diff line in Review goes to the Task's Thread when you press
 Send, with the hunk it sits on attached as a diff; the rest of the change set does not go.
-Comments are held in the window until you leave Review, and are not saved on the Task. This
-is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
-watched it in a running window yet.
+On a Task's change set the comments are kept on the Task until they are sent, and Send back
+carries them in its note, each with its hunk; elsewhere they are held in the window until you
+leave Review. This is **Partial**: it is tested at the window's boundary, against the board and
+over a real ACP pipe, and nobody has watched it in a running window yet.
+
+A reviewer you name in `reviewers.toml` gets the change set only when you press Run on its sheet,
+which lists every file, the arguments and what else the program is handed. What it prints is read
+as findings, each the reviewer's claim and a candidate until you verify it; only a verified one is
+offered to the comment tray, and from there only Send or Send back sends it. This is **Partial**: it is tested
+with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
+been run in a running window yet.
 
 ## Driving a preview
 
@@ -1357,6 +1365,17 @@ one-time-code field is yours to type in. Replies say what Tervin dispatched, nev
 did with it, and what the page wrote comes back labelled as the page's. External control has to
 be on, since this is its socket. This is **Partial**: it is tested against a real preview window
 and a scripted caller, and no real agent has yet been watched driving one in the running app.
+
+An agent may also ask to read a preview nobody let it drive, with `tervin ctl browser-read
+screenshot`, `snapshot` or `console` (spec 034 US3). Tervin takes the read from the preview when it
+is asked and puts the question to you on the approval sheet: which Thread asks, for what, and the
+whole address the page showed when it was taken. Attach once hands what was taken to the launch of
+the Thread that asked, once; if the page has moved to another document since, nothing is handed
+over. Below macOS 14, where a preview has no guard, no read is handed over at all. A rule can refuse the read, and
+none can attach it for you, nor can any `ctl` verb answer it. `browser-read list` names each
+preview by number and the site Tervin opened it on, never by its page's title. This is **Partial**:
+it is tested against a real preview window and a scripted caller, and nobody has watched it in the
+running app.
 
 ## A Task's pull request
 
@@ -1389,7 +1408,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-four verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-five verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1404,8 +1423,8 @@ Tervin walks the caller's parent chain to the process it started in a pane, and 
 else in words naming Settings → Bridge, where *Any program running as you* widens it. A request
 carrying a live sidecar nonce is the one other caller admitted by default, and only from that
 sidecar's process or a program it started (the same parent walk, to the process Tervin started
-for it); the audit row says so. `browser-act` is admitted by the token Tervin gave the Thread
-that holds the preview, from wherever its agent runs (see "Driving a preview"). A script run
+for it); the audit row says so. `browser-act` and `browser-read` are admitted by the token Tervin gave
+the Thread, from wherever its agent runs (see "Driving a preview"). A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
 pane or change what a pane's shell reads at startup, and a connection two programs share is judged
@@ -1435,6 +1454,7 @@ tervin ctl notify [--pane <pane-id>] <text>
 tervin ctl set-status [--pane <pane-id>] <text>
 tervin ctl launch-task <task>
 tervin ctl browser-act click <selector> --document <n>
+tervin ctl browser-read screenshot [--preview <n>]
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>

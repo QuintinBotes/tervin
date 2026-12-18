@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 // here would be the only one in the components directory.
 import {
   type ApprovalRequest,
+  attachesARead,
   ctlStatus,
   externalName,
   leavesTheWorktree,
@@ -202,6 +203,7 @@ export function ApprovalSheet() {
    */
   const moveTo = deferralTarget(s, request);
   const command = edited ?? request.action;
+  const attach = attachesARead(request);
   /** A once-only request's line, and every agent's: the host refuses an edit to either. */
   const lineIsFixed = request.once_only === true || request.thread_id != null;
   // Bound outside the closure: a hoisted function body does not keep the
@@ -590,7 +592,11 @@ export function ApprovalSheet() {
             disabled={busy}
             onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
           >
-            {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
+            {attach
+              ? t("approval.refuseAttach")
+              : request.interceptable
+                ? t("approval.dontRun")
+                : t("approval.recordRefusal")}
           </Button>
           {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. And
               not over an edit, because the rule is for the line that was asked about. */}
@@ -680,7 +686,11 @@ export function ApprovalSheet() {
                 disabled={busy}
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
               >
-                {request.interceptable ? t("approval.allowOnce") : t("approval.acknowledge")}
+                {attach
+                  ? t("approval.attachOnce")
+                  : request.interceptable
+                    ? t("approval.allowOnce")
+                    : t("approval.acknowledge")}
               </Button>
               {request.available_scopes.some((sc) => sc.scope === "task") && (
                 <Button

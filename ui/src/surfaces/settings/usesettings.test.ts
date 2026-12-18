@@ -129,6 +129,7 @@ describe("the section model", () => {
         "ledger",
         "macos",
         "providers",
+        "reviewers",
         "roles",
         "shell",
         "sidecars",

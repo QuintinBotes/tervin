@@ -140,6 +140,13 @@ const LIMITS: &[(&str, &str)] = &[
          what the page wrote comes back labelled as the page's.",
     ),
     (
+        "browser-read",
+        "Only from a Thread Tervin launched, by its token. Each read is put to the person in \
+         Tervin and handed over once, only to the Thread that asked, if they attach it and the \
+         page still shows the document it was taken from; no rule or ctl verb attaches it. What \
+         the page wrote comes back labelled as the page's.",
+    ),
+    (
         "launch-task",
         "Only where a rule the person wrote with match: control allows launch-task <task>, \
          in the open project; never put to the person. The launch is the Launch dialog's with \

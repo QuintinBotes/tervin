@@ -1,0 +1,8 @@
+# Spec 019's fixture: one requirement linking both keys in ctrf/, each in the
+# `<filePath>::<name>` form `.warden/requirements.yaml` uses.
+- id: REQ-FIXTURE
+  title: The fixture's two tests, one passing and one failing
+  type: story
+  tests:
+    - "ui/src/fixture.test.ts::a fixture that passes"
+    - "ui/src/fixture.test.ts::a fixture that fails"

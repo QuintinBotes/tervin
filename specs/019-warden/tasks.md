@@ -27,7 +27,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 1: Setup
 
-- [ ] T001 Fixtures, no behaviour: `crates/tervin-app/tests/fixtures/warden/` with two CTRF files (one `passed`, one `failed` with a two-line message) and a requirements file linking both keys in the `<filePath>::<name>` form `.warden/requirements.yaml` uses; empty `crates/tervin-app/tests/run_trace_warden.rs`, `warden_coverage.rs` and `warden_gate.rs`, each with a helper that resolves the CLI and returns early with the path looked at. Each compiles with zero tests.
+- [x] T001 Done 2026-12-18: `fixtures/warden/ctrf/passed.json`, `failed.json` (each parsed by Warden 0.4.2's `CTRFReportSchema`, `ctrfTestIdentity` giving the two keys) and `requirements.yaml`; `warden_coverage.rs` and `warden_gate.rs` compile with zero tests and a `cli()` helper. `run_trace_warden.rs` was already written with its tests (T018) and reads no CLI, so it got no helper. Fixtures, no behaviour: `crates/tervin-app/tests/fixtures/warden/` with two CTRF files (one `passed`, one `failed` with a two-line message) and a requirements file linking both keys in the `<filePath>::<name>` form `.warden/requirements.yaml` uses; empty `crates/tervin-app/tests/run_trace_warden.rs`, `warden_coverage.rs` and `warden_gate.rs`, each with a helper that resolves the CLI and returns early with the path looked at. Each compiles with zero tests.
 
 ## Phase 2: Foundational
 

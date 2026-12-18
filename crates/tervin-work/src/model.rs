@@ -620,6 +620,22 @@ pub struct VerdictRecord {
     pub created_at: Timestamp,
 }
 
+/// A comment a person wrote on one line of a Task's diff (spec 043 US1), kept on the Task until
+/// it is sent, and deleted once it is: the prompt it went in is the record of that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineComment {
+    pub id: String,
+    pub task_id: TaskId,
+    pub path: String,
+    pub side: crate::findings::Side,
+    pub line: u32,
+    /// The hunk it was written on, as unified diff text from its `@@` header: what Send
+    /// attaches, and what the window compares with the diff now to say it has moved.
+    pub patch: String,
+    pub text: String,
+    pub created_at: Timestamp,
+}
+
 /// The pull request GitHub last reported for a Task's branch (spec 043 US3). It decides what
 /// Approve does, so it is kept here rather than asked for at the press.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
