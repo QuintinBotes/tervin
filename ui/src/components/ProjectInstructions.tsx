@@ -366,9 +366,9 @@ export function readershipIn(
     return {
       readership: "ignored",
       evidence:
-        "Claude Code loads AGENTS.md only where the project has no CLAUDE.md or CLAUDE.local.md " +
-        "(since 2.1.277; verified in 2.1.352). Its instructionFiles setting can change that, " +
-        "and Tervin does not read it",
+        "Claude Code loads AGENTS.md on its own only where the project has no CLAUDE.md or " +
+        "CLAUDE.local.md (since 2.1.277; verified in 2.1.352). A CLAUDE.md that imports " +
+        "@AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin reads neither",
     };
   }
   return readershipFor(file.kind, runtimeId);

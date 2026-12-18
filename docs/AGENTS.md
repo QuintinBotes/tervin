@@ -961,8 +961,9 @@ hardcodes `CLAUDE.md` / `AGENTS.md` discovery as one mechanism covering both fil
 which is why injecting `AGENTS.md` into it would hand the agent the same instructions
 twice. The mechanism loads a project's `AGENTS.md` only where the project has no
 `CLAUDE.md` or `CLAUDE.local.md` (since 2.1.277), so beside one the list says Claude
-ignores it, with that rule as the reason. Claude's `instructionFiles` setting can load it
-anyway, and Tervin does not read that setting. All of this was established by reading the
+ignores it, with that rule as the reason. A `CLAUDE.md` that imports `@AGENTS.md`, or
+Claude's `instructionFiles` setting, loads it anyway, and Tervin reads neither: discovery
+reads names, not contents. All of this was established by reading the
 shipped binary rather than its documentation, and the version it was checked against is
 recorded beside the claim, so a change in behaviour becomes a stale note instead of a
 confident wrong answer. The same binary knows

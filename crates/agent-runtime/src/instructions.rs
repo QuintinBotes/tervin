@@ -224,9 +224,10 @@ impl Readership {
 /// it appears and there is exactly one place to correct it.
 const CC_HARDCODED: &str =
     "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)";
-const CC_AGENTS_BESIDE_CLAUDE_MD: &str = "Claude Code loads AGENTS.md only where the project has \
-     no CLAUDE.md or CLAUDE.local.md (since 2.1.277; verified in 2.1.352). Its instructionFiles \
-     setting can change that, and Tervin does not read it";
+const CC_AGENTS_BESIDE_CLAUDE_MD: &str = "Claude Code loads AGENTS.md on its own only where the \
+     project has no CLAUDE.md or CLAUDE.local.md (since 2.1.277; verified in 2.1.352). A CLAUDE.md \
+     that imports @AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin \
+     reads neither";
 const CODEX_AGENTS: &str = "Codex reads AGENTS.md as its instruction file";
 const GEMINI_CONTEXT: &str = "Gemini CLI reads GEMINI.md as its context file";
 const CURSOR_RULES: &str = "Cursor reads .cursorrules and .cursor/rules/";
@@ -907,6 +908,8 @@ mod tests {
                 assert!(evidence.contains("no CLAUDE.md"), "{evidence}");
                 assert!(evidence.contains("2.1.277"), "{evidence}");
                 assert!(evidence.contains("instructionFiles"), "{evidence}");
+                // Discovery reads names, not contents, so an import it cannot see is named.
+                assert!(evidence.contains("@AGENTS.md"), "{evidence}");
             }
             other => panic!("expected Ignored with evidence, got {other:?}"),
         }

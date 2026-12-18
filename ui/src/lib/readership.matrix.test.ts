@@ -147,6 +147,7 @@ describe("Claude Code's AGENTS.md beside a CLAUDE.md", () => {
         const r = readershipIn(agents, [agents, at(sibling, root)], runtime);
         expect(r.readership).toBe("ignored");
         expect(r.readership === "ignored" && r.evidence).toContain("instructionFiles");
+        expect(r.readership === "ignored" && r.evidence).toContain("@AGENTS.md");
       }
     }
   });
