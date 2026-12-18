@@ -1877,6 +1877,12 @@ what lets a tmux window become a Tervin tab and a tmux pane a Tervin split. The 
 implemented and the multiplexer is not, which the module's own `capability_for` states and the user
 is shown verbatim.
 
+`Attach.via` names an alias from the person's own `~/.ssh/config`, and then the same client runs as
+`ssh -T -o ConnectTimeout=10 <alias> '<tmux>' '-C' 'attach-session' ...`, every word quoted for the
+host's `sh` by `sh_quote`. `ssh` resolves the host, user, port and keys; Tervin adds no `-A`. Killing
+that `ssh` ends the stream the way a detach does, and the session on the host is untouched (spec
+045).
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

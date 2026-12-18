@@ -178,7 +178,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Nineteen rows, thirteen of which reach something. Two of them are the ones spec 19.5's survey
+/// Twenty rows, fourteen of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -340,6 +340,18 @@ const OUTBOUND: &[Site] = &[
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",
+    },
+    Site {
+        path: "crates/session-manager/src/tmux_control.rs",
+        constructs: &["locate(\"ssh\")"],
+        reaches: "the host named by an alias in `Attach.via`, from the user's own \
+                  `~/.ssh/config`, to run that host's own `tmux -C attach-session` (spec \
+                  045). The user's `ssh` resolves host, user, port and keys; Tervin adds \
+                  `-T` and `ConnectTimeout=10`, and no `-A`. With `via` unset it spawns \
+                  nothing but a local tmux.",
+        carries: "the remote command line, every word quoted for the host's `sh`: the tmux \
+                  path, socket and config the caller named, and the session name. Then \
+                  control-mode commands and the bytes typed into the session's panes.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
@@ -862,7 +874,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 20] = [
+    const NUMERAL: [&str; 21] = [
         "Zero",
         "One",
         "Two",
@@ -883,6 +895,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Seventeen",
         "Eighteen",
         "Nineteen",
+        "Twenty",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
