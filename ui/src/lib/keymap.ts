@@ -289,7 +289,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘B, the activity rail's own toggle, was beside this and is gone with the rail it
   // named. A user who rebound it keeps their chord in `mergeBindings`' orphan list
   // rather than having it silently dropped, and Settings offers to remove it.
-  { id: "inspector.toggle", label: "Toggle context inspector", keys: "mod+b", when: "global" },
+  // The id is older than its job: since spec 048 T066 ⌘B pins the Agents panel, and the
+  // context inspector opens from its palette row. Kept so a stored override still applies.
+  { id: "inspector.toggle", label: "Pin the Agents panel", keys: "mod+b", when: "global" },
   // ⇧⌘E, which is where VS Code puts its file tree, so it is the chord a hand tries
   // before opening the reference sheet. Unclaimed by the other fifty-one bindings and
   // by macOS; ⌘E is completion, whose `terminal` scope means the shifted pair takes
@@ -344,6 +346,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // The keyboard refuses and never allows (the owner, 2026-12-10): allowing takes a press
   // on the card, so no chord in any scope is bound to an approval.
   { id: "approval.deny", label: "Deny this pane's request", keys: "mod+.", when: "approval" },
+  // Escape in the composer, native mode only (spec 048 T052): in a terminal pane it is the
+  // program's, and in the composer's vim and emacs modes it is the editor's.
+  { id: "agent.interrupt", label: "Interrupt from composer", keys: "escape", when: "composer" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
   // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from
@@ -600,6 +605,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // an override stored against either id is merged, listed and never consulted.
   "composer.send": { where: "component", note: t("keymap.component.composerSend") },
   "composer.route": { where: "component", note: t("keymap.component.composerRoute") },
+  "agent.interrupt": { where: "component", note: t("keymap.component.agentInterrupt") },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.zoomIn": { where: "window" },

@@ -3003,7 +3003,7 @@ pub fn trigger_revision(raw: Option<&str>) -> String {
 /// be the only one, and written by a later version (#494).
 fn keep_unreadable(store: &Store, raw: Option<&str>) -> Result<(), StoreError> {
     if let Some(raw) = raw.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
-        let at = chrono::Utc::now().to_rfc3339();
+        let at = tervin_core::now().to_rfc3339();
         store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), raw)?;
     }
     Ok(())
@@ -3263,7 +3263,7 @@ pub fn record_consent(
 
 /// An answer given now, as it is stored, and when that is.
 fn consent_record(digest: &str) -> (String, String) {
-    let at = chrono::Utc::now().to_rfc3339();
+    let at = tervin_core::now().to_rfc3339();
     let record = ConsentRecord {
         digest: digest.to_string(),
         at: at.clone(),
@@ -4535,7 +4535,7 @@ impl TervinArbiter {
             // request whose five seconds had passed would be the untruth `Unanswered` was
             // added to end, arriving one layer up.
             request.holds_until = wait.and_then(|budget| {
-                let budget = chrono::Duration::from_std(budget).ok()?;
+                let budget = jiff::SignedDuration::try_from(budget).ok()?;
                 Some(asked_at + budget)
             });
             let row = AuditRecord {

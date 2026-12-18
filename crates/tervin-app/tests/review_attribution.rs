@@ -101,7 +101,7 @@ fn applied(
             authority: DecisionAuthority::ProviderNative,
         },
     );
-    event.ts = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+    event.ts = tervin_core::now() - jiff::SignedDuration::from_mins(minutes_ago);
     event.thread_id = Some(thread.clone());
     event.cwd = Some(cwd.display().to_string());
     event

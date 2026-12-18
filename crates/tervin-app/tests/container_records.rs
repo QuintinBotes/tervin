@@ -196,7 +196,7 @@ impl Fixture {
             branch: task.branch.clone().unwrap(),
             port: Some(PORT),
             owner_pid: dead_pid(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome,
             error_code: None,
             cleaned_at: None,

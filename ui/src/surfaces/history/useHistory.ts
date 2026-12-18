@@ -137,6 +137,14 @@ export function useHistory() {
     useWorkspace.getState().setHistoryHost(null);
   }, [s.historyHost]);
 
+  // A Block handed across by "Show failed test", consumed for the reason the host is.
+  useEffect(() => {
+    const handed = s.historyQuery;
+    if (handed === null) return;
+    setQuery(handed);
+    useWorkspace.setState({ historyQuery: null });
+  }, [s.historyQuery]);
+
   const blockCount = s.blocks.length;
   const runningCount = Object.keys(s.runningBlocks).length;
 

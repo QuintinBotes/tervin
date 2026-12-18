@@ -148,7 +148,7 @@ pub fn read_with(locate: &(dyn Fn(Host) -> Located + Sync), limit: Duration) -> 
     HostPlugins {
         hosts: read.into_iter().map(|r| r.report).collect(),
         rows,
-        read_at: chrono::Utc::now().to_rfc3339(),
+        read_at: tervin_core::now().to_rfc3339(),
     }
 }
 

@@ -77,7 +77,7 @@ pub enum CcEvent {
         pane_ids: Vec<String>,
         /// This machine's clock when the stream last carried anything: what a host whose
         /// connection dropped was last heard at (spec 045), never the host's clock.
-        last_heard_at: chrono::DateTime<chrono::Utc>,
+        last_heard_at: tervin_core::Timestamp,
     },
 }
 
@@ -242,7 +242,7 @@ impl TmuxCc {
     ) -> Result<AttachedSession, ControlError> {
         let connection_id = format!("cc_{}", uuid::Uuid::new_v4().simple());
         let panes: Arc<Mutex<HashMap<String, PaneBinding>>> = Arc::new(Mutex::new(HashMap::new()));
-        let heard_at = Arc::new(Mutex::new(chrono::Utc::now()));
+        let heard_at = Arc::new(Mutex::new(tervin_core::now()));
 
         // The notification sink captures the pane map and the registries by `Arc`,
         // never the `Connection` — see the field's comment for the cycle that avoids.
@@ -255,7 +255,7 @@ impl TmuxCc {
             let heard_at = Arc::clone(&heard_at);
             Arc::new(move |n: Notification| {
                 if !matches!(n, Notification::Exit { .. }) {
-                    *lock(&heard_at) = chrono::Utc::now();
+                    *lock(&heard_at) = tervin_core::now();
                 }
                 match n {
                     Notification::Output { pane, bytes } => {

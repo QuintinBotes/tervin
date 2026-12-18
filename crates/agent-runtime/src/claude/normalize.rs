@@ -1418,7 +1418,7 @@ impl Normalizer {
                 ),
             };
             let duration_ms =
-                started_at.map(|t| (tervin_core::now() - t).num_milliseconds().max(0) as u64);
+                started_at.map(|t| (tervin_core::now() - t).as_millis().max(0) as u64);
 
             out.push(self.event(
                 format!("{name} {}", if is_error { "failed" } else { "completed" }),

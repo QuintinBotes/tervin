@@ -40,6 +40,7 @@ import { WaitingBlock } from "@/design/tervin/WaitingBlock";
 import type { Keymap } from "@/lib/keymap";
 import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
+import { useChangeSetCount } from "@/surfaces/review/changesets";
 import { cn } from "@/lib/utils";
 import { MoreMenu } from "./MoreMenu";
 import { NAV_ICONS } from "./nav-icons";
@@ -70,9 +71,7 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
   const rail = sidebarIsRail(width, s.railExpanded);
   const row = cn(ROW, rail && RAIL_ROW);
   const paletteChord = keymap.keysFor("palette.open");
-  const counts = {
-    changed: s.gitStatus?.files.filter((f) => f.stage !== "untracked").length ?? 0,
-  };
+  const counts = { changeSets: useChangeSetCount() };
 
   return (
     <SidebarProvider

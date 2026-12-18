@@ -491,10 +491,10 @@ fn launch_completion_keeps_a_body_edit_and_archive_that_arrive_during_start() {
                         body: Some("concurrent edit".into()),
                         ..Default::default()
                     },
-                    chrono::Utc::now(),
+                    tervin_core::now(),
                 )
                 .unwrap();
-            f.board.archive_task(&id, chrono::Utc::now()).unwrap();
+            f.board.archive_task(&id, tervin_core::now()).unwrap();
             Ok(())
         },
     )
@@ -552,7 +552,7 @@ fn a_stale_task_cannot_start_and_an_unmet_tier_says_what_the_probe_observed() {
                 body: Some("edited after preview".into()),
                 ..Default::default()
             },
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     let result = attempt_launch(
@@ -577,7 +577,7 @@ fn approved_spec_in(
     execution_mode: tervin_work::ExecutionMode,
 ) -> tervin_core::SpecId {
     let hash = block_engine::run::spec_hash("the document the user approved");
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let spec = tervin_work::Spec {
         id: tervin_core::SpecId::new(),
         project_root: f.root().display().to_string(),
@@ -615,7 +615,7 @@ fn open_plan_gate(f: &Fixture, spec: &tervin_core::SpecId) {
             thread_id: None,
             summary: "Approve this task list".into(),
             deadline_kind: tervin_work::DeadlineKind::NothingWaiting,
-            requested_at: chrono::Utc::now(),
+            requested_at: tervin_core::now(),
             answered_at: None,
             answer: None,
         })
@@ -904,7 +904,7 @@ fn the_planners_own_task_is_not_held_by_the_gate_it_opened() {
             tervin_work::TaskStatus::Blocked,
             &tervin_work::MoveActor::Person,
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     let mut task = f.board.task(&id).unwrap().unwrap();
@@ -999,7 +999,7 @@ fn a_plan_proposed_under_a_single_agent_spec_opens_nothing() {
 
 /// A Role of this project with these kinds and these handoff rule lines.
 fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]) -> String {
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let role = tervin_work::Role {
         id: tervin_core::RoleId::new(),
         project_root: f.root().display().to_string(),
@@ -1232,7 +1232,7 @@ fn an_approval_withdrawn_after_preview_prevents_the_runtime_from_starting() {
     let spec = approved_spec(&f, &draft);
     let prepared = f.preview(&draft);
     f.board
-        .invalidate_approval(&spec, chrono::Utc::now())
+        .invalidate_approval(&spec, tervin_core::now())
         .unwrap();
     let result = attempt_launch(
         &f.board,
@@ -1277,7 +1277,7 @@ fn a_duplicate_launch_never_calls_the_runtime_twice() {
             tervin_work::TaskStatus::ReadyForAgent,
             &tervin_work::MoveActor::Person,
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     assert!(
@@ -2391,9 +2391,7 @@ fn the_observation_time_is_when_the_check_returned_not_when_the_preview_was_draw
         return;
     }
     let f = Fixture::new();
-    let observed_at = chrono::DateTime::parse_from_rfc3339("2026-11-16T10:02:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let observed_at = tervin_core::Timestamp::parse_rfc3339("2026-11-16T10:02:00Z").unwrap();
     let probe = ready_probe();
     let observation = |agent: &str| Observation {
         level: CapabilityLevel::Supported,
@@ -3088,7 +3086,7 @@ fn role_in_root(
             permission: tervin_core::PermissionLevel::AsRules,
             skills: Vec::new(),
         },
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap();
     saved.role.id.to_string()
@@ -3193,7 +3191,7 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
         &f.board,
         f.root().to_str().unwrap(),
         &renamed,
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap();
     let snapshot = attempt.role.expect("launched under a Role");
@@ -4563,4 +4561,628 @@ fn the_run_names_the_external_actor_as_who_launched_it() {
         }
     );
     assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedAllow);
+}
+
+// Spec 002 US1: the preview says which agent and why, from the same `routing::route` the
+// shell's `tervin route` calls.
+
+/// Three profiles in file order: a Claude Code one first, so a preview that still took the
+/// first profile would land on it; and two of Codex, the second's binary nowhere.
+fn routing_profiles(codex_binary: &str) -> Vec<AgentProfile> {
+    serde_json::from_value(serde_json::json!([
+        {"id":"claude","name":"Claude","runtime_id":"claude-code","binary":"/bin/sh","model":"claude-model"},
+        {"id":"codex-home","name":"Codex Home","runtime_id":"codex","binary":codex_binary,"model":"codex-model"},
+        {"id":"codex-work","name":"Codex Work","runtime_id":"codex","binary":"/bin/sh"},
+    ]))
+    .unwrap()
+}
+
+fn routing_rule(id: &str, keywords: &[&str], agent: &str) -> agent_runtime::routing::RoutingRule {
+    agent_runtime::routing::RoutingRule {
+        id: id.into(),
+        categories: Vec::new(),
+        keywords: keywords.iter().map(|k| k.to_string()).collect(),
+        agent: agent.into(),
+        enabled: true,
+        source: Default::default(),
+    }
+}
+
+/// Both runtimes' adapters, offering what the fixture runtime does.
+fn routing_options() -> HashMap<String, LaunchOptions> {
+    HashMap::from([
+        ("claude-code".to_string(), fixture_options()),
+        ("codex".to_string(), fixture_options()),
+    ])
+}
+
+/// A preview of a Task titled `title`, under `rules` and `default`, with `profile_id` as the
+/// modal's pick.
+fn routed_preview(
+    f: &Fixture,
+    profiles: &[AgentProfile],
+    title: &str,
+    rules: Vec<agent_runtime::routing::RoutingRule>,
+    default: Option<&str>,
+    profile_id: Option<&str>,
+) -> Result<tervin_app::work::PreparedLaunch, tervin_app::commands::CommandError> {
+    let task = create_task(
+        &f.board,
+        f.root().to_str().unwrap(),
+        &TaskDraft {
+            spec_id: None,
+            title: title.into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    let docker = LaunchIsolation {
+        routing: tervin_app::work::LaunchRouting {
+            rules,
+            default_profile: default.map(str::to_string),
+            consented: None,
+        },
+        ..Default::default()
+    };
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        profiles,
+        &routing_options(),
+        &LaunchDraft {
+            task_id: task.id.to_string(),
+            profile_id: profile_id.map(str::to_string),
+            ..Default::default()
+        },
+        &docker,
+    )
+}
+
+#[test]
+fn the_preview_routes_fix_the_failing_auth_tests_to_codex_by_rule_debugging() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let preview = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let route = preview
+        .view
+        .route
+        .as_ref()
+        .expect("the preview carries its route");
+    assert_eq!(route.rule, "rule:debugging");
+    assert_eq!(route.runtime_id, "codex");
+    assert_eq!(route.profile_id, "codex-home");
+    assert_eq!(preview.view.profile_id.as_deref(), Some("codex-home"));
+    assert_eq!(preview.profile.id, "codex-home");
+    // The modal opens on the routed profile's own model (T030).
+    assert_eq!(preview.view.model.as_deref(), Some("codex-model"));
+    assert!(
+        route.sentence.contains("`Codex Home`") && route.sentence.contains("rule `debugging`"),
+        "{}",
+        route.sentence
+    );
+}
+
+#[test]
+fn with_no_rule_matching_the_preview_uses_the_default_profile_and_says_so() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let preview = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Implement pagination",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("codex-work"),
+        None,
+    )
+    .unwrap();
+    let route = preview.view.route.as_ref().unwrap();
+    assert_eq!(route.rule, "default");
+    assert_eq!(preview.view.profile_id.as_deref(), Some("codex-work"));
+    assert_eq!(
+        route.sentence,
+        "`Codex Work`, the default: no rule applied."
+    );
+}
+
+#[test]
+fn the_preview_uses_default_profile_and_not_the_first_profile_in_the_file() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let preview = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Implement pagination",
+        Vec::new(),
+        Some("codex-home"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(preview.view.profile_id.as_deref(), Some("codex-home"));
+    assert_eq!(preview.profile.id, "codex-home");
+}
+
+#[test]
+fn choosing_another_runtime_records_explicit_and_names_the_overridden_rule() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let preview = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        Some("claude"),
+    )
+    .unwrap();
+    let route = preview.view.route.as_ref().unwrap();
+    assert_eq!(route.rule, "explicit");
+    assert_eq!(route.overridden_rule.as_deref(), Some("debugging"));
+    assert_eq!(preview.view.profile_id.as_deref(), Some("claude"));
+    assert_eq!(
+        route.sentence,
+        "`Claude`, your choice. Rule `debugging` would have picked `Codex Home`."
+    );
+}
+
+#[test]
+fn an_unavailable_routed_profile_is_named_on_the_path_its_own_environment_sets() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut profiles = routing_profiles("codex-not-installed-here");
+    profiles[1]
+        .env
+        .insert("PATH".into(), f.root().display().to_string());
+    let preview = routed_preview(
+        &f,
+        &profiles,
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let route = preview.view.route.as_ref().unwrap();
+    let shown = preview
+        .view
+        .profiles
+        .iter()
+        .find(|p| p.id == "codex-home")
+        .unwrap();
+    assert!(
+        shown
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("PATH this profile sets"),
+        "{shown:?}"
+    );
+    assert_eq!(
+        route.unavailable, shown.note,
+        "the route says what the picker says"
+    );
+}
+
+#[test]
+fn a_routed_profile_that_is_not_installed_or_unproven_or_lifecycle_unmet_keeps_the_rule_and_selects_no_other(
+) {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let missing = f.root().join("no-such-codex");
+    let preview = routed_preview(
+        &f,
+        &routing_profiles(missing.to_str().unwrap()),
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let route = preview.view.route.as_ref().unwrap();
+    assert_eq!(route.rule, "rule:debugging");
+    assert_eq!(preview.view.profile_id.as_deref(), Some("codex-home"));
+    assert!(route.unavailable.is_some(), "{route:?}");
+    let shown = preview
+        .view
+        .profiles
+        .iter()
+        .find(|p| p.id == "codex-home")
+        .unwrap();
+    assert_eq!(
+        preview.view.launch_unmet, shown.note,
+        "an unavailable routed profile holds Launch with its own sentence"
+    );
+    assert!(shown.note.is_some());
+
+    // A runtime whose lifecycle is unmet holds Launch the same way, with its own sentence.
+    let task = create_task(
+        &f.board,
+        f.root().to_str().unwrap(),
+        &TaskDraft {
+            spec_id: None,
+            title: "Fix the failing auth tests".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    let mut unmet_options = routing_options();
+    unmet_options.insert(
+        "codex".to_string(),
+        LaunchOptions {
+            observed_termination: tervin_core::CapabilityLevel::Unsupported {
+                reason: "fixture cannot end".into(),
+            },
+            ..fixture_options()
+        },
+    );
+    let held = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &routing_profiles("/bin/sh"),
+        &unmet_options,
+        &LaunchDraft {
+            task_id: task.id.to_string(),
+            ..Default::default()
+        },
+        &LaunchIsolation {
+            routing: tervin_app::work::LaunchRouting {
+                rules: vec![routing_rule("debugging", &["failing"], "codex")],
+                default_profile: Some("claude".into()),
+                consented: None,
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(held.view.profile_id.as_deref(), Some("codex-home"));
+    assert_eq!(
+        held.view.launch_unmet.as_deref(),
+        Some("fixture cannot end")
+    );
+}
+
+#[test]
+fn a_rule_naming_a_runtime_with_no_profile_is_skipped_with_a_warning() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let preview = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "muse")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let route = preview.view.route.as_ref().unwrap();
+    assert_eq!(route.rule, "default");
+    assert_eq!(preview.view.profile_id.as_deref(), Some("claude"));
+    assert_eq!(
+        route.warnings,
+        ["Rule `debugging` matched and was skipped: no profile runs `muse`."]
+    );
+}
+
+#[test]
+fn two_previews_of_the_same_inputs_route_alike() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let once = || {
+        routed_preview(
+            &f,
+            &routing_profiles("/bin/sh"),
+            "Fix the failing auth tests",
+            vec![routing_rule("debugging", &["failing"], "codex")],
+            Some("claude"),
+            None,
+        )
+        .unwrap()
+        .view
+        .route
+    };
+    assert_eq!(once(), once());
+}
+
+// Spec 002 US2: a repository's `.tervin/routing.toml` decides only under consent to its bytes.
+
+fn write_routing(f: &Fixture, agent: &str) {
+    std::fs::create_dir_all(f.root().join(".tervin")).unwrap();
+    std::fs::write(
+        f.root().join(".tervin/routing.toml"),
+        format!("[[rule]]\nid = \"docs\"\nkeywords = [\"docs\"]\nagent = \"{agent}\"\n"),
+    )
+    .unwrap();
+}
+
+fn repository_preview(f: &Fixture) -> tervin_app::work::PreparedLaunch {
+    let routing = tervin_app::work::launch_routing(
+        &f.ledger,
+        &f.root(),
+        &[routing_rule("mine", &["docs"], "claude-code")],
+        Some("claude"),
+    );
+    let task = create_task(
+        &f.board,
+        f.root().to_str().unwrap(),
+        &TaskDraft {
+            spec_id: None,
+            title: "Update the docs".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &routing_profiles("/bin/sh"),
+        &routing_options(),
+        &LaunchDraft {
+            task_id: task.id.to_string(),
+            ..Default::default()
+        },
+        &LaunchIsolation {
+            routing,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_repository_rule_applies_only_while_the_directory_digest_is_consented() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    write_routing(&f, "codex");
+    // Unasked: the person's own rule routes.
+    let route = repository_preview(&f).view.route.unwrap();
+    assert_eq!(route.rule, "rule:mine");
+    assert_eq!(route.runtime_id, "claude-code");
+
+    let digest = block_engine::workspace_dir::discover(&f.root()).digest;
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let route = repository_preview(&f).view.route.unwrap();
+    assert_eq!(route.rule, "repository rule:docs");
+    assert_eq!(route.runtime_id, "codex");
+    assert!(
+        route.sentence.contains("by repository rule `docs`"),
+        "{}",
+        route.sentence
+    );
+
+    // Stale: the file changed, and the consent no longer covers it.
+    write_routing(&f, "claude-code");
+    let route = repository_preview(&f).view.route.unwrap();
+    assert_eq!(route.rule, "rule:mine");
+}
+
+#[test]
+fn a_launch_whose_routing_file_changed_after_the_preview_starts_nothing() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    write_routing(&f, "codex");
+    let digest = block_engine::workspace_dir::discover(&f.root()).digest;
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let prepared = repository_preview(&f);
+    assert_eq!(prepared.view.route.as_ref().unwrap().runtime_id, "codex");
+    write_routing(&f, "claude-code");
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an agent was started on a route the repository no longer proposes")
+        },
+    )
+    .err()
+    .expect("a launch under a changed routing file went ahead");
+    assert_eq!(refused.code, "stale_preview");
+
+    // Unchanged since the preview, the same launch starts.
+    write_routing(&f, "codex");
+    let prepared = repository_preview(&f);
+    let mut started = false;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            started = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(started);
+}
+
+#[test]
+fn a_launch_whose_routing_consent_was_withdrawn_after_the_preview_starts_nothing() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    write_routing(&f, "codex");
+    let digest = block_engine::workspace_dir::discover(&f.root()).digest;
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let prepared = repository_preview(&f);
+    assert_eq!(prepared.view.route.as_ref().unwrap().runtime_id, "codex");
+    tervin_app::state::forget_consent(&f.ledger, &f.root()).unwrap();
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an agent was started on a route whose consent was withdrawn")
+        },
+    )
+    .err()
+    .expect("a launch after consent was withdrawn went ahead");
+    assert_eq!(refused.code, "stale_preview");
+
+    // Withdrawn after submit's check, while the launch prepares: the check the start makes
+    // just before the agent exists refuses it too.
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let prepared = repository_preview(&f);
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            tervin_app::state::forget_consent(&f.ledger, &f.root()).unwrap();
+            tervin_app::work::routing_still_consented(&f.ledger, &prepared)
+        },
+    )
+    .err()
+    .expect("a launch whose consent was withdrawn while it prepared went ahead");
+    assert_eq!(refused.code, "stale_preview");
+}
+
+// Spec 002 US4: a launch the window routed is one route row, with no exit (N2) and no text.
+
+#[test]
+fn a_launch_from_the_modal_writes_one_route_row_with_source_window() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    assert!(
+        f.board.routes().unwrap().is_empty(),
+        "a preview recorded a route"
+    );
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| Ok(()),
+    )
+    .unwrap();
+    let routes = f.board.routes().unwrap();
+    assert_eq!(routes.len(), 1);
+    let row = &routes[0];
+    assert_eq!(row.source, tervin_work::RouteSource::Window);
+    assert_eq!(row.thread_id.as_deref(), Some(prepared.thread_id.as_str()));
+    assert_eq!(row.task_id.as_ref(), Some(&prepared.view.task_id));
+    assert_eq!(row.runtime_id, "codex");
+    assert_eq!(row.profile_id, "codex-home");
+    assert_eq!(row.rule, "rule:debugging");
+    // A Thread's ending is not a process exit: a window row never records one (N2).
+    assert_eq!(
+        (row.ended_at, row.exit_code, row.signal),
+        (None, None, None)
+    );
+    assert_eq!(row.dirty_at_start, None);
+    assert_eq!(
+        f.board
+            .thread_route(prepared.thread_id.as_str())
+            .unwrap()
+            .as_ref(),
+        Some(row)
+    );
+    let rated = tervin_app::work::rate_route(
+        &f.board,
+        prepared.thread_id.as_str(),
+        tervin_work::RouteRating::Good,
+    )
+    .unwrap();
+    assert_eq!(rated.rating, Some(tervin_work::RouteRating::Good));
+}
+
+#[test]
+fn a_launch_that_fails_to_start_writes_no_route_row() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        Vec::new(),
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let _ = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            Err(tervin_app::commands::CommandError {
+                code: "spawn".into(),
+                message: "no".into(),
+            })
+        },
+    );
+    assert!(f.board.routes().unwrap().is_empty());
 }

@@ -11,7 +11,6 @@
  */
 
 import { Fragment, useId, type ReactNode } from "react";
-import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProofmeshFresh } from "@/components/ProofmeshFresh";
@@ -21,6 +20,7 @@ import type { useChanges } from "@/surfaces/review/useChanges";
 import type { Deletion, DeletionCheck, Hunk } from "@/lib/api";
 import { DiffView, hunkHeader } from "./DiffView";
 import { StateGlyph } from "./StateGlyph";
+import { TestsLine } from "./TestsLine";
 
 type Review = ReturnType<typeof useChanges>;
 type Detail = NonNullable<Review["detail"]>;
@@ -171,15 +171,7 @@ export function ChangeSetDetail({
               </Button>
             ))}
           </span>
-          {detail.tests && (
-            <span data-testid="review-tests" className="inline-flex flex-wrap items-center gap-2.5 text-sm">
-              <span className={cn("inline-flex items-center gap-1.5", detail.tests.failed ? "text-destructive" : "text-success")}>
-                {detail.tests.failed ? <X aria-hidden className="size-3.5" /> : <Check aria-hidden className="size-3.5" />}
-                {detail.tests.text}
-              </span>
-              <span className="font-mono text-xs text-muted-foreground">{detail.tests.from}</span>
-            </span>
-          )}
+          {detail.tests && <TestsLine tests={detail.tests} testId="review-tests" />}
         </div>
         {detail.acceptAll && detail.rejectAll && (
           <div className="flex gap-2">

@@ -139,7 +139,7 @@ fn record_seen(store: &Store, requested: Option<&str>, served: &str) {
         requested: requested.filter(revision).map(String::from),
         negotiated: Some(served.to_string()),
         first_answer_at: None,
-        last_session_at: chrono::Utc::now(),
+        last_session_at: tervin_core::now(),
     };
     let written = serde_json::to_string(&seen)
         .map_err(|e| e.to_string())

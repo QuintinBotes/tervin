@@ -228,7 +228,13 @@ describe("Keymap", () => {
     //
     // ⌘. is one, decided with the owner (spec 048 T039): in a pane drawing an approval it
     // denies that request, and everywhere else it interrupts the turn.
-    const DELIBERATE: Record<string, string[]> = { "mod+.": ["agent.stop", "approval.deny"] };
+    //
+    // Escape is the other (spec 048 T052): in an open overlay it closes it, and in the native
+    // composer it interrupts the turn. The two contexts never hold the keyboard at once.
+    const DELIBERATE: Record<string, string[]> = {
+      "mod+.": ["agent.stop", "approval.deny"],
+      escape: ["agent.interrupt", "overlay.close"],
+    };
     const byChord = new Map<string, string[]>();
     const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {

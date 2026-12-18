@@ -1627,7 +1627,7 @@ impl ContextBundle {
                 "{H_PACKET}\n\nFormat {PACKET_FORMAT}. Built by Tervin from Thread {} at {}.\n",
                 mark.from_thread,
                 mark.built_at
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+                    .to_rfc3339_opts(tervin_core::SecondsFormat::Secs, true)
             ));
         }
 
@@ -3883,9 +3883,7 @@ mod tests {
     fn marked(bundle: &mut ContextBundle) -> PacketMark {
         let mark = PacketMark {
             from_thread: ThreadId::new(),
-            built_at: chrono::DateTime::parse_from_rfc3339("2026-11-13T09:30:05.250Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            built_at: Timestamp::parse_rfc3339("2026-11-13T09:30:05.250Z").unwrap(),
         };
         bundle.packet = Some(mark.clone());
         mark

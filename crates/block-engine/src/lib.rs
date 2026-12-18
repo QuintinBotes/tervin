@@ -38,6 +38,7 @@ pub mod nested;
 pub mod notebook;
 pub mod parse;
 pub mod query;
+pub mod routing_file;
 pub mod run;
 pub mod saved;
 pub mod sidecar_file;

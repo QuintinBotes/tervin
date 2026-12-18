@@ -251,7 +251,7 @@ async fn a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedite
         prompt.ends_with(&format!(
             "## Packet\n\nFormat tervin.handoff/2. Built by Tervin from Thread {} at {}.\n",
             world.from,
-            snapshot_built_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            snapshot_built_at.to_rfc3339_opts(tervin_core::SecondsFormat::Secs, true)
         )),
         "{prompt}"
     );

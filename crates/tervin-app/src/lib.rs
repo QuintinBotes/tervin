@@ -1510,6 +1510,8 @@ pub fn run() -> anyhow::Result<()> {
             work::remote_resume,
             work::remote_disconnect_settings,
             work::remote_disconnect_setting_save,
+            work::route_rate,
+            work::route_show,
             work::isolation_probe,
             work::isolation_defaults_save,
             work::project_gates_list,

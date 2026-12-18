@@ -298,9 +298,7 @@ impl Normalizer {
                 self.tools.remove(&id);
 
                 let is_error = status.as_deref() == Some("failed");
-                let duration = (tervin_core::now() - pending.started)
-                    .num_milliseconds()
-                    .max(0) as u64;
+                let duration = (tervin_core::now() - pending.started).as_millis().max(0) as u64;
                 let output = content.unwrap_or_default();
                 // A call to Proofmesh's own server says what it answered, under the tool's own
                 // name so the window can tell it from any other (#344).

@@ -728,7 +728,7 @@ fn the_switched_off_trigger_carries_a_problem_naming_the_count_and_the_minute() 
         .find(|p| p.id == "t_loop")
         .unwrap_or_else(|| panic!("no problem for the tripped trigger: {:?}", active.problems));
     let sentence = problem.sentence();
-    let minute = at.with_timezone(&chrono::Local).format("%H:%M").to_string();
+    let minute = at.local().strftime("%H:%M").to_string();
     assert!(sentence.contains(&minute), "{sentence}");
     assert!(sentence.contains("10 times within a minute"), "{sentence}");
     assert!(sentence.contains("11th"), "{sentence}");

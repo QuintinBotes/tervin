@@ -386,7 +386,7 @@ pub fn fetch(
         .map_err(|e| CommandError::new("git", e))?;
     let mut updated = current;
     updated.worktree = Some(checkout.path.clone());
-    updated.updated_at = chrono::Utc::now();
+    updated.updated_at = tervin_core::now();
     board.update_task(&updated)?;
     Ok(board.task(task)?.unwrap_or(updated))
 }
@@ -695,7 +695,7 @@ pub fn reconnect(
             marker: format!("[replayed from tmux's history on {alias}; live from here]"),
         },
     );
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     if heard == Heard::Live {
         board.set_task_last_seen(task, now)?;
     }
@@ -929,7 +929,7 @@ pub fn resume(
         ),
         _ => e,
     })?;
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let resumed = Run {
         id: tervin_core::RunId::new(),
         parent_id: None,
@@ -1193,7 +1193,7 @@ pub fn launch(
             ),
         )
     })?;
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let intent = |error: Option<&str>| {
         serde_json::json!({
             "kind": "task_launch", "remote": alias, "gate": NOT_GATED,
@@ -1245,7 +1245,7 @@ pub fn launch(
         prepared.role.as_ref(),
     )?;
     let sent = send(alias, shown, ssh);
-    run.ended_at = chrono::Utc::now();
+    run.ended_at = tervin_core::now();
     if let Err(error) = sent {
         let mut message = error.message;
         run.intent = intent(Some(&message));

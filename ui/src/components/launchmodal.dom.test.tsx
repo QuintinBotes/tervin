@@ -16,7 +16,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
   tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
-  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], ...over,
+  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, ...over,
 });
 const reviewer = (permission: api.PermissionLevel): Partial<api.LaunchPreview> => ({ roles: [{ id: "reviewer", name: "Reviewer", colour: "#888888", glyph: "coder", default_mode: "single_agent", permission }], role_id: "reviewer" });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
@@ -831,4 +831,40 @@ it("nothing_is_sent_before_the_press", async () => {
   expect(launch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Launch agent" })); await act(async () => {});
   expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", host: { alias: "build-box", repo: "/srv/app" }, previewId: "preview-1" });
+});
+
+// Spec 002 US1: the host's route, drawn beneath the runtime line; the modal chooses nothing.
+const routed: api.RouteDecision = {
+  runtime_id: "codex", profile_id: "codex", rule: "rule:debugging", overridden_rule: null, matched: "failing",
+  sentence: "`Codex`, by rule `debugging` (keyword \"failing\").", warnings: ["Rule `docs` matched and was skipped: no profile runs `muse`."], unavailable: null,
+};
+const twoProfiles = (): Partial<api.LaunchPreview> => ({
+  profiles: [...preview().profiles, { id: "codex", name: "Codex", runtime_id: "codex", models: [{ value: "codex-model", label: "Codex model" }], efforts: [], models_absent: null, default_model: "codex-model", located: { kind: "on_path", value: "/bin/codex" }, note: null, conversational: false, lifecycle_unmet: null, permission_mode: null }],
+  profile_id: "codex", model: "codex-model", route: routed,
+});
+
+it("the_route_sentence_is_drawn_beneath_the_runtime_line_as_the_host_wrote_it", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview(twoProfiles())); mount(); await flush();
+  const line = screen.getByTestId("launch-route");
+  expect(line.textContent).toContain(routed.sentence);
+  expect(line.textContent).toContain(routed.warnings[0]);
+});
+
+it("the_modal_opens_on_the_routed_profile_and_its_model", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview(twoProfiles())); mount(); await flush();
+  expect(screen.getByRole("button", { name: "Agent profile" }).textContent).toContain("Codex");
+  expect(screen.getByRole("button", { name: "Model" }).textContent).toContain("Codex model");
+});
+
+it("with_no_route_in_the_preview_no_sentence_is_drawn", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(screen.queryByTestId("launch-route")).toBeNull();
+});
+
+it("the_modal_never_chooses_a_runtime_itself", async () => {
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(preview(twoProfiles()));
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise(() => {})); mount(); await flush();
+  expect(read).toHaveBeenLastCalledWith({ taskId: "task-a" });
+  fireEvent.click(screen.getByRole("button", { name: "Launch agent" })); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-1" });
 });

@@ -782,7 +782,7 @@ fn a_dropped_connection_records_out_of_reach_with_this_machines_time_of_the_last
     let cc = TmuxCc::new();
     let events = Events::default();
     let back = reconnect(&host, &board, &cc, &events).unwrap();
-    let before_cut = chrono::Utc::now();
+    let before_cut = tervin_core::now();
     let attached = back.attached.unwrap();
     assert!(reach(&board).contains("live on"), "{}", reach(&board));
     cc.cut(&attached.connection_id);
@@ -795,8 +795,8 @@ fn a_dropped_connection_records_out_of_reach_with_this_machines_time_of_the_last
         .last_seen_at
         .unwrap();
     assert!(
-        seen <= chrono::Utc::now() && seen >= before_cut - chrono::Duration::seconds(5),
-        "{seen}"
+        seen <= tervin_core::now() && seen >= before_cut - jiff::SignedDuration::from_secs(5),
+        "{seen:?}"
     );
     let text = reach(&board);
     assert!(text.contains("Tervin is not connected"), "{text}");
@@ -1140,7 +1140,7 @@ fn approve(board: &Board) {
             tervin_core::Verdict::Approve,
             None,
             false,
-            chrono::Utc::now(),
+            tervin_core::now(),
             |_| Ok(()),
         )
         .unwrap();
@@ -1785,7 +1785,7 @@ fn removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone() {
                 tool: "test".into(),
             },
             None,
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .unwrap();
     approve(&board);

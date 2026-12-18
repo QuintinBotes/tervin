@@ -854,7 +854,7 @@ impl PullRequests {
         let _one = ONE.lock().await;
         let facts = self.facts(id).await?;
         let mut view = PullRequestView {
-            read_at: chrono::Utc::now(),
+            read_at: tervin_core::now(),
             repo: None,
             branch: facts.task.branch.clone(),
             local_head: facts.local_head.clone(),
@@ -894,7 +894,7 @@ impl PullRequests {
                 }
             }
         }
-        view.read_at = chrono::Utc::now();
+        view.read_at = tervin_core::now();
         let (board, of) = (self.board.clone(), id.clone());
         view.recorded = blocking(move || {
             board
@@ -1246,7 +1246,7 @@ pub(crate) async fn recorded_write(
     branch: Option<&str>,
     gate: Gate,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    let started_at = chrono::Utc::now();
+    let started_at = tervin_core::now();
     let ran = gh.run(command, stdin, WRITE, MAX_ANSWER).await;
     let (outcome, exit_code) = match &ran {
         Err(Unrun::NotStarted(why)) => {
@@ -1272,7 +1272,7 @@ pub(crate) async fn recorded_write(
         worktree: None,
         branch: branch.map(str::to_string),
         started_at,
-        ended_at: chrono::Utc::now(),
+        ended_at: tervin_core::now(),
         exit_code,
         outcome,
         gate,

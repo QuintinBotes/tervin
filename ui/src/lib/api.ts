@@ -4583,7 +4583,18 @@ export type WorkspaceMember =
   | "saved_commands"
   | "layout"
   | "triggers"
-  | "sidecars";
+  | "sidecars"
+  | "routing";
+
+/** Mirrors `block_engine::routing_file::Rule`: one rule a `.tervin/routing.toml` proposes. */
+export interface RepositoryRoutingRule {
+  id: string;
+  categories: string[];
+  keywords: string[];
+  /** A runtime id. */
+  agent: string;
+  enabled: boolean;
+}
 
 /** One command line a file would run, with the name its author gave it. */
 export interface WorkspaceCommand {
@@ -4608,6 +4619,8 @@ export interface WorkspaceEntry {
   commands: WorkspaceCommand[];
   /** What a `triggers.toml` holds. Empty for every other member. */
   triggers: WorkspaceTrigger[];
+  /** What a `routing.toml` holds (spec 002). Empty for every other member. */
+  routing: RepositoryRoutingRule[];
   /** How many panes a launch configuration would open; null for everything else. */
   panes: number | null;
   bytes: number;
@@ -7885,6 +7898,52 @@ export interface LaunchPreview {
   skills: { name: string; resolved: boolean; reason: string | null }[];
   /** What a launch on a host sends, byte for byte; null for this machine (spec 045). */
   host?: HostPreview | null;
+  /** Which agent and why (spec 002), in the host's words: drawn, never chosen from. */
+  route: RouteDecision | null;
+}
+
+/** Mirrors `tervin_work::RouteRecord`: one launch a route decided, with no word of the Task. */
+export interface RouteRecord {
+  id: string;
+  project_root: string;
+  source: "window" | "shell";
+  thread_id: string | null;
+  task_id: string | null;
+  runtime_id: string;
+  profile_id: string;
+  /** `default`, `explicit`, `rule:<id>` or `repository rule:<id>`. */
+  rule: string;
+  overridden_rule: string | null;
+  cwd: string;
+  dirty_at_start: number | null;
+  started_at: string;
+  /** Never set for a window launch: a Thread's ending is not a process exit. */
+  ended_at: string | null;
+  exit_code: number | null;
+  signal: number | null;
+  rating: RouteRating | null;
+  rated_at: string | null;
+}
+
+export type RouteRating = "good" | "wrong-agent" | "failed";
+
+/** The route a launched Thread was given, or null where none was recorded (spec 002). */
+export const routeShow = (threadId: string) => invoke<RouteRecord | null>("route_show", { threadId });
+/** Rate it. A rating changes its own row and no rule. */
+export const routeRate = (threadId: string, rating: RouteRating) =>
+  invoke<RouteRecord>("route_rate", { threadId, rating });
+
+/** Mirrors `agent_runtime::routing::RouteDecision`. */
+export interface RouteDecision {
+  runtime_id: string;
+  profile_id: string;
+  /** `default`, `explicit`, `rule:<id>` or `repository rule:<id>`. */
+  rule: string;
+  overridden_rule: string | null;
+  matched: string | null;
+  sentence: string;
+  warnings: string[];
+  unavailable: string | null;
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */
