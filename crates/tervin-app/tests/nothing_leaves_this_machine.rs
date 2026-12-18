@@ -350,6 +350,23 @@ const OUTBOUND: &[Site] = &[
                   the promise about environment variables is made.",
     },
     Site {
+        path: "crates/session-manager/src/tmux_control.rs",
+        constructs: &["locate(\"ssh\")"],
+        reaches: "the host named by an alias in `Attach.via`, to run that host's own `tmux -C \
+                  attach-session` (spec 045). Only a plain alias (letters, digits, `.`, `_`, \
+                  `-`) is accepted, so `user@host` or an `ssh://` destination is refused and the \
+                  person's `~/.ssh/config` decides host, user, port and keys. Tervin adds `-T` \
+                  and `ConnectTimeout=10` and no `-A`; a `ForwardAgent` in that config is the \
+                  person's own. With `via` unset it spawns nothing but a local tmux.",
+        carries: "the remote command line, every word single-quoted, and refused if a word \
+                  holds a quote, backslash, `!` or control character any login shell could read \
+                  differently: the tmux path, socket and config the caller named and the exact \
+                  session name. The child's environment is cleared to `HOME`, `LOGNAME`, \
+                  `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
+                  nothing of Tervin's to send. Then control-mode commands and the bytes typed \
+                  into that session's panes.",
+    },
+    Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
         constructs: &["locate(\"ssh\")"],
         reaches: "the host behind one of the user's own `~/.ssh/config` stanzas, on an \

@@ -77,6 +77,7 @@ impl TestServer {
             socket: Some(self.socket.clone()),
             config: Some(PathBuf::from("/dev/null")),
             binary: Some(self.binary.clone()),
+            ..Attach::default()
         }
     }
 }
@@ -381,6 +382,7 @@ fn a_detach_blocked_on_a_wedged_server_does_not_hold_the_pane_registry_shut() {
                 socket: None,
                 config: None,
                 binary: Some(fake),
+                ..Attach::default()
             },
             80,
             24,
