@@ -72,8 +72,9 @@ the selected tab, and the black output rows under the light theme. What remains:
 5. **The composer line is drawn when no agent runs, and reads "Describe a task for a new
    agent".** The design draws the line only beside a running agent, and draws none on
    Approval. It stays so the launcher has a door on screen; it is one 40px line.
-6. **No `esc to interrupt`.** Escape interrupts nothing in this product. The line offers Stop
-   where the runtime declares a turn can be interrupted, and the send chord otherwise.
+6. **Closed (T052): `esc to interrupt`** is drawn where the runtime declares a turn can be
+   interrupted, and Escape in the native composer interrupts it. In the vim and emacs modes the
+   hint names ⌘. instead, and Stop stays beside it for a pointer.
 7. **A running command on a background tab draws `[…]`.** The design's second tab draws no
    glyph. That tab has a dev server running in the fixture; the marker is the only place that
    fact is shown for a tab out of sight, so it stays.

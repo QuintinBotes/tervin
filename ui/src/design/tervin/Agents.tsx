@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { Pause, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu } from "./RowMenu";
+import { TestsLine } from "./TestsLine";
 import { RoleIcon } from "./roles";
 import type { ActionProps } from "./shapes";
 import { t } from "@/lib/strings";
@@ -236,6 +237,7 @@ export function AgentRowView({ row, run }: { row: AgentRow; run?: ReactNode }) {
           {row.outside ? t("agents.outside.note") : row.title}
         </span>
         {run}
+        {row.tests && <TestsLine tests={row.tests} />}
         {row.outside && <span className="text-xs text-muted-foreground">{row.title}</span>}
         <span className="text-xs text-muted-foreground empty:hidden" title={row.durationWhy}>
           {[row.activity, row.observedAt].filter(Boolean).join(" · ")}
@@ -304,7 +306,7 @@ export function PinnedAgentsPanel({ rows, onClose }: { rows: AgentRow[]; onClose
     <aside
       aria-label={t("agents.pinned.label")}
       data-testid="pinned-agents"
-      className="tv flex w-84 flex-none flex-col border-l bg-sidebar text-foreground"
+      className="tv flex w-85 flex-none flex-col border-l bg-sidebar text-foreground"
     >
       <div className="flex h-10 flex-none items-center gap-2 pr-1.5 pl-4">
         <h2 className="m-0 flex-1 text-sm font-semibold">{t("agents.pinned.title")}</h2>

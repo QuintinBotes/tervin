@@ -816,11 +816,10 @@ describe("the controls in the tab band", () => {
     const toggle = mountToggle();
     expect(toggle.getAttribute("title")).toContain("under 80 columns");
 
-    // And where it can act and is open, the tooltip names the control and the chord that
-    // runs it. The chord itself is not written out here: `withChord` reads it from the
-    // keymap, which renders it per platform.
+    // And where it can act and is open, the tooltip names the control. No chord: ⌘B pins
+    // the Agents panel since spec 048 T066, and the inspector opens from the palette.
     act(() => useWorkspace.setState({ inspectorForceClosed: false, inspectorOpen: true }));
-    expect(toggle.getAttribute("title")).toMatch(/^The context inspector · \S+$/);
+    expect(toggle.getAttribute("title")).toBe("The context inspector");
   });
 
   it("refuses_through_the_store_rather_than_silently_so_the_reason_reaches_the_notices", () => {
