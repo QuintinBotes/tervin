@@ -257,7 +257,7 @@ function BoardTasks({
 
       {/* Like the delete dialog, the dialog owns Tab containment and Escape here; this is
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}
-      <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
+      <LaunchModal taskId={board.pendingLaunch?.id ?? null} purpose={board.pendingLaunch?.purpose} returnFocusTo={launchFrom}
         onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
       {board.pendingPartner && (
         <PartnerSheet key={board.pendingPartner.id} taskId={board.pendingPartner.id} mode="implement"

@@ -5257,3 +5257,190 @@ fn the_launch_prompt_lists_the_decisions_on_the_task_and_its_spec() {
     .launched;
     assert!(sent.contains(list), "{sent}");
 }
+
+/// A Task under an approved Spec whose file is on disk, with one criterion, drafted as a Grill.
+fn grill_draft(f: &Fixture) -> LaunchDraft {
+    let mut draft = f.draft();
+    let spec = approved_spec(f, &draft);
+    let task = tervin_core::TaskId::from_external(&draft.task_id);
+    f.board
+        .set_criteria(
+            &task,
+            &[tervin_work::Criterion {
+                id: "crit-1".into(),
+                task_id: task.clone(),
+                text: "Exports keep the column order".into(),
+                test_name: None,
+                met_at: None,
+                spec_criterion: None,
+            }],
+        )
+        .unwrap();
+    let text = "# Approved\n\nTHE SPEC TEXT ON DISK\n";
+    std::fs::create_dir_all(f.root().join(".tervin/specs")).unwrap();
+    std::fs::write(f.root().join(".tervin/specs/approved.md"), text).unwrap();
+    // Approved over the text on disk, which is what the Grill sends.
+    let mut spec = f.board.spec(&spec).unwrap().unwrap();
+    spec.spec_hash = Some(block_engine::run::spec_hash(text));
+    f.board.save_spec(&spec).unwrap();
+    draft.purpose = tervin_app::work::LaunchPurpose::Grill;
+    draft
+}
+
+#[test]
+fn a_grill_of_a_spec_file_changed_since_its_approval_is_refused() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = grill_draft(&f);
+    std::fs::write(
+        f.root().join(".tervin/specs/approved.md"),
+        "# Edited after approval\n",
+    )
+    .unwrap();
+    let prepared = preview_on(&f, agent_runtime::claude::RUNTIME_ID, &draft);
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some("The Spec file changed since it was approved. Approve it again before grilling this Task.")
+    );
+    refused_before_anything_starts(&f, &prepared, &fixture_options());
+}
+
+/// [`Fixture::preview_with`] on a profile of `runtime_id`, which is what decides the Grill's hold.
+fn preview_on(
+    f: &Fixture,
+    runtime_id: &str,
+    draft: &LaunchDraft,
+) -> tervin_app::work::PreparedLaunch {
+    let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":runtime_id,"binary":"/bin/sh","model":"fixture-model"})).unwrap();
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[profile],
+        &HashMap::from([(runtime_id.into(), fixture_options())]),
+        draft,
+        &Default::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_grill_launch_on_claude_refuses_write_and_edit_through_disallowed_tools() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = preview_on(&f, agent_runtime::claude::RUNTIME_ID, &grill_draft(&f));
+    assert_eq!(prepared.view.launch_unmet, None);
+    let config = launched_config(&f, &prepared, &fixture_options());
+    for name in [
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+        "PowerShell",
+        "Task",
+    ] {
+        assert!(
+            config.disallowed_tools.iter().any(|t| t == name),
+            "{name} is not refused: {:?}",
+            config.disallowed_tools
+        );
+    }
+    assert!(!config.disallowed_tools.iter().any(|t| t == "Read"));
+    let note = prepared.view.purpose_note.as_deref().unwrap();
+    assert!(note.contains("refuses"), "{note}");
+    assert!(!note.contains("observed"), "{note}");
+}
+
+#[test]
+fn the_grill_prompt_carries_the_task_the_spec_text_the_vendored_procedure_and_schema_and_names_the_orbit_commit(
+) {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = preview_on(&f, agent_runtime::claude::RUNTIME_ID, &grill_draft(&f));
+    let prompt = &prepared.view.prompt;
+    for part in [
+        "Implement launch",
+        "BODY MUST NOT BE SENT",
+        "Exports keep the column order",
+        "THE SPEC TEXT ON DISK",
+        "Gather evidence first",
+        "\"title\": \"Orbit inquisitor output\"",
+        "5bd5dffa06c4c7360ba8d6023d0d438207929211",
+    ] {
+        assert!(
+            prompt.contains(part),
+            "the prompt lacks {part:?}:\n{prompt}"
+        );
+    }
+    assert!(
+        prompt.ends_with("answer with one JSON object matching this schema."),
+        "{prompt}"
+    );
+    // The prompt sent is the prompt shown.
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert_eq!(config.prompt.as_deref(), Some(prompt.as_str()));
+}
+
+#[test]
+fn a_grill_on_a_host_without_a_gate_says_observed_and_read_only_by_prompt_only() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&grill_draft(&f));
+    let note = prepared.view.purpose_note.as_deref().unwrap();
+    assert!(note.contains("observed"), "{note}");
+    assert!(note.contains("read-only by prompt only"), "{note}");
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert!(config.disallowed_tools.is_empty());
+}
+
+#[test]
+fn a_launch_with_no_purpose_is_a_work_launch_and_unchanged() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let task_id = f.draft().task_id;
+    let draft: LaunchDraft = serde_json::from_value(serde_json::json!({
+        "taskId": task_id, "profileId": "fixture", "model": "fixture-model"
+    }))
+    .unwrap();
+    assert_eq!(draft.purpose, tervin_app::work::LaunchPurpose::Work);
+    let prepared = f.preview(&draft);
+    assert_eq!(prepared.view.purpose_note, None);
+    assert!(prepared.view.prompt.starts_with("Task: "));
+    assert!(!prepared.view.prompt.contains("BODY MUST NOT BE SENT"));
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert!(config.disallowed_tools.is_empty());
+    let intent = &f.ledger.all_runs().unwrap()[0].run.intent;
+    assert!(!intent.contains("purpose"), "{intent}");
+}
+
+#[test]
+fn a_task_with_no_spec_refuses_a_grill_with_its_reason() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.purpose = tervin_app::work::LaunchPurpose::Grill;
+    let prepared = f.preview(&draft);
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some("Grill needs a Spec to hang its questions on.")
+    );
+    let refused = refused_before_anything_starts(&f, &prepared, &fixture_options());
+    assert_eq!(
+        refused.message,
+        "Grill needs a Spec to hang its questions on."
+    );
+}

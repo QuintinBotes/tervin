@@ -86,11 +86,19 @@ const CLAUDE_TOOLS: &[(tervin_core::ToolKind, &[&str])] = &[
     ),
     (
         tervin_core::ToolKind::Shell,
-        &["Bash", "BashOutput", "KillShell"],
+        &["Bash", "BashOutput", "KillShell", "PowerShell"],
     ),
     (tervin_core::ToolKind::Web, &["WebFetch", "WebSearch"]),
     (tervin_core::ToolKind::Subagent, &["Task", "Agent"]),
 ];
+
+/// Claude Code's built-in tool names of `kind`.
+pub fn tool_names(kind: tervin_core::ToolKind) -> &'static [&'static str] {
+    CLAUDE_TOOLS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or(&[], |(_, names)| names)
+}
 
 /// The built-in names of every kind `tools` lacks, which a launch passes as
 /// `--disallowed-tools` (T017). `mcp` is left to the hook: `--help` names no wildcard.

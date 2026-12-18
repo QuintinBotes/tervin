@@ -16,7 +16,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
   tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
-  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, ...over,
+  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null, ...over,
 });
 const reviewer = (permission: api.PermissionLevel): Partial<api.LaunchPreview> => ({ roles: [{ id: "reviewer", name: "Reviewer", colour: "#888888", glyph: "coder", default_mode: "single_agent", permission }], role_id: "reviewer" });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
@@ -824,4 +824,15 @@ it("the_modal_never_chooses_a_runtime_itself", async () => {
   expect(read).toHaveBeenLastCalledWith({ taskId: "task-a" });
   fireEvent.click(screen.getByRole("button", { name: "Launch agent" })); await act(async () => {});
   expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", previewId: "preview-1" });
+});
+
+it("a_purpose_changed_on_an_open_modal_drops_the_preview_and_reads_one_for_the_new_purpose", async()=>{
+  const read=vi.spyOn(api,"launchPreview").mockResolvedValue(preview());
+  const view=render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  await flush();
+  expect(read).toHaveBeenLastCalledWith({taskId:"task-a"});
+  view.rerender(<LaunchModal taskId="task-a" purpose="grill" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  expect(screen.getByRole("dialog").textContent).not.toContain(preview().prompt);
+  await flush();
+  expect(read).toHaveBeenLastCalledWith({taskId:"task-a",purpose:"grill"});
 });
