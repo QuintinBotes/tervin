@@ -7693,24 +7693,7 @@ pub fn attempt_launch<T>(
         // rules picked holds only while consent still covers the bytes they were read from.
         // The answer first and the bytes second, so a file replaced between the two reads
         // differs from the digest rather than passing under an answer read before it.
-        if let Some((root, digest)) = &prepared.routing_consented {
-            // Consent read on both sides of the directory's read, so neither a file changed
-            // nor consent withdrawn while it was read passes.
-            let given = || {
-                matches!(
-                    crate::state::read_consent(ledger, root, digest),
-                    crate::state::Consent::Given { .. }
-                )
-            };
-            if !given() || &block_engine::workspace_dir::discover(root).digest != digest || !given()
-            {
-                return Err(CommandError::new(
-                    "stale_preview",
-                    "The repository's routing rules or your consent to them changed since the \
-                     preview. Nothing was started; preview again.",
-                ));
-            }
-        }
+        routing_still_consented(ledger, prepared)?;
         let launched = start(config)?;
         Ok((worktree, launched))
     })();
@@ -7907,6 +7890,33 @@ pub async fn launch_preview(
 
 /// The launch `draft` composes in project `root`, as the Launch modal's preview shows it: what
 /// [`launch_preview`] remembers for the person's submit, and what `tervin ctl launch-task`
+/// Whether the repository routing rules a preview used are still the ones on disk and still
+/// consented to: checked at submit and again just before the agent starts. Consent is read on
+/// both sides of the directory's read, so neither a file changed nor consent withdrawn while
+/// it was read passes.
+pub fn routing_still_consented(
+    ledger: &block_engine::Store,
+    prepared: &PreparedLaunch,
+) -> Result<()> {
+    let Some((root, digest)) = &prepared.routing_consented else {
+        return Ok(());
+    };
+    let given = || {
+        matches!(
+            crate::state::read_consent(ledger, root, digest),
+            crate::state::Consent::Given { .. }
+        )
+    };
+    if !given() || &block_engine::workspace_dir::discover(root).digest != digest || !given() {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The repository's routing rules or your consent to them changed since the \
+             preview. Nothing was started; preview again.",
+        ));
+    }
+    Ok(())
+}
+
 /// launches at once (spec 040 T020), in the project whose rules allowed it. Blocking.
 pub fn prepare_launch(
     state: &Arc<AppState>,
@@ -8417,6 +8427,9 @@ pub async fn launch_prepared(
                     config.permission_mode.clone(),
                     config.project.clone(),
                 );
+                // Again at the last moment: the hold and the checkpoint above take time, and
+                // a repository's route is only ever a proposal the person consented to.
+                routing_still_consented(&host.store, &prepared)?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))

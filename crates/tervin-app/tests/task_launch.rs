@@ -5071,6 +5071,26 @@ fn a_launch_whose_routing_consent_was_withdrawn_after_the_preview_starts_nothing
     .err()
     .expect("a launch after consent was withdrawn went ahead");
     assert_eq!(refused.code, "stale_preview");
+
+    // Withdrawn after submit's check, while the launch prepares: the check the start makes
+    // just before the agent exists refuses it too.
+    tervin_app::state::record_consent(&f.ledger, &f.root(), &digest).unwrap();
+    let prepared = repository_preview(&f);
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            tervin_app::state::forget_consent(&f.ledger, &f.root()).unwrap();
+            tervin_app::work::routing_still_consented(&f.ledger, &prepared)
+        },
+    )
+    .err()
+    .expect("a launch whose consent was withdrawn while it prepared went ahead");
+    assert_eq!(refused.code, "stale_preview");
 }
 
 // Spec 002 US4: a launch the window routed is one route row, with no exit (N2) and no text.

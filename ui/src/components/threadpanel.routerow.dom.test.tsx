@@ -103,7 +103,7 @@ describe("a Thread's route", () => {
     vi.spyOn(api, "overlapReport").mockResolvedValue({ rows: [] } as unknown as Awaited<ReturnType<typeof api.overlapReport>>);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     useWorkspace.setState({
-      threads: { thr_c0ffee: { ...thread(), placement: { kind: "isolated", worktree: "/w", tier: "worktree" } } as ThreadView },
+      threads: { thr_c0ffee: { ...thread(), placement: { kind: "isolated", worktree: { path: "/w", cwd: "/w", repo: "/r", branch: "tervin/w" }, tier: "worktree" } } as ThreadView },
     });
     const { findByTestId } = render(<ThreadPanel />);
     await findByTestId("thread-route");
