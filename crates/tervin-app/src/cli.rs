@@ -171,6 +171,13 @@ pub const CONTROL_FD_FLAG: &str = "--control-fd";
 pub const WORD_ROUTE: &str = "route";
 pub const VERB_ROUTE_PREVIEW: &str = "preview";
 pub const VERB_ROUTE_RUN: &str = "run";
+pub const VERB_ROUTE_HISTORY: &str = "history";
+pub const VERB_ROUTE_SHOW: &str = "show";
+pub const VERB_ROUTE_RATE: &str = "rate";
+pub const VERB_ROUTE_DELETE: &str = "delete";
+/// `route history --clear`: delete every recorded route, with `--yes`.
+pub const CLEAR_FLAG: &str = "--clear";
+pub const YES_FLAG: &str = "--yes";
 /// A runtime id the person chose over the rules.
 pub const AGENT_FLAG: &str = "--agent";
 /// A category the rules' `categories` are matched against.
@@ -864,8 +871,8 @@ const ROUTE_FLAGS: &[FlagSpec] = &[
 /// to trust the pick: a preference somebody wrote, never a judgement of which agent is better.
 pub static ROUTE: WordSpec = WordSpec {
     word: WORD_ROUTE,
-    sentence: "say which agent a task goes to and which rule picked it, from agents.toml and a \
-               consented .tervin/routing.toml; a rule is a preference, not a ranking",
+    sentence: "say which agent a task goes to and which rule picked it, from agents.toml; a \
+               rule is a preference, not a ranking",
     verbs: &[
         VerbSpec {
             verb: VERB_ROUTE_PREVIEW,
@@ -886,7 +893,64 @@ pub static ROUTE: WordSpec = WordSpec {
             }],
             sentence: "start the interactive CLI of the chosen agent here, with the task as one \
                        argument and never through a shell; Claude Code and Codex only, and it \
-                       exits with the status of the agent",
+                       exits with the status of the agent and records the route, its exit and \
+                       its signal on the board, with no word of the task",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_HISTORY,
+            flags: &[
+                FlagSpec {
+                    flag: CLEAR_FLAG,
+                    value: "",
+                    required: false,
+                    sentence: "delete every recorded route instead of listing them; asks for \
+                               --yes and deletes nothing without it",
+                    grammar: "",
+                },
+                FlagSpec {
+                    flag: YES_FLAG,
+                    value: "",
+                    required: false,
+                    sentence: "confirm --clear",
+                    grammar: "",
+                },
+            ],
+            operands: &[],
+            sentence: "list the recorded routes, newest first: which rule, which agent, where, \
+                       how each ended and its rating",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_SHOW,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<id>",
+                required: true,
+            }],
+            sentence: "print one recorded route",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_RATE,
+            flags: &[],
+            operands: &[
+                OperandSpec {
+                    value: "<id>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<good|wrong-agent|failed>",
+                    required: true,
+                },
+            ],
+            sentence: "rate a recorded route; a rating changes that row and no rule",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_DELETE,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<id>",
+                required: true,
+            }],
+            sentence: "delete one recorded route",
         },
     ],
 };

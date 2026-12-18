@@ -1131,6 +1131,11 @@ export const STRINGS = {
   "thread.interrupt.why":
     "Stop the turn in flight. The session stays open and can be given another prompt.",
   "thread.interrupt.failed": "The turn was not interrupted, so it is still running: {reason}",
+  "thread.route.line": "Route: {rule} · {runtime} · profile {profile}",
+  "thread.route.good": "Good",
+  "thread.route.wrongAgent": "Wrong agent",
+  "thread.route.failed": "Failed",
+  "thread.route.rateFailed": "The rating was not saved: {reason}",
   "thread.none": "No Thread running",
   "thread.timeline.label": "Thread timeline",
   "thread.perms.tervin": "Tervin Rules gate this Thread",

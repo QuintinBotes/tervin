@@ -89,3 +89,9 @@ version = 13
 file = "v13.sqlite3"
 commit = "feat-forge-023"
 reason = "v12.sqlite3 opened by feat-forge-023's own Store (the first tree stamping 13: the spec_criterion step), then one criterion linked to C1 saved on the first Task through Store::set_criteria; checkpointed, WAL as v12."
+
+[[fixture]]
+version = 14
+file = "v14.sqlite3"
+commit = "feat-routing-002"
+reason = "v13.sqlite3 opened by feat-routing-002's own Store (the first tree stamping 14: the routes step), then one rated window route on the first Task saved through Store::record_route; checkpointed, WAL as v13."

@@ -7728,6 +7728,33 @@ pub fn attempt_launch<T>(
                     problems.push(e);
                 }
             }
+            // Once the agent exists, so a start that failed leaves no row (spec 002 US4). A
+            // record is evidence for the person and decides nothing, so losing one is logged
+            // rather than told as a launch that half failed.
+            if let Some(route) = &view.route {
+                let row = tervin_work::RouteRecord {
+                    id: tervin_work::mint_id("route"),
+                    project_root: prepared.task.project_root.clone(),
+                    source: tervin_work::RouteSource::Window,
+                    thread_id: Some(prepared.thread_id.to_string()),
+                    task_id: Some(prepared.task.id.clone()),
+                    runtime_id: route.runtime_id.clone(),
+                    profile_id: route.profile_id.clone(),
+                    rule: route.rule.clone(),
+                    overridden_rule: route.overridden_rule.clone(),
+                    cwd: run.cwd.clone(),
+                    dirty_at_start: None,
+                    started_at: run.started_at,
+                    ended_at: None,
+                    exit_code: None,
+                    signal: None,
+                    rating: None,
+                    rated_at: None,
+                };
+                if let Err(e) = board.record_route(&row) {
+                    tracing::warn!(error = %e, "the launch's route was not recorded");
+                }
+            }
             let role = prepared.role.as_ref().map(|role| tervin_core::ThreadRole {
                 id: role.id.clone(),
                 name: role.name.clone(),
@@ -7797,6 +7824,50 @@ pub fn attempt_launch<T>(
             Err(CommandError::new(&code, message))
         }
     }
+}
+
+/// Rate the route `thread_id` was launched on (spec 002 B4): that row's rating and when, and
+/// nothing else. No code path reads a rating to change a rule.
+pub fn rate_route(
+    board: &Board,
+    thread_id: &str,
+    rating: tervin_work::RouteRating,
+) -> Result<tervin_work::RouteRecord> {
+    board
+        .rate_thread_route(thread_id, rating)
+        .map_err(|e| match e {
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_route",
+                "This Thread was not launched on a recorded route, so there is nothing to rate.",
+            ),
+            e => CommandError::new("board_unwritable", e),
+        })
+}
+
+#[tauri::command]
+pub async fn route_rate(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    rating: tervin_work::RouteRating,
+) -> Result<tervin_work::RouteRecord> {
+    let state = state.inner().clone();
+    blocking(move || rate_route(&state.work, &thread_id, rating)).await
+}
+
+/// The route `thread_id` was launched on, or `None` where none was recorded (spec 002 B5).
+#[tauri::command]
+pub async fn route_show(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+) -> Result<Option<tervin_work::RouteRecord>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .work
+            .thread_route(&thread_id)
+            .map_err(|e| CommandError::new("board_unreadable", e))
+    })
+    .await
 }
 
 #[tauri::command]

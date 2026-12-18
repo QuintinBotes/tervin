@@ -5006,3 +5006,97 @@ fn a_launch_whose_routing_file_changed_after_the_preview_starts_nothing() {
     .unwrap();
     assert!(started);
 }
+
+// Spec 002 US4: a launch the window routed is one route row, with no exit (N2) and no text.
+
+#[test]
+fn a_launch_from_the_modal_writes_one_route_row_with_source_window() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        vec![routing_rule("debugging", &["failing"], "codex")],
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    assert!(
+        f.board.routes().unwrap().is_empty(),
+        "a preview recorded a route"
+    );
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| Ok(()),
+    )
+    .unwrap();
+    let routes = f.board.routes().unwrap();
+    assert_eq!(routes.len(), 1);
+    let row = &routes[0];
+    assert_eq!(row.source, tervin_work::RouteSource::Window);
+    assert_eq!(row.thread_id.as_deref(), Some(prepared.thread_id.as_str()));
+    assert_eq!(row.task_id.as_ref(), Some(&prepared.view.task_id));
+    assert_eq!(row.runtime_id, "codex");
+    assert_eq!(row.profile_id, "codex-home");
+    assert_eq!(row.rule, "rule:debugging");
+    // A Thread's ending is not a process exit: a window row never records one (N2).
+    assert_eq!(
+        (row.ended_at, row.exit_code, row.signal),
+        (None, None, None)
+    );
+    assert_eq!(row.dirty_at_start, None);
+    assert_eq!(
+        f.board
+            .thread_route(prepared.thread_id.as_str())
+            .unwrap()
+            .as_ref(),
+        Some(row)
+    );
+    let rated = tervin_app::work::rate_route(
+        &f.board,
+        prepared.thread_id.as_str(),
+        tervin_work::RouteRating::Good,
+    )
+    .unwrap();
+    assert_eq!(rated.rating, Some(tervin_work::RouteRating::Good));
+}
+
+#[test]
+fn a_launch_that_fails_to_start_writes_no_route_row() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = routed_preview(
+        &f,
+        &routing_profiles("/bin/sh"),
+        "Fix the failing auth tests",
+        Vec::new(),
+        Some("claude"),
+        None,
+    )
+    .unwrap();
+    let _ = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            Err(tervin_app::commands::CommandError {
+                code: "spawn".into(),
+                message: "no".into(),
+            })
+        },
+    );
+    assert!(f.board.routes().unwrap().is_empty());
+}

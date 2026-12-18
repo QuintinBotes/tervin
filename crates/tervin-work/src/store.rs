@@ -24,12 +24,12 @@ use crate::board_rules::{
 use crate::model::{
     mint_id, note_text, Criterion, DeadlineKind, Delivery, GateAnswer, GateRequest, GateWaits,
     Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor, NoteDecision, NoteState,
-    ProjectGate, Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest,
-    TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
+    ProjectGate, Role, RoleGlyph, RouteRating, RouteRecord, Spec, SpecQuestion, Task, TaskGate,
+    TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
@@ -38,11 +38,11 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Thirteen since spec 023's `task_criteria.spec_criterion` (twelve was spec 015's
-/// `integrations` and `notifications`, eleven spec 001's `task_issues`), and it is its own number rather than a continuation of
-/// `block-engine`'s: this is a different file with a version of its own, and borrowing
-/// that crate's number would make two unrelated schemas move together for the rest of
-/// the product's life.
+/// Fourteen since spec 002's `routes` (thirteen was spec 023's `task_criteria.spec_criterion`,
+/// twelve spec 015's `integrations` and `notifications`, eleven spec 001's `task_issues`), and it
+/// is its own number rather than a continuation of `block-engine`'s: this is a different file
+/// with a version of its own, and borrowing that crate's number would make two unrelated
+/// schemas move together for the rest of the product's life.
 ///
 /// **Why there is a 4 when 3 never shipped: a version number written by any commit
 /// anyone could have run is spent.** Step 3 was revised in place once, on the argument
@@ -56,7 +56,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 /// What one numbered step does.
 ///
@@ -251,6 +251,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (11, Upgrade::Shaped(task_issues_step)),
     (12, Upgrade::Shaped(connect_step)),
     (13, Upgrade::Shaped(spec_criterion_step)),
+    (14, Upgrade::Shaped(routes_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -454,6 +455,37 @@ fn task_issues_step(conn: &Connection) -> Result<()> {
             url     TEXT NOT NULL,
             closed  INTEGER NOT NULL
         );
+        "#,
+    )?;
+    Ok(())
+}
+
+/// A launch still happened if its Task is deleted. A Thread names just one launch to
+/// rate, while any number of shell launches can have no Thread at all.
+fn routes_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS routes (
+            id              TEXT PRIMARY KEY,
+            project_root    TEXT NOT NULL,
+            source          TEXT NOT NULL,
+            thread_id       TEXT,
+            task_id         TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+            runtime_id      TEXT NOT NULL,
+            profile_id      TEXT NOT NULL,
+            rule            TEXT NOT NULL,
+            overridden_rule TEXT,
+            cwd             TEXT NOT NULL,
+            dirty_at_start  INTEGER,
+            started_at      TEXT NOT NULL,
+            ended_at        TEXT,
+            exit_code       INTEGER,
+            signal          INTEGER,
+            rating          TEXT,
+            rated_at        TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS routes_thread ON routes(thread_id) WHERE thread_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS routes_started ON routes(started_at);
         "#,
     )?;
     Ok(())
@@ -826,6 +858,31 @@ impl Store {
         })
     }
 
+    /// `tervin route` runs beside the app, which owns board creation and migration.
+    /// Switching the journal mode rewrites the header and survives a rollback of the
+    /// write that follows. A rating that matches nothing must leave a board restored
+    /// in rollback-journal mode exactly as it was.
+    pub fn open_current(path: &Path) -> Result<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        let found = Self::refuse_a_future_schema(&conn, Some(path))
+            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        if found < SCHEMA_VERSION {
+            return Err(WorkError::Invalid(format!(
+                "This board records schema version {found} and this build reads version \
+                 {SCHEMA_VERSION}. Please open Tervin once to bring the board to this version."
+            )));
+        }
+        Self::configure_connection(&conn)?;
+        Ok(Self {
+            conn: parking_lot::Mutex::new(conn),
+        })
+    }
+
     /// An ephemeral database.
     ///
     /// Used by callers that need a board with no file behind it. The tests in this
@@ -846,15 +903,17 @@ impl Store {
         Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
     }
 
-    /// Stop before touching a database a newer build wrote.
+    /// Stop before touching a database a newer build wrote, and hand back the stamp read, so
+    /// an opener decides from that one read rather than a second one another process could
+    /// have moved.
     ///
     /// `path` is `None` only for an in-memory database, which the process that opens it
     /// creates empty and so cannot reach this. The branch exists anyway, because a guard
     /// that one caller skips is not a guard.
-    fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
+    fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<i64> {
         let found = Self::schema_version(conn)?;
         if found <= SCHEMA_VERSION {
-            return Ok(());
+            return Ok(found);
         }
         let message = match path {
             Some(path) => format!(
@@ -923,6 +982,10 @@ impl Store {
                 "SQLite declined WAL, so reads and writes of this database wait for each other"
             );
         }
+        Self::configure_connection(conn)
+    }
+
+    fn configure_connection(conn: &Connection) -> Result<()> {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // Load-bearing here rather than merely tidy: every `ON DELETE CASCADE` below is
         // a promise that a Task's criteria and transitions go with it, and SQLite
@@ -1288,6 +1351,7 @@ impl Store {
         Self::factory_tables(&tx)?;
         memory_notes_step(&tx)?;
         task_issues_step(&tx)?;
+        routes_step(&tx)?;
         connect_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
@@ -3900,6 +3964,147 @@ impl Store {
         .transpose()
     }
 
+    // ----------------------------------------------------------------- routes
+
+    /// A Task can disappear between the launch and this write. Looking it up in the
+    /// insert leaves the same record as a deletion a moment later would.
+    pub fn record_route(&self, route: &RouteRecord) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO routes
+                (id, project_root, source, thread_id, task_id, runtime_id, profile_id, rule,
+                 overridden_rule, cwd, dirty_at_start, started_at, ended_at, exit_code, signal,
+                 rating, rated_at)
+             VALUES (?1, ?2, ?3, ?4, (SELECT id FROM tasks WHERE id = ?5), ?6, ?7, ?8,
+                     ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            params![
+                route.id,
+                route.project_root,
+                wire(route.source)?,
+                route.thread_id,
+                route.task_id.as_ref().map(TaskId::as_str),
+                route.runtime_id,
+                route.profile_id,
+                route.rule,
+                route.overridden_rule,
+                route.cwd,
+                route.dirty_at_start,
+                rfc3339(&route.started_at),
+                route.ended_at.as_ref().map(rfc3339),
+                route.exit_code,
+                route.signal,
+                route.rating.map(wire).transpose()?,
+                route.rated_at.as_ref().map(rfc3339),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Only the shell waits on the child. By the time it exits, a person may have
+    /// rated the launch or deleted it, and its exit must undo neither decision.
+    pub fn finish_route(
+        &self,
+        id: &str,
+        ended_at: Timestamp,
+        exit_code: Option<i32>,
+        signal: Option<i32>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE routes SET ended_at = ?2, exit_code = ?3, signal = ?4 WHERE id = ?1",
+            params![id, rfc3339(&ended_at), exit_code, signal],
+        )?;
+        if changed == 0 {
+            return Err(route_not_found(id));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A person can change their mind about a launch. The time belongs to the
+    /// rating they kept, even when they gave it from a different process.
+    pub fn rate_route(&self, id: &str, rating: RouteRating) -> Result<RouteRecord> {
+        self.rate_route_by(
+            "UPDATE routes SET rating = ?2, rated_at = ?3 WHERE id = ?1 RETURNING *",
+            id,
+            rating,
+        )
+    }
+
+    /// A window knows its Thread, and only the launch that opened it can take its rating.
+    pub fn rate_thread_route(&self, thread_id: &str, rating: RouteRating) -> Result<RouteRecord> {
+        self.rate_route_by(
+            "UPDATE routes SET rating = ?2, rated_at = ?3 WHERE thread_id = ?1 RETURNING *",
+            thread_id,
+            rating,
+        )
+    }
+
+    /// `RETURNING` gives the caller its own rating even if another writer replaces it
+    /// as soon as the lock is released.
+    fn rate_route_by(&self, sql: &str, id: &str, rating: RouteRating) -> Result<RouteRecord> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let route = query_route(
+            &tx,
+            sql,
+            params![id, wire(rating)?, rfc3339(&tervin_core::now())],
+        )?
+        .ok_or_else(|| route_not_found(id))?;
+        tx.commit()?;
+        Ok(route)
+    }
+
+    /// Forgetting one launch must leave the Task and its other launches alone.
+    pub fn delete_route(&self, id: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        if tx.execute("DELETE FROM routes WHERE id = ?1", [id])? == 0 {
+            return Err(route_not_found(id));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The count a person sees must cover exactly the launches the clear removed,
+    /// including any recorded by another process before it took the lock.
+    pub fn clear_routes(&self) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let deleted = tx.execute("DELETE FROM routes", [])?;
+        tx.commit()?;
+        Ok(deleted)
+    }
+
+    /// A shell launch has no Thread, so its id is the only way back to its decision.
+    pub fn route(&self, id: &str) -> Result<Option<RouteRecord>> {
+        query_route(
+            &self.conn.lock(),
+            "SELECT * FROM routes WHERE id = ?1",
+            [id],
+        )
+    }
+
+    /// A Thread can outlive its route history, and some Threads predate routing.
+    pub fn thread_route(&self, thread_id: &str) -> Result<Option<RouteRecord>> {
+        query_route(
+            &self.conn.lock(),
+            "SELECT * FROM routes WHERE thread_id = ?1",
+            [thread_id],
+        )
+    }
+
+    /// A late exit or a change of rating must leave a launch in its place in history.
+    pub fn routes(&self) -> Result<Vec<RouteRecord>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT * FROM routes ORDER BY started_at DESC, rowid DESC")?;
+        let rows = stmt.query_and_then([], route_from_row)?;
+        rows.collect()
+    }
+
     // ----------------------------------------------------------------- gates
 
     /// File a new gate request.
@@ -4787,6 +4992,7 @@ fn writing(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
 /// this build's meaning of its words is read under this check too (plan.md A1, item 4).
 fn refuse_a_later_stamp(conn: &Connection) -> Result<()> {
     Store::refuse_a_future_schema(conn, conn.path().filter(|p| !p.is_empty()).map(Path::new))
+        .map(|_| ())
 }
 
 /// The `tools` a Role written before the column holds, which is every kind, as the
@@ -4834,9 +5040,9 @@ fn insert_note(conn: &Connection, note: &MemoryNote) -> Result<()> {
 /// The word serde gives a closed enum, which is the word the column stores.
 ///
 /// One conversion rather than a `match` per enum in this file. Every enum reaching it is
-/// `#[serde(rename_all = "snake_case")]` over unit variants, so the value is always a
-/// JSON string; anything else is a variant that grew a field and is reported rather than
-/// stored as `{"kind":...}`, which would read back as nothing at all.
+/// serde-renamed over unit variants (`snake_case`, or `kebab-case` for a route's rating), so
+/// the value is always a JSON string; anything else is a variant that grew a field and is
+/// reported rather than stored as `{"kind":...}`, which would read back as nothing at all.
 fn wire<T: serde::Serialize>(value: T) -> Result<String> {
     match serde_json::to_value(value)? {
         serde_json::Value::String(word) => Ok(word),
@@ -5334,6 +5540,56 @@ fn verdict_from_row(row: &Row<'_>) -> Result<VerdictRecord> {
             &id,
             &row.get::<_, String>("created_at")?,
         )?,
+        id,
+    })
+}
+
+fn route_not_found(id: &str) -> WorkError {
+    WorkError::NotFound {
+        kind: "route",
+        id: id.to_string(),
+    }
+}
+
+fn query_route(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> Result<Option<RouteRecord>> {
+    conn.query_row(sql, params, |row| Ok(route_from_row(row)))
+        .optional()?
+        .transpose()
+}
+
+fn route_from_row(row: &Row<'_>) -> Result<RouteRecord> {
+    let id: String = row.get("id")?;
+    Ok(RouteRecord {
+        project_root: row.get("project_root")?,
+        source: unwire("routes", "source", &id, &row.get::<_, String>("source")?)?,
+        thread_id: row.get("thread_id")?,
+        task_id: row
+            .get::<_, Option<String>>("task_id")?
+            .map(TaskId::from_external),
+        runtime_id: row.get("runtime_id")?,
+        profile_id: row.get("profile_id")?,
+        rule: row.get("rule")?,
+        overridden_rule: row.get("overridden_rule")?,
+        cwd: row.get("cwd")?,
+        dirty_at_start: row.get("dirty_at_start")?,
+        started_at: parse_ts(
+            "routes",
+            "started_at",
+            &id,
+            &row.get::<_, String>("started_at")?,
+        )?,
+        ended_at: parse_ts_opt("routes", "ended_at", &id, row.get("ended_at")?)?,
+        exit_code: row.get("exit_code")?,
+        signal: row.get("signal")?,
+        rating: row
+            .get::<_, Option<String>>("rating")?
+            .map(|word| unwire("routes", "rating", &id, &word))
+            .transpose()?,
+        rated_at: parse_ts_opt("routes", "rated_at", &id, row.get("rated_at")?)?,
         id,
     })
 }
@@ -8272,9 +8528,8 @@ mod tests {
                 "ALTER TABLE task_criteria DROP COLUMN spec_criterion;
                  INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
                  VALUES ('crit_old', '{}', 'It retries', NULL, NULL);
-                 PRAGMA user_version = {};",
-                task.id.as_str(),
-                SCHEMA_VERSION - 1
+                 PRAGMA user_version = 12;",
+                task.id.as_str()
             ))
             .expect("the shape the step before wrote");
         drop(earlier);
@@ -11282,5 +11537,264 @@ mod migration_lock_tests {
             assert_eq!(marks(&path), ["step"], "round {round}");
             assert_eq!(stamped(&path), SCHEMA_VERSION, "round {round}");
         }
+    }
+}
+
+/// Spec 002 US4: a route, its rating and its end, with no word of the Task in any column.
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use crate::model::{RouteRating, RouteRecord, RouteSource};
+    use tempfile::TempDir;
+
+    fn store() -> (TempDir, Store) {
+        let dir = TempDir::new().expect("a temporary directory");
+        let store = Store::open(&dir.path().join("work.sqlite3")).expect("a fresh board");
+        (dir, store)
+    }
+
+    fn a_route(thread: Option<&str>) -> RouteRecord {
+        RouteRecord {
+            id: mint_id("route"),
+            project_root: "/proj".into(),
+            source: if thread.is_some() {
+                RouteSource::Window
+            } else {
+                RouteSource::Shell
+            },
+            thread_id: thread.map(str::to_string),
+            task_id: None,
+            runtime_id: "codex".into(),
+            profile_id: "codex-home".into(),
+            rule: "rule:debugging".into(),
+            overridden_rule: None,
+            cwd: "/proj".into(),
+            dirty_at_start: None,
+            started_at: tervin_core::now(),
+            ended_at: None,
+            exit_code: None,
+            signal: None,
+            rating: None,
+            rated_at: None,
+        }
+    }
+
+    #[test]
+    fn a_board_file_at_the_previous_schema_upgrades_and_keeps_every_row() {
+        let (dir, store) = store();
+        let task = Task {
+            id: TaskId::new(),
+            project_root: "/proj".into(),
+            spec_id: None,
+            key: "T-1".into(),
+            title: "Port allocation".into(),
+            body: String::new(),
+            status: TaskStatus::Ready,
+            role_id: None,
+            execution_mode: tervin_core::ExecutionMode::SingleAgent,
+            isolation: tervin_core::Isolation::Worktree,
+            branch: None,
+            worktree: None,
+            port: None,
+            thread_id: None,
+            created_at: tervin_core::now(),
+            updated_at: tervin_core::now(),
+            archived_at: None,
+        };
+        store
+            .create_task(&task, &crate::MoveActor::Person)
+            .expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch(&format!(
+                "DROP TABLE routes; PRAGMA user_version = {};",
+                SCHEMA_VERSION - 1
+            ))
+            .expect("the shape the previous schema wrote");
+        drop(earlier);
+        let store = Store::open(&path).expect("the upgrade");
+        assert!(store.task(&task.id).expect("a read").is_some());
+        assert!(store.routes().expect("a read").is_empty());
+        let route = a_route(Some("thread-1"));
+        store.record_route(&route).expect("recorded");
+        assert_eq!(store.routes().expect("a read"), [route]);
+    }
+
+    #[test]
+    fn the_routes_table_has_no_column_for_task_or_prompt_text() {
+        let (_dir, store) = store();
+        let conn = store.conn.lock();
+        let mut stmt = conn
+            .prepare("SELECT name FROM pragma_table_info('routes') ORDER BY cid")
+            .expect("the columns");
+        let columns: Vec<String> = stmt
+            .query_map([], |row| row.get(0))
+            .expect("read")
+            .collect::<std::result::Result<_, _>>()
+            .expect("read");
+        assert_eq!(
+            columns,
+            [
+                "id",
+                "project_root",
+                "source",
+                "thread_id",
+                "task_id",
+                "runtime_id",
+                "profile_id",
+                "rule",
+                "overridden_rule",
+                "cwd",
+                "dirty_at_start",
+                "started_at",
+                "ended_at",
+                "exit_code",
+                "signal",
+                "rating",
+                "rated_at",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rating_changes_its_own_row_and_nothing_else() {
+        let (_dir, store) = store();
+        let one = a_route(Some("thread-1"));
+        let two = a_route(Some("thread-2"));
+        store.record_route(&one).expect("recorded");
+        store.record_route(&two).expect("recorded");
+        let rated = store
+            .rate_thread_route("thread-1", RouteRating::WrongAgent)
+            .expect("rated");
+        assert_eq!(rated.rating, Some(RouteRating::WrongAgent));
+        assert!(rated.rated_at.is_some());
+        assert_eq!(
+            RouteRecord {
+                rating: None,
+                rated_at: None,
+                ..rated.clone()
+            },
+            one
+        );
+        assert_eq!(store.route(&two.id).expect("a read"), Some(two.clone()));
+        // A second rating replaces the first.
+        let again = store.rate_route(&one.id, RouteRating::Good).expect("rated");
+        assert_eq!(again.rating, Some(RouteRating::Good));
+        // A rating of nothing is refused and writes nothing.
+        assert!(store.rate_route("route-none", RouteRating::Good).is_err());
+        assert!(store
+            .rate_thread_route("thread-none", RouteRating::Good)
+            .is_err());
+        assert_eq!(store.routes().expect("a read").len(), 2);
+    }
+
+    #[test]
+    fn deleting_one_route_leaves_the_others() {
+        let (_dir, store) = store();
+        let one = a_route(None);
+        let two = a_route(None);
+        store.record_route(&one).expect("recorded");
+        store.record_route(&two).expect("recorded");
+        store.delete_route(&one.id).expect("deleted");
+        assert_eq!(store.routes().expect("a read"), std::slice::from_ref(&two));
+        assert!(store.delete_route(&one.id).is_err(), "deleted twice");
+        assert_eq!(store.clear_routes().expect("cleared"), 1);
+        assert!(store.routes().expect("a read").is_empty());
+    }
+
+    #[test]
+    fn a_shell_route_is_finished_with_its_exit_and_signal_and_one_thread_holds_one_row() {
+        let (_dir, store) = store();
+        let shell = a_route(None);
+        store.record_route(&shell).expect("recorded");
+        let ended = tervin_core::now();
+        store
+            .finish_route(&shell.id, ended, None, Some(2))
+            .expect("finished");
+        let read = store.route(&shell.id).expect("a read").expect("the row");
+        assert_eq!(read.ended_at, Some(ended));
+        assert_eq!(read.signal, Some(2));
+        assert_eq!(read.exit_code, None);
+        assert!(store
+            .finish_route("route-none", ended, Some(0), None)
+            .is_err());
+        let window = a_route(Some("thread-1"));
+        store.record_route(&window).expect("recorded");
+        assert!(
+            store.record_route(&a_route(Some("thread-1"))).is_err(),
+            "a second row for one Thread"
+        );
+        assert_eq!(
+            store.thread_route("thread-1").expect("a read"),
+            Some(window)
+        );
+    }
+
+    #[test]
+    fn a_route_names_a_deleted_task_as_none_rather_than_failing() {
+        let (_dir, store) = store();
+        let mut route = a_route(None);
+        route.task_id = Some(TaskId::new());
+        store.record_route(&route).expect("recorded");
+        assert_eq!(
+            store
+                .route(&route.id)
+                .expect("a read")
+                .expect("the row")
+                .task_id,
+            None
+        );
+    }
+
+    #[test]
+    fn open_current_creates_no_file_and_refuses_another_stamp_untouched() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        assert!(Store::open_current(&path).is_err());
+        assert!(!path.exists(), "an absent board was created");
+
+        drop(Store::open(&path).expect("a fresh board"));
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch(&format!("PRAGMA user_version = {};", SCHEMA_VERSION - 1))
+            .expect("an older stamp");
+        drop(earlier);
+        let refused = Store::open_current(&path).err().expect("an older board");
+        assert!(
+            refused.to_string().contains("open Tervin once"),
+            "{refused}"
+        );
+        let stamp: i64 = Connection::open(&path)
+            .expect("the board")
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("the stamp");
+        assert_eq!(stamp, SCHEMA_VERSION - 1, "the board was migrated");
+    }
+
+    #[test]
+    fn open_current_leaves_a_rollback_journal_board_in_its_mode_when_a_rating_matches_nothing() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let restored = Connection::open(&path).expect("the board");
+        let mode: String = restored
+            .pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))
+            .expect("rollback journal");
+        assert_eq!(mode, "delete");
+        drop(restored);
+
+        let store = Store::open_current(&path).expect("a current board");
+        assert!(store.rate_route("route-none", RouteRating::Good).is_err());
+        drop(store);
+        let mode: String = Connection::open(&path)
+            .expect("the board")
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .expect("the mode");
+        assert_eq!(
+            mode, "delete",
+            "the CLI's open switched the board's journal"
+        );
     }
 }

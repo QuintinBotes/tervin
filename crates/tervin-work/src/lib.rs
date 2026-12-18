@@ -59,8 +59,9 @@ pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
     mint_id, note_text, Criterion, DeadlineKind, Delivery, GateAnswer, GateRequest, GateResult,
     GateWaits, Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor, NoteDecision,
-    NoteState, ProjectGate, PullRequestState, Role, Spec, SpecQuestion, Task, TaskGate, TaskIssue,
-    TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord, MAX_NOTE_BYTES, MOST_PROPOSED,
+    NoteState, ProjectGate, PullRequestState, Role, RouteRating, RouteRecord, RouteSource, Spec,
+    SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts,
+    VerdictRecord, MAX_NOTE_BYTES, MOST_PROPOSED,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,

@@ -1500,6 +1500,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_list,
             work::launch_preview,
             work::task_launch,
+            work::route_rate,
+            work::route_show,
             work::isolation_probe,
             work::isolation_defaults_save,
             work::project_gates_list,

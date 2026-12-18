@@ -7782,6 +7782,37 @@ export interface LaunchPreview {
   route: RouteDecision | null;
 }
 
+/** Mirrors `tervin_work::RouteRecord`: one launch a route decided, with no word of the Task. */
+export interface RouteRecord {
+  id: string;
+  project_root: string;
+  source: "window" | "shell";
+  thread_id: string | null;
+  task_id: string | null;
+  runtime_id: string;
+  profile_id: string;
+  /** `default`, `explicit`, `rule:<id>` or `repository rule:<id>`. */
+  rule: string;
+  overridden_rule: string | null;
+  cwd: string;
+  dirty_at_start: number | null;
+  started_at: string;
+  /** Never set for a window launch: a Thread's ending is not a process exit. */
+  ended_at: string | null;
+  exit_code: number | null;
+  signal: number | null;
+  rating: RouteRating | null;
+  rated_at: string | null;
+}
+
+export type RouteRating = "good" | "wrong-agent" | "failed";
+
+/** The route a launched Thread was given, or null where none was recorded (spec 002). */
+export const routeShow = (threadId: string) => invoke<RouteRecord | null>("route_show", { threadId });
+/** Rate it. A rating changes its own row and no rule. */
+export const routeRate = (threadId: string, rating: RouteRating) =>
+  invoke<RouteRecord>("route_rate", { threadId, rating });
+
 /** Mirrors `agent_runtime::routing::RouteDecision`. */
 export interface RouteDecision {
   runtime_id: string;

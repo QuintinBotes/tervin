@@ -5,10 +5,13 @@
 //! `Located` answers. `preview` prints it and starts nothing; `run` starts the chosen CLI in this
 //! directory with this terminal, the task as one argv element and never through a shell.
 //!
-//! What it does not do, and why (spec 002, plan.md "After round 3"): it reads no
-//! `.tervin/routing.toml` and writes no route row. Both were reviewed three times and are
-//! deferred with their open findings, so a repository's file decides nothing here and nothing
-//! here is a history.
+//! It reads no `.tervin/routing.toml`: a repository's rules decide only under the consent the
+//! window keeps, so a file a clone brought decides nothing here.
+//!
+//! `run` records the route on the board as a `routes` row, with no word of the task, and its
+//! end; `history`, `show`, `rate` and `delete` read and write those rows. Each opens the board
+//! with `Store::open_current`, which creates, migrates and re-journals nothing: the board is the
+//! app's to make and upgrade, and a shell that finds none says so (`run` still starts the agent).
 //!
 //! A process `run` starts in a Tervin pane is a bare agent there: observed, not gated, as any
 //! agent started by hand in a pane is (`pane_agents`).
@@ -18,6 +21,7 @@ use agent_runtime::routing::{self, Candidate, Explicit, RouteDecision, RouteInpu
 use agent_runtime::{AgentProfile, ProfileConfig};
 use std::path::PathBuf;
 use tervin_core::binaries::{self, Located};
+use tervin_work::{RouteRating, RouteRecord, RouteSource, Store};
 
 /// Each profile id's first profile, in file order: the one every lookup by id resolves, so a
 /// route can never name an id that launches a different profile.
@@ -72,6 +76,9 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     let Some((verb, rest)) = rest.split_first() else {
         return usage();
     };
+    if let Some(code) = records(verb, rest) {
+        return Some(code);
+    }
     let start = verb == cli::VERB_ROUTE_RUN;
     if !start && verb != cli::VERB_ROUTE_PREVIEW {
         return usage();
@@ -274,6 +281,11 @@ fn launch(asked: &Asked, decided: &Decided) -> i32 {
             command.env(key, value);
         }
     }
+    // Opened before the agent owns the terminal, so a board that cannot be opened is said
+    // with the route rather than over the agent's own screen.
+    let board = board()
+        .map_err(|e| eprintln!("tervin route: the route was not recorded: {e}"))
+        .ok();
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -287,15 +299,219 @@ fn launch(asked: &Asked, decided: &Decided) -> i32 {
     // Ignored only once the child exists: an ignored signal survives `exec`, so setting it
     // before the spawn would leave the agent deaf to its own Ctrl-C.
     let previous = ignore_interrupts();
+    // After the spawn, so a start that failed leaves no row; said before the agent owns the
+    // terminal when it cannot be written, and the agent runs either way.
+    let recorded = board.and_then(|store| record(store, decided));
     let status = child.wait();
     restore_interrupts(previous);
     match status {
-        Ok(status) => exit_of(status),
+        Ok(status) => {
+            if let Some((store, id)) = recorded {
+                use std::os::unix::process::ExitStatusExt;
+                if let Err(e) =
+                    store.finish_route(&id, tervin_core::now(), status.code(), status.signal())
+                {
+                    eprintln!("tervin route: the route's exit could not be saved: {e}");
+                }
+            }
+            exit_of(status)
+        }
         Err(e) => {
             eprintln!("tervin route: the agent could not be waited for: {e}");
             cli::EXIT_FAILED
         }
     }
+}
+
+/// The board as the app left it, or the sentence saying why not.
+fn board() -> Result<Store, String> {
+    Store::open_current(&tervin_core::paths::board_db()).map_err(|e| e.to_string())
+}
+
+/// Write the route `run` just started as a `shell` row, with which rule and which agent and
+/// none of the task's words.
+fn record(store: Store, decided: &Decided) -> Option<(Store, String)> {
+    let d = &decided.decision;
+    let git = git_service::GitService::new();
+    let root = git
+        .repo_root(&decided.cwd)
+        .unwrap_or_else(|| decided.cwd.clone());
+    let row = RouteRecord {
+        id: tervin_work::mint_id("route"),
+        project_root: crate::work::project_key(&root),
+        source: RouteSource::Shell,
+        thread_id: None,
+        task_id: None,
+        runtime_id: d.runtime_id.clone(),
+        profile_id: d.profile_id.clone(),
+        rule: d.rule.clone(),
+        overridden_rule: d.overridden_rule.clone(),
+        cwd: decided.cwd.display().to_string(),
+        dirty_at_start: decided.dirty.and_then(|n| i64::try_from(n).ok()),
+        started_at: tervin_core::now(),
+        ended_at: None,
+        exit_code: None,
+        signal: None,
+        rating: None,
+        rated_at: None,
+    };
+    match store.record_route(&row) {
+        Ok(()) => Some((store, row.id)),
+        Err(e) => {
+            eprintln!("tervin route: the route was not recorded: {e}");
+            None
+        }
+    }
+}
+
+/// `history`, `show`, `rate` and `delete`; `None` for a verb that is none of them.
+fn records(verb: &str, rest: &[String]) -> Option<i32> {
+    let usage = || {
+        eprint!("{}", cli::word_usage(&cli::ROUTE));
+        cli::EXIT_USAGE
+    };
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let asked = match (verb, words.as_slice()) {
+        (cli::VERB_ROUTE_HISTORY, []) => Records::List,
+        (cli::VERB_ROUTE_HISTORY, [cli::CLEAR_FLAG]) => Records::Clear { yes: false },
+        (cli::VERB_ROUTE_HISTORY, [cli::CLEAR_FLAG, cli::YES_FLAG])
+        | (cli::VERB_ROUTE_HISTORY, [cli::YES_FLAG, cli::CLEAR_FLAG]) => {
+            Records::Clear { yes: true }
+        }
+        (cli::VERB_ROUTE_SHOW, [id]) => Records::Show(id),
+        (cli::VERB_ROUTE_DELETE, [id]) => Records::Delete(id),
+        (cli::VERB_ROUTE_RATE, [id, rating]) => {
+            match serde_json::from_value::<RouteRating>(serde_json::Value::from(*rating)) {
+                Ok(rating) => Records::Rate(id, rating),
+                Err(_) => {
+                    eprintln!(
+                        "tervin route: {rating:?} is not a rating: good, wrong-agent or failed."
+                    );
+                    return Some(usage());
+                }
+            }
+        }
+        (
+            cli::VERB_ROUTE_HISTORY
+            | cli::VERB_ROUTE_SHOW
+            | cli::VERB_ROUTE_RATE
+            | cli::VERB_ROUTE_DELETE,
+            _,
+        ) => return Some(usage()),
+        _ => return None,
+    };
+    let store = match board() {
+        Ok(store) => store,
+        Err(e) => {
+            eprintln!("tervin route: {e}");
+            return Some(cli::EXIT_FAILED);
+        }
+    };
+    let done = match asked {
+        Records::List => store.routes().map(|rows| {
+            for row in rows {
+                println!("{}", line(&row));
+            }
+        }),
+        Records::Show(id) => store.route(id).and_then(|row| {
+            let row = row.ok_or_else(|| tervin_work::WorkError::NotFound {
+                kind: "route",
+                id: id.to_string(),
+            })?;
+            show(&row);
+            Ok(())
+        }),
+        Records::Rate(id, rating) => store.rate_route(id, rating).map(|_| ()),
+        Records::Delete(id) => store.delete_route(id),
+        Records::Clear { yes: false } => {
+            let count = store.routes().map(|rows| rows.len()).unwrap_or(0);
+            eprintln!(
+                "tervin route: this deletes all {count} recorded routes. Nothing was deleted; \
+                 run `tervin route history --clear --yes` to delete them."
+            );
+            return Some(cli::EXIT_FAILED);
+        }
+        Records::Clear { yes: true } => store.clear_routes().map(|n| {
+            println!("{n} recorded routes deleted.");
+        }),
+    };
+    Some(match done {
+        Ok(()) => cli::EXIT_OK,
+        Err(e) => {
+            eprintln!("tervin route: {e}");
+            cli::EXIT_FAILED
+        }
+    })
+}
+
+enum Records<'a> {
+    List,
+    Clear { yes: bool },
+    Show(&'a str),
+    Rate(&'a str, RouteRating),
+    Delete(&'a str),
+}
+
+/// How a route ended, in words: a window launch, whose Thread's end is not a process exit,
+/// and a shell run still going or killed say so rather than showing nothing.
+fn ended(row: &RouteRecord) -> String {
+    match (row.ended_at, row.exit_code, row.signal) {
+        (None, ..) => "exit not observed".into(),
+        (Some(_), _, Some(signal)) => format!("ended by signal {signal}"),
+        (Some(_), Some(code), None) => format!("exit {code}"),
+        (Some(_), None, None) => "ended, status unknown".into(),
+    }
+}
+
+fn rating(row: &RouteRecord) -> &'static str {
+    match row.rating {
+        None => "unrated",
+        Some(RouteRating::Good) => "good",
+        Some(RouteRating::WrongAgent) => "wrong-agent",
+        Some(RouteRating::Failed) => "failed",
+    }
+}
+
+fn source(row: &RouteRecord) -> &'static str {
+    match row.source {
+        RouteSource::Window => "window",
+        RouteSource::Shell => "shell",
+    }
+}
+
+/// One `history` line: tab-separated, so it can be cut.
+fn line(row: &RouteRecord) -> String {
+    format!(
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        row.id,
+        row.started_at.to_rfc3339(),
+        source(row),
+        row.runtime_id,
+        row.rule,
+        row.cwd,
+        ended(row),
+        rating(row)
+    )
+}
+
+fn show(row: &RouteRecord) {
+    println!("route      {}", row.id);
+    println!(
+        "started    {} from the {}",
+        row.started_at.to_rfc3339(),
+        source(row)
+    );
+    println!("agent      {} (profile {})", row.runtime_id, row.profile_id);
+    println!("rule       {}", row.rule);
+    if let Some(overridden) = &row.overridden_rule {
+        println!("set aside  rule {overridden}");
+    }
+    println!("directory  {}", row.cwd);
+    if let Some(dirty) = row.dirty_at_start {
+        println!("changed    {dirty} files at the start");
+    }
+    println!("ended      {}", ended(row));
+    println!("rating     {}", rating(row));
 }
 
 /// The child's own code, or 128 plus the signal that ended it, as a shell reports one.

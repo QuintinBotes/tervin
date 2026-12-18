@@ -72,12 +72,29 @@ Tervin holds the gate it asks, unless a rule or grant of yours already answers. 
 no agent, and is rated as any other command. A profile's
 `permission_mode` is not passed, so the agent runs under its own settings.
 
-What is not built, after three rounds of design review that did not converge
-(`specs/002-agent-routing/plan.md`, "After round 3"):
+Every launch a route decided is recorded on the board, from the launch window or `tervin route
+run`: which rule, which runtime and profile, the directory and when, and never the task's words,
+its prompt or the keyword that matched. A run from a shell also records its exit or the signal that
+ended it; a window launch records no exit, because a Thread's ending is not a process exit. You can
+rate a route good, wrong agent or failed, on its Thread once it has ended or with `tervin route
+rate`; a rating changes that row and nothing else, and no rule ever reads it.
 
-- **A repository's `.tervin/routing.toml` decides nothing from a shell**: its consent is kept in
-  the window, and `tervin route` reads `agents.toml` alone.
-- **No route is recorded**, so there is no history to list or rate, in the window or a shell.
+```sh
+tervin route history                    # the recorded routes, newest first; no task text
+tervin route show <id>                  # one of them
+tervin route rate <id> wrong-agent      # good, wrong-agent or failed
+tervin route delete <id>
+tervin route history --clear --yes      # delete them all; without --yes nothing is deleted
+```
+
+These open the board file Tervin made and change nothing else about it: with no board, or one an
+older or newer Tervin wrote, they say so and stop, and `run` still starts the agent and says the
+route was not recorded.
+
+What is not built: a repository's `.tervin/routing.toml` decides nothing from a shell, because its
+consent is kept in the window, and `tervin route` reads `agents.toml` alone. There is no rules row in
+Settings: rules are written with your editor, and a parse error is reported where every
+`agents.toml` error is.
 
 ## Codex
 
