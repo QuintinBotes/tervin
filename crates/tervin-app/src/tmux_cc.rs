@@ -75,6 +75,9 @@ pub enum CcEvent {
         connection_id: String,
         reason: Option<String>,
         pane_ids: Vec<String>,
+        /// This machine's clock when the stream last carried anything: what a host whose
+        /// connection dropped was last heard at (spec 045), never the host's clock.
+        last_heard_at: chrono::DateTime<chrono::Utc>,
     },
 }
 
@@ -96,8 +99,18 @@ struct Route {
     tmux_pane: String,
 }
 
+/// What an opened pane is painted with besides its screen: tmux's whole history, a line
+/// before it where output went past that history, and a line after it where the replay
+/// ends and the live bytes begin (spec 045, a reconnect to a host).
+#[derive(Debug, Clone, Default)]
+pub struct Replay {
+    pub gap: Option<String>,
+    pub marker: String,
+}
+
 struct Connection {
     control: ControlMode,
+    replay: Mutex<Option<Replay>>,
     /// tmux pane id (`%N`) → binding. An `Arc` of its own so the reader-thread
     /// closures capture the map and not the `Connection` — a closure parked in the
     /// control client's reply queue that held the `Connection` would hold the
@@ -229,6 +242,7 @@ impl TmuxCc {
     ) -> Result<AttachedSession, ControlError> {
         let connection_id = format!("cc_{}", uuid::Uuid::new_v4().simple());
         let panes: Arc<Mutex<HashMap<String, PaneBinding>>> = Arc::new(Mutex::new(HashMap::new()));
+        let heard_at = Arc::new(Mutex::new(chrono::Utc::now()));
 
         // The notification sink captures the pane map and the registries by `Arc`,
         // never the `Connection` — see the field's comment for the cycle that avoids.
@@ -238,115 +252,122 @@ impl TmuxCc {
             let routes = Arc::clone(&self.routes);
             let events = Arc::clone(&events);
             let connection_id = connection_id.clone();
-            Arc::new(move |n: Notification| match n {
-                Notification::Output { pane, bytes } => {
-                    // Bound panes get their bytes; an unbound pane's are covered by
-                    // the capture that opens it. Sent outside no lock a writer needs:
-                    // the guard is dropped before the sink runs.
-                    let sink = lock(&panes)
-                        .get(&pane)
-                        .and_then(|b| b.sink.as_ref().map(Arc::clone));
-                    if let Some(sink) = sink {
-                        sink(&bytes);
+            let heard_at = Arc::clone(&heard_at);
+            Arc::new(move |n: Notification| {
+                if !matches!(n, Notification::Exit { .. }) {
+                    *lock(&heard_at) = chrono::Utc::now();
+                }
+                match n {
+                    Notification::Output { pane, bytes } => {
+                        // Bound panes get their bytes; an unbound pane's are covered by
+                        // the capture that opens it. Sent outside no lock a writer needs:
+                        // the guard is dropped before the sink runs.
+                        let sink = lock(&panes)
+                            .get(&pane)
+                            .and_then(|b| b.sink.as_ref().map(Arc::clone));
+                        if let Some(sink) = sink {
+                            sink(&bytes);
+                        }
                     }
-                }
-                Notification::WindowAdd { window } => {
-                    events(CcEvent::WindowAdd {
-                        connection_id: connection_id.clone(),
-                        window,
-                    });
-                }
-                Notification::WindowClose { window } => {
-                    // The window's panes are gone — tmux watched them end and said
-                    // so — so their bindings and routes go too.
-                    let removed: Vec<String> = {
-                        let mut map = lock(&panes);
-                        let gone: Vec<String> = map
-                            .iter()
-                            .filter(|(_, b)| b.window == window)
-                            .map(|(k, _)| k.clone())
+                    Notification::WindowAdd { window } => {
+                        events(CcEvent::WindowAdd {
+                            connection_id: connection_id.clone(),
+                            window,
+                        });
+                    }
+                    Notification::WindowClose { window } => {
+                        // The window's panes are gone — tmux watched them end and said
+                        // so — so their bindings and routes go too.
+                        let removed: Vec<String> = {
+                            let mut map = lock(&panes);
+                            let gone: Vec<String> = map
+                                .iter()
+                                .filter(|(_, b)| b.window == window)
+                                .map(|(k, _)| k.clone())
+                                .collect();
+                            gone.iter()
+                                .filter_map(|k| map.remove(k))
+                                .map(|b| b.tervin.as_str().to_string())
+                                .collect()
+                        };
+                        {
+                            let mut routes = routes.write().unwrap_or_else(PoisonError::into_inner);
+                            for id in &removed {
+                                routes.remove(id);
+                            }
+                        }
+                        events(CcEvent::WindowClose {
+                            connection_id: connection_id.clone(),
+                            window,
+                            pane_ids: removed,
+                        });
+                    }
+                    Notification::WindowRenamed { window, name } => {
+                        events(CcEvent::WindowRenamed {
+                            connection_id: connection_id.clone(),
+                            window,
+                            name,
+                        });
+                    }
+                    Notification::Exit { reason } => {
+                        // The connection is over. Everything it mapped comes out of the
+                        // registries first, so a write racing this hears "no such pane"
+                        // rather than reaching a closed pipe.
+                        let pane_ids: Vec<String> = lock(&panes)
+                            .drain()
+                            .map(|(_, b)| b.tervin.as_str().to_string())
                             .collect();
-                        gone.iter()
-                            .filter_map(|k| map.remove(k))
-                            .map(|b| b.tervin.as_str().to_string())
-                            .collect()
-                    };
-                    {
-                        let mut routes = routes.write().unwrap_or_else(PoisonError::into_inner);
-                        for id in &removed {
-                            routes.remove(id);
+                        {
+                            let mut routes = routes.write().unwrap_or_else(PoisonError::into_inner);
+                            for id in &pane_ids {
+                                routes.remove(id);
+                            }
                         }
+                        lock(&connections).remove(&connection_id);
+                        events(CcEvent::Ended {
+                            connection_id: connection_id.clone(),
+                            reason,
+                            pane_ids,
+                            last_heard_at: *lock(&heard_at),
+                        });
                     }
-                    events(CcEvent::WindowClose {
-                        connection_id: connection_id.clone(),
-                        window,
-                        pane_ids: removed,
-                    });
-                }
-                Notification::WindowRenamed { window, name } => {
-                    events(CcEvent::WindowRenamed {
-                        connection_id: connection_id.clone(),
-                        window,
-                        name,
-                    });
-                }
-                Notification::Exit { reason } => {
-                    // The connection is over. Everything it mapped comes out of the
-                    // registries first, so a write racing this hears "no such pane"
-                    // rather than reaching a closed pipe.
-                    let pane_ids: Vec<String> = lock(&panes)
-                        .drain()
-                        .map(|(_, b)| b.tervin.as_str().to_string())
-                        .collect();
-                    {
-                        let mut routes = routes.write().unwrap_or_else(PoisonError::into_inner);
-                        for id in &pane_ids {
-                            routes.remove(id);
-                        }
+                    // Two stage-one non-events, and both are classified rather than merely
+                    // unhandled: the geometry is read from `list-panes` at attach and again
+                    // at the next one, so the layout string carries nothing this host acts
+                    // on, and `%session-changed` names the session this connection asked
+                    // for by name and already reports back. That is scope, and the
+                    // capability note is where it is written down for the user.
+                    Notification::LayoutChange { .. } | Notification::SessionChanged { .. } => {}
+                    Notification::Unclassified { line } => {
+                        // `session-manager` carries a line it cannot classify *whole* —
+                        // the honesty rule applied to a protocol — so that whoever holds
+                        // the connection can say something was said. Throwing it away here
+                        // would put the silence back one layer down, which is the drop
+                        // CLAUDE.md rules out rather than the scope limit above it.
+                        //
+                        // A record, never a claim: tmux emits more notification kinds than
+                        // stage one maps (`%pane-mode-changed`, `%sessions-changed`,
+                        // `%unlinked-window-add`), and this host acts on none of them. It
+                        // reaches the log and not the window for that reason — nothing on
+                        // screen would become true because a control line said it.
+                        //
+                        // `debug!` rather than `warn!`, on two counts. An unclassified line
+                        // is ordinary — entering copy-mode produces one — so the default
+                        // `info` filter would fill with them; and the writer need not be
+                        // this window, since any client of the same tmux server can make
+                        // the server emit these. A level that is on by default would let
+                        // one of them decide how fast a log the user never asked for grows.
+                        // `TERVIN_LOG=debug tervin` turns it on, which is the difference
+                        // that matters: `=> {}` could not be turned on at all.
+                        tracing::debug!(
+                            connection = %connection_id,
+                            // Bounded and quoted by `for_the_log`, which is where both
+                            // decisions are argued: the text is another client's, and this
+                            // record is read in a terminal.
+                            "unclassified tmux control line: {}",
+                            for_the_log(&line)
+                        );
                     }
-                    lock(&connections).remove(&connection_id);
-                    events(CcEvent::Ended {
-                        connection_id: connection_id.clone(),
-                        reason,
-                        pane_ids,
-                    });
-                }
-                // Two stage-one non-events, and both are classified rather than merely
-                // unhandled: the geometry is read from `list-panes` at attach and again
-                // at the next one, so the layout string carries nothing this host acts
-                // on, and `%session-changed` names the session this connection asked
-                // for by name and already reports back. That is scope, and the
-                // capability note is where it is written down for the user.
-                Notification::LayoutChange { .. } | Notification::SessionChanged { .. } => {}
-                Notification::Unclassified { line } => {
-                    // `session-manager` carries a line it cannot classify *whole* —
-                    // the honesty rule applied to a protocol — so that whoever holds
-                    // the connection can say something was said. Throwing it away here
-                    // would put the silence back one layer down, which is the drop
-                    // CLAUDE.md rules out rather than the scope limit above it.
-                    //
-                    // A record, never a claim: tmux emits more notification kinds than
-                    // stage one maps (`%pane-mode-changed`, `%sessions-changed`,
-                    // `%unlinked-window-add`), and this host acts on none of them. It
-                    // reaches the log and not the window for that reason — nothing on
-                    // screen would become true because a control line said it.
-                    //
-                    // `debug!` rather than `warn!`, on two counts. An unclassified line
-                    // is ordinary — entering copy-mode produces one — so the default
-                    // `info` filter would fill with them; and the writer need not be
-                    // this window, since any client of the same tmux server can make
-                    // the server emit these. A level that is on by default would let
-                    // one of them decide how fast a log the user never asked for grows.
-                    // `TERVIN_LOG=debug tervin` turns it on, which is the difference
-                    // that matters: `=> {}` could not be turned on at all.
-                    tracing::debug!(
-                        connection = %connection_id,
-                        // Bounded and quoted by `for_the_log`, which is where both
-                        // decisions are argued: the text is another client's, and this
-                        // record is read in a terminal.
-                        "unclassified tmux control line: {}",
-                        for_the_log(&line)
-                    );
                 }
             })
         };
@@ -399,7 +420,11 @@ impl TmuxCc {
 
         lock(&self.connections).insert(
             connection_id.clone(),
-            Arc::new(Connection { control, panes }),
+            Arc::new(Connection {
+                control,
+                panes,
+                replay: Mutex::new(None),
+            }),
         );
 
         Ok(AttachedSession {
@@ -434,24 +459,35 @@ impl TmuxCc {
             return Ok(false);
         };
         let panes = Arc::clone(&conn.panes);
-        conn.control
-            .command_with(&capture_pane_command(&tmux_pane), move |reply| {
-                if let Ok(reply) = reply {
-                    // The capture is screen rows joined with \n; the pane is a
-                    // terminal, so rows end in \r\n on its wire.
-                    let mut painted = Vec::with_capacity(reply.body.len() + 64);
-                    for (i, line) in reply.body.split(|&b| b == b'\n').enumerate() {
-                        if i > 0 {
-                            painted.extend_from_slice(b"\r\n");
-                        }
-                        painted.extend_from_slice(line);
+        let replay = lock(&conn.replay).clone();
+        let capture = match &replay {
+            // From the start of tmux's history, not only the screen.
+            Some(_) => format!("{} -S -", capture_pane_command(&tmux_pane)),
+            None => capture_pane_command(&tmux_pane),
+        };
+        conn.control.command_with(&capture, move |reply| {
+            if let Some(gap) = replay.as_ref().and_then(|r| r.gap.as_ref()) {
+                sink(format!("{gap}\r\n").as_bytes());
+            }
+            if let Ok(reply) = reply {
+                // The capture is screen rows joined with \n; the pane is a
+                // terminal, so rows end in \r\n on its wire.
+                let mut painted = Vec::with_capacity(reply.body.len() + 64);
+                for (i, line) in reply.body.split(|&b| b == b'\n').enumerate() {
+                    if i > 0 {
+                        painted.extend_from_slice(b"\r\n");
                     }
-                    sink(&painted);
+                    painted.extend_from_slice(line);
                 }
-                if let Some(binding) = lock(&panes).get_mut(&tmux_pane) {
-                    binding.sink = Some(sink);
-                }
-            })?;
+                sink(&painted);
+            }
+            if let Some(replay) = &replay {
+                sink(format!("\r\n{}\r\n", replay.marker).as_bytes());
+            }
+            if let Some(binding) = lock(&panes).get_mut(&tmux_pane) {
+                binding.sink = Some(sink);
+            }
+        })?;
         Ok(true)
     }
 
@@ -496,6 +532,37 @@ impl TmuxCc {
             lock(&conn.panes).remove(&route.tmux_pane);
         }
         true
+    }
+
+    /// Paint each pane opened on this connection from now on with tmux's history and
+    /// `replay`'s lines. `false` where the connection has ended.
+    pub fn set_replay(&self, connection_id: &str, replay: Replay) -> bool {
+        let conn = lock(&self.connections).get(connection_id).map(Arc::clone);
+        conn.map(|conn| *lock(&conn.replay) = Some(replay))
+            .is_some()
+    }
+
+    /// One command on a connection, answered with tmux's reply.
+    pub fn command(
+        &self,
+        connection_id: &str,
+        cmd: &str,
+    ) -> Result<session_manager::tmux_control::Reply, ControlError> {
+        let conn = lock(&self.connections).get(connection_id).map(Arc::clone);
+        match conn {
+            Some(conn) => conn.control.command(cmd),
+            None => Err(ControlError::Ended(
+                "this control-mode connection has already ended".to_string(),
+            )),
+        }
+    }
+
+    /// Drop a connection without a detach, as a closed lid or a lost network does: the
+    /// client is killed and the session on the server is untouched. The `Ended` event
+    /// follows from the stream, as for any end nobody asked for.
+    pub fn cut(&self, connection_id: &str) -> bool {
+        let conn = lock(&self.connections).remove(connection_id);
+        conn.is_some()
     }
 
     /// Detach one connection cleanly. The `Ended` event arrives through the stream

@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent_runtime::profile::AgentProfile;
@@ -271,7 +272,7 @@ impl Host {
     /// A Task on this host's board, in [`Host::local`], ready to preview on the host.
     pub fn board(&self) -> Board {
         let board = Board {
-            board: tervin_work::Store::open_in_memory().unwrap(),
+            board: Arc::new(tervin_work::Store::open_in_memory().unwrap()),
             ledger: block_engine::Store::open_in_memory().unwrap(),
             task: TaskId::from_external(""),
             args: Vec::new(),
@@ -352,7 +353,7 @@ impl Drop for Host {
 
 /// A board and a ledger of the test's own, with one Task on them.
 pub struct Board {
-    pub board: tervin_work::Store,
+    pub board: Arc<tervin_work::Store>,
     pub ledger: block_engine::Store,
     pub task: TaskId,
     /// The profile's own arguments for the agent on the host.
@@ -605,4 +606,353 @@ fn board_with(host: &Host, args: &[&str]) -> Board {
         args: args.iter().map(|a| a.to_string()).collect(),
         ..host.board()
     }
+}
+
+// ------------------------------------------------ US2 and US3: reach, and reconnect
+
+use std::sync::Mutex;
+use tervin_app::tmux_cc::{CcEvent, TmuxCc};
+
+/// What a reconnect's connection told the window, in order.
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<Vec<CcEvent>>>);
+
+impl Events {
+    fn sink(&self) -> tervin_app::tmux_cc::CcEventSink {
+        let seen = Arc::clone(&self.0);
+        Arc::new(move |event| seen.lock().unwrap().push(event))
+    }
+    fn ended(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, CcEvent::Ended { .. }))
+    }
+}
+
+/// A launched Task on `host`, its board shared as the window shares it.
+fn launched(host: &Host) -> (Arc<Board>, tervin_work::RemoteRun) {
+    let board = Arc::new(board_with(host, &[]));
+    launch(host, &board).unwrap();
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    host.pane_shows(&run.session, "agent started in");
+    (board, run)
+}
+
+fn reconnect(
+    host: &Host,
+    board: &Board,
+    cc: &TmuxCc,
+    events: &Events,
+) -> Result<remote::Reconnected, String> {
+    remote::reconnect(
+        &board.board,
+        cc,
+        &board.task,
+        &host.conn(),
+        80,
+        24,
+        events.sink(),
+    )
+    .map_err(|e| e.message)
+}
+
+fn reach(board: &Board) -> String {
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    remote::card(&board.board, &task).unwrap().unwrap().reach
+}
+
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !done() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The words no card may use without a report from the host's tmux on this connection.
+fn claims_no_process_state(text: &str) {
+    let rest = text.replacen("last seen running", "", 1).to_lowercase();
+    for word in [
+        "exited",
+        "exit status",
+        "finished",
+        "running",
+        "ended",
+        "live",
+        "status",
+    ] {
+        assert!(!rest.contains(word), "{word:?} in {text:?}");
+    }
+}
+
+#[test]
+fn a_run_on_a_host_is_still_running_after_the_connection_is_killed() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let cc = TmuxCc::new();
+    let events = Events::default();
+    let back = reconnect(&host, &board, &cc, &events).unwrap();
+    let attached = back.attached.expect("attached");
+    // The ssh client goes, as a closed lid or a dropped network takes it.
+    cc.cut(&attached.connection_id);
+    wait_for("the stream's end", || events.ended());
+    std::thread::sleep(Duration::from_secs(30));
+    let listed = host.tmux(&[
+        "list-panes",
+        "-t",
+        &format!("={}:", run.session),
+        "-F",
+        "#{pane_dead}",
+    ]);
+    assert_eq!(
+        String::from_utf8_lossy(&listed.stdout).trim(),
+        "0",
+        "{listed:?}"
+    );
+    claims_no_process_state(&reach(&board));
+}
+
+#[test]
+fn a_relaunched_window_contacts_no_host_until_reconnect() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let (board, run) = launched(&host);
+    assert_eq!(host.recorded().len(), 1, "the launch's one connection");
+    // A relaunched window reads the board and draws every card; none of it is a connection.
+    for _ in 0..3 {
+        let text = reach(&board);
+        assert!(
+            text.contains(&format!("last seen running on {}", run.alias)),
+            "{text}"
+        );
+        assert!(text.contains("Tervin is not connected"), "{text}");
+        claims_no_process_state(&text);
+    }
+    assert_eq!(host.recorded().len(), 1, "a card read contacted the host");
+}
+
+#[test]
+fn a_dropped_connection_records_out_of_reach_with_this_machines_time_of_the_last_byte() {
+    let host = host_or_return!(Options::default());
+    let (board, _) = launched(&host);
+    let cc = TmuxCc::new();
+    let events = Events::default();
+    let back = reconnect(&host, &board, &cc, &events).unwrap();
+    let before_cut = chrono::Utc::now();
+    let attached = back.attached.unwrap();
+    assert!(reach(&board).contains("live on"), "{}", reach(&board));
+    cc.cut(&attached.connection_id);
+    wait_for("the stream's end", || events.ended());
+    let seen = board
+        .board
+        .remote_run(&board.task)
+        .unwrap()
+        .unwrap()
+        .last_seen_at
+        .unwrap();
+    assert!(
+        seen <= chrono::Utc::now() && seen >= before_cut - chrono::Duration::seconds(5),
+        "{seen}"
+    );
+    let text = reach(&board);
+    assert!(text.contains("Tervin is not connected"), "{text}");
+    claims_no_process_state(&text);
+}
+
+#[test]
+fn a_reattached_run_is_called_live_only_when_the_hosts_supervisor_lists_it() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    assert!(!reach(&board).contains("live"), "{}", reach(&board));
+    let cc = TmuxCc::new();
+    let back = reconnect(&host, &board, &cc, &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Live);
+    assert_eq!(back.report, format!("live on {}", run.alias));
+    assert_eq!(reach(&board), back.report);
+}
+
+#[test]
+fn a_run_that_ended_while_away_reports_the_status_the_supervisor_recorded() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    host.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("={}:", run.session),
+        "quit",
+        "Enter",
+    ]);
+    wait_for("tmux to record the pane dead", || {
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    assert_eq!(
+        back.report,
+        format!("ended on {} with status 5, as tmux recorded it", run.alias)
+    );
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    assert_eq!(task.status, tervin_work::status::TaskStatus::InReview);
+}
+
+#[test]
+fn a_session_missing_from_the_host_is_reported_as_missing_and_not_as_an_exit() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Missing);
+    assert!(back.attached.is_none());
+    assert_eq!(
+        back.report,
+        format!(
+            "the session is no longer on {}; no exit was observed",
+            run.alias
+        )
+    );
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    assert_eq!(task.status, tervin_work::status::TaskStatus::InProgress);
+}
+
+/// What this proves and what it does not: the reconnected pane is a control-mode pane,
+/// routed by `TmuxCc`, whose bytes go to a `ByteSink` and nowhere else. A `BlockBuilder`
+/// is made only for a pane `pty_spawn` registers in `AppState::panes`, which this pane
+/// never is; the window's own registry is not stood up here.
+#[test]
+fn replayed_bytes_never_reach_a_block_builder() {
+    let host = host_or_return!(Options::default());
+    let (board, _) = launched(&host);
+    let cc = TmuxCc::new();
+    let back = reconnect(&host, &board, &cc, &Events::default()).unwrap();
+    let pane = back.attached.unwrap().panes[0].pane_id.clone();
+    assert!(
+        cc.write(&pane, b"").is_some(),
+        "a control-mode pane, routed by TmuxCc"
+    );
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&got);
+    assert!(cc
+        .open_pane(
+            &pane,
+            Arc::new(move |b: &[u8]| sink.lock().unwrap().extend_from_slice(b))
+        )
+        .unwrap());
+    wait_for("the replay", || {
+        String::from_utf8_lossy(&got.lock().unwrap()).contains("live from here")
+    });
+}
+
+#[test]
+fn the_bytes_after_the_replay_marker_equal_what_the_process_wrote_after_reconnect() {
+    let host = host_or_return!(Options::default());
+    let (board, _) = launched(&host);
+    let cc = TmuxCc::new();
+    let back = reconnect(&host, &board, &cc, &Events::default()).unwrap();
+    let pane = back.attached.unwrap().panes[0].pane_id.clone();
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&got);
+    cc.open_pane(
+        &pane,
+        Arc::new(move |b: &[u8]| sink.lock().unwrap().extend_from_slice(b)),
+    )
+    .unwrap();
+    let marker = "live from here";
+    wait_for("the marker", || {
+        String::from_utf8_lossy(&got.lock().unwrap()).contains(marker)
+    });
+    cc.write(&pane, b"after-reconnect\r").unwrap().unwrap();
+    wait_for("the echo", || {
+        String::from_utf8_lossy(&got.lock().unwrap()).contains("echo: after-reconnect")
+    });
+    let text = String::from_utf8_lossy(&got.lock().unwrap()).to_string();
+    let (replayed, live) = text.split_once(marker).unwrap();
+    assert!(replayed.contains("agent started in"), "{replayed}");
+    // Nothing the replay carried arrives again after the marker.
+    assert!(!live.contains("agent started in"), "{live}");
+    assert_eq!(live.matches("echo: after-reconnect").count(), 1, "{live}");
+}
+
+#[test]
+fn output_beyond_tmuxs_history_is_named_as_a_gap() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    host.tmux(&["set-option", "-t", &run.session, "history-limit", "5"]);
+    // history-limit applies to panes made after it is set, so a new window holds the run
+    // and the first one goes.
+    let made = host.tmux(&[
+        "new-window",
+        "-P",
+        "-F",
+        "#{window_id}",
+        "-t",
+        &format!("{}:", run.session),
+        "sh",
+        "-c",
+        "seq 1 200; exec cat",
+    ]);
+    let window = String::from_utf8_lossy(&made.stdout).trim().to_string();
+    host.tmux(&["kill-window", "-a", "-t", &window]);
+    let cc = TmuxCc::new();
+    let back = reconnect(&host, &board, &cc, &Events::default()).unwrap();
+    let pane = back.attached.unwrap().panes[0].pane_id.clone();
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&got);
+    cc.open_pane(
+        &pane,
+        Arc::new(move |b: &[u8]| sink.lock().unwrap().extend_from_slice(b)),
+    )
+    .unwrap();
+    wait_for("the marker", || {
+        String::from_utf8_lossy(&got.lock().unwrap()).contains("live from here")
+    });
+    let text = String::from_utf8_lossy(&got.lock().unwrap()).to_string();
+    assert!(text.contains("went past tmux's history"), "{text}");
+}
+
+#[test]
+fn a_host_key_that_changed_since_launch_is_refused_and_named() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let (board, mut run) = launched(&host);
+    run.host_key_fingerprint = Some("SHA256:not-the-key-the-host-has".into());
+    board.board.set_task_remote(&board.task, &run).unwrap();
+    let refused = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap_err();
+    assert!(refused.contains("host key"), "{refused}");
+    assert!(refused.contains(&run.alias), "{refused}");
+    assert_eq!(
+        host.recorded().len(),
+        1,
+        "a connection was made to a host whose key changed"
+    );
+}
+
+#[test]
+fn a_remote_worktree_deleted_by_hand_is_reported_missing_and_not_recreated() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    std::fs::remove_dir_all(&run.worktree).unwrap();
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert!(
+        back.report.contains(&format!(
+            "the worktree {} is no longer on {}",
+            run.worktree, run.alias
+        )),
+        "{}",
+        back.report
+    );
+    assert!(!Path::new(&run.worktree).exists(), "recreated");
 }

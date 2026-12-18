@@ -1905,6 +1905,20 @@ check ran, and a connection that ended says "could not check". Tervin never push
 The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
 empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.
 
+Nothing contacts that host again until the person presses Reconnect on the card, one press for one
+host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
+recorded at launch and refuses a different one before anything is sent, checks the worktree with
+`test -d` (a missing one is named and never recreated), then attaches the session through
+`TmuxCc` with `Attach.via`. "Live" is said only when `list-panes` on that connection shows the pane
+alive; a dead pane is "ended with status N, as tmux recorded it" and moves the Task to In review; a
+session tmux does not list is "no longer on the host; no exit was observed". What was heard lives
+in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
+`TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
+`history_size` reached `history-limit`, and a marker where the replay ends and live bytes begin.
+Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockBuilder`. When the
+stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
+the Task's `last_seen_at` if the run was heard live.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

@@ -73,12 +73,34 @@ pub struct RemoteCard {
     pub session: String,
     pub gate: String,
     pub reach: String,
+    /// What tmux said on this process's last connection, where it said anything.
+    pub heard: Option<Heard>,
 }
 
-/// What each Task's host said during this process's current connection to it, as a
-/// sentence. Empty at startup: a relaunched window has heard nothing and contacts no host.
+/// What the host's tmux said about a run during one connection (FR-006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Heard {
+    /// tmux listed the session with a live process.
+    Live,
+    /// tmux listed the session with a dead process and the status it recorded.
+    Ended,
+    /// tmux did not list the session: no exit was observed.
+    Missing,
+}
+
+/// One report: what was heard, its sentence, and the connection it was heard on.
+#[derive(Debug, Clone)]
+struct Report {
+    heard: Heard,
+    sentence: String,
+    connection: Option<String>,
+}
+
+/// What each Task's host said during this process's connections to it. Empty at startup:
+/// a relaunched window has heard nothing and contacts no host until Reconnect.
 static HEARD: std::sync::LazyLock<
-    parking_lot::Mutex<std::collections::HashMap<tervin_core::TaskId, String>>,
+    parking_lot::Mutex<std::collections::HashMap<tervin_core::TaskId, Report>>,
 > = std::sync::LazyLock::new(Default::default);
 
 /// The card's remote lines for `task`, or `None` for a Task on this machine.
@@ -86,13 +108,17 @@ pub fn card(board: &Board, task: &Task) -> Result<Option<RemoteCard>> {
     let Some(run) = board.remote_run(&task.id)? else {
         return Ok(None);
     };
-    let reach = match HEARD.lock().get(&task.id) {
-        Some(report) => report.clone(),
+    let report = HEARD.lock().get(&task.id).cloned();
+    let reach = match &report {
+        Some(report) => report.sentence.clone(),
         None => match run.last_seen_at {
-            Some(since) => tervin_core::Reach::OutOfReach { since }
-                .sentence(&run.alias)
-                .unwrap_or_default(),
-            None => format!("Tervin has not been connected to {}", run.alias),
+            // Seen running and not heard of since: the Task is still where a run is.
+            Some(since) if task.status == tervin_work::status::TaskStatus::InProgress => {
+                tervin_core::Reach::OutOfReach { since }
+                    .sentence(&run.alias)
+                    .unwrap_or_default()
+            }
+            _ => format!("Tervin is not connected to {}", run.alias),
         },
     };
     Ok(Some(RemoteCard {
@@ -101,7 +127,230 @@ pub fn card(board: &Board, task: &Task) -> Result<Option<RemoteCard>> {
         session: run.session,
         gate: NOT_GATED.to_string(),
         reach,
+        heard: report.map(|r| r.heard),
     }))
+}
+
+/// What a press of Reconnect found.
+#[derive(Debug, Clone, Serialize)]
+pub struct Reconnected {
+    pub heard: Heard,
+    /// The card's sentence for it, in tmux's terms.
+    pub report: String,
+    /// The session as the window draws it, where tmux listed one.
+    pub attached: Option<crate::tmux_cc::AttachedSession>,
+}
+
+/// Reconnect to `task`'s run on its host: one press, one host. The host key is compared
+/// with the one recorded at launch before anything is sent; then the worktree is checked
+/// with `test -d`, and the session is attached in control mode through `ssh`, where
+/// `list-panes` says whether its process is alive or what status tmux recorded. "Live" is
+/// said only from that listing; a session tmux does not list is missing, never an exit.
+/// Blocking.
+pub fn reconnect(
+    board: &std::sync::Arc<Board>,
+    cc: &crate::tmux_cc::TmuxCc,
+    task: &tervin_core::TaskId,
+    ssh: &Ssh,
+    cols: u16,
+    rows: u16,
+    events: crate::tmux_cc::CcEventSink,
+) -> Result<Reconnected> {
+    let run = board
+        .remote_run(task)?
+        .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
+    let alias = run.alias.clone();
+    if let Some(recorded) = &run.host_key_fingerprint {
+        let now = host_key(&alias, ssh);
+        if now.as_deref() != Some(recorded.as_str()) {
+            return Err(CommandError::new(
+                "host_key_changed",
+                format!(
+                    "The host key this machine holds for {alias} ({}) is not the one recorded                      when this Task launched there ({recorded}). Tervin did not connect. If                      {alias} was rebuilt or now names another machine, check it before                      trusting it.",
+                    now.as_deref().unwrap_or("none")
+                ),
+            ));
+        }
+    }
+    // The worktree first: a session can outlive it, and nothing here recreates it.
+    let out = ssh
+        .command(&alias, &["test", "-d", &run.worktree])?
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| CommandError::new("host_unreached", e))?;
+    let worktree_gone = match out.status.code() {
+        Some(0) => false,
+        Some(1) => true,
+        _ => {
+            return Err(CommandError::new(
+                "host_unreached",
+                format!(
+                    "Tervin could not reach {alias}: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ),
+            ))
+        }
+    };
+    let missing_tree = worktree_gone.then(|| {
+        format!(
+            "the worktree {} is no longer on {alias}; Tervin did not recreate it",
+            run.worktree
+        )
+    });
+    let wrapped: crate::tmux_cc::CcEventSink = {
+        let board = std::sync::Arc::clone(board);
+        let task = task.clone();
+        std::sync::Arc::new(move |event| {
+            if let crate::tmux_cc::CcEvent::Ended {
+                connection_id,
+                last_heard_at,
+                ..
+            } = &event
+            {
+                let mut heard = HEARD.lock();
+                if heard
+                    .get(&task)
+                    .is_some_and(|r| r.connection.as_deref() == Some(connection_id))
+                {
+                    // Only a run heard alive was last seen running; nothing here writes a
+                    // status, and the card goes back to reach.
+                    if heard.remove(&task).is_some_and(|r| r.heard == Heard::Live) {
+                        let _ = board.set_task_last_seen(&task, *last_heard_at);
+                    }
+                }
+            }
+            events(event);
+        })
+    };
+    let attach = session_manager::tmux_control::Attach {
+        session: run.session.clone(),
+        via: Some(alias.clone()),
+        ssh_config: ssh.config.clone(),
+        ..Default::default()
+    };
+    let attached = match cc.attach_with(attach, cols, rows, wrapped) {
+        Ok(attached) => attached,
+        Err(e) => {
+            let said = e.to_string();
+            if !["can't find session", "no server running", "no sessions"]
+                .iter()
+                .any(|m| said.contains(m))
+            {
+                return Err(CommandError::new(
+                    "host_unreached",
+                    format!("Tervin could not reach {alias}: {said}"),
+                ));
+            }
+            let sentence = [
+                Some(format!(
+                    "the session is no longer on {alias}; no exit was observed"
+                )),
+                missing_tree,
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("; ");
+            HEARD.lock().insert(
+                task.clone(),
+                Report {
+                    heard: Heard::Missing,
+                    sentence: sentence.clone(),
+                    connection: None,
+                },
+            );
+            return Ok(Reconnected {
+                heard: Heard::Missing,
+                report: sentence,
+                attached: None,
+            });
+        }
+    };
+    let listed = cc.command(
+        &attached.connection_id,
+        &format!(
+            // The status last: tmux leaves it empty for a live pane.
+            "list-panes -t ={}: -F \"#{{pane_dead}} #{{history_size}} #{{history_limit}} #{{pane_dead_status}}\"",
+            run.session
+        ),
+    );
+    let listed = match listed {
+        Ok(reply) => reply.text().lines().next().unwrap_or_default().to_string(),
+        Err(e) => {
+            let _ = cc.detach(&attached.connection_id);
+            return Err(CommandError::new(
+                "host_unreached",
+                format!("tmux on {alias} did not list the session: {e}"),
+            ));
+        }
+    };
+    let fields: Vec<&str> = listed.split_whitespace().collect();
+    let number = |i: usize| fields.get(i).and_then(|f| f.parse::<u64>().ok());
+    let (heard, mut sentence) = match (fields.first(), number(3)) {
+        (Some(&"1"), Some(status)) => (
+            Heard::Ended,
+            format!("ended on {alias} with status {status}, as tmux recorded it"),
+        ),
+        (Some(&"0"), _) => (Heard::Live, format!("live on {alias}")),
+        _ => {
+            let _ = cc.detach(&attached.connection_id);
+            return Err(CommandError::new(
+                "host_unreached",
+                format!("tmux on {alias} answered the listing with {listed:?}"),
+            ));
+        }
+    };
+    if let Some(tree) = missing_tree {
+        sentence = format!("{sentence}; {tree}");
+    }
+    let gap = match (number(1), number(2)) {
+        (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
+            "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
+             shown]"
+        )),
+        _ => None,
+    };
+    cc.set_replay(
+        &attached.connection_id,
+        crate::tmux_cc::Replay {
+            gap,
+            marker: format!("[replayed from tmux's history on {alias}; live from here]"),
+        },
+    );
+    let now = chrono::Utc::now();
+    if heard == Heard::Live {
+        board.set_task_last_seen(task, now)?;
+    }
+    HEARD.lock().insert(
+        task.clone(),
+        Report {
+            heard,
+            sentence: sentence.clone(),
+            connection: Some(attached.connection_id.clone()),
+        },
+    );
+    if heard == Heard::Ended {
+        // The run is over by tmux's record, so the Task moves as a finished run does.
+        let current = board
+            .task(task)?
+            .ok_or_else(|| CommandError::new("task_not_found", "The Task is gone."))?;
+        if current.status == tervin_work::status::TaskStatus::InProgress {
+            board.move_task(
+                task,
+                tervin_work::status::TaskStatus::InReview,
+                &tervin_work::MoveActor::External {
+                    tool: format!("tmux on {alias}"),
+                },
+                Some(&sentence),
+                now,
+            )?;
+        }
+    }
+    Ok(Reconnected {
+        heard,
+        report: sentence,
+        attached: Some(attached),
+    })
 }
 
 /// How to reach a host. Tests point `config` at the sshd fixture's; the product leaves it

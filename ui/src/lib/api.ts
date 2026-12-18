@@ -6995,7 +6995,25 @@ export interface RemoteCard {
   gate: string;
   /** Reach or the supervisor's report from this connection; never a process state otherwise. */
   reach: string;
+  /** What the host's tmux said on this window's last connection, or null where it said nothing. */
+  heard?: RemoteHeard | null;
 }
+
+/** What the host's tmux reported: a live process, a dead one with its status, or no session. */
+export type RemoteHeard = "live" | "ended" | "missing";
+
+/** Mirrors `remote::Reconnected`. */
+export interface RemoteReconnected {
+  heard: RemoteHeard;
+  /** The card's sentence, in tmux's terms. */
+  report: string;
+  /** The session to draw as tabs, where tmux listed one. */
+  attached: TmuxCcAttached | null;
+}
+
+/** Reconnect one card's run on its host: one press, one host (spec 045). */
+export const remoteReconnect = (taskId: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_reconnect", { taskId, cols, rows });
 
 /** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
 export interface TaskIssue {

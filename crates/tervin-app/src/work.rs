@@ -8016,6 +8016,41 @@ pub async fn isolation_defaults_save(
     blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
 }
 
+/// Reconnect one card's run on its host (spec 045, `remote.rs`), and draw its session as
+/// tabs where tmux listed one.
+#[tauri::command]
+pub async fn remote_reconnect(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    use tauri::Emitter as _;
+    let state = state.inner().clone();
+    blocking(move || {
+        // A card of the open project's board, as every Task command reads one.
+        let task = task_row(
+            &state.work,
+            &project_key(&state.project_root()),
+            &tervin_core::TaskId::from_external(&task_id),
+        )?;
+        let events: crate::tmux_cc::CcEventSink = std::sync::Arc::new(move |event| {
+            let _ = app.emit("tmuxcc://event", &event);
+        });
+        crate::remote::reconnect(
+            &state.work,
+            &state.tmux_cc,
+            &task.id,
+            &crate::remote::Ssh::default(),
+            cols,
+            rows,
+            events,
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn task_launch(
     state: State<'_, Arc<AppState>>,

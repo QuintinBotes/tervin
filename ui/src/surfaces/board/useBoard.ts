@@ -116,7 +116,11 @@ export interface BoardCardView {
    * A Task on a host (spec 045), in the host's words: "on <alias>", "not gated by Tervin",
    * and its reach or the supervisor's report. Null for a Task on this machine.
    */
-  remote: { lines: string[] } | null;
+  remote: {
+    lines: string[];
+    /** Reconnect to its host: one press, one host. */
+    reconnect: () => void;
+  } | null;
   /**
    * What this card shares with another, one sentence each: files another live checkout also
    * changed per git, a port two Tasks are recorded on, a port another live Task's
@@ -647,6 +651,19 @@ export function useBoard(): BoardView {
     if (sameProject()) await read();
   }
 
+  /** One press, one host: what its tmux says, and its session as tabs where it listed one. */
+  async function reconnectCard(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      // tmux's own size when no client states one; the panes resize once drawn.
+      const back = await api.remoteReconnect(id, 80, 24);
+      if (back.attached && sameProject()) useWorkspace.getState().attachTmuxAsTabs(back.attached);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
   const launchCard: BoardView["launchCard"] = (id, source) => {
     if (!stillThisProject()) return;
     if (cards.find((entry) => entry.task.id === id)?.task.status === "in_review") {
@@ -955,7 +972,10 @@ export function useBoard(): BoardView {
         ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
         : null,
       port: task.port === null ? null : `Port ${task.port}`,
-      remote: entry.remote ? { lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach] } : null,
+      remote: entry.remote ? {
+        lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach],
+        reconnect: () => void reconnectCard(task.id),
+      } : null,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),
       agent:

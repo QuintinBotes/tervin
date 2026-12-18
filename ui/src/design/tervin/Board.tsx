@@ -210,6 +210,11 @@ function BoardCard({
             {card.remote.lines.map((line) => (
               <span key={line}>{line}</span>
             ))}
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button variant="outline" size="sm" onClick={card.remote.reconnect}>
+                Reconnect
+              </Button>
+            </div>
           </div>
         )}
         {card.port && (

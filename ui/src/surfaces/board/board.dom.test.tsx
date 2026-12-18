@@ -1636,4 +1636,23 @@ describe("a Task on a host (spec 045)", () => {
     expect(line).toContain("Tervin is not connected");
     expect(screen.getByTestId("board-card-l").querySelector('[data-testid="board-card-remote"]')).toBeNull();
   });
+
+  const onHost = (id: string, reach: string, heard: api.RemoteCard["heard"] = null): api.TaskCard => ({
+    ...card(id, "in_progress", { thread_id: `thr_${id}`, branch: `task/terv-${id}`, worktree: "" }),
+    remote: { alias: "build-box", worktree: `/srv/app/.git/tervin-worktrees/${id}`, session: `tervin-${id}`, gate: "not gated by Tervin", reach, heard },
+  });
+
+  it("a_card_whose_host_is_out_of_reach_never_says_exited_or_running", async () => {
+    await open([onHost("r", "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected")]);
+    const text = (screen.getByTestId("board-card-r").textContent ?? "").replace("last seen running", "").toLowerCase();
+    for (const word of ["exited", "exit status", "finished", "running", "ended", "live"]) expect(text).not.toContain(word);
+  });
+
+  it("reconnect_is_one_press_for_one_card", async () => {
+    const asked = vi.spyOn(api, "remoteReconnect").mockResolvedValue({ heard: "live", report: "live on build-box", attached: null });
+    await open([onHost("a", "Tervin is not connected to build-box"), onHost("b", "Tervin is not connected to build-box")]);
+    fireEvent.click(within(screen.getByTestId("board-card-a")).getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(asked.mock.calls[0]![0]).toBe("a");
+  });
 });
