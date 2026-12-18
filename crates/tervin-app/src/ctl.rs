@@ -897,6 +897,9 @@ enum Request {
     #[serde(rename = "request-status")]
     StatusOf {
         request_id: String,
+        /// A Thread's token, which alone takes a read the person attached for it (034 US3).
+        #[serde(default)]
+        drive_token: Option<String>,
     },
     ReadScreen {
         pane_id: String,
@@ -974,6 +977,16 @@ enum Request {
         #[serde(default)]
         document: Option<u64>,
         /// The asking Thread's token, which the client reads from its environment (D8).
+        #[serde(default)]
+        drive_token: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    BrowserRead {
+        /// `list`, `screenshot`, `snapshot` or `console`.
+        read: String,
+        #[serde(default)]
+        preview: Option<u64>,
         #[serde(default)]
         drive_token: Option<String>,
         #[serde(default)]
@@ -1486,7 +1499,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                 .and_then(Value::as_str)
                 .filter(|token| !token.is_empty())?;
             match fields.get("verb").and_then(Value::as_str) {
-                Some(crate::cli::VERB_BROWSER_ACT) => Some(token),
+                Some(crate::cli::VERB_BROWSER_ACT | crate::cli::VERB_BROWSER_READ) => Some(token),
                 Some(crate::cli::VERB_REQUEST_STATUS) => {
                     crate::drive::thread_holding(token).map(|_| token)
                 }
@@ -1662,7 +1675,10 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
                 .collect();
             json!({ "ok": true, "approvals": rows })
         }
-        Request::StatusOf { request_id } => ask::status(deps, &request_id),
+        Request::StatusOf {
+            request_id,
+            drive_token,
+        } => ask::status(deps, &request_id, drive_token.as_deref()),
         Request::SendKey {
             pane_id,
             keys,
@@ -1748,6 +1764,18 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             drive_token.as_deref(),
             &clean(tool.as_deref().unwrap_or("")),
         ),
+        Request::BrowserRead {
+            read,
+            preview,
+            drive_token,
+            tool,
+        } => browse::read(
+            deps,
+            &read,
+            preview,
+            drive_token.as_deref(),
+            &clean(tool.as_deref().unwrap_or("")),
+        ),
         Request::Answer {
             request_id,
             outcome,
@@ -1783,6 +1811,16 @@ fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -
     let action = format!("{} {request_id}", crate::cli::VERB_ANSWER);
     if let Some(refusal) = answer_refusal(outcome) {
         return refused_unread(deps, tool, &action, refusal.to_string());
+    }
+    // An attach is the person's to give or refuse, in the window (spec 034 US3 AS7).
+    if deps.asks.attaches(request_id) {
+        return refused_unread(
+            deps,
+            tool,
+            &action,
+            "Only the person answers a request to attach a preview's read, in Tervin's window."
+                .to_string(),
+        );
     }
     let ctx = deps.context(tool, (deps.project_root)().display().to_string());
     // The `decided` row is `resolve_request`'s; this one says who asked and how they were
@@ -2703,6 +2741,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(crate::cli::VERB_BROWSER_READ) => match browser_read_request(&rest[1..]) {
+            Ok(request) => return Some(read_attached(&request)),
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_READ_BLOCK) if rest.len() == 2 => {
             json!({ "verb": crate::cli::VERB_READ_BLOCK, "block_id": rest[1] })
         }
@@ -3182,6 +3224,98 @@ fn browser_act_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl browser-read`'s remaining words ask for: one read, and the preview it is of. The
+/// token is read from this process's environment, as `browser-act`'s is.
+fn browser_read_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_BROWSER_READ;
+    let usage = || {
+        format!(
+            "`{verb}` takes list, screenshot, snapshot or console, and {} <n> when more than \
+             one preview is open",
+            crate::cli::PREVIEW_FLAG
+        )
+    };
+    let mut read: Option<&str> = None;
+    let mut preview: Option<u64> = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::PREVIEW_FLAG && preview.is_none() {
+            preview = Some(
+                words
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or_else(|| format!("{} takes a whole number", crate::cli::PREVIEW_FLAG))?,
+            );
+        } else if read.is_none()
+            && matches!(
+                word.as_str(),
+                "list" | "screenshot" | "snapshot" | "console"
+            )
+        {
+            read = Some(word);
+        } else {
+            return Err(usage());
+        }
+    }
+    let mut request = json!({
+        "verb": verb,
+        "read": read.ok_or_else(usage)?,
+        "preview": preview,
+        "tool": CLI_TOOL,
+        // The read is taken from the preview before the person is asked.
+        "timeout_s": crate::preview_control::LONGEST_WAIT.as_secs() + 10,
+    });
+    if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+        request["drive_token"] = json!(token);
+    }
+    Ok(request)
+}
+
+/// Ask for a read, then wait until the person answers: print what they attached, or say why
+/// nothing was (spec 034 US3 AS1 to AS3).
+fn read_attached(request: &Value) -> i32 {
+    let (line, asked) = match exchange(request) {
+        Ok(answer) => answer,
+        Err(code) => return code,
+    };
+    let Some(request_id) = asked["request_id"]
+        .as_str()
+        .filter(|_| asked["held"] == true)
+    else {
+        // `list`, answered at once.
+        println!("{line}");
+        return crate::cli::EXIT_OK;
+    };
+    let status = json!({
+        "verb": crate::cli::VERB_REQUEST_STATUS,
+        "request_id": request_id,
+        "drive_token": request["drive_token"],
+    });
+    // The server ends it at its hold; this only outlasts that.
+    let until = std::time::Instant::now() + ask::LIFETIME + std::time::Duration::from_secs(60);
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let (line, now) = match exchange(&status) {
+            Ok(answer) => answer,
+            Err(code) => return code,
+        };
+        if !now["attached"].is_null() {
+            println!("{line}");
+            return crate::cli::EXIT_OK;
+        }
+        let deciding =
+            now["state"] == "waiting" || (now["state"] == "allowed" && now["sent"].is_null());
+        if deciding && std::time::Instant::now() < until {
+            continue;
+        }
+        let why = now["detail"]
+            .as_str()
+            .unwrap_or("the person did not attach it, and Tervin gave no reason");
+        eprintln!("tervin: {why}");
+        return crate::cli::EXIT_FAILED;
+    }
+}
+
 /// What `ctl try-command`'s remaining words ask for. Anything else is refused by name.
 fn try_command_request(rest: &[String]) -> Result<Value, String> {
     let mut pane: Option<&str> = None;
@@ -3328,17 +3462,26 @@ fn connect() -> Result<std::os::unix::net::UnixStream, i32> {
 /// server said. `ok: false` puts the server's reason on stderr, so a pipe never
 /// mistakes a refusal for data.
 fn call(request: &Value) -> i32 {
+    match exchange(request) {
+        Ok((line, _)) => {
+            println!("{line}");
+            crate::cli::EXIT_OK
+        }
+        // Nothing serving is still an answer for this one: the table, every verb off (#560).
+        Err(crate::cli::EXIT_NOT_RUNNING) if request["verb"] == crate::cli::VERB_CAPABILITIES => {
+            discovery::not_serving()
+        }
+        Err(code) => code,
+    }
+}
+
+/// One request over the socket: the server's line and what it says when it said `ok: true`, or
+/// the exit code, with the reason already on stderr.
+fn exchange(request: &Value) -> Result<(String, Value), i32> {
     use std::io::{BufRead, BufReader, Write};
 
     let socket = socket_path();
-    let mut stream = match connect() {
-        Ok(stream) => stream,
-        // Nothing serving is still an answer for this one: the table, every verb off (#560).
-        Err(crate::cli::EXIT_NOT_RUNNING) if request["verb"] == crate::cli::VERB_CAPABILITIES => {
-            return discovery::not_serving();
-        }
-        Err(code) => return code,
-    };
+    let mut stream = connect()?;
     // A wait the server was asked for is added to the reply's own allowance.
     let waits = std::time::Duration::from_secs(
         request
@@ -3353,30 +3496,29 @@ fn call(request: &Value) -> i32 {
         || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
     {
         eprintln!("tervin: could not bound the wait on {}", socket.display());
-        return crate::cli::EXIT_FAILED;
+        return Err(crate::cli::EXIT_FAILED);
     }
 
     let mut line = request.to_string();
     line.push('\n');
     if let Err(e) = stream.write_all(line.as_bytes()) {
         eprintln!("tervin: the request could not be sent: {e}");
-        return crate::cli::EXIT_FAILED;
+        return Err(crate::cli::EXIT_FAILED);
     }
 
     let mut answer = String::new();
     match BufReader::new(&stream).read_line(&mut answer) {
         Ok(0) => {
             eprintln!("tervin: the server hung up without answering");
-            crate::cli::EXIT_FAILED
+            Err(crate::cli::EXIT_FAILED)
         }
         Err(e) => {
             eprintln!("tervin: no answer arrived: {e}");
-            crate::cli::EXIT_FAILED
+            Err(crate::cli::EXIT_FAILED)
         }
         Ok(_) => match serde_json::from_str::<Value>(answer.trim()) {
             Ok(response) if response.get("ok") == Some(&Value::Bool(true)) => {
-                println!("{}", answer.trim());
-                crate::cli::EXIT_OK
+                Ok((answer.trim().to_string(), response))
             }
             Ok(response) => {
                 let reason = response
@@ -3384,11 +3526,11 @@ fn call(request: &Value) -> i32 {
                     .and_then(Value::as_str)
                     .unwrap_or("the server said no and gave no reason");
                 eprintln!("tervin: {reason}");
-                crate::cli::EXIT_FAILED
+                Err(crate::cli::EXIT_FAILED)
             }
             Err(e) => {
                 eprintln!("tervin: the answer was not readable: {e}");
-                crate::cli::EXIT_FAILED
+                Err(crate::cli::EXIT_FAILED)
             }
         },
     }

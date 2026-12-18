@@ -3380,6 +3380,16 @@ told, with an address as its site and typed text as its length. In the preview, 
 are native `NSEvent`s handed to the web view, and what finds an element, focuses it and reads a
 field's declared type runs in a `WKContentWorld` of Tervin's own, which page script cannot see;
 the console rows come from a page-world wrapper and are the page's word, as everything read is.
+
+**A read the person attaches goes outside every session** (spec 034 US3, `browse::read` and
+`browse::attach`). `tervin ctl browser-read` is admitted by the same token, and needs no session.
+`Previews::read` sends the read under session number 0, which no drive session takes and which the
+preview answers for a read only (`preview_control::attachable`), and holds the answer with the
+document it came from. The question is a `ControlEffect::Reads` decided as `Answering::HumanOnce`,
+held in `ctl/ask.rs`'s pending set and drawn in the window sheet; on approval `Message::Document`
+asks which document is shown, and only an unchanged one hands the held read to `request-status`
+from the Thread that asked, once. A screenshot is `Message::Screenshot`, PNG bytes over the
+channel and never a file. The socket's `answer` refuses an attach request.
 Every answer carries the document it was given on, which a click or typing must name back, so an
 action aimed at a page that has since changed is refused as stale.
 

@@ -345,6 +345,12 @@ fn guarded(macos: Option<u32>, can: bool) -> Result<bool, String> {
     }
 }
 
+/// Whether every preview this Mac opens has its guard: from macOS 14, one that cannot be given it
+/// does not open (`guarded`).
+pub(crate) fn every_preview_guarded() -> bool {
+    macos_major().is_some_and(|major| major >= GUARDED_FROM)
+}
+
 fn macos_major() -> Option<u32> {
     let mut text = [0u8; 32];
     let mut length = text.len();
@@ -727,6 +733,9 @@ const KEEP_CONSOLE: &str = r#"
 
 const READ_CONSOLE: &str = r#"console[Symbol.for("tervin-preview")]?.() ?? []"#;
 
+// Read in Tervin's own script world, where the page cannot replace the getter.
+const READ_TEXT: &str = r#"return document.body ? document.body.innerText : "";"#;
+
 // The press lands on whatever is at the point, so the point must be the element's.
 const CENTRE: &str = r#"
 const e = document.querySelector(target);
@@ -1058,7 +1067,30 @@ fn start(
             snapshot(view, done);
             Ok(())
         }
-        Message::Navigate { .. } | Message::Driving { .. } | Message::Stop => {
+        // In memory, never a file: the person attaches what is held (spec 034 US3).
+        Message::Screenshot => {
+            snapshot(view, move |finish| {
+                done(match finish {
+                    Finish::Save(Ok(bytes)) => Finish::Answer(Reply::Png {
+                        observer: Observer::Page,
+                        png_base64: base64::Engine::encode(
+                            &base64::engine::general_purpose::STANDARD,
+                            bytes,
+                        ),
+                    }),
+                    Finish::Save(Err(e)) => Finish::Answer(refused(e)),
+                    other => other,
+                })
+            });
+            Ok(())
+        }
+        Message::Snapshot => ask(view, READ_TEXT, &NSDictionary::new(), move |value| {
+            done(Finish::Answer(match value.and_then(page_string) {
+                Some(text) => control::page_text(text),
+                None => refused("could not read the page's text"),
+            }))
+        }),
+        Message::Navigate { .. } | Message::Driving { .. } | Message::Stop | Message::Document => {
             Err("that message is not a page action".into())
         }
     }
@@ -1207,6 +1239,13 @@ fn act(
     if let Err(refused) = control::check(&told, generation) {
         return Some(refused);
     }
+    // The address the web view shows, pushed history included; the loop adds the document.
+    if told.message == Message::Document {
+        return Some(match view.url() {
+            Ok(address) => Reply::Shown { address },
+            Err(e) => refused(format!("could not read the address the page shows: {e}")),
+        });
+    }
     if let Message::Navigate { to } = &told.message {
         if control::past(told.deadline_ms) {
             return Some(refused(control::TOO_LATE));
@@ -1328,6 +1367,22 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                     said.insert(refused);
                 }
             }
+            // A read the person is about to be asked to attach, whoever is driving (034 US3).
+            Event::UserEvent(Told::Control(told)) if told.session == control::ATTACHED => {
+                let (session, seq) = (told.session, told.seq);
+                if !control::attachable(&told.message) {
+                    answer(
+                        session,
+                        seq,
+                        refused("only a read is answered outside a session"),
+                    );
+                } else {
+                    match act(&ready.view, &reach, told, generation, &tell) {
+                        Some(reply) => answer(session, seq, reply),
+                        None => pending.push((session, seq)),
+                    }
+                }
+            }
             Event::UserEvent(Told::Control(told)) => match (&told.message, driving) {
                 (Message::Driving { by: Some(by) }, None) => {
                     driving = Some(told.session);
@@ -1364,7 +1419,8 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                     // Answered already, when its document went.
                     return;
                 };
-                if driving != Some(session) || document.is_some_and(|d| d != generation) {
+                let ended = session != control::ATTACHED && driving != Some(session);
+                if ended || document.is_some_and(|d| d != generation) {
                     pending.remove(at);
                     answer(session, seq, refused("the action names a stale document"));
                 } else if control::past(deadline_ms) {
