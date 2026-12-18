@@ -397,6 +397,16 @@ the person's own command, each carries what was on screen and is refused when th
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
 
+`tervin-app/src/reviewers.rs` (spec 043 US2) runs an outside reviewer: a program the person names
+by absolute path in `reviewers.toml`, which Tervin reads on every call and never writes. `reviewer_run`
+runs only an entry whose argv equals what the file says, with the change set the sheet showed on
+its standard input, in the project or a Thread's checkout, with an empty environment but `HOME` and
+launchd's `PATH`. It keeps 1 MiB of output plus a one-byte probe and the last 4 KiB of errors, has no
+timeout, and reads findings through `tervin_work::findings` only from a run that exited 0 and was
+handed the whole input. Stop answers `true` only when it is what ended the run. Nothing is stored:
+runs and findings are the window's for the visit, and a finding is a candidate until the person
+verifies it. Tervin's own process opens no connection here; the reviewer may.
+
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
 read is kept as printed, and a category word it does not know is kept as written. Everything read

@@ -748,6 +748,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
     "The stack section draws no literal clause: its lines are what stack-graph, stack-doctor " +
     "and stack-partner check printed, and its notes are catalogue sentences " +
     "`settings.stack.dom.test.tsx` holds.",
+  "surfaces/settings/reviewers.tsx":
+    "Reviewers draws no clause: each row is a name and an argv as reviewers.toml wrote them, " +
+    "and the one sentence about the file is the panel's own.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",

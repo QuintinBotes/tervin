@@ -6,6 +6,7 @@ import { describeError, errorCode, useWorkspace, type ThreadView } from "../../l
 import { t } from "../../lib/strings";
 import { useComments, type Carried, type CommentTarget } from "./useComments";
 import { useVerdict } from "./useVerdict";
+import { useFindings } from "./useFindings";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
 // Six paths cover an ordinary visit; git worktree list remains the route to the rest.
@@ -303,6 +304,8 @@ export function useChanges() {
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
   useEffect(() => { carry.current = comments.sendBack; });
+  const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? [],
+    propose: comments.propose });
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
@@ -493,6 +496,7 @@ export function useChanges() {
         onOpen: () => { setReviewFile(d.path); setConfirming(null); },
       })),
       comments,
+      findings,
       more: !allFiles && others.length > LISTED_FILES ? {
         label: t("review.more", { n: others.length - LISTED_FILES }),
         onPress: () => setAllFiles(true),

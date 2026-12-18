@@ -2433,6 +2433,8 @@ export const STRINGS = {
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
   "settings.section.checks":
     "The commands this project runs on a Task's branch when its agent finishes.",
+  "settings.section.reviewers":
+    "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a

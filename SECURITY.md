@@ -180,7 +180,12 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
 connection to its own provider and any MCP servers it uses. No test here can speak for what
-that program sends. And **the model endpoint client respects proxy settings** in the environment
+that program sends. **A reviewer is one too** (spec 043): a program you name by its path in
+`reviewers.toml`, run as you only when you press Run on its sheet, and handed its arguments, the
+change set the sheet listed on its standard input, a working directory, `HOME` and
+`PATH=/usr/bin:/bin:/usr/sbin:/sbin`, plus any descriptor Tervin itself inherited without
+close-on-exec (#271), as every program Tervin spawns is. It can read your files and reach the
+network on its own, and the sheet says so. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind.

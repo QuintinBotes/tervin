@@ -230,6 +230,11 @@ export function useComments({ here, tree, hunksOf, target }: {
       setSent(null);
       setDraft({ tree: open, path, side, line, patch: hunkPatch(hunk), text: "" });
     },
+    /** Open a comment on a line with its text already written, for the person to edit or drop. */
+    propose: (open: string, path: string, hunk: api.Hunk, side: DiffSide, line: number, text: string) => {
+      setSent(null);
+      setDraft({ tree: open, path, side, line, patch: hunkPatch(hunk), text });
+    },
     draft: draft && draft.tree === tree ? {
       label: `Comment on ${address(draft)}`,
       text: draft.text,

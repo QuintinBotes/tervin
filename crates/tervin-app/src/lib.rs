@@ -69,6 +69,7 @@ pub mod pull_request;
 pub mod quick;
 pub mod recorder;
 pub mod review_git;
+pub mod reviewers;
 pub mod route_cli;
 pub mod scf;
 pub mod settings_file;
@@ -1552,6 +1553,9 @@ pub fn run() -> anyhow::Result<()> {
             work::comment_list,
             work::comment_save,
             work::comment_delete,
+            reviewers::reviewer_list,
+            reviewers::reviewer_run,
+            reviewers::reviewer_stop,
             // Usage: verdict outcomes and board gate waits over a window (spec 011)
             work::insights_series,
             // environment and settings
