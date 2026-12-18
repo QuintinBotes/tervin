@@ -2008,7 +2008,6 @@ pub async fn question_resolve(
             &host,
             &answer.question_ref,
             &answer.shown_sha256,
-            answer.chosen_option.clone(),
             &answer.answer,
         )
         .await?;

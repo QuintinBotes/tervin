@@ -1042,7 +1042,13 @@ fn read_open_questions<'de, D: serde::Deserializer<'de>>(
     Ok(Vec::<Stored>::deserialize(reader)?
         .into_iter()
         .map(|stored| match stored {
-            Stored::Question(question) => question,
+            // Saved before the digest was kept: the words are the ones the card draws.
+            Stored::Question(mut question) => {
+                if question.text_sha256.is_empty() {
+                    question.text_sha256 = block_engine::run::spec_hash(&question.question);
+                }
+                question
+            }
             Stored::Id(id) => OpenQuestion {
                 text_sha256: String::new(),
                 question: id.clone(),
@@ -2099,6 +2105,8 @@ async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<OpenQuesti
 /// The parts of `orbit decide --json` (`decide.ts:103`) a decision keeps.
 #[derive(Deserialize)]
 struct DecideReply {
+    run_id: String,
+    question_id: String,
     decision_id: String,
     #[serde(default)]
     chosen_option: Option<String>,
@@ -2111,12 +2119,11 @@ struct DecideReply {
 /// `question_ref` is `<run>#<question>`. Orbit owns its question and records first; a
 /// decision is written here only after it exits 0, with its `decision_id`, and a refusal
 /// writes nothing and is Orbit's own line. No `--by`: Orbit records its own default, so the
-/// board holds no login name.
+/// board holds no login name. The chosen option is the one Orbit's reply names.
 pub async fn decide(
     host: &Host,
     question_ref: &str,
     shown_sha256: &str,
-    chosen_option: Option<String>,
     answer: &str,
 ) -> CommandResult<tervin_work::Decision> {
     use tervin_work::{Decision, DecisionSource, WorkError};
@@ -2178,6 +2185,15 @@ pub async fn decide(
             "Orbit recorded the answer, and its reply could not be read: {e}"
         ))
     })?;
+    if decided.run_id != run || decided.question_id != question {
+        return Err(CommandError::new(
+            "orbit_reply_mismatch",
+            format!(
+                "Orbit answered {}#{} as {}, not this question; Tervin recorded nothing.",
+                decided.run_id, decided.question_id, decided.decision_id
+            ),
+        ));
+    }
     let decision = Decision {
         id: tervin_work::mint_id("dec"),
         project_root: project,
@@ -2185,7 +2201,7 @@ pub async fn decide(
         question_ref: question_ref.to_string(),
         question: asked.question.clone(),
         question_sha256: asked.text_sha256.clone(),
-        chosen_option: decided.chosen_option.or(chosen_option),
+        chosen_option: decided.chosen_option,
         answer: answer.to_string(),
         // The Task's and not its Spec's: Orbit's question is about the run, and an answer to
         // it changes nothing the Spec says, so no approval comes off.
@@ -2198,18 +2214,44 @@ pub async fn decide(
         created_at: tervin_core::now(),
     };
     let foreign = decided.decision_id;
-    let written = decision.clone();
-    host.off_thread(move |h| {
-        h.board.record_decision(&written).map_err(|e| match e {
-            WorkError::AlreadyDecided { at } => crate::work::decided_at(at),
-            other => CommandError::new(
-                "board_unwritable",
-                format!("Orbit recorded this as {foreign}; Tervin could not record it: {other}"),
-            ),
+    let mut written = decision.clone();
+    let decision = host
+        .off_thread(move |h| {
+            // Orbit has already recorded it; a Task deleted meanwhile must not lose the answer.
+            if let Some(task) = &written.task_id {
+                if h.board
+                    .task(task)
+                    .map_err(|e| CommandError::new("board_unreadable", e))?
+                    .is_none()
+                {
+                    written.task_id = None;
+                }
+            }
+            h.board
+                .record_decision(&written)
+                .map(|()| written)
+                .map_err(|e| match e {
+                    WorkError::AlreadyDecided { at } => crate::work::decided_at(at),
+                    other => CommandError::new(
+                        "board_unwritable",
+                        format!(
+                            "Orbit recorded this as {foreign}; Tervin could not record it: {other}"
+                        ),
+                    ),
+                })
         })
-    })
-    .await?;
-    // What is still open is Orbit's to say; a failed re-read leaves the last list.
+        .await?;
+    // Orbit took this answer, so the card drops it whether or not the re-read below works.
+    let answered = question.clone();
+    let id = record.run_id.clone();
+    let _ = host
+        .off_thread(move |h| {
+            h.edit(&id, |r| {
+                r.open_questions.retain(|q| q.id != answered);
+                Ok(())
+            })
+        })
+        .await;
     let _ = refresh_questions(host, &record).await;
     (host.changed)();
     Ok(decision)
