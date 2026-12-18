@@ -7753,6 +7753,8 @@ export interface LaunchDraft {
   previewId?: string;
   /** The person turned on Proofmesh's row (#339). Off unless they did. */
   proofmesh?: boolean;
+  /** What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread. */
+  purpose?: "work" | "grill";
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
@@ -7851,6 +7853,8 @@ export interface LaunchPreview {
   skills: { name: string; resolved: boolean; reason: string | null }[];
   /** Which agent and why (spec 002), in the host's words: drawn, never chosen from. */
   route: RouteDecision | null;
+  /** A Grill's hold on this host, in the host's sentence; null for a work launch. */
+  purpose_note: string | null;
 }
 
 /** Mirrors `tervin_work::RouteRecord`: one launch a route decided, with no word of the Task. */

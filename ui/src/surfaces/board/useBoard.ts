@@ -236,7 +236,7 @@ export interface BoardView {
     send: (note: string) => Promise<void>;
     cancel: () => void;
   } | null;
-  pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
+  pendingLaunch: { id: string; source: "menu" | "card" | "drag"; purpose?: "grill" } | null;
   pendingOrbit: { id: string } | null;
   cancelOrbit: () => void;
   pendingPartner: { id: string } | null;
@@ -788,6 +788,12 @@ export function useBoard(): BoardView {
         disabled: clarifying(entry),
         onSelect: () => launchCard(task.id, "menu"),
       },
+      // Off without a Spec, said at the foot: the host refuses it too (spec 018 US1).
+      {
+        label: t("grill.row"),
+        disabled: task.spec_id === null,
+        onSelect: () => { if (stillThisProject()) setLaunching({ id: task.id, source: "menu", purpose: "grill" }); },
+      },
       { label: t("orbit.run"), onSelect: () => openOrbit(task.id) },
       // A partner run cuts its own branch from HEAD, so a Task that has one is not offered it.
       ...(task.branch === null && task.status !== "done" && task.status !== "cancelled"
@@ -1045,11 +1051,14 @@ export function useBoard(): BoardView {
         : "Click to open its Thread in the Terminal.",
       movable: ended === null,
       kebab: menuFor(entry),
-      kebabReason: task.status === "in_review"
-        ? "A verdict is pending. Answer it in the Review verdict bar before archiving this Task."
-        : asking > 0
-          ? "Resolve open questions in this spec first"
-          : undefined,
+      kebabReason: [
+        task.status === "in_review"
+          ? "A verdict is pending. Answer it in the Review verdict bar before archiving this Task."
+          : asking > 0
+            ? "Resolve open questions in this spec first"
+            : null,
+        task.spec_id === null ? t("grill.noSpec") : null,
+      ].filter(Boolean).join(". ") || undefined,
     };
   };
 
