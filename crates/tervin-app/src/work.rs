@@ -4889,13 +4889,14 @@ fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option
     ))
 }
 
-/// [`card`], with each Spec's count read once per listing rather than once per card.
-fn card_counting(
+/// A card's Spec: how many of its questions are open, and its file name, each Spec read
+/// once per listing rather than once per card.
+fn spec_count(
     board: &Board,
-    task: Task,
+    task: &Task,
     counts: &mut HashMap<SpecId, (usize, Option<String>)>,
-) -> Result<TaskCard> {
-    let (open_questions, spec_slug) = match &task.spec_id {
+) -> Result<(usize, Option<String>)> {
+    Ok(match &task.spec_id {
         Some(spec) => match counts.get(spec) {
             Some(known) => known.clone(),
             None => {
@@ -4905,23 +4906,31 @@ fn card_counting(
             }
         },
         None => (0, None),
-    };
-    let criteria = board
-        .criteria(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let tokens = board
-        .token_use(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?
-        .unwrap_or_default();
-    let waits_on = board
-        .waits_on(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let gates = board
-        .task_gates(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let issue = board
-        .issue(&task.id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    })
+}
+
+/// [`card`], with each Spec's count read once per listing rather than once per card.
+fn card_counting(
+    board: &Board,
+    task: Task,
+    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
+) -> Result<TaskCard> {
+    let count = spec_count(board, &task, counts)?;
+    read_card(board, task, count).map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// The card's own rows read onto it, with the store's error kept, so a list can tell one
+/// unreadable card from a board it cannot read (#763).
+fn read_card(
+    board: &Board,
+    task: Task,
+    (open_questions, spec_slug): (usize, Option<String>),
+) -> std::result::Result<TaskCard, tervin_work::WorkError> {
+    let criteria = board.criteria(&task.id)?;
+    let tokens = board.token_use(&task.id)?.unwrap_or_default();
+    let waits_on = board.waits_on(&task.id)?;
+    let gates = board.task_gates(&task.id)?;
+    let issue = board.issue(&task.id)?;
     Ok(TaskCard {
         issue,
         open_questions,
@@ -5134,7 +5143,7 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     // A card a newer build wrote is left out of the drawing and as stored, rather than
     // taking the board with it (spec 046, T014).
-    for err in unreadable {
+    for err in &unreadable {
         tracing::warn!("a card on this board was not drawn: {err}");
     }
     // One criteria query per card. In-process SQLite over an indexed column, which is the
@@ -5143,10 +5152,26 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // open of the surface the window opens on.
     let mut out = Vec::with_capacity(tasks.len());
     let mut counts = HashMap::new();
+    let mut skipped = unreadable.into_iter().next();
     for task in tasks {
-        out.push(card_counting(board, task, &mut counts)?);
+        let count = spec_count(board, &task, &mut counts)?;
+        match read_card(board, task, count) {
+            Ok(card) => out.push(card),
+            // A value a newer build or a hand wrote in a card's own rows costs that card,
+            // left as stored, and not the whole board (#763).
+            Err(err @ tervin_work::WorkError::Unreadable { .. }) => {
+                tracing::warn!("a card on this board was not drawn: {err}");
+                skipped.get_or_insert(err);
+            }
+            Err(err) => return Err(CommandError::new("board_unreadable", err)),
+        }
     }
-    Ok(out)
+    // Nothing drawn because nothing could be read is not an empty board, and drawing it as
+    // one would tell the person they have no work.
+    match skipped {
+        Some(err) if out.is_empty() => Err(CommandError::new("board_unreadable", err)),
+        _ => Ok(out),
+    }
 }
 
 /// File a new card on this project's board.
