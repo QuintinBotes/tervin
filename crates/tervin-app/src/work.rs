@@ -7619,6 +7619,12 @@ pub fn prepare_launch(
     root: &Path,
     draft: &LaunchDraft,
 ) -> Result<PreparedLaunch> {
+    // A host's disconnect setting is the person's, from the store, never the draft's.
+    let mut draft = draft.clone();
+    if let Some(host) = draft.host.as_mut() {
+        host.disconnect = crate::remote::disconnect(&state.store, host.alias.trim());
+    }
+    let draft = &draft;
     {
         let profiles = state.profiles.read().profiles.clone();
         let runtimes: std::collections::HashMap<_, _> = profiles
@@ -8019,6 +8025,26 @@ pub async fn isolation_defaults_save(
 ) -> Result<crate::isolation_defaults::ProjectIsolation> {
     let state = state.inner().clone();
     blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
+}
+
+/// What each host's run does while no one is attached, for the hosts with a saved choice;
+/// every other host waits (spec 045, `remote.rs`).
+#[tauri::command]
+pub fn remote_disconnect_settings(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+) -> std::collections::BTreeMap<String, crate::remote::Disconnect> {
+    crate::remote::disconnect_settings(&state.store)
+}
+
+/// Save what `alias`'s runs do while no one is attached. Deny-only is refused with its reason;
+/// a launch already on the host keeps the setting it was launched with.
+#[tauri::command]
+pub fn remote_disconnect_setting_save(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    alias: String,
+    setting: crate::remote::Disconnect,
+) -> Result<()> {
+    crate::remote::save_disconnect(&state.store, &alias, setting)
 }
 
 /// Fetch a run's branch from its host into a worktree here (spec 045, `remote.rs`), and list

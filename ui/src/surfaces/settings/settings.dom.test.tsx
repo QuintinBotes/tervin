@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { HostDisconnectSection } from "./hostdisconnect";
 import { SettingsSurface } from "./SettingsSurface";
 import { SETTINGS_SECTIONS } from "./useSettings";
 
@@ -390,5 +391,42 @@ describe("the Warden row (spec 019)", () => {
     expect(warden.textContent).toContain("pnpm -w build");
     expect(within(warden).queryByRole("button")).toBeNull();
     expect(warden.textContent?.toLowerCase()).not.toContain("connected");
+  });
+});
+
+describe("a host's disconnect setting (spec 045)", () => {
+  const host = (alias: string, is_pattern = false) => ({ alias, is_pattern }) as api.SshHostInfo;
+
+  it("each_host_has_its_own_disconnect_choice_and_deny_only_is_unselectable_with_its_reason", async () => {
+    useWorkspace.setState({
+      connections: { ssh_hosts: [host("build-box"), host("gpu"), host("*.internal", true)] } as api.Connections,
+    });
+    vi.spyOn(api, "remoteDisconnectSettings").mockResolvedValue({ gpu: "pause" });
+    const save = vi.spyOn(api, "remoteDisconnectSettingSave").mockResolvedValue(undefined);
+    const view = render(<HostDisconnectSection />);
+
+    const row = (alias: string) => within(view.getByTestId(`host-disconnect-${alias}`));
+    await waitFor(() =>
+      expect(row("gpu").getByRole("button", { name: "Pause the run" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    // Every other host waits, and a pattern stanza names no host.
+    expect(row("build-box").getByRole("button", { name: "Wait" }).getAttribute("aria-pressed")).toBe("true");
+    expect(view.queryByTestId("host-disconnect-*.internal")).toBeNull();
+
+    fireEvent.click(row("build-box").getByRole("button", { name: "Pause the run" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("build-box", "pause"));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(row("gpu").getByRole("button", { name: "Pause the run" }).getAttribute("aria-pressed")).toBe("true");
+
+    // The third choice is an absence with its reason, never a control.
+    for (const alias of ["build-box", "gpu"]) {
+      expect(row(alias).queryByRole("button", { name: /deny-only/i })).toBeNull();
+      expect(row(alias).queryByRole("radio", { name: /deny-only/i })).toBeNull();
+    }
+    expect(view.getByTestId("host-disconnect-deny-only").textContent).toContain(
+      "not built: needs a reviewed design",
+    );
+    // A pause says what it does to the agent, a lost request included.
+    expect(row("gpu").getByText(/SIGSTOP/).textContent).toContain("may be lost");
   });
 });

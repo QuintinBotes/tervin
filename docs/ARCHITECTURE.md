@@ -1927,6 +1927,15 @@ lands the merge, `remote::remove_after_merge` names any uncommitted file `git st
 lists on the host and leaves the worktree; a clean one goes with `git worktree remove`, never
 `--force`.
 
+What a run does while no one is attached is the person's choice per alias, a `kv` row
+`remote.disconnect:<alias>` that `prepare_launch` reads into the draft (the window's draft never
+carries it). "Wait" is the absence of a row and sets nothing on the host. "Pause the run" adds a
+`client-detached` and a `client-attached` hook to the session the launch creates, so they go with
+it; the first stops the pane's process group with SIGSTOP once `session_attached` is 0, the second
+sends SIGCONT. The pane's own `sh` is left out of both, because tmux continues a pane process it
+sees stop, which is why the agent runs as that `sh`'s child rather than through `exec`. The
+standing deny-only policy is drawn as an absence and refused if sent.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

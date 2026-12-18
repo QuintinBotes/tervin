@@ -40,10 +40,12 @@ impl Default for Options {
 }
 
 /// The stand-in agent CLI on the host: it says where it started and what it was given,
-/// echoes each line typed into its pane, and exits with status 5 on `quit`.
+/// asks for a permission the way a CLI's own prompt does, echoes each line typed into its
+/// pane, and exits with status 5 on `quit`.
 const FAKE_AGENT: &str = "#!/bin/sh\n\
     echo \"agent started in $PWD\"\n\
     for a in \"$@\"; do echo \"arg: $a\"; done\n\
+    echo 'allow this command? [y/n]'\n\
     while IFS= read -r line; do\n\
     echo \"echo: $line\"\n\
     [ \"$line\" = quit ] && exit 5\n\
@@ -276,6 +278,7 @@ impl Host {
             ledger: block_engine::Store::open_in_memory().unwrap(),
             task: TaskId::from_external(""),
             args: Vec::new(),
+            disconnect: remote::Disconnect::default(),
         };
         let task = create_task(
             &board.board,
@@ -325,6 +328,7 @@ impl Host {
                 host: Some(HostDraft {
                     alias: ALIAS.into(),
                     repo: self.repo.display().to_string(),
+                    disconnect: board.disconnect,
                 }),
                 ..Default::default()
             },
@@ -358,6 +362,8 @@ pub struct Board {
     pub task: TaskId,
     /// The profile's own arguments for the agent on the host.
     pub args: Vec<String>,
+    /// What the run does while no one is attached, as the person's setting for this host says.
+    pub disconnect: remote::Disconnect,
 }
 
 macro_rules! host_or_return {
@@ -1039,4 +1045,169 @@ fn approve(board: &Board) {
         .board
         .decide_verdict(&task, None, tervin_core::Verdict::Approve, None, false, chrono::Utc::now(), |_| Ok(()))
         .unwrap();
+}
+
+// ------------------------------------------------ The disconnect setting (Phase 8)
+
+use remote::Disconnect;
+
+#[test]
+fn the_disconnect_setting_is_per_host_and_defaults_to_wait() {
+    let store = block_engine::Store::open_in_memory().unwrap();
+    assert_eq!(remote::disconnect(&store, "build-box"), Disconnect::Wait);
+    remote::save_disconnect(&store, "build-box", Disconnect::Pause).unwrap();
+    assert_eq!(remote::disconnect(&store, "build-box"), Disconnect::Pause);
+    assert_eq!(remote::disconnect(&store, "other-box"), Disconnect::Wait);
+    assert_eq!(
+        remote::disconnect_settings(&store),
+        [("build-box".to_string(), Disconnect::Pause)].into()
+    );
+    remote::save_disconnect(&store, "build-box", Disconnect::Wait).unwrap();
+    assert_eq!(remote::disconnect(&store, "build-box"), Disconnect::Wait);
+    // An alias ssh would refuse is refused here too, so no row names a host no launch reaches.
+    assert!(remote::save_disconnect(&store, "-oProxyCommand=x", Disconnect::Pause).is_err());
+
+    // The preview says what the setting does, and a pause is in the script it shows.
+    let host = host_or_return!(Options::default());
+    let wait = host.preview(&host.board()).unwrap().view.host.unwrap();
+    assert!(!wait.stdin.contains("client-detached"), "{}", wait.stdin);
+    assert!(
+        wait.crosses.iter().any(|line| line.contains("waits in its pane")),
+        "{:?}",
+        wait.crosses
+    );
+    let paused = Board {
+        disconnect: Disconnect::Pause,
+        ..host.board()
+    };
+    let pause = host.preview(&paused).unwrap().view.host.unwrap();
+    assert!(pause.stdin.contains("client-detached"), "{}", pause.stdin);
+    assert!(
+        pause
+            .crosses
+            .iter()
+            .any(|line| line.contains("SIGSTOP") && line.contains("may be lost")),
+        "{:?}",
+        pause.crosses
+    );
+}
+
+#[test]
+fn the_deny_only_setting_cannot_be_chosen_and_says_why() {
+    let store = block_engine::Store::open_in_memory().unwrap();
+    let refused = remote::save_disconnect(&store, "build-box", Disconnect::DenyOnly).unwrap_err();
+    assert!(
+        refused.message.contains("not built: needs a reviewed design"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(remote::disconnect(&store, "build-box"), Disconnect::Wait);
+    assert!(remote::disconnect_note(Disconnect::DenyOnly).contains("not built: needs a reviewed design"));
+
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        disconnect: Disconnect::DenyOnly,
+        ..host.board()
+    };
+    let refused = host.preview(&board).err().expect("a refused preview");
+    assert!(refused.contains("not built: needs a reviewed design"), "{refused}");
+}
+
+/// One more client of the host's tmux on `session`, in control mode, as a person re-attaching
+/// would be, waited for until `count` are attached. Closing its standard input detaches it.
+fn attach_client(host: &Host, session: &str, count: u32) -> std::process::Child {
+    let child = Command::new(&host.tmux)
+        .env("TMUX_TMPDIR", &host.tmux_tmpdir)
+        .env_remove("TMUX")
+        .args(["-C", "attach-session", "-t", &format!("={session}")])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("a client to attach", || attached(host, session) == count);
+    child
+}
+
+/// Detach `client` and wait until `left` clients remain.
+fn detach_client(host: &Host, session: &str, mut client: std::process::Child, left: u32) {
+    drop(client.stdin.take());
+    client.wait().unwrap();
+    wait_for("a client to detach", || attached(host, session) == left);
+}
+
+fn attached(host: &Host, session: &str) -> u32 {
+    let out = host.tmux(&["display-message", "-p", "-t", &format!("={session}:"), "#{session_attached}"]);
+    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(u32::MAX)
+}
+
+/// The agent's process state as `ps` reports it, `T` while stopped. The agent is the child of
+/// the pane's `sh`.
+fn agent_state(host: &Host, session: &str) -> String {
+    let out = host.tmux(&["list-panes", "-t", &format!("={session}:"), "-F", "#{pane_pid}"]);
+    let pane = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let child = Command::new("pgrep").args(["-P", &pane]).output().unwrap();
+    let pid = String::from_utf8_lossy(&child.stdout).trim().to_string();
+    assert!(!pid.is_empty() && !pid.contains('\n'), "one agent under the pane: {pid:?}");
+    let ps = Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().unwrap();
+    String::from_utf8_lossy(&ps.stdout).trim().to_string()
+}
+
+#[test]
+fn wait_leaves_the_hosts_permission_prompt_holding_in_the_pane() {
+    let host = host_or_return!(Options::default());
+    let board = host.board();
+    let task = launch(&host, &board).unwrap();
+    let run = board.board.remote_run(&task.id).unwrap().unwrap();
+    host.pane_shows(&run.session, "allow this command? [y/n]");
+
+    let client = attach_client(&host, &run.session, 1);
+    detach_client(&host, &run.session, client, 0);
+    std::thread::sleep(Duration::from_millis(500));
+
+    // Nothing was set on the session, the agent was not stopped, and its prompt still holds.
+    let hooks = host.tmux(&["show-hooks", "-t", &format!("={}:", run.session)]);
+    assert!(
+        !String::from_utf8_lossy(&hooks.stdout).contains("client-detached"),
+        "{}",
+        String::from_utf8_lossy(&hooks.stdout)
+    );
+    assert!(!agent_state(&host, &run.session).starts_with('T'));
+    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "y", "Enter"]);
+    host.pane_shows(&run.session, "echo: y");
+}
+
+#[test]
+fn pause_stops_the_run_when_the_last_client_detaches_and_continues_it_on_reattach() {
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        disconnect: Disconnect::Pause,
+        ..host.board()
+    };
+    let task = launch(&host, &board).unwrap();
+    let run = board.board.remote_run(&task.id).unwrap().unwrap();
+    host.pane_shows(&run.session, "allow this command? [y/n]");
+    // No client has come and gone yet, so the run is running.
+    assert!(!agent_state(&host, &run.session).starts_with('T'));
+
+    let first = attach_client(&host, &run.session, 1);
+    let second = attach_client(&host, &run.session, 2);
+    detach_client(&host, &run.session, first, 1);
+    // One client is still there: the run goes on.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!agent_state(&host, &run.session).starts_with('T'));
+
+    detach_client(&host, &run.session, second, 0);
+    wait_for("the agent to be stopped", || {
+        agent_state(&host, &run.session).starts_with('T')
+    });
+
+    let mut back = attach_client(&host, &run.session, 1);
+    wait_for("the agent to continue", || {
+        !agent_state(&host, &run.session).starts_with('T')
+    });
+    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "y", "Enter"]);
+    host.pane_shows(&run.session, "echo: y");
+    host.tmux(&["kill-server"]);
+    back.wait().unwrap();
 }

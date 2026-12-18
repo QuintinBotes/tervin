@@ -44,6 +44,85 @@ pub fn capability() -> tervin_core::CapabilityLevel {
 pub struct HostDraft {
     pub alias: String,
     pub repo: String,
+    /// The person's setting for this host, read from the store by the app and never taken
+    /// from the window's draft.
+    #[serde(skip)]
+    pub disconnect: Disconnect,
+}
+
+/// What a run on a host does while no one is attached to its session: the person's choice
+/// per host (owner, 2026-11-14 and 2026-11-15), "wait" unless they chose otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Disconnect {
+    #[default]
+    Wait,
+    Pause,
+    /// Drawn as an absence: it is a second evaluator on a machine Tervin does not control.
+    DenyOnly,
+}
+
+const DISCONNECT_KEY: &str = "remote.disconnect:";
+
+/// The sentence the setting and the launch preview give for `choice`.
+pub fn disconnect_note(choice: Disconnect) -> &'static str {
+    match choice {
+        Disconnect::Wait => {
+            "Tervin sets nothing on the session: the agent's own permission prompt waits in its \
+             pane until you re-attach."
+        }
+        Disconnect::Pause => {
+            "Tervin sets a tmux hook on the session: when its last client detaches, the agent's \
+             processes are stopped with SIGSTOP, and continued with SIGCONT when one attaches. \
+             A request the agent had in flight may be lost."
+        }
+        Disconnect::DenyOnly => {
+            "A standing deny-only policy on the host is not built: needs a reviewed design. It \
+             would be a second rule evaluator on a machine Tervin does not control."
+        }
+    }
+}
+
+/// The person's setting for `alias`; "wait" where none was saved.
+pub fn disconnect(store: &block_engine::Store, alias: &str) -> Disconnect {
+    match store.kv_get(&format!("{DISCONNECT_KEY}{alias}")) {
+        Ok(Some(value)) if value == "pause" => Disconnect::Pause,
+        _ => Disconnect::Wait,
+    }
+}
+
+/// Every host with a setting other than "wait".
+pub fn disconnect_settings(
+    store: &block_engine::Store,
+) -> std::collections::BTreeMap<String, Disconnect> {
+    store
+        .kv_under(DISCONNECT_KEY)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| {
+            let (key, value) = row.ok()?;
+            let alias = key.strip_prefix(DISCONNECT_KEY)?.to_string();
+            (value == "pause").then_some((alias, Disconnect::Pause))
+        })
+        .collect()
+}
+
+/// Save the person's setting for `alias`. "Wait" is the absence of a row; deny-only is refused.
+pub fn save_disconnect(store: &block_engine::Store, alias: &str, choice: Disconnect) -> Result<()> {
+    session_manager::tmux_control::host_argv(alias, None, &[])
+        .map_err(|e| CommandError::new("host_refused", e))?;
+    let key = format!("{DISCONNECT_KEY}{alias}");
+    match choice {
+        Disconnect::Wait => store.kv_delete(&key)?,
+        Disconnect::Pause => store.kv_set(&key, "pause")?,
+        Disconnect::DenyOnly => {
+            return Err(CommandError::new(
+                "disconnect_deny_only",
+                disconnect_note(Disconnect::DenyOnly),
+            ))
+        }
+    }
+    Ok(())
 }
 
 /// Everything a launch on a host will send, shown before the press.
@@ -595,6 +674,22 @@ pub fn preview(
             "Give the repository's absolute path on the host, such as /home/you/project.",
         ));
     }
+    if draft.disconnect == Disconnect::DenyOnly {
+        return Err(CommandError::new(
+            "disconnect_deny_only",
+            disconnect_note(Disconnect::DenyOnly),
+        ));
+    }
+    // On the session Tervin creates and no other, so the hooks die with it. The pane's own
+    // process, the `sh` that waits for the agent, is left running: tmux sends SIGCONT to a
+    // pane process it sees stop, so only the rest of its process group is stopped.
+    let (hooks, needs) = match draft.disconnect {
+        Disconnect::Pause => (
+            r##" \; set-hook -t "=$session:" client-detached 'if-shell -F "#{==:#{session_attached},0}" "run-shell \"pgrep -g #{pane_pid} | grep -vx #{pane_pid} | xargs kill -STOP\""' \; set-hook -t "=$session:" client-attached 'run-shell "pgrep -g #{pane_pid} | grep -vx #{pane_pid} | xargs kill -CONT"'"##,
+            " pgrep",
+        ),
+        _ => ("", ""),
+    };
     let cli = Path::new(binary)
         .file_name()
         .and_then(|name| name.to_str())
@@ -617,7 +712,7 @@ pub fn preview(
          branch={branch}\n\
          session={session}\n\
          missing=\n\
-         for b in git tmux {cli}; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
+         for b in git tmux{needs} {cli}; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
          if [ -n \"$missing\" ]; then echo \"tervin: missing$missing\"; exit 0; fi\n\
          if ! git -C \"$repo\" cat-file -e \"$sha^{{commit}}\" 2>/dev/null; then echo 'tervin: no commit'; exit 0; fi\n\
          if ! git -C \"$repo\" worktree add -q -b \"$branch\" \"$worktree\" \"$sha\"; then echo 'tervin: no worktree'; exit 0; fi\n\
@@ -625,7 +720,7 @@ pub fn preview(
          cat > \"$prompt\" <<'{delim}'\n\
          {prompt}\n\
          {delim}\n\
-         if ! tmux new-session -d -s \"$session\" -c \"$worktree\" sh -c 'p=$1; shift; exec \"$@\" \"$(cat \"$p\")\"' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on; then echo 'tervin: no session'; exit 0; fi\n\
+         if ! tmux new-session -d -s \"$session\" -c \"$worktree\" sh -c 'p=$1; shift; \"$@\" \"$(cat \"$p\")\"' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then echo 'tervin: no session'; exit 0; fi\n\
          echo 'tervin: launched'\n",
         repo = sh_quote(repo),
         sha = sh_quote(sha),
@@ -648,6 +743,10 @@ pub fn preview(
         format!(
             "Nothing else: no key, no environment variable, no file from this machine. The run \
              there is {NOT_GATED}; the agent's own permission prompt waits in its pane."
+        ),
+        format!(
+            "While no one is attached, as your setting for {alias} says: {}",
+            disconnect_note(draft.disconnect)
         ),
     ];
     Ok(HostPreview {

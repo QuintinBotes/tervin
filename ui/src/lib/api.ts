@@ -7017,6 +7017,17 @@ export interface RemoteReconnected {
  */
 export const remoteFetch = (taskId: string) => invoke<Task>("remote_fetch", { taskId });
 
+/** What a host's run does while no one is attached (spec 045). Deny-only is never saved. */
+export type RemoteDisconnect = "wait" | "pause" | "deny_only";
+
+/** The hosts with a saved disconnect choice; every other host waits. */
+export const remoteDisconnectSettings = () =>
+  invoke<Record<string, RemoteDisconnect>>("remote_disconnect_settings");
+
+/** Save one host's choice. The host refuses deny-only with its reason. */
+export const remoteDisconnectSettingSave = (alias: string, setting: RemoteDisconnect) =>
+  invoke<void>("remote_disconnect_setting_save", { alias, setting });
+
 /** Reconnect one card's run on its host: one press, one host (spec 045). */
 export const remoteReconnect = (taskId: string, cols: number, rows: number) =>
   invoke<RemoteReconnected>("remote_reconnect", { taskId, cols, rows });
