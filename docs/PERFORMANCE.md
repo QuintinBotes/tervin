@@ -2246,14 +2246,17 @@ another. Criterion, 20 samples each. Release profile, Rust 1.100.1, bundled SQLi
 |---|---|
 | a first index, from disk | 50,000 passages from 5,000 files in 1.3 s: 38,000 passages a second |
 | `fts`, "walrus parser", 20 passages | 51 ms (49–53) |
-| the cosine scan, 20 nearest | 94 ms (92–97) |
-| `fused`: both, then reciprocal rank fusion | 238 ms (213–265) |
+| the cosine scan, 20 nearest | 33 ms (32–33), was 94 ms (92–97) |
+| `fused`: both, then reciprocal rank fusion | 98 ms (88–111), was 238 ms (213–265) |
 
-**The cosine scan misses the budget**, by about twice, and so does the fused answer. The words'
-query sits at it, because two words drawn from sixteen match nearly every passage, which is the
-worst case `bm25` has. As T013 says, no native extension is added here: `sqlite-vec`, or a scan
-that does not decode every row's blob, is task T042 in `specs/014-knowledge-memory/tasks.md`.
-A project of a few thousand passages is under the budget by the same arithmetic, linear in rows.
+**The cosine scan is under the budget; the fused answer is not.** The scan first read every
+passage's text and decoded every vector into a fresh `Vec`, and took 94 ms. Since T042
+(`specs/014-knowledge-memory/tasks.md`) it scores each vector straight from its blob and reads text
+only for the passages it keeps, re-measured on 18 December 2026 at the same load average: 33 ms,
+with no native extension. The fused answer is the words' query plus the scan, and the words' query
+alone sits at the budget, because two words drawn from sixteen match nearly every passage, which
+is the worst case `bm25` has. A project of a few thousand passages is under the budget by the same
+arithmetic, linear in rows.
 
 ### What none of this covers
 
