@@ -532,6 +532,36 @@ mod tests {
     }
 
     #[test]
+    fn the_recent_audit_reads_back_each_rows_call_id() {
+        // What pairs a request with its answer, so the window can say how long it waited
+        // (spec 016 T025).
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let write = |call| {
+            store
+                .append_call_audit(
+                    None,
+                    "agent",
+                    "ls",
+                    "requested",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    call,
+                )
+                .unwrap()
+        };
+        write(Some("toolu_1"));
+        write(None);
+
+        let records = store.recent_audit(10).unwrap();
+        assert_eq!(records[0].call_id, None);
+        assert_eq!(records[1].call_id.as_deref(), Some("toolu_1"));
+    }
+
+    #[test]
     fn a_clock_set_back_does_not_list_a_decision_below_the_one_it_followed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("workspace.sqlite3");

@@ -405,4 +405,23 @@ describe("the audit log (spec 016 E9)", () => {
     expect(marks).toHaveLength(1);
     expect(marks[0]!.textContent).toBe("Touch ID");
   });
+
+  it("the_answer_time_is_drawn_only_where_both_audit_rows_exist", async () => {
+    const requested = (over: Partial<api.AuditRecord>) =>
+      decided({ phase: "requested", decision: null, authority: null, scope: null, actor: "claude-code", ...over });
+    vi.mocked(api.auditRecent).mockResolvedValue([
+      // Newest first, as the host reads them.
+      decided({ id: "answered", ts: "2026-12-17T10:00:42Z", call_id: "toolu_1" }),
+      decided({ id: "unpaired", ts: "2026-12-17T10:00:40Z", call_id: "toolu_gone" }),
+      decided({ id: "no-call", ts: "2026-12-17T10:00:39Z" }),
+      // Another Thread's request with the same call id is not this one's.
+      requested({ id: "other-thread", ts: "2026-12-17T10:00:35Z", thread_id: "t2", call_id: "toolu_gone" }),
+      requested({ id: "asked", ts: "2026-12-17T10:00:30Z", call_id: "toolu_1" }),
+    ]);
+    const view = await open();
+    await waitFor(() => expect(view.getAllByText("sudo ls")).toHaveLength(5));
+    const times = view.getAllByTestId("audit-answer-time");
+    expect(times).toHaveLength(1);
+    expect(times[0]!.textContent).toBe("answered in 12s");
+  });
 });

@@ -16,6 +16,7 @@ import {
   DISCLOSURE_READS_TODAY,
 } from "../../lib/disclosure";
 import { t } from "../../lib/strings";
+import { formatDuration } from "../../lib/time";
 import { Badge } from "@/components/ui/badge";
 import {
   AUDIT_ACTOR_COLUMN,
@@ -71,7 +72,7 @@ export function DisclosureField() {
 }
 
 /** One row of the audit log. */
-function AuditRow({ row: r }: { row: api.AuditRecord }) {
+function AuditRow({ row: r, answeredIn = null }: { row: api.AuditRecord; answeredIn?: number | null }) {
   return (
     <div className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
       {/* Truncated with the whole stamp in a `title`. `toLocaleString` is the
@@ -108,6 +109,9 @@ function AuditRow({ row: r }: { row: api.AuditRecord }) {
       </code>
       {api.touchIdConfirmed(r) && (
         <span className="flex-none" data-testid="audit-touch-id" title={r.detail ?? undefined}>Touch ID</span>
+      )}
+      {answeredIn !== null && (
+        <span className="flex-none tabular-nums" data-testid="audit-answer-time">answered in {formatDuration(answeredIn)}</span>
       )}
     </div>
   );
@@ -257,7 +261,7 @@ export function RulesSection() {
               something and when a rule decides about it.
             </div>
           ) : (
-            audit.map((r) => <AuditRow key={r.id} row={r} />)
+            audit.map((r) => <AuditRow key={r.id} row={r} answeredIn={api.answeredInMs(r, audit)} />)
           )}
         </div>
       </Group>

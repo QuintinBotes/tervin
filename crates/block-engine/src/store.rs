@@ -2653,7 +2653,7 @@ impl Store {
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            r#"SELECT id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail
+            r#"SELECT id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id
                FROM audit ORDER BY rowid DESC LIMIT ?1"#,
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
@@ -2670,7 +2670,7 @@ impl Store {
                 risk: r.get(9)?,
                 detail: r.get(10)?,
                 unrecorded: None,
-                call_id: None,
+                call_id: r.get(11)?,
             })
         })?;
         let mut out = Vec::new();
