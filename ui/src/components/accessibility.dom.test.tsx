@@ -712,10 +712,10 @@ describe("what a screen reader can reach in the workspace", () => {
     // this reads names rather than text.
     const rail = namedRegion("navigation", "Places");
     const named = (name: string) => within(rail).queryAllByRole("button", { name });
-    // "Review, 3 changed files" rather than "Review 3", which is a number next to a
-    // word and could be anything. The tooltip and the name come from one derivation,
+    // "Review, 1 change set to review" rather than "Review 1", which is a number next to a
+    // word and could be anything. The project's three changed files are one change set. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
-    expect(named("Review, 3 changed files")).toHaveLength(1);
+    expect(named("Review, 1 change set to review")).toHaveLength(1);
     // Agents carries no count of its own since spec 048 phase 2: one of the two Threads
     // here is waiting, and the waiting slot above the places says so in a sentence, as
     // agents and not as questions. A second count beside the label would be two answers

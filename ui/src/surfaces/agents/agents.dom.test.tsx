@@ -887,6 +887,22 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(useWorkspace.getState().surface).toBe("review");
   });
 
+  it("a_finished_agent_draws_its_last_test_result_and_running_ones_do_not", async () => {
+    // Spec 048 T075: the same source as Review's line, one read per finished agent.
+    const read = vi.spyOn(api, "blocksQuery").mockImplementation(async (filter) =>
+      filter.thread_id === "done"
+        ? [{ id: "b9", command: "cargo test", tests: { runner: "cargo", passed: 4, failed: 2, skipped: 0 } } as never]
+        : [],
+    );
+    const view = show([agent("done", { state: "completed" }), agent("run")]);
+    const line = await within(view).findByTestId("tests-line");
+    expect(line.textContent).toContain("Tests: 4 passed, 2 failed");
+    expect(within(view).getAllByTestId("tests-line")).toHaveLength(1);
+    expect(read.mock.calls.map(([filter]) => filter.thread_id)).toEqual(["done"]);
+    fireEvent.click(within(line).getByRole("button", { name: "Show failed test" }));
+    expect(useWorkspace.getState().historyBlockId).toBe("b9");
+  });
+
   it("a_tasks_terminal_opens_in_its_worktree_under_its_title", async () => {
     // The Agents row's door to the tab the Board card opens (spec 051, US8): offered where
     // Tervin placed the agent in a worktree of its own, a login shell there under the

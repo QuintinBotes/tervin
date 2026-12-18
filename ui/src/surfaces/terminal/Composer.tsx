@@ -154,6 +154,12 @@ export function Composer() {
     Boolean(composer.stopNote) ||
     profileMenuOpen;
   const sendChord = keymap.keysFor("composer.send");
+  const interruptKeys = composer.interruptChord ? keymap.keysFor(composer.interruptChord) : null;
+  const interruptHint = interruptKeys ? (
+    <span className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground" data-testid="composer-interrupt-hint">
+      <Kbd>{interruptKeys}</Kbd> {t("thread.composer.interrupts")}
+    </span>
+  ) : null;
 
   return (
     <div
@@ -297,15 +303,16 @@ export function Composer() {
               );
           }}
         />
-        {/* The design's `esc to interrupt` is not drawn: Escape interrupts nothing here. The
-            press that does is Stop, offered exactly where the runtime says a turn can be
-            stopped; otherwise the line names the chord that sends. */}
+        {/* The design's `esc to interrupt`, drawn only where the runtime says a turn can be
+            stopped; Stop beside it is the same act for a pointer. Otherwise the line names
+            the chord that sends. */}
+        {!expanded && interruptHint}
         {!expanded &&
           (composer.primary.stops ? (
             <Button variant="ghost" size="xs" data-testid="composer-rest-stop" onClick={composer.primary.onPress}>
               {composer.primary.label}
             </Button>
-          ) : sendChord ? (
+          ) : sendChord && !interruptHint ? (
             <span className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">
               <Kbd>{sendChord}</Kbd>
               {t("thread.composer.sends")}
@@ -423,6 +430,7 @@ export function Composer() {
             while the runtime says a turn is in flight, which is what the Stop beside it
             is about. */}
         {composer.primary.stops && <LivePill label="turn in flight" active />}
+        {expanded && interruptHint}
         <Button
           // `stops` and not the label: the label is localised, so a string comparison
           // would have left the button primary-coloured while it stopped a turn in any
