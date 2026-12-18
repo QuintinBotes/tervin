@@ -155,7 +155,7 @@ function runFirstMatch(view: RenderResult, query: string): void {
  *
  * The accessible name rather than the text, because the sidebar draws its labels only
  * when it is not a rail and the name is there either way, and because a row with a count
- * is named "Review, 2 changed files" and the place's own name is what is being asked for.
+ * is named "Review, 2 change sets to review" and the place's own name is what is being asked for.
  */
 function markedSurface(): string {
   const marked = document.querySelectorAll<HTMLElement>(

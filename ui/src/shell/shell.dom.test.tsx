@@ -192,20 +192,35 @@ describe("one sidebar, and nothing else", () => {
     expect(within(nav()).getByRole("button", { name: /^Search/ }).textContent).toBe("Search");
   });
 
-  it("review_says_how_many_files_changed_in_its_name_and_draws_no_count_at_zero", () => {
+  it("review_counts_change_sets_in_its_name_and_draws_no_count_at_zero", async () => {
+    // Review's list: the project when it has changes, and each agent's copy in use that git
+    // did not report clean. A copy no Thread holds is a leftover, not a change set.
+    const worktrees = vi.spyOn(api, "threadWorktrees").mockResolvedValue([
+      { path: "/wt/a", branch: "tervin/a", in_use: true, uncommitted: 3 },
+      { path: "/wt/b", branch: "tervin/b", in_use: true, uncommitted: 0 },
+      { path: "/wt/c", branch: "tervin/c", in_use: false, uncommitted: 5 },
+    ] as api.KeptWorktree[]);
     mountShell();
-    expect(within(nav()).getByRole("button", { name: "Review" }).textContent).toBe("Review");
+    await act(async () => {});
+    // Read again when the project's own status is, not on a timer.
+    const asked = worktrees.mock.calls.length;
+    expect(within(nav()).getByRole("button", { name: "Review, 1 change set to review" }).textContent).toBe("Review1");
 
-    act(() =>
+    await act(async () =>
       useWorkspace.setState({
         gitStatus: {
           root: "/p", branch: "main", head_sha: "3f2ad19", detached: false, upstream: null,
           ahead: 0, behind: 0, dirty: true, operation_in_progress: null,
-          files: [{ path: "a.ts", stage: "modified" }, { path: "b.ts", stage: "modified" }],
+          files: [{ path: "a.ts", stage: "modified" }, { path: "b.ts", stage: "untracked" }],
         } as unknown as api.RepoStatus,
       }),
     );
-    expect(within(nav()).getByRole("button", { name: "Review, 2 changed files" }).textContent).toBe("Review2");
+    expect(worktrees.mock.calls.length).toBe(asked + 1);
+    expect(within(nav()).getByRole("button", { name: "Review, 2 change sets to review" }).textContent).toBe("Review2");
+
+    worktrees.mockResolvedValue([]);
+    await act(async () => useWorkspace.setState({ gitStatus: null }));
+    expect(within(nav()).getByRole("button", { name: "Review" }).textContent).toBe("Review");
   });
 });
 

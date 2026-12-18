@@ -376,6 +376,22 @@ describe("the card", () => {
     expect(agent.querySelector("svg")).not.toBeNull();
   });
 
+  it("a_card_with_an_agent_draws_its_last_test_result", async () => {
+    // Spec 048 T075: the same line Review draws, from the same read of the Thread's Blocks.
+    vi.spyOn(api, "blocksQuery").mockImplementation(async (filter) =>
+      filter.thread_id === "thr_t"
+        ? [{ id: "b7", command: "pnpm test", tests: { runner: "vitest", passed: 9, failed: 0, skipped: 1 } } as never]
+        : [],
+    );
+    const view = await open([card("a", "in_review", { thread_id: "thr_t" }), card("b", "backlog")]);
+    const line = await within(view.getByTestId("board-card-a")).findByTestId("tests-line");
+    expect(line.textContent).toContain("Tests: 9 passed, 0 failed, 1 skipped");
+    expect(line.textContent).toContain("pnpm test");
+    // Nothing failed, so nothing to show.
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(within(view.getByTestId("board-card-b")).queryByTestId("tests-line")).toBeNull();
+  });
+
   it("a_waiting_card_goes_to_the_request", async () => {
     useWorkspace.setState({
       surface: "board",

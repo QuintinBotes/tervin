@@ -285,9 +285,9 @@ the window's only navigation, from `ui/src/shell/Sidebar.tsx`.
 - Every pane opens with a pane header **34** tall, from `design/tervin/PaneHeader.tsx`, on a single
   pane as well as in a split, because the folder and the branch moved into it from the top bar.
 - A surface other than the Terminal opens with a page header **56** tall, `PageHeader.tsx`.
-- The pinned Agents panel beside the Terminal is **336** wide, the `w-84` class in
-  `design/tervin/Agents.tsx`. The brief's Wide screen draws it at 340; the 4px between them has not
-  been decided.
+- The pinned Agents panel beside the Terminal is **340** wide, the `w-85` class in
+  `design/tervin/Agents.tsx`, as the brief's Wide screen draws it. It is drawn only while the well
+  beside it keeps 80 columns, by the inspector's arithmetic with 340 in place of 330 (spec 048 T066).
 - Settings is one column at most **720** wide, from `design/tervin/Settings.tsx`.
 - The command palette is **600** wide, from `components/ui/command.tsx`, and never wider than 92% of
   the window.
@@ -352,7 +352,7 @@ Keyboard first:
 | Key | Action |
 |---|---|
 | `⌘K` | Command palette |
-| `⌘B` | Context inspector |
+| `⌘B` | Pin the Agents panel |
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
 | `⌘T` | New tab |
@@ -620,8 +620,6 @@ this page is prose: whether an argument for a number is still the right argument
   measured.
 - **The two kept colours, `--path` and `--activity`, are a decision nobody has taken.** The values
   are the old interface's; whether they should become `--primary` belongs to the pack.
-- **The pinned Agents panel is 336 wide where the brief's Wide screen draws 340.** Nobody has
-  decided which is right.
 - **The approval chords the brief draws are not bound.** See Interaction.
 - **Nobody has listened to the interface with VoiceOver** since the redesign.
   [`ACCESSIBILITY.md`](./ACCESSIBILITY.md) keeps that list.

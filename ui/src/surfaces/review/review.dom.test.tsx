@@ -376,6 +376,33 @@ describe("test results", () => {
     expect(view.getByTestId("review-tests").textContent).toContain("pnpm test");
   });
 
+  it("show_failed_test_opens_that_block_in_history", async () => {
+    agentTree();
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([
+      { id: "b1", command: "pnpm test", tests: { runner: "vitest", passed: 23, failed: 1, skipped: 0 } } as never,
+    ]);
+    const view = await review();
+    await waitFor(() => expect(view.queryByTestId("review-tests")).toBeTruthy());
+
+    fireEvent.click(within(view.getByTestId("review-tests")).getByRole("button", { name: "Show failed test" }));
+    const s = useWorkspace.getState();
+    expect(s.surface).toBe("history");
+    expect(s.historyView).toBe("commands");
+    expect(s.historyBlockId).toBe("b1");
+    // History searches for the command, so the Block is in the list it selects it in.
+    expect(s.historyQuery).toBe("pnpm test");
+  });
+
+  it("a_passing_run_offers_no_failed_test", async () => {
+    agentTree();
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([
+      { id: "b1", command: "pnpm test", tests: { runner: "vitest", passed: 24, failed: 0, skipped: 0 } } as never,
+    ]);
+    const view = await review();
+    await waitFor(() => expect(view.queryByTestId("review-tests")).toBeTruthy());
+    expect(within(view.getByTestId("review-tests")).queryByRole("button")).toBeNull();
+  });
+
   it("no_recorded_result_draws_no_line_and_no_number", async () => {
     agentTree();
     const view = await review();

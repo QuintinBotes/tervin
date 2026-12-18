@@ -36,7 +36,6 @@ import { act, cleanup, waitFor } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
-  pressKey,
   resetWorkspace,
   setWindowWidth,
 } from "./app.harness";
@@ -365,9 +364,9 @@ describe("the context inspector at width", () => {
     useWorkspace.setState({ inspectorOpen: false });
     const { container } = await mountApp();
 
-    // ⌘B, the way the window handler sees one.
+    // The palette's row, which runs the store's rule (⌘B pins the Agents panel since T066).
     await act(async () => {
-      pressKey(document.body, "b", { meta: true });
+      useWorkspace.getState().toggleInspector();
     });
 
     expect(inspector(container)).toBeNull();
