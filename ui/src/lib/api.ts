@@ -2099,6 +2099,8 @@ export interface Trace {
 export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
 export const runTrace = (id: string) => invoke<Trace>("run_trace", { id });
 export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdown", { id });
+/** The same trace as an unsigned in-toto v1 Statement (spec 023 US4); copied, never sent. */
+export const runTraceStatement = (id: string) => invoke<string>("run_trace_statement", { id });
 
 /**
  * What a verification pass found.
@@ -3972,6 +3974,8 @@ export interface PreviewRow {
   /** The page as first opened; a grant opens its new window here. */
   opened: string;
   driving: { thread_id: string; name: string; session: number } | null;
+  /** How the driving session's last action ended, in Tervin's words; null before the first. */
+  last?: string | null;
 }
 
 export const previewOpen = (address: string) =>
@@ -6026,6 +6030,10 @@ export interface SpecCriterion {
   met: boolean;
   /** The test the item named, where it named one. */
   test_name: string | null;
+  /** The `C1:` the line opens with, where it carries one (spec 023). */
+  id?: string | null;
+  /** The requirement ids its `(for: ...)` names (spec 023). */
+  req_refs?: string[];
 }
 
 /** One open question, joined to the resolution the board holds for it. */
@@ -6045,7 +6053,7 @@ export interface SpecQuestion {
  * stops nobody, and an unresolved question stops everybody.
  */
 export interface SpecFinding {
-  /** `frontmatter`, `section`, `question`, `file`, `identity`. */
+  /** `frontmatter`, `section`, `question`, `file`, `identity`, `template`, `traceability`. */
   kind: string;
   message: string;
   blocks_approval: boolean;
@@ -6075,6 +6083,31 @@ export interface SpecDetail {
   task_count: number;
   /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
   tasks_md?: TasksMd | null;
+  /** The Requirements section a line at a time, with the ids `R1:` gives (spec 023). */
+  requirement_rows: Requirement[];
+  /** One row per requirement with an id, each hop drawn only where a link exists. */
+  trace: TraceRow[];
+}
+
+/** One requirement line, with the id an `R1:` prefix gave it. */
+export interface Requirement {
+  id: string | null;
+  text: string;
+}
+
+/**
+ * A requirement and the hops a link exists for (spec 023 US1). An empty list is a hop with no
+ * link. `tag` is `Open`, `Met`, or Warden's word for the test's latest execution, which the
+ * host gives only with the execution named in `sub`.
+ */
+export interface TraceRow {
+  requirement_id: string;
+  text: string;
+  criterion_ids: string[];
+  task_keys: string[];
+  test_keys: string[];
+  tag: string;
+  sub: string;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -6896,6 +6929,8 @@ export interface Criterion {
   /** The test that proves it, where the checklist item named one. */
   test_name: string | null;
   met_at: string | null;
+  /** The Spec criterion's id it proves, where somebody linked it (spec 023). */
+  spec_criterion?: string | null;
 }
 
 /**
@@ -6989,9 +7024,11 @@ export interface CriterionDraft {
   text: string;
   testName?: string;
   met?: boolean;
+  /** The Spec criterion it proves (spec 023); refused unless the Task's Spec writes it. */
+  specCriterion?: string;
 }
 
-/** One Task a plan proposed, with the Role chosen on its row. Criteria are set after the card exists. */
+/** One Task a plan proposed, with the Role chosen on its row and the criteria filed with it. */
 export interface ProposedTask {
   title: string;
   body?: string;
@@ -7001,6 +7038,8 @@ export interface ProposedTask {
    * applies no Role, so the Specs view says the Roles chosen were not applied.
    */
   roleId?: string;
+  /** Filed unmet with the card; a `specCriterion` the Spec does not write refuses the filing. */
+  criteria?: CriterionDraft[];
 }
 
 /** What approving a plan filed. */
@@ -7118,7 +7157,7 @@ export const speckitSaveTicks = (expectedProject: string, specId: string) =>
 export const taskCreate = (
   expectedProject: string,
   draft: TaskDraft,
-  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+  criteria: Pick<CriterionDraft, "text" | "testName" | "specCriterion">[] = [],
 ) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */

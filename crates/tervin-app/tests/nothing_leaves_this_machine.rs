@@ -217,6 +217,9 @@ struct Site {
 ///
 /// The fourteenth is spec 044's network guard for a browser preview, which is here the other
 /// way round from the rest: it opens connections so that a page cannot.
+/// A drive session (spec 044 step B) opens none: what the page says reaches the agent's runtime
+/// through `tervin ctl browser-act`, on this machine, and onward only as that runtime sends it,
+/// as `SECURITY.md`'s "What a session sends to the agent's runtime" says.
 ///
 /// The fifteenth is #176's HTTP MCP configuration. Tervin checks the URL with `reqwest`
 /// and the ACP agent makes the connection.

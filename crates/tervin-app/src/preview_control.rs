@@ -44,6 +44,10 @@ pub struct Told {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<u64>,
     pub message: Message,
+    /// When the app stops waiting for the answer, in milliseconds since the epoch. Past it the
+    /// preview does not do a click or typing, so a "timed out" in the record means not done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_ms: Option<u64>,
 }
 
 /// The closed list (FR-002), and `driving`, which only the bar reads.
@@ -92,6 +96,8 @@ pub enum Reply {
         reason: String,
     },
     TimedOut,
+    /// The text waited for is on the page now. Never the text itself (FR-008).
+    Found,
     PageText {
         observer: Observer,
         untrusted_page_text: String,
@@ -104,6 +110,12 @@ pub enum Reply {
         /// Rows past [`MOST_ROWS`] that were not handed over.
         left_out: usize,
     },
+    /// A picture of the page as the preview drew it, taken by the preview and written to
+    /// `path`, a file only this user can read. What it shows is the page's.
+    Picture {
+        observer: Observer,
+        path: String,
+    },
 }
 
 /// What the preview tells the app, one a line.
@@ -114,11 +126,14 @@ pub enum Said {
     Ready,
     /// The window could not be opened, and why; the process ends after saying it.
     Failed { reason: String },
-    /// The answer to message `seq` of `session`.
+    /// The answer to message `seq` of `session`, and the document shown when it was given,
+    /// which an action on an element must name.
     Reply {
         session: u64,
         seq: u64,
         reply: Reply,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document: Option<u64>,
     },
     /// The person pressed Stop in the preview's own bar.
     StoppedHere { session: u64 },
@@ -179,6 +194,21 @@ pub fn check(told: &Told, generation_now: u64) -> Result<(), Reply> {
     Ok(())
 }
 
+/// Milliseconds since the epoch, as a deadline is carried.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Whether an action carrying `deadline_ms` is too late to do now.
+pub fn past(deadline_ms: Option<u64>) -> bool {
+    deadline_ms.is_some_and(|deadline| now_ms() >= deadline)
+}
+
+/// What the preview says of a click or typing it did not do because the app had stopped waiting.
+pub const TOO_LATE: &str = "Tervin had stopped waiting for it, so it was not done";
+
 /// The address an agent asked for, or the sentence that refuses it.
 pub fn destination(to: &str) -> Result<Url, Reply> {
     if to.len() > LONGEST_ADDRESS {
@@ -219,8 +249,18 @@ pub fn is_secret_field(declared_type: &str, autocomplete: &str) -> bool {
 /// At most [`MOST_ROWS`] rows, saying how many were left out.
 pub fn rows(all: Vec<String>) -> Reply {
     let mut rows = all;
-    let left_out = rows.len().saturating_sub(MOST_ROWS);
-    rows.truncate(MOST_ROWS);
+    // At most MOST_ROWS of them, and MOST_PAGE_TEXT bytes in all.
+    let mut bytes = 0;
+    let kept = rows
+        .iter()
+        .take(MOST_ROWS)
+        .take_while(|row| {
+            bytes += row.len();
+            bytes <= MOST_PAGE_TEXT
+        })
+        .count();
+    let left_out = rows.len() - kept;
+    rows.truncate(kept);
     Reply::PageRows {
         observer: Observer::Page,
         rows,
@@ -232,6 +272,18 @@ pub fn rows(all: Vec<String>) -> Reply {
 mod tests {
     use super::*;
 
+    #[test]
+    fn page_rows_stop_at_the_page_text_bound_and_say_how_many_were_left_out() {
+        match rows(vec!["é".repeat(500); 100]) {
+            Reply::PageRows { rows, left_out, .. } => {
+                assert!(rows.iter().map(String::len).sum::<usize>() <= MOST_PAGE_TEXT);
+                assert!(left_out > 0);
+                assert_eq!(rows.len() + left_out, 100);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn refusal(reply: Reply) -> String {
         match reply {
             Reply::Refused { reason } => reason,
@@ -241,6 +293,7 @@ mod tests {
 
     fn action(message: Message) -> Told {
         Told {
+            deadline_ms: None,
             session: 1,
             seq: 1,
             generation: Some(3),
@@ -323,6 +376,7 @@ mod tests {
                 reason: "no".into(),
             },
             Reply::TimedOut,
+            Reply::Found,
             Reply::PageText {
                 observer: Observer::Page,
                 untrusted_page_text: "hi".into(),
@@ -333,6 +387,10 @@ mod tests {
                 rows: vec!["GET /".into()],
                 left_out: 0,
             },
+            Reply::Picture {
+                observer: Observer::Page,
+                path: "/tmp/page.png".into(),
+            },
         ];
         let mut all: Vec<Said> = replies
             .into_iter()
@@ -341,13 +399,16 @@ mod tests {
                     Reply::Dispatched
                     | Reply::Refused { .. }
                     | Reply::TimedOut
+                    | Reply::Found
                     | Reply::PageText { .. }
-                    | Reply::PageRows { .. } => {}
+                    | Reply::PageRows { .. }
+                    | Reply::Picture { .. } => {}
                 }
                 Said::Reply {
                     session: 1,
                     seq: 1,
                     reply,
+                    document: Some(2),
                 }
             })
             .collect();
@@ -449,12 +510,14 @@ mod tests {
         assert!(reason.contains("stale"), "{reason}");
         // An action on an element with no document named is refused, not taken as current.
         let unaddressed = Told {
+            deadline_ms: None,
             generation: None,
             ..click
         };
         assert!(check(&unaddressed, 0).is_err());
         // What addresses no element needs no generation.
         let stop = Told {
+            deadline_ms: None,
             session: 1,
             seq: 2,
             generation: None,

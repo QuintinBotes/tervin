@@ -131,6 +131,8 @@ text, for a project whose search you switched on, and records each search in the
 (2026-12-10). And a project's text goes to the embedder you chose for that project, only after
 you saw a sheet listing the folders sent when the embedder is not on this machine (2026-11-14);
 the row for `local/embeddings.rs` below says what it carries.
+A preview you let a Thread drive is a third: what the agent reads from that page goes to its
+runtime, as "Driving a preview" below says.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,
@@ -347,6 +349,44 @@ telling the view, with `Alt-Svc`, to carry the page's own requests to it over HT
 port, which no rule sees. A file the person pastes into the page reaches it. The rule list is seen
 compiled and handed to the view, and is not read back from WebKit's own processes; the tests above
 are what show it working. And a hole in WebKit is a hole in the preview.
+
+**Driving a preview: a Thread you let drive one acts through the gate, one action at a time**
+(spec 044). You hand a preview to one running Thread from Agents; a new window opens on that page
+for it, so nothing you did in yours is handed over, and Stop is in that window's own bar and in
+the main window. The agent acts with `tervin ctl browser-act`, on the control socket, so external
+control has to be on. Who asks is the Thread whose token the request carries: a random 256-bit
+value Tervin puts in that Thread's environment at launch, keeps in memory and never writes down.
+It is a narrowing and not a boundary, because a program running as you can read another's
+environment, so the audit says the request *held* the Thread's token, never that it was the
+Thread; a wrong token is refused and recorded. Every action is decided by Tervin Rules and
+written as an audit pair before the preview is told, and is not sent if the rows cannot be
+written. A click, a wait and a read are allowed by default inside the session; text the agent
+types and an address it gives are put to you every time, with the whole of it shown in the sheet,
+and no rule or earlier grant answers yes for you; a rule can deny any of them. The Thread is judged
+as its other actions are, with its permission level and its Task's token limit, and only while it
+runs; each launch hands it a new token. The audit keeps an address as its site, typed text as its
+length, and no field name or selector: the sheet shows you every character, escaped, and the field
+it goes to, and that sentence is not kept once you answer. A field that declares itself a password
+or a one-time code, by `type` or `autocomplete`, is yours to type in: the preview focuses the field,
+reads the declaration of the element that actually took focus (inside a shadow root too), and
+refuses. A click is refused when another element covers the target's centre. Limits: a secret
+field declared `type="text"` is not caught; the page runs in its own process, so it can change a
+field or move focus between that check and the keys; and an agent that calls `tervin ctl
+browser-act` through its shell tool has the whole command line, typed text included, recorded as
+that tool call by the hook that gates it. An action carries the moment Tervin stops waiting for
+it; the preview does nothing after it, typing stops at it, and the agent is told the action was
+not done. If the preview says otherwise later, the audit records that late answer. The moment is
+the Mac's clock, so a clock set back during an action can let it run late, and then the late
+answer is what records it. A question put to you ends with the session it was asked in, and an
+approval of one that cannot be recorded is not carried out.
+
+**What a session sends to the agent's runtime**, and from there to whatever that runtime talks
+to: what the agent reads from the page, which is the page's console lines, the page's own list of
+what it loaded (a host only, for anywhere off this machine), whether a text it waited for
+appeared, and a picture of the page in a file only you can read. Each is labelled as the page's
+word, not Tervin's. That is the attachment you made by granting the session, and it ends with
+Stop. Nothing imports or exports a cookie, a stored value or a browser profile, and nothing ever
+will. What the agent does with what it read is gated as far as its runtime lets Tervin gate it.
 
 **The desktop lane runs in CI, and that is observed rather than hoped.** On 2026-08-24 the first run
 opened a window on `macos-14` and executed 49 scenarios, including the permission gate against the

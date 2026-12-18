@@ -18,6 +18,7 @@ use block_engine::speckit::{
 use block_engine::workspace_dir::MAX_MEMBERS;
 use serde::Serialize;
 use tervin_core::paths::CheckedDir;
+use tervin_core::work::Requirement;
 use tervin_work::{
     unticked, ExecutionMode, SpecId, SpecStatus, SpeckitImport, SpeckitLine, SpeckitTask,
     Store as Board, TaskStatus,
@@ -127,6 +128,47 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
             blocks_approval: false,
         });
     }
+    // Spec 023 T014: the same two shapes Tervin's own grammar fills, an SC line being for the
+    // FRs its text names; a fresh feature names none, so every FR reads `no criterion`.
+    let requirement_rows: Vec<Requirement> = feature
+        .spec
+        .requirements
+        .iter()
+        .filter(|line| line.id.starts_with("FR-"))
+        .map(|line| Requirement {
+            id: Some(line.id.clone()),
+            text: line.text.clone(),
+        })
+        .collect();
+    let criteria: Vec<SpecCriterion> = feature
+        .spec
+        .criteria()
+        .map(|line| SpecCriterion {
+            id: Some(line.id.clone()),
+            text: format!("{}: {}", line.id, line.text),
+            met: false,
+            test_name: None,
+            req_refs: requirement_ids(&line.text),
+        })
+        .collect();
+    let mut linked = Vec::new();
+    for task in &held {
+        let criteria = board
+            .criteria(&task.task_id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        linked.extend(
+            criteria
+                .into_iter()
+                .filter(|criterion| criterion.spec_criterion.is_some())
+                .map(|criterion| (task.key.clone(), criterion)),
+        );
+    }
+    let trace = tervin_work::traceability::rows(&requirement_rows, &criteria, &linked, &[]);
+    findings.extend(crate::work::traceability_findings(
+        &requirement_rows,
+        &criteria,
+        &linked,
+    ));
     Ok(SpecDetail {
         summary: feature.summary(),
         requirements: feature
@@ -138,15 +180,7 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
             .collect::<Vec<_>>()
             .join("\n"),
         // None of them is met: spec-kit's file has nowhere to say so and Tervin saw nothing.
-        criteria: feature
-            .spec
-            .criteria()
-            .map(|line| SpecCriterion {
-                text: format!("{}: {}", line.id, line.text),
-                met: false,
-                test_name: None,
-            })
-            .collect(),
+        criteria,
         questions: feature
             .spec
             .questions
@@ -168,7 +202,33 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         task_count: held.len(),
         tasks_md,
         text: feature.text,
+        requirement_rows,
+        trace,
     })
+}
+
+/// Every `FR-<digits>` a line's text names, in order and once each.
+fn requirement_ids(text: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for (at, _) in text.match_indices("FR-") {
+        // `NFR-001` names another kind of requirement, not FR-001.
+        if text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let digits: String = text[at + 3..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        let id = format!("FR-{digits}");
+        if !digits.is_empty() && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 /// Make a Task of every line of a feature's `tasks.md` the board does not hold yet.

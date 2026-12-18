@@ -47,6 +47,10 @@ pub const EXPIRED: &str =
 pub const WITHDRAWN: &str = "External control was switched off while it waited, so it was \
      withdrawn. Nothing was sent.";
 const LATE: &str = "It was answered after it expired, so nothing was sent.";
+/// A held browser action answered just as its session ended.
+const ENDED_LATE: &str =
+    "It was answered, but its session ended before it could be sent, so it was not sent.";
+
 const WITHDRAWN_LATE: &str = "It was answered, but external control was switched off before it \
      was sent. Nothing was sent.";
 const ALIASED: &str = "This command needs an approval, and an alias makes it a different line \
@@ -90,6 +94,8 @@ struct Table {
 
 struct Ask {
     action: String,
+    /// The drive session a held `browser-act` was asked in, which ends it when it ends.
+    session: Option<u64>,
     state: State,
     expires_at: Timestamp,
     detail: Option<String>,
@@ -105,6 +111,8 @@ enum State {
     Denied,
     Expired,
     Withdrawn,
+    /// Its drive session ended before an answer.
+    Ended,
 }
 
 impl State {
@@ -115,6 +123,7 @@ impl State {
             State::Denied => "denied",
             State::Expired => "expired",
             State::Withdrawn => "withdrawn",
+            State::Ended => "ended",
         }
     }
 
@@ -154,7 +163,13 @@ impl Asks {
 
     /// Record a new waiting request, unless withdrawal has begun or [`MOST_WAITING`] already
     /// wait. Ended ones past [`KEPT_FOR`], and the oldest past [`MOST_KEPT`], are let go.
-    fn open(&self, id: &str, action: &str, expires_at: Timestamp) -> Result<(), &'static str> {
+    fn open(
+        &self,
+        id: &str,
+        action: &str,
+        session: Option<u64>,
+        expires_at: Timestamp,
+    ) -> Result<(), &'static str> {
         let mut table = self.table.lock();
         if table.closed {
             return Err(WITHDRAWN);
@@ -178,6 +193,7 @@ impl Asks {
             id.to_string(),
             Ask {
                 action: action.to_string(),
+                session,
                 state: State::Waiting,
                 expires_at,
                 detail: None,
@@ -233,6 +249,30 @@ impl Asks {
         any
     }
 
+    /// End every request still waiting that was asked in drive session `session`, which `who`
+    /// has ended: the sheet is taken back, and the request says why (044 D9). Says why, if
+    /// any was waiting, for the window to tell the person.
+    pub fn end_session(&self, session: u64, who: &str) -> Option<String> {
+        let waiting: Vec<(String, String)> = self
+            .table
+            .lock()
+            .asks
+            .iter()
+            .filter(|(_, a)| a.state == State::Waiting && a.session == Some(session))
+            .map(|(id, a)| (id.clone(), a.action.clone()))
+            .collect();
+        let why = format!("The session it was asked in was ended by {who}. Nothing was sent.");
+        let any = !waiting.is_empty();
+        for (id, action) in waiting {
+            if self.settle(&id, State::Waiting, State::Ended, Some(why.clone()))
+                && !(self.withdraw)(&id, &why)
+            {
+                decided(&self.store, &action, "withdrawn", ENDED_LATE);
+            }
+        }
+        any.then_some(why)
+    }
+
     fn status(&self, id: &str) -> Option<Value> {
         let table = self.table.lock();
         let ask = table
@@ -281,42 +321,59 @@ pub(super) fn evaluate(
     subject: Option<&Subject<'_>>,
     on_approval: Option<String>,
 ) -> (Decision, Option<Held>) {
-    let mut held = None;
-    let mut recorded = true;
-    let decision = deps.rules.evaluate_waiting(
+    evaluate_as(
+        deps,
+        ctx,
         effective,
         kind,
         subject,
-        ctx,
+        on_approval,
         tervin_core::Answering::Policy,
-        |request| {
-            let Some(on_approval) = on_approval else {
-                return;
-            };
-            let lifetime = deps.asks.lifetime;
-            let until = tokio::time::Instant::now() + lifetime;
-            let expires_at = tervin_core::now()
-                + chrono::Duration::from_std(lifetime).unwrap_or(chrono::Duration::MAX);
-            // An approval from the window runs this line, exactly, once: no grant is made for a
-            // name any caller can give itself, and no edit can turn it into another line.
-            request.once_only = true;
-            request.available_scopes = vec![ApprovalScope::Once];
-            request.holds_until = Some(expires_at);
-            request.risk.reasons.push(on_approval);
-            held = Some(Held {
-                answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
-                until,
-                expires_at,
+    )
+}
+
+/// [`evaluate`], answered as `answering` says: `HumanOnce` lets no rule or earlier grant say
+/// yes for the person, and a rule that denies still denies (spec 044 D11).
+pub(super) fn evaluate_as(
+    deps: &CtlDeps,
+    ctx: &ActionContext,
+    effective: &str,
+    kind: ActionKind,
+    subject: Option<&Subject<'_>>,
+    on_approval: Option<String>,
+    answering: tervin_core::Answering,
+) -> (Decision, Option<Held>) {
+    let mut held = None;
+    let mut recorded = true;
+    let decision =
+        deps.rules
+            .evaluate_waiting(effective, kind, subject, ctx, answering, |request| {
+                let Some(on_approval) = on_approval else {
+                    return;
+                };
+                let lifetime = deps.asks.lifetime;
+                let until = tokio::time::Instant::now() + lifetime;
+                let expires_at = tervin_core::now()
+                    + chrono::Duration::from_std(lifetime).unwrap_or(chrono::Duration::MAX);
+                // An approval from the window runs this line, exactly, once: no grant is made for a
+                // name any caller can give itself, and no edit can turn it into another line.
+                request.once_only = true;
+                request.available_scopes = vec![ApprovalScope::Once];
+                request.holds_until = Some(expires_at);
+                request.risk.reasons.push(on_approval);
+                held = Some(Held {
+                    answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
+                    until,
+                    expires_at,
+                });
+                recorded = audit(
+                    deps,
+                    &ctx.actor,
+                    effective,
+                    "held",
+                    &format!("Held for a person: {}", request.reason),
+                );
             });
-            recorded = audit(
-                deps,
-                &ctx.actor,
-                effective,
-                "held",
-                &format!("Held for a person: {}", request.reason),
-            );
-        },
-    );
     // A hold whose rows were not written is not put to the person: they would be answering a
     // request the audit has no record of, or of who asked it.
     if let (false, Decision::RequireApproval { request }) = (recorded, &decision) {
@@ -365,6 +422,16 @@ pub(super) enum What {
     Line { text: String },
     /// Keys, or an act on the window (#556).
     Act(super::acting::Act),
+    /// An action in the preview a Thread was let drive (spec 044), sent only to the session it
+    /// was asked in.
+    Browse {
+        /// The Thread it was asked for, which must still be running when it is sent.
+        thread: String,
+        preview: u64,
+        session: u64,
+        document: Option<u64>,
+        message: crate::preview_control::Message,
+    },
 }
 
 /// Refuse a request the rules have just put in the pending set, through the one decision path,
@@ -398,7 +465,14 @@ pub(super) fn put_to_person(
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return refuse(NO_WAITER);
     };
-    if let Err(why) = deps.asks.open(&id, &delivery.action, held.expires_at) {
+    let session = match &delivery.what {
+        What::Browse { session, .. } => Some(*session),
+        _ => None,
+    };
+    if let Err(why) = deps
+        .asks
+        .open(&id, &delivery.action, session, held.expires_at)
+    {
         return refuse(why);
     }
     (deps.notify)(News::Asked(request));
@@ -504,6 +578,25 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
     };
     let text = match &d.what {
+        What::Browse {
+            thread,
+            preview,
+            session,
+            document,
+            message,
+        } => {
+            if decided(&deps.store, &d.action, "allowed", "Approved in Tervin.").is_none() {
+                return not_sent("Tervin could not write it to the audit log".to_string());
+            }
+            match super::browse::deliver(deps, thread, *preview, *session, *document, message) {
+                Ok(said) => {
+                    deps.asks
+                        .settle(id, State::Sending, State::Sent, Some(said));
+                }
+                Err(why) => not_sent(why),
+            }
+            return;
+        }
         What::Line { text } => text,
         What::Act(act) => {
             if let Some(why) = deps.nonces.retired() {
@@ -676,6 +769,11 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
+            driver: Arc::new(|_, _| None),
+            previews: Arc::new(crate::drive::Previews::new(
+                std::path::PathBuf::new(),
+                Arc::new(|_: &crate::drive::Record| Ok(())),
+            )),
             origin: None,
         };
         (deps, writes)
@@ -714,7 +812,7 @@ mod tests {
     #[test]
     fn an_approval_clears_the_whole_line_and_sends_the_line_as_shown() {
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -732,7 +830,7 @@ mod tests {
         // fit one Block are claimed in the order the shell ran them.
         let (deps, writes) = deps("/work/a", true);
         let deps = Arc::new(deps);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         let other = deps.origins.in_order();
         let approving = Arc::clone(&deps);
         let approval = std::thread::spawn(move || {
@@ -766,7 +864,7 @@ mod tests {
             rows
         });
         let deps = Arc::new(deps);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         let other = deps.origins.in_order();
         let approving = Arc::clone(&deps);
         let approval = std::thread::spawn(move || {
@@ -792,7 +890,7 @@ mod tests {
     #[test]
     fn an_approval_sends_nothing_once_the_pane_has_moved() {
         let (deps, writes) = deps("/work/b", true);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -813,7 +911,7 @@ mod tests {
     fn an_approval_sends_nothing_once_the_pane_has_moved_host() {
         // #653: the pane ssh's to a host that reports the same directory while it waits.
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         let held = Delivery {
             host: "build-box".to_string(),
             ..delivery("/work/a")
@@ -827,7 +925,9 @@ mod tests {
     #[test]
     fn a_held_return_is_not_sent_once_the_pane_has_moved_host() {
         let (deps, writes) = deps("/work/a", true);
-        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        deps.asks
+            .open("r1", "send-key enter", None, later())
+            .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
             host: "build-box".to_string(),
@@ -847,7 +947,9 @@ mod tests {
     #[test]
     fn a_held_return_is_not_sent_once_the_shell_has_moved() {
         let (deps, writes) = deps("/work/b", true);
-        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        deps.asks
+            .open("r1", "send-key enter", None, later())
+            .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
             what: What::Act(super::super::acting::Act::Keys {
@@ -872,7 +974,9 @@ mod tests {
         let (mut deps, writes) = deps("/work/a", true);
         let (store, _dir) = crate::recorder::will_not_record();
         deps.store = Arc::new(store);
-        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        deps.asks
+            .open("r1", "send-key enter", None, later())
+            .unwrap();
         let held = Delivery {
             action: "send-key enter".to_string(),
             what: What::Act(super::super::acting::Act::Keys {
@@ -903,7 +1007,7 @@ mod tests {
     fn an_approval_after_the_wall_clock_deadline_runs_nothing() {
         let (deps, writes) = deps("/work/a", false);
         let past = tervin_core::now() - chrono::Duration::seconds(1);
-        deps.asks.open("r1", "pwd", past).unwrap();
+        deps.asks.open("r1", "pwd", None, past).unwrap();
         answered(
             &deps,
             "r1",
@@ -922,13 +1026,13 @@ mod tests {
     fn nothing_opens_once_withdrawal_has_begun() {
         let (deps, _) = deps("/work/a", true);
         assert!(!deps.asks.withdraw_all());
-        assert_eq!(deps.asks.open("r1", "pwd", later()), Err(WITHDRAWN));
+        assert_eq!(deps.asks.open("r1", "pwd", None, later()), Err(WITHDRAWN));
     }
 
     #[test]
     fn a_withdrawal_that_lost_to_an_approval_says_nothing_was_sent() {
         let (deps, writes) = deps("/work/a", false);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         assert!(deps.asks.withdraw_all());
         // The approval's waiter arrives after: it finds the request withdrawn.
         answered(
@@ -951,7 +1055,7 @@ mod tests {
         let (deps, _) = deps("/work/a", true);
         for n in 0..MOST_KEPT + 50 {
             let id = format!("r{n}");
-            deps.asks.open(&id, "pwd", later()).unwrap();
+            deps.asks.open(&id, "pwd", None, later()).unwrap();
             deps.asks
                 .settle(&id, State::Waiting, State::Denied, Some("no".into()));
         }
@@ -964,7 +1068,7 @@ mod tests {
         let (mut deps, writes) = deps("/work/a", true);
         let (store, _dir) = crate::recorder::will_not_record();
         deps.store = Arc::new(store);
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
@@ -994,7 +1098,7 @@ mod tests {
                 host: "local".to_string(),
             }]
         });
-        deps.asks.open("r1", "pwd", later()).unwrap();
+        deps.asks.open("r1", "pwd", None, later()).unwrap();
         answered(
             &deps,
             "r1",
