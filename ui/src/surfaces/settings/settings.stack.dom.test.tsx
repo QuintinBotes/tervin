@@ -29,7 +29,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 it("doctor_lines_keep_their_own_prefix_and_the_exit_is_drawn_as_observed", async () => {
   vi.spyOn(api, "stackStatus").mockResolvedValue(status());
   const doctor = vi.spyOn(api, "stackDoctor").mockResolvedValue({
-    version: "0.6.3", config: "/home/.claude", exit: 1,
+    version: "0.6.3", config: "/home/.claude", exit: 1, note: null,
     lines: [
       { prefix: "heading", text: "== doctor: this machine" },
       { prefix: "ok", text: "ok: jq" },
@@ -76,7 +76,7 @@ it("a_partner_is_partial_until_a_run_tervin_started_was_seen", async () => {
 it("a_line_that_names_a_command_is_offered_as_fill_a_pane_and_never_run", async () => {
   vi.spyOn(api, "stackStatus").mockResolvedValue(status());
   vi.spyOn(api, "stackDoctor").mockResolvedValue({
-    version: "0.6.3", config: "/home/.claude", exit: 1,
+    version: "0.6.3", config: "/home/.claude", exit: 1, note: null,
     lines: [
       { prefix: "missing", text: "MISSING: plugin ponytail@quintinbotes: CLAUDE_CONFIG_DIR=/home/.claude claude plugin install ponytail@quintinbotes" },
       { prefix: "ok", text: "ok: jq" },
@@ -95,4 +95,17 @@ it("a_line_that_names_a_command_is_offered_as_fill_a_pane_and_never_run", async 
   // Typed, never submitted: the text carries no line break.
   expect(fill.mock.calls[0]![1]).not.toMatch(/[\r\n]/);
   expect(container.textContent).not.toContain("Run it");
+});
+
+it("a_doctor_that_printed_nothing_still_shows_how_it_ended", async () => {
+  vi.spyOn(api, "stackStatus").mockResolvedValue(status());
+  vi.spyOn(api, "stackDoctor").mockResolvedValue({
+    version: "0.6.3", config: "/home/.claude", exit: null, lines: [],
+    note: "stack-doctor printed more than 256 KiB and was stopped",
+  });
+  render(<StackSection />);
+  await screen.findByText("graph: missing");
+  fireEvent.click(screen.getByRole("button", { name: "Run stack-doctor" }));
+  expect((await screen.findByTestId("stack-doctor-note")).textContent).toBe("stack-doctor printed more than 256 KiB and was stopped");
+  expect(screen.getByTestId("stack-doctor-exit")).toBeTruthy();
 });

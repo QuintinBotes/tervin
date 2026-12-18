@@ -1606,9 +1606,10 @@ pub async fn partner_stop(
     state: State<'_, Arc<AppState>>,
     app: tauri::AppHandle,
     task_id: String,
+    slug: String,
 ) -> Result<()> {
     let host = partner_for(&state, app, false).await?;
-    crate::partner::stop(&host, &TaskId::from_external(task_id))
+    crate::partner::stop(&host, &TaskId::from_external(task_id), &slug)
 }
 
 /// The Task's newest partner run in this session: running, or what was observed at its end.

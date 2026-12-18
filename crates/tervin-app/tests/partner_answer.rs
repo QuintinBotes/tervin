@@ -203,3 +203,43 @@ fn the_mirrored_types_agree_with_the_plugins_schema_files() {
     assert_eq!(read("findings.schema.json"), partner::findings_schema());
     assert_eq!(read("result.schema.json"), partner::result_schema());
 }
+
+/// `read_answer` on a thread, so a read that blocks fails the test instead of hanging it.
+fn read_within(dir: &Path, mode: Mode) -> PartnerAnswer {
+    let (dir, (tx, rx)) = (dir.to_path_buf(), std::sync::mpsc::channel());
+    std::thread::spawn(move || tx.send(partner::read_answer(&dir, mode)));
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("reading the answer blocked")
+}
+
+#[test]
+fn a_last_json_that_is_not_a_regular_file_is_refused_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("last.json");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    match read_within(dir.path(), Mode::Review) {
+        PartnerAnswer::Invalid { violation, .. } => {
+            assert!(violation.contains("not a regular file"), "{violation}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_huge_stderr_log_is_read_from_its_end_and_each_line_is_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut log = vec![b'x'; 8 * 1024 * 1024];
+    log.extend_from_slice(b"\nerror: quota reached\n");
+    log.extend_from_slice(b"done\n");
+    std::fs::write(dir.path().join("stderr.log"), &log).unwrap();
+    match read_within(dir.path(), Mode::Review) {
+        PartnerAnswer::Missing { last_error_line } => {
+            assert_eq!(last_error_line.as_deref(), Some("error: quota reached"))
+        }
+        other => panic!("{other:?}"),
+    }
+}

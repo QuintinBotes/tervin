@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -61,6 +61,9 @@ pub struct Draft {
     pub timeout: Option<u32>,
 }
 
+/// The reason Tervin Rules would deny a line, or nothing.
+pub type Preview = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Host {
     pub stack: Result<PathBuf, String>,
@@ -71,7 +74,7 @@ pub struct Host {
     pub permit: Permit,
     /// The reason Tervin Rules would deny a line, asked with nothing held or recorded, so a
     /// denied launch never draws a sheet the press could only be refused from.
-    pub preview: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    pub preview: Preview,
     pub changed: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -94,6 +97,9 @@ pub struct Sheet {
     pub refusal: Option<String>,
     pub ledger: String,
     pub requested: Vec<String>,
+    /// Where the wrapper runs: a review's Task checkout when it has one, otherwise the project.
+    #[serde(skip)]
+    pub checkout: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -305,20 +311,41 @@ fn parse_answer(bytes: &[u8], mode: Mode) -> Result<PartnerAnswer, String> {
     }
 }
 
+/// A regular file, opened without blocking: a FIFO named `last.json` would otherwise hold the
+/// read, and with it the Run's seal, until something wrote to it.
+fn open_regular(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other(format!(
+            "{} is not a regular file",
+            path.file_name().and_then(OsStr::to_str).unwrap_or_default()
+        )));
+    }
+    Ok(file)
+}
+
 fn last_error_line(dir: &Path) -> Option<String> {
-    let file = File::open(dir.join("stderr.log")).ok()?;
-    BufReader::new(file)
-        .split(b'\n')
-        .map_while(Result::ok)
+    use std::io::{Seek, SeekFrom};
+    let mut file = open_regular(&dir.join("stderr.log")).ok()?;
+    // The last line that names an error is near the end; the whole log can be any size.
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(MIB))).ok()?;
+    let mut tail = Vec::new();
+    file.take(MIB).read_to_end(&mut tail).ok()?;
+    tail.rsplit(|b| *b == b'\n')
         .filter_map(|line| {
-            let line = String::from_utf8_lossy(&line);
+            let line = String::from_utf8_lossy(line);
             let lower = line.to_ascii_lowercase();
             ["error", "quota", "denied", "refused", "failed", "unauthori"]
                 .iter()
                 .any(|word| lower.contains(word))
                 .then(|| line.trim_end_matches('\r').chars().take(240).collect())
         })
-        .last()
+        .next()
 }
 
 pub fn read_answer(dir: &Path, mode: Mode) -> PartnerAnswer {
@@ -330,7 +357,7 @@ pub fn read_answer(dir: &Path, mode: Mode) -> PartnerAnswer {
         .into(),
         violation,
     };
-    let file = match File::open(dir.join("last.json")) {
+    let file = match open_regular(&dir.join("last.json")) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return PartnerAnswer::Missing {
@@ -575,6 +602,14 @@ impl Draft {
                 ));
             }
         }
+        // The wrapper hands the brief to `cat`, which reads `-` as stdin.
+        if self
+            .spec
+            .as_deref()
+            .is_some_and(|spec| spec.starts_with('-'))
+        {
+            return Err(draft_error("A spec file's name cannot start with -."));
+        }
         if let Some(model) = &self.model {
             if !model.starts_with(|c: char| c.is_ascii_alphanumeric())
                 || !model
@@ -704,7 +739,7 @@ pub fn check_lines(
         .collect()
 }
 
-fn allowed_by(host: &Host, agent: Agent) -> CheckLine {
+fn allowed_by(host: &Host, checkout: &Path, agent: Agent) -> CheckLine {
     let stack = match &host.stack {
         Ok(stack) => stack,
         Err(why) => {
@@ -714,7 +749,7 @@ fn allowed_by(host: &Host, agent: Agent) -> CheckLine {
             }
         }
     };
-    let lines = check_lines(stack, &host.root, &host.env, Some(agent));
+    let lines = check_lines(stack, checkout, &host.env, Some(agent));
     lines
         .iter()
         .find(|line| line.prefix != "other")
@@ -736,14 +771,27 @@ fn requested(mode: Mode, agent: Agent) -> Vec<String> {
     vec![format!("{flags} (requested by stack-partner)")]
 }
 
-impl Host {
-    fn repo(&self) -> &str {
-        self.root
-            .file_name()
-            .and_then(OsStr::to_str)
-            .unwrap_or_default()
-    }
+/// The wrapper's own name for the repository: its checkout's folder name.
+fn repo(checkout: &Path) -> &str {
+    checkout
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or_default()
+}
 
+/// The brief as given, and where it leads when that is outside the checkout: the wrapper reads it
+/// through any link.
+fn brief_line(checkout: &Path, spec: &str) -> String {
+    let inside = fs::canonicalize(checkout).unwrap_or_else(|_| checkout.to_path_buf());
+    match fs::canonicalize(checkout.join(spec)) {
+        Ok(target) if !target.starts_with(&inside) && target != checkout.join(spec) => {
+            format!("{spec}, which leads to {}", target.display())
+        }
+        _ => spec.to_string(),
+    }
+}
+
+impl Host {
     fn sends_to(&self, agent: Agent) -> String {
         match agent {
             Agent::Codex => "OpenAI, through codex".into(),
@@ -757,17 +805,22 @@ impl Host {
         }
     }
 
-    fn sends(&self, draft: &Draft, slug: &str) -> Vec<String> {
-        let mut sends: Vec<_> = draft.spec.iter().cloned().collect();
+    fn sends(&self, draft: &Draft, slug: &str, checkout: &Path) -> Vec<String> {
+        let mut sends: Vec<_> = draft
+            .spec
+            .iter()
+            .map(|spec| brief_line(checkout, spec))
+            .collect();
         sends.push(match draft.mode {
             Mode::Review => format!(
-                "the diff {}...HEAD",
-                draft.base.as_deref().unwrap_or("origin/HEAD or main")
+                "the diff {}...HEAD in {}",
+                draft.base.as_deref().unwrap_or("origin/HEAD or main"),
+                checkout.display()
             ),
             Mode::Implement => {
                 let worktree = state_base(&self.env)
                     .join("worktrees")
-                    .join(format!("{}-{slug}", self.repo()));
+                    .join(format!("{}-{slug}", repo(checkout)));
                 format!(
                     "and whatever the partner reads under {}",
                     worktree.display()
@@ -809,6 +862,13 @@ fn prepare(
     };
     draft.validate()?;
     let implement = draft.mode == Mode::Implement;
+    // A review reads `<base>...HEAD`, so it runs where the Task's change is.
+    let checkout = task
+        .worktree
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|tree| !implement && tree.is_dir())
+        .unwrap_or_else(|| host.root.clone());
     let branch = implement.then(|| format!("partner/{}/{slug}", draft.agent.name()));
     let mut refusal = task.branch.filter(|_| implement).map(|name| format!(
         "This Task already has branch {name}. A partner run cuts its own branch from HEAD; hand off before launching, or file a new Task."
@@ -833,10 +893,10 @@ fn prepare(
                 .into(),
         );
     }
-    let allowed_by = allowed_by(host, draft.agent);
+    let allowed_by = allowed_by(host, &checkout, draft.agent);
     Ok(Sheet {
         sends_to: host.sends_to(draft.agent),
-        sends: host.sends(draft, &slug),
+        sends: host.sends(draft, &slug, &checkout),
         ledger: host.ledger(),
         requested: requested(draft.mode, draft.agent),
         confirm: refusal.is_none() && allowed_by.prefix == "ok",
@@ -846,6 +906,7 @@ fn prepare(
         slug,
         argv,
         line,
+        checkout,
     })
 }
 
@@ -857,6 +918,7 @@ pub async fn sheet(host: &Host, task: &TaskId, draft: &Draft) -> CommandResult<S
 #[derive(Clone)]
 struct Entry {
     view: RunView,
+    checkout: PathBuf,
     started_at: Timestamp,
     gate: Gate,
     pgid: Option<i32>,
@@ -867,6 +929,9 @@ struct Entry {
 static RUNS: LazyLock<Mutex<HashMap<String, Entry>>> = LazyLock::new(Mutex::default);
 static STARTING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 static WORKING: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// Every slug launched in this session: one sheet is one run, so a second press of the same
+/// sheet cannot start a run that reads the first one's state directory as its own.
+static LAUNCHED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
 pub fn observed_working() -> Vec<(String, String)> {
     WORKING.lock().clone()
@@ -957,7 +1022,17 @@ fn kill_group(pgid: i32, signal: i32) -> io::Result<()> {
     error.map_or(Ok(()), Err)
 }
 
-pub fn stop(host: &Host, task: &TaskId) -> CommandResult<()> {
+fn stop_entry(entry: &mut Entry) -> io::Result<()> {
+    if let (Some(pgid), None) = (entry.pgid, entry.stopped_at) {
+        kill_group(pgid, libc::SIGTERM)?;
+        entry.stopped_at = Some(Instant::now());
+        entry.view.stopped = true;
+    }
+    Ok(())
+}
+
+/// Stop the run `slug` names, and no later run of the same Task a stale window did not see.
+pub fn stop(host: &Host, task: &TaskId, slug: &str) -> CommandResult<()> {
     let absent = || {
         CommandError::new(
             "partner_not_running",
@@ -965,14 +1040,24 @@ pub fn stop(host: &Host, task: &TaskId) -> CommandResult<()> {
         )
     };
     let mut runs = RUNS.lock();
-    let entry = runs.get_mut(&run_key(host, task)).ok_or_else(absent)?;
-    let pgid = entry.pgid.ok_or_else(absent)?;
-    if entry.stopped_at.is_none() {
-        kill_group(pgid, libc::SIGTERM)?;
-        entry.stopped_at = Some(Instant::now());
-        entry.view.stopped = true;
+    let entry = runs
+        .get_mut(&run_key(host, task))
+        .filter(|entry| entry.pgid.is_some() && entry.view.slug == slug)
+        .ok_or_else(absent)?;
+    Ok(stop_entry(entry)?)
+}
+
+/// On quit: stop every running partner and wait, up to `limit`, for each Run to be sealed.
+pub fn stop_all(limit: Duration) {
+    for entry in RUNS.lock().values_mut() {
+        if let Err(e) = stop_entry(entry) {
+            tracing::warn!("Could not stop stack-partner on the way out: {e}");
+        }
     }
-    Ok(())
+    let until = Instant::now() + limit;
+    while RUNS.lock().values().any(|entry| entry.view.running) && Instant::now() < until {
+        thread::sleep(POLL);
+    }
 }
 
 fn wait(child: &mut Child, key: &str) -> Option<Entry> {
@@ -1013,6 +1098,7 @@ impl Entry {
     fn new(task: &TaskId, draft: &Draft, sheet: &Sheet, gate: Gate) -> Self {
         let started_at = now();
         Self {
+            checkout: sheet.checkout.clone(),
             started_at,
             gate,
             pgid: None,
@@ -1042,16 +1128,13 @@ impl Entry {
     fn ledger_row(&self, host: &Host, task: &TaskId, outcome: Outcome) -> Run {
         let view = &self.view;
         let root = host.root.display().to_string();
-        let intent = format!(
-            "{}\n\nTervin decided the launch. Nothing the partner did inside the run was gated by Tervin.\n{}",
-            view.line, requested(view.mode, view.agent).join("\n")
-        );
+        let cwd = self.checkout.display().to_string();
         Run {
             id: RunId::new(),
             parent_id: None,
             actor: Actor::Human,
-            intent,
-            cwd: root.clone(),
+            intent: view.line.clone(),
+            cwd,
             repo_root: Some(root),
             worktree: view.observed.as_ref().map(|o| o.worktree.clone()),
             branch: view.observed.as_ref().map(|o| o.branch.clone()),
@@ -1139,6 +1222,10 @@ fn start(host: Arc<Host>, task: TaskId, shown: Shown, key: &str) -> CommandResul
     if RUNS.lock().get(key).is_some_and(|entry| entry.view.running) {
         return Err(already_running());
     }
+    let launched = format!("{key}\0{}", shown.slug);
+    if LAUNCHED.lock().contains(&launched) {
+        return Err(line_changed());
+    }
     let sheet = prepare(&host, &task, &shown.draft, Some(&shown))?;
     if !sheet.confirm {
         return Err(CommandError::new(
@@ -1157,13 +1244,16 @@ fn start(host: Arc<Host>, task: TaskId, shown: Shown, key: &str) -> CommandResul
     } else {
         None
     };
-    let mut command = wrapper(Path::new(program), &host.root, &host.env);
+    let mut command = wrapper(Path::new(program), &sheet.checkout, &host.env);
     command
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
 
+    if !LAUNCHED.lock().insert(launched) {
+        return Err(line_changed());
+    }
     // Allocate the supervisor before the process so a thread creation failure cannot orphan it.
     let (started, ready) = std::sync::mpsc::channel();
     thread::Builder::new()
@@ -1307,16 +1397,32 @@ fn capture(child: &mut Child) -> impl FnOnce() -> (String, String) {
     if let Some(pipe) = child.stderr.take() {
         let err = stderr.clone();
         thread::spawn(move || {
-            for line in BufReader::new(pipe).split(b'\n').map_while(Result::ok) {
+            let keep = |line: &[u8]| {
                 let mut err = err.lock();
                 if err.len() == 64 {
                     err.pop_front();
                 }
                 err.push_back(
-                    String::from_utf8_lossy(&line)
+                    String::from_utf8_lossy(line)
                         .trim_end_matches('\r')
                         .to_owned(),
                 );
+            };
+            // Each line is cut at 4 KiB as it arrives: a newline-free stream must not grow it.
+            let (mut pipe, mut chunk, mut line) = (pipe, [0; 8192], Vec::new());
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                for piece in chunk[..n].split_inclusive(|b| *b == b'\n') {
+                    let room = 4096usize.saturating_sub(line.len());
+                    let body = piece.strip_suffix(b"\n").unwrap_or(piece);
+                    line.extend_from_slice(&body[..body.len().min(room)]);
+                    if piece.ends_with(b"\n") {
+                        keep(&line);
+                        line.clear();
+                    }
+                }
+            }
+            if !line.is_empty() {
+                keep(&line);
             }
             let _ = done.send(());
         });
@@ -1361,7 +1467,7 @@ fn supervise(
     let mut events_opened = false;
     match state_dir(
         &host.env,
-        host.repo(),
+        repo(&entry.checkout),
         view.agent.name(),
         &view.slug,
         &stdout,

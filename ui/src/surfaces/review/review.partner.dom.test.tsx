@@ -98,7 +98,7 @@ it("a_running_partner_has_elapsed_time_and_stop_and_no_bar", async () => {
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByRole("button", { name: "Send to the partner" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-  expect(stop).toHaveBeenCalledWith("task-a");
+  expect(stop).toHaveBeenCalledWith("task-a", "tsk-1-20261217-101500");
 });
 
 it("every_row_from_last_json_says_self_reported", async () => {
@@ -156,4 +156,30 @@ it("a_finished_run_leads_with_its_exit_sentence_and_quotes_the_wrapper", async (
   expect(panel.textContent).toContain("stack-partner printed");
   const lines = screen.getAllByTestId("partner-printed").map((l) => l.textContent);
   expect(lines).toEqual(printed);
+});
+
+it("a_space_typed_between_two_scope_globs_is_kept", async () => {
+  vi.spyOn(api, "partnerAnswer").mockResolvedValue(null);
+  const check = vi.spyOn(api, "partnerCheck").mockResolvedValue(sheet());
+  mount("implement");
+  const scope = screen.getByRole("textbox", { name: "Scope (globs, space-separated)" }) as HTMLInputElement;
+  fireEvent.change(scope, { target: { value: "src/*" } });
+  fireEvent.change(scope, { target: { value: "src/* " } });
+  expect(scope.value).toBe("src/* ");
+  fireEvent.change(scope, { target: { value: "src/* tests/*" } });
+  await waitFor(() => expect(check).toHaveBeenLastCalledWith("task-a", expect.objectContaining({ scopes: ["src/*", "tests/*"] })));
+});
+
+it("when_a_run_ends_the_sheet_is_read_again_for_a_new_launch", async () => {
+  let current = run({ running: true, exit: null });
+  vi.spyOn(api, "partnerAnswer").mockImplementation(async () => current);
+  let changed = () => {};
+  vi.spyOn(api, "onPartnerChanged").mockImplementation(async (f) => { changed = f; return () => {}; });
+  const check = vi.spyOn(api, "partnerCheck").mockResolvedValue(sheet());
+  mount();
+  await waitFor(() => expect(screen.getByTestId("partner-running")).toBeTruthy());
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  current = run();
+  await act(async () => { changed(); });
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
 });

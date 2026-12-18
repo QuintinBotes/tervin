@@ -399,7 +399,7 @@ fn stopping_a_run_ends_its_process_group_and_records_no_exit_status() {
     assert!(f.record.join("argv").exists(), "the stand-in never started");
     let running = partner::view(&f.host, &f.task).unwrap();
     assert!(running.running);
-    partner::stop(&f.host, &f.task).unwrap();
+    partner::stop(&f.host, &f.task, &running.slug).unwrap();
     let view = f.finished();
     assert!(!view.running);
     assert!(view.stopped);
@@ -472,15 +472,8 @@ fn a_partner_process_seals_one_run_with_the_command_as_intent_and_the_exit_as_ob
     assert_eq!(runs.len(), 1, "{runs:?}");
     let run = &runs[0].run;
     assert_eq!(run.actor, Actor::Human);
-    assert!(run.intent.starts_with(&sheet.line), "{}", run.intent);
-    assert!(run.intent.contains(
-        "Tervin decided the launch. Nothing the partner did inside the run was gated by Tervin."
-    ));
-    assert!(
-        run.intent.contains("requested by stack-partner"),
-        "{}",
-        run.intent
-    );
+    // `Run::intent` is the command verbatim; what Tervin did not gate is the window's to say.
+    assert_eq!(run.intent, sheet.line);
     assert_eq!(run.exit_code, Some(0));
     assert_eq!(run.outcome, Outcome::Ok);
     assert_eq!(run.gate, Gate::EnforcedAllow);
@@ -804,4 +797,197 @@ fn the_run_line_is_drawn_verbatim_among_what_stack_partner_printed() {
         view.sentence.as_deref(),
         Some("codex returned 0 candidate findings. None counts until it is verified.")
     );
+}
+
+// --------------------------------------------------------------------- review round 1
+
+/// Wait until the stand-in, the wrapper's grandchild, is running.
+fn wait_for_the_partner(f: &Fixture) {
+    for _ in 0..200 {
+        if f.record.join("argv").exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the stand-in never started");
+}
+
+#[test]
+fn a_confirmed_sheet_launches_once_and_pressing_it_again_is_refused() {
+    let Some(f) = Fixture::new(
+        Some("codex"),
+        false,
+        Behaviour {
+            last_json: Some(r#"{"findings":[]}"#.into()),
+            ..Behaviour::default()
+        },
+    ) else {
+        return;
+    };
+    f.something_to_review();
+    let draft = f.review();
+    let sheet = runtime()
+        .block_on(partner::sheet(&f.host, &f.task, &draft))
+        .unwrap();
+    let shown = Shown {
+        draft,
+        slug: sheet.slug.clone(),
+        line: sheet.line.clone(),
+    };
+    runtime()
+        .block_on(partner::launch(&f.host, &f.task, &shown))
+        .unwrap();
+    f.finished();
+    // The same slug again would name the first run's state directory and its answer.
+    let again = runtime()
+        .block_on(partner::launch(&f.host, &f.task, &shown))
+        .unwrap_err();
+    assert_eq!(again.code, "partner_line_changed", "{}", again.message);
+    assert_eq!(f.asked.lock().unwrap().len(), 1, "Rules were asked again");
+}
+
+#[test]
+fn a_stop_for_another_run_leaves_the_running_one_alone() {
+    let Some(f) = Fixture::new(
+        Some("codex"),
+        false,
+        Behaviour {
+            sleep: Some(60),
+            last_json: Some(r#"{"findings":[]}"#.into()),
+            ..Behaviour::default()
+        },
+    ) else {
+        return;
+    };
+    f.something_to_review();
+    runtime().block_on(f.launch(f.review())).unwrap();
+    wait_for_the_partner(&f);
+    let running = partner::view(&f.host, &f.task).unwrap();
+    let stale = partner::stop(&f.host, &f.task, "terv-1-20000101-000000").unwrap_err();
+    assert_eq!(stale.code, "partner_not_running");
+    assert!(partner::view(&f.host, &f.task).unwrap().running);
+    assert!(!partner::view(&f.host, &f.task).unwrap().stopped);
+    partner::stop(&f.host, &f.task, &running.slug).unwrap();
+    f.finished();
+}
+
+#[test]
+fn a_review_of_a_task_with_its_own_checkout_runs_in_that_checkout() {
+    let Some(f) = Fixture::new(
+        Some("codex"),
+        false,
+        Behaviour {
+            last_json: Some(r#"{"findings":[]}"#.into()),
+            ..Behaviour::default()
+        },
+    ) else {
+        return;
+    };
+    // The project root stays on main, with nothing to review; the Task's change is elsewhere.
+    let tree = f.dir.path().join("task-tree");
+    git(
+        &f.host.root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feature",
+            tree.to_str().unwrap(),
+        ],
+    );
+    std::fs::write(tree.join("source.txt"), "changed\n").unwrap();
+    git(&tree, &["commit", "-q", "-am", "change"]);
+    f.host
+        .board
+        .set_task_checkout(
+            &f.task,
+            "feature",
+            tree.to_str().unwrap(),
+            tervin_core::now(),
+        )
+        .unwrap();
+    let sheet = runtime().block_on(f.launch(f.review())).unwrap();
+    assert!(
+        sheet
+            .sends
+            .iter()
+            .any(|line| line.contains(tree.to_str().unwrap())),
+        "the sheet does not name the checkout: {:?}",
+        sheet.sends
+    );
+    let view = f.finished();
+    assert_eq!(view.exit, Some(0), "{view:?}");
+    assert!(view.state_dir.is_some(), "{view:?}");
+}
+
+#[test]
+fn a_brief_that_links_outside_the_repository_is_named_by_where_it_leads() {
+    let f = Fixture::with_stack(
+        Err("no stack".into()),
+        Some("codex"),
+        false,
+        Behaviour::default(),
+    );
+    let private = f.dir.path().join("private.md");
+    std::fs::write(&private, "not for a partner\n").unwrap();
+    std::os::unix::fs::symlink(&private, f.host.root.join("brief.md")).unwrap();
+    let mut draft = f.review();
+    draft.spec = Some("brief.md".into());
+    let sheet = runtime()
+        .block_on(partner::sheet(&f.host, &f.task, &draft))
+        .unwrap();
+    let target = std::fs::canonicalize(&private).unwrap();
+    assert!(
+        sheet
+            .sends
+            .iter()
+            .any(|line| line.contains(target.to_str().unwrap())),
+        "{:?}",
+        sheet.sends
+    );
+}
+
+#[test]
+fn a_brief_named_like_an_option_or_stdin_is_refused() {
+    let f = Fixture::with_stack(
+        Err("no stack".into()),
+        Some("codex"),
+        false,
+        Behaviour::default(),
+    );
+    for spec in ["-", "--retry"] {
+        let mut draft = f.review();
+        draft.spec = Some(spec.into());
+        let refused = runtime()
+            .block_on(partner::sheet(&f.host, &f.task, &draft))
+            .unwrap_err();
+        assert_eq!(refused.code, "partner_draft", "{spec}: {}", refused.message);
+    }
+}
+
+#[test]
+fn a_task_that_took_a_checkout_while_the_partner_ran_keeps_it() {
+    let f = Fixture::with_stack(
+        Err("no stack".into()),
+        Some("codex"),
+        false,
+        Behaviour::default(),
+    );
+    f.host
+        .board
+        .set_task_branch(&f.task, "tervin/own", tervin_core::now())
+        .unwrap();
+    let refused = f.host.board.set_task_checkout(
+        &f.task,
+        "partner/codex/x",
+        "/elsewhere",
+        tervin_core::now(),
+    );
+    assert!(
+        refused.is_err(),
+        "the partner's checkout replaced the Task's own"
+    );
+    let task = f.host.board.task(&f.task).unwrap().unwrap();
+    assert_eq!(task.branch.as_deref(), Some("tervin/own"));
 }

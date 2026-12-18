@@ -1651,6 +1651,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
+            // A partner run's Run is sealed when its process ends, so it is ended here.
+            partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             sleepy_mode::shutdown();

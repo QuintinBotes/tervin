@@ -270,3 +270,18 @@ fn rtk_and_graphify_rows_keep_unproven_apart_from_not_installed() {
     assert_eq!(found.state, "installed");
     assert_eq!(found.version.as_deref(), Some("rtk 1.2.0"));
 }
+
+#[test]
+fn a_doctor_stopped_at_its_output_bound_says_so_instead_of_drawing_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let doctor = "#!/bin/sh\nhead -c 400000 /dev/zero | tr '\\0' 'x'\nexit 1\n";
+    let stack = fake_stack(dir.path(), "0.6.3", &[("stack-doctor", doctor)]);
+    let env = child_env(dir.path(), &dir.path().join("bin"), None);
+    let view = stack::doctor(&stack, &dir.path().join("home/claude"), &env).unwrap();
+    assert_eq!(view.exit, None);
+    assert!(
+        view.note.as_deref().is_some_and(|n| n.contains("256 KiB")),
+        "{:?}",
+        view.note
+    );
+}

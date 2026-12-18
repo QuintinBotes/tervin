@@ -50,6 +50,8 @@ pub struct DoctorView {
     pub lines: Vec<DoctorLine>,
     /// Observed; `None` when it was stopped at its bound.
     pub exit: Option<i32>,
+    /// Which bound stopped it, when one did.
+    pub note: Option<String>,
     pub config: String,
 }
 
@@ -146,14 +148,27 @@ pub fn doctor(
     }
     let mut command = script(stack, "stack-doctor", env, stack);
     command.arg(config);
-    let (exit, out) = match binaries::run_bounded(&mut command, DOCTOR_LIMIT, OUTPUT_LIMIT) {
-        Ok((status, out)) => (status.code(), out),
+    let (exit, out, note) = match binaries::run_bounded(&mut command, DOCTOR_LIMIT, OUTPUT_LIMIT) {
+        Ok((status, out)) => (status.code(), out, None),
         Err(binaries::RunFailure::NotStarted(why)) => {
             return Err(format!("stack-doctor could not be started: {why}"))
         }
-        Err(binaries::RunFailure::TimedOut | binaries::RunFailure::Overflow { .. }) => {
-            (None, Vec::new())
-        }
+        Err(binaries::RunFailure::TimedOut) => (
+            None,
+            Vec::new(),
+            Some(format!(
+                "stack-doctor ran past {} seconds and was stopped",
+                DOCTOR_LIMIT.as_secs()
+            )),
+        ),
+        Err(binaries::RunFailure::Overflow { .. }) => (
+            None,
+            Vec::new(),
+            Some(format!(
+                "stack-doctor printed more than {} KiB and was stopped",
+                OUTPUT_LIMIT / 1024
+            )),
+        ),
     };
     Ok(DoctorView {
         version: version(stack),
@@ -165,6 +180,7 @@ pub fn doctor(
             })
             .collect(),
         exit,
+        note,
         config: config.display().to_string(),
     })
 }
@@ -271,18 +287,30 @@ pub fn status_at(
 
 /// The stack's install path as the Claude host lists it (spec 004's plugin list).
 pub fn install_path() -> Result<PathBuf, String> {
-    crate::host_plugins::read()
-        .rows
+    install_path_in(&crate::host_plugins::read().rows)
+}
+
+/// The one enabled stack install: a disabled one is not what the person turned on, and with two
+/// enabled Tervin cannot tell which they meant, so neither is run.
+pub fn install_path_in(rows: &[crate::host_plugins::HostPluginRow]) -> Result<PathBuf, String> {
+    let mut paths: Vec<PathBuf> = rows
         .iter()
         .filter(|row| row.name == "stack")
         .flat_map(|row| row.cells.iter())
-        .find_map(|cell| cell.install_path.clone())
-        .map(PathBuf::from)
+        .filter(|cell| cell.enabled)
+        .filter_map(|cell| cell.install_path.as_deref().map(PathBuf::from))
         .filter(|p| p.is_absolute())
-        .ok_or_else(|| {
-            "stack-partner and stack-doctor are part of the stack plugin, which no host lists with an install path"
-                .to_string()
-        })
+        .collect();
+    paths.sort();
+    paths.dedup();
+    match paths.len() {
+        1 => Ok(paths.remove(0)),
+        0 => Err("stack-partner and stack-doctor are part of the stack plugin, which no host lists enabled with an install path".to_string()),
+        _ => Err(format!(
+            "{} stack plugins are enabled; disable all but one so Tervin knows which one's scripts to run",
+            paths.len()
+        )),
+    }
 }
 
 /// The Claude config directory a stack script is pointed at: the one the Claude host uses.
@@ -308,4 +336,42 @@ pub fn child_env() -> Vec<(OsString, OsString)> {
         env.push(("PATH".into(), path));
     }
     env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host_plugins::{Host, HostPluginRow, PluginCell};
+
+    fn cell(enabled: bool, path: &str) -> PluginCell {
+        PluginCell {
+            host: Host::Claude,
+            version: "0.6.3".into(),
+            enabled,
+            marketplace: None,
+            source_url: None,
+            skills: Vec::new(),
+            install_path: Some(path.into()),
+        }
+    }
+
+    fn rows(cells: Vec<PluginCell>) -> Vec<HostPluginRow> {
+        vec![HostPluginRow {
+            name: "stack".into(),
+            cells,
+        }]
+    }
+
+    #[test]
+    fn a_disabled_stack_install_is_never_the_one_run() {
+        let found = install_path_in(&rows(vec![cell(false, "/a/stack"), cell(true, "/b/stack")]));
+        assert_eq!(found, Ok(PathBuf::from("/b/stack")));
+        assert!(install_path_in(&rows(vec![cell(false, "/a/stack")])).is_err());
+    }
+
+    #[test]
+    fn two_enabled_stack_installs_run_neither() {
+        let found = install_path_in(&rows(vec![cell(true, "/a/stack"), cell(true, "/b/stack")]));
+        assert!(found.unwrap_err().contains("2 stack plugins are enabled"));
+    }
 }

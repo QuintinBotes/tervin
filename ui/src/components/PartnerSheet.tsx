@@ -9,7 +9,7 @@
  * what Tervin observed, the partner's `last.json` with every row marked as its own report,
  * and the wrapper's lines verbatim.
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -120,6 +120,8 @@ export function PartnerSheet({ taskId, mode, base = null, returnFocusTo, onClose
   const [read, setRead] = useState<{ draft: api.PartnerDraft; sheet: api.PartnerSheet | null; problem: string | null } | null>(null);
   const [run, setRun] = useState<api.PartnerRun | null>(null);
   const [launching, setLaunching] = useState(false);
+  // The scope as typed, so a space typed before the next glob is not dropped.
+  const [scopeText, setScopeText] = useState("");
 
   // The newest run for this Task, and again whenever one changes or while one runs.
   useEffect(() => {
@@ -134,6 +136,14 @@ export function PartnerSheet({ taskId, mode, base = null, returnFocusTo, onClose
     const poll = window.setInterval(() => void api.partnerAnswer(taskId).then(setRun, () => {}), 2000);
     return () => window.clearInterval(poll);
   }, [run?.running, taskId]);
+
+  // A sheet launches once: when its run ends, the sheet is read again for a fresh one.
+  const running = run?.running ?? false;
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) setDraft((d) => ({ ...d }));
+    wasRunning.current = running;
+  }, [running]);
 
   // Every field changes the command line: only the sheet read for this exact draft may launch.
   useEffect(() => {
@@ -183,7 +193,7 @@ export function PartnerSheet({ taskId, mode, base = null, returnFocusTo, onClose
           <DialogTitle className="text-[15px] font-semibold">{t(mode === "review" ? "partner.title.review" : "partner.title.implement")}</DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 text-xs [overflow-wrap:anywhere] select-text">
-          {run && <PartnerRunRows run={run} onStop={() => void api.partnerStop(taskId).catch(() => {})} />}
+          {run && <PartnerRunRows run={run} onStop={() => void api.partnerStop(taskId, run.slug).catch(() => {})} />}
           {!run?.running && <>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground">{t("partner.agent")}</span>
@@ -196,7 +206,7 @@ export function PartnerSheet({ taskId, mode, base = null, returnFocusTo, onClose
             <div className="grid grid-cols-2 gap-2">
               {mode === "review"
                 ? field(t("partner.base"), draft.base ?? "", (v) => setDraft({ ...draft, base: text(v) }))
-                : field(t("partner.scope"), draft.scopes.join(" "), (v) => setDraft({ ...draft, scopes: v.split(/\s+/).filter(Boolean) }))}
+                : field(t("partner.scope"), scopeText, (v) => { setScopeText(v); setDraft({ ...draft, scopes: v.split(/\s+/).filter(Boolean) }); })}
               {field(t("partner.spec"), draft.spec ?? "", (v) => setDraft({ ...draft, spec: text(v) }))}
               {field(t("partner.model"), draft.model ?? "", (v) => setDraft({ ...draft, model: text(v) }), t("partner.optional"))}
               {field(t("partner.effort"), draft.effort ?? "", (v) => setDraft({ ...draft, effort: text(v) }), t("partner.optional"))}

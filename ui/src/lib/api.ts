@@ -3391,7 +3391,8 @@ export const partnerCheck = (taskId: string, draft: PartnerDraft) =>
   invoke<PartnerSheet>("partner_check", { taskId, draft });
 export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string }) =>
   invoke<void>("partner_launch", { taskId, shown });
-export const partnerStop = (taskId: string) => invoke<void>("partner_stop", { taskId });
+/** Stops the run `slug` names, and no newer run a stale window has not seen. */
+export const partnerStop = (taskId: string, slug: string) => invoke<void>("partner_stop", { taskId, slug });
 export const partnerAnswer = (taskId: string) => invoke<PartnerRun | null>("partner_answer", { taskId });
 export const onPartnerChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("partner://changed", () => handler());
@@ -3402,6 +3403,8 @@ export interface StackDoctorView {
   version: string | null;
   lines: { prefix: DoctorPrefix; text: string }[];
   exit: number | null;
+  /** Which bound stopped it, when one did. */
+  note: string | null;
   config: string;
 }
 

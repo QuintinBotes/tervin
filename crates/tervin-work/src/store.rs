@@ -2419,12 +2419,26 @@ impl Store {
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        // Only a Task with no checkout of its own: a launch that gave it one while the
+        // partner ran keeps it.
         let changed = tx.execute(
-            "UPDATE tasks SET branch = ?2, worktree = ?3, updated_at = ?4 WHERE id = ?1",
+            "UPDATE tasks SET branch = ?2, worktree = ?3, updated_at = ?4 \
+             WHERE id = ?1 AND branch IS NULL AND worktree IS NULL",
             params![id.as_str(), branch, worktree, rfc3339(&at)],
         )?;
         if changed == 0 {
-            return Err(WorkError::TaskNotFound(id.clone()));
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ?1)",
+                params![id.as_str()],
+                |row| row.get(0),
+            )?;
+            return Err(if exists {
+                WorkError::Invalid(format!(
+                    "the Task took a checkout of its own; branch {branch} in {worktree} was not recorded on it"
+                ))
+            } else {
+                WorkError::TaskNotFound(id.clone())
+            });
         }
         tx.commit()?;
         Ok(())

@@ -146,7 +146,7 @@ export const STRINGS = {
   "partner.noAnswer": "The partner left no structured answer.",
   "partner.saidLast": "{agent}'s last error line: {line}",
   "partner.invalid": "last.json does not match stack-partner's {schema} schema: {violation}",
-  "partner.stateDir": "Files: {path} (packet.md, events.jsonl, stderr.log; Tervin read only last.json)",
+  "partner.stateDir": "Files: {path} (packet.md, events.jsonl, stderr.log; Tervin read last.json, and the end of stderr.log when last.json was missing)",
   "partner.looked": "stack-partner's state directory was not found; Tervin looked at {path}.",
   "partner.sent": "Sent to: {to}",
   "settings.stack.title": "The stack",

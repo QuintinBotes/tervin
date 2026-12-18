@@ -90,6 +90,12 @@ export function StackSection({ paneId: given }: { paneId?: string | null } = {})
           {doctoring && <span role="status">{t("settings.stack.doctoring")}</span>}
           {doctor && <>
             <span className="text-muted-foreground">{t("settings.stack.per", { version: doctor.version ?? "?" })}</span>
+            {doctor.note && <span data-testid="stack-doctor-note">{doctor.note}</span>}
+            {doctor.lines.length === 0 && (
+              <span data-testid="stack-doctor-exit" className="text-muted-foreground">
+                {doctor.exit === null ? t("settings.stack.noExit") : t("settings.stack.exit", { code: doctor.exit })}
+              </span>
+            )}
             {doctor.lines.map((line, at) => {
               const command = namedCommand(line.text);
               const last = at === doctor.lines.length - 1;
