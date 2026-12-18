@@ -174,6 +174,9 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        // Before SQLite opens the file at all, because reading it through SQLite takes a
+        // read mark in its `-shm`, or recovers and folds in a WAL nobody holds.
+        Self::refuse_if_newer(path)?;
         let mut conn = Connection::open(path)?;
         // Before `configure`, not after: switching the journal mode rewrites the
         // database header, and a file this build has decided it must not write to is
@@ -213,7 +216,20 @@ impl Store {
     /// creates empty and so cannot reach this. The branch exists anyway, because a
     /// guard that one caller skips is not a guard.
     fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
-        let found = Self::schema_version(conn)?;
+        Self::refuse_a_stamp(Self::schema_version(conn)?, path)
+    }
+
+    /// Refuse the file at `path` if a newer build wrote it, read from its bytes and its
+    /// WAL's before SQLite opens it, so asking leaves every byte as it was (spec 046,
+    /// US4). Nothing at `path` is nothing to refuse.
+    pub fn refuse_if_newer(path: &Path) -> Result<()> {
+        match tervin_core::schema_stamp::stamped_version(path)? {
+            Some(found) => Self::refuse_a_stamp(found, Some(path)),
+            None => Ok(()),
+        }
+    }
+
+    fn refuse_a_stamp(found: i64, path: Option<&Path>) -> Result<()> {
         if found <= SCHEMA_VERSION {
             return Ok(());
         }
@@ -336,6 +352,23 @@ impl Store {
         Self::refuse_a_future_schema(&tx, path)?;
         let stamped = Self::schema_version(&tx)?;
         let from = Self::version_to_upgrade_from(&tx)?;
+        // One copy of the file as it was, WAL included, before a step changes it (spec 046,
+        // FR-009). Read through a second connection, because SQLite refuses a backup from
+        // one holding a write transaction; the lock this one holds keeps every other writer
+        // out, so the copy is the file the steps run on. A fresh file has nothing to keep.
+        if let Some(path) = path.filter(|_| from < SCHEMA_VERSION) {
+            tervin_core::schema_stamp::keep_one_copy(path, SCHEMA_VERSION, |copy| {
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .and_then(|reader| {
+                        reader.backup(
+                            rusqlite::MAIN_DB,
+                            copy,
+                            None::<fn(rusqlite::backup::Progress)>,
+                        )
+                    })
+                    .map_err(std::io::Error::other)
+            })?;
+        }
 
         tx.execute_batch(
             r#"
@@ -6817,6 +6850,62 @@ mod migration_tests {
             mode, "delete",
             "the journal mode was changed on a database that was refused"
         );
+    }
+
+    /// Every file in `dir` by name, as its length and SHA-256, so a lock file left behind
+    /// shows up as a name and a changed byte as a digest.
+    fn every_file_in(dir: &Path) -> BTreeMap<String, (usize, String)> {
+        use sha2::Digest;
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let bytes = std::fs::read(entry.path()).unwrap();
+                let digest = sha2::Sha256::digest(&bytes);
+                let hex = digest.iter().map(|b| format!("{b:02x}")).collect();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    (bytes.len(), hex),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_database_is_byte_identical_after_the_refusal() {
+        use rusqlite::config::DbConfig;
+        // Both ways a newer build leaves a WAL: still running, and gone without the
+        // checkpoint a clean close makes. Either way the frames, the stamp among them,
+        // are the newer build's, and folding them into the file is a write.
+        for live in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workspace.db");
+            drop(Store::open(&path).unwrap());
+            let writer = Connection::open(&path).unwrap();
+            writer
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .unwrap();
+            writer
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+            let writer = live.then_some(writer);
+            let before = every_file_in(dir.path());
+            assert!(
+                before.contains_key("workspace.db-wal") && before.contains_key("workspace.db-shm"),
+                "the newer build left no WAL to test against: {before:?}"
+            );
+
+            let Err(StoreError::FutureSchema { .. }) = Store::open(&path) else {
+                panic!("a database from a newer build was not refused");
+            };
+
+            assert_eq!(
+                before,
+                every_file_in(dir.path()),
+                "the refusal changed the files (writer live: {live})"
+            );
+            drop(writer);
+        }
     }
 
     #[test]

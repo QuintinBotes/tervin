@@ -9,9 +9,10 @@ run against these formats.
 
 | Format | Reader | Versioning | What an earlier reader does |
 | --- | --- | --- | --- |
-| Workspace SQLite | `block_engine::store::Store::open`, data `workspace.sqlite3` | SQLite `user_version` | A build with the version check refuses a later stamp before configuring SQLite. Pre-stamp builds have no such check. |
-| Board SQLite | `tervin_work::store::Store::open`, data `board.sqlite3` | SQLite `user_version` | Refuses a later stamp. An unsupported enum in a row at a recognised stamp can still fail that read. |
+| Workspace SQLite | `block_engine::store::Store::open`, data `workspace.sqlite3` | SQLite `user_version` | A build with the version check refuses a later stamp before configuring SQLite; since spec 046 T011 it reads the stamp from the file's and its WAL's bytes, so the refusal leaves every byte as it was. Pre-stamp builds have no such check. |
+| Board SQLite | `tervin_work::store::Store::open`, data `board.sqlite3` | SQLite `user_version` | Refuses a later stamp, as the workspace does. An unsupported enum in a row at a recognised stamp fails that row's read; the board's list names the row and draws the rest (T014). |
 | SQLite sidecars | SQLite at the two store paths, `-wal` and `-shm` | SQLite's own format | SQLite handles these as part of the database, not as independently openable Tervin files. |
+| Pre-step copies | Nothing in Tervin; the person, by hand. Data `<store>.before-v<N>`, beside each store | SQLite `user_version`, the stamp before step N | Not read. One per store, `0600`, replaced by the next step's (FR-009). |
 | Agent profiles | `agent_runtime::profile::ProfileConfig::read`, config `agents.toml` | Unversioned TOML | Unknown fields in a strict profile shape or unknown enum values can fail the parse. Reload keeps the last good configuration. |
 | Terminal profiles | `session_manager::terminal_profile::TerminalProfileConfig::read`, config `terminals.toml` | Unversioned TOML | Serde reads the fields it knows. An invalid shape fails parsing and reload keeps the last good configuration. |
 | ACP MCP configuration | `agent_runtime::mcp::McpConfig::read`, config `mcp.json` | Unversioned `mcpServers` JSON | Unknown fields are ignored. An entry without the known stdio shape fails parsing. |

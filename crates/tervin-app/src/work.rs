@@ -4841,14 +4841,19 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // Spec has no Tasks" and "that Spec is not in this project" are different sentences,
     // and the second is the one a caller passing a stale id needs.
     let spec = spec_in_project(board, project, query.spec_id.as_deref())?;
-    let tasks = board
-        .tasks(&TaskFilter {
+    let (tasks, unreadable) = board
+        .tasks_naming_unreadable(&TaskFilter {
             project_root: Some(project.to_string()),
             spec_id: spec.map(|spec| spec.id),
             statuses: query.statuses.clone(),
             include_archived: query.include_archived,
         })
         .map_err(|e| CommandError::new("board_unreadable", e))?;
+    // A card a newer build wrote is left out of the drawing and as stored, rather than
+    // taking the board with it (spec 046, T014).
+    for err in unreadable {
+        tracing::warn!("a card on this board was not drawn: {err}");
+    }
     // One criteria query per card. In-process SQLite over an indexed column, which is the
     // cost this shape was chosen to pay: the round trip worth avoiding is the IPC one,
     // and a board that asked the *host* per card would make one call per card on every

@@ -813,6 +813,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
 | Board SQLite | schema 14 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
+| Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
 | ACP MCP configuration | — | not stable | `agent-runtime/src/mcp.rs` parser tests |
@@ -842,6 +843,16 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
+
+Both stores ask a file's stamp of its bytes before SQLite opens it, in
+`tervin-core/src/schema_stamp.rs`, because asking through SQLite is a write: a read of a
+file in WAL mode takes a read mark in its `-shm`, and a connection that finds a WAL nobody
+holds folds it into the file on close. A file a newer build wrote is refused with every
+byte, WAL and `-shm` included, as it was, and at launch the refusal is said in an alert
+before Tervin quits, with neither store opened and no directory made. The same module
+keeps the pre-step copy: before a step brings an existing file to version N, the file as
+it was, WAL included, is written beside it as `<file>.before-v<N>`, readable only by its
+owner, and the previous copy is removed. A copy that cannot be written stops the step.
 
 ## Blocks
 

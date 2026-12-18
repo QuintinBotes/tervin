@@ -1354,6 +1354,11 @@ impl AppState {
 
     /// Build application state, opening the local database, with a chosen supervisor.
     pub fn with_terminals(terminals: Terminals) -> anyhow::Result<Arc<Self>> {
+        // Both files asked before either is opened and before any directory is made, so a
+        // refusal of one writes nothing beside it: not the other store, not a directory
+        // (spec 046, T012). Each `open` below asks again, under its write lock.
+        Store::refuse_if_newer(&tervin_core::paths::workspace_db())?;
+        tervin_work::Store::refuse_if_newer(&tervin_core::paths::board_db())?;
         tervin_core::paths::ensure_dirs()?;
 
         let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);

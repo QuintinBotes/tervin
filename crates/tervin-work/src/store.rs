@@ -844,6 +844,9 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        // Before SQLite opens the file at all, because reading it through SQLite takes a
+        // read mark in its `-shm`, or recovers and folds in a WAL nobody holds.
+        Self::refuse_if_newer(path)?;
         let mut conn = Connection::open(path)?;
         // Before `configure`, not after: switching the journal mode rewrites the
         // database header, and a file this build has decided it must not write to is one
@@ -883,7 +886,20 @@ impl Store {
     /// creates empty and so cannot reach this. The branch exists anyway, because a guard
     /// that one caller skips is not a guard.
     fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
-        let found = Self::schema_version(conn)?;
+        Self::refuse_a_stamp(Self::schema_version(conn)?, path)
+    }
+
+    /// Refuse the file at `path` if a newer build wrote it, read from its bytes and its
+    /// WAL's before SQLite opens it, so asking leaves every byte as it was (spec 046,
+    /// US4). Nothing at `path` is nothing to refuse.
+    pub fn refuse_if_newer(path: &Path) -> Result<()> {
+        match tervin_core::schema_stamp::stamped_version(path)? {
+            Some(found) => Self::refuse_a_stamp(found, Some(path)),
+            None => Ok(()),
+        }
+    }
+
+    fn refuse_a_stamp(found: i64, path: Option<&Path>) -> Result<()> {
         if found <= SCHEMA_VERSION {
             return Ok(());
         }
@@ -1019,6 +1035,23 @@ impl Store {
             return Ok(());
         }
         let from = Self::version_to_upgrade_from(&tx)?;
+        // One copy of the file as it was, WAL included, before a step changes it (spec 046,
+        // FR-009). Read through a second connection, because SQLite refuses a backup from
+        // one holding a write transaction; the lock this one holds keeps every other writer
+        // out, so the copy is the file the steps run on. A fresh file has nothing to keep.
+        if let Some(path) = path.filter(|_| from < SCHEMA_VERSION) {
+            tervin_core::schema_stamp::keep_one_copy(path, SCHEMA_VERSION, |copy| {
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .and_then(|reader| {
+                        reader.backup(
+                            rusqlite::MAIN_DB,
+                            copy,
+                            None::<fn(rusqlite::backup::Progress)>,
+                        )
+                    })
+                    .map_err(std::io::Error::other)
+            })?;
+        }
 
         // **The steps run before the batch, and the first real step is what decided it.**
         // The batch describes the *current* shape, so the moment a step adds a column the
@@ -2051,7 +2084,25 @@ impl Store {
     /// Oldest first because a column is read top to bottom and the card somebody filed
     /// first is the one they meant to get to first. Nothing here sorts by status: the
     /// board groups by column and the order inside one is the order they arrived.
+    ///
+    /// A row this build cannot read fails the whole list, because a caller deciding what a
+    /// Task owns must not decide it without that row. [`Self::tasks_naming_unreadable`] is
+    /// the list for drawing.
     pub fn tasks(&self, filter: &TaskFilter) -> Result<Vec<Task>> {
+        let (tasks, mut unreadable) = self.tasks_naming_unreadable(filter)?;
+        match unreadable.pop() {
+            Some(err) => Err(err),
+            None => Ok(tasks),
+        }
+    }
+
+    /// [`Self::tasks`], with each row this build cannot read named beside the rest rather
+    /// than failing them all, and left as stored: a newer build's value, a new isolation
+    /// tier say, refuses that row and not the board (spec 046, T014).
+    pub fn tasks_naming_unreadable(
+        &self,
+        filter: &TaskFilter,
+    ) -> Result<(Vec<Task>, Vec<WorkError>)> {
         let conn = self.conn.lock();
         let mut sql = String::from("SELECT * FROM tasks WHERE 1 = 1");
         // Every value this query binds is text, so one `Vec<String>` carries them all and
@@ -2085,9 +2136,16 @@ impl Store {
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
             Ok(task_from_row(row))
         })?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .collect()
+        let mut tasks = Vec::new();
+        let mut unreadable = Vec::new();
+        for row in rows {
+            match row? {
+                Ok(task) => tasks.push(task),
+                Err(err @ WorkError::Unreadable { .. }) => unreadable.push(err),
+                Err(err) => return Err(err),
+            }
+        }
+        Ok((tasks, unreadable))
     }
 
     /// Allocate and record a number, across all projects and archived Tasks.
@@ -6580,6 +6638,63 @@ mod tests {
         assert_eq!(tables, 0);
     }
 
+    /// Every file in `dir` by name, as its length and SHA-256, so a lock file left behind
+    /// shows up as a name and a changed byte as a digest.
+    fn every_file_in(dir: &Path) -> std::collections::BTreeMap<String, (usize, String)> {
+        use sha2::Digest;
+        std::fs::read_dir(dir)
+            .expect("the directory")
+            .map(|entry| {
+                let entry = entry.expect("an entry");
+                let bytes = std::fs::read(entry.path()).expect("its bytes");
+                let digest = sha2::Sha256::digest(&bytes);
+                let hex = digest.iter().map(|b| format!("{b:02x}")).collect();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    (bytes.len(), hex),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_database_is_byte_identical_after_the_refusal() {
+        use rusqlite::config::DbConfig;
+        // Both ways a newer build leaves a WAL: still running, and gone without the
+        // checkpoint a clean close makes. Either way the frames, the stamp among them,
+        // are the newer build's, and folding them into the file is a write.
+        for live in [true, false] {
+            let dir = TempDir::new().expect("a temporary directory");
+            let path = dir.path().join("work.sqlite3");
+            drop(Store::open(&path).expect("a board"));
+            let writer = Connection::open(&path).expect("the newer build's connection");
+            writer
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .expect("no checkpoint on close");
+            writer
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .expect("stamp it from the future");
+            let writer = live.then_some(writer);
+            let before = every_file_in(dir.path());
+            assert!(
+                before.contains_key("work.sqlite3-wal") && before.contains_key("work.sqlite3-shm"),
+                "the newer build left no WAL to test against: {before:?}"
+            );
+
+            assert!(
+                matches!(Store::open(&path), Err(WorkError::FutureSchema { .. })),
+                "a board from a newer build was not refused"
+            );
+
+            assert_eq!(
+                before,
+                every_file_in(dir.path()),
+                "the refusal changed the files (writer live: {live})"
+            );
+            drop(writer);
+        }
+    }
+
     #[test]
     fn an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not() {
         // `UPGRADES` is empty, so the selection is exercised against steps that exist
@@ -8674,6 +8789,59 @@ mod tests {
                 .status,
             TaskStatus::ReadyForAgent
         );
+    }
+
+    #[test]
+    fn a_task_row_with_an_isolation_this_build_does_not_know_is_named_and_the_rest_of_the_board_opens(
+    ) {
+        let (dir, store) = store();
+        let kept = a_task("T-1", TaskStatus::Backlog);
+        let newer = a_task("T-2", TaskStatus::Backlog);
+        store.create_task(&kept, &MoveActor::Person).expect("filed");
+        store
+            .create_task(&newer, &MoveActor::Person)
+            .expect("filed");
+        drop(store);
+
+        // Stand in for a build with a tier this one has never heard of (spec 047's Pod).
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the same file")
+            .execute(
+                "UPDATE tasks SET isolation = 'pod' WHERE id = ?1",
+                params![newer.id.as_str()],
+            )
+            .expect("write a newer tier");
+
+        let reopened = Store::open(&path).expect("the file is still at this version");
+        let (tasks, unreadable) = reopened
+            .tasks_naming_unreadable(&TaskFilter::default())
+            .expect("the board opens");
+        assert_eq!(
+            tasks.iter().map(|t| &t.id).collect::<Vec<_>>(),
+            vec![&kept.id]
+        );
+        match unreadable.as_slice() {
+            [WorkError::Unreadable {
+                table: "tasks",
+                column: "isolation",
+                id,
+                value,
+            }] => {
+                assert_eq!(id, newer.id.as_str());
+                assert_eq!(value, "pod");
+            }
+            other => panic!("the newer row should be named, got {other:?}"),
+        }
+        let stored: String = Connection::open(&path)
+            .expect("read from outside")
+            .query_row(
+                "SELECT isolation FROM tasks WHERE id = ?1",
+                params![newer.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row");
+        assert_eq!(stored, "pod", "the row was rewritten");
     }
 
     #[test]
