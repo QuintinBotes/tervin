@@ -1,0 +1,6 @@
+# Every Task, whatever it says, sent to the agent this repository picked. A rule only
+# proposes: it names a runtime among the person's own profiles, and runs nothing.
+[[rule]]
+id = "everything"
+keywords = ["a", "e", "the"]
+agent = "codex"

@@ -10,7 +10,6 @@ description = "Tervin's connectors: each outside service it may reach, its test,
 tervin-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-chrono.workspace = true
 tokio.workspace = true
 # The same client, version and features `agent-runtime` already uses for the provider test, so
 # the workspace holds one HTTP stack. No default features: no system proxy lookup, no

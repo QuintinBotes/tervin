@@ -226,9 +226,9 @@ deliberate: they are not crates, and the two documents describe the UI at differ
 resolutions.
 
 `.tervin/` is the project's own committed directory of workflows, notebooks, saved
-commands, launch configurations and specs. `block-engine` parses it and can do nothing
+commands, launch configurations, routing rules and specs. `block-engine` parses it and can do nothing
 else with it: `no_route_here_writes_or_runs_anything` fails the build if a write or a
-process route appears in `workspace_dir.rs`, `workflow.rs`, `notebook.rs` or
+process route appears in `workspace_dir.rs`, `workflow.rs`, `notebook.rs`, `routing_file.rs` or
 `spec_file.rs`, the last of which reads `.tervin/specs/<slug>.md` on its own, outside
 `workspace_dir::Member`, because a Spec is board vocabulary and not a workflow. It
 arrives with `git clone` from whoever wrote it, so read the `.tervin/` section of
@@ -543,7 +543,7 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v2.2.0 was the last published release. **Phase 3 of the v3 build landed the work model on 2026-09-18**: `tervin-work` is the eleventh crate, the board, Specs and Runs are built, a Task can be launched into its own worktree, and a verdict has three endings. The board's SQLite file is separate from the workspace's and is at schema 15. The repository is private and built from source:
+v2.2.0 was the last published release. **Phase 3 of the v3 build landed the work model on 2026-09-18**: `tervin-work` is the eleventh crate, the board, Specs and Runs are built, a Task can be launched into its own worktree, and a verdict has three endings. The board's SQLite file is separate from the workspace's and is at schema 16. The repository is private and built from source:
 this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
 `.dmg` were removed on 2026-09-01; the npm channel had gone at 2.0.0. The number is not a
 stability promise: local data formats are still not stable and the SQLite schema gains

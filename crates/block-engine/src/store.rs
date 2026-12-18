@@ -14,7 +14,7 @@ use crate::model::{
     MAX_ANNOTATION,
 };
 use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use std::path::{Path, PathBuf};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
@@ -2692,8 +2692,8 @@ impl Store {
         let mut out = Vec::new();
         for row in rows {
             let (path, visits, last) = row?;
-            let age_hours = chrono::DateTime::parse_from_rfc3339(&last)
-                .map(|t| (now - t.with_timezone(&chrono::Utc)).num_minutes() as f64 / 60.0)
+            let age_hours = Timestamp::parse_rfc3339(&last)
+                .map(|t| (now - t).as_mins() as f64 / 60.0)
                 .unwrap_or(f64::MAX);
             out.push(RecentDir {
                 path,
@@ -2888,8 +2888,8 @@ impl Store {
         Ok(rows
             .into_iter()
             .map(|(command, uses, last_used, last_status)| {
-                let age_hours = DateTime::parse_from_rfc3339(&last_used)
-                    .map(|t| (now - t.with_timezone(&Utc)).num_minutes() as f64 / 60.0)
+                let age_hours = Timestamp::parse_rfc3339(&last_used)
+                    .map(|t| (now - t).as_mins() as f64 / 60.0)
                     .unwrap_or(f64::MAX)
                     .max(0.0);
                 CommandHit {
@@ -3358,7 +3358,7 @@ fn gate_recorded_as(decision: &str) -> Option<crate::run::Gate> {
 /// When a window of `days` starts. `None` for one longer than the calendar goes back, which
 /// only a database edited by hand names (#505): nothing is older than that.
 fn days_ago(days: u32) -> Option<Timestamp> {
-    tervin_core::now().checked_sub_signed(chrono::Duration::days(days.into()))
+    tervin_core::now().checked_sub(SignedDuration::from_hours(i64::from(days) * 24))
 }
 
 fn rfc3339(ts: &Timestamp) -> String {
@@ -3366,9 +3366,7 @@ fn rfc3339(ts: &Timestamp) -> String {
 }
 
 fn parse_ts(s: &str) -> Timestamp {
-    DateTime::parse_from_rfc3339(s)
-        .map(|d| d.with_timezone(&Utc))
-        .unwrap_or_else(|_| Utc::now())
+    Timestamp::parse_rfc3339(s).unwrap_or_else(|_| tervin_core::now())
 }
 
 fn status_str(s: BlockStatus) -> &'static str {
@@ -4836,31 +4834,18 @@ mod ledger_tests {
 
     #[test]
     fn the_ledger_refuses_a_time_it_could_not_read_back() {
-        // #384: a year-10000 time renders `+10000-…`, which `parse_ts` cannot read, so the
-        // untouched row verified `Broken`. Refused at the door instead.
+        // #384: under chrono a year-10000 time rendered `+10000-…`, which `parse_ts` could
+        // not read, so the untouched row verified `Broken`. jiff's range ends in 9999, so
+        // such a time can no longer be built at all (#386).
         let (store, _dir) = store();
-        let far = chrono::DateTime::parse_from_rfc3339("9999-12-31T23:59:59Z")
-            .unwrap()
-            .with_timezone(&Utc)
-            + chrono::Duration::seconds(1);
-        let mut late_start = run("ls");
-        late_start.started_at = far;
-        late_start.ended_at = far;
-        let Err(StoreError::Invalid(message)) = store.append_run(&late_start) else {
-            panic!("a row whose time cannot be read back was written to the ledger");
-        };
-        assert!(message.contains("started_at"), "{message}");
-        let mut late_end = run("ls");
-        late_end.ended_at = far;
-        let Err(StoreError::Invalid(message)) = store.append_run(&late_end) else {
-            panic!("a row whose end cannot be read back was written to the ledger");
-        };
-        assert!(message.contains("ended_at"), "{message}");
-        assert!(store.recent_runs(10).unwrap().is_empty());
+        let last_second = Timestamp::from(jiff::Timestamp::MAX);
+        assert!(last_second
+            .checked_add(SignedDuration::from_secs(1))
+            .is_none());
 
         // The last second the reader can parse is still recorded, and verifies.
         let mut last = run("ls");
-        last.ended_at = far - chrono::Duration::seconds(1);
+        last.ended_at = last_second;
         store.append_run(&last).unwrap();
         assert!(matches!(
             store.verify_ledger().unwrap(),
@@ -5136,7 +5121,7 @@ mod history_tests {
     /// An event at a chosen age, so retention can be tested without waiting.
     fn aged(payload: EventPayload, days_ago: i64) -> TervinEvent {
         let mut event = TervinEvent::new(agent(), "summary", payload);
-        event.ts = tervin_core::now() - chrono::Duration::days(days_ago);
+        event.ts = tervin_core::now() - SignedDuration::from_hours(24 * days_ago);
         event.thread_id = Some(tervin_core::ThreadId::new());
         event
     }
@@ -5504,7 +5489,7 @@ mod history_tests {
             "/tmp",
             "local",
         );
-        block.started_at = tervin_core::now() - chrono::Duration::days(300);
+        block.started_at = tervin_core::now() - SignedDuration::from_hours(24 * 300);
         store.upsert_block(&block).unwrap();
 
         store.prune_events(30).unwrap();
@@ -5560,7 +5545,7 @@ mod history_tests {
                 authority: tervin_core::events::DecisionAuthority::ProviderNative,
             },
         );
-        event.ts = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        event.ts = tervin_core::now() - SignedDuration::from_mins(minutes_ago);
         event.thread_id = Some(thread_id.clone());
         event.cwd = Some("/work/project".to_string());
         event
@@ -6017,7 +6002,7 @@ mod host_tests {
     fn recorded(store: &Store, command: &str, host: &str, minutes_ago: i64) -> Block {
         let mut block = Block::new(PaneId::new(), SessionId::new(), command, "/proj", host);
         block.status = BlockStatus::Succeeded;
-        block.started_at = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        block.started_at = tervin_core::now() - SignedDuration::from_mins(minutes_ago);
         store.upsert_block(&block).unwrap();
         block
     }
@@ -7915,7 +7900,7 @@ mod scrollback_tests {
         let store = Store::open_in_memory().unwrap();
         store.save_scrollback("old", None, None, "x").unwrap();
         store.save_scrollback("recent", None, None, "x").unwrap();
-        let past = tervin_core::now() - chrono::Duration::days(31);
+        let past = tervin_core::now() - SignedDuration::from_hours(24 * 31);
         store
             .conn
             .lock()
@@ -8242,7 +8227,7 @@ mod command_history_tests {
         );
         b.status = status;
         b.project = project.map(str::to_string);
-        b.started_at = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        b.started_at = tervin_core::now() - SignedDuration::from_mins(minutes_ago);
         b
     }
 

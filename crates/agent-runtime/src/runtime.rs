@@ -216,7 +216,7 @@ pub enum Presence {
 
 /// `Discovery::checked_at` for a probe that has just returned: RFC 3339 UTC, to the second.
 pub(crate) fn checked_now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    tervin_core::now().to_rfc3339_opts(tervin_core::SecondsFormat::Secs, true)
 }
 
 impl From<&tervin_core::binaries::Located> for Presence {

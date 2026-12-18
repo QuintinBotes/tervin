@@ -144,7 +144,7 @@ pub async fn test_with(
             .save_integration_variable(c.id, &name)
             .map_err(|e| e.to_string())?;
     }
-    let started_at = chrono::Utc::now();
+    let started_at = tervin_core::now();
     let left = endpoints.bound.saturating_sub(pressed.elapsed());
     let (words, ok, outcome, intent) = match c.id {
         "github" => {
@@ -175,7 +175,7 @@ pub async fn test_with(
             (endpoints.allow_webhook)(secret)?;
             let text = format!(
                 "Tervin test connection at {}.",
-                chrono::Local::now().format("%H:%M")
+                jiff::ZonedDateTime::now().strftime("%H:%M")
             );
             let answer = if left.is_zero() {
                 slack::Answer::NoAnswer
@@ -209,7 +209,7 @@ pub async fn test_with(
         worktree: None,
         branch: None,
         started_at,
-        ended_at: chrono::Utc::now(),
+        ended_at: tervin_core::now(),
         exit_code: None,
         outcome,
         gate: Gate::Ungated,
@@ -225,7 +225,7 @@ pub async fn test_with(
         tracing::warn!("a connector test could not be recorded in the ledger: {e}");
     }
     let stored = board
-        .record_integration_test(c.id, chrono::Utc::now(), &words, ok, &name)
+        .record_integration_test(c.id, tervin_core::now(), &words, ok, &name)
         .map_err(|e| e.to_string())?;
     // The value was dropped above; the row reads the variable as set because it was.
     Ok(row(c, Some(&stored), &Variable::Set(String::new()), &env))
@@ -312,7 +312,7 @@ pub fn post_for(event: Event, context: &Context, cells: &SlackCells) -> Option<s
         thread_title: context.thread_title.clone(),
         task_key: context.task_key.clone(),
         deadline_kind: context.deadline_kind.clone(),
-        when: chrono::Local::now().format("%H:%M").to_string(),
+        when: jiff::ZonedDateTime::now().strftime("%H:%M").to_string(),
         // A long command's line can be written by a program in the pane, whose text stays
         // on this Mac.
         command: if cells.include_command && event != Event::LongCommand {
@@ -378,7 +378,7 @@ pub async fn deliver_with(
         event: event.id().to_string(),
         channel: "slack".into(),
         destination_host: slack::HOST.into(),
-        posted_at: chrono::Utc::now(),
+        posted_at: tervin_core::now(),
         outcome,
         ok,
         thread_id: context.thread_id.clone(),

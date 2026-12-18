@@ -49,6 +49,12 @@ if [ "$TERVIN_FAKE_MODE" = fd ]; then
   if read -r line 2>/dev/null <&"$TERVIN_FAKE_FD"; then echo "open $line" > "$log"; else echo closed > "$log"; fi
   exit 0
 fi
+if [ "$TERVIN_FAKE_MODE" = say ]; then
+  sleep 0.2; echo AGENT-SAYS >&2
+fi
+if [ "$TERVIN_FAKE_MODE" = term ]; then
+  kill -TERM $$
+fi
 if [ "$TERVIN_FAKE_MODE" = trap ]; then
   trap 'echo INT >> "$log"; trap - INT; kill -INT $$' INT
   echo ready >> "$log"
@@ -84,6 +90,25 @@ impl Shell {
         }
     }
 
+    fn board(&self) -> PathBuf {
+        self.home
+            .path()
+            .join("Library/Application Support/tervin/board.sqlite3")
+    }
+
+    /// The board the app would have made, so a run has somewhere to record.
+    fn with_board(self) -> Self {
+        drop(tervin_work::Store::open(&self.board()).unwrap());
+        self
+    }
+
+    fn routes(&self) -> Vec<tervin_work::RouteRecord> {
+        tervin_work::Store::open_current(&self.board())
+            .unwrap()
+            .routes()
+            .unwrap()
+    }
+
     fn log(&self) -> PathBuf {
         self.home.path().join("fake.log")
     }
@@ -107,7 +132,13 @@ impl Shell {
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let out = self.command(args).output().unwrap();
+        self.run_with(args, &[])
+    }
+
+    fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> (i32, String, String) {
+        let mut command = self.command(args);
+        command.envs(env.iter().copied());
+        let out = command.output().unwrap();
         (
             out.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -454,4 +485,198 @@ fn a_repository_routing_file_decides_nothing_from_a_shell() {
         stdout.contains("`Claude Code`, the default: no rule applied."),
         "{stdout}"
     );
+}
+
+// Spec 002 US4 from a shell: each run is a route row with its exit, and history, show, rate
+// and delete read and write the board file directly, with no running Tervin.
+
+#[test]
+fn a_run_from_the_shell_records_source_shell_its_exit_and_its_signal() {
+    let shell = Shell::new().with_board();
+    let (code, _, stderr) = shell.run(&["route", "run", "Fix the failing auth tests"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let routes = shell.routes();
+    assert_eq!(routes.len(), 1, "{stderr}");
+    let row = &routes[0];
+    assert_eq!(row.source, tervin_work::RouteSource::Shell);
+    assert_eq!(row.runtime_id, "codex");
+    assert_eq!(row.profile_id, "codex");
+    assert_eq!(row.rule, "rule:debugging");
+    assert_eq!(row.cwd, shell.work().display().to_string());
+    assert_eq!(row.thread_id, None);
+    assert_eq!(row.exit_code, Some(0));
+    assert_eq!(row.signal, None);
+    assert!(row.ended_at.is_some());
+
+    let (code, _, stderr) = shell.run_with(
+        &["route", "run", "Fix the failing auth tests"],
+        &[("TERVIN_FAKE_MODE", "term")],
+    );
+    assert_eq!(code, 128 + libc::SIGTERM, "{stderr}");
+    let routes = shell.routes();
+    assert_eq!(routes.len(), 2);
+    let killed = routes
+        .iter()
+        .find(|r| r.signal.is_some())
+        .expect("the killed run");
+    assert_eq!(killed.signal, Some(libc::SIGTERM));
+    assert_eq!(killed.exit_code, None);
+}
+
+#[test]
+fn a_run_with_no_board_still_starts_and_says_the_route_was_not_recorded() {
+    let shell = Shell::new();
+    let (code, _, stderr) = shell.run(&["route", "run", "Fix the failing auth tests"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    assert!(shell.launched().is_some(), "the agent was not started");
+    assert!(stderr.contains("the route was not recorded"), "{stderr}");
+    assert!(!shell.board().exists(), "a board was created from a shell");
+    let (code, _, stderr) = shell.run(&["route", "history"]);
+    assert_eq!(code, cli::EXIT_FAILED, "{stderr}");
+    assert!(!shell.board().exists(), "a board was created from a shell");
+}
+
+#[test]
+fn a_route_that_cannot_be_written_is_said_after_the_agent_and_not_over_it() {
+    let shell = Shell::new().with_board();
+    let db = rusqlite::Connection::open(shell.board()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON routes BEGIN SELECT RAISE(FAIL, 'refused'); END;",
+    )
+    .unwrap();
+    drop(db);
+    let (code, _, stderr) = shell.run_with(
+        &["route", "run", "Fix the failing auth tests"],
+        &[("TERVIN_FAKE_MODE", "say")],
+    );
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let agent = stderr.find("AGENT-SAYS").expect(&stderr);
+    let said = stderr.find("the route was not recorded").expect(&stderr);
+    assert!(agent < said, "said over the agent's screen: {stderr}");
+}
+
+#[test]
+fn history_clear_without_yes_asks_and_deletes_nothing() {
+    let shell = Shell::new().with_board();
+    shell.run(&["route", "run", "Fix the failing auth tests"]);
+    shell.run(&["route", "run", "Implement pagination"]);
+    let (code, stdout, _) = shell.run(&["route", "history"]);
+    assert_eq!(code, cli::EXIT_OK);
+    for row in shell.routes() {
+        assert!(stdout.contains(&row.id), "{stdout}");
+    }
+    assert!(
+        !stdout.contains("pagination"),
+        "a word of the task was kept: {stdout}"
+    );
+    let (code, _, stderr) = shell.run(&["route", "history", "--clear"]);
+    assert_eq!(code, cli::EXIT_FAILED, "{stderr}");
+    assert!(stderr.contains("--yes"), "{stderr}");
+    assert_eq!(shell.routes().len(), 2, "deleted without --yes");
+    let (code, _, stderr) = shell.run(&["route", "history", "--clear", "--yes"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    assert!(shell.routes().is_empty());
+}
+
+#[test]
+fn show_says_exit_not_observed_when_none_was() {
+    let shell = Shell::new().with_board();
+    let store = tervin_work::Store::open_current(&shell.board()).unwrap();
+    let id = tervin_work::mint_id("route");
+    store
+        .record_route(&tervin_work::RouteRecord {
+            id: id.clone(),
+            project_root: "/proj".into(),
+            source: tervin_work::RouteSource::Window,
+            thread_id: Some("thread-1".into()),
+            task_id: None,
+            runtime_id: "codex".into(),
+            profile_id: "codex".into(),
+            rule: "default".into(),
+            overridden_rule: None,
+            cwd: "/proj".into(),
+            dirty_at_start: None,
+            started_at: tervin_core::now(),
+            ended_at: None,
+            exit_code: None,
+            signal: None,
+            rating: None,
+            rated_at: None,
+        })
+        .unwrap();
+    drop(store);
+    let (code, stdout, stderr) = shell.run(&["route", "show", &id]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    assert!(stdout.contains("exit not observed"), "{stdout}");
+    assert!(stdout.contains("codex"), "{stdout}");
+    let (code, _, _) = shell.run(&["route", "show", "route-none"]);
+    assert_eq!(code, cli::EXIT_FAILED);
+}
+
+#[test]
+fn a_directory_with_a_tab_or_newline_in_its_name_stays_one_history_line_of_eight_fields() {
+    let shell = Shell::new().with_board();
+    let store = tervin_work::Store::open_current(&shell.board()).unwrap();
+    store
+        .record_route(&tervin_work::RouteRecord {
+            id: "route-odd".into(),
+            project_root: "/proj".into(),
+            source: tervin_work::RouteSource::Shell,
+            thread_id: None,
+            task_id: None,
+            runtime_id: "codex".into(),
+            profile_id: "codex".into(),
+            rule: "default".into(),
+            overridden_rule: None,
+            cwd: "/proj/a\tb\nc\u{1b}[31m".into(),
+            dirty_at_start: None,
+            started_at: tervin_core::now(),
+            ended_at: None,
+            exit_code: None,
+            signal: None,
+            rating: None,
+            rated_at: None,
+        })
+        .unwrap();
+    drop(store);
+    let (code, stdout, stderr) = shell.run(&["route", "history"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "{stdout:?}");
+    assert_eq!(lines[0].split('\t').count(), 8, "{stdout:?}");
+    assert!(!stdout.contains('\u{1b}'), "{stdout:?}");
+    let (_, stdout, _) = shell.run(&["route", "show", "route-odd"]);
+    assert!(!stdout.contains('\u{1b}'), "{stdout:?}");
+}
+
+#[test]
+fn rate_from_the_shell_changes_only_that_row() {
+    let shell = Shell::new().with_board();
+    shell.run(&["route", "run", "Fix the failing auth tests"]);
+    shell.run(&["route", "run", "Implement pagination"]);
+    let agents = shell
+        .home
+        .path()
+        .join("Library/Application Support/tervin/agents.toml");
+    let before = std::fs::read(&agents).unwrap();
+    let routes = shell.routes();
+    let (code, _, stderr) = shell.run(&["route", "rate", &routes[0].id, "wrong-agent"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let after = shell.routes();
+    let rated = after.iter().find(|r| r.id == routes[0].id).unwrap();
+    assert_eq!(rated.rating, Some(tervin_work::RouteRating::WrongAgent));
+    let other = after.iter().find(|r| r.id == routes[1].id).unwrap();
+    assert_eq!(other, &routes[1]);
+    assert_eq!(
+        std::fs::read(&agents).unwrap(),
+        before,
+        "a rating changed agents.toml"
+    );
+    let (code, _, _) = shell.run(&["route", "rate", &routes[0].id, "better"]);
+    assert_eq!(code, cli::EXIT_USAGE);
+    let (code, _, _) = shell.run(&["route", "rate", "route-none", "good"]);
+    assert_eq!(code, cli::EXIT_FAILED);
+    let (code, _, stderr) = shell.run(&["route", "delete", &routes[1].id]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    assert_eq!(shell.routes().len(), 1);
 }

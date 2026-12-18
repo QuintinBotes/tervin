@@ -2096,8 +2096,8 @@ async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<OpenQuesti
             id: q.id,
             text_sha256: block_engine::run::spec_hash(&q.question),
             question: q.question,
-            asked_at: chrono::DateTime::from_timestamp_millis(q.created_at)
-                .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)),
+            asked_at: Timestamp::from_timestamp_millis(q.created_at)
+                .map(|at| at.to_rfc3339_opts(tervin_core::SecondsFormat::AutoSi, true)),
         })
         .collect())
 }

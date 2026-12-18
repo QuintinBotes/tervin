@@ -995,3 +995,49 @@ pub struct Delivery {
     /// The Task's key (`TRV-12`), as the post named it: what a person recognises.
     pub task_id: Option<String>,
 }
+
+/// Where a route was decided (spec 002): the launch window, or `tervin route run`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteSource {
+    Window,
+    Shell,
+}
+
+/// What a person said about a route afterwards. Evidence for them to read; no rule reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RouteRating {
+    Good,
+    WrongAgent,
+    Failed,
+}
+
+/// One launch a route decided (spec 002 US4). No column holds the Task's title, its body,
+/// the prompt or a word taken from them: which rule, which runtime, where and when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteRecord {
+    pub id: String,
+    pub project_root: String,
+    pub source: RouteSource,
+    /// A window launch's Thread; `None` from a shell.
+    pub thread_id: Option<String>,
+    /// `None` from a shell, and once the Task is deleted.
+    pub task_id: Option<TaskId>,
+    pub runtime_id: String,
+    pub profile_id: String,
+    /// `default`, `explicit`, `rule:<id>` or `repository rule:<id>`.
+    pub rule: String,
+    pub overridden_rule: Option<String>,
+    pub cwd: String,
+    /// Changed files when the route started; `None` where nothing read them.
+    pub dirty_at_start: Option<i64>,
+    pub started_at: Timestamp,
+    /// Only `tervin route run`, which waits on its own child, records an end: a Thread's
+    /// ending is not a process exit.
+    pub ended_at: Option<Timestamp>,
+    pub exit_code: Option<i32>,
+    pub signal: Option<i32>,
+    pub rating: Option<RouteRating>,
+    pub rated_at: Option<Timestamp>,
+}

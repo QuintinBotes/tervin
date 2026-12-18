@@ -145,7 +145,7 @@ its own `tasks.md`:
   (`replace_beside` has no compare-and-replace) and #252 (`workspace_dir`'s walker opens its root
   by absolute path). Not observed: nothing was drawn, so nothing was looked at in the window.
 - [-] 032 (open questions and the decision record), in progress 2026-12-18 (`feat-decisions-032`):
-  US1 is built. A Resolve writes one `decisions` row (board schema 15) bound to the digest of the
+  US1 is built. A Resolve writes one `decisions` row (board schema 16) bound to the digest of the
   file shown, takes the Spec's approval off in the same transaction and refuses a second answer;
   a question written twice in one Spec is not answered until reworded (#250, the owner's). The
   Specs row, the Board card ("N open questions on <slug>", Clarifying, no agent run) and the

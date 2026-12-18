@@ -154,7 +154,7 @@ fn a_destination_that_is_a_link_is_refused_rather_than_replaced_through() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&victim, project.specs().join("linked.md")).expect("plant it");
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let id = SpecId::from("spec_linked_destination");
     board
         .save_spec(&Spec {
@@ -203,7 +203,7 @@ fn a_first_save_of_a_spec_with_no_file_yet_writes_through_no_planted_name_either
 
     // A row with no file behind it, which is what a Spec whose file was deleted looks
     // like, and what the first save of a new one would look like.
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let id = SpecId::from("spec_ghost");
     board
         .save_spec(&Spec {
@@ -243,7 +243,7 @@ fn a_specs_directory_that_is_a_link_out_of_the_project_is_refused_rather_than_fo
     #[cfg(unix)]
     std::os::unix::fs::symlink(elsewhere.path(), project.specs()).expect("link it out");
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let id = SpecId::from("spec_linked");
     board
         .save_spec(&Spec {
@@ -305,7 +305,7 @@ fn two_projects_that_each_hold_a_spec_of_the_same_name_are_two_specs() {
         .starts_with(&beta.root().display().to_string()));
 
     // And approving one must not move the other.
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     board
         .set_spec_status(&in_alpha[0].id, SpecStatus::Approved, now)
         .expect("approve alpha's");
@@ -331,7 +331,7 @@ fn a_copy_of_a_spec_file_does_not_take_over_the_original_reviewed_state() {
     let first = work::list_specs(&board, project.root()).expect("a listing");
     assert_eq!(first.len(), 1);
     let original = first[0].id.clone();
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     board
         .set_spec_status(&original, SpecStatus::Approved, now)
         .expect("approve it");
@@ -366,7 +366,7 @@ fn listing_a_spec_again_never_writes_over_the_review_state_it_already_has() {
 
     let first = work::list_specs(&board, project.root()).expect("a listing");
     let id = first[0].id.clone();
-    let approved_at = chrono::Utc::now();
+    let approved_at = tervin_core::now();
     board
         .set_spec_status(&id, SpecStatus::Approved, approved_at)
         .expect("approve it");
@@ -396,7 +396,7 @@ fn a_save_that_could_not_write_the_file_has_already_taken_the_approval_off() {
     let listed = work::list_specs(&board, project.root()).expect("a listing");
     let id = listed[0].id.clone();
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     board
         .set_spec_status(&id, SpecStatus::Approved, now)
         .expect("approve it");

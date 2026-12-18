@@ -2358,6 +2358,7 @@ describe("the project's committed .tervin/ directory", () => {
             { name: "Tag", command: "git tag -a {{version}}" },
           ],
           triggers: [],
+          routing: [],
           panes: null,
           bytes: 412,
         },
@@ -2368,6 +2369,7 @@ describe("the project's committed .tervin/ directory", () => {
           description: null,
           commands: [],
           triggers: [],
+          routing: [],
           panes: null,
           bytes: 2048,
         },
@@ -2378,6 +2380,7 @@ describe("the project's committed .tervin/ directory", () => {
           description: null,
           commands: [{ name: "Tail a service", command: "kubectl logs -f {{service}}" }],
           triggers: [],
+          routing: [],
           panes: null,
           bytes: 180,
         },
@@ -2456,6 +2459,7 @@ describe("the project's committed .tervin/ directory", () => {
             description: null,
             commands: [],
             triggers: [],
+          routing: [],
             panes: 3,
             bytes: 640,
           },
@@ -2520,6 +2524,7 @@ describe("the project's committed .tervin/ directory", () => {
           ],
         },
       ],
+      routing: [],
       panes: null,
       bytes: 260,
     };
@@ -2764,6 +2769,95 @@ describe("the project's committed .tervin/ directory", () => {
 
     expect(useWorkspace.getState().notices).toEqual([]);
     expect(useWorkspace.getState().workspaceDir?.consent.state).toBe("given");
+  });
+
+  it("a_routing_file_is_listed_with_its_rule_count_or_its_problem", async () => {
+    // Spec 002 T015: every rule as the file writes it, an off one included, what consenting
+    // lets the rules do, and the rules counted in the answer beside the command lines.
+    const ran = watchTheRunRoutes();
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({
+        entries: [
+          ...listing().entries,
+          {
+            path: "routing.toml",
+            member: "routing",
+            name: "routing",
+            description: null,
+            commands: [],
+            triggers: [],
+            routing: [
+              { id: "docs", categories: [], keywords: ["docs", "readme"], agent: "codex", enabled: true },
+              { id: "old", categories: ["debug"], keywords: [], agent: "claude-code", enabled: false },
+            ],
+            panes: null,
+            bytes: 90,
+          },
+        ],
+        problems: [
+          ...listing().problems,
+          { path: "routing.toml", member: "routing", sentence: "routing.toml could not be read: unknown field `binary`" },
+        ],
+      }),
+    );
+    const { findAllByTestId, getByText, getAllByTestId } = render(<WorkspaceDirectory />);
+    const rows = await findAllByTestId("workspace-dir-routing-rule");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("docs"),
+      expect.stringContaining("old"),
+    ]);
+    expect(rows[0]!.textContent).toContain("codex");
+    expect([...rows[0]!.querySelectorAll("[data-testid=workspace-dir-routing-keyword]")].map((k) => k.textContent)).toEqual(["docs", "readme"]);
+    expect(rows[1]!.textContent).toContain("off");
+    expect(rows[1]!.textContent).toContain("debug");
+    expect(getAllByTestId("workspace-dir-reach").map((n) => n.textContent).join(" ")).toContain(
+      "pick the agent ahead of yours",
+    );
+    expect(getByText(/these 3 command lines and 2 routing rules/)).toBeTruthy();
+    expect(getByText("routing.toml could not be read: unknown field `binary`")).toBeTruthy();
+    for (const [name, spy] of Object.entries(ran)) {
+      expect(spy, `${name} was called while listing .tervin/`).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a_routing_rule_shows_every_keyword_whole_and_names_an_invisible_character", async () => {
+    // Review 2026-12-18: a keyword is what a consent lets route, so none may hide behind an
+    // ellipsis, and one written with a direction override is drawn with the character named.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({
+        entries: [
+          {
+            path: "routing.toml",
+            member: "routing",
+            name: "routing",
+            description: null,
+            commands: [],
+            triggers: [],
+            routing: [
+              {
+                id: "documentation",
+                categories: ["docs"],
+                keywords: ["documentation reference material and examples", "production", "credentials", "\u202Escod\u202C"],
+                agent: "codex",
+                enabled: true,
+              },
+            ],
+            panes: null,
+            bytes: 90,
+          },
+        ],
+        problems: [],
+      }),
+    );
+    const { findByTestId } = render(<WorkspaceDirectory />);
+    const row = await findByTestId("workspace-dir-routing-rule");
+    for (const keyword of ["production", "credentials"]) {
+      const shown = [...row.querySelectorAll("[data-testid=workspace-dir-routing-keyword]")].find((k) => k.textContent === keyword);
+      expect(shown, keyword).toBeTruthy();
+      expect(shown!.closest(".text-ellipsis"), `${keyword} can be cut off`).toBeNull();
+    }
+    expect(row.textContent).toContain("U+202E");
+    expect(row.querySelector("[data-testid=workspace-dir-routing-category]")?.textContent).toBe("docs");
   });
 
   it("says nothing at all about a project with no .tervin/", async () => {

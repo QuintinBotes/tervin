@@ -45,6 +45,7 @@ import type { Role } from "../../design/tervin/roles";
 import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
+import { testsLine, useLastTests, type TestsLine } from "../review/testsline";
 
 /**
  * How often a live row's duration is redrawn, in milliseconds.
@@ -353,6 +354,8 @@ export interface AgentRow {
   stopNote: string | null;
   /** Open Review on the worktree Tervin gave it, for a finished agent. Null otherwise. */
   review: (() => void) | null;
+  /** A finished agent's last recorded test result (spec 048 T075). Null otherwise. */
+  tests: TestsLine | null;
   /**
    * A terminal of the person's own in the worktree Tervin placed this agent in, the tab
    * the Task's card opens (spec 051, US8). Null where Tervin placed it in no worktree.
@@ -702,6 +705,7 @@ export function useAgents() {
           DRAWN_GROUP[group] === "finished" && view.placement?.kind === "isolated"
             ? () => s.setSurface("review")
             : null,
+        tests: null,
         terminal:
           view.placement?.kind === "isolated"
             ? (() => {
@@ -866,7 +870,12 @@ export function useAgents() {
     children: t("agents.start"),
   };
 
-  const rows = shown.map(row);
+  const built = shown.map(row);
+  // The same read as Review's tests line, one per finished agent.
+  const lastRun = useLastTests(built.filter((r) => r.group === "finished").map((r) => r.id));
+  const rows = built.map((r) =>
+    r.group === "finished" ? { ...r, tests: testsLine(lastRun[r.id] ?? null) } : r,
+  );
   // A Thread waiting on you with no request behind it: a request is drawn by its own card.
   const asking = new Set(waiting.map((request) => request.thread_id));
   const questions: QuestionRow[] = shown

@@ -18,7 +18,8 @@ fn after_startup(window: Option<rusqlite::types::Value>) -> (bool, bool, Vec<Str
     tervin_core::paths::ensure_dirs().unwrap();
     let path = tervin_core::paths::workspace_db();
 
-    let past = tervin_core::now() - chrono::Duration::days(i64::from(DEFAULT_RETENTION_DAYS) + 10);
+    let past = tervin_core::now()
+        - jiff::SignedDuration::from_hours(24 * (i64::from(DEFAULT_RETENTION_DAYS) + 10));
     let thread = tervin_core::ThreadId::new();
     let mut event = TervinEvent::new(
         AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),

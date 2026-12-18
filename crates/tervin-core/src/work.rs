@@ -345,9 +345,7 @@ pub struct Requirement {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Reach {
     Connected,
-    OutOfReach {
-        since: chrono::DateTime<chrono::Utc>,
-    },
+    OutOfReach { since: crate::Timestamp },
 }
 
 impl Reach {
@@ -358,7 +356,7 @@ impl Reach {
             Self::Connected => None,
             Self::OutOfReach { since } => Some(format!(
                 "last seen running on {alias} at {} (this machine's clock); Tervin is not connected",
-                since.format("%Y-%m-%d %H:%M UTC")
+                since.as_jiff().strftime("%Y-%m-%d %H:%M UTC")
             )),
         }
     }
@@ -370,10 +368,13 @@ mod tests {
 
     #[test]
     fn no_reach_sentence_contains_a_process_state() {
-        let since = chrono::DateTime::parse_from_rfc3339("2026-12-18T09:30:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let since = crate::Timestamp::parse_rfc3339("2026-12-18T09:30:00.250Z").unwrap();
         let text = Reach::OutOfReach { since }.sentence("build-box").unwrap();
+        // The text chrono wrote (#386).
+        assert!(
+            text.contains("at 2026-12-18 09:30 UTC (this machine's clock)"),
+            "{text}"
+        );
         assert!(text.contains("build-box"), "{text}");
         assert!(text.contains("Tervin is not connected"), "{text}");
         // The one phrase the spec gives is "last seen running"; anything else naming a

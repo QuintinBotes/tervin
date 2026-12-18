@@ -131,7 +131,8 @@ fn render_body(notes: &[MemoryNote]) -> String {
         let approved = note
             .decided_at
             .unwrap_or(note.created_at)
-            .format("%Y-%m-%d");
+            .as_jiff()
+            .strftime("%Y-%m-%d");
         out.push_str(&format!(
             "\n## Note {}: {author}, approved by a person on {approved}\n\n",
             index + 1
@@ -1487,7 +1488,7 @@ mod tests {
     use super::*;
 
     fn note(state: NoteState, author_kind: NoteAuthor, text: &str) -> MemoryNote {
-        let at = "2026-12-10T09:00:00Z".parse().expect("a time");
+        let at = tervin_core::Timestamp::parse_rfc3339("2026-12-10T09:00:00Z").expect("a time");
         MemoryNote {
             id: "note_1".into(),
             project_root: "/proj".into(),

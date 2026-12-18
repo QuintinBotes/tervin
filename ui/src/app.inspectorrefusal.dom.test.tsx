@@ -26,7 +26,6 @@ import { act, cleanup, fireEvent } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
-  pressKey,
   resetWorkspace,
   setWindowWidth,
 } from "./app.harness";
@@ -151,15 +150,16 @@ describe("the Agents surface, where there is no control to press at all", () => 
   });
 
   it("still refuses the chord and still says why, which is the half that had to survive", async () => {
-    // `⌘B` is the route that is left, and `toggleInspector` is where the refusal has always
-    // lived. The sentence reaches the toast host, which is mounted from every surface.
+    // The palette's row is the route that is left (⌘B pins the Agents panel since spec 048
+    // T066), and `toggleInspector` is where the refusal has always lived. The sentence
+    // reaches the toast host, which is mounted from every surface.
     const { container } = await mountApp();
     await act(async () => {
       useWorkspace.setState({ surface: "agents", inspectorOpen: false });
     });
 
     await act(async () => {
-      pressKey(document.body, "b", { meta: true });
+      useWorkspace.getState().toggleInspector();
     });
 
     expect(useWorkspace.getState().inspectorOpen).toBe(false);

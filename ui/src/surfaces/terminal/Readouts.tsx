@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { formatTokens, formatUsd, railCost, withChord } from "../../App";
+import { formatTokens, formatUsd, railCost } from "../../App";
 import * as api from "../../lib/api";
 import { Button } from "@/components/ui/button";
 import { t } from "../../lib/strings";
@@ -580,7 +580,8 @@ export function ReturnLink() {
  * A ghost button at the smallest height, 24px, which is what a band holding controls and
  * text on one line has room for.
  */
-export function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeymap> }) {
+// The keymap is no longer read: ⌘B pins the Agents panel, so no chord opens the inspector.
+export function InspectorToggle(_props: { keymap: ReturnType<typeof useKeymap> }) {
   const s = useWorkspace();
   const shown = inspectorVisible(s);
   const refusal = s.inspectorForceClosed ? TOO_NARROW_FOR_INSPECTOR : null;
@@ -607,8 +608,8 @@ export function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeyma
   // Drawn with the Terminal surface only: the band it sits in stays mounted, hidden, while
   // another surface is in front, and Agents has no inspector to toggle.
   if (s.surface !== "terminal") return null;
-  // At rest the band is the tabs alone (`design/screens/Main.html`): opening is ⌘B and a
-  // palette row. Drawn while the inspector is up, as the pointer's way to close it, and
+  // At rest the band is the tabs alone (`design/screens/Main.html`): opening is the
+  // palette row (⌘B pins the Agents panel since spec 048 T066). Drawn while the inspector is up, as the pointer's way to close it, and
   // while it was asked for and the window is too narrow to hold it, so the reason is at a
   // control rather than only in a notice.
   if (!shown && !askedAndRefused && !(refusal && s.inspectorOpen)) return null;
@@ -620,7 +621,7 @@ export function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeyma
         size="xs"
         data-testid="bar-inspector"
         aria-pressed={shown}
-        title={refusal ?? withChord(keymap, "The context inspector", "inspector.toggle")}
+        title={refusal ?? "The context inspector"}
         // Announced to a screen reader as the control's own description, so the reason
         // arrives with the control rather than as a row somewhere else on the page.
         aria-describedby={askedAndRefused ? "bar-inspector-refusal" : undefined}

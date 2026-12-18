@@ -13,7 +13,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 # The same version and the same function `block-engine` seals the ledger and hashes a spec
 # file with. A plan's approval records the digest of the list it filed, so a second

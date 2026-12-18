@@ -682,6 +682,18 @@ export function useComposer() {
   );
   const elsewhere: ThreadView | null =
     addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+  /**
+   * Whether Escape interrupts the selected Thread's turn (spec 048 T052): only in the native
+   * mode, where Escape means nothing to a text box, and on the evidence `stoppable` reads. In
+   * `vim` mode Escape leaves insert mode and in `emacs` it is the meta prefix, so there it
+   * stays the editor's and the hint names ⌘. instead.
+   */
+  const interruptible =
+    route === "agent" &&
+    !elsewhere &&
+    turnActive &&
+    (interruptLevel === "supported" || interruptLevel === "partial");
+  const escInterrupts = interruptible && s.appearance.composerMode === "native";
 
   /**
    * What goes with the prompt, and what is a name rather than a path.
@@ -1092,7 +1104,7 @@ export function useComposer() {
       ctrl: boolean;
       alt: boolean;
       meta: boolean;
-    }): "picker-down" | "picker-up" | "picker-close" | "picker-accept" | "send" | "route" | null => {
+    }): "picker-down" | "picker-up" | "picker-close" | "picker-accept" | "send" | "route" | "interrupt" | null => {
       const rows = mentionRows.length + pathCount;
       if (pathQuery && rows > 0) {
         if (stroke.key === "ArrowDown") {
@@ -1108,6 +1120,10 @@ export function useComposer() {
           return "picker-close";
         }
         if (stroke.key === "Enter" && !stroke.shift) return "picker-accept";
+      }
+      if (escInterrupts && stroke.key === "Escape" && !stroke.shift && !stroke.ctrl && !stroke.alt && !stroke.meta) {
+        stop();
+        return "interrupt";
       }
       if (isSubmit(stroke)) {
         void send();
@@ -1229,6 +1245,8 @@ export function useComposer() {
      * Stop is not the primary, and on `supported`, which owes no sentence.
      */
     stopNote: primary.stops && caps?.interrupt?.level === "partial" ? caps.interrupt.note : null,
+    /** Which chord interrupts the turn from here, or null where nothing would. */
+    interruptChord: interruptible ? (escInterrupts ? "agent.interrupt" : "agent.stop") : null,
 
     /**
      * What this prompt will carry out of the machine, on screen before it goes.

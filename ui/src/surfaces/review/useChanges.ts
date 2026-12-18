@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
+import { isChangeSetCopy } from "./changesets";
+import { lastTests, testsLine } from "./testsline";
 import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { useComments, type CommentTarget } from "./useComments";
@@ -12,7 +14,6 @@ const LISTED_LEFTOVERS = 6;
 const LISTED_FILES = 3;
 // shortcut: a test run older than an agent's last 50 commands is not found and the line is
 // absent; a host filter for "Blocks with a test summary" would remove the bound.
-const TEST_LOOKBACK = 50;
 /** The project tree's key among the change sets; a kept worktree's is its path. */
 const PROJECT = "";
 const ALL = "\u0000all";
@@ -81,16 +82,6 @@ function attributionLines(claim: api.PathAttribution | undefined) {
   };
 }
 
-function testsLine(block: api.BlockSummary | null) {
-  const tests = block?.tests;
-  if (!block || !tests) return null;
-  return {
-    failed: tests.failed > 0,
-    text: t("review.tests", { passed: tests.passed, failed: tests.failed })
-      + (tests.skipped > 0 ? t("review.tests.skipped", { n: tests.skipped }) : ""),
-    from: t("review.tests.from", { command: block.command }),
-  };
-}
 
 /** Review's visit state, store selectors, reads, mutations and all derived words. */
 export function useChanges() {
@@ -176,7 +167,7 @@ export function useChanges() {
     }
     if (!current()) return;
     // A copy git has just reported clean is not read again; one it could not ask about is.
-    const roots = [PROJECT, ...(kept ?? []).filter((w) => w.in_use && w.uncommitted !== 0).map((w) => w.path)];
+    const roots = [PROJECT, ...(kept ?? []).filter(isChangeSetCopy).map((w) => w.path)];
     if (taskTree && !roots.includes(taskTree)) roots.push(taskTree);
     const read = await Promise.all(roots.map(async (key) => {
       const root = key || undefined;
@@ -288,8 +279,8 @@ export function useChanges() {
     setTestBlock(null);
     if (loadedAt === 0 || threadId === null) return;
     let live = true;
-    api.blocksQuery({ thread_id: threadId, sort: "newest_first", limit: TEST_LOOKBACK }).then(
-      (blocks) => { if (live) setTestBlock(blocks.find((block) => block.tests !== null) ?? null); },
+    lastTests(threadId).then(
+      (block) => { if (live) setTestBlock(block); },
       (e: unknown) => { if (live && sameProject()) pushNotice(describeError(e)); },
     );
     return () => { live = false; };

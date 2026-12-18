@@ -384,6 +384,22 @@ describe("the card", () => {
     expect(agent.querySelector("svg")).not.toBeNull();
   });
 
+  it("a_card_with_an_agent_draws_its_last_test_result", async () => {
+    // Spec 048 T075: the same line Review draws, from the same read of the Thread's Blocks.
+    vi.spyOn(api, "blocksQuery").mockImplementation(async (filter) =>
+      filter.thread_id === "thr_t"
+        ? [{ id: "b7", command: "pnpm test", tests: { runner: "vitest", passed: 9, failed: 0, skipped: 1 } } as never]
+        : [],
+    );
+    const view = await open([card("a", "in_review", { thread_id: "thr_t" }), card("b", "backlog")]);
+    const line = await within(view.getByTestId("board-card-a")).findByTestId("tests-line");
+    expect(line.textContent).toContain("Tests: 9 passed, 0 failed, 1 skipped");
+    expect(line.textContent).toContain("pnpm test");
+    // Nothing failed, so nothing to show.
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(within(view.getByTestId("board-card-b")).queryByTestId("tests-line")).toBeNull();
+  });
+
   it("a_waiting_card_goes_to_the_request", async () => {
     useWorkspace.setState({
       surface: "board",
@@ -1214,7 +1230,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], writes: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [],
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1243,7 +1259,7 @@ it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => 
     isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
     mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [],
+    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
     pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1298,7 +1314,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],writes:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [],
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });

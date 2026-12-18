@@ -429,7 +429,7 @@ describe("resetting a binding", () => {
       .querySelector("#settings-group-body-about")!;
     expect(about.textContent).toContain(formatChord("mod+shift+j"));
     // The label comes from the same binding, so the pair cannot drift apart either.
-    expect(about.textContent).toContain("Toggle context inspector");
+    expect(about.textContent).toContain("Pin the Agents panel");
     // And the label this row carried while ⌘B switched the workspace to Agents — the
     // honest label for the chord as it was then — is gone with the behaviour.
     expect(about.textContent).not.toContain("Toggle Agents surface");

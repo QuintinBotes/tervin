@@ -151,6 +151,8 @@ export function resetWorkspace(): void {
     railExpanded: true,
     // The Terminal's two side columns, closed as the product opens them (spec 048, T054).
     threadsColumnOpen: false,
+    agentsPanelPinned: false,
+    agentsPanelForceClosed: false,
     graphDockOpen: false,
     handoffWindow: null,
     tabs: [],

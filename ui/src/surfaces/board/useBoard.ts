@@ -44,6 +44,7 @@ import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { useHostRead } from "../review/useHostRead";
 import { agentGlyph } from "../terminal/panefacts";
+import { testsLine, useLastTests, type TestsLine } from "../review/testsline";
 
 /**
  * Who is working on a card, as far as this window can say.
@@ -76,6 +77,8 @@ export function sliceState(body: string, states: ReadonlyMap<string, string>): s
 
 /** One card, with every word it draws already decided. */
 export interface BoardCardView {
+  /** The last test result the card's agent recorded (spec 048 T075), or null. */
+  tests: TestsLine | null;
   slice: { label: string; map: api.UnknotMap } | null;
   id: string;
   /** The short human key, `TERV-14` style. Not the id. */
@@ -452,6 +455,11 @@ export function useBoard(): BoardView {
    */
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
+  // Re-read with every read of the board, which is when a card's agent may have run more.
+  const lastRun = useLastTests(
+    cards.flatMap(({ task }) => (task.thread_id === null ? [] : [task.thread_id])),
+    cards,
+  );
   // A board with no slice costs no processes, and the cards never wait on Unknot.
   const readSlices = useMemo(() => cards.some(({ task }) => api.unknotSliceOf(task.body ?? ""))
     ? () => api.unknotStatus() : null, [cards]);
@@ -957,6 +965,7 @@ export function useBoard(): BoardView {
     const launchable =
       task.thread_id === null && ended === null && task.status !== "in_review";
     return {
+      tests: task.thread_id === null ? null : testsLine(lastRun[task.thread_id] ?? null),
       id: task.id,
       key: task.key,
       title: task.title,

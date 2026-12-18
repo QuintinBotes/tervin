@@ -1014,7 +1014,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         </div>
       )}
       {thread?.placement?.kind === "isolated" && (
-        <OverlapLine key={thread.id} threadId={thread.id} turnActive={thread.info?.turn_active ?? false} />
+        <OverlapLine key={`overlap:${thread.id}`} threadId={thread.id} turnActive={thread.info?.turn_active ?? false} />
+      )}
+      {thread && (
+        <RouteLine key={`route:${thread.id}`} threadId={thread.id} ended={!thread.info?.accepts_input} />
       )}
 
       {/* Timeline. */}
@@ -2320,6 +2323,50 @@ function OverlapLine({ threadId, turnActive }: { threadId: string; turnActive: b
   return (
     <div className={cn(META, "flex-none border-b px-3 py-1 text-foreground select-text")} data-testid="thread-overlap">
       {lines.join(". ")}.
+    </div>
+  );
+}
+
+/** The three answers a person can give a route, in the order they are offered. */
+const ROUTE_RATINGS: { value: api.RouteRating; label: string }[] = [
+  { value: "good", label: t("thread.route.good") },
+  { value: "wrong-agent", label: t("thread.route.wrongAgent") },
+  { value: "failed", label: t("thread.route.failed") },
+];
+
+/**
+ * The route a launch gave this Thread, as the host recorded it (spec 002 T024): the rule, the
+ * runtime and the profile as data, composed into no sentence of this panel's own. Once the
+ * Thread takes no more input, three ratings; a rating changes its own row and no rule. A read
+ * that fails draws nothing, which says nothing either way.
+ */
+function RouteLine({ threadId, ended }: { threadId: string; ended: boolean }) {
+  const s = useWorkspace();
+  const [route, setRoute] = useState<api.RouteRecord | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.routeShow(threadId).then(
+      (row) => { if (live) setRoute(row); },
+      () => { if (live) setRoute(null); },
+    );
+    return () => { live = false; };
+  }, [threadId]);
+  if (!route) return null;
+  const rate = (rating: api.RouteRating) =>
+    void api.routeRate(threadId, rating).then(setRoute, (e) =>
+      s.pushNotice(t("thread.route.rateFailed", { reason: describeError(e) })),
+    );
+  return (
+    <div className={cn(META, "flex flex-none flex-wrap items-center gap-2 border-b px-3 py-1 text-foreground select-text")} data-testid="thread-route">
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {t("thread.route.line", { rule: route.rule, runtime: route.runtime_id, profile: route.profile_id })}
+      </span>
+      {ended && ROUTE_RATINGS.map(({ value, label }) => (
+        <Button key={value} size="xs" variant={route.rating === value ? "secondary" : "outline"}
+          data-testid="thread-route-rate" aria-pressed={route.rating === value} onClick={() => rate(value)}>
+          {label}
+        </Button>
+      ))}
     </div>
   );
 }

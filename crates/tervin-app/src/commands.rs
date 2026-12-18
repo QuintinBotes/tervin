@@ -12833,6 +12833,9 @@ pub struct WorkspaceEntry {
     pub commands: Vec<WorkspaceCommand>,
     /// What a `triggers.toml` holds. Empty for every other member.
     pub triggers: Vec<WorkspaceTrigger>,
+    /// What a `routing.toml` holds, each rule as written, `enabled` included (spec 002).
+    /// Empty for every other member.
+    pub routing: Vec<block_engine::routing_file::Rule>,
     /// How many panes a launch configuration would open. `None` for everything else.
     pub panes: Option<usize>,
     pub bytes: u64,
@@ -12947,6 +12950,7 @@ fn workspace_view(
             .iter()
             .map(|e| {
                 let mut triggers = Vec::new();
+                let mut routing = Vec::new();
                 let (description, commands, panes) = match &e.document {
                     block_engine::Document::Workflow(w) => (
                         w.description.clone(),
@@ -13016,6 +13020,12 @@ fn workspace_view(
                             .collect(),
                         None,
                     ),
+                    // Every rule, an "off" one included: consenting lets the ones that are on
+                    // pick the agent ahead of the person's own (spec 002, B3).
+                    block_engine::Document::Routing(rules) => {
+                        routing = rules.clone();
+                        (None, Vec::new(), None)
+                    }
                 };
                 WorkspaceEntry {
                     path: relative(&e.path),
@@ -13024,6 +13034,7 @@ fn workspace_view(
                     description,
                     commands,
                     triggers,
+                    routing,
                     panes,
                     bytes: e.bytes,
                 }
@@ -16535,10 +16546,9 @@ fn commit_is_within(commit: &git_service::Commit, filters: &SearchFilters) -> bo
     if filters.since.is_none() && filters.until.is_none() {
         return true;
     }
-    let Ok(at) = chrono::DateTime::parse_from_rfc3339(&commit.date) else {
+    let Ok(at) = Timestamp::parse_rfc3339(&commit.date) else {
         return true;
     };
-    let at = at.with_timezone(&chrono::Utc);
     filters.since.is_none_or(|since| at >= since) && filters.until.is_none_or(|until| at <= until)
 }
 

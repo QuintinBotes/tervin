@@ -422,8 +422,14 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           {profile.note && ` · ${profile.note}`}
           {profile.permission_mode && ` · permission mode ${profile.permission_mode}`}
         </p>}
+        {/* Which agent and why (spec 002), as the host wrote it, and only while the preview
+            answers the draft on screen: a pick the host has not answered yet shows none. */}
+        {current && preview.route && <div data-testid="launch-route" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <p>{preview.route.sentence}</p>
+          {preview.route.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+        </div>}
         {/* The coordinator's sentence and its warnings, under the runtime line (D:433's
-            style): read here, chosen nowhere. No route line is drawn yet (spec 002). */}
+            style): read here, chosen nowhere. */}
         <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <p>{preview.pattern.sentence}</p>
           {preview.pattern.warnings.map((warning) => <p key={warning}>{warning}</p>)}

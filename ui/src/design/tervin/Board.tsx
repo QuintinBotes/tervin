@@ -29,6 +29,7 @@ import type {
   BoardView,
 } from "@/surfaces/board/useBoard";
 import { AttentionBadge, StateGlyph } from "./StateGlyph";
+import { TestsLine } from "./TestsLine";
 
 function AgentLine({ card }: { card: BoardCardView }) {
   const { agent } = card;
@@ -261,6 +262,7 @@ function BoardCard({
           </div>
         )}
         <AgentLine card={card} />
+        {card.tests && <TestsLine tests={card.tests} />}
         {(card.openReview || card.openTerminal) && (
           <div className="flex flex-wrap gap-2">
             {card.openReview && (

@@ -147,7 +147,7 @@ fn a_tripped_rule_is_off_and_its_sub_names_the_task_the_count_and_the_minute() {
 
     let tripped = rule_by_id(&store, &a.id);
     assert!(!tripped.enabled);
-    let minute = at.with_timezone(&chrono::Local).format("%H:%M").to_string();
+    let minute = at.local().strftime("%H:%M").to_string();
     assert_eq!(
         tripped.sub,
         format!(
@@ -590,8 +590,8 @@ fn a_tripped_rule_turns_on_again_only_from_a_draft_that_saw_its_trip() {
     let minute = tripped
         .tripped_at
         .expect("a trip")
-        .with_timezone(&chrono::Local)
-        .format("%H:%M")
+        .local()
+        .strftime("%H:%M")
         .to_string();
     match store.save_board_rule(PROJECT, &draft(true, None), tervin_core::now()) {
         Err(WorkError::Invalid(said)) => assert_eq!(

@@ -76,6 +76,13 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
+`tervin-core/src/time.rs` is the one `Timestamp` every crate uses, and it owns the text a time is
+written as. The ledger's seal hashes that text and SQLite compares it, so when the clock library
+moved from chrono to jiff (#386) the bytes could not: jiff trims fractional seconds to the fewest
+digits (`.12`) where chrono wrote three, six or nine (`.120`), and the newtype prints chrono's form
+rather than jiff's. `tests/timestamp_text.rs` pins each form against strings taken from the chrono
+build.
+
 ## Connectors reach outside only from a press, and say what they observed
 
 `crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
@@ -612,7 +619,12 @@ six nullable `tasks` columns for a Task run on another host: `host_alias`, `remo
 `remote_worktree`, `supervisor_session`, `host_key_fingerprint` and `last_seen_at`, all empty on a
 local Task. The alias is the only name of the host stored, because the person's `ssh` resolves
 host name, user and port each time. They are read by `Store::remote_run` and written only by
-`set_task_remote` and `set_task_last_seen`, never by a whole-row save. Schema 15 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run, a host's `question.asked`), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`set_task_remote` and `set_task_last_seen`, never by a whole-row save. Schema 15 is spec 002's
+`routes`: one row per launch a route decided, from the launch window or `tervin route run`, naming
+the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
+a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
+waits on its own child, records an exit or a signal. `tervin route` opens the board with
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -812,7 +824,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 15 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 16 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -1974,6 +1986,17 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 `cwd` that is not lexically inside the project, an unknown `restart`, or a control or direction
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
+
+`.tervin/routing.toml`, `Member::Routing` (spec 002), is read by `block-engine/src/routing_file.rs`
+into rules of `id`, `keywords`, `categories`, `agent` and `enabled` and nothing else, inside the
+listing and the shared digest, so a rule decides only under consent to these bytes. `agent` is a
+runtime id, so a repository can pick which of the person's own profiles runs and never a binary, an
+environment or a permission mode; a rule naming a profile id selects nothing and is skipped with a
+warning. Another key, two rules with one id, or a word that is not plain (`routing_file::plain`,
+the one test `agents.toml`'s rules use too) makes the file unusable whole. A consented file's rules
+route ahead of the person's in the launch window; the preview keeps the digest it read them under,
+and the launch reads the answer and then the directory again immediately before the agent starts,
+refusing with `stale_preview` when either moved. The route scan reads `routing_file.rs` too.
 
 `tervin-app/src/sidecar.rs` is the only place a declared sidecar becomes a process, on a person's
 press in Settings and only when consent is `Given` for the digest the declaration was read at,
@@ -3442,9 +3465,8 @@ constants and `tests/man_and_completions.rs` holds both directions.
 alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
 or Codex with the task as one argv element and never through a shell, and ignores Ctrl-C only after
 the spawn, because an ignored signal survives `exec` and the agent would be deaf to its own. It reads
-no `.tervin/routing.toml` and writes no history: both were reviewed three times and deferred with
-their open findings (`specs/002-agent-routing/plan.md`, "After round 3"), and
-`a_repository_routing_file_decides_nothing_from_a_shell` holds the first.
+no `.tervin/routing.toml`, whose consent is kept in the window's workspace database, and
+`a_repository_routing_file_decides_nothing_from_a_shell` holds that.
 
 `tervin-app/src/ctl.rs` is the external control surface, and it holds both ends of the wire on
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that

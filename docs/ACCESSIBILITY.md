@@ -171,8 +171,8 @@ Everything in §1 above is the mechanism; none of it is a report.
   `the_rotor_finds_the_deck_and_the_thread_by_name`, in both of the Agents surface's
   states, because a heading that exists in only one of them is a place that cannot be
   found from the other.
-- **The one count in the sidebar says what it counts.** "Review, 3 changed files", not
-  "Review 3": `review_says_how_many_files_changed_in_its_name_and_draws_no_count_at_zero`.
+- **The one count in the sidebar says what it counts.** "Review, 2 change sets to review", not
+  "Review 2": `review_counts_change_sets_in_its_name_and_draws_no_count_at_zero`.
   Agents carries no count of its own since spec 048 phase 2, because the waiting slot
   above the places says who is waiting and for what.
 - **A control that closes something says what it closes.** "Close the inspector", and the

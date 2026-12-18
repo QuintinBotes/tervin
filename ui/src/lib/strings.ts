@@ -437,6 +437,7 @@ export const STRINGS = {
   "workspace.member.layout": "Launch configuration",
   "workspace.member.triggers": "Triggers",
   "workspace.member.sidecars": "Sidecars",
+  "workspace.member.routing": "Routing rules",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
   "sidecars.unread": "Tervin could not read this project's sidecars: {why}",
   "sidecars.none": "{project} declares no sidecars.",
@@ -508,6 +509,13 @@ export const STRINGS = {
   "workspace.layout.review": "Review",
   "workspace.reach.sidecars":
     "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
+  "workspace.reach.routing":
+    "Rules proposing which agent a Task goes to. Enabling lets the rules that are on pick the agent ahead of yours, among your own profiles; a rule names a runtime and nothing else, and runs nothing.",
+  "workspace.routing.keywords": "when the Task says",
+  "workspace.routing.categories": "or for the category",
+  "workspace.routing.off.why": "The committed file switched this rule off. It picks nothing.",
+  "workspace.routing.always": "never by itself: no keyword or category",
+  "workspace.decision.rules": "{lines} and {n, plural, one {# routing rule} other {# routing rules}}",
   "workspace.reach.triggers":
     "These are matching this project's output now. Enabling covers only the two actions that leave the pane: running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, like one you typed.",
 
@@ -558,6 +566,8 @@ export const STRINGS = {
     "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs under an agent profile, which ⇧⌘P opens.",
   "keymap.component.composerSend":
     "Handled by the Thread composer itself; rebinding here does not move it. ⌘⏎ and ⌃⏎ both send.",
+  "keymap.component.agentInterrupt":
+    "Handled by the Thread composer itself; rebinding here does not move it. Escape interrupts the turn only in the native prompt-editing mode, and only where the runtime says a turn can be interrupted; in vim and emacs modes ⌘. does.",
   "keymap.component.composerRoute":
     "Handled by the Thread composer itself; rebinding here does not move it. ⌘I and ⌃I both flip the route, and the Agent | Terminal control on the composer is the same switch as a click.",
 
@@ -1093,6 +1103,8 @@ export const STRINGS = {
   "agents.pinned.title": "Agents",
   "agents.pinned.word": "Pinned",
   "agents.pinned.close": "Close the pinned Agents panel",
+  "agents.pinned.narrow":
+    "The Agents panel is pinned and not drawn: beside it the terminal would have fewer than 80 columns. Widen the window to see it.",
   "agents.pinned.none": "No agent Threads yet.",
   "agents.stop.why": "Stop the turn in flight. The session stays open.",
   "agents.reviewChanges": "Review changes",
@@ -1151,6 +1163,11 @@ export const STRINGS = {
   "thread.interrupt.why":
     "Stop the turn in flight. The session stays open and can be given another prompt.",
   "thread.interrupt.failed": "The turn was not interrupted, so it is still running: {reason}",
+  "thread.route.line": "Route: {rule} · {runtime} · profile {profile}",
+  "thread.route.good": "Good",
+  "thread.route.wrongAgent": "Wrong agent",
+  "thread.route.failed": "Failed",
+  "thread.route.rateFailed": "The rating was not saved: {reason}",
   "thread.none": "No Thread running",
   "thread.timeline.label": "Thread timeline",
   "thread.perms.tervin": "Tervin Rules gate this Thread",
@@ -1210,6 +1227,7 @@ export const STRINGS = {
   "thread.composer.restStart": "Describe a task for a new agent",
   "thread.composer.restTerminal": "Write a line for this pane's prompt",
   "thread.composer.sends": "to send",
+  "thread.composer.interrupts": "to interrupt",
   "thread.attachments.clear": "Clear",
   // Said before the prompt goes, because this is what will leave the machine. The count is
   // the lead rather than a badge: a reader scanning a composer reads the sentence.
@@ -1827,6 +1845,7 @@ export const STRINGS = {
   "review.tests": "Tests: {passed} passed, {failed} failed",
   "review.tests.skipped": ", {n} skipped",
   "review.tests.from": "latest run this agent recorded: {command}",
+  "review.tests.show": "Show failed test",
 
   "review.attribution.noMerge": "Tervin does not merge these.",
   "review.attribution.fileLevel":
@@ -3413,6 +3432,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "workspace.reach.layout",
   "workspace.reach.triggers",
   "workspace.reach.sidecars",
+  "workspace.reach.routing",
   "form.no_password",
   "workspace.stale",
   "workspace.stale.matching",
@@ -3426,6 +3446,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "keymap.none.agentMode",
   "keymap.component.composerSend",
   "keymap.component.composerRoute",
+  "keymap.component.agentInterrupt",
   "keymap.sendText.empty",
   "keymap.sendText.controlChar",
   // Disclosure: the level that must not read as a way to be asked less about risk.

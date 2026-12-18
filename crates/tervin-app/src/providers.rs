@@ -62,7 +62,7 @@ impl DiscoveryCache {
     {
         let generation = self.started.fetch_add(1, Ordering::SeqCst) + 1;
         let rows = discover.await;
-        let taken_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let taken_at = tervin_core::now().to_rfc3339_opts(tervin_core::SecondsFormat::Secs, true);
         let mut latest = self.latest.write();
         // Checked under the write lock, so a later discovery cannot start and store between
         // the check and the store.
@@ -365,7 +365,7 @@ pub const CLI_DEADLINE: Duration = Duration::from_millis(3000);
 pub const CLI_OUTPUT_LIMIT: usize = 64 * 1024;
 
 fn stamp() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    tervin_core::now().to_rfc3339_opts(tervin_core::SecondsFormat::Millis, true)
 }
 
 /// Whether `provider`'s row offers `action`; refused before anything runs when it does not.

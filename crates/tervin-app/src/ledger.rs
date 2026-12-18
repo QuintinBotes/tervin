@@ -625,7 +625,7 @@ mod tests {
             .unwrap();
         let mut block = finished("cargo fmt", BlockStatus::Succeeded, Some(0));
         block.thread_id = Some(tervin_core::ThreadId::new());
-        let at = block.started_at - chrono::Duration::milliseconds(5);
+        let at = block.started_at - jiff::SignedDuration::from_millis(5);
         let id =
             origins.gated_for_trigger("Rust error", "cargo fmt", &block.cwd, Some(&decision), at);
         origins.written_to_a_pane(block.pane_id.as_str(), id);
@@ -1095,7 +1095,7 @@ mod tests {
             "cargo fmt",
             &pane,
             None,
-            tervin_core::now() - chrono::Duration::minutes(5),
+            tervin_core::now() - jiff::SignedDuration::from_mins(5),
         );
 
         record_block(&store, &origins, &finished_in(&pane, "cargo fmt")).unwrap();

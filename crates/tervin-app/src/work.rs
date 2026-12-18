@@ -49,6 +49,10 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`route_show`] and [`route_rate`] (spec 002) take a Thread id and, for the second, one
+//! of three rating words, never a path; each reads or changes that Thread's one route row
+//! in the board.
+//!
 //! [`orbit_doctor`], [`orbit_init`], [`orbit_preview`], [`orbit_launch`], [`orbit_resume`],
 //! [`orbit_refresh`], [`orbit_runs`], [`orbit_report`] and [`orbit_verify`] (spec 018) take a
 //! Task id, a mode word, a digest or the sheet's line and goal, never a path. Each runs
@@ -1838,7 +1842,7 @@ async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let board = host.board.clone();
     blocking(move || {
         board
-            .finish_merged(&task, chrono::Utc::now())
+            .finish_merged(&task, tervin_core::now())
             .map(drop)
             .map_err(|e| CommandError::new("verdict_failed", e))
     })
@@ -2433,7 +2437,7 @@ pub async fn role_list(state: State<'_, Arc<AppState>>) -> Result<Vec<RoleView>>
 pub async fn role_save(state: State<'_, Arc<AppState>>, draft: RoleDraft) -> Result<RoleView> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
-    blocking(move || save_role(&board, &project, &draft, chrono::Utc::now())).await
+    blocking(move || save_role(&board, &project, &draft, tervin_core::now())).await
 }
 
 /// Delete one of this project's Roles, answering with what it actually unassigned.
@@ -2466,7 +2470,7 @@ pub async fn board_rule_save(
 ) -> Result<tervin_work::BoardRule> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
-    blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+    blocking(move || save_board_rule(&board, &project, &draft, tervin_core::now())).await
 }
 
 // ============================================================ checks (spec 001)
@@ -2664,10 +2668,11 @@ pub fn read_insights(
     since: &str,
     now: Timestamp,
 ) -> Result<InsightsSeries> {
-    let since = chrono::DateTime::parse_from_rfc3339(since)
+    let since = Timestamp::parse_rfc3339(since)
         .ok()
-        .map(|since| since.with_timezone(&chrono::Utc))
-        .filter(|since| *since < now && now - *since <= chrono::Duration::hours(MAX_SPAN_HOURS))
+        .filter(|since| {
+            *since < now && now - *since <= jiff::SignedDuration::from_hours(MAX_SPAN_HOURS)
+        })
         .ok_or_else(|| CommandError::new("invalid_request", REFUSED_WINDOW))?;
     Ok(InsightsSeries {
         verdicts: board
@@ -3015,7 +3020,7 @@ pub async fn decide_verdict(
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
-        let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, chrono::Utc::now(), |current| {
+        let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
                 merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
@@ -3069,7 +3074,7 @@ pub async fn decide_verdict(
                     let expected = decided.clone();
                     let recovered = blocking(move || {
                         board
-                            .recover_ended_return(&expected, chrono::Utc::now())
+                            .recover_ended_return(&expected, tervin_core::now())
                             .map_err(|e| CommandError::new("verdict_recovery", e))
                     })
                     .await?;
@@ -3163,7 +3168,7 @@ async fn approve_commit(
                         note,
                         head: Some(head),
                         actor: MoveActor::Person,
-                        created_at: chrono::Utc::now(),
+                        created_at: tervin_core::now(),
                     })
                     .map_err(|e| CommandError::new("verdict_failed", e))?;
                 Ok(OnGithub::Open)
@@ -3763,7 +3768,7 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let mut out = Vec::with_capacity(found.len());
     for (slug, path) in found {
         let snapshot = read_snapshot(Some(&dir), &path);
@@ -4113,7 +4118,7 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     let (spec, snapshot) = open_spec(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
     let parsed = snapshot.parsed();
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let questions = questions_for(board, &spec, &parsed, now)?;
     let tasks = board
         .tasks(&TaskFilter {
@@ -4397,7 +4402,7 @@ fn save_spec_text_expecting(
         _ => {}
     }
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     // **First, and durably.** See the ruling above: the alternative order leaves a
     // replacement document under an approval nobody gave it, and an error on this line
     // neither restores the file nor invalidates the approval because neither has
@@ -4502,7 +4507,7 @@ pub fn approve_spec(
     let _operation = spec_operation(board)?;
     let (spec, snapshot) = open_spec(board, root, id)?;
     let parsed = snapshot.parsed();
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let questions = questions_for(board, &spec, &parsed, now)?;
     let clashing = clashing_slugs(board, &spec, &parsed)?;
 
@@ -4638,7 +4643,7 @@ pub(crate) fn decided_at(at: Timestamp) -> CommandError {
         format!(
             "Decided at {}. To change it, write the question again in the spec in different \
              words.",
-            at.with_timezone(&chrono::Local).format("%H:%M")
+            at.local().strftime("%H:%M")
         ),
     )
 }
@@ -4700,7 +4705,7 @@ fn resolve_spec_question(
     let parsed = snapshot.parsed();
     // A question the file asks, and not any it ever asked. Read without minting: a refusal
     // writes nothing.
-    let asked = questions_of(board, &spec, &parsed, chrono::Utc::now(), false)?;
+    let asked = questions_of(board, &spec, &parsed, tervin_core::now(), false)?;
     let Some(question) = asked.iter().find(|q| q.id == row_of.id) else {
         return Err(not_this_spec());
     };
@@ -4745,7 +4750,7 @@ fn resolve_spec_question(
         foreign_id: None,
         written_to_file_at: None,
         actor: MoveActor::Person,
-        created_at: chrono::Utc::now(),
+        created_at: tervin_core::now(),
     };
     board.record_decision(&decision).map_err(|e| match e {
         tervin_work::WorkError::AlreadyDecided { at } => decided_at(at),
@@ -4843,7 +4848,7 @@ fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option
     if snapshot.problem.is_some() {
         return Ok((0, Some(spec.slug)));
     }
-    let questions = questions_of(board, &spec, &snapshot.parsed(), chrono::Utc::now(), false)?;
+    let questions = questions_of(board, &spec, &snapshot.parsed(), tervin_core::now(), false)?;
     Ok((
         questions.iter().filter(|q| is_open(q)).count(),
         Some(spec.slug),
@@ -5141,7 +5146,7 @@ pub fn file_task(
             plan_id: None,
             key_prefix: &key_prefix(project),
             actor: &MoveActor::Person,
-            at: chrono::Utc::now(),
+            at: tervin_core::now(),
             cards: &cards,
         })
         .map_err(filing_failed)?;
@@ -5178,7 +5183,7 @@ pub fn update_task(
                 execution_mode: patch.execution_mode,
                 isolation: patch.isolation,
             },
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .map_err(|e| CommandError::new("board_unwritable", e))?;
     card(board, edited)
@@ -5227,7 +5232,7 @@ pub fn move_task(
     let task = task_row(board, project, id)?;
     let moved = board
         // `MoveActor::Person` and not a parameter: see the command above.
-        .move_task(&task.id, to, &MoveActor::Person, note, chrono::Utc::now())
+        .move_task(&task.id, to, &MoveActor::Person, note, tervin_core::now())
         .map_err(|e| match e {
             tervin_work::WorkError::IllegalTransition { .. } => {
                 CommandError::new("illegal_move", e)
@@ -5240,7 +5245,7 @@ pub fn move_task(
 /// Take a card off the board, keeping everything it recorded.
 pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     board
         .archive_task(&task.id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
@@ -5307,7 +5312,7 @@ pub fn set_task_criteria(
     let existing = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
 
     let mut rows = Vec::with_capacity(drafts.len());
     for (draft, spec_criterion) in drafts.iter().zip(links) {
@@ -5813,7 +5818,7 @@ pub fn approve_plan_gate(
             plan_id: Some(plan_id),
             key_prefix: &key_prefix(project),
             actor: &MoveActor::Person,
-            at: chrono::Utc::now(),
+            at: tervin_core::now(),
             cards: &cards,
         })
         .map_err(filing_failed)?;
@@ -6324,6 +6329,58 @@ pub struct LaunchIsolation {
     /// Where the user's skills are read from for a Role that names some (spec 038). `None`
     /// reads none, so every name is unresolved: a test, or a machine with no home.
     pub skills_home: Option<PathBuf>,
+    /// What picks the agent when the draft names no profile (spec 002).
+    pub routing: LaunchRouting,
+}
+
+/// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
+/// first (T029 as decided), then the person's `rules`. The repository's rules and the digest
+/// retained beside them are from one read of the directory; `Unasked` and `Stale` pass none.
+pub fn launch_routing(
+    store: &block_engine::Store,
+    root: &Path,
+    rules: &[agent_runtime::routing::RoutingRule],
+    default_profile: Option<&str>,
+) -> LaunchRouting {
+    let listing = block_engine::workspace_dir::discover(root);
+    let proposed: Vec<_> = listing
+        .entries
+        .iter()
+        .filter_map(|e| match &e.document {
+            block_engine::Document::Routing(rules) => Some(rules),
+            _ => None,
+        })
+        .flatten()
+        .cloned()
+        .collect();
+    let consented = (!proposed.is_empty()
+        && matches!(
+            crate::state::read_consent(store, root, &listing.digest),
+            crate::state::Consent::Given { .. }
+        ))
+    .then_some(listing.digest);
+    let mut all = match consented {
+        Some(_) => agent_runtime::routing::from_repository(&proposed),
+        None => Vec::new(),
+    };
+    all.extend_from_slice(rules);
+    LaunchRouting {
+        rules: all,
+        default_profile: default_profile.map(str::to_string),
+        consented,
+    }
+}
+
+/// The inputs `routing::route` reads beyond the Task and the profiles (spec 002).
+#[derive(Debug, Clone, Default)]
+pub struct LaunchRouting {
+    /// In precedence order: a consented repository's rules, then the person's.
+    pub rules: Vec<agent_runtime::routing::RoutingRule>,
+    /// `agents.toml`'s `default_profile`.
+    pub default_profile: Option<String>,
+    /// The `.tervin/` digest the repository's rules were consented under, when any are in
+    /// `rules`: the launch checks it again immediately before the agent starts.
+    pub consented: Option<String>,
 }
 
 impl Default for LaunchIsolation {
@@ -6344,6 +6401,7 @@ impl Default for LaunchIsolation {
             config_locations: config_locations(&[]),
             defaults: Default::default(),
             skills_home: None,
+            routing: Default::default(),
         }
     }
 }
@@ -6426,6 +6484,8 @@ pub struct LaunchPreview {
     pub proofmesh: ProofmeshRow,
     /// Each skill the launched Role names, in its order, and whether the prompt names it.
     pub skills: Vec<LaunchSkill>,
+    /// Which agent and why (spec 002): drawn under the runtime line, never chosen from.
+    pub route: Option<agent_runtime::routing::RouteDecision>,
 }
 
 /// One skill a launched Role names, and what became of it (spec 038, part D).
@@ -6812,6 +6872,9 @@ pub struct PreparedLaunch {
     mount_sources: Vec<PathBuf>,
     /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020).
     launched_by: block_engine::run::Actor,
+    /// The project and the `.tervin/` digest a repository's routing rules were consented
+    /// under, when the route rests on them (spec 002, B2).
+    routing_consented: Option<(PathBuf, String)>,
 }
 
 impl PreparedLaunch {
@@ -6884,7 +6947,7 @@ pub fn observe_planner(
         return Ok(None);
     }
     board
-        .open_plan_gate(thread, chrono::Utc::now())
+        .open_plan_gate(thread, tervin_core::now())
         .map_err(|e| CommandError::new("board_unwritable", e))
 }
 
@@ -6965,30 +7028,16 @@ pub fn preview_launch(
         .unwrap_or_else(|| format!("refs/heads/{}", base.name));
     let base_sha = git.resolve_commit(root, &reference)?;
     let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
-    let profile = profiles
-        .iter()
-        .find(|p| draft.profile_id.as_ref().is_some_and(|id| id == &p.id))
-        .or_else(|| {
-            if draft.profile_id.is_none() {
-                profiles.first()
-            } else {
-                None
-            }
-        })
-        .cloned()
-        .ok_or_else(|| {
-            CommandError::new(
-                "no_profile",
-                "Choose an agent profile in Settings before launching.",
-            )
-        })?;
     // Each id once, as its first profile in file order: every lookup by id, this one's
     // included, takes the first, so a second row sharing the id is a control that never
     // takes effect (#258). Settings still lists it, marked shadowed.
     let mut seen = std::collections::HashSet::new();
-    let profile_views: Vec<_> = profiles
+    let profiles: Vec<_> = profiles
         .iter()
         .filter(|p| seen.insert(p.id.as_str()))
+        .collect();
+    let profile_views: Vec<_> = profiles
+        .iter()
         .map(|p| {
             let conversational = p.endpoint.is_some();
             // In the profile's own environment, as the adapter's spawn resolves it: the Task's
@@ -7037,10 +7086,56 @@ pub fn preview_launch(
             }
         })
         .collect();
+    // The same decision `tervin route` makes, from the candidates the picker offers: the
+    // person's pick when there is one, else the rules, else `default_profile` (spec 002).
+    let candidates: Vec<_> = profile_views
+        .iter()
+        .map(|p| agent_runtime::routing::Candidate {
+            profile_id: p.id.clone(),
+            runtime_id: p.runtime_id.clone(),
+            name: p.name.clone(),
+            binary: profiles
+                .iter()
+                .find(|q| q.id == p.id)
+                .map_or_else(String::new, |q| q.binary.clone()),
+            located: p.located.clone(),
+        })
+        .collect();
+    let mut route = agent_runtime::routing::route(&agent_runtime::routing::RouteInput {
+        title: &task.title,
+        body: &task.body,
+        category: None,
+        explicit: draft
+            .profile_id
+            .as_deref()
+            .map(agent_runtime::routing::Explicit::Profile),
+        rules: &docker.routing.rules,
+        default_profile: docker.routing.default_profile.as_deref(),
+        candidates: &candidates,
+    })
+    .ok_or_else(|| {
+        CommandError::new(
+            "no_profile",
+            "Choose an agent profile in Settings before launching.",
+        )
+    })?;
+    let profile = profiles
+        .iter()
+        .find(|p| p.id == route.profile_id)
+        .map(|p| (*p).clone())
+        .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
     let selected = profile_views
         .iter()
         .find(|p| p.id == profile.id)
         .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
+    // Said on the PATH the profile's own environment sets, as the picker says it.
+    route.unavailable = selected
+        .located
+        .as_ref()
+        .filter(|found| found.path().is_none())
+        .and_then(|found| {
+            tervin_core::binaries::note_for(found, &profile.binary, &profile.resolved_env())
+        });
     let model = draft
         .model
         .clone()
@@ -7323,9 +7418,9 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(),
+        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: skills.0.clone(), route: Some(route),
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)) })
 }
 
 #[allow(
@@ -7543,7 +7638,7 @@ pub fn attempt_launch<T>(
             "A skill this Role names changed since the preview. Preview again.",
         ));
     }
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
     let intent = |prompt: &str, error: Option<&str>| {
@@ -7824,7 +7919,7 @@ pub fn attempt_launch<T>(
                     branch: view.branch.clone(),
                     port: allocated_port,
                     owner_pid: std::process::id(),
-                    written_at: chrono::Utc::now(),
+                    written_at: tervin_core::now(),
                     outcome: None,
                     error_code: None,
                     cleaned_at: None,
@@ -7874,10 +7969,15 @@ pub fn attempt_launch<T>(
                  preview again.",
             ));
         }
+        // The last read before the agent starts, as the skills' is: a route a repository's
+        // rules picked holds only while consent still covers the bytes they were read from.
+        // The answer first and the bytes second, so a file replaced between the two reads
+        // differs from the digest rather than passing under an answer read before it.
+        routing_still_consented(ledger, prepared)?;
         let launched = start(config)?;
         Ok((worktree, launched))
     })();
-    run.ended_at = chrono::Utc::now();
+    run.ended_at = tervin_core::now();
     run.intent = intent(&submitted_prompt, None);
     match attempt {
         Ok((worktree, launched)) => {
@@ -7909,6 +8009,33 @@ pub fn attempt_launch<T>(
                     record_outcome(path, agent_runtime::isolation::Outcome::Launched, None)
                 {
                     problems.push(e);
+                }
+            }
+            // Once the agent exists, so a start that failed leaves no row (spec 002 US4). A
+            // record is evidence for the person and decides nothing, so losing one is logged
+            // rather than told as a launch that half failed.
+            if let Some(route) = &view.route {
+                let row = tervin_work::RouteRecord {
+                    id: tervin_work::mint_id("route"),
+                    project_root: prepared.task.project_root.clone(),
+                    source: tervin_work::RouteSource::Window,
+                    thread_id: Some(prepared.thread_id.to_string()),
+                    task_id: Some(prepared.task.id.clone()),
+                    runtime_id: route.runtime_id.clone(),
+                    profile_id: route.profile_id.clone(),
+                    rule: route.rule.clone(),
+                    overridden_rule: route.overridden_rule.clone(),
+                    cwd: run.cwd.clone(),
+                    dirty_at_start: None,
+                    started_at: run.started_at,
+                    ended_at: None,
+                    exit_code: None,
+                    signal: None,
+                    rating: None,
+                    rated_at: None,
+                };
+                if let Err(e) = board.record_route(&row) {
+                    tracing::warn!(error = %e, "the launch's route was not recorded");
                 }
             }
             let role = prepared.role.as_ref().map(|role| tervin_core::ThreadRole {
@@ -7982,6 +8109,50 @@ pub fn attempt_launch<T>(
     }
 }
 
+/// Rate the route `thread_id` was launched on (spec 002 B4): that row's rating and when, and
+/// nothing else. No code path reads a rating to change a rule.
+pub fn rate_route(
+    board: &Board,
+    thread_id: &str,
+    rating: tervin_work::RouteRating,
+) -> Result<tervin_work::RouteRecord> {
+    board
+        .rate_thread_route(thread_id, rating)
+        .map_err(|e| match e {
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_route",
+                "This Thread was not launched on a recorded route, so there is nothing to rate.",
+            ),
+            e => CommandError::new("board_unwritable", e),
+        })
+}
+
+#[tauri::command]
+pub async fn route_rate(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    rating: tervin_work::RouteRating,
+) -> Result<tervin_work::RouteRecord> {
+    let state = state.inner().clone();
+    blocking(move || rate_route(&state.work, &thread_id, rating)).await
+}
+
+/// The route `thread_id` was launched on, or `None` where none was recorded (spec 002 B5).
+#[tauri::command]
+pub async fn route_show(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+) -> Result<Option<tervin_work::RouteRecord>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .work
+            .thread_route(&thread_id)
+            .map_err(|e| CommandError::new("board_unreadable", e))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn launch_preview(
     state: State<'_, Arc<AppState>>,
@@ -7999,6 +8170,33 @@ pub async fn launch_preview(
 
 /// The launch `draft` composes in project `root`, as the Launch modal's preview shows it: what
 /// [`launch_preview`] remembers for the person's submit, and what `tervin ctl launch-task`
+/// Whether the repository routing rules a preview used are still the ones on disk and still
+/// consented to: checked at submit and again just before the agent starts. Consent is read on
+/// both sides of the directory's read, so neither a file changed nor consent withdrawn while
+/// it was read passes.
+pub fn routing_still_consented(
+    ledger: &block_engine::Store,
+    prepared: &PreparedLaunch,
+) -> Result<()> {
+    let Some((root, digest)) = &prepared.routing_consented else {
+        return Ok(());
+    };
+    let given = || {
+        matches!(
+            crate::state::read_consent(ledger, root, digest),
+            crate::state::Consent::Given { .. }
+        )
+    };
+    if !given() || &block_engine::workspace_dir::discover(root).digest != digest || !given() {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The repository's routing rules or your consent to them changed since the \
+             preview. Nothing was started; preview again.",
+        ));
+    }
+    Ok(())
+}
+
 /// launches at once (spec 040 T020), in the project whose rules allowed it. Blocking.
 pub fn prepare_launch(
     state: &Arc<AppState>,
@@ -8006,7 +8204,9 @@ pub fn prepare_launch(
     draft: &LaunchDraft,
 ) -> Result<PreparedLaunch> {
     {
-        let profiles = state.profiles.read().profiles.clone();
+        // One read, so the profiles, the rules and the default all come from the same file.
+        let config = state.profiles.read().clone();
+        let profiles = &config.profiles;
         let runtimes: std::collections::HashMap<_, _> = profiles
             .iter()
             .filter_map(|p| {
@@ -8021,13 +8221,19 @@ pub fn prepare_launch(
             .iter()
             .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
             .collect();
-        let docker = launch_isolation(state, root);
+        let mut docker = launch_isolation(state, root);
+        docker.routing = launch_routing(
+            &state.store,
+            root,
+            &config.routing.rules,
+            config.default_profile.as_deref(),
+        );
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
             root,
             &tervin_core::paths::worktrees_dir(),
-            &profiles,
+            profiles,
             &options,
             draft,
             &docker,
@@ -8501,6 +8707,9 @@ pub async fn launch_prepared(
                     config.permission_mode.clone(),
                     config.project.clone(),
                 );
+                // Again at the last moment: the hold and the checkpoint above take time, and
+                // a repository's route is only ever a proposal the person consented to.
+                routing_still_consented(&host.store, &prepared)?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))
@@ -8613,7 +8822,7 @@ mod tests {
     use super::*;
 
     fn tool_role(tools: &[tervin_core::ToolKind]) -> tervin_work::Role {
-        let now = chrono::Utc::now();
+        let now = tervin_core::now();
         tervin_work::Role {
             id: tervin_core::RoleId::new(),
             project_root: String::new(),
@@ -8938,7 +9147,7 @@ mod tests {
                 plan_id: None,
                 key_prefix: "RACE",
                 actor: &MoveActor::Person,
-                at: chrono::Utc::now(),
+                at: tervin_core::now(),
                 cards: &[tervin_work::NewCard {
                     title: "Implement reviewed requirements".into(),
                     body: String::new(),
@@ -9197,10 +9406,10 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            59,
+            61,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the eight board Task \
-             commands, the plan gate, two launch commands, two isolation commands, three \
+             commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, pr_compose, four pull request commands, the nine \
              Orbit commands and the six partner and stack commands"
@@ -9314,7 +9523,7 @@ with open(sys.argv[1], 'a') as lock:
         let board = Board::open(&root.join("board.sqlite3")).unwrap();
         // A row whose file and directory are gone, which a save restores.
         let id = SpecId::from("spec_restored");
-        let now = chrono::Utc::now();
+        let now = tervin_core::now();
         board
             .save_spec(&Spec {
                 id: id.clone(),

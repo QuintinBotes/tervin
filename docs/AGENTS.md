@@ -43,6 +43,16 @@ as any typo in `agents.toml` is, rather than a rule that quietly never fires. Ke
 matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
 word.
 
+A repository may propose rules in `.tervin/routing.toml`, as `[[rule]]` tables with the same five
+keys and nothing else. They are listed under the project's `.tervin/` like every committed file, and
+decide only once you have enabled that directory for these exact bytes; then they route ahead of
+yours, among your own profiles. A change to the file asks again, and a launch whose preview rested on
+them is refused if the file or your answer changed before the agent started.
+
+The launch window decides the same way when you open it on a Task: it opens on the routed
+profile and its model, and says under the runtime line which rule or choice picked it. Picking
+another profile there is your choice, and the line names the rule it set aside.
+
 ```sh
 tervin route preview "Fix the failing auth tests"   # prints the agent, the rule, the binary; starts nothing
 tervin route run "Fix the failing auth tests"       # starts that agent's own CLI here
@@ -62,13 +72,29 @@ Tervin holds the gate it asks, unless a rule or grant of yours already answers. 
 no agent, and is rated as any other command. A profile's
 `permission_mode` is not passed, so the agent runs under its own settings.
 
-What is not built, after three rounds of design review that did not converge
-(`specs/002-agent-routing/plan.md`, "After round 3"):
+Every launch a route decided is recorded on the board, from the launch window or `tervin route
+run`: which rule, which runtime and profile, the directory and when, and never the task's words,
+its prompt or the keyword that matched. A run from a shell also records its exit or the signal that
+ended it; a window launch records no exit, because a Thread's ending is not a process exit. You can
+rate a route good, wrong agent or failed, on its Thread once it has ended or with `tervin route
+rate`; a rating changes that row and nothing else, and no rule ever reads it.
 
-- **The launch modal does not route.** It still opens on the first profile in the file and
-  shows no rule.
-- **A repository's `.tervin/routing.toml` is read by nothing**, from the window or a shell.
-- **No route is recorded**, so there is no history to list or rate, in the window or a shell.
+```sh
+tervin route history                    # the recorded routes, newest first; no task text
+tervin route show <id>                  # one of them
+tervin route rate <id> wrong-agent      # good, wrong-agent or failed
+tervin route delete <id>
+tervin route history --clear --yes      # delete them all; without --yes nothing is deleted
+```
+
+These open the board file Tervin made and change nothing else about it: with no board, or one an
+older or newer Tervin wrote, they say so and stop, and `run` still starts the agent and says the
+route was not recorded.
+
+What is not built: a repository's `.tervin/routing.toml` decides nothing from a shell, because its
+consent is kept in the window, and `tervin route` reads `agents.toml` alone. There is no rules row in
+Settings: rules are written with your editor, and a parse error is reported where every
+`agents.toml` error is.
 
 ## Codex
 
