@@ -1,5 +1,7 @@
 # Feature Specification: What Tervin takes from SCF
 
+> **Superseded in part by [spec 042](../042-forge-connected/spec.md).** Three statements here ("SCF is not run", that no SCF router serves `text/event-stream`, and "This spec launches nothing and emits no Thread") are replaced there: Tervin now reads SCF through `scf-cli` and follows a run's event stream. Everything else stands.
+
 **Feature Branch**: `023-forge` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`; revised 2026-11-14 against SCF `main` at `b178e7d`, see "Revised 2026-11-14")
 **Input**: QuintinBotes/forge 0.1.0, Apache-2.0 (`~/Projects/forge/pyproject.toml:3,7`, `LICENSE`); Tervin is MIT (`Cargo.toml:21`), so every port here is a reimplementation from SCF's design and no SCF file is copied. Research: `docs/research/2026-11-03-factory/forge.md`, `docs/research/2026-11-03-factory/best-of.md` §5, `docs/research/2026-11-03-factory/premises-018-026.md` rows 023.1-19; factory plan wave 5 (`docs/superpowers/plans/2026-11-03-v3-factory-plan.md:41`). Design lines are `D:n` in `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980` (ruling 1). Read on 2026-11-14: SCF's bridge design (`~/Projects/forge/docs/superpowers/specs/2026-11-07-tervin-bridge-design.md`) and its ADRs 0002, 0012, 0013 and 0015 (`docs/architecture/adr/`). SCF paths below are relative to `~/Projects/forge` at `b178e7d`, where `main`, `origin/main` and the checked-out branch all point.
 

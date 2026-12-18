@@ -755,7 +755,46 @@ fn declared_capability_sets() -> Vec<(String, tervin_core::Capabilities)> {
         "generic terminal".to_string(),
         tervin_core::Capabilities::generic_terminal(),
     ));
+    // Spec 042: a followed SCF run is not an adapter either, since it launches nothing and
+    // takes no input, and it is drawn with this set.
+    sets.push(("scf follower".to_string(), tervin_app::scf::capabilities()));
     sets
+}
+
+#[test]
+fn the_scf_follower_declares_input_stop_approval_and_steer_unsupported_with_a_sentence_naming_scf()
+{
+    use tervin_core::CapabilityLevel;
+    let caps = tervin_app::scf::capabilities();
+    for (label, level) in [
+        ("multi_turn", &caps.multi_turn),
+        ("interrupt", &caps.interrupt),
+        ("native_permission_bridge", &caps.native_permission_bridge),
+        ("steer", &caps.steer),
+    ] {
+        match level {
+            CapabilityLevel::Unsupported { reason } => {
+                assert!(
+                    reason.contains("in SCF"),
+                    "{label}'s reason does not send the person to SCF: {reason}"
+                )
+            }
+            other => panic!("a followed SCF run claims {label}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn following_a_scf_stream_is_partial_with_what_was_not_observed() {
+    match tervin_app::scf::capabilities().tool_events {
+        tervin_core::CapabilityLevel::Partial { note } => {
+            assert!(
+                note.contains("never observed against a real SCF server"),
+                "{note}"
+            )
+        }
+        other => panic!("following SCF's stream is claimed {other:?} with no real server observed"),
+    }
 }
 
 /// Spec 015: every connector is walked the way a runtime is. Before a test has answered, a
