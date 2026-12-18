@@ -24,6 +24,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (11, "v11.sqlite3"),
     (12, "v12.sqlite3"),
     (13, "v13.sqlite3"),
+    (14, "v14.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -267,6 +268,12 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
                 "{name}"
             );
         }
+        // Step 14 adds the host columns empty; v14 records the first Task on a host.
+        assert_eq!(
+            store.remote_run(&first).unwrap().map(|run| run.alias),
+            (version >= 14).then(|| "fixture-host".to_string()),
+            "{name}"
+        );
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.
         assert_eq!(
             store.issue(&first).unwrap(),
