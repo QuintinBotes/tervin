@@ -996,7 +996,7 @@ export interface InstructionFile {
  */
 export type Readership =
   | { readership: "native"; evidence: string }
-  | { readership: "ignored" }
+  | { readership: "ignored"; evidence?: string }
   | { readership: "injectable" }
   | { readership: "unknown" };
 
