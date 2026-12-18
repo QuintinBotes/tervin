@@ -258,6 +258,7 @@ export function UsageSurface() {
             <>
               <Figure title={t("usage.verdicts")} testId="usage-verdicts" figure={usage.board.verdicts} />
               <Figure title={t("usage.waits")} testId="usage-waits" about={t("usage.waits.about")} figure={usage.board.waits} />
+              <Figure title={t("usage.cycles")} testId="usage-cycles" about={t("usage.cycles.about")} figure={usage.board.cycles} />
             </>
           )}
         </Section>

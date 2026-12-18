@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { GateWaits, LedgerGate, SealedRun, TervinEvent, VerdictCounts } from "../../lib/api";
+import type { CycleTimes, GateWaits, LedgerGate, SealedRun, TervinEvent, VerdictCounts } from "../../lib/api";
 import { STORED_THREAD_EVENTS, type ThreadView } from "../../lib/store";
 import { agentRows, boardFigures, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE, windowStart } from "./useUsage";
 
@@ -294,13 +294,17 @@ function counts(over: Partial<VerdictCounts> = {}): VerdictCounts {
   return { approve: 0, send_back: 0, reject: 0, unreadable: 0, unscoped: 0, ...over };
 }
 
+function cycles(over: Partial<CycleTimes> = {}): CycleTimes {
+  return { done: 0, median_ms: null, unstarted: 0, unreadable: 0, unscoped: 0, ...over };
+}
+
 function waits(over: Partial<GateWaits> = {}): GateWaits {
   return { requests: 0, answered: 0, open: 0, negative: 0, median_ms: null, unreadable: 0, unscoped: 0, ...over };
 }
 
 describe("the board's figures", () => {
   it("verdict_outcomes_are_counts_of_decisions_with_their_sum_named_and_no_share_of_zero", () => {
-    const drawn = boardFigures({ verdicts: { ok: counts({ approve: 16, send_back: 7, reject: 2 }) }, gate_waits: { ok: waits() } });
+    const drawn = boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts({ approve: 16, send_back: 7, reject: 2 }) }, gate_waits: { ok: waits() } });
     expect(drawn.verdicts).toMatchObject({
       rows: [
         { label: "Approve", count: "16 of 25" },
@@ -312,7 +316,7 @@ describe("the board's figures", () => {
     expect("sentence" in drawn.verdicts && drawn.verdicts.sentence).toMatch(/^25 verdicts recorded in the window\. These are decisions still stored/);
 
     // No verdict: no rows, so no "0 of 0"; and the exclusions are said even then.
-    const none = boardFigures({ verdicts: { ok: counts({ unreadable: 1, unscoped: 3 }) }, gate_waits: { ok: waits() } });
+    const none = boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts({ unreadable: 1, unscoped: 3 }) }, gate_waits: { ok: waits() } });
     expect(none.verdicts).toMatchObject({
       sentence: "No verdict recorded in the window.",
       rows: [],
@@ -325,7 +329,7 @@ describe("the board's figures", () => {
   });
 
   it("gate_waits_name_the_median_over_answered_of_requests_and_each_exclusion", () => {
-    const drawn = boardFigures({
+    const drawn = boardFigures({ cycle_times: { ok: cycles() },
       verdicts: { ok: counts() },
       gate_waits: { ok: waits({ requests: 7, answered: 4, open: 1, negative: 2, median_ms: 161_000, unreadable: 1, unscoped: 2 }) },
     });
@@ -340,22 +344,53 @@ describe("the board's figures", () => {
       ],
     });
 
-    const unanswered = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits({ requests: 1, open: 1 }) } });
+    const unanswered = boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts() }, gate_waits: { ok: waits({ requests: 1, open: 1 }) } });
     expect(unanswered.waits).toMatchObject({
       sentence: "1 gate request made in the window, none with an answered wait, so there is no median.",
     });
-    expect(boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() } }).waits).toMatchObject({
+    expect(boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts() }, gate_waits: { ok: waits() } }).waits).toMatchObject({
       sentence: "No gate was requested in the window.",
     });
   });
 
   it("a_failed_member_draws_its_sentence_and_leaves_the_other_drawn", () => {
-    const drawn = boardFigures({
+    const drawn = boardFigures({ cycle_times: { ok: cycles() },
       verdicts: { failed: "The board's verdicts could not be read." },
       gate_waits: { ok: waits({ requests: 1, answered: 1, median_ms: 999 }) },
     });
     expect(drawn.verdicts).toEqual({ failed: "The board's verdicts could not be read." });
     expect(drawn.waits).toMatchObject({ sentence: "Median wait 999 ms, over 1 answered of 1 gate request made in the window." });
+  });
+});
+
+describe("how long Tasks took (spec 011 T006)", () => {
+  it("is_a_median_from_first_start_to_first_finish_over_the_tasks_done_with_each_exclusion", () => {
+    const drawn = boardFigures({
+      verdicts: { ok: counts() },
+      gate_waits: { ok: waits() },
+      cycle_times: { ok: cycles({ done: 3, median_ms: 3 * 3_600_000 + 61_000, unstarted: 1, unreadable: 2, unscoped: 1 }) },
+    });
+    expect(drawn.cycles).toEqual({
+      sentence: "Median 3h 1m 1s from first start to first finish, over 3 Tasks first done in the window. A Send back does not restart the clock.",
+      rows: [],
+      notes: [
+        "1 was done without being started first and has no time.",
+        "2 Tasks on this board have a move that could not be read.",
+        "1 Task records no project and is not counted: it cannot be placed in a project.",
+      ],
+    });
+    // Review round 1, finding 2: Tasks finished with none started first is not "none finished".
+    const unstarted = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() }, cycle_times: { ok: cycles({ unstarted: 2 }) } });
+    expect(unstarted.cycles).toMatchObject({
+      sentence: "2 Tasks were first done in the window, none after being started, so there is no median.",
+    });
+    const none = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() }, cycle_times: { ok: cycles() } });
+    expect(none.cycles).toMatchObject({ sentence: "No Task was first done in the window.", notes: [] });
+    const failed = boardFigures({
+      verdicts: { ok: counts() }, gate_waits: { ok: waits() },
+      cycle_times: { failed: "The board's Task moves could not be read." },
+    });
+    expect(failed.cycles).toEqual({ failed: "The board's Task moves could not be read." });
   });
 });
 

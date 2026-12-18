@@ -22,11 +22,11 @@ use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
 use crate::model::{
-    mint_id, note_text, Criterion, DeadlineKind, Decision, DecisionSource, Delivery, GateAnswer,
-    GateRequest, GateWaits, Integration, IntegrationTest, LineComment, MemoryNote, MoveActor,
-    NoteAuthor, NoteDecision, NoteState, ProjectGate, Role, RoleGlyph, RouteRating, RouteRecord,
-    Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts,
-    VerdictRecord, MOST_PROPOSED,
+    mint_id, note_text, Criterion, CycleTimes, DeadlineKind, Decision, DecisionSource, Delivery,
+    GateAnswer, GateRequest, GateWaits, Integration, IntegrationTest, LineComment, MemoryNote,
+    MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, Role, RoleGlyph, RouteRating,
+    RouteRecord, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition,
+    VerdictCounts, VerdictEntry, VerdictList, VerdictRecord, MOST_PROPOSED, VERDICT_LIST_CAP,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
@@ -4874,6 +4874,173 @@ impl Store {
         waits.median_ms = median(durations);
         Ok(waits)
     }
+}
+
+impl Store {
+    /// How long `project_root`'s Tasks first done in `[since, now)` took (spec 011 T006).
+    ///
+    /// One span per Task, from its earliest move into `in_progress` to its earliest move into
+    /// `done`, so a Send back does not restart the clock and a reopened Task keeps its first
+    /// finish. Each Task goes to one place in this order: unscoped; a move whose time does not
+    /// read, unreadable; never done, or first done outside the window, not counted; no start
+    /// before its first finish, unstarted; otherwise done. Parsed here rather than compared as
+    /// text in SQL, for `verdict_counts`'s reason: a malformed time is counted, not dropped.
+    ///
+    /// Uncapped: it reads every move into either status of this project's Tasks and every
+    /// unscoped Task's, through `tasks_project` and `task_transitions_task`.
+    pub fn cycle_times(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<CycleTimes> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT tr.task_id, tr.to_status, tr.at, t.project_root
+               FROM task_transitions tr
+               JOIN tasks t ON t.id = tr.task_id
+              WHERE t.project_root IN (?1, '') AND tr.to_status IN ('in_progress', 'done')
+              ORDER BY tr.rowid",
+        )?;
+        let mut rows = stmt.query(params![project_root])?;
+        let mut tasks: std::collections::HashMap<String, Span> = std::collections::HashMap::new();
+        while let Some(row) = rows.next()? {
+            let task = tasks.entry(row.get(0)?).or_insert(Span {
+                unscoped: is_unscoped(row.get_ref(3)?),
+                ..Span::default()
+            });
+            let Some(at) = instant(row.get_ref(2)?) else {
+                task.unreadable = true;
+                continue;
+            };
+            let slot = if row.get_ref(1)?.as_str() == Ok("done") {
+                &mut task.done
+            } else {
+                &mut task.start
+            };
+            *slot = Some(slot.map_or(at, |was| was.min(at)));
+        }
+        let mut times = CycleTimes::default();
+        let mut durations = Vec::new();
+        for Span {
+            unscoped,
+            unreadable,
+            start,
+            done,
+        } in tasks.into_values()
+        {
+            if unscoped {
+                times.unscoped += 1;
+                continue;
+            }
+            if unreadable {
+                times.unreadable += 1;
+                continue;
+            }
+            let Some(done) = done.filter(|done| since <= *done && *done < now) else {
+                continue;
+            };
+            match start.filter(|start| *start <= done) {
+                Some(start) => {
+                    times.done += 1;
+                    durations.push((done - start).as_millis() as u64);
+                }
+                None => times.unstarted += 1,
+            }
+        }
+        times.median_ms = median(durations);
+        Ok(times)
+    }
+
+    /// `project_root`'s verdicts, newest first, at most [`VERDICT_LIST_CAP`] (spec 011 T005).
+    ///
+    /// Read whole and classified like [`Store::verdict_counts`], rather than through
+    /// `verdict_from_row`, which would fail the list on one row and name its value: a row on a
+    /// Task with no project is unscoped, one with a field that does not read (a time, a verdict
+    /// word, text that is not UTF-8) is unreadable, and neither is listed. Newest by the recorded time, the later write first
+    /// where two share one.
+    pub fn verdict_list(&self, project_root: &str) -> Result<VerdictList> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT v.id, v.task_id, t.key, t.title, v.verdict, v.note, v.actor_kind,
+                    v.actor_name, v.created_at, t.project_root
+               FROM verdicts v
+               JOIN tasks t ON t.id = v.task_id
+              WHERE t.project_root IN (?1, '')
+              ORDER BY v.rowid DESC",
+        )?;
+        let mut rows = stmt.query(params![project_root])?;
+        let mut list = VerdictList::default();
+        while let Some(row) = rows.next()? {
+            if is_unscoped(row.get_ref(9)?) {
+                list.unscoped += 1;
+                continue;
+            }
+            // Every field as text that decodes, or the row is unreadable: SQLite keeps any
+            // bytes in a TEXT column, and one row must not take the list with it.
+            let text = |i: usize| {
+                row.get_ref(i)
+                    .ok()
+                    .and_then(|v| v.as_str().ok().map(str::to_string))
+            };
+            let note = match row.get_ref(5)? {
+                rusqlite::types::ValueRef::Null => Some(None),
+                value => value.as_str().ok().map(|note| Some(note.to_string())),
+            };
+            let verdict = text(4).and_then(|word| serde_json::from_value(word.into()).ok());
+            let (
+                Some(id),
+                Some(task_id),
+                Some(task_key),
+                Some(task_title),
+                Some(verdict),
+                Some(note),
+                Some(actor_kind),
+                Some(actor_name),
+                Some(created_at),
+            ) = (
+                text(0),
+                text(1),
+                text(2),
+                text(3),
+                verdict,
+                note,
+                text(6),
+                text(7),
+                instant(row.get_ref(8)?),
+            )
+            else {
+                list.unreadable += 1;
+                continue;
+            };
+            list.verdicts.push(VerdictEntry {
+                id,
+                task_id: TaskId::from_external(task_id),
+                task_key,
+                task_title,
+                verdict,
+                note,
+                actor: MoveActor::from_columns(&actor_kind, &actor_name),
+                created_at,
+            });
+        }
+        list.total = list.verdicts.len() as u32;
+        // Stable, so rows sharing a time stay in the rowid order the statement gave.
+        list.verdicts
+            .sort_by_key(|verdict| std::cmp::Reverse(verdict.created_at));
+        list.verdicts.truncate(VERDICT_LIST_CAP);
+        Ok(list)
+    }
+}
+
+/// One Task's moves as [`Store::cycle_times`] reads them: whether it records no project, whether
+/// any move's time did not read, and its earliest start and earliest finish.
+#[derive(Default)]
+struct Span {
+    unscoped: bool,
+    unreadable: bool,
+    start: Option<Timestamp>,
+    done: Option<Timestamp>,
 }
 
 /// Whether a selected scope is the empty root, which records no project.
@@ -11315,6 +11482,210 @@ mod tests {
                 .unreadable,
             1
         );
+    }
+
+    // ------------------------------------------- cycle time and the verdict list (011 T005, T006)
+
+    /// A move at a time the test chooses. Written by SQL because `move_task` stamps its own
+    /// legality and this read is about the times, not the moves.
+    fn moved_at(store: &Store, task: &Task, to: &str, at: &str) {
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO task_transitions (id, task_id, from_status, to_status, actor_kind, actor_name, at)
+                 VALUES (?1, ?2, NULL, ?3, 'person', '', ?4)",
+                params![mint_id("tr"), task.id.as_str(), to, at],
+            )
+            .expect("a move");
+    }
+
+    fn hours_after(since: Timestamp, hours: i64) -> String {
+        rfc3339(&(since + SignedDuration::from_hours(hours)))
+    }
+
+    #[test]
+    fn a_tasks_time_is_its_first_start_to_its_first_finish_and_a_send_back_does_not_restart_it() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        for (key, start, done) in [("T-1", 1, 3), ("T-2", 10, 13), ("T-3", 20, 25)] {
+            let task = filed_in(&store, "/proj", key);
+            moved_at(&store, &task, "in_progress", &hours_after(since, start));
+            moved_at(&store, &task, "in_review", &hours_after(since, start + 1));
+            if key == "T-3" {
+                // Sent back and started again: the clock runs on from the first start.
+                moved_at(&store, &task, "in_progress", &hours_after(since, start + 2));
+            }
+            moved_at(&store, &task, "done", &hours_after(since, done));
+            // Reopened and done again later: the first finish is the one that counts.
+            moved_at(&store, &task, "in_progress", &hours_after(since, done + 1));
+            moved_at(&store, &task, "done", &hours_after(since, done + 50));
+        }
+        assert_eq!(
+            store.cycle_times("/proj", since, now).expect("read"),
+            CycleTimes {
+                done: 3,
+                median_ms: Some(3 * 3_600_000),
+                ..CycleTimes::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_task_first_done_outside_the_window_or_not_done_is_not_counted() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let before = filed_in(&store, "/proj", "T-OLD");
+        moved_at(&store, &before, "in_progress", &hours_after(since, -5));
+        moved_at(&store, &before, "done", &hours_after(since, -1));
+        moved_at(&store, &before, "done", &hours_after(since, 2));
+        let open = filed_in(&store, "/proj", "T-OPEN");
+        moved_at(&store, &open, "in_progress", &hours_after(since, 1));
+        let at_now = filed_in(&store, "/proj", "T-NOW");
+        moved_at(&store, &at_now, "in_progress", &hours_after(since, 1));
+        moved_at(&store, &at_now, "done", &rfc3339(&now));
+        let other = filed_in(&store, "/other", "T-ELSEWHERE");
+        moved_at(&store, &other, "in_progress", &hours_after(since, 1));
+        moved_at(&store, &other, "done", &hours_after(since, 2));
+        assert_eq!(
+            store.cycle_times("/proj", since, now).expect("read"),
+            CycleTimes::default()
+        );
+    }
+
+    #[test]
+    fn a_task_done_without_a_start_before_it_is_unstarted_and_in_no_median() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-1");
+        moved_at(&store, &task, "done", &hours_after(since, 2));
+        moved_at(&store, &task, "in_progress", &hours_after(since, 3));
+        assert_eq!(
+            store.cycle_times("/proj", since, now).expect("read"),
+            CycleTimes {
+                unstarted: 1,
+                ..CycleTimes::default()
+            }
+        );
+    }
+
+    #[test]
+    fn an_unreadable_move_and_an_unscoped_task_are_counted_and_never_timed() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let broken = filed_in(&store, "/proj", "T-1");
+        moved_at(&store, &broken, "in_progress", "yesterday");
+        moved_at(&store, &broken, "done", &hours_after(since, 2));
+        let loose = filed_in(&store, "", "T-2");
+        moved_at(&store, &loose, "in_progress", &hours_after(since, 1));
+        moved_at(&store, &loose, "done", &hours_after(since, 2));
+        assert_eq!(
+            store.cycle_times("/proj", since, now).expect("read"),
+            CycleTimes {
+                unreadable: 1,
+                unscoped: 1,
+                ..CycleTimes::default()
+            }
+        );
+    }
+
+    #[test]
+    fn the_verdict_list_is_this_projects_newest_first_with_each_tasks_key_and_title() {
+        let (_dir, store) = store();
+        let (since, _) = window();
+        let first = filed_in(&store, "/proj", "T-1");
+        let second = filed_in(&store, "/proj", "T-2");
+        let elsewhere = filed_in(&store, "/other", "T-9");
+        let old = verdict_at(&store, &second, Verdict::SendBack, since);
+        let new = verdict_at(
+            &store,
+            &first,
+            Verdict::Approve,
+            since + SignedDuration::from_hours(2),
+        );
+        let mid = verdict_at(
+            &store,
+            &second,
+            Verdict::Reject,
+            since + SignedDuration::from_hours(1),
+        );
+        verdict_at(&store, &elsewhere, Verdict::Approve, since);
+        let list = store.verdict_list("/proj").expect("read");
+        assert_eq!(
+            list.verdicts
+                .iter()
+                .map(|v| v.id.as_str())
+                .collect::<Vec<_>>(),
+            [new.as_str(), mid.as_str(), old.as_str()]
+        );
+        let newest = &list.verdicts[0];
+        assert_eq!(
+            (
+                newest.task_key.as_str(),
+                newest.task_title.as_str(),
+                newest.verdict,
+                newest.note.as_deref()
+            ),
+            ("T-1", "Port allocation", Verdict::Approve, Some("a reason"))
+        );
+        assert_eq!(newest.actor, MoveActor::Person);
+        assert_eq!((list.total, list.unreadable, list.unscoped), (3, 0, 0));
+    }
+
+    #[test]
+    fn the_verdict_list_counts_what_it_cannot_place_or_read_and_keeps_the_newest_at_the_cap() {
+        let (_dir, store) = store();
+        let (since, _) = window();
+        let task = filed_in(&store, "/proj", "T-1");
+        let loose = filed_in(&store, "", "T-2");
+        verdict_at(&store, &loose, Verdict::Approve, since);
+        let garbled = verdict_at(&store, &task, Verdict::Approve, since);
+        overwrite(&store, "verdicts", "created_at", &garbled, "not a time");
+        let word = verdict_at(&store, &task, Verdict::Approve, since);
+        overwrite(&store, "verdicts", "verdict", &word, "maybe");
+        let mut ids = Vec::new();
+        for minute in 0..(VERDICT_LIST_CAP as i64 + 2) {
+            ids.push(verdict_at(
+                &store,
+                &task,
+                Verdict::Approve,
+                since + SignedDuration::from_mins(minute),
+            ));
+        }
+        let list = store.verdict_list("/proj").expect("read");
+        assert_eq!(list.verdicts.len(), VERDICT_LIST_CAP);
+        assert_eq!(list.total as usize, VERDICT_LIST_CAP + 2);
+        assert_eq!((list.unreadable, list.unscoped), (2, 1));
+        assert_eq!(list.verdicts[0].id, *ids.last().expect("the newest"));
+        assert_eq!(list.verdicts.last().expect("kept").id, ids[2]);
+    }
+
+    #[test]
+    fn a_verdict_whose_text_is_not_utf8_is_unreadable_and_the_rest_are_listed() {
+        // Review round 1, finding 5: SQLite keeps any bytes in a TEXT column, and one note
+        // that does not decode must not take the list with it.
+        let (_dir, store) = store();
+        let (since, _) = window();
+        let task = filed_in(&store, "/proj", "T-1");
+        let kept = verdict_at(&store, &task, Verdict::Approve, since);
+        let garbled = verdict_at(&store, &task, Verdict::SendBack, since);
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE verdicts SET note = X'FF' WHERE id = ?1",
+                params![garbled],
+            )
+            .expect("bytes no writer produces");
+        let list = store.verdict_list("/proj").expect("read");
+        assert_eq!(
+            list.verdicts
+                .iter()
+                .map(|v| v.id.as_str())
+                .collect::<Vec<_>>(),
+            [kept.as_str()]
+        );
+        assert_eq!((list.total, list.unreadable), (1, 1));
     }
 
     /// T019's measurement, not a check: `cargo test -p tervin-work --release --lib --
