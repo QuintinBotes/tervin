@@ -1642,7 +1642,7 @@ async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let board = host.board.clone();
     blocking(move || {
         board
-            .finish_merged(&task, chrono::Utc::now())
+            .finish_merged(&task, tervin_core::now())
             .map(drop)
             .map_err(|e| CommandError::new("verdict_failed", e))
     })
@@ -2227,7 +2227,7 @@ pub async fn role_list(state: State<'_, Arc<AppState>>) -> Result<Vec<RoleView>>
 pub async fn role_save(state: State<'_, Arc<AppState>>, draft: RoleDraft) -> Result<RoleView> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
-    blocking(move || save_role(&board, &project, &draft, chrono::Utc::now())).await
+    blocking(move || save_role(&board, &project, &draft, tervin_core::now())).await
 }
 
 /// Delete one of this project's Roles, answering with what it actually unassigned.
@@ -2260,7 +2260,7 @@ pub async fn board_rule_save(
 ) -> Result<tervin_work::BoardRule> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
-    blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+    blocking(move || save_board_rule(&board, &project, &draft, tervin_core::now())).await
 }
 
 // ============================================================ checks (spec 001)
@@ -2458,10 +2458,11 @@ pub fn read_insights(
     since: &str,
     now: Timestamp,
 ) -> Result<InsightsSeries> {
-    let since = chrono::DateTime::parse_from_rfc3339(since)
+    let since = Timestamp::parse_rfc3339(since)
         .ok()
-        .map(|since| since.with_timezone(&chrono::Utc))
-        .filter(|since| *since < now && now - *since <= chrono::Duration::hours(MAX_SPAN_HOURS))
+        .filter(|since| {
+            *since < now && now - *since <= jiff::SignedDuration::from_hours(MAX_SPAN_HOURS)
+        })
         .ok_or_else(|| CommandError::new("invalid_request", REFUSED_WINDOW))?;
     Ok(InsightsSeries {
         verdicts: board
@@ -2809,7 +2810,7 @@ pub async fn decide_verdict(
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
-        let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, chrono::Utc::now(), |current| {
+        let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
                 merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
@@ -2863,7 +2864,7 @@ pub async fn decide_verdict(
                     let expected = decided.clone();
                     let recovered = blocking(move || {
                         board
-                            .recover_ended_return(&expected, chrono::Utc::now())
+                            .recover_ended_return(&expected, tervin_core::now())
                             .map_err(|e| CommandError::new("verdict_recovery", e))
                     })
                     .await?;
@@ -2957,7 +2958,7 @@ async fn approve_commit(
                         note,
                         head: Some(head),
                         actor: MoveActor::Person,
-                        created_at: chrono::Utc::now(),
+                        created_at: tervin_core::now(),
                     })
                     .map_err(|e| CommandError::new("verdict_failed", e))?;
                 Ok(OnGithub::Open)
@@ -3557,7 +3558,7 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let mut out = Vec::with_capacity(found.len());
     for (slug, path) in found {
         let snapshot = read_snapshot(Some(&dir), &path);
@@ -3870,7 +3871,7 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     let (spec, snapshot) = open_spec(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
     let parsed = snapshot.parsed();
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let questions = questions_for(board, &spec, &parsed, now)?;
     let tasks = board
         .tasks(&TaskFilter {
@@ -4154,7 +4155,7 @@ fn save_spec_text_expecting(
         _ => {}
     }
 
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     // **First, and durably.** See the ruling above: the alternative order leaves a
     // replacement document under an approval nobody gave it, and an error on this line
     // neither restores the file nor invalidates the approval because neither has
@@ -4259,7 +4260,7 @@ pub fn approve_spec(
     let _operation = spec_operation(board)?;
     let (spec, snapshot) = open_spec(board, root, id)?;
     let parsed = snapshot.parsed();
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     let questions = questions_for(board, &spec, &parsed, now)?;
     let clashing = clashing_slugs(board, &spec, &parsed)?;
 
@@ -4401,7 +4402,7 @@ pub fn resolve_spec_question(
             "That question does not belong to this Spec. Read the Spec again.",
         ));
     }
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     // Answering a question is a change to what the Spec says, so the approval comes off
     // exactly as an edit takes it off. `SpecStatus`'s doc comment names both.
     board
@@ -4740,7 +4741,7 @@ pub fn file_task(
             plan_id: None,
             key_prefix: &key_prefix(project),
             actor: &MoveActor::Person,
-            at: chrono::Utc::now(),
+            at: tervin_core::now(),
             cards: &cards,
         })
         .map_err(filing_failed)?;
@@ -4777,7 +4778,7 @@ pub fn update_task(
                 execution_mode: patch.execution_mode,
                 isolation: patch.isolation,
             },
-            chrono::Utc::now(),
+            tervin_core::now(),
         )
         .map_err(|e| CommandError::new("board_unwritable", e))?;
     card(board, edited)
@@ -4826,7 +4827,7 @@ pub fn move_task(
     let task = task_row(board, project, id)?;
     let moved = board
         // `MoveActor::Person` and not a parameter: see the command above.
-        .move_task(&task.id, to, &MoveActor::Person, note, chrono::Utc::now())
+        .move_task(&task.id, to, &MoveActor::Person, note, tervin_core::now())
         .map_err(|e| match e {
             tervin_work::WorkError::IllegalTransition { .. } => {
                 CommandError::new("illegal_move", e)
@@ -4839,7 +4840,7 @@ pub fn move_task(
 /// Take a card off the board, keeping everything it recorded.
 pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     board
         .archive_task(&task.id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
@@ -4906,7 +4907,7 @@ pub fn set_task_criteria(
     let existing = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
 
     let mut rows = Vec::with_capacity(drafts.len());
     for (draft, spec_criterion) in drafts.iter().zip(links) {
@@ -5412,7 +5413,7 @@ pub fn approve_plan_gate(
             plan_id: Some(plan_id),
             key_prefix: &key_prefix(project),
             actor: &MoveActor::Person,
-            at: chrono::Utc::now(),
+            at: tervin_core::now(),
             cards: &cards,
         })
         .map_err(filing_failed)?;
@@ -6480,7 +6481,7 @@ pub fn observe_planner(
         return Ok(None);
     }
     board
-        .open_plan_gate(thread, chrono::Utc::now())
+        .open_plan_gate(thread, tervin_core::now())
         .map_err(|e| CommandError::new("board_unwritable", e))
 }
 
@@ -7109,7 +7110,7 @@ pub fn attempt_launch<T>(
             "A skill this Role names changed since the preview. Preview again.",
         ));
     }
-    let now = chrono::Utc::now();
+    let now = tervin_core::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
     let intent = |prompt: &str, error: Option<&str>| {
@@ -7389,7 +7390,7 @@ pub fn attempt_launch<T>(
                     branch: view.branch.clone(),
                     port: allocated_port,
                     owner_pid: std::process::id(),
-                    written_at: chrono::Utc::now(),
+                    written_at: tervin_core::now(),
                     outcome: None,
                     error_code: None,
                     cleaned_at: None,
@@ -7442,7 +7443,7 @@ pub fn attempt_launch<T>(
         let launched = start(config)?;
         Ok((worktree, launched))
     })();
-    run.ended_at = chrono::Utc::now();
+    run.ended_at = tervin_core::now();
     run.intent = intent(&submitted_prompt, None);
     match attempt {
         Ok((worktree, launched)) => {
@@ -8178,7 +8179,7 @@ mod tests {
     use super::*;
 
     fn tool_role(tools: &[tervin_core::ToolKind]) -> tervin_work::Role {
-        let now = chrono::Utc::now();
+        let now = tervin_core::now();
         tervin_work::Role {
             id: tervin_core::RoleId::new(),
             project_root: String::new(),
@@ -8496,7 +8497,7 @@ mod tests {
                 plan_id: None,
                 key_prefix: "RACE",
                 actor: &MoveActor::Person,
-                at: chrono::Utc::now(),
+                at: tervin_core::now(),
                 cards: &[tervin_work::NewCard {
                     title: "Implement reviewed requirements".into(),
                     body: String::new(),
@@ -8858,7 +8859,7 @@ with open(sys.argv[1], 'a') as lock:
         let board = Board::open(&root.join("board.sqlite3")).unwrap();
         // A row whose file and directory are gone, which a save restores.
         let id = SpecId::from("spec_restored");
-        let now = chrono::Utc::now();
+        let now = tervin_core::now();
         board
             .save_spec(&Spec {
                 id: id.clone(),

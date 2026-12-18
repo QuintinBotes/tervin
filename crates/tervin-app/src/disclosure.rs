@@ -261,7 +261,7 @@ pub(crate) fn form_row(answer: Option<&crate::sidecar::FormAnswer>) -> Value {
 /// A screen the person attached, as `read-screen` serves it: what they saw and when.
 pub fn screen_row(
     screen: &crate::ctl::screen::Screen,
-    attached_at: chrono::DateTime<chrono::Utc>,
+    attached_at: tervin_core::Timestamp,
 ) -> Value {
     json!({
         "lines": screen.lines,

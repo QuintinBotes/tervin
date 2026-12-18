@@ -16534,10 +16534,9 @@ fn commit_is_within(commit: &git_service::Commit, filters: &SearchFilters) -> bo
     if filters.since.is_none() && filters.until.is_none() {
         return true;
     }
-    let Ok(at) = chrono::DateTime::parse_from_rfc3339(&commit.date) else {
+    let Ok(at) = Timestamp::parse_rfc3339(&commit.date) else {
         return true;
     };
-    let at = at.with_timezone(&chrono::Utc);
     filters.since.is_none_or(|since| at >= since) && filters.until.is_none_or(|until| at <= until)
 }
 

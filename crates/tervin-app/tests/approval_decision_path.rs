@@ -1664,7 +1664,7 @@ mod an_approved_dispatch {
             &ws.cwd,
             "local",
         );
-        block.ended_at = Some(block.started_at + chrono::Duration::seconds(1));
+        block.ended_at = Some(block.started_at + jiff::SignedDuration::from_secs(1));
         block
     }
 

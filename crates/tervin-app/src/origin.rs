@@ -142,6 +142,7 @@
 
 use block_engine::run::Actor;
 use block_engine::Block;
+use jiff::SignedDuration;
 use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -776,8 +777,7 @@ impl Origin {
         }
         // At full precision: milliseconds would round a start 500 µs before the dispatch to 0.
         let since = block.started_at - self.at;
-        (chrono::Duration::zero()..=chrono::Duration::milliseconds(CLAIMABLE_FOR_MS))
-            .contains(&since)
+        (SignedDuration::ZERO..=SignedDuration::from_millis(CLAIMABLE_FOR_MS)).contains(&since)
     }
 }
 
@@ -801,8 +801,8 @@ mod tests {
             cwd,
             "local",
         );
-        block.started_at = at + chrono::Duration::milliseconds(after_ms);
-        block.ended_at = Some(block.started_at + chrono::Duration::seconds(1));
+        block.started_at = at + SignedDuration::from_millis(after_ms);
+        block.ended_at = Some(block.started_at + SignedDuration::from_secs(1));
         block.status = BlockStatus::Succeeded;
         block.exit_code = Some(0);
         block
@@ -862,7 +862,7 @@ mod tests {
         // Review of #306 item 3: an approval is stamped when it is answered, and the person's
         // identical line started before the runner wrote the approved one.
         let origins = PendingOrigins::default();
-        let gated_at = tervin_core::now() - chrono::Duration::seconds(2);
+        let gated_at = tervin_core::now() - SignedDuration::from_secs(2);
         let pane = tervin_core::PaneId::new();
         let id = origins.gated_for_trigger("Rust error", "sleep 2", "/tmp/p", None, gated_at);
         let persons = block(&pane, "sleep 2", "/tmp/p", gated_at, 1_000);
@@ -876,7 +876,7 @@ mod tests {
     fn dispatches_are_claimed_in_the_order_they_were_written_not_gated() {
         // Review of #306 item 3: trigger A was approved first and written second.
         let origins = PendingOrigins::default();
-        let gated_at = tervin_core::now() - chrono::Duration::seconds(1);
+        let gated_at = tervin_core::now() - SignedDuration::from_secs(1);
         let pane = tervin_core::PaneId::new();
         let a = origins.gated_for_trigger("A", "echo ok", "/tmp/p", None, gated_at);
         let b = origins.gated_for_trigger("B", "echo ok", "/tmp/p", None, gated_at);
@@ -1365,7 +1365,7 @@ mod tests {
             None
         );
         let mut just_before = block(&pane, "cargo fmt", "/tmp/project", at, 0);
-        just_before.started_at = at - chrono::Duration::microseconds(500);
+        just_before.started_at = at - SignedDuration::from_micros(500);
         assert_eq!(
             origins.claim(&just_before),
             None,
@@ -1508,7 +1508,7 @@ mod tests {
             "cargo fmt",
             "/tmp/project",
             &pane,
-            at + chrono::Duration::milliseconds(10),
+            at + SignedDuration::from_millis(10),
         );
 
         assert_eq!(
@@ -1783,7 +1783,7 @@ mod tests {
         );
 
         let mut long = block(&pane, "cargo build", "/tmp/project", at, 40);
-        long.ended_at = Some(long.started_at + chrono::Duration::hours(1));
+        long.ended_at = Some(long.started_at + SignedDuration::from_hours(1));
 
         assert!(origins.claim(&long).is_some());
     }
@@ -2088,7 +2088,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(20),
+            at + SignedDuration::from_millis(20),
         );
         origins.written(b);
         assert_eq!(
@@ -2121,7 +2121,7 @@ mod tests {
             "/tmp/p",
             pane.as_str(),
             Some("b"),
-            at + chrono::Duration::milliseconds(20),
+            at + SignedDuration::from_millis(20),
         );
         origins.written(b);
         let unresolved = Some(Claimed {

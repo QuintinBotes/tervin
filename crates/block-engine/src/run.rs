@@ -578,7 +578,7 @@ impl Run {
             ("started_at", &self.started_at),
             ("ended_at", &self.ended_at),
         ] {
-            if chrono::DateTime::parse_from_rfc3339(&at.to_rfc3339()).is_err() {
+            if Timestamp::parse_rfc3339(&at.to_rfc3339()).is_err() {
                 return Some(RefusedCause::UnreadableTime(name));
             }
         }
@@ -1001,7 +1001,7 @@ mod tests {
     use super::*;
 
     fn at(seconds: i64) -> Timestamp {
-        chrono::DateTime::from_timestamp(1_700_000_000 + seconds, 0).expect("a valid instant")
+        Timestamp::from_timestamp(1_700_000_000 + seconds, 0).expect("a valid instant")
     }
 
     fn run(intent: &str) -> Run {
@@ -1205,8 +1205,8 @@ mod tests {
         // and this test fail together: one checks the bytes, the other checks a file.
         let mut pinned = run("cargo test --workspace");
         pinned.id = RunId::from_external("run_fixture_01");
-        pinned.started_at = chrono::DateTime::from_timestamp(1_757_000_010, 0).unwrap();
-        pinned.ended_at = chrono::DateTime::from_timestamp(1_757_000_013, 0).unwrap();
+        pinned.started_at = Timestamp::from_timestamp(1_757_000_010, 0).unwrap();
+        pinned.ended_at = Timestamp::from_timestamp(1_757_000_013, 0).unwrap();
         assert_eq!(
             pinned.seal(GENESIS),
             "5b2ae10442d35c38c91b94416087baf946b0f351f11f96c43fd5c4f06fd04bde"
@@ -1222,7 +1222,10 @@ mod tests {
         pinned.id = RunId::from_external("run_fixture_01");
         pinned.started_at = Timestamp::from_timestamp(1_757_000_010, 924_544_000).unwrap();
         pinned.ended_at = Timestamp::from_timestamp(1_757_000_013, 120_000_000).unwrap();
-        assert_eq!(pinned.seal(GENESIS), "7b008af3f47a907ed462a6cc28f9bf56289f14390e72a640c11942545e6ae8ee");
+        assert_eq!(
+            pinned.seal(GENESIS),
+            "7b008af3f47a907ed462a6cc28f9bf56289f14390e72a640c11942545e6ae8ee"
+        );
     }
 
     #[test]

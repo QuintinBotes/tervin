@@ -28,7 +28,6 @@ use crate::model::{
     TaskTransition, VerdictCounts, VerdictRecord, MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
-use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
 use tervin_core::{
@@ -2254,7 +2253,11 @@ impl Store {
         }
         tx.execute(
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
-            params![expected.id.as_str(), thread.as_str(), rfc3339(&Utc::now())],
+            params![
+                expected.id.as_str(),
+                thread.as_str(),
+                rfc3339(&tervin_core::now())
+            ],
         )?;
         // They are about another Thread's work.
         forget_task_gates(&tx, &expected.id)?;
@@ -2319,7 +2322,7 @@ impl Store {
                 to: TaskStatus::InProgress,
             });
         }
-        let at = Utc::now();
+        let at = tervin_core::now();
         // The Role as it is now and not as the preview saw it: one deleted, or bound to another
         // project, since the claim resolves to none, the state `ON DELETE SET NULL` gives a
         // Role deleted a moment later, rather than a foreign key refusing the finish under an
@@ -3173,7 +3176,7 @@ impl Store {
                         if draft.seen_tripped_at != Some(tripped) {
                             return Err(WorkError::Invalid(format!(
                                 "This rule turned itself off at {} after this editor opened. Read its row, then turn it on again.",
-                                tripped.with_timezone(&chrono::Local).format("%H:%M")
+                                tripped.local().strftime("%H:%M")
                             )));
                         }
                         (true, None, String::new())
@@ -4138,7 +4141,7 @@ impl Store {
                         waits.negative += 1;
                     } else {
                         waits.answered += 1;
-                        durations.push((answered - requested).num_milliseconds().unsigned_abs());
+                        durations.push((answered - requested).as_millis() as u64);
                     }
                 }
                 _ => waits.open += 1,
@@ -4161,9 +4164,7 @@ fn is_unscoped(scope: rusqlite::types::ValueRef<'_>) -> bool {
 /// unreadable and go on; [`parse_ts`] names the value, which must not reach the window.
 fn instant(value: rusqlite::types::ValueRef<'_>) -> Option<Timestamp> {
     let raw = value.as_str().ok()?;
-    DateTime::parse_from_rfc3339(raw)
-        .ok()
-        .map(|parsed| parsed.with_timezone(&Utc))
+    Timestamp::parse_rfc3339(raw).ok()
 }
 
 /// The middle value, or the mean of the middle two rounded half up, of whole milliseconds.
@@ -4875,7 +4876,7 @@ fn rfc3339(ts: &Timestamp) -> String {
 
 /// Read a timestamp, or say which row could not be read.
 ///
-/// `block-engine` falls back to `Utc::now()` here and this crate does not, deliberately.
+/// `block-engine` falls back to `tervin_core::now()` here and this crate does not, deliberately.
 /// A Block's timestamp that cannot be parsed costs a wrong position in a list; a
 /// transition's costs a Task history that says a move happened just now. Neither is
 /// reachable by anything this build writes, so the cost of refusing is nothing and the
@@ -4917,14 +4918,12 @@ fn delivery_from_row(row: &Row<'_>) -> Result<Delivery> {
 }
 
 fn parse_ts(table: &'static str, column: &'static str, id: &str, raw: &str) -> Result<Timestamp> {
-    DateTime::parse_from_rfc3339(raw)
-        .map(|parsed| parsed.with_timezone(&Utc))
-        .map_err(|_| WorkError::Unreadable {
-            table,
-            column,
-            id: id.to_string(),
-            value: raw.to_string(),
-        })
+    Timestamp::parse_rfc3339(raw).map_err(|_| WorkError::Unreadable {
+        table,
+        column,
+        id: id.to_string(),
+        value: raw.to_string(),
+    })
 }
 
 fn parse_ts_opt(
@@ -5380,6 +5379,7 @@ fn note_from_row(row: &Row<'_>) -> Result<MemoryNote> {
 mod tests {
     use super::*;
     use crate::model::{GateResult, PullRequestState};
+    use jiff::SignedDuration;
     use tempfile::TempDir;
     use tervin_core::{ExecutionMode, Isolation, PermissionLevel, ToolKind};
 
@@ -5814,7 +5814,7 @@ mod tests {
                 .expect("record the return before delivery fails");
             // Explicit times and sequential writes force the competing change before
             // recovery; no scheduling or wall-clock precision decides the ordering.
-            let later = at + chrono::Duration::seconds(1);
+            let later = at + SignedDuration::from_secs(1);
             match change {
                 "edited" => {
                     store
@@ -5864,7 +5864,7 @@ mod tests {
             let verdicts = store.verdicts(&task.id).expect("verdicts");
             let transitions = store.transitions(&task.id).expect("transitions");
             let gates = store.open_gates().expect("gates");
-            let recovered_at = later + chrono::Duration::seconds(1);
+            let recovered_at = later + SignedDuration::from_secs(1);
             let recovery = store.recover_ended_return(&returned, recovered_at);
             if change == "edited" {
                 let recovered = recovery.expect("unrelated edits do not strand the ended Thread");
@@ -8642,9 +8642,7 @@ mod tests {
         // back as an empty list and an empty string rather than as a refusal.
         let (_dir, store) = store();
         let path = store.path().expect("a real file");
-        let created = "2026-01-02T03:04:05Z"
-            .parse::<Timestamp>()
-            .expect("a timestamp");
+        let created = Timestamp::parse_rfc3339("2026-01-02T03:04:05Z").expect("a timestamp");
         let role = Role {
             created_at: created,
             updated_at: created,
@@ -9676,10 +9674,8 @@ mod tests {
 
     /// Thirty days ending at a fixed now, the window every insights test reads.
     fn window() -> (Timestamp, Timestamp) {
-        let now = DateTime::parse_from_rfc3339("2026-11-16T12:00:00Z")
-            .expect("a fixed now")
-            .with_timezone(&Utc);
-        (now - chrono::Duration::days(30), now)
+        let now = Timestamp::parse_rfc3339("2026-11-16T12:00:00Z").expect("a fixed now");
+        (now - SignedDuration::from_hours(24 * 30), now)
     }
 
     /// A Task on `project`'s board, through the store's own writer.
@@ -9746,8 +9742,8 @@ mod tests {
             .expect("a value no writer produces");
     }
 
-    fn ms(n: i64) -> chrono::Duration {
-        chrono::Duration::milliseconds(n)
+    fn ms(n: i64) -> SignedDuration {
+        SignedDuration::from_millis(n)
     }
 
     #[test]
@@ -9765,7 +9761,7 @@ mod tests {
                     &store,
                     &task,
                     verdict,
-                    since + chrono::Duration::hours(hour + 1),
+                    since + SignedDuration::from_hours(hour + 1),
                 );
             }
         }
@@ -9799,11 +9795,11 @@ mod tests {
                 .expect("a verdict");
         }
         let counts = store
-            .verdict_counts("/proj", at - chrono::Duration::days(1), at + ms(1))
+            .verdict_counts("/proj", at - SignedDuration::from_hours(24), at + ms(1))
             .expect("counted");
         assert_eq!((counts.send_back, counts.approve, counts.reject), (1, 1, 0));
         let waits = store
-            .gate_waits("/proj", at - chrono::Duration::days(1), at + ms(1))
+            .gate_waits("/proj", at - SignedDuration::from_hours(24), at + ms(1))
             .expect("counted");
         assert_eq!(
             (waits.requests, waits.answered),
@@ -9831,7 +9827,7 @@ mod tests {
         let mine = filed_in(&store, "/proj", "T-MINE");
         let theirs = filed_in(&store, "/other", "T-THEIRS");
         let nobodys = filed_in(&store, "", "T-NOBODY");
-        let inside = since + chrono::Duration::days(1);
+        let inside = since + SignedDuration::from_hours(24);
         verdict_at(&store, &mine, Verdict::Approve, inside);
         verdict_at(&store, &theirs, Verdict::Approve, inside);
         verdict_at(&store, &nobodys, Verdict::Approve, inside);
@@ -9840,7 +9836,7 @@ mod tests {
             &store,
             &nobodys,
             Verdict::Reject,
-            since - chrono::Duration::days(400),
+            since - SignedDuration::from_hours(24 * 400),
         );
         assert_eq!(
             store.verdict_counts("/proj", since, now).expect("counted"),
@@ -9857,7 +9853,7 @@ mod tests {
         let (_dir, store) = store();
         let (since, now) = window();
         let task = filed_in(&store, "/proj", "T-ODD");
-        let inside = since + chrono::Duration::days(1);
+        let inside = since + SignedDuration::from_hours(24);
         let untimed = verdict_at(&store, &task, Verdict::Approve, inside);
         let unworded = verdict_at(&store, &task, Verdict::Approve, inside);
         // A gate's answer word, which is not a verdict.
@@ -9880,7 +9876,7 @@ mod tests {
         let (since, now) = window();
         let deleted = filed_in(&store, "/proj", "T-GONE");
         let archived = filed_in(&store, "/proj", "T-KEPT");
-        let inside = since + chrono::Duration::days(1);
+        let inside = since + SignedDuration::from_hours(24);
         verdict_at(&store, &deleted, Verdict::Reject, inside);
         verdict_at(&store, &archived, Verdict::Approve, inside);
         store.delete_task(&deleted.id).expect("deleted");
@@ -9894,7 +9890,7 @@ mod tests {
         let (_dir, store) = store();
         let (since, now) = window();
         let task = filed_in(&store, "/proj", "T-WAIT");
-        let asked = since + chrono::Duration::days(1);
+        let asked = since + SignedDuration::from_hours(24);
         for wait in [60_000, 120_000, 202_000, 240_000] {
             gate_at(&store, Some(&task), None, asked, Some(asked + ms(wait)));
         }
@@ -9919,7 +9915,7 @@ mod tests {
         let (_dir, store) = store();
         let (since, now) = window();
         let task = filed_in(&store, "/proj", "T-HALF");
-        let asked = since + chrono::Duration::days(1);
+        let asked = since + SignedDuration::from_hours(24);
         gate_at(&store, Some(&task), None, asked, Some(asked + ms(1_000)));
         gate_at(&store, Some(&task), None, asked, Some(asked + ms(1_001)));
         let waits = store.gate_waits("/proj", since, now).expect("counted");
@@ -10008,7 +10004,7 @@ mod tests {
         let (_dir, store) = store();
         let (since, now) = window();
         let task = filed_in(&store, "/proj", "T-BACK");
-        let asked = since + chrono::Duration::days(1);
+        let asked = since + SignedDuration::from_hours(24);
         gate_at(&store, Some(&task), None, asked, Some(asked - ms(1_000)));
         // Under a millisecond before: negative, and not rounded to a zero-length wait.
         gate_at(
@@ -10016,7 +10012,7 @@ mod tests {
             Some(&task),
             None,
             asked,
-            Some(asked - chrono::Duration::microseconds(500)),
+            Some(asked - SignedDuration::from_micros(500)),
         );
         gate_at(&store, Some(&task), None, asked, Some(asked + ms(2_000)));
         let waits = store.gate_waits("/proj", since, now).expect("counted");
@@ -10056,7 +10052,7 @@ mod tests {
             Some(&task),
             None,
             now - ms(5),
-            Some(now + chrono::Duration::hours(1)),
+            Some(now + SignedDuration::from_hours(1)),
         );
         let waits = store.gate_waits("/proj", since, now).expect("counted");
         assert_eq!(
@@ -10091,8 +10087,8 @@ mod tests {
             &store,
             Some(&task),
             None,
-            since - chrono::Duration::hours(1),
-            Some(since + chrono::Duration::hours(1)),
+            since - SignedDuration::from_hours(1),
+            Some(since + SignedDuration::from_hours(1)),
         );
         assert_eq!(
             store.gate_waits("/proj", since, now).expect("counted"),
@@ -10105,7 +10101,7 @@ mod tests {
         let (_dir, store) = store();
         let (since, now) = window();
         let task = filed_in(&store, "/proj", "T-UNTIMED");
-        let inside = since + chrono::Duration::days(1);
+        let inside = since + SignedDuration::from_hours(24);
         let unasked = gate_at(&store, Some(&task), None, inside, None);
         let unanswered = gate_at(&store, Some(&task), None, inside, Some(inside + ms(10)));
         overwrite(&store, "gate_requests", "requested_at", &unasked, "soon");
@@ -10136,7 +10132,7 @@ mod tests {
         let (_dir, store) = store();
         let (since, now) = window();
         let task = filed_in(&store, "/proj", "T-OLD-ODD");
-        let long_ago = since - chrono::Duration::days(90);
+        let long_ago = since - SignedDuration::from_hours(24 * 90);
         let gate = gate_at(&store, Some(&task), None, long_ago, Some(long_ago + ms(1)));
         overwrite(&store, "gate_requests", "answered_at", &gate, "garbage");
         let verdict = verdict_at(&store, &task, Verdict::Approve, long_ago);
@@ -10573,7 +10569,7 @@ mod tests {
 
     fn proposed(store: &Store, text: &str) -> MemoryNote {
         store
-            .propose_note("/proj", "claude-code", text, Utc::now())
+            .propose_note("/proj", "claude-code", text, tervin_core::now())
             .expect("a proposal")
     }
 
@@ -10604,7 +10600,7 @@ mod tests {
             reason: "Not true any more.".into(),
         };
         let decide = |id: &str, decision: &NoteDecision| {
-            store.decide_note("/proj", id, decision, "person", Utc::now())
+            store.decide_note("/proj", id, decision, "person", tervin_core::now())
         };
         let note = proposed(&store, "Run the tests with one worker.");
         assert_eq!(note.state, NoteState::Proposed);
@@ -10626,7 +10622,13 @@ mod tests {
         let other = proposed(&store, "Another.");
         assert!(
             store
-                .decide_note("/elsewhere", &other.id, &refuse, "person", Utc::now())
+                .decide_note(
+                    "/elsewhere",
+                    &other.id,
+                    &refuse,
+                    "person",
+                    tervin_core::now()
+                )
                 .is_err(),
             "one project's person decided another project's note"
         );
@@ -10653,7 +10655,7 @@ mod tests {
             "a\u{e0041}b",
             &"x".repeat(crate::MAX_NOTE_BYTES + 1),
         ] {
-            let refused = store.propose_note("/proj", "mcp", text, Utc::now());
+            let refused = store.propose_note("/proj", "mcp", text, tervin_core::now());
             assert!(matches!(refused, Err(WorkError::Invalid(_))), "{text:?}");
         }
         assert_eq!(store.notes("/proj").expect("the notes"), vec![]);
@@ -10670,7 +10672,7 @@ mod tests {
             proposed(&store, &format!("note {n}"));
         }
         let refused = store
-            .propose_note("/proj", "mcp", "one more", Utc::now())
+            .propose_note("/proj", "mcp", "one more", tervin_core::now())
             .expect_err("a refusal");
         assert!(refused.to_string().starts_with("20 notes"), "{refused}");
         assert_eq!(
@@ -10678,10 +10680,10 @@ mod tests {
             MOST_PROPOSED
         );
         store
-            .propose_note("/elsewhere", "mcp", "another project's", Utc::now())
+            .propose_note("/elsewhere", "mcp", "another project's", tervin_core::now())
             .expect("the count is one project's");
         store
-            .add_note("/proj", "person", "A person's own.", Utc::now())
+            .add_note("/proj", "person", "A person's own.", tervin_core::now())
             .expect("a person is not held to it");
     }
 
@@ -10787,7 +10789,7 @@ mod tests {
             "a column was added to integrations; say here why it cannot hold a secret"
         );
 
-        let at = Utc::now();
+        let at = tervin_core::now();
         let tested = store
             .record_integration_test(
                 "github",
@@ -10814,7 +10816,8 @@ mod tests {
         store
             .save_integration_variable("slack", "HOOK_B")
             .expect("B");
-        let late = store.record_integration_test("slack", Utc::now(), "answered", true, "HOOK_A");
+        let late =
+            store.record_integration_test("slack", tervin_core::now(), "answered", true, "HOOK_A");
         assert!(late.is_err(), "A's answer was stored against B");
         let row = store.integrations().expect("the rows").remove(0);
         assert_eq!(row.variable, "HOOK_B");
@@ -10824,7 +10827,7 @@ mod tests {
     #[test]
     fn a_delivery_row_names_its_channel_host_time_and_outcome() {
         let (_dir, store) = store();
-        let first = Utc::now();
+        let first = tervin_core::now();
         let delivery = |event: &str, at, ok| Delivery {
             id: 0,
             event: event.into(),
@@ -10846,7 +10849,7 @@ mod tests {
         store
             .record_delivery(&delivery(
                 "run_failed",
-                first + chrono::Duration::seconds(1),
+                first + SignedDuration::from_secs(1),
                 false,
             ))
             .expect("two");

@@ -800,7 +800,7 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
             request.once_only = true;
             request.available_scopes = vec![ApprovalScope::Once];
             let expires_at = tervin_core::now()
-                + chrono::Duration::from_std(HOLD_FOR).unwrap_or(chrono::Duration::MAX);
+                + jiff::SignedDuration::try_from(HOLD_FOR).unwrap_or(jiff::SignedDuration::MAX);
             request.holds_until = Some(expires_at);
             let until = tokio::time::Instant::now() + HOLD_FOR;
             held = Some((
@@ -1106,7 +1106,7 @@ fn keep(
             .ok()
             .flatten()
             .unwrap_or(block_engine::Gate::EnforcedAllow);
-        let at = chrono::Local::now().format("%H:%M");
+        let at = jiff::ZonedDateTime::now().strftime("%H:%M");
         let (exited, failed) = match &ended {
             Ended::NotStarted => {
                 if shared.stop.load(Ordering::SeqCst) {
@@ -1824,7 +1824,7 @@ impl Session {
             return;
         }
         self.close();
-        let at = chrono::Local::now().format("%H:%M");
+        let at = jiff::ZonedDateTime::now().strftime("%H:%M");
         self.group = Some(Group {
             sidecar: name.to_string(),
             ended: Some(format!("{name} exited at {at}")),

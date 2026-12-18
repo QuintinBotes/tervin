@@ -201,7 +201,7 @@ impl BlockWatch {
     /// `since` stamped before it too, so no Block of this command can start unexpected.
     pub fn expect(&self, pane_id: &str, command: &str, since: Timestamp) -> u64 {
         let mut inner = self.inner.lock();
-        let horizon = tervin_core::now() - chrono::Duration::seconds(GIVEN_UP_FOR_S);
+        let horizon = tervin_core::now() - jiff::SignedDuration::from_secs(GIVEN_UP_FOR_S);
         inner.expected.retain(|e| !e.given_up || e.since > horizon);
         if inner.expected.len() >= MOST_EXPECTED {
             inner.expected.pop_front();

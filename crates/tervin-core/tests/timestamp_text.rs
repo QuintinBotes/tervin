@@ -6,7 +6,7 @@
 //! `+00:00`, would break every seal on disk and every text comparison in SQL, so these
 //! strings were taken from the chrono build and must not move (#386).
 
-use chrono::SecondsFormat;
+use tervin_core::SecondsFormat;
 use tervin_core::Timestamp;
 
 /// Whole seconds, milliseconds, microseconds (what macOS gives `now`), and nanoseconds.
@@ -85,16 +85,27 @@ fn every_form_tervin_ever_wrote_reads_back_to_the_same_instant() {
     // Rows in the committed SQLite fixtures, and an offset a hand-written file could carry.
     for (stored, secs, nanos) in [
         ("2025-09-04T15:33:30+00:00", 1_757_000_010, 0),
-        ("2026-12-10T16:48:21.924544+00:00", 1_796_921_301, 924_544_000),
+        (
+            "2026-12-10T16:48:21.924544+00:00",
+            1_796_921_301,
+            924_544_000,
+        ),
         ("2026-10-26T15:01:07.500Z", 1_793_026_867, 500_000_000),
         ("2025-09-04T17:33:30+02:00", 1_757_000_010, 0),
     ] {
         let read: Timestamp = serde_json::from_str(&format!("\"{stored}\"")).unwrap();
-        assert_eq!(read, Timestamp::from_timestamp(secs, nanos).unwrap(), "{stored}");
+        assert_eq!(
+            read,
+            Timestamp::from_timestamp(secs, nanos).unwrap(),
+            "{stored}"
+        );
     }
 }
 
 #[test]
 fn the_default_instant_is_the_unix_epoch() {
-    assert_eq!(Timestamp::default().to_rfc3339(), "1970-01-01T00:00:00+00:00");
+    assert_eq!(
+        Timestamp::default().to_rfc3339(),
+        "1970-01-01T00:00:00+00:00"
+    );
 }

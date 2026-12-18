@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tervin_core::binaries::{self, Located};
-use tervin_core::{CapabilityLevel, Isolation, ThreadId};
+use tervin_core::{CapabilityLevel, Isolation, ThreadId, Timestamp};
 
 use crate::runtime::LaunchConfig;
 
@@ -557,7 +557,7 @@ pub struct Probe {
     /// Never `Supported`: a probe reads configuration. [`observe`] is what upgrades it.
     pub container: CapabilityLevel,
     pub gvisor: CapabilityLevel,
-    pub checked_at: chrono::DateTime<chrono::Utc>,
+    pub checked_at: Timestamp,
 }
 
 impl Probe {
@@ -585,7 +585,7 @@ impl Probe {
             dockerfile_label: None,
             container: CapabilityLevel::Unknown,
             gvisor: CapabilityLevel::Unknown,
-            checked_at: chrono::Utc::now(),
+            checked_at: tervin_core::now(),
         };
         probe.container = level(&probe, Isolation::Container);
         probe.gvisor = level(&probe, Isolation::Gvisor);
@@ -1073,7 +1073,7 @@ pub fn probe_with(
 pub struct Observation {
     pub level: CapabilityLevel,
     /// When the check returned, not when anything was drawn.
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    pub observed_at: Timestamp,
     /// What was run.
     pub check: String,
     pub tier: Isolation,
@@ -1117,7 +1117,7 @@ pub fn observe(plan: &Plan, scratch: &Path, deadline: Instant) -> Observation {
     };
     Observation {
         level,
-        observed_at: chrono::Utc::now(),
+        observed_at: tervin_core::now(),
         check: "observe".to_string(),
         tier: plan.tier,
         image_id: plan.image.digest.clone(),
@@ -1390,13 +1390,13 @@ pub struct ContainerRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     pub owner_pid: u32,
-    pub written_at: chrono::DateTime<chrono::Utc>,
+    pub written_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleaned_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub cleaned_at: Option<Timestamp>,
     /// Last, because TOML writes a table after every plain value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientIdentity>,
@@ -1659,14 +1659,15 @@ pub fn sweep(docker: &Docker, deadline: Instant) -> Vec<String> {
             continue;
         };
         // `CreatedAt` reads `2026-11-16 17:05:46 +0100 CET`; the zone name is dropped.
-        let created = chrono::DateTime::parse_from_str(
-            created.rsplit_once(' ').map_or(created, |(at, _)| at),
+        let created = jiff::Timestamp::strptime(
             "%Y-%m-%d %H:%M:%S %z",
-        );
+            created.rsplit_once(' ').map_or(created, |(at, _)| at),
+        )
+        .map(Timestamp::from);
         let owner_gone = match (pid.parse::<u32>(), created) {
             (Ok(pid), Ok(created)) => match read_process(pid) {
                 KernelRead::NoSuchProcess | KernelRead::Zombie => true,
-                KernelRead::Running(p) => chrono::DateTime::from_timestamp(p.start_sec as i64, 0)
+                KernelRead::Running(p) => Timestamp::from_timestamp(p.start_sec as i64, 0)
                     .is_some_and(|started| started > created),
                 KernelRead::Refused(_) => false,
             },
@@ -2768,7 +2769,7 @@ mod tests {
             branch: "task/t-1".into(),
             port: Some(50123),
             owner_pid: std::process::id(),
-            written_at: chrono::Utc::now(),
+            written_at: tervin_core::now(),
             outcome: None,
             error_code: None,
             cleaned_at: None,
@@ -2866,7 +2867,7 @@ mod tests {
     }
 
     impl ContainerRecord {
-        fn clone_with_time(mut self, at: chrono::DateTime<chrono::Utc>) -> Self {
+        fn clone_with_time(mut self, at: Timestamp) -> Self {
             self.written_at = at;
             self
         }

@@ -120,7 +120,7 @@ pub fn in_acting_order(rules: &mut [BoardRule]) {
 pub fn trip_sentence(task_key: &str, at: Timestamp) -> String {
     format!(
         "Turned itself off at {}: it moved {task_key} {RULE_MOVES_PER_CHANGE} times after one change, and its {}th move was not made.",
-        at.with_timezone(&chrono::Local).format("%H:%M"),
+        at.local().strftime("%H:%M"),
         RULE_MOVES_PER_CHANGE + 1
     )
 }
@@ -174,7 +174,7 @@ mod tests {
         };
         let mut rules = vec![
             rule("b", at),
-            rule("c", at - chrono::Duration::seconds(1)),
+            rule("c", at - jiff::SignedDuration::from_secs(1)),
             rule("a", at),
         ];
         in_acting_order(&mut rules);

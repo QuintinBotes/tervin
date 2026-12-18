@@ -964,7 +964,7 @@ pub mod menu_bar {
         pub title: String,
         pub body: String,
         pub folder: Option<String>,
-        pub at: chrono::DateTime<chrono::Local>,
+        pub at: jiff::ZonedDateTime,
     }
 
     /// Remember a program's notification for the menu, replacing that pane's last one.
@@ -989,7 +989,7 @@ pub mod menu_bar {
                 title: clean(title),
                 body: clean(body),
                 folder,
-                at: chrono::Local::now(),
+                at: jiff::ZonedDateTime::now(),
             },
         );
     }
@@ -1127,7 +1127,7 @@ pub mod menu_bar {
         };
         let mut parts = vec![said];
         parts.extend(notice.folder.clone());
-        parts.push(notice.at.format("%H:%M").to_string());
+        parts.push(notice.at.strftime("%H:%M").to_string());
         parts.join(" · ")
     }
 

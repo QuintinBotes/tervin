@@ -610,7 +610,7 @@ impl AcpRuntime {
                 requested: Some(PROTOCOL_VERSION.to_string()),
                 negotiated: Some(PROTOCOL_VERSION.to_string()),
                 first_answer_at: None,
-                last_session_at: chrono::Utc::now(),
+                last_session_at: tervin_core::now(),
             });
 
             let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
@@ -2344,7 +2344,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     // agent's path; an answer that could not be written is not one. The first is kept.
     if written {
         if let Some(seen) = conn.shared.metadata.lock().protocol.as_mut() {
-            seen.first_answer_at.get_or_insert_with(chrono::Utc::now);
+            seen.first_answer_at.get_or_insert_with(tervin_core::now);
         }
     }
 }
@@ -3367,7 +3367,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 let output = output.lock();
                 (output.text.clone(), output.truncated)
             };
-            let duration = (tervin_core::now() - started).num_milliseconds().max(0) as u64;
+            let duration = (tervin_core::now() - started).as_millis().max(0) as u64;
             let events = shared.normalizer.lock().command_finished(
                 &display,
                 &block,

@@ -130,11 +130,11 @@ pub fn rows(
         } else if let Some(&(answer, id)) = test_keys.iter().find_map(|key| observed.get(key)) {
             let mut sub = format!("per warden ingest {id}");
             if let Some(at) = answer.at {
-                sub.push_str(&format!(" on {}", at.date_naive()));
+                sub.push_str(&format!(" on {}", at.as_jiff().strftime("%Y-%m-%d")));
             }
             (answer.word.as_str(), sub)
         } else if let Some(at) = latest.filter(|_| all_met) {
-            let date = at.date_naive();
+            let date = at.as_jiff().strftime("%Y-%m-%d");
             (
                 MET,
                 format!("met {date}, recorded through `task_criteria_set`"),
@@ -158,7 +158,6 @@ pub fn rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use tervin_core::TaskId;
 
     fn req(id: Option<&str>, text: &str) -> Requirement {
@@ -178,11 +177,11 @@ mod tests {
         }
     }
 
-    fn day(d: u32) -> Timestamp {
-        chrono::Utc
-            .with_ymd_and_hms(2026, 12, d, 9, 0, 0)
-            .single()
+    fn day(d: i8) -> Timestamp {
+        jiff::tz::Offset::UTC
+            .to_timestamp(jiff::civil::date(2026, 12, d).at(9, 0, 0, 0))
             .expect("a date")
+            .into()
     }
 
     fn task(key: &str, spec_criterion: &str, met: Option<Timestamp>) -> (String, Criterion) {

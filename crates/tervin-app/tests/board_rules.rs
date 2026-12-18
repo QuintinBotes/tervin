@@ -22,7 +22,7 @@ fn draft(value: serde_json::Value) -> BoardRuleDraft {
 }
 
 fn save(board: &Store, project: &str, value: serde_json::Value) -> BoardRule {
-    save_board_rule(board, project, &draft(value), chrono::Utc::now()).unwrap()
+    save_board_rule(board, project, &draft(value), tervin_core::now()).unwrap()
 }
 
 /// Two rules moving a card back and forth, and a person's move that trips the first.
@@ -84,7 +84,7 @@ fn the_project_is_the_hosts_and_an_id_from_another_project_is_refused() {
         &draft(
             json!({"id": rule.id, "whenStatus": "ready", "moveTo": "backlog", "enabled": false}),
         ),
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap_err();
     assert_eq!(refused.code, "no_such_rule", "{}", refused.message);
@@ -125,7 +125,7 @@ fn a_stale_editor_cannot_turn_a_tripped_rule_back_on() {
         &board,
         A,
         &draft(json!({"id": rule.id, "whenStatus": "ready", "moveTo": "ready_for_agent", "enabled": true})),
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap_err();
     assert_eq!(refused.code, "board_rule_refused");
@@ -166,7 +166,7 @@ fn a_rule_targeting_in_progress_is_refused_at_save() {
         &board,
         A,
         &draft(json!({"whenStatus": "ready", "moveTo": "in_progress", "enabled": true})),
-        chrono::Utc::now(),
+        tervin_core::now(),
     )
     .unwrap_err();
     assert_eq!(refused.code, "board_rule_refused");

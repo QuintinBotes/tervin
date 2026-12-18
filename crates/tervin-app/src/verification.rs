@@ -151,7 +151,7 @@ pub fn approve_and_run(
         let gate = permit(&command).map_err(|e| e.message)?;
         let mut child = program.command();
         child.args(["verification", verb, &current.id]);
-        let started_at = chrono::Utc::now();
+        let started_at = tervin_core::now();
         let (outcome, code, out, stopped) =
             match binaries::run_bounded(&mut child, within, MAX_OUTPUT) {
                 Ok((status, out)) if status.success() => (Outcome::Ok, status.code(), out, None),
@@ -191,7 +191,7 @@ pub fn approve_and_run(
             worktree: None,
             branch: None,
             started_at,
-            ended_at: chrono::Utc::now(),
+            ended_at: tervin_core::now(),
             exit_code: code,
             outcome,
             gate,

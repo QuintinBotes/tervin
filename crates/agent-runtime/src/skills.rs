@@ -1206,7 +1206,7 @@ mod tests {
                 "{row:?} cites nothing"
             );
             assert!(
-                chrono::NaiveDate::parse_from_str(row.read, "%Y-%m-%d").is_ok(),
+                jiff::civil::Date::strptime("%Y-%m-%d", row.read).is_ok(),
                 "{row:?} has no date"
             );
         }

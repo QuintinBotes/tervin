@@ -186,7 +186,7 @@ pub struct UnknotFinding {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UnknotDiagnosis {
     pub map: UnknotMap,
-    pub ran_at: chrono::DateTime<chrono::Utc>,
+    pub ran_at: tervin_core::Timestamp,
     pub findings: Vec<UnknotFinding>,
 }
 
@@ -831,7 +831,7 @@ pub fn diagnose(root: &Path) -> Result<UnknotDiagnosis> {
         .collect();
     Ok(UnknotDiagnosis {
         map,
-        ran_at: chrono::Utc::now(),
+        ran_at: tervin_core::now(),
         findings,
     })
 }
@@ -1109,7 +1109,7 @@ pub fn bundle(root: &Path, ledger: &block_engine::Store, slice: &str) -> Result<
                 && sealed.run.repo_root.as_deref() == Some(root_text.as_str())
         });
     if !seen {
-        let now = chrono::Utc::now();
+        let now = tervin_core::now();
         let passed = !read.obligations.is_empty()
             && read
                 .obligations

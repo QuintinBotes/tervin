@@ -783,7 +783,7 @@ async fn the_time_on_a_result_is_when_the_reply_arrived() {
         Duration::from_millis(400),
     )
     .await;
-    let sent = chrono::Utc::now();
+    let sent = tervin_core::now();
     let result = providers::test_with(
         provider(ProviderId::OpenAi),
         TestAction::Request,
@@ -794,11 +794,9 @@ async fn the_time_on_a_result_is_when_the_reply_arrived() {
     )
     .await
     .unwrap();
-    let arrived = chrono::DateTime::parse_from_rfc3339(&result.checked_at)
-        .expect("RFC 3339")
-        .with_timezone(&chrono::Utc);
+    let arrived = tervin_core::Timestamp::parse_rfc3339(&result.checked_at).expect("RFC 3339");
     assert!(
-        arrived - sent >= chrono::Duration::milliseconds(400),
+        arrived - sent >= jiff::SignedDuration::from_millis(400),
         "{} is not after the reply",
         result.checked_at
     );

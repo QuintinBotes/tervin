@@ -32,6 +32,7 @@ pub mod platform;
 pub mod risk;
 pub mod task;
 pub mod thread;
+mod time;
 pub mod work;
 
 pub use capability::{Capabilities, CapabilityLevel, Tier};
@@ -49,9 +50,7 @@ pub use work::{
     SpecCriterion, SpecId, SpecStatus, TaskId, ThreadRole, ToolKind, Verdict,
 };
 
-/// Wall-clock instant used across every module, so timeline ordering is
-/// comparable between terminal, git, and agent sources.
-pub type Timestamp = chrono::DateTime<chrono::Utc>;
+pub use time::{local_rfc3339, SecondsFormat, Timestamp};
 
 /// The environment variable that tells a shell on a remote host it is inside a
 /// Tervin pane.
@@ -75,5 +74,5 @@ pub type Timestamp = chrono::DateTime<chrono::Utc>;
 pub const SSH_INTEGRATION_MARKER: &str = "LC_TERVIN";
 
 pub fn now() -> Timestamp {
-    chrono::Utc::now()
+    Timestamp::now()
 }

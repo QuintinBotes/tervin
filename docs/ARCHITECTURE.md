@@ -76,6 +76,13 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
+`tervin-core/src/time.rs` is the one `Timestamp` every crate uses, and it owns the text a time is
+written as. The ledger's seal hashes that text and SQLite compares it, so when the clock library
+moved from chrono to jiff (#386) the bytes could not: jiff trims fractional seconds to the fewest
+digits (`.12`) where chrono wrote three, six or nine (`.120`), and the newtype prints chrono's form
+rather than jiff's. `tests/timestamp_text.rs` pins each form against strings taken from the chrono
+build.
+
 ## Connectors reach outside only from a press, and say what they observed
 
 `crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
