@@ -368,15 +368,19 @@ const OUTBOUND: &[Site] = &[
         path: "crates/tervin-app/src/remote.rs",
         constructs: &["locate(\"ssh\")", "host_command("],
         reaches: "the host named by the alias the person picked in the launch modal, from \
-                  their own `~/.ssh/config`, once per press of Launch (spec 045), through \
-                  `tmux_control::host_command`. Never at startup, on a preview or on a timer. \
+                  their own `~/.ssh/config`, once per press of Launch, Reconnect or an \
+                  approval of that Task (spec 045), through `tmux_control::host_command`. \
+                  Never at startup, on a preview, on a card being drawn or on a timer. \
                   `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
                   no connection, for the host key `ssh-keygen -F` then reads from this \
                   machine's known-hosts files.",
-        carries: "the command line `'sh' '-s'` and, on standard input, the script the \
-                  preview showed byte for byte: the repository path, commit, branch, \
-                  worktree path and tmux session name, the agent's command line, and the \
-                  Task's prompt. No key, no environment variable, no file from this machine.",
+        carries: "at Launch, the command line `'sh' '-s'` and, on standard input, the \
+                  script the preview showed byte for byte: the repository path, commit, \
+                  branch, worktree path and tmux session name, the agent's command line, and \
+                  the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode \
+                  attach `tmux_control.rs` describes. After an approval, `git status \
+                  --porcelain` and `git worktree remove` (never `--force`) on that worktree. \
+                  No key, no environment variable, no file from this machine.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
@@ -468,12 +472,17 @@ const OUTBOUND: &[Site] = &[
                   fetch --all`, when the user launches a Task. `fetch_if_remote` has one \
                   caller, `attempt_launch` in `tervin-app/src/work.rs`; the launch preview \
                   does not call it, and `a_launch_preview_runs_no_fetch` holds that. A \
-                  repository with no remote is asked nothing.",
+                  repository with no remote is asked nothing. `fetch_from_host` reaches the \
+                  host behind one alias from the person's ssh config, as \
+                  `ssh://<alias><worktree>`, when they press Fetch branch on a Task that ran \
+                  there (spec 045); `remote.rs` is its one caller.",
         carries: "what git's fetch protocol sends: the refs and object names this clone \
                   already has, to the remotes it was cloned from or the user added, with \
                   whatever credentials git's own helpers supply. Nothing is pushed, and \
                   nothing of Tervin's is added: no scrollback, no file contents, no \
-                  environment beyond what the `git` process inherits.",
+                  environment beyond what the `git` process inherits. From a host, one \
+                  branch into `FETCH_HEAD`, with git's environment cleared to the six names \
+                  ssh needs.",
     },
     Site {
         path: "crates/rules-engine/src/classify.rs",

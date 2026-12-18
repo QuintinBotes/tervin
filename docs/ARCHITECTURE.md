@@ -1919,6 +1919,14 @@ Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockB
 stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
 the Task's `last_seen_at` if the run was heard live.
 
+Fetch branch is offered only once this process heard the run end or its session missing.
+`remote::fetch` runs `GitService::fetch_from_host`, a `git fetch ssh://<alias><worktree>` of the
+Task's one branch with git's environment cleared to the six names `ssh` needs, and adds the
+fetched commit as a local worktree, so Review reads it like any other change set. After an approve
+lands the merge, `remote::remove_after_merge` names any uncommitted file `git status --porcelain`
+lists on the host and leaves the worktree; a clean one goes with `git worktree remove`, never
+`--force`.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

@@ -2821,6 +2821,11 @@ pub async fn decide_verdict(
         if let Some(merged) = merged {
             cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
         }
+        // A run on a host leaves its worktree there until the merge has landed here (spec 045).
+        if verdict == Verdict::Approve && board.remote_run(&expected.id).map_err(|e| CommandError::new("board_unreadable", e))?.is_some() {
+            crate::remote::remove_after_merge(&board, &expected.id, &crate::remote::Ssh::default())
+                .map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {}", e.message)))?;
+        }
         Ok(result)
     }).await;
     forget_removed_checkout(&host, &task);
@@ -8014,6 +8019,50 @@ pub async fn isolation_defaults_save(
 ) -> Result<crate::isolation_defaults::ProjectIsolation> {
     let state = state.inner().clone();
     blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
+}
+
+/// Fetch a run's branch from its host into a worktree here (spec 045, `remote.rs`), and list
+/// that worktree as Review lists a local launch's.
+#[tauri::command]
+pub async fn remote_fetch(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    task_id: String,
+) -> Result<Task> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let root = state.project_root();
+        let task = task_row(
+            &state.work,
+            &project_key(&root),
+            &tervin_core::TaskId::from_external(&task_id),
+        )?;
+        let fetched = crate::remote::fetch(
+            &state.work,
+            &state.git,
+            &root,
+            &tervin_core::paths::worktrees_dir(),
+            &task.id,
+            &crate::remote::Ssh::default(),
+        )?;
+        if let (Some(thread), Some(path), Some(branch), Some(repo)) = (
+            &fetched.thread_id,
+            &fetched.worktree,
+            &fetched.branch,
+            state.git.repo_root(&root),
+        ) {
+            state.worktrees.write().insert(
+                thread.clone(),
+                crate::state::ThreadWorktree {
+                    path: PathBuf::from(path),
+                    cwd: PathBuf::from(path),
+                    repo,
+                    branch: branch.clone(),
+                },
+            );
+        }
+        Ok(fetched)
+    })
+    .await
 }
 
 /// Reconnect one card's run on its host (spec 045, `remote.rs`), and draw its session as

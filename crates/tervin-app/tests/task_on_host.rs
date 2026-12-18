@@ -956,3 +956,87 @@ fn a_remote_worktree_deleted_by_hand_is_reported_missing_and_not_recreated() {
     );
     assert!(!Path::new(&run.worktree).exists(), "recreated");
 }
+
+// ------------------------------------------------ US4: the work comes back as a branch
+
+/// The agent's work on the host: one committed file in its worktree, then `quit`.
+fn work_and_end(host: &Host, run: &tervin_work::RemoteRun) -> String {
+    let tree = Path::new(&run.worktree);
+    std::fs::write(tree.join("made-on-host.txt"), "from the host\n").unwrap();
+    host.git_in(tree, &["add", "made-on-host.txt"]);
+    host.git_in(tree, &["-c", "user.name=Agent", "-c", "user.email=agent@example.invalid", "commit", "-q", "-m", "work on the host"]);
+    host.tmux(&["send-keys", "-t", &format!("={}:", run.session), "quit", "Enter"]);
+    wait_for("tmux to record the pane dead", || {
+        let out = host.tmux(&["list-panes", "-t", &format!("={}:", run.session), "-F", "#{pane_dead}"]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    host.git_in(tree, &["rev-parse", "HEAD"])
+}
+
+fn fetch(host: &Host, board: &Board, trees: &Path) -> Result<tervin_work::Task, String> {
+    remote::fetch(&board.board, &git_service::GitService::new(), &host.local, trees, &board.task, &host.conn())
+        .map_err(|e| e.message)
+}
+
+#[test]
+fn a_finished_remote_run_is_fetched_as_a_branch_and_reviewed_like_a_local_one() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let made = work_and_end(&host, &run);
+    let trees = tempfile::tempdir().unwrap();
+    // Not before tmux has said the run ended.
+    let refused = fetch(&host, &board, trees.path()).unwrap_err();
+    assert!(refused.contains("Reconnect"), "{refused}");
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    let task = fetch(&host, &board, trees.path()).unwrap();
+    let branch = task.branch.clone().unwrap();
+    // Here: the branch at the host's commit, in a worktree of its own, as a local launch leaves it.
+    assert_eq!(host.git_in(&host.local, &["rev-parse", &format!("refs/heads/{branch}")]), made);
+    let checkout = PathBuf::from(task.worktree.clone().unwrap());
+    assert!(checkout.starts_with(trees.path().canonicalize().unwrap()), "{checkout:?}");
+    assert_eq!(host.git_in(&checkout, &["rev-parse", "--abbrev-ref", "HEAD"]), branch);
+    let listed = git_service::GitService::new().worktrees(&host.local).unwrap();
+    assert!(listed.iter().any(|w| Path::new(&w.path) == checkout && w.branch.as_deref() == Some(&branch)), "{listed:?}");
+    let changed = host.git_in(&host.local, &["diff", "--name-only", &format!("main...{branch}")]);
+    assert_eq!(changed, "made-on-host.txt");
+}
+
+#[test]
+fn an_approve_removes_the_remote_worktree_only_after_the_merge_landed_and_never_with_force() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    // Before the merge landed: In review, not Done.
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn()).unwrap_err().message;
+    assert!(refused.contains("merge"), "{refused}");
+    assert!(Path::new(&run.worktree).exists());
+    // The approval recorded and the Task Done, as `task_verdict` leaves it after the squash.
+    approve(&board);
+    remote::remove_after_merge(&board.board, &board.task, &host.conn()).unwrap();
+    assert!(!Path::new(&run.worktree).exists());
+}
+
+#[test]
+fn uncommitted_work_on_the_host_is_named_and_left_there() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    std::fs::write(Path::new(&run.worktree).join("not-committed.txt"), "left\n").unwrap();
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    approve(&board);
+    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn()).unwrap_err().message;
+    assert!(refused.contains("not-committed.txt"), "{refused}");
+    assert!(refused.contains(&run.alias), "{refused}");
+    assert!(Path::new(&run.worktree).join("not-committed.txt").exists(), "removed with force");
+}
+
+/// The approval as `task_verdict` records it, the squash's place taken by nothing.
+fn approve(board: &Board) {
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    board
+        .board
+        .decide_verdict(&task, None, tervin_core::Verdict::Approve, None, false, chrono::Utc::now(), |_| Ok(()))
+        .unwrap();
+}

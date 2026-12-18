@@ -1386,6 +1386,39 @@ impl GitService {
             })
     }
 
+    /// Fetch one branch of a repository on a host the person's own `ssh` reaches, and
+    /// answer the commit it named. `git fetch ssh://<alias><path> refs/heads/<branch>` into
+    /// `FETCH_HEAD` only: no ref of this repository moves, nothing is forced, and the alias
+    /// is resolved by the person's ssh config. `env` is the whole environment `git` and its
+    /// `ssh` get, so a caller decides what a `SendEnv` could carry.
+    pub fn fetch_from_host(
+        &self,
+        root: &Path,
+        alias: &str,
+        path: &str,
+        branch: &str,
+        env: &[(std::ffi::OsString, std::ffi::OsString)],
+    ) -> Result<String> {
+        let url = format!("ssh://{alias}{path}");
+        let source = format!("refs/heads/{branch}");
+        let args = ["fetch", "--no-tags", &url, &source];
+        let output = git(root)
+            .env_clear()
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(args)
+            .output()
+            .map_err(|e| spawn_failed(root, e))?;
+        if !output.status.success() {
+            return Err(GitError::CommandFailed {
+                args: args.iter().map(|s| s.to_string()).collect(),
+                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                stdout: String::new(),
+            });
+        }
+        self.resolve_commit(root, "FETCH_HEAD")
+    }
+
     /// Fetch configured remotes, or explain that the repository has none.
     ///
     /// `--all` honours git's fetch configuration, including remote skip settings;

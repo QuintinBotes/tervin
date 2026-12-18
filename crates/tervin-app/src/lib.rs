@@ -1494,6 +1494,7 @@ pub fn run() -> anyhow::Result<()> {
             work::launch_preview,
             work::task_launch,
             work::remote_reconnect,
+            work::remote_fetch,
             work::isolation_probe,
             work::isolation_defaults_save,
             work::project_gates_list,

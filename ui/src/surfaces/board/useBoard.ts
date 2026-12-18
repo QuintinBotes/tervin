@@ -120,6 +120,8 @@ export interface BoardCardView {
     lines: string[];
     /** Reconnect to its host: one press, one host. */
     reconnect: () => void;
+    /** Fetch its branch, offered only once tmux said the run ended or its session is gone. */
+    fetch: (() => void) | null;
   } | null;
   /**
    * What this card shares with another, one sentence each: files another live checkout also
@@ -664,6 +666,16 @@ export function useBoard(): BoardView {
     if (sameProject()) await read();
   }
 
+  async function fetchCard(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      await api.remoteFetch(id);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
   const launchCard: BoardView["launchCard"] = (id, source) => {
     if (!stillThisProject()) return;
     if (cards.find((entry) => entry.task.id === id)?.task.status === "in_review") {
@@ -975,6 +987,7 @@ export function useBoard(): BoardView {
       remote: entry.remote ? {
         lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach],
         reconnect: () => void reconnectCard(task.id),
+        fetch: entry.remote.heard === "ended" || entry.remote.heard === "missing" ? () => void fetchCard(task.id) : null,
       } : null,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),

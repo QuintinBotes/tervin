@@ -7011,6 +7011,12 @@ export interface RemoteReconnected {
   attached: TmuxCcAttached | null;
 }
 
+/**
+ * Fetch a run's branch from its host into a worktree here, once tmux listed it as ended or
+ * its session as gone: review, diff and verdict then read it as a local launch's (spec 045).
+ */
+export const remoteFetch = (taskId: string) => invoke<Task>("remote_fetch", { taskId });
+
 /** Reconnect one card's run on its host: one press, one host (spec 045). */
 export const remoteReconnect = (taskId: string, cols: number, rows: number) =>
   invoke<RemoteReconnected>("remote_reconnect", { taskId, cols, rows });

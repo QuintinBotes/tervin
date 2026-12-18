@@ -1655,4 +1655,22 @@ describe("a Task on a host (spec 045)", () => {
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
     expect(asked.mock.calls[0]![0]).toBe("a");
   });
+
+  it("a_missing_session_offers_the_branch_for_fetching", async () => {
+    const fetched = vi.spyOn(api, "remoteFetch").mockResolvedValue(onHost("m", "x").task);
+    await open([onHost("m", "the session is no longer on build-box; no exit was observed", "missing")]);
+    fireEvent.click(within(screen.getByTestId("board-card-m")).getByRole("button", { name: "Fetch branch" }));
+    await waitFor(() => expect(fetched).toHaveBeenCalledExactlyOnceWith("m"));
+  });
+
+  it("fetch_is_offered_only_for_a_run_tmux_listed_as_ended_or_a_missing_session", async () => {
+    await open([
+      onHost("e", "ended on build-box with status 0, as tmux recorded it", "ended"),
+      onHost("m", "the session is no longer on build-box; no exit was observed", "missing"),
+      onHost("l", "live on build-box", "live"),
+      onHost("u", "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected"),
+    ]);
+    const offered = (id: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("button", { name: "Fetch branch" }) !== null;
+    expect([offered("e"), offered("m"), offered("l"), offered("u")]).toEqual([true, true, false, false]);
+  });
 });

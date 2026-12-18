@@ -214,6 +214,11 @@ function BoardCard({
               <Button variant="outline" size="sm" onClick={card.remote.reconnect}>
                 Reconnect
               </Button>
+              {card.remote.fetch && (
+                <Button variant="outline" size="sm" onClick={card.remote.fetch}>
+                  Fetch branch
+                </Button>
+              )}
             </div>
           </div>
         )}

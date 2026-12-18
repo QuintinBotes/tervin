@@ -131,6 +131,144 @@ pub fn card(board: &Board, task: &Task) -> Result<Option<RemoteCard>> {
     }))
 }
 
+/// Fetch a run's branch from its host into this repository, in a worktree of its own, so
+/// review, diff and verdict proceed as they do for a local launch (US4). Only once tmux on
+/// this process's last connection listed the run as ended or its session as gone: a live
+/// run is still writing. Through the person's own `ssh`, with the environment cleared as
+/// for every other connection to a host. Blocking.
+pub fn fetch(
+    board: &Board,
+    git: &git_service::GitService,
+    root: &Path,
+    worktrees: &Path,
+    task: &tervin_core::TaskId,
+    ssh: &Ssh,
+) -> Result<Task> {
+    let run = board
+        .remote_run(task)?
+        .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
+    let alias = &run.alias;
+    let heard = HEARD.lock().get(task).map(|r| r.heard);
+    if !matches!(heard, Some(Heard::Ended | Heard::Missing)) {
+        return Err(CommandError::new(
+            "fetch_unheard",
+            format!(
+                "Fetch once tmux on {alias} has listed this run as ended or its session as gone; \
+                 press Reconnect to ask it."
+            ),
+        ));
+    }
+    let current = board
+        .task(task)?
+        .ok_or_else(|| CommandError::new("task_not_found", "The Task is gone."))?;
+    if let Some(local) = current.worktree.as_deref().filter(|w| !w.is_empty()) {
+        return Err(CommandError::new(
+            "fetched",
+            format!("This run's branch was already fetched to {local}."),
+        ));
+    }
+    let branch = current
+        .branch
+        .clone()
+        .ok_or_else(|| CommandError::new("no_branch", "This Task records no branch."))?;
+    // The path crosses as git's own upload-pack argument, read by the host's login shell.
+    session_manager::tmux_control::host_argv(alias, None, &[std::ffi::OsStr::new(&run.worktree)])
+        .map_err(|e| CommandError::new("host_refused", e))?;
+    let repo = git.repo_root(root).ok_or_else(|| {
+        CommandError::new("not_a_repository", "This project has no Git repository.")
+    })?;
+    let mut env = ssh_env(std::env::vars_os());
+    if let Some(config) = &ssh.config {
+        env.push((
+            "GIT_SSH_COMMAND".into(),
+            format!("ssh -F '{}'", config.display()).into(),
+        ));
+    }
+    let sha = git
+        .fetch_from_host(&repo, alias, &run.worktree, &branch, &env)
+        .map_err(|e| {
+            CommandError::new(
+                "host_fetch",
+                format!("The branch {branch} could not be fetched from {alias}: {e}"),
+            )
+        })?;
+    let thread = current
+        .thread_id
+        .clone()
+        .ok_or_else(|| CommandError::new("no_claim", "This Task holds no launch claim."))?;
+    let checkout = git
+        .add_worktree_from(&repo, &worktrees.join(thread.as_str()), &branch, &sha)
+        .map_err(|e| CommandError::new("git", e))?;
+    let mut updated = current;
+    updated.worktree = Some(checkout.path.clone());
+    updated.updated_at = chrono::Utc::now();
+    board.update_task(&updated)?;
+    Ok(board.task(task)?.unwrap_or(updated))
+}
+
+/// Remove a run's worktree on its host once its merge has landed here: the Task is Done,
+/// which only an approval that squashed it makes it. `git worktree remove` without
+/// `--force`, after naming any uncommitted work, which stays on the host. Blocking.
+pub fn remove_after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) -> Result<()> {
+    let run = board
+        .remote_run(task)?
+        .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
+    let alias = &run.alias;
+    let current = board
+        .task(task)?
+        .ok_or_else(|| CommandError::new("task_not_found", "The Task is gone."))?;
+    if current.status != tervin_work::status::TaskStatus::Done {
+        return Err(CommandError::new(
+            "not_merged",
+            format!(
+                "The worktree on {alias} is removed only after the merge has landed here; \
+                 this Task is not Done."
+            ),
+        ));
+    }
+    let ask = |words: &[&str]| -> Result<std::process::Output> {
+        ssh.command(alias, words)?
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| CommandError::new("host_unreached", e))
+    };
+    let status = ask(&["git", "-C", &run.worktree, "status", "--porcelain"])?;
+    if !status.status.success() {
+        return Err(CommandError::new(
+            "host_unreached",
+            format!(
+                "git on {alias} could not read {}: {}",
+                run.worktree,
+                String::from_utf8_lossy(&status.stderr).trim()
+            ),
+        ));
+    }
+    let dirty = String::from_utf8_lossy(&status.stdout).trim().to_string();
+    if !dirty.is_empty() {
+        let files: Vec<&str> = dirty.lines().map(|l| l.get(3..).unwrap_or(l)).collect();
+        return Err(CommandError::new(
+            "host_uncommitted",
+            format!(
+                "Uncommitted work on {alias} in {} is not in the merge and is left there: {}.",
+                run.worktree,
+                files.join(", ")
+            ),
+        ));
+    }
+    let removed = ask(&["git", "-C", &run.repo, "worktree", "remove", &run.worktree])?;
+    if !removed.status.success() {
+        return Err(CommandError::new(
+            "host_worktree",
+            format!(
+                "The worktree {} on {alias} was left there: {}",
+                run.worktree,
+                String::from_utf8_lossy(&removed.stderr).trim()
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// What a press of Reconnect found.
 #[derive(Debug, Clone, Serialize)]
 pub struct Reconnected {
