@@ -22,7 +22,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 1: Setup
 
-- [ ] T001 Fixtures, no behaviour: a new `crates/tervin-app/tests/task_on_host.rs` with a helper that stands up `session_manager::sshd_fixture`, writes an `ssh_config` stanza for it under a temporary `HOME`, creates a bare repository and a clone at a known path reachable through the fixture, and returns early naming the absent binary when `tmux`, `sshd` or `git` is not found through `tervin_core::binaries`. Compiles with zero tests.
+- [x] T001 **Built 2026-12-18 as `Host::start`; the config in the temporary `HOME` is an `Include` of the fixture's stanza.** Fixtures, no behaviour: a new `crates/tervin-app/tests/task_on_host.rs` with a helper that stands up `session_manager::sshd_fixture`, writes an `ssh_config` stanza for it under a temporary `HOME`, creates a bare repository and a clone at a known path reachable through the fixture, and returns early naming the absent binary when `tmux`, `sshd` or `git` is not found through `tervin_core::binaries`. Compiles with zero tests.
 
 ## Phase 2: Foundational
 
