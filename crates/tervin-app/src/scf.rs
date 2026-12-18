@@ -1,0 +1,1523 @@
+//! Swarm Code Factory, connected (spec 042): its board, specs, approvals and one run read
+//! through the person's own `scf-cli` (or `forge-cli`), and one run's event stream followed
+//! into a read-only Thread.
+//!
+//! **Everything here is SCF's, drawn as SCF's.** A row read is never a Task, an event followed
+//! is never one of Tervin's gates, and nothing here answers, starts or steers anything in SCF.
+//! SCF's `enforceable: true` means *SCF's* gate decided; Tervin's word means a Rules denial
+//! stops it, so SCF's flag is kept in the raw payload and every event Tervin stores is worded
+//! "gated by SCF" or "observed by SCF", never as Tervin's decision.
+//!
+//! **The token is a variable's name.** Tervin stores the server URL and that name (two `kv`
+//! keys) and reads the value at use: for one spawn, handed to the child as that one variable,
+//! or for one follow, as a bearer header. It is in no argument, row, Ledger entry, IPC payload,
+//! log or error text; every text a child or a server sent back has it taken out before it is
+//! shown.
+//!
+//! **Nothing runs until a person presses.** Each read and each follow is one Ledger Run,
+//! `Actor::Human` and `ungated`: the press is the consent.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use block_engine::run::{Actor, Gate, Outcome, Run};
+use serde::Serialize;
+use serde_json::Value;
+use tervin_connect::Variable;
+use tervin_core::binaries::{Located, LoginVar};
+use tervin_core::events::{DecisionAuthority, EventPayload, RawRef};
+use tervin_core::thread::{AgentIdentity, Thread};
+use tervin_core::{RunId, TervinEvent, ThreadId, ThreadState, Tier};
+use tokio::io::AsyncReadExt;
+use tokio::sync::Notify;
+
+/// The one envelope id Tervin reads. SCF has not renamed it (`cli_remote.py`'s `SCHEMA`); a
+/// new id is added beside this one with its fixture when SCF ships it, never guessed.
+pub const SCHEMA: &str = "forge.cli/v1";
+
+/// The most of one envelope read. SCF's board defaults to 100 rows; at a guessed 4 KiB a row
+/// that is 400 KiB, and this is ten times it.
+pub const READ_LIMIT: usize = 4 * 1024 * 1024;
+
+/// The four reads, in SCF's own words.
+pub const COMMANDS: [&str; 4] = ["board", "specs", "approvals", "runs"];
+
+/// The two names SCF's command answers to, the renamed one first.
+pub const CLI_NAMES: [&str; 2] = ["scf-cli", "forge-cli"];
+
+/// `scf-cli runs` takes one id and SCF's command line has no list form.
+pub const NO_RUN_LIST: &str = "forge-cli has no command that lists runs. Give a run's id.";
+
+/// The one `kv` key the connection is kept under, URL and variable name together, so a read
+/// never pairs one server with another's variable. Nothing about the token's value is kept.
+pub const CONNECTION_KEY: &str = "scf.connection";
+
+/// Every `kv` key this module writes starts here; `settings_set` refuses them.
+pub const KEY_PREFIX: &str = "scf.";
+
+/// A follow running now, by Thread id, holding its Ledger intent until its row is written.
+const FOLLOWING_PREFIX: &str = "scf.following.";
+
+/// How long one read may take before the child is stopped.
+const READ_BOUND: Duration = Duration::from_secs(30);
+
+/// The runtime id a followed run's Thread is filed under.
+pub const RUNTIME_ID: &str = "scf";
+
+/// The sentence every control a SCF Thread does not have is replaced by.
+pub const STEER_IN_SCF: &str = "This run is SCF's. Steer it in SCF.";
+
+// ------------------------------------------------------------------ the envelope
+
+/// What one read answered, as drawn. `rows` are SCF's objects whole: a field Tervin has no
+/// column for is kept, and the window offers it as raw JSON.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Envelope {
+    pub kind: String,
+    pub observed_by: String,
+    pub recorded_at: String,
+    pub rows: Vec<Value>,
+}
+
+/// Read one `forge.cli/v1` envelope. Anything else is refused with what it was.
+pub fn read_envelope(bytes: &[u8]) -> Result<Envelope, String> {
+    if bytes.len() > READ_LIMIT {
+        return Err(too_large());
+    }
+    let value: Value = serde_json::from_slice(bytes).map_err(|_| {
+        "forge-cli printed something that is not JSON, so nothing was drawn.".to_string()
+    })?;
+    let schema = value.get("schema").and_then(Value::as_str);
+    if schema != Some(SCHEMA) {
+        let said = schema.map_or_else(|| "no schema at all".to_string(), str::to_string);
+        return Err(format!(
+            "forge-cli answered in a format Tervin does not read: {said}"
+        ));
+    }
+    let field = |name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| format!("forge-cli's answer has no {name}, so nothing was drawn."))
+    };
+    let rows = match value.get("data") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(rows)) => rows.clone(),
+        Some(one) => vec![one.clone()],
+    };
+    Ok(Envelope {
+        kind: field("kind")?,
+        observed_by: field("observed_by")?,
+        recorded_at: field("recorded_at")?,
+        rows,
+    })
+}
+
+fn too_large() -> String {
+    format!(
+        "forge-cli printed more than {} MiB. Tervin stopped reading there and drew no rows.",
+        READ_LIMIT / (1024 * 1024)
+    )
+}
+
+// ------------------------------------------------------------------ the event stream
+
+/// One server-sent message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub id: Option<String>,
+    pub event: String,
+    pub data: String,
+}
+
+/// `text/event-stream`, line by line, across reads. A comment (`: keepalive`) is not an event.
+#[derive(Debug, Default)]
+pub struct SseReader {
+    pending: Vec<u8>,
+    id: Option<String>,
+    event: Option<String>,
+    data: Vec<String>,
+    /// The frame being read went past the bound: its lines are dropped up to its end.
+    skipping: bool,
+    /// What was dropped and not said yet. Said by the first feed that completes no message,
+    /// so the messages completed beside it are never lost to the error.
+    dropped: Option<String>,
+}
+
+impl SseReader {
+    /// The messages `bytes` completed. A line longer than the read bound is refused.
+    pub fn feed(&mut self, bytes: &[u8]) -> Result<Vec<Message>, String> {
+        self.pending.extend_from_slice(bytes);
+        let mut out = Vec::new();
+        while let Some(end) = self.pending.iter().position(|&b| b == b'\n') {
+            let mut line: Vec<u8> = self.pending.drain(..=end).collect();
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            let line = String::from_utf8_lossy(&line).into_owned();
+            if line.is_empty() {
+                if std::mem::take(&mut self.skipping) {
+                    self.event = None;
+                } else if !self.data.is_empty() || self.event.is_some() {
+                    out.push(Message {
+                        id: self.id.take(),
+                        event: self.event.take().unwrap_or_else(|| "message".into()),
+                        data: std::mem::take(&mut self.data).join("\n"),
+                    });
+                }
+                self.id = None;
+                continue;
+            }
+            if line.starts_with(':') || self.skipping {
+                continue;
+            }
+            let (field, value) = line.split_once(':').unwrap_or((line.as_str(), ""));
+            let value = value.strip_prefix(' ').unwrap_or(value).to_string();
+            match field {
+                "id" => self.id = Some(value),
+                "event" => self.event = Some(value),
+                "data" => {
+                    self.data.push(value);
+                    if self.data.iter().map(String::len).sum::<usize>() > READ_LIMIT {
+                        self.data.clear();
+                        self.skipping = true;
+                        self.dropped =
+                            Some("SCF sent an event larger than 4 MiB; Tervin dropped it.".into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.pending.len() > READ_LIMIT {
+            self.pending.clear();
+            self.dropped = Some("SCF sent a line longer than 4 MiB; Tervin dropped it.".into());
+        }
+        match self.dropped.take() {
+            Some(why) if out.is_empty() => Err(why),
+            later => {
+                self.dropped = later;
+                Ok(out)
+            }
+        }
+    }
+}
+
+/// Where one `seq` stands against the last one drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// The next one, or the first.
+    Next,
+    /// Drawn already, as a replay after a reconnect sends it again.
+    Seen,
+    /// SCF sent nothing numbered `from..=to` before this one.
+    Gap { from: u64, to: u64 },
+}
+
+/// The last `seq` drawn, which is also the `Last-Event-ID` a reconnect sends.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Seq {
+    pub last: u64,
+}
+
+impl Seq {
+    pub fn take(&mut self, seq: u64) -> Step {
+        if seq <= self.last {
+            return Step::Seen;
+        }
+        let step = if self.last > 0 && seq > self.last + 1 {
+            Step::Gap {
+                from: self.last + 1,
+                to: seq - 1,
+            }
+        } else {
+            Step::Next
+        };
+        self.last = seq;
+        step
+    }
+}
+
+/// The sentence a gap is drawn as. Said, never filled.
+pub fn gap_words(from: u64, to: u64) -> String {
+    if from == to {
+        format!("SCF sent no event {from}. This Thread may be incomplete.")
+    } else {
+        format!("SCF sent no events {from} to {to}. This Thread may be incomplete.")
+    }
+}
+
+/// SCF's `enforcement`, in words that never read as Tervin's gate.
+pub fn by_scf(enforcement: &str) -> &'static str {
+    match enforcement {
+        "gated" => "gated by SCF",
+        "observed" => "observed by SCF",
+        _ => "from SCF",
+    }
+}
+
+/// The identity every event of a followed run is filed under.
+pub fn identity() -> AgentIdentity {
+    AgentIdentity::new(RUNTIME_ID, "SCF", Tier::Structured)
+}
+
+/// One followed message as a Tervin event, with its `seq` and whether it ends the run.
+///
+/// The type keeps SCF's name where Tervin's payload of that name can be filled from SCF's
+/// envelope without inventing a field: a message, a grant, a denial, the two ends. Every other
+/// type, including one outside SCF's thirteen and data that is not JSON, is
+/// `runtime.unclassified` with SCF's type as its source and the whole message as raw. A
+/// `permission.requested` is among those on purpose: Tervin's payload of that name is a
+/// request Tervin can answer, and this one is answered in SCF.
+pub struct Followed {
+    pub seq: Option<u64>,
+    pub event: TervinEvent,
+    pub raw: String,
+    pub ends: Option<ThreadState>,
+}
+
+pub fn to_event(message: &Message, thread: &ThreadId) -> Followed {
+    let parsed: Option<serde_json::Map<String, Value>> = serde_json::from_str(&message.data)
+        .ok()
+        .and_then(|v: Value| v.as_object().cloned());
+    let seq = message
+        .id
+        .as_deref()
+        .and_then(|id| id.trim().parse::<u64>().ok())
+        .or_else(|| parsed.as_ref()?.get("seq")?.as_u64());
+    let kind = parsed
+        .as_ref()
+        .and_then(|p| p.get("type")?.as_str().map(str::to_string))
+        .unwrap_or_else(|| message.event.clone());
+    let enforcement = parsed
+        .as_ref()
+        .and_then(|p| p.get("enforcement")?.as_str())
+        .unwrap_or("");
+    let said = parsed
+        .as_ref()
+        .and_then(|p| p.get("summary")?.as_str())
+        .unwrap_or("")
+        .to_string();
+    let words = if said.is_empty() {
+        format!("{}: {kind}", by_scf(enforcement))
+    } else {
+        format!("{}: {said}", by_scf(enforcement))
+    };
+    let (payload, ends) = match (parsed.is_some(), kind.as_str()) {
+        (true, "agent.message") => (
+            EventPayload::AgentMessage {
+                text: said.clone(),
+                is_reasoning: false,
+                parent_tool_use_id: None,
+            },
+            None,
+        ),
+        (true, "permission.granted") => (
+            EventPayload::PermissionGranted {
+                request_id: None,
+                action: said.clone(),
+                authority: DecisionAuthority::ProviderNative,
+                scope: "SCF".into(),
+            },
+            None,
+        ),
+        (true, "permission.denied") => (
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action: said.clone(),
+                authority: DecisionAuthority::ProviderNative,
+                role: None,
+                reason: Some("gated by SCF".into()),
+            },
+            None,
+        ),
+        (true, "thread.completed") => (
+            EventPayload::ThreadCompleted {
+                result: Some(said.clone()),
+                duration_ms: None,
+                cost: None,
+            },
+            Some(ThreadState::Completed),
+        ),
+        (true, "thread.failed") => (
+            EventPayload::ThreadFailed {
+                reason: said.clone(),
+                recoverable: None,
+            },
+            Some(ThreadState::Failed),
+        ),
+        _ => (
+            EventPayload::RuntimeUnclassified {
+                source_type: kind.clone(),
+            },
+            None,
+        ),
+    };
+    let raw = serde_json::json!({
+        "id": message.id,
+        "event": message.event,
+        "data": message.data,
+    })
+    .to_string();
+    let mut event = TervinEvent::new(identity(), words, payload).with_thread(thread.clone());
+    event.raw = Some(RawRef {
+        kind: "scf/run-event".into(),
+        pointer: format!("scf:{}", event.id.as_str()),
+        byte_len: raw.len(),
+        redacted: false,
+    });
+    Followed {
+        seq,
+        event,
+        raw,
+        ends,
+    }
+}
+
+/// A Thread event Tervin writes about the stream itself: a gap, a loss, a silence.
+fn said_by_tervin(thread: &ThreadId, words: String, payload: EventPayload) -> TervinEvent {
+    TervinEvent::new(identity(), words, payload).with_thread(thread.clone())
+}
+
+/// A line Tervin writes about the stream, kept with its source and drawn as written.
+fn unclassified(source: &str) -> EventPayload {
+    EventPayload::RuntimeUnclassified {
+        source_type: source.into(),
+    }
+}
+
+/// Move the Thread to `state`, as a stored row and as the state event a reader derives it from.
+fn set_state(
+    store: &block_engine::Store,
+    thread: &mut Thread,
+    state: ThreadState,
+    draw: &(dyn Fn(Drawn) + Send + Sync),
+) {
+    thread.state = state;
+    thread.updated_at = tervin_core::now();
+    let _ = store.upsert_thread(thread);
+    let event = said_by_tervin(
+        &thread.id,
+        state.label().to_string(),
+        EventPayload::ThreadState { state },
+    );
+    let _ = store.append_event(&event, None);
+    draw(Drawn::Thread(Box::new(thread.clone())));
+    draw(Drawn::Event(Box::new(event)));
+}
+
+/// The capability set a followed run declares: it reads, and it takes nothing.
+pub fn capabilities() -> tervin_core::Capabilities {
+    use tervin_core::CapabilityLevel as L;
+    let mut caps = tervin_core::Capabilities::generic_terminal();
+    caps.tier = Tier::Structured;
+    caps.tool_events = L::partial(
+        "Read from SCF's run stream, and never observed against a real SCF server by this build: \
+         the tests ran against a recorded stream on this machine.",
+    );
+    caps.native_permission_bridge = L::unsupported(
+        "SCF's gates decide this run's approvals. Answer them in SCF; Tervin draws them as gated by SCF.",
+    );
+    caps.multi_turn = L::unsupported(STEER_IN_SCF);
+    caps.steer = L::unsupported(STEER_IN_SCF);
+    caps.interrupt =
+        L::unsupported("This run is SCF's. Stop it in SCF; Tervin can only stop following it.");
+    caps.concurrent_turns = L::unsupported(STEER_IN_SCF);
+    caps.channel_relay =
+        L::unsupported("Nothing SCF's run asks reaches Tervin to answer. Answer it in SCF.");
+    caps.plan_mode = L::unsupported(STEER_IN_SCF);
+    caps.resume = L::unsupported("Follow the run again from Board, SCF; SCF replays what it kept.");
+    caps.file_edits = L::unsupported("SCF's run edits SCF's checkout, not this machine's.");
+    caps.remote_execution = L::partial("The run is on the SCF server named in Settings.");
+    caps.cost_reporting =
+        L::unsupported("SCF's cost events are kept as SCF sent them and not counted here.");
+    caps.model_selection = L::unsupported(STEER_IN_SCF);
+    caps.image_input = L::unsupported(STEER_IN_SCF);
+    caps.skills = L::unsupported("SCF's run loads what SCF gives it. Tervin claims none.");
+    caps
+}
+
+// ------------------------------------------------------------------ the connection
+
+/// The connection as stored: a URL and a variable's name, nothing else.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Settings {
+    pub url: Option<String>,
+    pub token_env: Option<String>,
+}
+
+pub fn settings(store: &block_engine::Store) -> Result<Settings, String> {
+    let Some(text) = store.kv_get(CONNECTION_KEY).map_err(|e| e.to_string())? else {
+        return Ok(Settings::default());
+    };
+    let saved: Settings = serde_json::from_str(&text).map_err(|_| {
+        "The saved SCF connection cannot be read. Save it again in Settings, Integrations."
+    })?;
+    Ok(Settings {
+        url: saved.url.filter(|v| !v.is_empty()),
+        token_env: saved.token_env.filter(|v| !v.is_empty()),
+    })
+}
+
+/// The saved connection, checked again at use: whatever wrote it, a read or a follow reaches
+/// only an HTTPS server, or HTTP on loopback, with a variable's name.
+fn connection(store: &block_engine::Store) -> Result<(String, String), String> {
+    let saved = settings(store)?;
+    let url = saved
+        .url
+        .ok_or("No SCF server is set. Name one in Settings, Integrations.")?;
+    checked_url(&url)?;
+    let name = saved.token_env.unwrap_or_else(|| "SCF_TOKEN".into());
+    checked_name(&name)?;
+    Ok((url, name))
+}
+
+fn checked_name(token_env: &str) -> Result<(), String> {
+    // The input is never repeated back: what failed here may be the token itself.
+    if !tervin_connect::is_variable_name(token_env) {
+        return Err(
+            "That is not a variable's name. Name the variable that holds the token, such as SCF_TOKEN."
+                .into(),
+        );
+    }
+    // A name is upper case by habit; a long mixed-case word is a token pasted in the wrong row.
+    if token_env.len() >= 20 && token_env.chars().any(|c| c.is_ascii_lowercase()) {
+        return Err(
+            "That looks like a token, not a variable's name. Put the token in a variable in your shell's profile and name the variable here."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// Keep `url` and `token_env`. An empty URL forgets the connection.
+pub fn save_settings(
+    store: &block_engine::Store,
+    url: &str,
+    token_env: &str,
+) -> Result<Settings, String> {
+    let url = url.trim().trim_end_matches('/');
+    let token_env = token_env.trim();
+    if !url.is_empty() {
+        checked_url(url)?;
+    }
+    checked_name(token_env)?;
+    let pair = Settings {
+        url: Some(url.to_string()),
+        token_env: Some(token_env.to_string()),
+    };
+    let text = serde_json::to_string(&pair).map_err(|e| e.to_string())?;
+    store
+        .kv_set(CONNECTION_KEY, &text)
+        .map_err(|e| e.to_string())?;
+    settings(store)
+}
+
+/// HTTPS, or HTTP on loopback: the token goes in a header, and plain HTTP off this machine
+/// would carry it readable.
+fn checked_url(url: &str) -> Result<reqwest::Url, String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| format!("{url} is not a URL"))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(
+            "Put no name or password in the URL: SCF's token is read from the variable.".into(),
+        );
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("The SCF server's URL is its base address, with no query.".into());
+    }
+    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    match parsed.scheme() {
+        "https" => Ok(parsed),
+        "http" if loopback => Ok(parsed),
+        "http" => {
+            Err("Tervin sends the token to SCF over HTTPS, or HTTP on this machine only.".into())
+        }
+        other => Err(format!("{other} is not a scheme Tervin reaches SCF over.")),
+    }
+}
+
+fn host_of(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| u.port().map_or(h.to_string(), |p| format!("{h}:{p}")))
+        })
+        .unwrap_or_else(|| url.to_string())
+}
+
+/// The token's value, read for one use, or the sentence saying why there is none.
+fn token(
+    name: &str,
+    env: impl Fn(&str) -> Option<String>,
+    login: impl Fn(&str) -> Result<LoginVar, String>,
+) -> Result<String, String> {
+    match tervin_connect::read_variable(name, env, login) {
+        Variable::Set(value) => Ok(value),
+        Variable::NotSet => Err(format!(
+            "{name} is not set, in Tervin's environment or your login shell. Set it to your SCF token (scf-cli login --token-env {name} prints the line)."
+        )),
+        Variable::Empty => Err(format!("{name} is set to an empty value.")),
+        Variable::Unusable(why) => Err(format!("{name} cannot be sent: {why}")),
+        Variable::CouldNotCheck(why) => Err(format!(
+            "Tervin could not check whether {name} is set: {why}"
+        )),
+    }
+}
+
+/// `text` with every copy of `secret` taken out, for anything shown that a child or a server
+/// wrote.
+fn without(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        text.to_string()
+    } else {
+        text.replace(secret, "<token>")
+    }
+}
+
+fn ledger_row(
+    intent: String,
+    started_at: tervin_core::Timestamp,
+    outcome: Outcome,
+    thread: Option<ThreadId>,
+) -> Run {
+    Run {
+        id: RunId::new(),
+        parent_id: None,
+        actor: Actor::Human,
+        intent,
+        cwd: "/".into(),
+        repo_root: None,
+        worktree: None,
+        branch: None,
+        started_at,
+        ended_at: chrono::Utc::now(),
+        exit_code: None,
+        outcome,
+        gate: Gate::Ungated,
+        thread_id: thread,
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    }
+}
+
+// ------------------------------------------------------------------ one read
+
+/// What one read drew, and which program answered.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Read {
+    /// `scf-cli` or `forge-cli`: the name that ran.
+    pub cli: String,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+/// Where the two names are, the renamed one first.
+fn find_cli(locate: &impl Fn(&str) -> Located) -> Result<(String, std::path::PathBuf), String> {
+    let mut unproven = None;
+    for name in CLI_NAMES {
+        match locate(name) {
+            Located::OnPath(path) | Located::OnLoginPath(path) => {
+                return Ok((name.to_string(), path))
+            }
+            Located::NotInstalled => {}
+            Located::Unproven { reason } => unproven = Some(reason),
+        }
+    }
+    Err(match unproven {
+        Some(reason) => format!(
+            "Tervin could not check whether scf-cli or forge-cli is installed: {reason}"
+        ),
+        None => "Neither scf-cli nor forge-cli is installed on this machine or on your login shell's PATH.".into(),
+    })
+}
+
+/// The production locator: the scannable shapes `nothing_leaves_this_machine.rs` lists.
+pub fn locate_cli(name: &str) -> Located {
+    match name {
+        "scf-cli" => tervin_core::binaries::locate("scf-cli"),
+        _ => tervin_core::binaries::locate("forge-cli"),
+    }
+}
+
+/// One press of a read: `command` with its one argument (a project for `specs`, an id for
+/// `runs`), through whichever of the two names is installed.
+pub async fn read_with(
+    ledger: &block_engine::Store,
+    command: &str,
+    argument: Option<String>,
+    locate: impl Fn(&str) -> Located,
+    env: impl Fn(&str) -> Option<String>,
+    login: impl Fn(&str) -> Result<LoginVar, String>,
+) -> Result<Read, String> {
+    if !COMMANDS.contains(&command) {
+        return Err(format!("{command} is not one of SCF's reads."));
+    }
+    let argument = argument
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty());
+    match (command, &argument) {
+        ("runs", None) => return Err(NO_RUN_LIST.into()),
+        ("specs", None) => return Err("Name the SCF project whose specs to read.".into()),
+        (_, Some(a)) if a.starts_with('-') || a.chars().any(char::is_whitespace) => {
+            return Err(format!("{a:?} is not an id or a project's name."));
+        }
+        _ => {}
+    }
+    let (url, name) = connection(ledger)?;
+    let (cli, path) = find_cli(&locate)?;
+    let secret = token(&name, &env, &login)?;
+
+    let mut argv: Vec<String> = vec![command.to_string()];
+    match (command, argument) {
+        ("specs", Some(project)) => argv.extend(["--project".into(), project]),
+        ("runs", Some(id)) => argv.push(id),
+        (_, Some(other)) => return Err(format!("{command} takes no {other:?}.")),
+        _ => {}
+    }
+    argv.extend([
+        "--json".into(),
+        "--url".into(),
+        url.clone(),
+        "--token-env".into(),
+        name.clone(),
+    ]);
+
+    let started_at = chrono::Utc::now();
+    let answer = spawn(&path, &argv, &name, &secret).await;
+    let host = host_of(&url);
+    let intent = format!("{cli} {command} to {host}");
+    let (outcome, result) = match answer {
+        Err(why) => (Outcome::Unobserved, Err(without(&why, &secret))),
+        Ok((code, stdout, stderr)) => {
+            let stderr = without(String::from_utf8_lossy(&stderr).trim(), &secret);
+            match code {
+                // SCF may echo the token in what it answers; it is taken out before anything is read.
+                Some(0) => match read_envelope(
+                    without(&String::from_utf8_lossy(&stdout), &secret).as_bytes(),
+                ) {
+                    Ok(envelope) => (
+                        Outcome::Ok,
+                        Ok(Read {
+                            cli: cli.clone(),
+                            envelope,
+                        }),
+                    ),
+                    Err(why) => (Outcome::Failed, Err(why)),
+                },
+                Some(2) => (
+                    Outcome::Failed,
+                    Err(format!("{cli} says a setting is missing: {stderr}")),
+                ),
+                Some(3) => (
+                    Outcome::Failed,
+                    Err(format!("{cli} could not read from {host}: {stderr}")),
+                ),
+                // Valid JSON with a failing exit is still a failure: the exit code wins.
+                other => {
+                    let stdout = without(String::from_utf8_lossy(&stdout).trim(), &secret);
+                    let said = [stderr, stdout]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let code =
+                        other.map_or_else(|| "a signal".to_string(), |c| format!("exit {c}"));
+                    (
+                        Outcome::Failed,
+                        Err(format!("{cli} ended with {code} and said: {said}")),
+                    )
+                }
+            }
+        }
+    };
+    drop(secret);
+    if let Err(e) = ledger.append_run(&ledger_row(intent, started_at, outcome, None)) {
+        tracing::warn!("an SCF read could not be recorded in the ledger: {e}");
+    }
+    result
+}
+
+/// Run the CLI with only `PATH`, `HOME` and the token's one variable, reading stdout to the
+/// bound. `(exit code, stdout, stderr)`.
+async fn spawn(
+    path: &Path,
+    argv: &[String],
+    name: &str,
+    secret: &str,
+) -> Result<(Option<i32>, Vec<u8>, Vec<u8>), String> {
+    let mut command = tokio::process::Command::new(path);
+    command
+        .args(argv)
+        .env_clear()
+        .env(name, secret)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    for keep in ["PATH", "HOME"] {
+        if let Some(value) = std::env::var_os(keep) {
+            command.env(keep, value);
+        }
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("{} could not be started: {e}", path.display()))?;
+    let mut stdout = child.stdout.take().ok_or("no stdout")?;
+    let mut stderr = child.stderr.take().ok_or("no stderr")?;
+    let work = async {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        // Past the bound the read stops at once, without waiting for stderr to close; the
+        // child is stopped when it is dropped.
+        let read_out = async {
+            (&mut stdout)
+                .take(READ_LIMIT as u64 + 1)
+                .read_to_end(&mut out)
+                .await
+                .map_err(|e| e.to_string())?;
+            if out.len() > READ_LIMIT {
+                return Err(too_large());
+            }
+            Ok(())
+        };
+        let read_err = async {
+            (&mut stderr)
+                .take(64 * 1024)
+                .read_to_end(&mut err)
+                .await
+                .map_err(|e| e.to_string())
+        };
+        tokio::try_join!(read_out, read_err)?;
+        let status = child.wait().await.map_err(|e| e.to_string())?;
+        Ok((status.code(), out, err))
+    };
+    match tokio::time::timeout(READ_BOUND, work).await {
+        Ok(answer) => answer,
+        Err(_) => Err(format!(
+            "{} gave no answer in {} seconds and was stopped.",
+            path.display(),
+            READ_BOUND.as_secs()
+        )),
+    }
+}
+
+// ------------------------------------------------------------------ following one run
+
+/// The waits a follow keeps. Production is [`Timing::SCF`]; a test shortens them.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    pub first_retry: Duration,
+    pub longest_retry: Duration,
+    /// Three of SCF's fifteen-second keepalives.
+    pub silence: Duration,
+}
+
+impl Timing {
+    pub const SCF: Timing = Timing {
+        first_retry: Duration::from_secs(1),
+        longest_retry: Duration::from_secs(60),
+        silence: Duration::from_secs(45),
+    };
+}
+
+/// What a follow hands the window as it goes.
+#[derive(Debug, Clone)]
+pub enum Drawn {
+    Thread(Box<Thread>),
+    Event(Box<TervinEvent>),
+}
+
+/// How a follow ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    /// SCF sent the run's end.
+    Ended(ThreadState),
+    /// The person stopped following; the run may still be going.
+    Stopped,
+    /// SCF refused the stream, with what it said.
+    Refused(String),
+}
+
+/// One follow of `run_id` at `base`, drawn into `thread` until the run ends, SCF refuses, or
+/// `stop` is notified. Each event is stored and handed to `draw` once. `token` is asked at
+/// each connection, so the value is held for one connection and a rotated one is used next.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the test seams: timing, stop and draw are each swapped by forge_stream.rs"
+)]
+pub async fn follow_with(
+    store: &block_engine::Store,
+    base: &str,
+    run_id: &str,
+    token: &(dyn Fn() -> Result<String, String> + Send + Sync),
+    thread: &mut Thread,
+    timing: Timing,
+    stop: &Notify,
+    draw: &(dyn Fn(Drawn) + Send + Sync),
+) -> End {
+    let client = match reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+    {
+        Ok(client) => client,
+        Err(e) => return End::Refused(e.to_string()),
+    };
+    let url = format!("{base}/agent/runs/{run_id}/events");
+
+    let mut seq = Seq::default();
+    let mut wait = timing.first_retry;
+    let mut lost = false;
+    let id = thread.id.clone();
+    let say =
+        |thread: &mut Thread, words: String, payload: EventPayload, state: Option<ThreadState>| {
+            let event = said_by_tervin(&id, words, payload);
+            if let Some(state) = state {
+                set_state(store, thread, state, draw);
+            }
+            if let Err(e) = store.append_event(&event, None) {
+                tracing::warn!("an SCF stream line could not be stored: {e}");
+            }
+            draw(Drawn::Event(Box::new(event)));
+        };
+    let lost_words = || {
+        format!(
+            "Tervin lost the stream at {}. The run may still be going in SCF.",
+            chrono::Local::now().format("%H:%M")
+        )
+    };
+
+    loop {
+        let secret = match token() {
+            Ok(secret) => secret,
+            Err(why) => return End::Refused(why),
+        };
+        let Ok(mut auth) = reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}"))
+        else {
+            return End::Refused("the token cannot be sent as a header".into());
+        };
+        auth.set_sensitive(true);
+        let mut request = client
+            .get(&url)
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .header(reqwest::header::AUTHORIZATION, auth);
+        if seq.last > 0 {
+            request = request.header("Last-Event-ID", seq.last.to_string());
+        }
+        let sent = tokio::select! {
+            _ = stop.notified() => return End::Stopped,
+            sent = request.send() => sent,
+        };
+        // A server error is SCF restarting or overloaded, and is waited out like a lost
+        // connection; anything else it refuses ends the follow.
+        let sent = sent.map_err(|_| ()).and_then(|r| {
+            if r.status().is_server_error() {
+                Err(())
+            } else {
+                Ok(r)
+            }
+        });
+        match sent {
+            Err(()) => {
+                if !lost {
+                    lost = true;
+                    say(
+                        thread,
+                        lost_words(),
+                        unclassified("scf.lost"),
+                        Some(ThreadState::Disconnected),
+                    );
+                }
+            }
+            Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => {
+                return End::Refused(format!("SCF has no run {run_id} for this token."));
+            }
+            Ok(response) if !response.status().is_success() => {
+                return End::Refused(format!(
+                    "SCF refused the stream with HTTP {}.",
+                    response.status().as_u16()
+                ));
+            }
+            Ok(mut response) => {
+                // Following: SCF's run is going and Tervin is reading it, which Agents draws as
+                // working, never as finished.
+                if lost {
+                    lost = false;
+                    say(
+                        thread,
+                        "Tervin reached SCF's stream again.".into(),
+                        unclassified("scf.reached"),
+                        Some(ThreadState::WaitingForExternalTool),
+                    );
+                } else if thread.state != ThreadState::WaitingForExternalTool {
+                    set_state(store, thread, ThreadState::WaitingForExternalTool, draw);
+                }
+                let mut reader = SseReader::default();
+                let mut silent = false;
+                loop {
+                    let chunk = tokio::select! {
+                        _ = stop.notified() => return End::Stopped,
+                        chunk = tokio::time::timeout(timing.silence, response.chunk()) => chunk,
+                    };
+                    let bytes = match chunk {
+                        Err(_) => {
+                            if !silent {
+                                silent = true;
+                                say(
+                                    thread,
+                                    format!(
+                                        "SCF has sent nothing for {} seconds, not even a keepalive. Tervin is still listening.",
+                                        timing.silence.as_secs()
+                                    ),
+                                    EventPayload::RuntimeUnclassified { source_type: "scf.silent".into() },
+                                    None,
+                                );
+                            }
+                            continue;
+                        }
+                        Ok(Ok(Some(bytes))) => bytes,
+                        Ok(Ok(None)) => {
+                            say(
+                                thread,
+                                "The stream closed before SCF sent the run's end, so the end was not observed. Tervin is reconnecting."
+                                    .into(),
+                                EventPayload::RuntimeUnclassified { source_type: "scf.closed".into() },
+                                None,
+                            );
+                            break;
+                        }
+                        Ok(Err(_)) => {
+                            lost = true;
+                            say(
+                                thread,
+                                lost_words(),
+                                unclassified("scf.lost"),
+                                Some(ThreadState::Disconnected),
+                            );
+                            break;
+                        }
+                    };
+                    silent = false;
+                    wait = timing.first_retry;
+                    let messages = match reader.feed(&bytes) {
+                        Ok(messages) => messages,
+                        Err(why) => {
+                            say(
+                                thread,
+                                why,
+                                EventPayload::RuntimeUnclassified {
+                                    source_type: "scf.overlong".into(),
+                                },
+                                None,
+                            );
+                            continue;
+                        }
+                    };
+                    for message in messages {
+                        // SCF may echo the bearer back; it is taken out before anything is kept.
+                        let message = Message {
+                            id: message.id.map(|v| without(&v, &secret)),
+                            event: without(&message.event, &secret),
+                            data: without(&message.data, &secret),
+                        };
+                        let followed = to_event(&message, &id);
+                        if let Some(n) = followed.seq {
+                            match seq.take(n) {
+                                Step::Seen => continue,
+                                Step::Gap { from, to } => say(
+                                    thread,
+                                    gap_words(from, to),
+                                    EventPayload::RuntimeUnclassified {
+                                        source_type: "scf.gap".into(),
+                                    },
+                                    None,
+                                ),
+                                Step::Next => {}
+                            }
+                        }
+                        if let Err(e) = store.append_event(&followed.event, Some(&followed.raw)) {
+                            tracing::warn!("an SCF event could not be stored: {e}");
+                        }
+                        draw(Drawn::Event(Box::new(followed.event)));
+                        if let Some(state) = followed.ends {
+                            thread.state = state;
+                            thread.updated_at = tervin_core::now();
+                            let _ = store.upsert_thread(thread);
+                            draw(Drawn::Thread(Box::new(thread.clone())));
+                            return End::Ended(state);
+                        }
+                    }
+                }
+            }
+        }
+        tokio::select! {
+            _ = stop.notified() => return End::Stopped,
+            _ = tokio::time::sleep(wait) => {}
+        }
+        wait = (wait * 2).min(timing.longest_retry);
+    }
+}
+
+/// The follows running now: SCF run id to the Thread it draws and the follow's stop.
+type Following = Mutex<HashMap<String, (ThreadId, Arc<Notify>)>>;
+
+fn following() -> &'static Following {
+    static FOLLOWING: OnceLock<Following> = OnceLock::new();
+    FOLLOWING.get_or_init(Default::default)
+}
+
+/// Start following `run_id` into a new Thread, and return it. The follow runs until the run
+/// ends, SCF refuses, or [`unfollow`] is pressed, and writes one Ledger Run when it does.
+pub fn follow(
+    store: Arc<block_engine::Store>,
+    run_id: &str,
+    timing: Timing,
+    env: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+    login: impl Fn(&str) -> Result<LoginVar, String> + Send + Sync + 'static,
+    draw: Arc<dyn Fn(Drawn) + Send + Sync>,
+) -> Result<Thread, String> {
+    let run_id = run_id.trim().to_string();
+    if run_id.is_empty()
+        || !run_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!("{run_id:?} is not an SCF run id."));
+    }
+    let (base, name) = connection(&store)?;
+    let mut map = following()
+        .lock()
+        .map_err(|_| "the follow list is poisoned")?;
+    if let Some((thread, _)) = map.get(&run_id) {
+        return Err(format!(
+            "Tervin is already following SCF run {run_id} as Thread {}.",
+            thread.as_str()
+        ));
+    }
+    // Read once so a missing variable is said on the press; each connection reads it again.
+    drop(token(&name, &env, &login)?);
+
+    let host = host_of(&base);
+    let mut thread = Thread::new(identity(), "/", format!("SCF run {run_id} at {host}"));
+    thread.host = host.clone();
+    thread.state = ThreadState::Starting;
+    store.upsert_thread(&thread).map_err(|e| e.to_string())?;
+    draw(Drawn::Thread(Box::new(thread.clone())));
+
+    let intent = format!("follow SCF run {run_id} at {host}");
+    let marker = format!("{FOLLOWING_PREFIX}{}", thread.id.as_str());
+    // Kept until the row is written, so a window closed mid-follow is recorded at the next start.
+    store.kv_set(&marker, &intent).map_err(|e| e.to_string())?;
+
+    let stop = Arc::new(Notify::new());
+    map.insert(run_id.clone(), (thread.id.clone(), stop.clone()));
+    drop(map);
+
+    let shown = thread.clone();
+    tauri::async_runtime::spawn(async move {
+        let started_at = chrono::Utc::now();
+        let read = move || token(&name, &env, &login);
+        let end = follow_with(
+            &store,
+            &base,
+            &run_id,
+            &read,
+            &mut thread,
+            timing,
+            &stop,
+            draw.as_ref(),
+        )
+        .await;
+        if let Ok(mut map) = following().lock() {
+            map.remove(&run_id);
+        }
+        let outcome = match &end {
+            End::Ended(ThreadState::Completed) => Outcome::Ok,
+            End::Ended(_) => Outcome::Failed,
+            End::Stopped => Outcome::Interrupted,
+            End::Refused(_) => Outcome::Failed,
+        };
+        let words = match &end {
+            End::Ended(_) => None,
+            End::Stopped => Some(format!(
+                "Tervin stopped following at {}. The run may still be going in SCF.",
+                chrono::Local::now().format("%H:%M")
+            )),
+            End::Refused(why) => Some(why.clone()),
+        };
+        if let Some(words) = words {
+            set_state(
+                &store,
+                &mut thread,
+                ThreadState::Disconnected,
+                draw.as_ref(),
+            );
+            let event = said_by_tervin(&thread.id, words, unclassified("scf.ended"));
+            let _ = store.append_event(&event, None);
+            draw(Drawn::Event(Box::new(event)));
+        }
+        let row = ledger_row(intent, started_at, outcome, Some(thread.id.clone()));
+        match store.append_run(&row) {
+            Ok(_) => {
+                let _ = store.kv_delete(&marker);
+            }
+            Err(e) => tracing::warn!("an SCF follow could not be recorded in the ledger: {e}"),
+        }
+    });
+    Ok(shown)
+}
+
+/// At start: one `Unobserved` Ledger Run for each follow a closed window left without its
+/// row, and its Thread said to be followed no longer.
+pub fn reconcile(store: &block_engine::Store) {
+    let Ok(left) = store.kv_under(FOLLOWING_PREFIX) else {
+        return;
+    };
+    for (key, intent) in left.into_iter().flatten() {
+        let id = ThreadId::from(key[FOLLOWING_PREFIX.len()..].to_string());
+        let row = ledger_row(
+            intent,
+            chrono::Utc::now(),
+            Outcome::Unobserved,
+            Some(id.clone()),
+        );
+        if let Err(e) = store.append_run(&row) {
+            tracing::warn!("an SCF follow the window missed could not be recorded: {e}");
+            continue;
+        }
+        let _ = store.kv_delete(&key);
+        if let Ok(Some(mut thread)) = store.get_thread(&id) {
+            set_state(store, &mut thread, ThreadState::Disconnected, &|_| {});
+            let event = said_by_tervin(
+                &id,
+                "Tervin closed while following, so the end was not observed. The run may still be going in SCF.".into(),
+                unclassified("scf.ended"),
+            );
+            let _ = store.append_event(&event, None);
+        }
+    }
+}
+
+/// Stop following `id`, an SCF run id or the Thread it is drawn in. The run in SCF is not
+/// touched.
+pub fn unfollow(id: &str) -> bool {
+    let id = id.trim();
+    let Ok(map) = following().lock() else {
+        return false;
+    };
+    match map
+        .iter()
+        .find(|(run, (thread, _))| run.as_str() == id || thread.as_str() == id)
+    {
+        Some((_, (_, stop))) => {
+            stop.notify_one();
+            true
+        }
+        None => false,
+    }
+}
+
+// ------------------------------------------------------------------ IPC
+
+use crate::commands::{blocking, CommandError, Result as CommandResult};
+use crate::state::AppState;
+use tauri::{Emitter, State};
+
+#[tauri::command]
+pub async fn scf_settings_get(state: State<'_, Arc<AppState>>) -> CommandResult<Settings> {
+    let store = state.store.clone();
+    blocking(move || settings(&store).map_err(|e| CommandError::new("scf", e))).await
+}
+
+#[tauri::command]
+pub async fn scf_settings_save(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+    token_env: String,
+) -> CommandResult<Settings> {
+    let store = state.store.clone();
+    blocking(move || {
+        save_settings(&store, &url, &token_env).map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn scf_read(
+    state: State<'_, Arc<AppState>>,
+    command: String,
+    argument: Option<String>,
+) -> CommandResult<Read> {
+    let store = state.store.clone();
+    blocking(move || {
+        tokio::runtime::Handle::current()
+            .block_on(read_with(
+                &store,
+                &command,
+                argument,
+                locate_cli,
+                |name| std::env::var(name).ok(),
+                tervin_core::binaries::login_env_var,
+            ))
+            .map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn scf_follow(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    run_id: String,
+) -> CommandResult<Thread> {
+    let store = state.store.clone();
+    blocking(move || {
+        let draw: Arc<dyn Fn(Drawn) + Send + Sync> = Arc::new(move |drawn| match drawn {
+            Drawn::Thread(thread) => {
+                let _ = app.emit("thread://observed", thread.as_ref());
+            }
+            Drawn::Event(event) => {
+                let _ = app.emit("thread://event", event.as_ref());
+            }
+        });
+        follow(
+            store,
+            &run_id,
+            Timing::SCF,
+            |name| std::env::var(name).ok(),
+            tervin_core::binaries::login_env_var,
+            draw,
+        )
+        .map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn scf_unfollow(id: String) -> CommandResult<bool> {
+    Ok(unfollow(&id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn envelope(schema: &str, data: &str) -> Vec<u8> {
+        format!(
+            r#"{{"schema":"{schema}","kind":"board","observed_by":"https://scf.test","recorded_at":"2026-12-17T09:41:00+00:00","enforceable":false,"data":{data}}}"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_forge_cli_v1_envelope_is_read_with_its_provenance() {
+        let read = read_envelope(&envelope(
+            SCHEMA,
+            r#"[{"key":"SCF-1","status":"READY","title":"t"}]"#,
+        ))
+        .unwrap();
+        assert_eq!(read.kind, "board");
+        assert_eq!(read.observed_by, "https://scf.test");
+        assert_eq!(read.recorded_at, "2026-12-17T09:41:00+00:00");
+        assert_eq!(read.rows.len(), 1);
+        assert_eq!(read.rows[0]["key"], "SCF-1");
+    }
+
+    #[test]
+    fn an_envelope_with_another_schema_is_refused_and_named() {
+        let refused = read_envelope(&envelope("scf.cli/v2", "[]")).unwrap_err();
+        assert_eq!(
+            refused,
+            "forge-cli answered in a format Tervin does not read: scf.cli/v2"
+        );
+    }
+
+    #[test]
+    fn a_row_with_fields_tervin_has_no_column_for_keeps_them_as_raw_json() {
+        let read = read_envelope(&envelope(
+            SCHEMA,
+            r#"[{"key":"SCF-2","lane":{"deep":[1,2]}}]"#,
+        ))
+        .unwrap();
+        assert_eq!(read.rows[0]["lane"]["deep"][1], 2);
+    }
+
+    #[test]
+    fn an_envelope_past_four_mebibytes_is_not_drawn_and_says_where_it_stopped() {
+        let big = format!("[\"{}\"]", "x".repeat(READ_LIMIT));
+        let refused = read_envelope(&envelope(SCHEMA, &big)).unwrap_err();
+        assert!(
+            refused.contains("more than 4 MiB") && refused.contains("drew no rows"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_message_split_across_two_reads_is_one_event() {
+        let mut reader = SseReader::default();
+        assert!(reader.feed(b"id: 1\nevent: agent.mes").unwrap().is_empty());
+        let got = reader.feed(b"sage\ndata: {\"seq\":1}\r\n\r\n").unwrap();
+        assert_eq!(
+            got,
+            vec![Message {
+                id: Some("1".into()),
+                event: "agent.message".into(),
+                data: "{\"seq\":1}".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_keepalive_comment_is_not_an_event() {
+        let mut reader = SseReader::default();
+        assert!(reader.feed(b": keepalive\n\n").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_gap_in_seq_is_reported_as_the_missing_numbers() {
+        let mut seq = Seq::default();
+        assert_eq!(seq.take(6), Step::Next);
+        assert_eq!(seq.take(8), Step::Gap { from: 7, to: 7 });
+        assert_eq!(
+            gap_words(7, 7),
+            "SCF sent no event 7. This Thread may be incomplete."
+        );
+        assert_eq!(seq.take(12), Step::Gap { from: 9, to: 11 });
+    }
+
+    #[test]
+    fn a_repeated_seq_after_a_reconnect_is_dropped() {
+        let mut seq = Seq::default();
+        seq.take(1);
+        seq.take(2);
+        assert_eq!(seq.take(2), Step::Seen);
+        assert_eq!(seq.take(1), Step::Seen);
+        assert_eq!(seq.take(3), Step::Next);
+    }
+
+    fn message(kind: &str, enforcement: &str) -> Message {
+        Message {
+            id: Some("4".into()),
+            event: kind.into(),
+            data: format!(
+                r#"{{"seq":4,"type":"{kind}","summary":"merge to main","enforcement":"{enforcement}","enforceable":true,"payload":{{"gate":"merge"}},"observed_by":"forge"}}"#
+            ),
+        }
+    }
+
+    #[test]
+    fn an_event_type_outside_the_thirteen_is_runtime_unclassified_with_its_data() {
+        let followed = to_event(&message("forge.novel", "observed"), &ThreadId::new());
+        assert!(matches!(
+            &followed.event.payload,
+            EventPayload::RuntimeUnclassified { source_type } if source_type == "forge.novel"
+        ));
+        assert!(followed.raw.contains("merge to main"), "{}", followed.raw);
+        assert_eq!(followed.seq, Some(4));
+    }
+
+    #[test]
+    fn data_that_is_not_json_is_runtime_unclassified() {
+        let m = Message {
+            id: Some("5".into()),
+            event: "agent.message".into(),
+            data: "not json".into(),
+        };
+        let followed = to_event(&m, &ThreadId::new());
+        assert!(matches!(
+            &followed.event.payload,
+            EventPayload::RuntimeUnclassified { .. }
+        ));
+        assert!(followed.raw.contains("not json"));
+    }
+
+    #[test]
+    fn gated_is_drawn_gated_by_scf_and_tervins_enforceable_is_false() {
+        let followed = to_event(&message("permission.denied", "gated"), &ThreadId::new());
+        assert_eq!(followed.event.summary, "gated by SCF: merge to main");
+        let stored = serde_json::to_string(&followed.event).unwrap();
+        assert!(
+            !stored.contains("\"enforceable\":true") && !stored.contains("\"interceptable\":true"),
+            "{stored}"
+        );
+        assert!(matches!(
+            &followed.event.payload,
+            EventPayload::PermissionDenied {
+                authority: DecisionAuthority::ProviderNative,
+                ..
+            }
+        ));
+        // SCF's own flag is kept where it was, in the raw payload.
+        assert!(
+            followed.raw.contains("enforceable\\\":true"),
+            "{}",
+            followed.raw
+        );
+        // A request SCF holds is never one Tervin could answer.
+        let asked = to_event(&message("permission.requested", "gated"), &ThreadId::new());
+        assert!(matches!(
+            &asked.event.payload,
+            EventPayload::RuntimeUnclassified { .. }
+        ));
+    }
+
+    #[test]
+    fn observed_is_drawn_observed_by_scf() {
+        let followed = to_event(&message("agent.message", "observed"), &ThreadId::new());
+        assert_eq!(followed.event.summary, "observed by SCF: merge to main");
+        assert_eq!(by_scf("anything else"), "from SCF");
+    }
+
+    #[test]
+    fn a_token_pasted_into_the_name_row_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = block_engine::Store::open(&dir.path().join("t.sqlite3")).unwrap();
+        let refused =
+            save_settings(&store, "https://scf.test", "scfpat_9f8e7d6c5b4a39281706").unwrap_err();
+        assert!(refused.contains("looks like a token"), "{refused}");
+        assert!(
+            save_settings(&store, "http://scf.example.com", "SCF_TOKEN").is_err(),
+            "plain HTTP off this machine"
+        );
+        let kept = save_settings(&store, "http://127.0.0.1:8000/", "SCF_TOKEN").unwrap();
+        assert_eq!(kept.url.as_deref(), Some("http://127.0.0.1:8000"));
+        assert_eq!(kept.token_env.as_deref(), Some("SCF_TOKEN"));
+    }
+
+    #[test]
+    fn a_pasted_token_the_name_check_refuses_is_never_repeated_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = block_engine::Store::open(&dir.path().join("t.sqlite3")).unwrap();
+        let pasted = "scf_integration_token_abc-def12345678901234567890";
+        let refused = save_settings(&store, "https://scf.test", pasted).unwrap_err();
+        assert!(!refused.contains(pasted), "{refused}");
+        assert!(!refused.contains("def1234"), "{refused}");
+    }
+
+    #[test]
+    fn a_frame_of_many_data_lines_past_the_bound_is_dropped_whole() {
+        let mut reader = SseReader::default();
+        let line = format!("data: {}\n", "x".repeat(1024 * 1024));
+        let mut refused = false;
+        for _ in 0..6 {
+            refused |= reader.feed(line.as_bytes()).is_err();
+        }
+        assert!(refused, "past 4 MiB in one frame is said");
+        assert!(reader.data.iter().map(String::len).sum::<usize>() <= READ_LIMIT);
+        // The rest of the oversized frame is skipped, and the next frame is read whole.
+        let after = reader
+            .feed(format!("{line}\nid: 9\ndata: next\n\n").as_bytes())
+            .unwrap();
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert_eq!(after[0].data, "next");
+    }
+}

@@ -65,6 +65,16 @@ function permissions(over: Partial<api.PermissionState> = {}): api.PermissionSta
   };
 }
 
+describe("a followed SCF run (spec 042)", () => {
+  it("is_never_drawn_as_a_thread_tervin_holds_even_with_no_permission_report", () => {
+    // A followed run registers with `permissions: null`, which elsewhere means enforceable.
+    // SCF's gates decide this run, so Tervin's word is never put on it.
+    const status = threadStatus(thread({ runtimeId: "scf", state: "waiting_for_external_tool" }), []);
+    expect(status.enforceable).toBe(false);
+    expect(status.note).toContain("SCF's gates decide this run");
+  });
+});
+
 describe("a Thread waiting for permission", () => {
   it("is_marked_observed_when_the_request_waiting_on_it_cannot_be_intercepted", () => {
     const status = threadStatus(thread(), [request({ interceptable: false })]);

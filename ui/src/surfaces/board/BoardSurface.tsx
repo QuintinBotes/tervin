@@ -9,6 +9,7 @@
  */
 
 import { lazy, useEffect, useRef, useState, type RefObject } from "react";
+import * as api from "../../lib/api";
 import { LaunchModal } from "../../components/LaunchModal";
 import { OrbitSheet } from "../../components/OrbitSheet";
 import { PartnerSheet } from "../../components/PartnerSheet";
@@ -29,6 +30,7 @@ import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { TokenLimitDialog } from "../../design/tervin/TokenLimit";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { NewTask } from "./NewTask";
+import { ScfView } from "./ScfView";
 import { SendBack } from "./SendBack";
 import { useBoard } from "./useBoard";
 
@@ -66,6 +68,13 @@ export function BoardSurface() {
    */
   const here = useWorkspace((s) => s.environment?.project_root ?? "");
   const [newTaskAt, setNewTaskAt] = useState<string | null>(null);
+  /** SCF's view is offered only once a server is named (spec 042 T009), and never mixed into a column. */
+  const [scf, setScf] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.scfSettingsGet().then((saved) => { if (live) setScf(Boolean(saved?.url)); }, () => {});
+    return () => { live = false; };
+  }, []);
   return (
     <SurfaceFrame
       header={
@@ -74,6 +83,7 @@ export function BoardSurface() {
             <TabsList aria-label={t("board.view.label")}>
               <TabsTrigger value="tasks">{t("board.view.tasks")}</TabsTrigger>
               <TabsTrigger value="specs">{t("board.view.specs")}</TabsTrigger>
+              {scf && <TabsTrigger value="scf">{t("board.view.scf")}</TabsTrigger>}
             </TabsList>
           </Tabs>
           {view === "tasks" && (
@@ -84,7 +94,7 @@ export function BoardSurface() {
         </PageHeader>
       }
     >
-      {view === "specs" ? <SpecsSurface /> : (
+      {view === "specs" ? <SpecsSurface /> : view === "scf" && scf ? <ScfView /> : (
         <BoardTasks
           heading={heading}
           newTask={newTaskAt === here}

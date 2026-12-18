@@ -18,8 +18,9 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -346,6 +347,12 @@ pub struct Attach {
     /// The binary to run. `None` resolves `tmux` through [`tervin_core::binaries`],
     /// the same answer every other launch in this crate uses.
     pub binary: Option<PathBuf>,
+    /// An alias from the person's own ssh config. `Some` runs `tmux -C` on that host
+    /// through `ssh`, which resolves host, user, port and keys itself; `binary`,
+    /// `socket` and `config` then name paths on the host. `None` is a local child.
+    pub via: Option<String>,
+    /// A client config (`ssh -F`), for tests that point `via` at the sshd fixture.
+    pub ssh_config: Option<PathBuf>,
 }
 
 /// Told every notification, on the reader thread, in stream order.
@@ -371,26 +378,31 @@ impl ControlMode {
     /// client first; waiting for it here is what turns "the session does not exist"
     /// into an error from this call rather than a broken pipe on the first command.
     pub fn attach(spec: &Attach, sink: EventSink) -> Result<Self, ControlError> {
-        let binary = match &spec.binary {
-            Some(path) => path.clone(),
-            // Resolved lazily: a spec that names its binary — every test in
-            // `tests/tmux_control.rs` does — must not pay for a login-shell probe to
-            // learn something it already stated.
-            None => binary_or_refusal(&tervin_core::binaries::locate("tmux"))?,
+        let (tmux, ssh) = match &spec.via {
+            // The host's tmux is found by the host's own PATH, so nothing resolves it here.
+            Some(_) => (
+                spec.binary.clone().unwrap_or_else(|| PathBuf::from("tmux")),
+                ssh_or_refusal(&tervin_core::binaries::locate("ssh"))?,
+            ),
+            None => (
+                match &spec.binary {
+                    Some(path) => path.clone(),
+                    // Resolved lazily: a spec that names its binary — every test in
+                    // `tests/tmux_control.rs` does — must not pay for a login-shell probe to
+                    // learn something it already stated.
+                    None => binary_or_refusal(&tervin_core::binaries::locate("tmux"))?,
+                },
+                PathBuf::new(),
+            ),
         };
+        let (binary, args) = control_argv(spec, &tmux, &ssh)?;
 
         let mut command = Command::new(&binary);
-        if let Some(socket) = &spec.socket {
-            command.arg("-S").arg(socket);
-        }
-        if let Some(config) = &spec.config {
-            command.arg("-f").arg(config);
+        if spec.via.is_some() {
+            command.env_clear().envs(ssh_env(std::env::vars_os()));
         }
         command
-            .arg("-C")
-            .arg("attach-session")
-            .arg("-t")
-            .arg(&spec.session)
+            .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -780,6 +792,101 @@ fn binary_or_refusal(found: &Located) -> Result<PathBuf, ControlError> {
     }
 }
 
+/// The program and arguments of a control client: `tmux -C attach-session` here, or
+/// the same words quoted for the host's `sh` behind `ssh -T <alias>`. No `-A`: Tervin
+/// forwards no agent, and whatever the person's own config does is theirs. The connect
+/// gives up after 10 s because a waking laptop's first network seconds are slow and a
+/// longer hold reads as a hang.
+fn control_argv(
+    spec: &Attach,
+    tmux: &Path,
+    ssh: &Path,
+) -> Result<(PathBuf, Vec<OsString>), ControlError> {
+    let mut words: Vec<OsString> = Vec::new();
+    if let Some(socket) = &spec.socket {
+        words.extend(["-S".into(), socket.into()]);
+    }
+    if let Some(config) = &spec.config {
+        words.extend(["-f".into(), config.into()]);
+    }
+    let Some(alias) = &spec.via else {
+        words.extend(["-C", "attach-session", "-t", &spec.session].map(OsString::from));
+        return Ok((tmux.to_path_buf(), words));
+    };
+    // Only a plain config alias: anything ssh would parse for itself (`user@host`,
+    // `ssh://…:port`, a leading `-`) picks a user, host, port or option nobody wrote.
+    if alias.is_empty()
+        || alias.starts_with('-')
+        || !alias
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(ControlError::Refused(format!(
+            "{alias:?} is not a host alias from your ssh config"
+        )));
+    }
+    // `=` asks for exactly this session: tmux otherwise takes a unique prefix, and a
+    // missing `tervin-T1` would attach to `tervin-T10`.
+    let target = format!("={}", spec.session);
+    words.extend(["-C", "attach-session", "-t", &target].map(OsString::from));
+    let mut remote = Vec::new();
+    for word in std::iter::once(tmux.as_os_str()).chain(words.iter().map(OsString::as_os_str)) {
+        let word = word.to_str().ok_or_else(|| {
+            ControlError::Refused(format!(
+                "{word:?} is not text the host's shell can be given"
+            ))
+        })?;
+        // ssh hands this line to the account's login shell, which may not be POSIX: fish
+        // reads `\'` inside single quotes as an escaped quote, and csh reads `!` and a line
+        // break. A word without these means the same inside single quotes in all of them.
+        if word
+            .chars()
+            .any(|c| matches!(c, '\'' | '\\' | '!') || c.is_control())
+        {
+            return Err(ControlError::Refused(format!(
+                "{word:?} cannot be sent to a host: a quote, backslash, `!` or control \
+                 character could be read as a second command by the host's shell"
+            )));
+        }
+        remote.push(sh_quote(word));
+    }
+    let remote = remote.join(" ");
+    let mut args: Vec<OsString> = ["-T", "-o", "ConnectTimeout=10"].map(OsString::from).into();
+    if let Some(config) = &spec.ssh_config {
+        args.extend(["-F".into(), config.into()]);
+    }
+    args.extend([alias.into(), remote.into()]);
+    Ok((ssh.to_path_buf(), args))
+}
+
+/// What the `ssh` child inherits: what ssh needs to find the person's config, keys and
+/// agent, and nothing a `SendEnv` in their config could carry to the host (`LANG`, `LC_*`,
+/// or a key in Tervin's own environment).
+fn ssh_env(inherited: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    const KEPT: [&str; 6] = ["HOME", "LOGNAME", "PATH", "SSH_AUTH_SOCK", "TMPDIR", "USER"];
+    inherited
+        .into_iter()
+        .filter(|(name, _)| KEPT.iter().any(|kept| name == kept))
+        .collect()
+}
+
+/// [`binary_or_refusal`] for `ssh`, whose absence must not read as tmux's.
+fn ssh_or_refusal(found: &Located) -> Result<PathBuf, ControlError> {
+    match found.path() {
+        Some(path) => Ok(path.to_path_buf()),
+        None => Err(ControlError::Spawn(
+            found
+                .note("ssh")
+                .unwrap_or_else(|| "ssh did not resolve".to_string()),
+        )),
+    }
+}
+
+/// One word for a POSIX `sh`, single-quoted so nothing in it is a second command.
+pub fn sh_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
 /// [`Located::note`] for tmux, which is `Some` for every arm this file asks it about.
 ///
 /// `note` answers `None` for a binary on Tervin's own PATH — there is nothing worth
@@ -792,6 +899,139 @@ fn note(tmux: &Located) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sh_quote_keeps_a_quote_inside_one_word() {
+        assert_eq!(sh_quote("it's; rm -rf ~"), "'it'\\''s; rm -rf ~'");
+    }
+
+    #[test]
+    fn a_control_client_on_a_host_is_tmux_run_by_ssh_with_a_ten_second_connect_and_no_agent_forwarding(
+    ) {
+        let spec = Attach {
+            session: "tervin-t1".to_string(),
+            via: Some("build-box".to_string()),
+            ..Attach::default()
+        };
+        let (program, args) =
+            control_argv(&spec, Path::new("tmux"), Path::new("/usr/bin/ssh")).unwrap();
+        assert_eq!(program, PathBuf::from("/usr/bin/ssh"));
+        let args: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-T",
+                "-o",
+                "ConnectTimeout=10",
+                "build-box",
+                "'tmux' '-C' 'attach-session' '-t' '=tervin-t1'"
+            ]
+        );
+        assert!(!args.iter().any(|a| a == "-A"), "no agent is forwarded");
+    }
+
+    fn on(alias: &str, session: &str) -> Attach {
+        Attach {
+            session: session.to_string(),
+            via: Some(alias.to_string()),
+            ..Attach::default()
+        }
+    }
+
+    #[test]
+    fn a_word_a_hosts_login_shell_could_read_two_ways_is_refused() {
+        // fish reads `\'` inside single quotes as an escaped quote, so these would end the
+        // word early there even though POSIX sh keeps them whole.
+        for session in ["demo\\'; echo CHECK #", "a'b", "a\\b", "a!b", "a\nb"] {
+            let refused = control_argv(
+                &on("build-box", session),
+                Path::new("tmux"),
+                Path::new("ssh"),
+            );
+            assert!(
+                matches!(refused, Err(ControlError::Refused(_))),
+                "{session:?} was not refused"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_plain_config_alias_names_the_host() {
+        // A destination ssh parses for itself would pick a user, host or port nobody wrote.
+        for alias in [
+            "",
+            "-oProxyCommand=x",
+            "ssh://me@192.0.2.1:2222",
+            "me@box",
+            "box:22",
+            "a b",
+        ] {
+            let refused = control_argv(&on(alias, "s"), Path::new("tmux"), Path::new("ssh"));
+            assert!(
+                matches!(refused, Err(ControlError::Refused(_))),
+                "{alias:?}"
+            );
+        }
+        assert!(control_argv(
+            &on("build-box.lan_2", "s"),
+            Path::new("tmux"),
+            Path::new("ssh")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_session_on_a_host_is_attached_by_its_exact_name_and_never_a_prefix() {
+        let (_, args) = control_argv(
+            &on("build-box", "tervin-T1"),
+            Path::new("tmux"),
+            Path::new("ssh"),
+        )
+        .unwrap();
+        let remote = args.last().unwrap().to_string_lossy().into_owned();
+        assert!(remote.ends_with("'-t' '=tervin-T1'"), "{remote}");
+    }
+
+    #[test]
+    fn the_ssh_child_keeps_only_what_ssh_needs_so_send_env_has_nothing_to_send() {
+        let inherited = [
+            ("HOME", "/Users/me"),
+            ("PATH", "/usr/bin"),
+            ("SSH_AUTH_SOCK", "/tmp/agent"),
+            ("LANG", "en_GB.UTF-8"),
+            ("LC_PRIVATE", "example"),
+            ("ANTHROPIC_API_KEY", "secret"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let kept: Vec<String> = ssh_env(inherited)
+            .into_iter()
+            .map(|(k, _)| k.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(kept, ["HOME", "PATH", "SSH_AUTH_SOCK"]);
+    }
+
+    #[test]
+    fn a_missing_ssh_is_named_as_ssh() {
+        let text = ssh_or_refusal(&Located::NotInstalled)
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains("`ssh` is not installed"), "{text}");
+    }
+
+    #[test]
+    fn a_control_client_with_no_host_is_todays_local_child() {
+        let spec = Attach {
+            session: "s".to_string(),
+            ..Attach::default()
+        };
+        let (program, args) =
+            control_argv(&spec, Path::new("/bin/tmux"), Path::new("/usr/bin/ssh")).unwrap();
+        assert_eq!(program, PathBuf::from("/bin/tmux"));
+        assert_eq!(args, ["-C", "attach-session", "-t", "s"]);
+    }
 
     #[test]
     fn octal_escapes_decode_to_the_bytes_tmux_meant() {

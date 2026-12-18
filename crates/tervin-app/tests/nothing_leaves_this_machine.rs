@@ -150,6 +150,15 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          (Meta). Tervin spawns it by this absolute path inside the stack's install folder.",
     ),
     (
+        "locate(\"scf-cli\")",
+        "resolving SCF's command line to ask it for one read, which is asking a program to \
+         reach the SCF server the person named. The spawn uses the absolute path this returns.",
+    ),
+    (
+        "locate(\"forge-cli\")",
+        "the same command under its old name, which SCF keeps working",
+    ),
+    (
         "\"fetch\"",
         "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
          from. `GitService::run` takes its program from one place and its verb from the \
@@ -235,6 +244,8 @@ struct Site {
 ///
 /// The twentieth is spec 026's partner run: the stack's wrapper sends code to another
 /// vendor, so it starts only from a sheet that names the vendor and what it is sent.
+/// The twenty-second is spec 042's SCF: one read through the person's own `scf-cli` or
+/// `forge-cli`, and one run's event stream followed, each on a press.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -350,6 +361,23 @@ const OUTBOUND: &[Site] = &[
                   the promise about environment variables is made.",
     },
     Site {
+        path: "crates/session-manager/src/tmux_control.rs",
+        constructs: &["locate(\"ssh\")"],
+        reaches: "the host named by an alias in `Attach.via`, to run that host's own `tmux -C \
+                  attach-session` (spec 045). Only a plain alias (letters, digits, `.`, `_`, \
+                  `-`) is accepted, so `user@host` or an `ssh://` destination is refused and the \
+                  person's `~/.ssh/config` decides host, user, port and keys. Tervin adds `-T` \
+                  and `ConnectTimeout=10` and no `-A`; a `ForwardAgent` in that config is the \
+                  person's own. With `via` unset it spawns nothing but a local tmux.",
+        carries: "the remote command line, every word single-quoted, and refused if a word \
+                  holds a quote, backslash, `!` or control character any login shell could read \
+                  differently: the tmux path, socket and config the caller named and the exact \
+                  session name. The child's environment is cleared to `HOME`, `LOGNAME`, \
+                  `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
+                  nothing of Tervin's to send. Then control-mode commands and the bytes typed \
+                  into that session's panes.",
+    },
+    Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
         constructs: &["locate(\"ssh\")"],
         reaches: "the host behind one of the user's own `~/.ssh/config` stanzas, on an \
@@ -419,6 +447,23 @@ const OUTBOUND: &[Site] = &[
                   partner reads in the worktree; the sheet names all three. The wrapper \
                   appends one line per run to `<config>/stack/partner-ledger.jsonl`. \
                   Tervin's own process opens no connection.",
+    },
+    Site {
+        path: "crates/tervin-app/src/scf.rs",
+        constructs: &["reqwest", "locate(\"scf-cli\")", "locate(\"forge-cli\")"],
+        reaches: "the SCF server the person named in Settings, Integrations (HTTPS, or HTTP \
+                  on loopback only), on a press and never at startup: through the person's \
+                  own `scf-cli` or `forge-cli` for one read of the board, a project's specs, \
+                  the approvals or one run; and with `reqwest` on \
+                  `GET <url>/agent/runs/<id>/events` while a person follows that run, \
+                  reconnecting until it ends or they stop. No redirect is followed and no \
+                  proxy is used.",
+        carries: "to the CLI, the read's name, a project or run id, the URL and the \
+                  variable's name as arguments, and the token only as that one variable in \
+                  an environment cleared down to `PATH` and `HOME`. On the stream, the run \
+                  id in the path, `Last-Event-ID`, `Accept` and the token as a bearer. No \
+                  scrollback, file or environment. The token is read for one use and never \
+                  written down.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -882,7 +927,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 21] = [
+    const NUMERAL: [&str; 23] = [
         "Zero",
         "One",
         "Two",
@@ -904,6 +949,8 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Eighteen",
         "Nineteen",
         "Twenty",
+        "Twenty-one",
+        "Twenty-two",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

@@ -24,6 +24,7 @@ use tervin_core::{EventPayload, ThreadId};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const TOKEN: &str = "tok-176-never-shown";
+const LOGIN_TOKEN: &str = "tok-042-from-the-login-shell";
 
 /// An ACP agent that connects to every HTTP MCP server it is given, lists its tools,
 /// calls the first, and says what it saw. It also says what it was given for stdio.
@@ -193,6 +194,15 @@ async fn an_acp_agent_lists_and_calls_the_tools_of_an_http_mcp_server_from_mcp_j
     std::env::remove_var("XDG_CONFIG_HOME");
     std::env::set_var("TERVIN_TEST_176_TOKEN", TOKEN);
     std::env::remove_var("TERVIN_TEST_176_UNSET");
+    // 042 T017: an `envFrom` name exported only in the login profile is read through the shell.
+    std::env::set_var("SHELL", "/bin/sh");
+    std::env::remove_var("TERVIN_TEST_042_LOGIN");
+    std::env::remove_var("TERVIN_TEST_042_UNSET");
+    std::fs::write(
+        home.path().join(".profile"),
+        format!("export TERVIN_TEST_042_LOGIN={LOGIN_TOKEN}\n"),
+    )
+    .unwrap();
 
     let (url, seen) = mcp_stub();
     let path = agent_runtime::McpConfig::path();
@@ -203,6 +213,8 @@ async fn an_acp_agent_lists_and_calls_the_tools_of_an_http_mcp_server_from_mcp_j
             "forge": { "type": "http", "url": url, "bearerTokenEnv": "TERVIN_TEST_176_TOKEN" },
             "locked": { "type": "http", "url": url, "bearerTokenEnv": "TERVIN_TEST_176_UNSET" },
             "files": { "command": "files-mcp", "args": ["--root", "/tmp"], "env": { "K": "V" } },
+            "scf": { "command": "scf-mcp",
+                     "envFrom": ["TERVIN_TEST_042_LOGIN", "TERVIN_TEST_042_UNSET"] },
         }})
         .to_string(),
     )
@@ -255,16 +267,26 @@ async fn an_acp_agent_lists_and_calls_the_tools_of_an_http_mcp_server_from_mcp_j
     // Once: the server whose variable is unset was never handed over.
     assert_eq!(said.matches("TOOLS=").count(), 1, "the agent said: {said}");
     // The stdio entry reached the agent exactly as it did before HTTP existed.
-    let stdio: Value = said
-        .lines()
-        .find_map(|l| l.strip_prefix("STDIO="))
-        .and_then(|l| serde_json::from_str(l).ok())
-        .unwrap_or_else(|| panic!("no stdio server reached the agent: {said}"));
+    let stdio = |name: &str| -> Value {
+        said.lines()
+            .filter_map(|l| l.strip_prefix("STDIO="))
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|server| server["name"] == name)
+            .unwrap_or_else(|| panic!("no stdio server `{name}` reached the agent: {said}"))
+    };
     assert_eq!(
-        stdio,
+        stdio("files"),
         json!({ "name": "files", "command": "files-mcp", "args": ["--root", "/tmp"],
                 "env": [{ "name": "K", "value": "V" }] })
     );
+    // a_server_with_env_from_reaches_the_acp_agent_as_one_stdio_server_with_the_value (042
+    // T017), here rather than in acp_session.rs because it needs this binary's own HOME.
+    assert_eq!(
+        stdio("scf"),
+        json!({ "name": "scf", "command": "scf-mcp", "args": [],
+                "env": [{ "name": "TERVIN_TEST_042_LOGIN", "value": LOGIN_TOKEN }] })
+    );
+    assert_eq!(said.matches("\"name\": \"scf\"").count(), 1, "{said}");
     assert!(seen
         .lock()
         .unwrap()
@@ -282,14 +304,30 @@ async fn an_acp_agent_lists_and_calls_the_tools_of_an_http_mcp_server_from_mcp_j
             .any(|m| m.contains("`locked`") && m.contains("`TERVIN_TEST_176_UNSET`")),
         "the person was not told which variable is missing: {told:?}"
     );
+    assert!(
+        told.iter()
+            .any(|m| m.contains("`scf`") && m.contains("`TERVIN_TEST_042_UNSET`")),
+        "the person was not told which envFrom variable is missing: {told:?}"
+    );
 
     // The token went to the agent and nowhere Tervin records: not the Thread's events,
     // not its notes, not the session's metadata.
+    // Less the fake agent's own `STDIO=` echo of what it was given.
+    let tervins: Vec<_> = events
+        .iter()
+        .filter(|e| {
+            !matches!(&e.payload, EventPayload::AgentMessage { text, .. } if text.starts_with("STDIO="))
+        })
+        .collect();
     let recorded = format!(
         "{}{told:?}{}",
-        serde_json::to_string(&events).unwrap(),
+        serde_json::to_string(&tervins).unwrap(),
         serde_json::to_string(&launched.session.session_metadata()).unwrap()
     );
     assert!(!recorded.contains(TOKEN), "the token was recorded");
+    assert!(
+        !recorded.contains(LOGIN_TOKEN),
+        "the envFrom value was recorded"
+    );
     assert!(recorded.contains("forge") && !recorded.contains("\"locked\""));
 }

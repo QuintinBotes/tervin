@@ -262,3 +262,33 @@ describe("the Integrations rows", () => {
     }
   });
 });
+
+describe("the SCF row (spec 042)", () => {
+  it("the_scf_rows_take_a_url_and_a_variable_name_and_never_a_token", async () => {
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: null, token_env: null });
+    const save = vi
+      .spyOn(api, "scfSettingsSave")
+      .mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
+    await open([github()]);
+    const row = screen.getByTestId("integration-row-scf");
+    expect(row.textContent).toContain("Tervin keeps the name and reads the value when it connects.");
+    // Two fields, a URL and a name: there is nowhere to put a token's value.
+    expect(within(row).getAllByRole("textbox")).toHaveLength(2);
+    expect(within(row).queryByLabelText(/secret|password|token value/i)).toBeNull();
+    expect(row.querySelector('input[type="password"]')).toBeNull();
+    fireEvent.change(within(row).getByTestId("scf-url"), { target: { value: "https://scf.test" } });
+    fireEvent.click(within(row).getByTestId("scf-save"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("https://scf.test", "SCF_TOKEN"));
+  });
+
+  it("a_refused_name_is_shown_as_the_host_said_it", async () => {
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: null, token_env: null });
+    vi.spyOn(api, "scfSettingsSave").mockRejectedValue(
+      "That looks like a token, not a variable's name. Put the token in a variable in your shell's profile and name the variable here.",
+    );
+    await open([github()]);
+    const row = screen.getByTestId("integration-row-scf");
+    fireEvent.click(within(row).getByTestId("scf-save"));
+    expect((await within(row).findByRole("alert")).textContent).toContain("looks like a token");
+  });
+});
