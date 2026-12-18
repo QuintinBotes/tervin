@@ -943,7 +943,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       group: "show",
       label: s.inspectorOpen ? "Hide the context inspector" : "Show the context inspector",
       category: "Workspace",
-      hint: chord("inspector.toggle"),
       run: () => s.toggleInspector(),
     });
     // The presets, from the one table the pane menu reads too. "Panes" rather than the
@@ -1065,11 +1064,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({
       id: "terminal.agents",
-      label: s.agentsPanelOpen ? "Hide the pinned Agents panel" : "Show the pinned Agents panel",
+      label: s.agentsPanelPinned ? "Hide the pinned Agents panel" : "Show the pinned Agents panel",
       category: "Show",
+      hint: chord("inspector.toggle"),
       run: () => {
         s.setSurface("terminal");
-        s.setAgentsPanel(!s.agentsPanelOpen);
+        s.setAgentsPanel(!s.agentsPanelPinned);
       },
     });
     out.push({

@@ -1068,6 +1068,8 @@ export const STRINGS = {
   "agents.pinned.title": "Agents",
   "agents.pinned.word": "Pinned",
   "agents.pinned.close": "Close the pinned Agents panel",
+  "agents.pinned.narrow":
+    "The Agents panel is pinned and not drawn: beside it the terminal would have fewer than 80 columns. Widen the window to see it.",
   "agents.pinned.none": "No agent Threads yet.",
   "agents.stop.why": "Stop the turn in flight. The session stays open.",
   "agents.reviewChanges": "Review changes",

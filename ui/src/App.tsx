@@ -421,6 +421,12 @@ const CHECKPOINT_MS = 30_000;
 const INSPECTOR_FIXED_CHROME = 362;
 
 /**
+ * The same chrome with the pinned Agents panel in the inspector's place: its 340px
+ * (`design/screens/Wide.html`) and the pane's 32 (spec 048 T066).
+ */
+const PINNED_PANEL_FIXED_CHROME = 340 + 32;
+
+/**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.
  *
  * The literal is `TabStrip`'s own, and the two have to move together: a strip that got
@@ -480,6 +486,7 @@ function inspectorMinWidth(
   appearance: Appearance,
   listColumnWidth: number,
   rail: boolean,
+  fixedChrome = INSPECTOR_FIXED_CHROME,
 ): number {
   const well = WELL_MIN_COLUMNS * appearance.fontSize * CELL_W_PER_FONT_PX;
   const tabs =
@@ -492,7 +499,7 @@ function inspectorMinWidth(
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
   const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;
-  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + sidebar);
+  return Math.ceil(fixedChrome + well + tabs + explorer + sidebar);
 }
 
 /**
@@ -573,6 +580,12 @@ export default function App() {
   // sidebar is the rail, to decide a threshold the window is then compared with, would
   // make the answer depend on itself. Below `RAIL_BELOW` the inspector is closed either way.
   const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth, !s.railExpanded);
+  const pinnedPanelMin = inspectorMinWidth(
+    s.appearance,
+    s.listColumnWidth,
+    !s.railExpanded,
+    PINNED_PANEL_FIXED_CHROME,
+  );
 
   useEffect(() => {
     const onResize = () => {
@@ -581,6 +594,7 @@ export default function App() {
       // again reopens exactly what was asked for. `getState` rather than `s`, so the
       // listener does not close over a store snapshot it would then hold stale.
       useWorkspace.getState().setInspectorForceClosed(window.innerWidth < inspectorMin);
+      useWorkspace.getState().setAgentsPanelForceClosed(window.innerWidth < pinnedPanelMin);
     };
     // Once on mount and once on every threshold change, because neither a window that is
     // *already* narrow nor a ⌘= that made the font too big for the window it is in fires
@@ -591,7 +605,7 @@ export default function App() {
     return () => window.removeEventListener("resize", onResize);
     // Swapping the listener costs a pair of calls and happens on a zoom step or a drag of
     // the explorer's edge, both of which already write to the store on every step.
-  }, [inspectorMin]);
+  }, [inspectorMin, pinnedPanelMin]);
 
   // The first-run page, at a launch on a machine that has never closed it.
   useEffect(() => {
@@ -1397,7 +1411,9 @@ export default function App() {
           {/* The pinned Agents panel, at the Terminal's right. Inside the boundary because it
               is lazy and conditional; on the Terminal surface nothing else in here is drawn,
               so its first fetch hides nothing. */}
-          {s.surface === "terminal" && s.agentsPanelOpen && <PinnedAgents />}
+          {s.surface === "terminal" && s.agentsPanelPinned && !s.agentsPanelForceClosed && (
+            <PinnedAgents />
+          )}
         </Suspense>
 
         {/*
@@ -4188,9 +4204,16 @@ export function dispatchAction(
     // Handled either way, including on the surface where it refuses: the store says
     // why, and a chord that fell through instead would send ⌘B into whatever is running
     // in the pane on exactly the surface where the user was told nothing.
-    case "inspector.toggle":
-      s.toggleInspector();
+    // ⌘B pins the Agents panel (spec 048 T066); the context inspector opens from its
+    // palette row. Pinning brings the Terminal on screen, where the panel is drawn, and a
+    // window too narrow to hold it says so rather than keeping a pin nobody can see.
+    case "inspector.toggle": {
+      const pin = !s.agentsPanelPinned;
+      if (pin) s.setSurface("terminal");
+      s.setAgentsPanel(pin);
+      if (pin && s.agentsPanelForceClosed) s.pushNotice(t("agents.pinned.narrow"));
       return "done";
+    }
     // The column is drawn inside the terminal surface, so revealing it starts by
     // putting that surface on screen — ⌘F's reasoning one zone over: a column arriving
     // where nobody is looking is an answer nobody can see. Hiding it switches nothing,

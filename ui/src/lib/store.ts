@@ -2214,11 +2214,17 @@ interface WorkspaceState {
    */
   repositoryColumnOpen: boolean;
   /**
-   * Whether the Terminal surface draws the pinned Agents panel at its right
-   * (`design/screens/Wide.png`). Off by default, as the design calls it optional; the
-   * palette's "Show the pinned Agents panel" opens it and its own close mark shuts it.
+   * Whether the person pinned the Agents panel at the Terminal's right
+   * (`design/screens/Wide.png`, spec 048 T066). Off by default, as the design calls it
+   * optional; ⌘B and the palette pin it, its close mark unpins it, and the answer is stored
+   * as `agentsPanelPinned` so a restart keeps it.
    */
-  agentsPanelOpen: boolean;
+  agentsPanelPinned: boolean;
+  /**
+   * The window's answer, kept apart from the person's as `inspectorForceClosed` is: true
+   * while drawing the panel would take the well under eighty columns. Never stored.
+   */
+  agentsPanelForceClosed: boolean;
   /** What Board is showing. Not persisted: a launch opens on the tasks. */
   boardView: BoardView;
   /**
@@ -3386,6 +3392,7 @@ interface WorkspaceActions {
   setTerminalColumn: (column: "threads" | "dock", open: boolean) => void;
   setRepositoryColumn: (open: boolean) => void;
   setAgentsPanel: (open: boolean) => void;
+  setAgentsPanelForceClosed: (forced: boolean) => void;
   /**
    * Go to something that is waiting on you, without answering it: the pane its Thread
    * sits in, the plan review for a plan, and otherwise Agents, where it is answered.
@@ -4739,6 +4746,9 @@ function customBindingFromStored(row: unknown): CustomBinding[] {
  */
 const INSPECTOR_OPEN_KEY = "inspectorOpen";
 
+/** Settings key holding whether the Agents panel is pinned, as `"true"`/`"false"`. */
+const AGENTS_PANEL_PINNED_KEY = "agentsPanelPinned";
+
 /**
  * Settings key holding whether the surface rail draws its labels.
  *
@@ -5537,7 +5547,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   threadsColumnOpen: false,
   graphDockOpen: false,
   repositoryColumnOpen: false,
-  agentsPanelOpen: false,
+  agentsPanelPinned: false,
+  agentsPanelForceClosed: false,
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
@@ -5699,7 +5710,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   setRepositoryColumn: (repositoryColumnOpen) => set({ repositoryColumnOpen }),
-  setAgentsPanel: (agentsPanelOpen) => set({ agentsPanelOpen }),
+  setAgentsPanel: (agentsPanelPinned) => {
+    set({ agentsPanelPinned });
+    // Swallowed for the reason the inspector's is: the panel on screen has already moved.
+    void api
+      .settingsSet(AGENTS_PANEL_PINNED_KEY, agentsPanelPinned ? "true" : "false")
+      .catch(() => {});
+  },
+  setAgentsPanelForceClosed: (forced) => {
+    // Guarded like `setInspectorForceClosed`: `resize` fires once per pixel of a drag.
+    if (get().agentsPanelForceClosed === forced) return;
+    set({ agentsPanelForceClosed: forced });
+  },
 
   setTerminalColumn: (column, open) =>
     set(column === "threads" ? { threadsColumnOpen: open } : { graphDockOpen: open }),
@@ -7613,6 +7635,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
       if (inspector === "true" || inspector === "false") {
         set({ inspectorOpen: inspector === "true" });
+      }
+
+      // Matched against the two values it writes, for the reason above it.
+      const pinned = await api.settingsGet(AGENTS_PANEL_PINNED_KEY);
+      if (pinned === "true" || pinned === "false") {
+        set({ agentsPanelPinned: pinned === "true" });
       }
 
       // Matched against the two values it writes, for the reason above it.

@@ -36,7 +36,7 @@ beforeEach(() => {
     pendingApprovals: [],
     tasks: [],
     agents: null,
-    agentsPanelOpen: true,
+    agentsPanelPinned: true,
   });
 });
 
@@ -59,6 +59,6 @@ describe("the pinned Agents panel", () => {
     expect(view.queryByRole("button", { name: "Stop" })).toBeNull();
 
     fireEvent.click(view.getByRole("button", { name: "Close the pinned Agents panel" }));
-    expect(useWorkspace.getState().agentsPanelOpen).toBe(false);
+    expect(useWorkspace.getState().agentsPanelPinned).toBe(false);
   });
 });

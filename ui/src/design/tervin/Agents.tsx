@@ -304,7 +304,7 @@ export function PinnedAgentsPanel({ rows, onClose }: { rows: AgentRow[]; onClose
     <aside
       aria-label={t("agents.pinned.label")}
       data-testid="pinned-agents"
-      className="tv flex w-84 flex-none flex-col border-l bg-sidebar text-foreground"
+      className="tv flex w-85 flex-none flex-col border-l bg-sidebar text-foreground"
     >
       <div className="flex h-10 flex-none items-center gap-2 pr-1.5 pl-4">
         <h2 className="m-0 flex-1 text-sm font-semibold">{t("agents.pinned.title")}</h2>

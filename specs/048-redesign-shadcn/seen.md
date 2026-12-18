@@ -1558,3 +1558,16 @@ asked again whenever the project's status refreshes, never on a timer. `thread_w
 runs one `git status` per copy, so no `git_diff` is read for the count. Where Review then finds
 a copy's diff empty, the count can be one higher than the list until the next refresh. Not seen
 in the real window.
+
+## The pinned Agents panel, finished (T066, 2026-12-18)
+
+⌘B pins and unpins the Agents panel, as plan.md's key table says; pinning brings the Terminal
+on screen. The context inspector opens from its palette row ("Show the context inspector"), and
+the band's inspector control no longer names a chord. The panel is drawn only while the well
+keeps 80 columns beside it: the inspector's arithmetic with the panel's 340 and the pane's 32 in
+place of 362, so at the default font and the full sidebar it needs a 1271px window. Below that
+the pin is kept and a ⌘B that pins says why nothing appeared. The pin is stored as
+`agentsPanelPinned` (`"true"`/`"false"`) and read back at launch. The panel is now 340 wide
+(`w-85`), the brief's figure. Tests that drove the inspector with ⌘B (`inspector.dom`,
+`app.layout.dom`, `app.inspectorrefusal.dom`, `readouts.dom`) now drive the palette's path,
+`toggleInspector`; what they assert is unchanged. Not seen in the real window.
