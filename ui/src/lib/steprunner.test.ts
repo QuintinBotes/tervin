@@ -928,6 +928,65 @@ describe("running a sequence of steps in a pane", () => {
     expect(writes).toEqual(["pwd\r"]);
   });
 
+  it("a_write_that_fails_stops_the_run_rather_than_taking_the_persons_block", async () => {
+    // #696: the host could not write the step; the person then ran the same line.
+    vi.mocked(api.ptyWrite).mockRejectedValueOnce({
+      code: "pty_write",
+      message: "The pane's input queue is full.",
+    });
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("pwd");
+
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(
+      "The pane's input queue is full.",
+    );
+    expect(writes).toEqual([]);
+  });
+
+  it("a_block_that_arrives_before_a_failed_write_is_answered_does_not_advance", async () => {
+    // #696: the person's `pwd` ended while the step's write was still being answered.
+    let fail!: (reason: unknown) => void;
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const handle = startStepRun(
+      { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd"), step("echo next")] },
+      ports(),
+    );
+    await settle();
+    finishBlock("pwd");
+    await settle();
+    fail({ code: "pty_write", message: "The pane's input queue is full." });
+
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+    expect(writes).toEqual([]);
+  });
+
+  it("a_trigger_whose_write_is_never_answered_times_out_after_its_block", async () => {
+    // #696: the Block arrived, the host's answer to the write never did.
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(new Promise(() => {}));
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")], triggerMatch: 3 },
+      ports(),
+    );
+    await settle();
+    finishBlock("true");
+    await vi.advanceTimersByTimeAsync(STEP_BLOCK_TIMEOUT_MS + 1);
+
+    expect(await handle.outcome).toEqual({
+      kind: "timed_out",
+      at: 0,
+      afterMs: STEP_BLOCK_TIMEOUT_MS,
+    });
+  });
+
   it("a_block_that_cannot_say_whether_it_succeeded_stops_the_sequence", async () => {
     const handle = startStepRun(
       {

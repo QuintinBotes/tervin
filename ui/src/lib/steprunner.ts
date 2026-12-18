@@ -98,7 +98,7 @@ import * as api from "./api";
 // *produces* a finished run and that module is what files one, and the arrow only ever
 // points that way.
 import type { StepOrigin } from "./runrecord";
-import { describeError, errorCode, useWorkspace } from "./store";
+import { describeError, useWorkspace } from "./store";
 
 /**
  * How long a step waits for its Block before the run stops claiming to know.
@@ -913,29 +913,18 @@ async function drive(
         gate.origin,
         request.triggerMatch ?? null,
       );
-      // Not awaited: the Block that ends the wait can arrive before the write is answered.
-      let refusedWith: string | null = null;
-      const answered = written?.then(
-        () => null,
-        (e: unknown) => {
-          if (errorCode(e) !== "trigger_withheld") {
-            void Promise.reject(e);
-            return null;
-          }
-          refusedWith = describeError(e);
-          wait.refused(refusedWith);
-          return refusedWith;
-        },
-      );
-      let arrived = await wait.done;
-      // A Block that arrived first is not this step's if the host then would not write it,
-      // so a trigger's run waits for that answer. Nothing else does: a write that stalls must
-      // not hold up a cancel or a timeout. A refusal already in is said whatever ended it.
-      const withheld =
-        (arrived.kind === "block" || arrived.kind === "other") && request.triggerMatch != null
-          ? await answered
-          : refusedWith;
-      if (withheld) arrived = { kind: "refused", reason: withheld };
+      // Not awaited: the Block that ends the wait can arrive before the write is answered, and
+      // is not this step's if the write then failed, refused or not (#696). A failed write's
+      // bytes never reached the pane, which is how the host reads it too (`withdraw`).
+      if (written) {
+        written.then(
+          () => wait.written(),
+          (e: unknown) => wait.refused(describeError(e)),
+        );
+      } else {
+        wait.written();
+      }
+      const arrived = await wait.done;
 
       switch (arrived.kind) {
         case "cancelled":
@@ -1239,6 +1228,7 @@ async function beginBlockWait(
 ): Promise<{
   done: Promise<BlockWait>;
   submitting(): void;
+  written(): void;
   refused(reason: string): void;
 }> {
   let wait!: Wait<BlockWait>;
@@ -1253,11 +1243,19 @@ async function beginBlockWait(
   let submittedAt = Infinity;
   // The first Block to start after the write, which is the one the write ran as (#689).
   let first: string | null = null;
+  // The first Block's verdict, held until the host says the write went through. The timeout
+  // and a cancel stay live meanwhile, so a write whose answer never comes still ends (#696).
+  let written = false;
+  let held: BlockWait | null = null;
   const handle = {
     done,
     submitting: () => {
       submitted = true;
       submittedAt = Date.now();
+    },
+    written: () => {
+      written = true;
+      if (held) wait.done(held);
     },
     refused: (reason: string) => wait.done({ kind: "refused", reason }),
   };
@@ -1276,11 +1274,10 @@ async function beginBlockWait(
       if (Date.parse(block.started_at) < submittedAt) return;
       // A later command can end first; its start never comes before this one's.
       if ((first ??= block.id) !== block.id || !finished) return;
-      wait.done(
-        isThisStep(block.command, command)
-          ? { kind: "block", block }
-          : { kind: "other", command: block.command },
-      );
+      held = isThisStep(block.command, command)
+        ? { kind: "block", block }
+        : { kind: "other", command: block.command };
+      if (written) wait.done(held);
     }),
   );
 
