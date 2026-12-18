@@ -4,8 +4,9 @@ import { isChangeSetCopy } from "./changesets";
 import { lastTests, testsLine } from "./testsline";
 import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
-import { useComments, type CommentTarget } from "./useComments";
+import { useComments, type Carried, type CommentTarget } from "./useComments";
 import { useVerdict } from "./useVerdict";
+import { useFindings } from "./useFindings";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
 // Six paths cover an ordinary visit; git worktree list remains the route to the rest.
@@ -142,7 +143,8 @@ export function useChanges() {
     setAllFiles(false);
   }
 
-  const verdict = useVerdict(select);
+  const carry = useRef<((worktree: string | null, taskId: string) => Carried | null) | null>(null);
+  const verdict = useVerdict(select, () => carry.current);
   // A pending Task's checkout stays reviewable after its Thread has stopped. The
   // relation was supplied by gate_list, so a branch name never grants ownership.
   const taskTree = verdict.chosen?.task.worktree ?? null;
@@ -301,6 +303,8 @@ export function useChanges() {
     : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
+  const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? [],
+    propose: comments.propose });
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
@@ -386,8 +390,18 @@ export function useChanges() {
     route: { kind: "path", path: "Your project directory", because: "editing files fills this list; Tervin never commits on your behalf" },
   } : null;
 
+  // Send back carries only the comments of the tray on screen, and says how many beside it.
+  const trayShown = !empty && name !== null && tree !== undefined;
+  const sendBack = (worktree: string | null, taskId: string) =>
+    trayShown && worktree === selectedKey ? comments.sendBack(worktree, taskId) : null;
+  useEffect(() => { carry.current = sendBack; });
+  const chosenTask = verdict.chosen?.task ?? null;
+  const carried = chosenTask ? sendBack(chosenTask.worktree, chosenTask.id) : null;
+  const facts = carried ? [...verdict.facts, `Send back carries ${carried.count} ${carried.count === 1 ? "comment" : "comments"} from the tray below with the note, each with its hunk.`]
+    : verdict.facts;
+
   return {
-    verdict, empty, busy,
+    verdict: { ...verdict, facts }, empty, busy,
     partner: partnerFor ? { taskId: partnerFor, close: () => setPartnerFor(null) } : null,
     paths,
     /** The checkout on screen, "" for the project: a clean one still has commits to check. */
@@ -491,6 +505,7 @@ export function useChanges() {
         onOpen: () => { setReviewFile(d.path); setConfirming(null); },
       })),
       comments,
+      findings,
       more: !allFiles && others.length > LISTED_FILES ? {
         label: t("review.more", { n: others.length - LISTED_FILES }),
         onPress: () => setAllFiles(true),

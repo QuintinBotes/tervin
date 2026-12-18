@@ -15367,7 +15367,7 @@ fn inside_project(path: &Path, project_root: &Path, thread_worktrees: &[PathBuf]
 /// itself created and still holds in [`AppState::worktrees`] — the registry, never the
 /// shape of the path. `worktrees_dir()` is a directory anyone can name a child of, and
 /// "it looks like one of ours" is a check the caller can satisfy by typing.
-fn confined_to_project(
+pub(crate) fn confined_to_project(
     requested: Option<String>,
     project_root: &Path,
     thread_worktrees: &[PathBuf],

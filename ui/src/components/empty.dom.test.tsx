@@ -1347,6 +1347,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Sidecars are declared in the project's `.tervin/sidecars.toml`, not added here, so a " +
       "project without one reads as one plain line naming the project, with no control to offer.",
   },
+  "surfaces/settings/reviewers.tsx": {
+    sites: false,
+    because:
+      "Reviewers are named in the person's `reviewers.toml`, which Tervin only reads, so a file " +
+      "that names none reads as one plain line, with no control to offer.",
+  },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/integrations.tsx": {
     sites: false,

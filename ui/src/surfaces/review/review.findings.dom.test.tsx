@@ -1,0 +1,224 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Outside reviewers on a change set (spec 043 US2). The claims are about the sheet, which says
+ * what goes to which program, the text Run hands over, and how a finding is drawn: as the
+ * reviewer's claim, a candidate until the person verifies it, and only then offered to the
+ * comment tray. The host half, a real `/bin/sh` reviewer over real pipes, is
+ * `crates/tervin-app/tests/review_findings.rs`.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
+import * as api from "../../lib/api";
+import { useWorkspace, type ThreadView } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
+
+const WORKTREE = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
+const THREAD = "thr_c0ffee";
+const PARTNER: api.Reviewer = { name: "partner", command: ["/opt/bin/partner", "--json", "two words"] };
+
+const line = (kind: api.DiffLine["kind"], content: string, old: number | null, now: number | null): api.DiffLine =>
+  ({ kind, content, old_lineno: old, new_lineno: now });
+
+function fileDiff(first = "let a = 2;"): api.FileDiff {
+  return {
+    path: "src/lib.rs", old_path: "src/lib.rs", kind: "modified", binary: false, added_lines: 1, removed_lines: 1,
+    raw_header: ["diff --git a/src/lib.rs b/src/lib.rs", "--- a/src/lib.rs", "+++ b/src/lib.rs"],
+    hunks: [{
+      digest: "d41", old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, section: null,
+      lines: [line("removed", "let a = 1;", 1, null), line("added", first, null, 1), line("context", "let b = 0;", 2, 2)],
+    }],
+  };
+}
+
+function answer(over: Partial<api.ReviewerRun> = {}): api.ReviewerRun {
+  return {
+    run_id: "x", reviewer: "partner", command: PARTNER.command, input_written: { complete: true, bytes: 10 },
+    exit: { code: 0, signal: null }, outcome: "completed", stderr_tail: "",
+    read: { kind: "findings", reviewer: { name: "stack-partner", version: null, run_id: null }, head: "0123456789abcdef",
+      not_drawn: 0, findings: [{ id: null, path: "src/lib.rs", line: 1, end_line: null, side: "new", severity: "high",
+        text: "Off by one.", failing_case: "cargo test parse", evidence: null, cut: [] }] },
+    ...over,
+  };
+}
+
+let diff: api.FileDiff;
+
+beforeEach(() => {
+  diff = fileDiff();
+  vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+  vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+  vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+  vi.spyOn(api, "gateList").mockResolvedValue([]);
+  vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  vi.spyOn(api, "threadWorktrees").mockResolvedValue([{ path: WORKTREE, branch: "tervin/c0ffee11", in_use: true, uncommitted: 1 }]);
+  vi.spyOn(api, "gitDiff").mockImplementation(async (_mode, _path, root) => (root === WORKTREE ? [diff] : []));
+  vi.spyOn(api, "threadSend").mockResolvedValue([]);
+  vi.spyOn(api, "commentList").mockResolvedValue(null);
+  vi.spyOn(api, "reviewerList").mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [PARTNER], problem: null });
+  vi.spyOn(api, "reviewerRun").mockResolvedValue(answer());
+  vi.spyOn(api, "reviewerStop").mockResolvedValue(true);
+  useWorkspace.setState({
+    reviewFile: null, notices: [], dismissedNotices: [],
+    threads: { [THREAD]: { id: THREAD, profileId: "claude", runtimeId: "claude-code", title: "Fix", state: "working",
+      events: [], placement: { kind: "isolated", worktree: { path: WORKTREE, cwd: WORKTREE, repo: "/Users/x/proj",
+        branch: "tervin/c0ffee11" }, tier: "worktree" } } as unknown as ThreadView },
+    agents: { profiles: [{ id: "claude", name: "Claude Code" }] } as unknown as api.AgentsOverview,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+async function mounted(): Promise<RenderResult> {
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.getByRole("button", { name: "Review with partner" })).toBeTruthy());
+  return view;
+}
+
+async function ran(view: RenderResult) {
+  fireEvent.click(view.getByRole("button", { name: "Review with partner" }));
+  fireEvent.click(within(view.getByTestId("reviewer-sheet")).getByRole("button", { name: "Run" }));
+  await waitFor(() => expect(api.reviewerRun).toHaveBeenCalledTimes(1));
+}
+
+describe("outside reviewers", () => {
+  it("the_sheet_says_sends_this_diff_to_the_command_and_that_it_may_send_it_elsewhere", async () => {
+    const view = await mounted();
+    fireEvent.click(view.getByRole("button", { name: "Review with partner" }));
+    const sheet = within(view.getByTestId("reviewer-sheet"));
+    expect(sheet.getByText("Sends this diff (1 file) to /opt/bin/partner. That program may send it elsewhere.")).toBeTruthy();
+    // Each argument drawn on its own, so "two words" is visibly one.
+    expect(within(sheet.getByLabelText("Arguments")).getAllByText(/.+/).map((e) => e.textContent))
+      .toEqual(["/opt/bin/partner", "--json", "two words"]);
+    expect(within(sheet.getByLabelText("Files sent")).getByText("src/lib.rs")).toBeTruthy();
+    expect(sheet.getByText(`In ${WORKTREE}`)).toBeTruthy();
+    // The whole of what Run sends is on the sheet, staged hunks Review does not draw included.
+    const shown = sheet.getByTestId("reviewer-payload").textContent;
+    expect(api.reviewerRun).not.toHaveBeenCalled();
+
+    fireEvent.click(sheet.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(api.reviewerRun).toHaveBeenCalledTimes(1));
+    const [runId, name, command, root, input] = vi.mocked(api.reviewerRun).mock.calls[0]!;
+    expect(runId).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+    expect([name, command, root]).toEqual(["partner", PARTNER.command, WORKTREE]);
+    expect(input).toBe([
+      "diff --git a/src/lib.rs b/src/lib.rs", "--- a/src/lib.rs", "+++ b/src/lib.rs",
+      "@@ -1,2 +1,2 @@", "-let a = 1;", "+let a = 2;", " let b = 0;", "",
+    ].join("\n"));
+    expect(shown).toBe(input);
+  });
+
+  it("a_running_reviewer_shows_elapsed_time_and_stop_and_no_bar", async () => {
+    vi.mocked(api.reviewerRun).mockReturnValue(new Promise(() => {}));
+    const view = await mounted();
+    await ran(view);
+    const run = within(view.getByTestId("reviewer-run"));
+    expect(run.getByRole("status").textContent).toMatch(/^Running for 0:0\d$/);
+    expect(view.queryByRole("progressbar")).toBeNull();
+    fireEvent.click(run.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(api.reviewerStop).toHaveBeenCalledWith(vi.mocked(api.reviewerRun).mock.calls[0]![0]));
+  });
+
+  it("a_finding_row_names_its_reviewer_in_tervins_words", async () => {
+    const view = await mounted();
+    await ran(view);
+    const run = within(await view.findByTestId("reviewer-run"));
+    await waitFor(() => expect(run.getByText("Off by one.")).toBeTruthy());
+    const id = vi.mocked(api.reviewerRun).mock.calls[0]![0];
+    // Filed under the configured name, not the name the reviewer gives itself.
+    expect(run.getByText(`per partner, run ${id}`)).toBeTruthy();
+    expect(run.queryByText(/stack-partner/)).toBeNull();
+    expect(run.getByText("high")).toBeTruthy();
+    expect(run.getByText("src/lib.rs:1 (new)")).toBeTruthy();
+    expect(run.getByText("Per partner, it read 01234567.")).toBeTruthy();
+    expect(run.getByText("Candidate: the reviewer's claim, not verified")).toBeTruthy();
+  });
+
+  it("a_candidate_finding_is_never_offered_to_send_back", async () => {
+    const view = await mounted();
+    await ran(view);
+    const finding = within(await view.findByTestId("reviewer-finding"));
+    expect(finding.queryByRole("button", { name: "Comment with it" })).toBeNull();
+
+    fireEvent.click(finding.getByRole("button", { name: "Verify" }));
+    expect(finding.getByText(/^Verified by you at \d\d:\d\d$/)).toBeTruthy();
+    fireEvent.click(finding.getByRole("button", { name: "Comment with it" }));
+    // Into the tray as a draft on its line, for the person to Add and Send; nothing is sent.
+    const tray = within(view.getByTestId("review-comments"));
+    expect(tray.getByLabelText("Comment on src/lib.rs:1 (new)")).toBeTruthy();
+    expect((tray.getByRole("textbox") as HTMLInputElement).value).toBe("Per partner: Off by one.");
+    expect(api.threadSend).not.toHaveBeenCalled();
+  });
+
+  it("a_non_zero_exit_says_exit_n_with_its_stderr_and_draws_no_finding", async () => {
+    vi.mocked(api.reviewerRun).mockResolvedValue(answer({ exit: { code: 3, signal: null }, stderr_tail: "model unavailable\n", read: null }));
+    const view = await mounted();
+    await ran(view);
+    const run = within(await view.findByTestId("reviewer-run"));
+    await waitFor(() => expect(run.getByText("exit 3. No finding is drawn from partial output.")).toBeTruthy());
+    expect(run.getByText("Its last error output: model unavailable")).toBeTruthy();
+    expect(view.queryByTestId("reviewer-finding")).toBeNull();
+  });
+
+  it("findings_say_the_diff_has_changed_once_it_moves", async () => {
+    const view = await mounted();
+    await ran(view);
+    await waitFor(() => expect(view.getByText("Off by one.")).toBeTruthy());
+    expect(view.queryByText("The diff has changed since this review.")).toBeNull();
+    diff = fileDiff("let a = 3;");
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.getByText("The diff has changed since this review.")).toBeTruthy());
+  });
+
+  it("a_reviewers_file_that_was_not_read_says_why_and_offers_no_reviewer", async () => {
+    vi.mocked(api.reviewerList).mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [],
+      problem: "Reviewer \"a\" names \"sh\", which is not an absolute path; Tervin looks nothing up on a PATH." });
+    const view = render(<ReviewSurface />);
+    await waitFor(() => expect(view.getByText(/reviewers\.toml was not read: .*not an absolute path/)).toBeTruthy());
+    expect(view.queryByRole("button", { name: /^Review with/ })).toBeNull();
+  });
+
+  it("leaving_the_project_stops_a_running_reviewer", async () => {
+    vi.mocked(api.reviewerRun).mockReturnValue(new Promise(() => {}));
+    const view = await mounted();
+    await ran(view);
+    const id = vi.mocked(api.reviewerRun).mock.calls[0]![0];
+    useWorkspace.setState((s) => ({ projectSwitches: (s.projectSwitches ?? 0) + 1 }));
+    await waitFor(() => expect(api.reviewerStop).toHaveBeenCalledWith(id));
+  });
+
+  it("a_stop_that_did_not_reach_the_run_is_offered_again", async () => {
+    vi.mocked(api.reviewerRun).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.reviewerStop).mockResolvedValue(false);
+    const view = await mounted();
+    await ran(view);
+    const run = within(view.getByTestId("reviewer-run"));
+    fireEvent.click(run.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(api.reviewerStop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(run.getByRole("button", { name: "Stop" })).toBeTruthy());
+  });
+
+  it("a_stopped_run_says_what_became_of_the_process", async () => {
+    vi.mocked(api.reviewerRun).mockResolvedValue(answer({ outcome: "stopped", read: null, exit: { code: 0, signal: null } }));
+    const view = await mounted();
+    await ran(view);
+    await waitFor(() => expect(view.getByText(
+      "Stopped. Nothing it printed was read. The process had already exited with 0; something it started may still be running.",
+    )).toBeTruthy());
+  });
+
+  it("a_verified_finding_whose_hunk_has_changed_is_not_offered_to_the_tray", async () => {
+    const view = await mounted();
+    await ran(view);
+    const finding = within(await view.findByTestId("reviewer-finding"));
+    fireEvent.click(finding.getByRole("button", { name: "Verify" }));
+    diff = fileDiff("let a = 3;");
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.getByText("The hunk it is on has changed since the review.")).toBeTruthy());
+    expect(view.queryByRole("button", { name: "Comment with it" })).toBeNull();
+  });
+});

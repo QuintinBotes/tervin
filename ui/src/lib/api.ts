@@ -6752,6 +6752,54 @@ export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, hea
   unknotOverride?: string) =>
   invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
 
+/** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
+export interface LineComment {
+  id: string;
+  task_id: string;
+  path: string;
+  side: "new" | "old";
+  line: number;
+  /** The hunk it was written on, as unified diff text from its `@@` header. */
+  patch: string;
+  text: string;
+  created_at: string;
+}
+export interface CommentDraft { path: string; side: "new" | "old"; line: number; patch: string; text: string }
+
+/** `null` where no one unfinished Task of this project holds the checkout: nothing keeps its comments. */
+export const commentList = (worktree: string) =>
+  invoke<{ task_id: string; comments: LineComment[] } | null>("comment_list", { worktree });
+export const commentSave = (worktree: string, draft: CommentDraft) =>
+  invoke<LineComment>("comment_save", { worktree, draft });
+export const commentDelete = (worktree: string, id: string) => invoke<boolean>("comment_delete", { worktree, id });
+
+/** A reviewer `reviewers.toml` names (spec 043 US2): a name and an argv, never a shell line. */
+export interface Reviewer { name: string; command: string[] }
+export interface ReviewerList { file: string; reviewers: Reviewer[]; problem: string | null }
+/** One finding in `tervin.findings/v1`, as the reviewer stated it; `cut` names the fields Tervin shortened. */
+export interface ReviewFinding {
+  id: string | null; path: string; line: number; end_line: number | null; side: "new" | "old";
+  severity: string | null; text: string; failing_case: string | null; evidence: string | null; cut: string[];
+}
+export type FindingsRead =
+  | { kind: "findings"; reviewer: { name: string | null; version: string | null; run_id: string | null };
+      head: string | null; findings: ReviewFinding[]; not_drawn: number }
+  | { kind: "raw"; reason: string; text: string };
+export interface ReviewerRun {
+  run_id: string; reviewer: string; command: string[];
+  /** What reached the pipe, never a claim that the reviewer read it. */
+  input_written: { complete: boolean; bytes: number };
+  exit: { code: number | null; signal: number | null };
+  outcome: "completed" | "overflow" | "failed" | "stopped";
+  stderr_tail: string;
+  /** Present only for a run that completed with exit 0 and was handed the whole input. */
+  read: FindingsRead | null;
+}
+export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
+export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string) =>
+  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
+export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
+
 // -------------------------------------------------------------- insights (spec 011)
 
 /** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */
