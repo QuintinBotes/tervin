@@ -325,8 +325,10 @@ impl Discovered {
         // lives here and `readership` keeps answering per kind.
         let claude_md_at_root = matches!(runtime_id, "claude-code" | "claude-code-acp")
             && self.files.iter().any(|f| {
-                matches!(f.kind, InstructionKind::ClaudeMd | InstructionKind::ClaudeLocal)
-                    && f.scope == Scope::ProjectRoot
+                matches!(
+                    f.kind,
+                    InstructionKind::ClaudeMd | InstructionKind::ClaudeLocal
+                ) && f.scope == Scope::ProjectRoot
             });
         self.files
             .iter()
@@ -853,7 +855,10 @@ mod tests {
         let d = discover(proj.path(), home.path());
         for runtime in ["claude-code", "claude-code-acp"] {
             assert!(
-                matches!(agents_md_for(&d, runtime), Readership::Ignored { evidence: Some(_) }),
+                matches!(
+                    agents_md_for(&d, runtime),
+                    Readership::Ignored { evidence: Some(_) }
+                ),
                 "{runtime} loads AGENTS.md only where the project has no CLAUDE.md"
             );
             let claude_md = d
