@@ -1230,7 +1230,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], writes: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null,
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1259,7 +1259,7 @@ it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => 
     isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
     mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null,
     pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1314,7 +1314,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],writes:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null,
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1678,5 +1678,50 @@ describe("a partner run (spec 026 US6)", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
     expect(menu("c").textContent).toContain("Hand to a partner");
+  });
+});
+
+describe("the Grill (spec 018 US1)", () => {
+  it("the_grill_row_is_in_the_card_menu_and_off_with_its_reason_when_the_task_has_no_spec", async () => {
+    const preview = vi.spyOn(api, "launchPreview");
+    const view = await open([card("a", "backlog", { spec_id: null }), card("b", "backlog")]);
+    openMenu(view, "a");
+    const row = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
+      .find((item) => item.textContent === "Grill this Task")!;
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(row.getAttribute("aria-describedby")!)!;
+    expect(reason.textContent).toBe("Grill needs a Spec to hang its questions on");
+    fireEvent.click(row);
+    expect(preview).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    openMenu(view, "b");
+    const onB = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
+      .find((item) => item.textContent === "Grill this Task")!;
+    expect(onB.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("a_grill_opens_the_launch_modal_with_its_prompt_before_anything_is_sent", async () => {
+    const launch = vi.spyOn(api, "taskLaunch");
+    const read = vi.spyOn(api, "launchPreview").mockResolvedValue({
+      preview_id: "preview-g", task_id: "a", task_title: "Task a", task_key: "TERV-a",
+      profiles: [], roles: [], profile_id: "profile-a", model: "model-a", effort: null, role_id: null,
+      isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
+      base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
+      mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
+      prompt: "Grill this Task before it is launched.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+      purpose_note: "Grill: observed, and read-only by prompt only.",
+      pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+      tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
+    });
+    const view = await open([card("a", "backlog")]);
+    choose(view, "a", "Grill this Task");
+    const dialog = screen.getByRole("dialog", { name: "Grill this Task" });
+    await waitFor(() => expect(read).toHaveBeenCalledWith({ taskId: "a", purpose: "grill" }));
+    await waitFor(() => expect(dialog.textContent).toContain("Grill this Task before it is launched."));
+    expect(dialog.textContent).toContain("Grill: observed, and read-only by prompt only.");
+    expect(launch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Launch agent" }));
+    await waitFor(() => expect(launch).toHaveBeenCalledWith({ taskId: "a", purpose: "grill", previewId: "preview-g" }));
   });
 });

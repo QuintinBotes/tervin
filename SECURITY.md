@@ -134,6 +134,10 @@ the row for `local/embeddings.rs` below says what it carries.
 A preview you let a Thread drive is a third: what the agent reads from that page goes to its
 runtime, as "Driving a preview" below says. A read of a preview you attach is a fourth, and the
 same kind: what you attached, once, goes to the runtime of the Thread that asked.
+A Grill (spec 018) is a fifth: its prompt carries the Task's body and its Spec's file as
+approved, which the launch modal shows in full before anything is sent. Like every launch prompt
+it is kept in the Run's sealed intent, and a runtime that takes its prompt as an argument (Codex
+in `exec` mode) has it in its process arguments.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,

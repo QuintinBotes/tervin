@@ -192,6 +192,8 @@ export const STRINGS = {
   "integrations.scf.tokenEnv": "Token variable",
   "integrations.scf.tokenLine": "Tervin keeps the name and reads the value when it connects.",
   "integrations.scf.sends": "Sends on a press only: a read through scf-cli or forge-cli, or one run's event stream while you follow it. The token goes only as that variable or a bearer header.",
+  "grill.row": "Grill this Task",
+  "grill.noSpec": "Grill needs a Spec to hang its questions on",
   "orbit.run": "Run with Orbit",
   "orbit.resume": "Resume Orbit run",
   "orbit.card": "Orbit run {id}. Click to select this Task.",
