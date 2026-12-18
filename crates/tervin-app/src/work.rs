@@ -69,8 +69,9 @@
 //! root and `stack-doctor` on the Claude config directory of Tervin's own environment.
 //!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
-//! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
-//! commands are; it returns no text read from a row.
+//! board's `verdicts`, `gate_requests` and `task_transitions`, scoped to the open project's key
+//! as the `task_*` commands are; it returns no text read from a row. [`verdict_recent`] takes
+//! nothing and returns that project's verdicts with their notes and their Tasks' titles.
 //! [`isolation_probe`] asks docker what it has (spec 008): `Read` starts no container,
 //! and `CheckImage` names a profile by id, which must be one of the loaded profiles, and
 //! starts the short version read and observation containers, each bounded and removed.
@@ -348,10 +349,10 @@ use std::sync::Arc;
 use tauri::State;
 use tervin_core::{PermissionLevel, ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
-    Criterion, Decision, DecisionSource, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest,
-    GateWaits, Isolation, MoveActor, NewCard, ProjectGate, PullRequestState, Role, RoleGlyph,
-    RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter,
-    TaskId, TaskStatus, VerdictCounts,
+    Criterion, CycleTimes, Decision, DecisionSource, ExecutionMode, Filing, GateAnswer, GateKind,
+    GateRequest, GateWaits, Isolation, MoveActor, NewCard, ProjectGate, PullRequestState, Role,
+    RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit,
+    TaskFilter, TaskId, TaskStatus, VerdictCounts, VerdictList,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -2764,6 +2765,8 @@ pub const REFUSED_WINDOW: &str = "The start of the window must be an RFC 3339 in
      now and no more than 31 days before it.";
 pub const VERDICTS_UNREAD: &str = "The board's verdicts could not be read.";
 pub const GATES_UNREAD: &str = "The board's gates could not be read.";
+pub const CYCLES_UNREAD: &str = "The board's Task moves could not be read.";
+pub const VERDICT_LIST_UNREAD: &str = "The board's verdicts could not be read.";
 
 /// One figure of [`InsightsSeries`], or the fixed sentence for why it is missing.
 ///
@@ -2777,15 +2780,18 @@ pub enum Member<T> {
     Failed(&'static str),
 }
 
-/// Verdict outcomes and how long board gates waited, for the open project over one window.
+/// Verdict outcomes, how long board gates waited and how long Tasks took, for the open project
+/// over one window.
 ///
-/// Two members read by two statements, each answered or failed in place: a board write landing
+/// Three members read by three statements, each answered or failed in place: a board write landing
 /// between them can be in one and not the other, which is acceptable because neither figure is
 /// derived from the other. Built from counts alone; no text read from a row is in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InsightsSeries {
     pub verdicts: Member<VerdictCounts>,
     pub gate_waits: Member<GateWaits>,
+    /// First start to first finish of the Tasks first done in the window (T006).
+    pub cycle_times: Member<CycleTimes>,
 }
 
 /// Verdict outcomes and how long board gates waited, for this project from `since` to now.
@@ -2834,7 +2840,35 @@ pub fn read_insights(
         gate_waits: board
             .gate_waits(project, since, now)
             .map_or(Member::Failed(GATES_UNREAD), Member::Ok),
+        cycle_times: board
+            .cycle_times(project, since, now)
+            .map_or(Member::Failed(CYCLES_UNREAD), Member::Ok),
     })
+}
+
+/// The open project's verdicts, newest first, for History's Decisions view (spec 011 T005).
+///
+/// Unlike [`insights_series`] this is the record itself, so each verdict's note and its Task's
+/// key and title are in it: a list a person searches is no use without them. Window-only, like
+/// `insights_series`; `ctl`, the MCP server and the disclosure path do not offer it.
+#[tauri::command]
+pub async fn verdict_recent(state: State<'_, Arc<AppState>>) -> Result<VerdictList> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || read_verdicts(&board, &project))
+        .await
+        .map_err(|error| match error.code.as_str() {
+            "panic" => CommandError::new("panic", VERDICT_LIST_UNREAD),
+            _ => error,
+        })
+}
+
+/// The body of `verdict_recent`. A failed read says one fixed sentence: the store's error
+/// names a stored value, which a failure has no reason to hand the window.
+pub fn read_verdicts(board: &Board, project: &str) -> Result<VerdictList> {
+    board
+        .verdict_list(project)
+        .map_err(|_| CommandError::new("board_unreadable", VERDICT_LIST_UNREAD))
 }
 
 /// The Review surface's pending Pr requests, including cards predating gate creation.
@@ -9589,12 +9623,12 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            64,
+            65,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              four spec-kit commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
-             commands, insights_series, pr_compose, four pull request commands, the nine \
+             commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \
              Orbit commands and the six partner and stack commands"
         );
 

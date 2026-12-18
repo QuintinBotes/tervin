@@ -17,12 +17,14 @@
 use jiff::SignedDuration;
 use serde_json::json;
 use tervin_app::work::{
-    self, InsightsSeries, Member, GATES_UNREAD, REFUSED_WINDOW, VERDICTS_UNREAD,
+    self, InsightsSeries, Member, CYCLES_UNREAD, GATES_UNREAD, REFUSED_WINDOW, VERDICTS_UNREAD,
+    VERDICT_LIST_UNREAD,
 };
 use tervin_core::Timestamp;
 use tervin_work::{
-    mint_id, DeadlineKind, ExecutionMode, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
-    MoveActor, Store as Board, Task, TaskId, TaskStatus, Verdict, VerdictCounts, VerdictRecord,
+    mint_id, CycleTimes, DeadlineKind, ExecutionMode, GateAnswer, GateKind, GateRequest, GateWaits,
+    Isolation, MoveActor, Store as Board, Task, TaskId, TaskStatus, Verdict, VerdictCounts,
+    VerdictRecord,
 };
 
 const PROJECT: &str = "/work/tervin";
@@ -336,4 +338,86 @@ fn the_mcp_server_offers_no_such_tool() {
     );
     assert_eq!(answer.result["isError"], json!(true));
     assert!(answer.recorded.is_none());
+}
+
+/// A move at a time the test chooses, on the board's own file.
+fn moved(fixture: &Fixture, task: &Task, to: &str, at: &str) {
+    fixture.sql(&format!(
+        "INSERT INTO task_transitions (id, task_id, from_status, to_status, actor_kind, actor_name, at)
+         VALUES ('{}', '{}', NULL, '{to}', 'person', '', '{at}');",
+        mint_id("tr"),
+        task.id.as_str()
+    ));
+}
+
+#[test]
+fn how_long_tasks_took_comes_through_the_commands_own_path_and_fails_alone() {
+    // Spec 011 T006: first start to first finish, windowed by the finish.
+    let now = at("2026-11-16T12:00:00Z");
+    let since = "2026-10-20T00:00:00Z";
+    let fixture = Fixture::new();
+    let task = fixture.task(PROJECT, "T-1", "Port allocation");
+    moved(&fixture, &task, "in_progress", "2026-11-10T09:00:00Z");
+    moved(&fixture, &task, "in_progress", "2026-11-10T10:00:00Z");
+    moved(&fixture, &task, "done", "2026-11-10T11:30:00Z");
+    fixture.verdict(&task, Verdict::Approve, at("2026-11-10T11:00:00Z"), "why");
+    let answer = read(&fixture, since, now);
+    assert_eq!(
+        answer.cycle_times,
+        Member::Ok(CycleTimes {
+            done: 1,
+            median_ms: Some(9_000_000),
+            ..CycleTimes::default()
+        })
+    );
+    let wire = serde_json::to_value(&answer).expect("serialised");
+    assert_eq!(wire["cycle_times"]["ok"]["median_ms"], json!(9_000_000));
+
+    fixture.sql("DROP TABLE task_transitions;");
+    let answer = read(&fixture, since, now);
+    assert_eq!(answer.cycle_times, Member::Failed(CYCLES_UNREAD));
+    assert_eq!(verdicts(&answer).approve, 1);
+}
+
+#[test]
+fn the_verdict_list_is_the_open_projects_and_a_failed_read_says_one_fixed_sentence() {
+    // Spec 011 T005: History's list of verdicts. It is the record a person searches, so a
+    // verdict's note and its Task's title are in it; a failure carries none of them.
+    let fixture = Fixture::new();
+    let mine = fixture.task(PROJECT, "T-1", "Port allocation");
+    let theirs = fixture.task("/elsewhere", "T-2", SENTINEL);
+    fixture.verdict(
+        &mine,
+        Verdict::SendBack,
+        at("2026-11-10T09:00:00Z"),
+        "tests fail",
+    );
+    fixture.verdict(
+        &theirs,
+        Verdict::Approve,
+        at("2026-11-10T10:00:00Z"),
+        SENTINEL,
+    );
+    let list = work::read_verdicts(&fixture.board, PROJECT).expect("read");
+    let wire = serde_json::to_value(&list).expect("serialised");
+    assert_eq!(wire["total"], json!(1));
+    assert_eq!(wire["verdicts"][0]["task_key"], json!("T-1"));
+    assert_eq!(wire["verdicts"][0]["task_title"], json!("Port allocation"));
+    assert_eq!(wire["verdicts"][0]["verdict"], json!("send_back"));
+    assert_eq!(wire["verdicts"][0]["note"], json!("tests fail"));
+    assert_eq!(wire["verdicts"][0]["actor"], json!({ "kind": "person" }));
+    assert!(!wire.to_string().contains(SENTINEL), "{wire}");
+
+    fixture.sql("DROP TABLE verdicts;");
+    let error = work::read_verdicts(&fixture.board, PROJECT).expect_err("no table");
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("board_unreadable", VERDICT_LIST_UNREAD)
+    );
+}
+
+#[test]
+fn the_mcp_server_offers_no_verdict_list() {
+    let names = tervin_app::mcp_server::tools().to_string();
+    assert!(!names.contains("verdict_recent"), "{names}");
 }

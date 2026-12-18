@@ -1592,8 +1592,10 @@ pub fn run() -> anyhow::Result<()> {
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
-            // Usage: verdict outcomes and board gate waits over a window (spec 011)
+            // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,
+            // History's Decisions view: the open project's verdicts (spec 011 T005)
+            work::verdict_recent,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,

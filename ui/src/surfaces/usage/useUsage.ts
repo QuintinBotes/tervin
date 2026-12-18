@@ -186,7 +186,7 @@ function waitText(ms: number): string {
   return parts.filter(([n]) => n > 0).map(([n, unit]) => `${n}${unit}`).join(" ");
 }
 
-/** One of the board's two figures as drawn, or the host's sentence for why it is missing. */
+/** One of the board's figures as drawn, or the host's sentence for why it is missing. */
 export type BoardFigure = { sentence: string; rows: { label: string; count: string }[]; notes: string[] } | { failed: string };
 
 /**
@@ -196,7 +196,7 @@ export type BoardFigure = { sentence: string; rows: { label: string; count: stri
  * so no share of zero is drawn. Every exclusion the host counted is a sentence, so a count
  * never looks like the whole of what is stored.
  */
-export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure } {
+export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure; cycles: BoardFigure } {
   const said = (n: number, key: Parameters<typeof t>[0]) => (n > 0 ? [t(key, { n })] : []);
   const verdicts = (counts: api.VerdictCounts): BoardFigure => {
     const n = counts.approve + counts.send_back + counts.reject;
@@ -224,9 +224,22 @@ export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigur
       ...said(w.unscoped, "usage.waits.unscoped"),
     ],
   });
+  const cycles = (c: api.CycleTimes): BoardFigure => ({
+    sentence:
+      c.median_ms !== null ? t("usage.cycles.median", { time: waitText(c.median_ms), n: c.done })
+        : c.unstarted > 0 ? t("usage.cycles.noMedian", { n: c.unstarted })
+          : t("usage.cycles.none"),
+    rows: [],
+    notes: [
+      ...said(c.unstarted, "usage.cycles.unstarted"),
+      ...said(c.unreadable, "usage.cycles.unreadable"),
+      ...said(c.unscoped, "usage.cycles.unscoped"),
+    ],
+  });
   return {
     verdicts: "ok" in series.verdicts ? verdicts(series.verdicts.ok) : { failed: series.verdicts.failed },
     waits: "ok" in series.gate_waits ? waits(series.gate_waits.ok) : { failed: series.gate_waits.failed },
+    cycles: "ok" in series.cycle_times ? cycles(series.cycle_times.ok) : { failed: series.cycle_times.failed },
   };
 }
 
