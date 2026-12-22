@@ -147,7 +147,7 @@ export function useRebase() {
   };
 }
 
-/** Checkpoints: one agent's copy of the repo as it was before each prompt, and putting it back (spec 017). */
+/** Checkpoints: one agent's copy of the repo as it was before each prompt and after each command, and putting it back (spec 017). */
 export function useCheckpoints() {
   const { root } = useWorkspace((s) => s.reviewAt);
   const showReview = useWorkspace((s) => s.showReview);
@@ -163,8 +163,8 @@ export function useCheckpoints() {
     onRoot: (id: string) => showReview("checkpoints", { root: id, path: null }),
     sentence: !root ? "Choose whose copy of the repo to see the checkpoints of."
       : !list.value ? (list.problem ? null : "Reading the checkpoints.")
-      : list.value.length === 0 ? "No checkpoint yet. One is taken before each prompt goes to the agent."
-      : "Taken before each prompt went to the agent, newest first. Files git ignores are not in them, and a restore leaves them alone. Stop the agent before restoring.",
+      : list.value.length === 0 ? "No checkpoint yet. One is taken before each prompt goes to the agent, and after each command that finishes here."
+      : "Taken before each prompt went to the agent and after each command that finished here, newest first. Files git ignores, and repositories cloned inside this one, are not in them, and a restore leaves them alone. Stop the agent before restoring.",
     rows: (list.value ?? []).map((checkpoint) => ({
       sha: checkpoint.sha,
       short: checkpoint.sha.slice(0, 8),

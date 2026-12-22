@@ -64,7 +64,7 @@ pub use saved::{Parameter, SavedCommand};
 pub use spec_file::{Frontmatter, ParsedSpec, Question, Requirement, SpecCriterion};
 pub use store::{
     AuditRecord, FileAttribution, OutputPage, PromptFilter, PromptHit, RecordedSetting, Store,
-    StoreError, UnclassifiedRuntime,
+    StoreError, ThreadPage, UnclassifiedRuntime,
 };
 pub use trigger::{
     CompiledTriggers, Fired, ProjectRead, Trigger, TriggerAction, TriggerHit, TriggerProblem,

@@ -899,7 +899,7 @@ export const STRINGS = {
    */
 
   "approval.notConfirmed.reEvaluate":
-    "The edited line was not run here. Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules.",
+    "The original request was denied. Only a running workflow, notebook or trigger can run the edit, and it must pass Tervin Rules first.",
   "approval.notConfirmed.unknown":
     "No longer pending: something else answered it. Nothing was decided here.",
   // "Press the same answer again", not "Press Approve again": there is no Approve on this
@@ -973,8 +973,8 @@ export const STRINGS = {
     "Nothing is decided. The request stays pending and moves to {where}. Tervin could not have stopped this action either way.",
   "approval.defer.label": "Answer in {where}",
   "approval.edit.why":
-    "Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
-  "approval.edit.label": "Run edited command",
+    "Denies the original line. Only a running workflow, notebook or trigger can run the edit, and it must pass Tervin Rules first. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
+  "approval.edit.label": "Run edited line if Tervin Rules allow it",
   "approval.allowOnce": "Allow once",
   // A read of a browser preview an agent asked for: nothing runs, the person hands it over once.
   "approval.attachOnce": "Attach once",
@@ -1188,6 +1188,13 @@ export const STRINGS = {
   "thread.route.rateFailed": "The rating was not saved: {reason}",
   "thread.none": "No Thread running",
   "thread.timeline.label": "Thread timeline",
+  "thread.earlier.count.one": "1 earlier event is not shown.",
+  "thread.earlier.count": "{n} earlier events are not shown.",
+  "thread.earlier.show": "Show earlier events",
+  "thread.earlier.asking": "Reading earlier events",
+  "thread.earlier.none": "There are no earlier events.",
+  "thread.earlier.unreadable.one": "1 stored event could not be read.",
+  "thread.earlier.unreadable": "{n} stored events could not be read.",
   "thread.perms.tervin": "Tervin Rules gate this Thread",
   "thread.perms.provider": "Provider-native approvals",
   "thread.protocol.acp": "Speaks ACP v{version}, as the agent answered when this session started.",
@@ -2162,6 +2169,7 @@ export const STRINGS = {
   "settings.rules.readOnly":
     "Rules you add here deny a command whenever it is put to Tervin Rules: by an agent Tervin gates, a workflow step, a trigger or tervin ctl. Built-in rules ship with Tervin and cannot be removed; one that asks can be switched off.",
   "settings.rules.none": "No rules are configured.",
+  "settings.rules.readAsGit": "and every spelling Tervin reads as the same git command",
   "settings.rules.whose.builtIn": "Built in",
   "settings.rules.whose.yours": "Yours",
   "settings.rules.whose.project": "Project {name}",
@@ -3058,6 +3066,8 @@ export const STRINGS = {
   // command says what the card's body is, or what it is not.
   "card.feed": "Finished commands",
   "card.copy": "Copy output",
+  "card.checkpoint.title":
+    "Checkpoint {sha}, taken just after this command finished: this copy of the repo as it was then. Opens it in Review, where it can be restored.",
   "card.copied": "Copied the output of {command}",
   "card.copyFailed": "The stored output of {command} could not be read, so nothing was copied: {detail}",
   "card.fold.more": "{n, plural, one {Show # more line} other {Show # more lines}}",
@@ -3271,7 +3281,7 @@ export const STRINGS = {
   "graph.code.overlay.unplaced":
     "{title} has no recorded placement, so a file in a checkout of its own is not placed on this map.",
   "graph.code.overlay.notIncluded": "{title} is not included: this window does not hold its events.",
-  "graph.code.overlay.cut": "{title}: only its first events were loaded, so what it did later is not on this map.",
+  "graph.code.overlay.cut": "{title}: only its newest reads were loaded, so what it read earliest is not on this map.",
   "graph.view.label": "Graph view",
   "graph.view.trace": "Trace",
   "graph.view.trace.tip": "One column per Thread, in the order things happened in it",
@@ -3313,7 +3323,7 @@ export const STRINGS = {
   "graph.inspector.cost": "Cost",
   "graph.inspector.cost.usd": "${usd}",
   "graph.caption.progress": "in progress",
-  "graph.track.cut": "{title}: the first 5,000 events were loaded; any after them are not on this track",
+  "graph.track.cut": "{title}: only its newest tool calls were loaded; the oldest are not on this graph",
   "graph.meter": "{tokens} tok last turn, {ago} ago",
   "graph.meter.undated": "{tokens} tok last turn",
   "graph.meter.none": "no tokens reported",
@@ -3380,9 +3390,6 @@ export const STRINGS = {
   "usage.cell.estimated": "{usd} estimated at prices as of {date}",
   "usage.reports": "{n, plural, one {# report} other {# reports}}",
   "usage.reports.newest": "the newest {at}",
-  "usage.reports.lastLoaded": "the last loaded {at}",
-  "usage.partial":
-    "These figures come from the first {n} events loaded; later events were not read, so a newer report may exist.",
   "usage.at": "at {time}",
   "usage.at.untimed": "at a time that did not parse",
   "usage.cost.none": "No agent in this window has reported a cost.",

@@ -126,6 +126,15 @@ pub fn approval_not_recorded(why: &str) -> String {
     )
 }
 
+/// What a person is told when the request they edited was denied, and the denial could not be
+/// written down, so the edit was not put to Tervin Rules.
+pub fn edit_not_recorded(why: &str) -> String {
+    format!(
+        "The original request was denied, but Tervin could not write that to the audit log: {why}. \
+         The edited line was not put to Tervin Rules, and nothing was run."
+    )
+}
+
 /// A queued job, and what it handed back.
 pub struct Started<T = ()>(mpsc::Receiver<T>);
 

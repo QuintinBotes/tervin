@@ -20,6 +20,10 @@ use tervin_app::commands::{
 use tervin_app::state::AppState;
 use tervin_core::ThreadId;
 
+#[path = "support/other_tervin.rs"]
+mod other_tervin;
+use other_tervin::OtherTervin;
+
 /// `AppState::new` reads `HOME`, one value per process: tests take turns.
 static HOME: Mutex<()> = Mutex::new(());
 
@@ -404,6 +408,7 @@ async fn a_thread_already_running_is_not_started_twice() {
             runtime_id: "fixture-acp".into(),
             identity: first.thread.agent.clone(),
             placement: first.placement.clone(),
+            task_hold: None,
         },
     );
     let refusal = refused(world.resume(&id).await);
@@ -498,6 +503,10 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
         None,
         "held before the resume"
     );
+    let other = OtherTervin::holding(&world.state.work, &task.id).unwrap();
+    let refusal = refused(world.resume(&id).await);
+    drop(other);
+    assert_eq!(refusal.code, "agent_elsewhere", "{}", refusal.message);
 
     let resumed = world.resume(&id).await.expect("the resume was refused");
     let reached = world
@@ -919,6 +928,13 @@ async fn a_roles_session_continued_as_a_new_thread_keeps_the_roles_tools() {
     let first = world.launched_under(role.clone()).await;
     world.restart();
 
+    let task = world.state.store.get_thread(&first).unwrap().unwrap();
+    let task = task.launch.unwrap().task_id.unwrap();
+    let other = OtherTervin::holding(&world.state.work, &task).unwrap();
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "agent_elsewhere", "{}", refusal.message);
+    assert!(!world.agent_loaded());
+    drop(other);
     let started = world
         .continued("sess-fixture", None)
         .await
@@ -928,6 +944,7 @@ async fn a_roles_session_continued_as_a_new_thread_keeps_the_roles_tools() {
     assert!(denied_by_the_reviewer(&decision), "{decision:?}");
     // The prompt still goes, once the session is known to be held.
     world.reads_the_prompt().await;
+    assert!(started.task_hold.is_some(), "its Task is not held");
     // What registration records, which is what holds the next continuation.
     assert_eq!(started.role, Some(role));
     assert_eq!(

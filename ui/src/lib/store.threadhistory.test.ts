@@ -13,9 +13,10 @@
  * whether or not a snapshot was ever written. Two writers of `threads` at launch would
  * race, and the one that knows less would sometimes win.
  */
+import { storedPage } from "../storedpage.harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
-import { STORED_THREAD_EVENTS, useWorkspace } from "./store";
+import { useWorkspace } from "./store";
 
 function stored(id: string, state: string, extra: Partial<api.StoredThread> = {}) {
   return {
@@ -209,7 +210,7 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
   it("a_row_built_by_a_link_before_the_history_read_still_learns_its_session_is_held", async () => {
     // #300. A link or a search opens a row before `loadRecentThreads` has merged it, and
     // the merge never overwrites a row that exists; the open itself has to ask.
-    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(info);
     await useWorkspace.getState().openStoredThread("t1");
     await vi.waitFor(() => expect(useWorkspace.getState().threads.t1!.info).toBe(info));
@@ -218,7 +219,7 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
   it("an_answer_written_while_the_events_were_on_their_way_is_not_undone_by_them", async () => {
     // #315. A stop's `null` landing during the read must not be replaced by the positive
     // answer the row had before it.
-    let deliver!: (events: api.TervinEvent[]) => void;
+    let deliver!: (page: api.ThreadPage) => void;
     vi.spyOn(api, "threadEvents").mockReturnValue(new Promise((done) => (deliver = done)));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
@@ -229,35 +230,121 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
     });
     const opening = useWorkspace.getState().openStoredThread("t1");
     useWorkspace.setState((s) => ({ threads: { ...s.threads, t1: { ...s.threads.t1!, info: null } } }));
-    deliver([]);
+    deliver(storedPage([]));
     await opening;
     expect(useWorkspace.getState().threads.t1!.info).toBeNull();
   });
 
-  it("a_transcript_longer_than_the_read_keeps_the_rows_state_not_the_oldest_events", async () => {
-    // #357. The read is the oldest STORED_THREAD_EVENTS, so a `working` among them says
-    // nothing about where the Thread is now, and offered Interrupt between turns.
-    const working = { payload: { type: "thread.state", state: "working" }, links: [] };
+  it("a_recorded_thread_opens_on_its_newest_events_in_its_latest_state", async () => {
+    // Spec 037 T112, #357. The read holds the newest events and the opening ones, so the state
+    // is the record's own last, with its title and its pane from its first events.
+    const events = [
+      { id: "e1", payload: { type: "thread.started" }, links: [{ pane_id: "p9" }], agent: { runtime_id: "codex" } },
+      { id: "e2", payload: { type: "user.prompted", text: "Fix the parser" }, links: [] },
+      { id: "e3", payload: { type: "thread.state", state: "working" }, links: [] },
+      { id: "e6001", payload: { type: "thread.failed" }, links: [] },
+    ] as unknown as api.TervinEvent[];
     vi.spyOn(api, "threadEvents").mockResolvedValue(
-      Array.from({ length: STORED_THREAD_EVENTS }, () => working) as unknown as api.TervinEvent[],
+      storedPage(events, { omitted: 998, before: "e3", unreadable: 2 }),
     );
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!).toMatchObject({
+      state: "failed",
+      title: "Fix the parser",
+      paneId: "p9",
+      eventsCut: false,
+      eventsOmitted: 998,
+      eventsBefore: "e3",
+      eventsUnreadable: 2,
+    });
+  });
+
+  it("a_live_event_the_read_left_out_for_its_age_does_not_come_back_at_the_end", async () => {
+    const ev = (id: string) => ({ id, thread_id: "t1", payload: { type: "agent.message" }, links: [] }) as unknown as api.TervinEvent;
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([ev("e2")], { omitted: 1, before: "e2" }));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       threads: {
-        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "awaiting_input", events: [],
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [ev("e1"), ev("e2"), ev("e3")],
           capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
       },
     });
     await useWorkspace.getState().openStoredThread("t1");
-    expect(useWorkspace.getState().threads.t1!.state).toBe("awaiting_input");
-    expect(useWorkspace.getState().threads.t1!.eventsCut).toBe(true);
+    expect(useWorkspace.getState().threads.t1!.events.map((e) => e.id)).toEqual(["e2", "e3"]);
+  });
+
+  /** Read `page` into a row that has `heard` these live, and say what the row then holds. */
+  async function readBeside(heard: api.TervinEvent[], page: api.ThreadPage) {
+    vi.spyOn(api, "threadEvents").mockResolvedValue(page);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: heard,
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    return useWorkspace.getState().threads.t1!.events.map((e) => e.id);
+  }
+  const at = (n: number, type = "agent.message", extra: Partial<api.TervinEvent> = {}) =>
+    ({ id: `e${n}`, thread_id: "t1", ts: `2026-12-22T09:00:0${n}Z`, payload: { type }, links: [], ...extra }) as unknown as api.TervinEvent;
+
+  it("a_live_event_older_than_everything_read_does_not_come_back_as_the_newest", async () => {
+    expect(await readBeside([at(1)], storedPage([at(2), at(3)], { omitted: 1, before: "e2" }))).toEqual(["e2", "e3"]);
+    // One newer than everything read has not been stored yet, and is the newest.
+    expect(await readBeside([at(4)], storedPage([at(2), at(3)]))).toEqual(["e2", "e3", "e4"]);
+  });
+
+  it("a_heartbeat_the_read_folded_away_does_not_come_back_after_what_ended_it", async () => {
+    const [h1, h2, h3] = [1, 2, 3].map((n) => at(n, "reasoning.progress"));
+    expect(await readBeside([h2!, h3!, at(4)], storedPage([h1!, h3!, at(4)]))).toEqual(["e1", "e3", "e4"]);
+  });
+
+  it("a_live_event_that_could_not_be_stored_goes_back_where_it_was_heard", async () => {
+    const lost = at(2, "agent.message", { unstored: true });
+    expect(await readBeside([at(1), lost, at(3)], storedPage([at(1), at(3)]))).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("another_observation_keeps_what_is_said_to_be_missing", () => {
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "scf", title: "t", state: "executing", events: [at(1)],
+          capabilities: null, permissions: null, paneId: null, info: null,
+          eventsOmitted: 998, eventsBefore: "e1", eventsUnreadable: 2, eventsCut: false },
+      },
+    });
+    useWorkspace.getState().observeThread({
+      id: "t1", agent: { runtime_id: "scf", display_name: "SCF", tier: "observed" }, state: "completed",
+      task_title: "t", project: null, cwd: null, pane_id: null, resume_id: null,
+    } as unknown as api.ObservedThread);
+    expect(useWorkspace.getState().threads.t1!).toMatchObject({
+      state: "completed", eventsOmitted: 998, eventsBefore: "e1", eventsUnreadable: 2, eventsCut: false,
+    });
+  });
+
+  it("a_failed_read_beside_live_events_says_so_and_the_next_open_asks_again", async () => {
+    const live = { id: "e1", thread_id: "t1", payload: { type: "agent.message" }, links: [] } as unknown as api.TervinEvent;
+    const read = vi.spyOn(api, "threadEvents").mockRejectedValue(new Error("the database is locked"));
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      notices: [],
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [live],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().notices.join(" ")).toContain("the database is locked");
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("opening a running Thread that has recorded no state yet (#426)", () => {
   it("keeps_the_state_the_row_has", async () => {
     const started = { id: "e1", payload: { type: "thread.started" }, links: [], agent: { runtime_id: "codex" } };
-    vi.spyOn(api, "threadEvents").mockResolvedValue([started] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([started] as unknown as api.TervinEvent[]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       threads: {
@@ -274,7 +361,7 @@ describe("opening a row a restart cut off (#413)", () => {
   it("keeps_its_deck_state_when_the_registry_does_not_hold_the_session", async () => {
     // Its last stored state says `executing`, and nothing is executing.
     const working = { id: "e1", payload: { type: "thread.state", state: "executing" }, links: [] };
-    vi.spyOn(api, "threadEvents").mockResolvedValue([working] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([working] as unknown as api.TervinEvent[]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       threads: {
@@ -291,7 +378,7 @@ describe("opening a row a restart cut off (#413)", () => {
   });
 
   it("takes_its_stored_state_back_when_the_registry_holds_the_session", async () => {
-    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
     vi.spyOn(api, "threadInfo").mockResolvedValue({ thread_id: "t1", running: true } as unknown as api.ThreadInfo);
     useWorkspace.setState({
       threads: {
@@ -308,7 +395,7 @@ describe("opening a row a restart cut off (#413)", () => {
 
 describe("a worktree a stop kept (#360)", () => {
   it("is_still_on_the_row_after_its_history_is_read", async () => {
-    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       threads: {
@@ -326,7 +413,7 @@ describe("opening a row read back from history (#393)", () => {
   it("keeps_the_fields_the_disk_read_does_not_carry", async () => {
     // Rebuilt from the read alone, the row lost its Role and `storedOnly`, and with the last
     // stored row gone Clear history went too.
-    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       threads: {
@@ -347,7 +434,7 @@ describe("a live event the history read already installed (#394)", () => {
   it("is_not_drawn_a_second_time", async () => {
     // A handoff receipt is persisted, then broadcast: a read in between installs it first.
     const receipt = { id: "e1", thread_id: "t1", payload: { type: "handoff.received" }, links: [] };
-    vi.spyOn(api, "threadEvents").mockResolvedValue([receipt] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([receipt] as unknown as api.TervinEvent[]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       threads: {
@@ -364,7 +451,7 @@ describe("a live event the history read already installed (#394)", () => {
 describe("opening a read-back row that holds only live events (#395)", () => {
   it("reads_its_history_once_and_keeps_the_live_events_after_it", async () => {
     const ev = (id: string) => ({ id, thread_id: "t1", payload: { type: "agent.message" }, links: [] }) as unknown as api.TervinEvent;
-    const read = vi.spyOn(api, "threadEvents").mockResolvedValue([ev("e1"), ev("e2")]);
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([ev("e1"), ev("e2")]));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     useWorkspace.setState({
       activeThreadId: null,
@@ -388,12 +475,12 @@ describe("an event that arrives while a stored Thread's record is read (#425)", 
     ({ id, thread_id: "t1", payload, links: [] }) as unknown as api.TervinEvent;
   /** Open `t1`, let `meanwhile` happen while its read is out, then answer with `record`. */
   async function openDuring(meanwhile: () => void, record: api.TervinEvent[]) {
-    let answer!: (events: api.TervinEvent[]) => void;
+    let answer!: (page: api.ThreadPage) => void;
     vi.spyOn(api, "threadEvents").mockReturnValue(new Promise((done) => (answer = done)));
     vi.spyOn(api, "threadInfo").mockResolvedValue(null);
     const opening = useWorkspace.getState().openStoredThread("t1");
     meanwhile();
-    answer(record);
+    answer(storedPage(record));
     await opening;
     return useWorkspace.getState().threads.t1!;
   }

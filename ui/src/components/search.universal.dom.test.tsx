@@ -31,6 +31,7 @@
  * spied so the bytes a row sent can be read back exactly.
  */
 
+import { storedPage } from "../storedpage.harness";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -236,7 +237,7 @@ beforeAll(() => {
 beforeEach(() => {
   resetWorkspace();
   vi.spyOn(api, "searchAll").mockResolvedValue(results());
-  vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+  vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
   vi.spyOn(api, "ptySpawn").mockResolvedValue({
     pane_id: "backend_pane",
     shell: "zsh",
@@ -414,7 +415,7 @@ describe("universal search", () => {
     });
 
     await waitFor(() => expect(useWorkspace.getState().surface).toBe("agents"));
-    expect(api.threadEvents).toHaveBeenCalledWith(PROMPT.thread_id, 5000);
+    expect(api.threadEvents).toHaveBeenCalledWith(PROMPT.thread_id, 5000, expect.any(Array));
     expect(useWorkspace.getState().activeThreadId).toBe(PROMPT.thread_id);
     expect(written()).toEqual([]);
   });

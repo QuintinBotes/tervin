@@ -184,6 +184,8 @@ export function SettingsNote({ children, testId }: { children: ReactNode; testId
 export interface DrawnRule {
   id: string;
   pattern: string;
+  /** What it matches beyond the pattern, or null where the pattern is the whole of it. */
+  also: string | null;
   effect: string;
   name: string;
   enabled: boolean;
@@ -210,6 +212,7 @@ export function RulesTable({ rules }: { rules: DrawnRule[] }) {
         >
           <span className="flex min-w-0 flex-col">
             {rule.pattern && <code className="font-mono text-[13px] break-all">{rule.pattern}</code>}
+            {rule.also && <span className="text-xs">{rule.also}</span>}
             {rule.name && <span className="text-xs text-muted-foreground">{rule.name}</span>}
           </span>
           <span className="inline-flex items-center gap-3 text-xs">

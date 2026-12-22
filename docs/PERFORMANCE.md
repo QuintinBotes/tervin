@@ -2217,6 +2217,21 @@ of the first second of drawing; a gap over a second is the output pausing and st
 run. With nothing drawn the card says "Idle, nothing to measure." No number is recorded here
 yet: jsdom cannot paint, so the count is read in the real window (016 T078), not by a test.
 
+## A checkpoint of this repository (spec 017)
+
+What the person waits for before a prompt, and what runs in the background after a command
+(`checkpoints::after_block`). Taken on 22 December 2026 with
+`TERVIN_MEASURE_CHECKPOINT=1 cargo test -p git-service --lib measure_ -- --nocapture`: 2,793 tracked files,
+Git from the PATH, a temporary store, one reading each, and **a load average of 57 from other
+builds on the machine**, so these are upper estimates.
+
+| | reading |
+|---|---|
+| the first checkpoint, every file copied | 7.3 s |
+| one with nothing changed | 0.24 s and 0.26 s |
+
+Not measured: an idle machine, a checkpoint inside the running app, and a repository of another size.
+
 ## Project search at 50,000 passages (spec 014)
 
 Spec 014's search reads a project's text into `knowledge.sqlite3` and answers by words (FTS5,

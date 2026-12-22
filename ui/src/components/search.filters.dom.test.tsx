@@ -37,6 +37,7 @@
  *   screen rather than discovered from a list that got shorter.
  */
 
+import { storedPage } from "../storedpage.harness";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
 import {
@@ -247,7 +248,7 @@ beforeEach(() => {
   vi.spyOn(api, "blockBranchesAll").mockResolvedValue(["v1", "main"]);
   vi.spyOn(api, "blockAgentsAll").mockResolvedValue(["claude-code"]);
   vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
-  vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+  vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
   vi.spyOn(api, "ptySpawn").mockResolvedValue({
     pane_id: "backend_pane",
     shell: "zsh",

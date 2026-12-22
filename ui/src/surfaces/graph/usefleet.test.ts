@@ -9,6 +9,7 @@
  * Tervin claiming a handoff happened in the one view a person opens to find out what did.
  */
 
+import { storedPage } from "../../storedpage.harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
@@ -417,7 +418,7 @@ describe("what the graph reads besides the Threads", () => {
       threads: { thr_old: thread({ id: "thr_old", state: "completed", events: [], storedOnly: true }) },
     });
     const loaded = [event("thread.started", "2026-01-01T00:00:00Z"), event("thread.completed", "2026-01-01T00:01:00Z")];
-    const read = vi.spyOn(api, "threadEvents").mockResolvedValue(loaded);
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage(loaded));
 
     const preview = renderHook(() => useFleet("threads"));
     preview.unmount();
@@ -428,7 +429,7 @@ describe("what the graph reads besides the Threads", () => {
     rerender();
     rerender();
     expect(read).toHaveBeenCalledTimes(1);
-    expect(read).toHaveBeenCalledWith("thr_old", 5000);
+    expect(read).toHaveBeenCalledWith("thr_old", 5000, expect.any(Array));
     expect(useWorkspace.getState().activeThreadId).toBeNull();
     // Still a record and not a Thread this window runs.
     expect(useWorkspace.getState().threads.thr_old!.storedOnly).toBe(true);
@@ -442,7 +443,7 @@ describe("what the graph reads besides the Threads", () => {
       threads: { thr_old: thread({ id: "thr_old", state: "completed", events: [live], storedOnly: true }) },
     });
     const started = event("thread.started", "2026-01-01T00:00:00Z");
-    const read = vi.spyOn(api, "threadEvents").mockResolvedValue([started]);
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([started]));
 
     const { result } = renderHook(useFleet);
     await waitFor(() => expect(result.current.events.map((e) => e.kind)).toEqual(["start", "completion"]));
@@ -450,13 +451,8 @@ describe("what the graph reads besides the Threads", () => {
     expect(useWorkspace.getState().threads.thr_old!.events).toEqual([started, live]);
   });
 
-  it("a_thread_whose_events_hit_the_5000_cap_says_its_later_events_were_not_loaded", async () => {
-    // `thread_events` returns the first 5,000 in insertion order, so the beginning is there and
-    // the end may not be: the mark is at the track's right edge, naming the Thread.
-    //
-    // A stated limit: `thread_events` returns events and not the rows it read, so a capped
-    // answer in which one stored row could not be decoded is one short of the limit and draws
-    // no mark. Carrying the row count to the window changes an IPC payload, which is review.
+  it("a_thread_whose_tool_calls_were_too_many_to_load_says_so", async () => {
+    // Only the host's `cut` says so. What it leaves out short of that is nothing the graph draws.
     useWorkspace.setState({
       threads: {
         thr_old: thread({ id: "thr_old", title: "the long one", state: "completed", events: [], storedOnly: true }),
@@ -464,14 +460,12 @@ describe("what the graph reads besides the Threads", () => {
       },
     });
     vi.spyOn(api, "threadEvents").mockImplementation(async (id) =>
-      Array.from({ length: id === "thr_old" ? 5000 : 4999 }, (_, i) =>
-        event("agent.message", new Date(Date.parse("2026-01-01T00:00:00Z") + i * 1000).toISOString()),
-      ),
+      storedPage([event("agent.message", "2026-01-01T00:00:00Z")], { omitted: 7, cut: id === "thr_old" }),
     );
     const { result } = renderHook(useFleet);
-    await waitFor(() => expect(useWorkspace.getState().threads.thr_short!.events).toHaveLength(4999));
+    await waitFor(() => expect(useWorkspace.getState().threads.thr_short!.events).toHaveLength(1));
     expect(result.current.ends).toEqual([
-      "the long one: the first 5,000 events were loaded; any after them are not on this track",
+      "the long one: only its newest tool calls were loaded; the oldest are not on this graph",
     ]);
   });
 
