@@ -286,6 +286,16 @@ describe("the trace lanes", () => {
     const laid = layoutGraph({ view: "code", nodes, edges: [], clusters: [] });
     expect(new Set(laid.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(14);
     expect(laid.width).toBeGreaterThan(laid.height * 2);
+
+    // One line between two of them: those two keep dagre's places, above rows of the rest.
+    const edges: GraphEdgeInput[] = [{ from: "d0", to: "d1", label: "imports" }];
+    const mixed = layoutGraph({ view: "code", nodes, edges, clusters: [] });
+    const tied = mixed.nodes.filter((node) => node.id === "d0" || node.id === "d1");
+    const rest = mixed.nodes.filter((node) => !tied.includes(node));
+    expect(rest).toHaveLength(12);
+    expect(mixed.edges).toHaveLength(1);
+    expect(Math.min(...rest.map((node) => node.y))).toBeGreaterThan(Math.max(...tied.map((node) => node.y)) + 56);
+    expect(mixed.width).toBeGreaterThan(mixed.height);
   });
 
   it("the_trace_lanes_are_the_same_twice_and_sorted_by_thread_id", () => {

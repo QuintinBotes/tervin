@@ -207,6 +207,9 @@ const ACTIVE_DIAMETER = 60;
 const NODE_SEPARATION = 40;
 const RANK_SEPARATION = 80;
 
+/** Between ranks in Code: with a 56 circle, room for `39 dependencies not drawn` beside another. */
+const CODE_RANK_SEPARATION = 110;
+
 /**
  * The margin dagre leaves around the whole picture.
  *
@@ -270,7 +273,7 @@ export function layoutGraph(input: GraphInput): LaidGraph {
     // to bottom would put the first Thread above the second, which reads as a hierarchy.
     rankdir: "LR",
     nodesep: NODE_SEPARATION,
-    ranksep: RANK_SEPARATION,
+    ranksep: input.view === "code" ? CODE_RANK_SEPARATION : RANK_SEPARATION,
     marginx: MARGIN,
     marginy: MARGIN,
   });
@@ -318,7 +321,24 @@ export function layoutGraph(input: GraphInput): LaidGraph {
     graph.setEdge(edge.from, edge.to, {});
   }
 
-  if (input.view === "code" && graph.edgeCount() === 0) return layoutLoose(nodes);
+  if (input.view === "code") {
+    const tied = new Set(graph.edges().flatMap((edge) => [edge.v, edge.w]));
+    const loose = nodes.filter((node) => !tied.has(node.id));
+    if (loose.length > 0) {
+      const under = layoutLoose(loose);
+      if (tied.size === 0) return under;
+      const top = layoutGraph({ ...input, nodes: nodes.filter((node) => tied.has(node.id)) });
+      return {
+        ...top,
+        // By id again, which is the order Tab walks them in.
+        nodes: [...top.nodes, ...under.nodes.map((node) => ({ ...node, y: node.y + top.height }))].sort((a, b) =>
+          a.id.localeCompare(b.id),
+        ),
+        width: Math.max(top.width, under.width),
+        height: top.height + under.height,
+      };
+    }
+  }
 
   dagre.layout(graph);
 
@@ -392,7 +412,7 @@ function rim(node: LaidNode, to: LaidNode): string {
 }
 
 /**
- * Directories with nothing drawn between them, in rows. dagre gives unconnected nodes one rank,
+ * Directories no line touches, in rows. dagre gives unconnected nodes one rank,
  * and fourteen in a column were scaled until no name could be read. Seven to a row at the Trace
  * grid's steps is about as wide as the surface is at its default size.
  */
