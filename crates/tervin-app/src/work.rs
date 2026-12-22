@@ -3107,7 +3107,8 @@ pub async fn decide_verdict(
     let requested_gate = gate_id.map(str::to_owned);
     let reason = orbit_override.map(str::to_owned);
     let orbit_dir = host.orbit.clone();
-    let (task, override_line) = blocking(move || {
+    let (checkout, shown) = (host.git.clone(), head.map(str::to_owned));
+    let (task, override_line, cut) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -3125,15 +3126,19 @@ pub async fn decide_verdict(
         }
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
-        let line = if verdict == Verdict::Approve {
-            let root = Path::new(&task.project_root);
-            let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
-            orbit::candidate(&orbit_dir, root, &task_id, task.worktree.is_some())?;
-            line
-        } else {
-            None
-        };
-        Ok((task, line))
+        if verdict != Verdict::Approve {
+            return Ok((task, None, None));
+        }
+        let root = Path::new(&task.project_root);
+        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
+        let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
+        if cut.as_ref().is_some_and(|c| shown.as_ref() != Some(&c.candidate)) {
+            return Err(CommandError::new(
+                "orbit_candidate_moved",
+                "An Approve of Orbit's work names the candidate it is of, and this one does not name the one Orbit last reported. Refresh Review and read it again.",
+            ));
+        }
+        Ok((task, line, cut))
     })
     .await?;
     let mut note = note
@@ -3163,7 +3168,8 @@ pub async fn decide_verdict(
     } else {
         note
     };
-    let merged_on_github = if verdict == Verdict::Approve {
+    // A pull request of the Task's own branch is about other work than Orbit's candidate.
+    let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
         match approve_commit(&host, &task, head, note.as_deref()).await? {
             OnGithub::Open => return Ok(task),
             OnGithub::Merged => true,
@@ -3199,17 +3205,20 @@ pub async fn decide_verdict(
     let submitted_note = note.clone();
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
-    let runtime_id = live
-        .as_ref()
-        .map(|(_, runtime)| runtime.clone())
-        .unwrap_or_else(|| "unknown-agent".into());
+    let runtime_id = match &cut {
+        Some(_) => "orbit".into(),
+        None => live
+            .as_ref()
+            .map(|(_, runtime)| runtime.clone())
+            .unwrap_or_else(|| "unknown-agent".into()),
+    };
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
-                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
+                merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id)
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
@@ -3439,7 +3448,8 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
 
 struct VerdictMerge {
     repo: PathBuf,
-    path: PathBuf,
+    /// Absent where the branch was cut for this merge and has no checkout.
+    path: Option<PathBuf>,
     branch: String,
     source_tip: String,
 }
@@ -3448,30 +3458,27 @@ fn squash_for_verdict(
     git: &git_service::GitService,
     root: &Path,
     task: &Task,
+    cut: Option<&orbit::Cut>,
     spec_slug: Option<&str>,
     runtime_id: &str,
 ) -> Result<Option<VerdictMerge>> {
-    let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
+    let own = (task.worktree.as_ref(), task.branch.as_ref());
+    if cut.is_none() && (own.0.is_none() || own.1.is_none()) {
         if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
             return Ok(None);
         }
         return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
-    };
+    }
     let repo = git.repo_root(root).ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's project is no longer a Git repository.",
         )
     })?;
-    let path = Path::new(path)
-        .canonicalize()
-        .map_err(|e| CommandError::new("verdict_checkout", e))?;
-    let checkout = git.worktrees(&repo).map_err(|e| CommandError::new("git", e))?.into_iter()
-        .find(|w| Path::new(&w.path) == path && w.branch.as_ref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
-        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
-    if path == repo {
-        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
-    }
+    let source = match (cut, own) {
+        (None, (Some(path), Some(branch))) => Some(task_checkout(git, &repo, path, branch)?),
+        _ => None,
+    };
     let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
     if status.detached
         || status.branch.is_none()
@@ -3480,20 +3487,73 @@ fn squash_for_verdict(
     {
         return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
     }
-    let source_tip = checkout.head_sha.ok_or_else(|| {
+    let merged = match (source, cut) {
+        (Some((path, branch, source_tip)), _) => VerdictMerge {
+            repo,
+            path: Some(path),
+            branch,
+            source_tip,
+        },
+        (None, Some(cut)) => {
+            let at = format!("refs/heads/{}", cut.branch);
+            // Already there at the candidate: an Approve that did not finish left it.
+            if git.resolve_commit(&repo, &at).ok().as_ref() != Some(&cut.candidate) {
+                git.create_branch(&repo, &cut.branch, &cut.candidate)
+                    .map_err(|e| CommandError::new("verdict_merge", format!("Branch {} could not be cut at Orbit's candidate: {e}. Nothing was merged.", cut.branch)))?;
+            }
+            VerdictMerge {
+                repo,
+                path: None,
+                branch: cut.branch.clone(),
+                source_tip: cut.candidate.clone(),
+            }
+        }
+        (None, None) => return Ok(None),
+    };
+    if let Err(e) = git.merge_squash(
+        &merged.repo,
+        &merged.source_tip,
+        &git_service::SquashMessage {
+            task_key: &task.key,
+            task_title: &task.title,
+            spec_slug,
+            runtime_id,
+        },
+    ) {
+        // The candidate is Orbit's to keep, so a branch cut for a merge that did not land goes.
+        if merged.path.is_none() {
+            if let Err(e) = git.delete_branch_force(&merged.repo, &merged.branch) {
+                tracing::warn!("Branch {} was left behind: {e}", merged.branch);
+            }
+        }
+        return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
+    }
+    Ok(Some(merged))
+}
+
+/// The Task's own worktree as Git lists it: its path, its branch and the commit it is at.
+fn task_checkout(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &str,
+    branch: &str,
+) -> Result<(PathBuf, String, String)> {
+    let path = Path::new(path)
+        .canonicalize()
+        .map_err(|e| CommandError::new("verdict_checkout", e))?;
+    let checkout = git.worktrees(repo).map_err(|e| CommandError::new("git", e))?.into_iter()
+        .find(|w| Path::new(&w.path) == path && w.branch.as_deref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
+        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
+    if path == repo {
+        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
+    }
+    let tip = checkout.head_sha.ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's branch has no commit to merge.",
         )
     })?;
-    git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
-        .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
-    Ok(Some(VerdictMerge {
-        repo,
-        path,
-        branch: branch.clone(),
-        source_tip,
-    }))
+    Ok((path, branch.into(), tip))
 }
 
 /// The one way a Thread's worktree is removed: the quarantine check, then
@@ -3536,14 +3596,16 @@ fn cleanup_approved(
     unchanged()?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
-        format!(
-            "Worktree {} and branch {} were kept: {e}",
-            merged.path.display(),
-            merged.branch
-        )
-    })?;
-    unchanged()?;
+    if let Some(path) = &merged.path {
+        remove_thread_worktree(git, &merged.repo, path, records).map_err(|e| {
+            format!(
+                "Worktree {} and branch {} were kept: {e}",
+                path.display(),
+                merged.branch
+            )
+        })?;
+        unchanged()?;
+    }
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
 }

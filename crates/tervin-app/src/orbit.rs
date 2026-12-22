@@ -2543,7 +2543,19 @@ pub struct ReportView {
     pub matched: Vec<Matched>,
     pub own: usize,
     pub range: Option<String>,
+    /// What Approve and merge does with this run's candidate, or why it cannot. Both absent
+    /// where the work under review is not the run's.
+    pub cut: Option<Cut>,
+    pub cut_problem: Option<String>,
     pub problem: Option<String>,
+}
+
+/// Orbit's candidate, and the branch Approve and merge cuts at it (T031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Cut {
+    pub candidate: String,
+    pub base: String,
+    pub branch: String,
 }
 
 fn safe_branch(branch: &str) -> bool {
@@ -2623,6 +2635,74 @@ pub fn packet(
         agent_runtime::ContextBundle::from_orbit(&report, &verified).map_err(problem)?;
     bundle.fit();
     Ok(Some(bundle.to_prompt()))
+}
+
+/// What Approve and merge does with Orbit's candidate: cut a branch at it, on the person's
+/// press, and squash that. `None` where the work under review is not Orbit's. Nothing is
+/// written here.
+pub fn cut(
+    git: &git_service::GitService,
+    board: &tervin_work::Store,
+    dir: &Path,
+    root: &Path,
+    task: &Task,
+) -> CommandResult<Option<Cut>> {
+    let refuse = |why: String| Err(CommandError::new("orbit_candidate_unmerged", why));
+    let Some(record) = work_under_review(board, dir, root, task)? else {
+        return Ok(None);
+    };
+    let Some(report) = record.report else {
+        return refuse(
+            "Tervin has not read Orbit's report of this run, so it cannot name the candidate to \
+             merge. Choose the Task in Review again to read it."
+                .into(),
+        );
+    };
+    let revision = parse_report(&report).map_err(problem)?.revision;
+    if let Some(branch) = revision.branch {
+        return refuse(format!(
+            "Orbit delivered this run as its own branch, {branch}. Merge that branch yourself, \
+             then Reject or Send back here."
+        ));
+    }
+    let id = |name: Option<String>| name.filter(|n| git_service::is_object_id(n));
+    let (Some(base), Some(candidate)) = (id(revision.base), id(revision.candidate)) else {
+        return refuse("Orbit's report names no candidate commit to merge.".into());
+    };
+    if git.resolve_commit(root, &candidate).ok().as_ref() != Some(&candidate) {
+        return refuse(format!(
+            "Orbit's candidate {candidate} is not in this repository."
+        ));
+    }
+    // A squash takes everything since the merge base, and Review showed only base..candidate.
+    if git.merge_base(root, "HEAD", &candidate).ok().as_ref() != Some(&base) {
+        return refuse(format!(
+            "Orbit started from {base}, which is not where its candidate meets the current \
+             branch, so a merge here would not be the changes Review shows. Switch to the branch \
+             the run started from."
+        ));
+    }
+    let at = |name: &str| git.resolve_commit(root, &format!("refs/heads/{name}")).ok();
+    let mut branch = format!("task/{}", task.key);
+    if at(&branch).is_some() {
+        // Somebody's branch has the name. One that also carries the run's id is Tervin's own,
+        // left by an Approve that did not finish.
+        branch = format!("{branch}-{}", record.run_id);
+        if at(&branch).is_some_and(|tip| tip != candidate) {
+            return refuse(format!(
+                "Branch {branch} exists at another commit than Orbit's candidate. Rename or \
+                 delete it first."
+            ));
+        }
+    }
+    if !safe_branch(&branch) {
+        return refuse(format!("{branch} is not a branch name Git takes."));
+    }
+    Ok(Some(Cut {
+        candidate,
+        base,
+        branch,
+    }))
 }
 
 pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
@@ -2705,6 +2785,12 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
                     "Orbit reported an unsafe branch name. The Task's branch is unchanged.".into(),
                 );
             }
+        }
+        let row = task_row(&host.board, &project_key(&host.root), &task)?;
+        let git = git_service::GitService::new();
+        match cut(&git, &host.board, &host.dir, &host.root, &row) {
+            Ok(found) => view.cut = found,
+            Err(e) => view.cut_problem = Some(e.message),
         }
         Ok(view)
     })
@@ -2821,23 +2907,6 @@ pub fn approval(
             verify.reasons.join("\n")
         ),
     ))
-}
-
-/// Approve on a Task Orbit ran, which has no checkout of Tervin's to merge. Cutting
-/// `task/<key>` at Orbit's candidate (T031) is not built, and a Done with nothing merged
-/// would be a false record, so it is refused.
-pub fn candidate(dir: &Path, root: &Path, task: &TaskId, checkout: bool) -> CommandResult<()> {
-    let ran = records(dir)?
-        .iter()
-        .any(|r| same_root(&r.root, root) && r.task_id == *task);
-    if ran && !checkout {
-        return Err(CommandError::new(
-            "orbit_candidate_unmerged",
-            "Orbit's candidate is not in a checkout of Tervin's, and Approve and merge cannot \
-             merge it yet. Merge Orbit's candidate yourself, then Reject or Send back here.",
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

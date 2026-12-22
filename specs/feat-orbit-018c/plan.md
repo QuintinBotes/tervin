@@ -22,8 +22,9 @@ last move into Review made by Orbit; a checkout left by an earlier attempt is th
 `orbit_report` answers `cut { candidate, base, branch }` or `cut_problem`. Approve sends the candidate
 drawn as `head`, the parameter that already names the commit a person was shown, and the host refuses
 any other (`orbit_candidate_moved`). Under the board's transaction, after the destination checkout was
-found clean, it cuts `task/<key>` (or `task/<key>-<run>` when that name is at another commit) at the
-candidate, squashes it as any Approve does, and deletes that branch. A conflict keeps the branch.
+found clean, it cuts `task/<key>` (or `task/<key>-<run>` when that name is taken) at the candidate,
+squashes it as any Approve does, and deletes that branch. A squash that fails deletes it too:
+Orbit's ref keeps the candidate, and a branch left behind would take the name of the next press.
 
 Refused, each with its reason: no report read, no candidate, a candidate Git does not hold, a merge
 base with the current branch that is not the report's base (the squash would bring commits Review did

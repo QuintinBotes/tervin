@@ -308,7 +308,7 @@ it("a_merge_over_a_later_orbit_fail_waits_for_a_reason_and_sends_it", async () =
     verify: { verdict: "fail", sentence: "Orbit verify: FAIL on abc123, as reported by orbit", tree_hash: "abc123", reasons: [] },
   }]);
   vi.spyOn(api, "orbitReport").mockResolvedValue({
-    run_id: "orb-20261217-044000-a1b2c3", sub: "Orbit run", note: "", matched: [], own: 0, range: null, problem: null,
+    run_id: "orb-20261217-044000-a1b2c3", sub: "Orbit run", note: "", matched: [], own: 0, range: null, cut: null, cut_problem: null, problem: null,
   });
   vi.mocked(api.prStatus).mockResolvedValue(status(pull({ merge: { kind: "offered", command: "gh pr merge" } })));
   vi.mocked(api.prMerge).mockResolvedValue({ merged: true, problem: null });

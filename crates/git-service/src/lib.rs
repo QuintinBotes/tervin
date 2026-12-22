@@ -1475,6 +1475,13 @@ impl GitService {
         Ok(())
     }
 
+    /// A new branch at `commit`, which nothing is checked out on. Git refuses a name that is
+    /// taken, so this never moves a branch somebody has work on.
+    pub fn create_branch(&self, root: &Path, name: &str, commit: &str) -> Result<()> {
+        let args = ["branch", "--no-track", "--", name, commit];
+        check_write(&args, self.run_write(root, &args)?)
+    }
+
     /// Delete even a branch whose commits are not ancestors of HEAD.
     ///
     /// A squash copies changes into a new commit, so `branch -d` cannot recognise

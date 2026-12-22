@@ -6726,6 +6726,10 @@ export interface OrbitReportView {
   matched: { criterion_id: string; text: string; status: string; artifacts: number }[];
   own: number;
   range: string | null;
+  /** What Approve and merge does with a candidate Orbit gave no branch, or why it cannot. Both null
+   * where the work under review is not this run's. */
+  cut: { candidate: string; base: string; branch: string } | null;
+  cut_problem: string | null;
   problem: string | null;
 }
 

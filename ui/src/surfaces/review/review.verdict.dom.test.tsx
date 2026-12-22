@@ -337,7 +337,7 @@ const orbitReport = (): api.OrbitReportView => ({
   sub: "Orbit run orb-20261217-044000-a1b2c3: SUCCEEDED, 1 of 1 mandatory criteria PASS, review APPROVE by codex (as reported)",
   note: "Orbit's workers ran outside Tervin's hooks; Tervin held none of their actions.",
   matched: [{ criterion_id: "c1", text: "The reader keeps its cache across a restart", status: "PASS", artifacts: 2 }],
-  own: 1, range: "1111111..2222222", problem: null,
+  own: 1, range: "1111111..2222222", cut: null, cut_problem: null, problem: null,
 });
 
 it("the_verdict_sub_and_note_name_orbit_and_say_as_reported", async () => {
@@ -389,4 +389,34 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
   expect(approve.disabled).toBe(false);
   fireEvent.click(approve);
   await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined, "The check is flaky on CI only"));
+});
+
+const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1" };
+
+it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_the_candidate_shown", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain(
+    `Approve and merge cuts branch task/TERV-1 at Orbit's candidate ${"2".repeat(7)}`));
+  expect(bar.textContent).toContain("and deletes that branch");
+  // The Task's own worktree, where it has one, is an earlier attempt's: not what is merged.
+  expect(bar.textContent).not.toContain("Approve and merge deletes it and its branch");
+  expect(bar.textContent).not.toContain("without performing a merge");
+  fireEvent.click(view.getByRole("button", { name: "Approve and merge" }));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, CUT.candidate));
+});
+
+it("a_candidate_that_cannot_be_merged_holds_approve_and_says_why_and_leaves_send_back", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut_problem: "Orbit's candidate is not in this repository." });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain("Orbit's candidate is not in this repository."));
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Again" } });
+  expect((view.getByRole("button", { name: "Send back" }) as HTMLButtonElement).disabled).toBe(false);
 });

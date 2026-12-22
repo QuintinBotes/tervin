@@ -428,7 +428,14 @@ Verify needs a reason on Approve, recorded in the verdict note.
 `orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
 directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria
 by their exact text and leaves a person's ticks alone. Without a branch, Review compares the
-two full commit ids in the report. Each run or resume child gets one sealed Ledger row on
+two full commit ids in the report, and `orbit::cut` says what Approve and merge would do with the
+second (T031): the branch `task/<key>`, with the run's id added where that name is taken. The
+press names the candidate it saw. The host then cuts the branch there once the project's checkout
+is found clean, squashes it and deletes it; a squash that fails deletes it too, since Orbit's own
+ref keeps the candidate. A worktree an earlier attempt left on the Task is neither merged nor
+removed. Approve is refused with the reason (`orbit_candidate_unmerged`) when no report was read,
+when Git does not hold the candidate, when its base is not where it meets the current branch (a
+squash would bring commits Review did not show), or when Orbit delivered a branch of its own. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
 the seal and can grow on Resume. The report Review last read is kept, as printed, in the run's

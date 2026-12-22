@@ -168,7 +168,9 @@ export function useVerdict(chooseRoot: (path: string) => void,
       void read();
     },
   });
-  const approveLabel = github.onGithub === "open" || github.onGithub === "merged" ? "Approve" : "Approve and merge";
+  // Orbit's candidate and not the Task's own branch: a pull request of that branch is about other work.
+  const cut = orbit?.report?.cut ?? null;
+  const approveLabel = !cut && (github.onGithub === "open" || github.onGithub === "merged") ? "Approve" : "Approve and merge";
   function choose(id: string) {
     if (!sameProject() || writing.current || loading) return;
     const row = rows.find((entry) => entry.task.id === id);
@@ -186,8 +188,11 @@ export function useVerdict(chooseRoot: (path: string) => void,
     if (verdict === "approve" && orbit?.needsReason && !orbit.reason.trim()) {
       return { disabled: true, disabledReason: t("orbit.override.required") };
     }
+    if (verdict === "approve" && orbit?.report?.cut_problem) {
+      return { disabled: true, disabledReason: orbit.report.cut_problem };
+    }
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
-      ? "Choose the Task this verdict is about" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
+      ? "Choose the Task this verdict is about" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
@@ -211,19 +216,20 @@ export function useVerdict(chooseRoot: (path: string) => void,
       const carried = verdict === "send_back" ? carry()?.(chosen.task.worktree, chosen.task.id) ?? null : null;
       const written = overUnknot ? undefined
         : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
+      const head = cut?.candidate ?? github.head;
       const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];
       if (verdict === "approve") {
         const orbitReason = orbit?.needsReason ? orbit.reason.trim() : undefined;
-        if (overUnknot) approval.push(github.head ?? undefined, orbitReason, note.trim());
-        else if (orbitReason !== undefined) approval.push(github.head, orbitReason);
-        else if (github.head) approval.push(github.head);
+        if (overUnknot) approval.push(head ?? undefined, orbitReason, note.trim());
+        else if (orbitReason !== undefined) approval.push(head, orbitReason);
+        else if (head) approval.push(head);
       }
       const result = chosen.gate
         ? await api.gateAnswer(chosen.gate.id, verdict, written, ...approval)
         : await api.taskVerdict(chosen.task.id, verdict, written, ...approval);
       if (!current()) return;
       carried?.done();
-      if (verdict === "approve" && github.head) {
+      if (verdict === "approve" && !cut && github.head) {
         // Still in Review, with Merge the next press: the Task stays chosen.
         pushNotice(`${result.key}: Approved at ${short(github.head)}. Nothing is merged.`);
         setNote("");
@@ -233,7 +239,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
         return;
       }
       const ending = verdict === "approve"
-        ? github.onGithub === "merged" ? "Approved. GitHub had already merged it; the worktree and branch are kept."
+        ? cut ? t("orbit.cut.done", { candidate: short(cut.candidate), branch: cut.branch })
+          : github.onGithub === "merged" ? "Approved. GitHub had already merged it; the worktree and branch are kept."
           : chosen.task.worktree
           ? "Approved and squash merged; the worktree and branch were deleted."
           : "Approved. No worktree to delete and no merge was performed."
@@ -270,13 +277,17 @@ export function useVerdict(chooseRoot: (path: string) => void,
     }
   }
   const facts = chosen ? [
-    ...(github.fact ?? []),
-    incompleteLaunch
+    ...(cut ? [] : github.fact ?? []),
+    ...(cut ? [
+      t("orbit.cut", { branch: cut.branch, candidate: short(cut.candidate), target: chosen.merge_target ?? t("orbit.cut.target") }),
+      ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
+    // Why not is drawn beside Approve, or is the host's to say while the report is unread.
+    ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [incompleteLaunch
       ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
       : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
       : chosen.task.worktree
       ? `Worktree: ${chosen.task.worktree}. Reject keeps it until archived; Approve and merge deletes it and its branch after the merge lands.`
-      : "No worktree to delete. Approve records the verdict without performing a merge.",
+      : "No worktree to delete. Approve records the verdict without performing a merge."]),
     chosen.thread_live
       ? `A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; ${github.onGithub === "open" ? "" : `${approveLabel} or `}Reject asks it to stop.`
       : "No Thread to prompt was observed in this window at the last refresh. Send back checks again and attaches the note to Ready for agent if none is running.",
