@@ -1260,8 +1260,8 @@ impl RulesEngine {
         drop(rules);
         let granted = find_grant(candidates, ctx, named);
         let vouch = self.vouch.read().clone();
-        // A Critical line is never decided by an allow rule (spec 006 FR-006); the request names
-        // the rule it did not honour.
+        // A line the classifier asks about is never decided by an allow rule (spec 006 FR-006, and
+        // T027, the owner's answer of 2026-12-22); the request names the rule it did not honour.
         let mut overridden = None;
 
         if answerable {
@@ -1275,15 +1275,23 @@ impl RulesEngine {
 
             // 4. An allow rule. One a project's file holds must be vouched for now: its file
             // still says it and the person's approval is of those bytes. Rated first: the vouch
-            // reads the database, and a Critical line, which no allow decides, must not wait on
-            // it (#654). So a project's allow is not named on one.
-            let critical =
-                !allowing.is_empty() && rate(&[]).level == tervin_core::RiskLevel::Critical;
+            // reads the database, and a line no allow decides must not wait on it (#654). So a
+            // project's allow is not named on one.
+            // A Critical line asks whatever is switched off; a High one only by a check still on.
+            // A control-socket verb is allowed by no other means than such a rule, so High there
+            // is the rule's to decide.
+            let asks_anyway = !allowing.is_empty() && {
+                let rated = rate(&[]);
+                rated.level == tervin_core::RiskLevel::Critical
+                    || !control
+                        && rated.requires_confirmation()
+                        && rate(&off).requires_confirmation()
+            };
             if let Some(rule) = allowing.iter().find(|r| {
                 r.within.is_none()
-                    || !critical && vouch.as_ref().is_some_and(|vouch| vouch(r, &projects, ctx))
+                    || !asks_anyway && vouch.as_ref().is_some_and(|vouch| vouch(r, &projects, ctx))
             }) {
-                if critical {
+                if asks_anyway {
                     overridden = Some(rule.name.clone());
                 } else {
                     return decided(Decision::Allow {
@@ -1357,8 +1365,9 @@ impl RulesEngine {
             (Some(rule), _) => rule.reason.clone(),
             (None, None) if overridden.is_some() => format!(
                 "The rule “{}” allows this, and an allow rule never decides a line Tervin rates \
-                 critical.",
-                overridden.as_deref().unwrap_or_default()
+                 {}.",
+                overridden.as_deref().unwrap_or_default(),
+                risk.level.label().to_lowercase()
             ),
             _ if record => "This is circuit-breaker's record of the session the agent is held \
                             to, so a person decides each write to it."
@@ -2765,18 +2774,34 @@ mod tests {
     }
 
     #[test]
-    fn allow_rules_suppress_prompts_for_known_safe_actions() {
+    fn an_allow_rule_never_decides_a_line_the_classifier_asks_about() {
+        // 006 T027: High asks as Critical does, whatever the rule says.
         let e = engine();
-        e.add_rule(PolicyRule::new(
-            "Project cleanup is fine",
-            Pattern::Exact {
-                command: "rm -rf build".to_string(),
-            },
-            Effect::Allow,
-        ));
+        for command in ["rm -rf build", "rm -rf /", "make build"] {
+            e.add_rule(PolicyRule::new(
+                "Project cleanup is fine",
+                Pattern::Exact {
+                    command: command.to_string(),
+                },
+                Effect::Allow,
+            ));
+        }
+        for (command, level, word) in [
+            ("rm -rf build", RiskLevel::High, "high"),
+            ("rm -rf /", RiskLevel::Critical, "critical"),
+        ] {
+            let held = require(e.evaluate(command, ActionKind::Command, &ctx()));
+            assert_eq!(held.risk.level, level);
+            assert!(
+                held.reason.contains("“Project cleanup is fine”")
+                    && held.reason.contains(&format!("rates {word}")),
+                "{}",
+                held.reason
+            );
+        }
         assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
-            Decision::Allow { .. }
+            e.evaluate("make build", ActionKind::Command, &ctx()),
+            Decision::Allow { matched_rule: Some(name), .. } if name == "Project cleanup is fine"
         ));
     }
 
@@ -2840,10 +2865,10 @@ mod tests {
         for (rule, action) in [
             ("echo pwd", "echo\npwd"),
             ("echo pwd", "echo\r\npwd"),
-            ("git push origin", "git push\norigin"),
-            ("rm \"a b\"", "rm \"a  b\""),
-            ("rm 'a b'", "rm 'a\tb'"),
-            ("rm a\\ b", "rm a\\  b"),
+            ("git fetch origin", "git fetch\norigin"),
+            ("ls \"a b\"", "ls \"a  b\""),
+            ("ls 'a b'", "ls 'a\tb'"),
+            ("ls a\\ b", "ls a\\  b"),
             ("cat <<E\na b\nE", "cat <<E\na  b\nE"),
         ] {
             assert!(!line(rule, action), "{rule:?} allowed {action:?}");
@@ -4100,6 +4125,21 @@ mod tests {
     }
 
     #[test]
+    fn an_allow_rule_decides_a_high_line_only_where_its_check_is_switched_off() {
+        // Otherwise writing an allow would bring back a question the person switched off.
+        for (e, asked) in [(engine(), true), (switched(&["built_in.delete"]), false)] {
+            e.add_rule(PolicyRule::new(
+                "Mine",
+                Pattern::Exact {
+                    command: "rm -rf build".to_string(),
+                },
+                Effect::Allow,
+            ));
+            assert_eq!(asks(&e, "rm -rf build"), asked);
+        }
+    }
+
+    #[test]
     fn a_switched_off_rule_answers_for_nobody_where_only_a_person_may() {
         let e = switched(&["built_in.sudo"]);
         assert!(matches!(
@@ -4261,9 +4301,9 @@ mod tests {
         e.vouch_with(std::sync::Arc::new(|_, _, _| true));
         e.add_rule(within(
             PolicyRule::new(
-                "rm build",
+                "make build",
                 Pattern::Exact {
-                    command: "rm -rf build".into(),
+                    command: "make build".into(),
                 },
                 Effect::Allow,
             ),
@@ -4271,13 +4311,13 @@ mod tests {
             Effect::Allow,
         ));
         let allowed = |dir: &str| {
-            e.evaluate("rm -rf build", ActionKind::Command, &at(dir));
-            e.preview("rm -rf build", &at(dir), tervin_core::Answering::Policy)
+            e.evaluate("make build", ActionKind::Command, &at(dir));
+            e.preview("make build", &at(dir), tervin_core::Answering::Policy)
                 .rule
         };
         assert_eq!(
             allowed(&inside.display().to_string()).as_deref(),
-            Some("rm build")
+            Some("make build")
         );
         // A Thread's worktree cut from the project, checked out elsewhere, is the project's.
         // Canonical, as a worktree Tervin registers is: one reached through a link allows nothing.
@@ -4287,15 +4327,15 @@ mod tests {
         thread.ground.worktree_root = Some(worktree.display().to_string());
         thread.ground.repository = Some(project.path().display().to_string());
         assert_eq!(
-            e.preview("rm -rf build", &thread, tervin_core::Answering::Policy)
+            e.preview("make build", &thread, tervin_core::Answering::Policy)
                 .rule
                 .as_deref(),
-            Some("rm build")
+            Some("make build")
         );
         // Not for a line standing outside that worktree.
         thread.cwd = elsewhere.path().display().to_string();
         assert_eq!(
-            e.preview("rm -rf build", &thread, tervin_core::Answering::Policy)
+            e.preview("make build", &thread, tervin_core::Answering::Policy)
                 .rule,
             None
         );
@@ -4304,7 +4344,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_allow_decides_only_when_vouched_for_and_never_a_critical_line() {
+    fn a_project_allow_decides_only_when_vouched_for_and_never_a_line_that_asks() {
         let project = tempfile::tempdir().unwrap();
         let here = || ActionContext::user(project.path().display().to_string());
         let allow = |command: &str| {
@@ -4321,31 +4361,34 @@ mod tests {
             )
         };
         let e = engine();
+        e.add_rule(allow("make build"));
         e.add_rule(allow("rm -rf build"));
         e.add_rule(allow("rm -rf /"));
         // Nothing vouches: the file's allow decides nothing.
         assert_eq!(
-            e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
+            e.preview("make build", &here(), tervin_core::Answering::Policy)
                 .rule,
             None
         );
         e.vouch_with(std::sync::Arc::new(|_, _, _| false));
         assert_eq!(
-            e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
+            e.preview("make build", &here(), tervin_core::Answering::Policy)
                 .rule,
             None
         );
         e.vouch_with(std::sync::Arc::new(|_, _, _| true));
         assert_eq!(
-            e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
+            e.preview("make build", &here(), tervin_core::Answering::Policy)
                 .rule
                 .as_deref(),
             Some("Mine")
         );
-        assert!(matches!(
-            e.evaluate("rm -rf /", ActionKind::Command, &here()),
-            Decision::RequireApproval { .. }
-        ));
+        for line in ["rm -rf build", "rm -rf /"] {
+            assert!(matches!(
+                e.evaluate(line, ActionKind::Command, &here()),
+                Decision::RequireApproval { .. }
+            ));
+        }
     }
 
     #[test]

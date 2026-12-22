@@ -1155,7 +1155,10 @@ Spec 006 lets a person add rules from the window, and narrows that to the one di
 let anything through: `rules_add` takes a `RuleDraft` (no id, no source; `deny_unknown_fields`
 refuses one that carries either) and refuses every effect but `deny`, because a deny rule decides
 before grants and holds nothing, while an ask rule can seed a standing grant that outlives it and an
-allow rule answers before the classifier. `rules_remove` takes only a rule whose `RuleSource` is
+allow rule lets something through. An allow rule never decides a command line the classifier asks
+about, High as well as Critical (`an_allow_rule_never_decides_a_line_the_classifier_asks_about`); a
+check switched off in Settings is not one that asks, and a control-socket verb is decided by its
+`match: control` rule whatever its rating, because no other rule can allow it. `rules_remove` takes only a rule whose `RuleSource` is
 `user`.
 
 `rules_switch` takes only a built-in rule that asks (`PolicyRule::can_be_switched`). The classifier

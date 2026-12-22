@@ -946,7 +946,8 @@ Settings, Approvals lists the rules in force, each marked built in or yours, and
 own: a name, how it matches (starts with, exact, program, or a regular expression), the text, and
 the reason an agent is told when it is refused. A rule you add **denies**; asking and allowing are
 not added from the window, because a rule that asks can leave a standing approval behind it and a
-rule that allows answers before Tervin reads the line. **Always deny this** on an approval adds one
+rule that allows lets something through. One in a project's file never answers for a command Tervin
+rates high or critical: you are asked, and the request names a rule of your own that it did not honour. **Always deny this** on an approval adds one
 for that line, however it is spaced, and refuses the request.
 
 **A built-in rule that asks can be switched off**, one at a time or by the switch over what it is
