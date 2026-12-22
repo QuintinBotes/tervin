@@ -75,6 +75,18 @@ describe("host plugin rows", () => {
     expect(view.getByTestId("host-plugins").textContent).toMatch(/\d\d:\d\d/);
   });
 
+  it("the_unknot_row_says_a_host_in_a_pane_carries_no_tervin_agent_and_no_other_row_does", async () => {
+    const view = await draw(
+      answer([
+        { name: "ponytail", cells: [cell()] },
+        { name: "unknot", cells: [cell()] },
+      ]),
+    );
+    const said = "A host started in a pane carries no TERVIN_AGENT.";
+    expect(view.getByTestId("host-plugin-unknot").textContent).toContain(said);
+    expect(view.getByTestId("host-plugin-ponytail").textContent).not.toContain(said);
+  });
+
   it("a_disabled_plugin_reads_its_version_and_disabled_with_a_disabled_pill", async () => {
     const view = await draw(
       answer([{ name: "unknot", cells: [cell({ version: "0.5.1", enabled: false })] }]),

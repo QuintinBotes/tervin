@@ -2274,6 +2274,8 @@ export const STRINGS = {
   "settings.tools.checking": "Checking which agent tools are installed.",
   "settings.tools.none": "Tervin knows of no agent tools to look for.",
   "settings.hostPlugins.reading": "Asking claude and codex which plugins they have.",
+  "settings.hostPlugins.unknotPane":
+    "A host started in a pane carries no TERVIN_AGENT.",
   "settings.hostPlugins.unread": "Tervin could not ask the hosts which plugins they have. {reason}",
   "settings.hostPlugins.readAt": "Plugins, as each host listed them at {time}.",
   "settings.hostPlugins.notInstalled": "{binary} was not found on the login PATH.",
