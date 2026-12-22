@@ -863,3 +863,80 @@ fn why_is_review_voices_own_account_of_the_run_with_its_finding_named() {
     assert!(out.stdout.contains("rv_01  [minor] math.js:2"), "{out:?}");
     assert!(out.stdout.contains("final score"), "{out:?}");
 }
+
+#[test]
+fn a_queue_with_no_allowlist_is_refused_in_review_voices_words_and_reads_nothing_of_github() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    // review-voice refuses before it makes its GitHub client, so this reaches no host.
+    let refused =
+        review_voice::queue_with(Ok(voice.bundle.clone()), voice.store(), &voice.repo).unwrap_err();
+    assert!(refused.contains("(exit 2)"), "{refused}");
+    assert!(refused.contains("allowlisted"), "{refused}");
+}
+
+/// A stand-in printing what 1.30.0's `queue --json` prints (`src/queue/queue.ts`): the real one
+/// would ask GitHub.
+#[test]
+fn a_queue_is_read_in_the_project_with_no_token_of_tervins_and_partial_output_is_not_an_answer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    let (project, data) = (dir.join("project"), dir.join("data"));
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join(review_voice::STORE_FILE), "").unwrap();
+    let path = dir.join("review-voice.mjs");
+    std::fs::write(
+        &path,
+        r#"import { readFileSync, writeFileSync } from "node:fs";
+if (process.argv[2] === "--version") { console.log("1.30.0"); process.exit(0); }
+const here = new URL(".", import.meta.url).pathname;
+writeFileSync(`${here}seen.json`, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }));
+console.log(readFileSync(`${here}answer.json`, "utf8"));
+"#,
+    )
+    .unwrap();
+    let node = tervin_core::binaries::locate("node");
+    let Ok(bundle) = review_voice::resolve_with(node, path.to_str()) else {
+        eprintln!("skipped: no node");
+        return;
+    };
+    let ask = |answer: &str| {
+        std::fs::write(dir.join("answer.json"), answer).unwrap();
+        review_voice::queue_with(Ok(bundle.clone()), Ok(data.clone()), &project)
+    };
+    // Its configuration would be read at a top this project is not.
+    assert!(ask("{}").unwrap_err().contains("not the top of a Git"));
+    std::fs::create_dir(project.join(".git")).unwrap();
+    std::env::set_var("GITHUB_TOKEN", "not-a-token");
+    std::env::set_var("GH_CONFIG_DIR", "bin");
+    let read = ask(
+        r#"{"entries":[
+            {"repository":"o/r","pull":12,"head":"abc","author":"ann","sources":["requested"],"action":{"kind":"verdict-only"},"createdAt":"x"},
+            {"repository":"o/r","pull":13,"head":"abc","author":"bot","sources":["team"],"action":{"kind":"skip","rule":"drafts"},"createdAt":"x"}],
+           "notReached":[{"any":1}],"outsideAllowlist":3,"truncated":true}"#,
+    )
+    .unwrap();
+    std::env::remove_var("GITHUB_TOKEN");
+    std::env::remove_var("GH_CONFIG_DIR");
+    assert_eq!(read.entries[0].word, "VERDICT-ONLY");
+    assert_eq!(read.entries[1].rule.as_deref(), Some("drafts"));
+    assert_eq!(
+        (read.not_reached, read.outside_allowlist, read.truncated),
+        (1, 3, true)
+    );
+    let seen: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("seen.json")).unwrap()).unwrap();
+    assert_eq!(seen["argv"], serde_json::json!(["queue", "--json"]));
+    assert_eq!(seen["cwd"], project.display().to_string());
+    assert!(seen["env"].get("GITHUB_TOKEN").is_none(), "{seen}");
+    // It runs in the checkout, so a relative directory would be one of the checkout's.
+    assert!(seen["env"].get("GH_CONFIG_DIR").is_none(), "{seen}");
+    let path = seen["env"]["PATH"].as_str().unwrap();
+    assert!(path.split(':').all(|dir| dir.starts_with('/')), "{path}");
+    for partial in ["", r#"{"entries":[]}"#, "[]"] {
+        assert!(ask(partial).unwrap_err().contains("was not read"));
+    }
+}

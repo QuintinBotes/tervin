@@ -743,7 +743,7 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<json>",
                 required: true,
             }],
-            sentence: "offer a JSON object with kind status, badge, row or form for Tervin to \
+            sentence: "offer a JSON object with kind status, badge, row, form or finding for Tervin to \
                        draw under the sidecar name, using TERVIN_SIDECAR_TOKEN \
                        (unstable: may change without notice)",
         },

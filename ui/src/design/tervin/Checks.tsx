@@ -18,9 +18,9 @@ export function ChecksSection({ check, onPartner }: {
   const { sheet, said } = check;
   return (
     <Section title={t("checks.title")} className="max-h-[60vh]">
-      {(check.run || onPartner) && (
+      {(check.runs.length > 0 || onPartner) && (
         <div className="flex flex-wrap gap-2">
-          {check.run && <Button variant="outline" size="sm" onClick={check.run.onPress}>{check.run.label}</Button>}
+          {check.runs.map((run) => <Button key={run.label} variant="outline" size="sm" onClick={run.onPress}>{run.label}</Button>)}
           {onPartner && <Button variant="outline" size="sm" onClick={onPartner}>{t("partner.review")}</Button>}
         </div>
       )}
@@ -28,9 +28,9 @@ export function ChecksSection({ check, onPartner }: {
       {said && <p role="status" className="m-0 [overflow-wrap:anywhere]">{said.line}</p>}
       {said?.text && <pre data-testid="check-text" className={PRE}>{said.text}</pre>}
       {sheet && (
-        <div role="group" aria-label={t("checks.run")} data-testid="check-sheet" className="flex flex-col gap-1.5 rounded-lg border px-3 py-2">
+        <div role="group" aria-label={sheet.title} data-testid="check-sheet" className="flex flex-col gap-1.5 rounded-lg border px-3 py-2">
           <p className="m-0 text-sm [overflow-wrap:anywhere]">{sheet.sentence}</p>
-          <p className="m-0 text-muted-foreground [overflow-wrap:anywhere]">{t("checks.held", { cwd: sheet.cwd })}</p>
+          <p className="m-0 text-muted-foreground [overflow-wrap:anywhere]">{sheet.held}</p>
           <ul className="m-0 pl-4 font-mono" aria-label={t("checks.files")}>
             {sheet.files.map((file) => <li key={file} className="[overflow-wrap:anywhere]">{file}</li>)}
           </ul>

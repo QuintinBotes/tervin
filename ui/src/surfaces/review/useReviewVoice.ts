@@ -177,6 +177,7 @@ export function useReviewVoice(root: string | null) {
         done.answer.asShown === null ? "review-voice left no diff to compare with the sheet's." : null,
         done.answer.asShown === false ? "The diff review-voice took is not the one the sheet showed." : null,
         done.answer.ledger,
+        done.answer.kept,
       ].filter((line): line is string => Boolean(line)),
       findings: (report?.findings ?? []).map((f) => ({
         key: `${runId}:${f.findingId}`, tier: f.severity, where: `${f.path}:${f.line}`, text: f.text,

@@ -448,14 +448,18 @@ nothing else: one that started after the finding was kept, in the Task's checkou
 is the finding's one-line failing case and which exited non-zero, 126 and 127 aside. It runs
 nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is never matched.
 
-The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
+The same module starts Review's checks, Run Ponytail and one for each MCP tool an `[[mcp_reviewer]]` of
+`reviewers.toml` names (spec 043 T017): a Claude Code Thread in the checkout
 the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
 set the sheet showed. `check_sheet` answers why it cannot run and `check_run` starts it, one per
 Task, under the verdict lock, only where git says the path is still the Task's checkout on its
 branch and the profile is the one that was shown. A verdict that releases the Task stops it. The
 Thread carries no launch record, so it is not resumed with its tools. When it ends, its last
-message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`,
+message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`
+or the reviewer's name,
 `check://ended` says what became of it, and its session and registration go.
+Tervin calls no MCP server: the agent is told to, and where that tool was not seen to answer without
+an error nothing is kept, because what the agent wrote is then its own and not the tool's.
 
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
@@ -2303,7 +2307,9 @@ it runs the same checks are read again every two seconds against what it was sta
 stops it and says which. It runs in a process group of its own with a fresh 32-byte nonce in
 `TERVIN_SIDECAR_TOKEN`, keeps 64 KiB of what it prints, restarts on failure from 1 s doubling to
 60 s, stops after five failures in ten minutes, and seals one Run per run as `Actor::Sidecar`. A
-restart asks Rules with `preview` and holds nothing. Project close and quit end every group.
+restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
+it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
+lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -3399,7 +3405,8 @@ status bar went in spec 048 phase 3.
 `tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
 as `node <bundle> <verb>` and drawn as what it printed. A store verb gets a cleared environment, `/` as its
 directory and `/var/empty` as its `PATH`, so nothing inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a
-`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. The bundle is one canonical
+`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. `queue` is the exception, on its
+own press: it reads GitHub, so it runs in the project with the search path its `gh` is on, and no token. The bundle is one canonical
 path, the saved one or the one enabled install a host lists, so the file whose identity is checked is
 the file `node` runs. The store is the one review-voice's own lexical `path.join` names, and is never
 created by Tervin: with no store file the answer is review-voice's `/review-voice:init` sentence and
@@ -3423,6 +3430,12 @@ Tervin is no longer its parent. Git calls and agents review-voice starts in proc
 are its to end. The programs and the store named on the sheet are compared again before the run. Each
 review is a Ledger Run, held in a marker with its owner's pid until the row is written, so another
 Tervin on the same database leaves it alone.
+
+`keep` files a whole review's findings on the Task under `review-voice`, and leaves the head, the merge
+base and the count under `review_voice.last.<task>` in the Ledger's key and value rows. `standing` is
+the merge queue's read of them, before the rebase: a `blocking` finding on the approved commit that nobody
+dropped stops the step, and anything else is words on the row. A review sends code and costs
+allowance, so the queue starts none, and having none is said and never drawn as a pass.
 
 An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
 version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.
