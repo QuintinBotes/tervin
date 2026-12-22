@@ -1755,7 +1755,8 @@ function ConnectionsOverlay() {
         className="overlay-surface flex min-w-0 flex-col"
         style={{ width: "min(760px, 96vw)", height: "min(600px, 88vh)" }}
       >
-        <div className="min-h-0 min-w-0 flex-1" style={{ minHeight: 0, overflow: "auto" }}>
+        {/* `tv` for the hairline: without it the panel's rules were drawn in full ink. */}
+        <div className="tv min-h-0 min-w-0 flex-1" style={{ minHeight: 0, overflow: "auto" }}>
           <ConnectionsPanel />
         </div>
         <div

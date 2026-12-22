@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { t } from "../lib/strings";
 import { FormSheet } from "./FormSheet";
+import { Button } from "./ui/button";
 
 const TONE: Record<api.SidecarBadge["tone"], string> = {
   neutral: "border-border text-muted-foreground",
@@ -37,7 +38,7 @@ export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
 
   return (
     <section aria-label={label} className="flex flex-col gap-3 text-sm">
-      <h3 className="font-medium">{label}</h3>
+      <h3 className="m-0 text-sm font-medium">{label}</h3>
       {groups.length === 0 && <p>{t("contributions.none")}</p>}
       {groups.map((g) => (
         <div
@@ -76,15 +77,16 @@ export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
             </ul>
           )}
           {g.forms.map((f) => (
-            <button
+            <Button
               key={f.form_id}
-              type="button"
-              className="self-start rounded border px-2 py-1"
+              variant="outline"
+              size="sm"
+              className="self-start"
               aria-label={t("contributions.answer", { name: g.sidecar, title: f.title })}
               onClick={() => setOpen({ sidecar: g.sidecar, form: f })}
             >
               {t("contributions.answer", { name: g.sidecar, title: f.title })}
-            </button>
+            </Button>
           ))}
         </div>
       ))}

@@ -129,6 +129,31 @@ describe("what the window draws, measured", () => {
     expect(wide).toEqual([]);
   });
 
+  it("the_rules_in_connections_are_the_hairline_and_not_the_ink", async () => {
+    await press("1", "Digit1");
+    await browser.execute(
+      () =>
+        void document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "O", code: "KeyO", metaKey: true, shiftKey: true, bubbles: true, cancelable: true }),
+        ),
+    );
+    const row = $('[role="dialog"][aria-label="Connections"] [data-testid="connections-saved-empty"]');
+    await row.waitForExist({ timeout: 20_000 });
+    const drawn = await browser.execute(() => {
+      const panel = document.querySelector('[role="dialog"][aria-label="Connections"]')!;
+      const hairline = document.createElement("i");
+      hairline.style.color = "var(--border)";
+      panel.append(hairline);
+      const want = getComputedStyle(hairline).color;
+      hairline.remove();
+      const ruled = [...panel.querySelectorAll(".border-b")].map((e) => getComputedStyle(e).borderBottomColor);
+      return { want, ruled };
+    });
+    await $('[role="dialog"][aria-label="Connections"]').$("button=Close").click();
+    expect(drawn.ruled.length).toBeGreaterThan(0);
+    expect([...new Set(drawn.ruled)]).toEqual([drawn.want]);
+  });
+
   it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async () => {
     // The pane came back blank, prompt and all, until the next resize. Last in the file: it leaves a second tab.
     await press("1", "Digit1");

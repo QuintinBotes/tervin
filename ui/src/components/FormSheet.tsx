@@ -12,6 +12,7 @@ import { useState } from "react";
 import * as api from "../lib/api";
 import { describeError } from "../lib/store";
 import { t } from "../lib/strings";
+import { Button } from "./ui/button";
 
 type Value = string | number | boolean;
 
@@ -82,7 +83,7 @@ export function FormSheet({
         }
       }}
     >
-      <h2 className="font-medium">{title}</h2>
+      <h2 className="m-0 text-base font-medium">{title}</h2>
       <p>{form.title}</p>
       <p>{t("form.no_password", { name: sidecar })}</p>
       {form.fields.map((field, i) => {
@@ -133,12 +134,12 @@ export function FormSheet({
       })}
       {failed && <p role="alert">{failed}</p>}
       <div className="flex gap-2">
-        <button type="button" className="rounded border px-2 py-1" onClick={submit}>
+        <Button variant="outline" size="sm" onClick={submit}>
           {t("form.send", { name: sidecar })}
-        </button>
-        <button type="button" className="rounded border px-2 py-1" onClick={() => void send({ state: "declined" })}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => void send({ state: "declined" })}>
           {t("form.decline")}
-        </button>
+        </Button>
       </div>
     </div>
   );
