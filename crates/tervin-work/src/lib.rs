@@ -62,10 +62,11 @@ pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
     mint_id, note_text, Arena, ArenaLane, Criterion, CycleTimes, DeadlineKind, Decision,
     DecisionSource, Delivery, GateAnswer, GateRequest, GateResult, GateWaits, Integration,
-    IntegrationTest, LaneOutcome, LineComment, MemoryNote, MoveActor, NoteAuthor, NoteDecision,
-    NoteState, ProjectGate, PullRequestState, Role, RouteRating, RouteRecord, RouteSource, Spec,
-    SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts,
-    VerdictEntry, VerdictList, VerdictRecord, MAX_NOTE_BYTES, MOST_PROPOSED, VERDICT_LIST_CAP,
+    IntegrationTest, LaneOutcome, LineComment, MemoryNote, MergeState, MoveActor, NoteAuthor,
+    NoteDecision, NoteState, ProjectGate, PullRequestState, QueuedMerge, Role, RouteRating,
+    RouteRecord, RouteSource, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest,
+    TaskTransition, VerdictCounts, VerdictEntry, VerdictList, VerdictRecord, MAX_NOTE_BYTES,
+    MOST_PROPOSED, VERDICT_LIST_CAP,
 };
 pub use routines::{
     Day, FireOutcome, FireTaskOutcome, Routine, RoutineDraft, RoutineFire, RoutineFireTask,
@@ -75,6 +76,7 @@ pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
     REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
+pub use store::merge_queue::{Approval, UNKNOWN_RUNTIME};
 pub use store::{
     unticked, Filed, Filing, NewCard, NewCriterion, RemoteRun, RoleUsage, SpeckitImport,
     SpeckitImported, SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, TokenUse, WorkError,

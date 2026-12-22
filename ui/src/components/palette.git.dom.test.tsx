@@ -404,7 +404,7 @@ describe("the palette sources that come from behind the IPC boundary", () => {
     // make says so, so an unmarked row never happens and the mark is never assumed.
     search(view, "Stop the gate");
     const own = await rowLabelled(view, "Stop the gate from ending every Thread");
-    expect(own.hint).toBe("4d5e6f7 · committed through Tervin");
+    expect(own.hint).toBe("4d5e6f7 · names Tervin in its message");
     expect(own.hint).not.toContain("Dana Okafor");
 
     // And a commit row types like every other row here: `git show`, with no Return.

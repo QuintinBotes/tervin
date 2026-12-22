@@ -19,6 +19,7 @@
 //! are spec 014's, whose index of a project's text is a file of its own.
 
 mod arena;
+pub mod merge_queue;
 
 pub use arena::{ARENA_LAUNCHED, ARENA_OPEN, ARENA_UNPICKED};
 
@@ -65,7 +66,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 19;
+const SCHEMA_VERSION: i64 = 20;
 
 /// What one numbered step does.
 ///
@@ -1576,6 +1577,7 @@ impl Store {
         line_comments_step(&tx)?;
         arena::step(&tx)?;
         routines_step(&tx)?;
+        merge_queue::step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -4279,6 +4281,7 @@ impl Store {
             live_thread,
             at,
             true,
+            None,
             before_commit,
         )
     }
@@ -4294,15 +4297,16 @@ impl Store {
             false,
             at,
             false,
+            None,
             |_| Ok(()),
         )
     }
 
     /// The one body of [`Self::decide_verdict`] and [`Self::finish_merged`]; `record` is
-    /// whether this writes a verdict row.
+    /// whether this writes a verdict row, and `queued` the step landing a queued approval.
     #[allow(
         clippy::too_many_arguments,
-        reason = "`decide_verdict`'s, and one more"
+        reason = "`decide_verdict`'s, and two more"
     )]
     fn settle(
         &self,
@@ -4313,6 +4317,7 @@ impl Store {
         live_thread: bool,
         at: Timestamp,
         record: bool,
+        queued: Option<&str>,
         before_commit: impl FnOnce(&Task) -> Result<()>,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
@@ -4379,6 +4384,7 @@ impl Store {
             });
         }
         arena::close(&tx, &current.id, verdict, at)?;
+        merge_queue::close(&tx, &current.id, queued)?;
         // A stopped Thread's id is also its launch claim. Send back must release
         // that claim or Ready for agent could never be launched again. The answered
         // gate still records which Thread was reviewed, and its worktree is retained.
@@ -5858,6 +5864,8 @@ fn move_in(
         ));
     }
     refuse_pending_verdict_departure(conn, current, to)?;
+    // A Task whose review predates Pr gates has no gate to refuse for it.
+    merge_queue::refuse_departure(conn, current)?;
     if to == TaskStatus::InProgress {
         refuse_waiting(conn, &current.id)?;
     }

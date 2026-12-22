@@ -627,6 +627,8 @@ pub struct PullRequests {
     pub git: git_service::GitService,
     pub root: PathBuf,
     pub permit: Permit,
+    /// publish-guard where it is installed; a test hands in a stand-in.
+    pub publish_guard: Arc<dyn Fn() -> Option<crate::publish_guard::Guard> + Send + Sync>,
 }
 
 /// What this machine knows about a Task's pull request before GitHub is asked.
@@ -1083,6 +1085,31 @@ impl PullRequests {
         }
     }
 
+    /// publish-guard's scan of the title and the body this would publish (spec 026 US1).
+    async fn scanned(&self, shown: &CreateDraft) -> Result<()> {
+        let mut command = create_args(&shown.repo, &shown.base, &shown.branch, shown.title.trim());
+        // Tervin sends the body on `gh`'s standard input, which a scan of the line cannot see.
+        command.truncate(command.len() - 2);
+        command.extend(["--body".to_string(), shown.body.clone()]);
+        let input = serde_json::json!({ "command": line(&command) });
+        let (guard, cwd) = (self.publish_guard.clone(), self.root.display().to_string());
+        let refused = blocking(move || {
+            Ok(guard()
+                .and_then(|guard| guard.check("Bash", &input, &cwd, crate::publish_guard::BUDGET)))
+        })
+        .await?;
+        match refused {
+            None => Ok(()),
+            Some(refused) => Err(CommandError::new(
+                "publish_guard",
+                format!(
+                    "Stopped by {}, so nothing was sent: {}",
+                    refused.authority, refused.reason
+                ),
+            )),
+        }
+    }
+
     async fn permitted(&self, command: String) -> Result<Gate> {
         let permit = self.permit.clone();
         blocking(move || permit(&command)).await
@@ -1123,6 +1150,9 @@ impl PullRequests {
         shown: &CreateDraft,
         serial: &tokio::sync::Mutex<()>,
     ) -> Result<Created> {
+        // Before any lock, because it can take a minute; what it read is what is sent, or the
+        // comparison with what was shown below refuses.
+        self.scanned(shown).await?;
         let _serial = serial.lock().await;
         let _one = ONE.lock().await;
         let (_, repo, branch) = self.in_review(id).await?;

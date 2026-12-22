@@ -800,6 +800,11 @@ export default function App() {
         void store().refreshApprovals();
         if (p.problem) store().pushNotice(p.problem);
       }),
+      // A merge from the queue runs those checks too, and ends whichever surface is open.
+      api.on<{ said: string | null }>(api.MERGE_EVENT, (p) => {
+        void store().refreshApprovals();
+        if (p.said) store().pushNotice(p.said);
+      }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
       // pane as having lost its connection — never as exited, because no exit was

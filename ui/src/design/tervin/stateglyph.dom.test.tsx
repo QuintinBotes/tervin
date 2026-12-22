@@ -26,6 +26,8 @@ const STATES: Array<[state: GlyphState, word: string]> = [
   ["waitingApproval", "Waiting for approval"],
   ["waitingAnswer", "Waiting for an answer"],
   ["observed", "Observed"],
+  ["queued", "Queued"],
+  ["merging", "Merging"],
   ["finished", "Finished"],
   ["failed", "Failed"],
   ["stopped", "Stopped"],
@@ -65,12 +67,12 @@ describe("StateGlyph", () => {
     expect(shape({ exit: 1 })).toBe(shape("failed"));
   });
 
-  it("only_running_is_live_and_only_running_turns", () => {
+  it("only_what_is_running_is_live_and_only_that_turns", () => {
     for (const [state] of STATES) {
       const drawn = draw(state);
       const live = drawn.querySelectorAll("[data-live]").length;
       const turning = drawn.querySelectorAll('[class*="animate-"]').length;
-      expect([live, turning], JSON.stringify(state)).toEqual(state === "running" ? [1, 1] : [0, 0]);
+      expect([live, turning], JSON.stringify(state)).toEqual(state === "running" || state === "merging" ? [1, 1] : [0, 0]);
       cleanup();
     }
   });

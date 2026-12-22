@@ -1,0 +1,38 @@
+Design and correctness review of a built change, read only. You are in its worktree.
+
+The change is `git diff origin/v3-p4-models...HEAD`. Read specs/feat-review-013b/plan.md first,
+then specs/013-review-in-full/reviews/queue-round1.md, which is what an earlier design of the merge
+queue was refused for, then the diff and the code it touches.
+
+What it adds to Tervin, a desktop terminal that runs coding agents in Git worktrees:
+
+1. A merge queue. A person's Approve merges a Task at once, or queues it; a queued one is rebased
+   in its own worktree, checked with the project's own commands and squashed into the project's
+   checkout. Code: crates/tervin-app/src/work/merge_queue.rs, decide_verdict in
+   crates/tervin-app/src/work.rs, crates/tervin-work/src/store/merge_queue.rs (board schema 20),
+   crates/tervin-app/src/gates.rs, squash_landed in crates/git-service/src/lib.rs. New IPC commands
+   merge_queue_list and merge_queue_next, and one Ledger Run per step.
+2. publish-guard is run on a pull request's title and body before Create (pull_request.rs).
+3. Launchpad: launchpad_list and launchpad_take (issues.rs) read the repository's open issues and
+   pull requests through the person's own gh, and file an issue as a Task.
+4. Smaller: gate_observed and queued on gate_list rows, the marker git_log reads, and the Review UI
+   under ui/src/surfaces/review and ui/src/design/tervin.
+
+Questions:
+- Can two merges into one repository run at once, or a commit land that the project's checks did not
+  pass on, other than by the direct Approve the plan describes?
+- Can a queued Task leave Review, lose its worktree, or be recorded as approved, without its squash
+  landing; or a squash land without the approval being recorded once the queue is stepped again?
+- Can a Send back, a Reject, a pull request, an arena pick or an Orbit candidate be merged over?
+- After a crash at any point between two writes, what does the next step do? Is squash_landed ever
+  true for a commit that is not that squash?
+- Can the lock deadlock, leak, or be taken twice, given VerdictHost::serial, the checks' own locks
+  and the person answering a held check?
+- Is the schema step safe on an existing board file?
+- Do the interface's sentences claim anything that was not observed?
+- Does anything leave the machine that the plan does not name?
+
+Answer with a list of findings. For each: P1 (loses work, merges the wrong thing, or weakens
+security), P2 (wrong in a case a person will meet) or P3; the file and line; and for a P1 or P2 the
+concrete input or sequence of steps that shows it. Say for each whether this change introduces it or
+it was there before. End with GO or NO-GO.

@@ -2590,12 +2590,13 @@ pub async fn git_branches(state: State<'_, Arc<AppState>>) -> Result<Vec<git_ser
     .await
 }
 
-/// The trailer Tervin writes into commits it makes itself.
+/// What the trailer of a squash Tervin made ends with (`GitService::merge_squash`), whichever
+/// runtime it names. Anyone can type it, so a row says what the message names and not who made it.
 ///
 /// Every reader of the log passes it so `Commit::external` means the same thing
 /// everywhere: a second spelling of this string would mark half the commits in one
 /// surface and none of them in another, and both would look correct.
-const TERVIN_COMMIT_MARKER: &str = "Tervin-Session:";
+pub const TERVIN_COMMIT_MARKER: &str = "@tervin.invalid>";
 
 #[tauri::command]
 pub async fn git_log(
@@ -2605,8 +2606,7 @@ pub async fn git_log(
     let git = state.git.clone();
     let root = state.project_root();
     blocking(move || match git.repo_root(&root) {
-        // Commits Tervin did not make are marked so agent and external work is
-        // never presented as the user's own.
+        // A commit that does not name Tervin is marked, so its row names its author.
         Some(repo) => git
             .log(&repo, limit.min(500), Some(TERVIN_COMMIT_MARKER))
             .map_err(CommandError::from),

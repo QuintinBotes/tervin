@@ -86,6 +86,11 @@
 //! They accept no filesystem path. The verdict table records the human decision;
 //! ruling AF deliberately adds nothing to the sealed command ledger.
 //!
+//! [`merge_queue::merge_queue_list`] and [`merge_queue::merge_queue_next`] (spec 013 US2) take
+//! nothing. The second puts the first approved Task that waits on the project's branch in the
+//! worktree its row names, runs the project's checks there under `crate::gates`' rules, and
+//! squashes it as an approval does.
+//!
 //! [`run_list`], [`run_trace`], [`run_trace_markdown`] and [`run_trace_statement`] read the
 //! machine's ledger,
 //! like `ledger_recent`; their ids and optional Task/Spec filters are SQL values, never
@@ -119,6 +124,8 @@
 //! [`speckit_issues`] and [`speckit_issues_create`] read that file the same way and take no
 //! other path; what they reach is GitHub, through the person's own `gh` in the open project,
 //! under `crate::issues`' rules: each create passes Rules as the person's command.
+//! [`launchpad_list`] and [`launchpad_take`] take no path either and only read GitHub, the same
+//! way; the second files a Task.
 //! [`project_gates_list`], [`project_gates_save`] and [`task_gates_run`] take no path: a check
 //! runs where its Task's row says the launch cut a worktree, under `crate::gates`' rules.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
@@ -336,6 +343,7 @@
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
 pub mod arena;
+pub mod merge_queue;
 
 use crate::commands::{blocking, CommandError, Expected, Result};
 use crate::orbit;
@@ -1384,6 +1392,21 @@ pub fn pr_destination(url: Option<&str>) -> PrDestination {
     PrDestination::Other { url }
 }
 
+/// The newest Run of an agent on a Task, and its newest of any kind where no agent's is among
+/// its last 200: a check or a merge of the work is not the work.
+pub(crate) fn newest_work(
+    store: &block_engine::Store,
+    task: &TaskId,
+) -> Result<Option<block_engine::run::SealedRun>> {
+    let mut runs = store
+        .list_runs(Some(task), None, 200, None)
+        .map_err(|e| CommandError::new("ledger_unreadable", e))?;
+    let at = runs
+        .iter()
+        .position(|run| matches!(run.run.actor, block_engine::run::Actor::Agent { .. }));
+    Ok((!runs.is_empty()).then(|| runs.swap_remove(at.unwrap_or(0))))
+}
+
 /// Compose the draft for one Task from its Spec, its newest Run's trace and `origin`.
 pub fn compose_pr(
     board: &Board,
@@ -1408,12 +1431,7 @@ pub fn compose_pr(
         }
         None => body.push_str("No Spec: this Task was filed on the board directly.\n\n"),
     }
-    let newest = store
-        .list_runs(Some(&task.id), None, 1, None)
-        .map_err(|e| CommandError::new("ledger_unreadable", e))?
-        .into_iter()
-        .next();
-    match newest {
+    match newest_work(store, &task.id)? {
         Some(run) => body.push_str(&render_run_trace_markdown(&read_run_trace(
             store,
             &run.run.id,
@@ -1442,15 +1460,26 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
 /// Everything a pull request command touches. `permit` runs once, on the press, and puts the
 /// exact command to Rules as the person's own.
 async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
-    let app = state.clone();
+    let (app, root) = (state.clone(), state.project_root());
     let gh = blocking(|| Ok(Gh::find())).await?;
     Ok(PullRequests {
         gh,
         board: state.work.clone(),
         store: state.store.clone(),
         git: state.git.clone(),
-        root: state.project_root(),
-        permit: Arc::new(move |command| permit(&app, command)),
+        root: root.clone(),
+        permit: Arc::new(move |command| {
+            // `permit` reads the open project's policy, and publish-guard's read before it is
+            // time enough to open another.
+            if project_key(&app.project_root()) != project_key(&root) {
+                return Err(CommandError::new(
+                    "rules",
+                    "The open project changed, so nothing was sent.",
+                ));
+            }
+            permit(&app, command)
+        }),
+        publish_guard: Arc::new(crate::publish_guard::Guard::locate),
     })
 }
 
@@ -2077,6 +2106,32 @@ pub async fn speckit_issues(
         .await
 }
 
+/// The open issues and pull requests of the one repository `origin` names, read through `gh`
+/// when the person opens Launchpad or refreshes it. `expected_project` is checked as
+/// [`task_create`] checks it, before GitHub is asked.
+#[tauri::command]
+pub async fn launchpad_list(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+) -> Result<crate::issues::Launchpad> {
+    issues(&state).await?.launchpad(&expected_project).await
+}
+
+/// File one issue of `repo`, the repository the list was of, as a Task, and answer with its key.
+/// It reads that issue from GitHub and changes nothing there.
+#[tauri::command]
+pub async fn launchpad_take(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    repo: String,
+    number: u32,
+) -> Result<String> {
+    issues(&state)
+        .await?
+        .take(&expected_project, &repo, number)
+        .await
+}
+
 /// File the issues the person was shown, through `gh`, and record each one's number on its
 /// Task. `expected_project` is checked as [`task_create`] checks it.
 #[tauri::command]
@@ -2323,6 +2378,10 @@ pub struct GateReview {
     /// which is never the same as zero tests.
     pub tests: Option<block_engine::model::TestSummary>,
     pub tests_command: Option<String>,
+    /// The Ledger holds an action of the Task or its Thread that Tervin saw and could not stop.
+    pub gate_observed: bool,
+    /// Where its approval is in the merge queue, once it has one.
+    pub queued: Option<tervin_work::MergeState>,
     /// The Task's arena while no verdict has closed it, for the pick (spec 031).
     pub arena: Option<arena::ArenaReview>,
 }
@@ -2371,6 +2430,9 @@ pub fn describe_review_gates(
     let roles = board.roles(&project_key(root)).unwrap_or_default();
     let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
     for row in rows {
+        row.gate_observed = store
+            .ran_ungateable(&row.task.id, row.task.thread_id.as_ref())
+            .unwrap_or_default();
         if let Some(role) = row
             .task
             .role_id
@@ -2385,24 +2447,26 @@ pub fn describe_review_gates(
             row.runtime_name = Some(name.clone());
             row.runtime_source = Some(RuntimeSource::Thread);
         } else if let Some(runtime) = store
-            .list_runs(
-                Some(&row.task.id),
-                None,
-                arena::MAX_ARENA_LANES as u32,
-                None,
-            )
+            // A page, because its checks and its merges are Runs too, newer than the launch.
+            .list_runs(Some(&row.task.id), None, 200, None)
             .ok()
             .and_then(|runs| {
+                let mut launches = runs
+                    .into_iter()
+                    .filter_map(|sealed| match sealed.run.actor {
+                        block_engine::run::Actor::Agent { runtime_id } => {
+                            Some((sealed.run.thread_id, runtime_id))
+                        }
+                        _ => None,
+                    });
+                let newest = launches.next()?;
                 // An arena's Task has a Run per lane, and the newest is only its last to start.
-                let own = |sealed: &block_engine::run::SealedRun| {
-                    row.task.thread_id.is_some() && sealed.run.thread_id == row.task.thread_id
-                };
-                let at = runs.iter().position(own).unwrap_or(0);
-                runs.into_iter().nth(at)
-            })
-            .and_then(|run| match run.run.actor {
-                block_engine::run::Actor::Agent { runtime_id } => Some(runtime_id),
-                _ => None,
+                let own =
+                    |thread: &Option<ThreadId>| thread.is_some() && *thread == row.task.thread_id;
+                Some(match own(&newest.0) {
+                    true => newest.1,
+                    false => launches.find(|(thread, _)| own(thread)).unwrap_or(newest).1,
+                })
             })
         {
             row.runtime_name = Some(named(&runtime));
@@ -2493,6 +2557,7 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     blocking(move || {
         let mut rows = list_review_gates(&board, &git, &root, &live)?;
         describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        merge_queue::describe(&mut rows, &board, &git, &root)?;
         arena::describe(&mut rows, &board, &git, &store)?;
         Ok(rows)
     })
@@ -2535,6 +2600,7 @@ fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> b
 )]
 pub async fn task_verdict(
     state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     task_id: String,
     verdict: Verdict,
     note: Option<String>,
@@ -2543,7 +2609,7 @@ pub async fn task_verdict(
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
-    decide_verdict(
+    let decided = decide_verdict(
         verdict_host(&state),
         &TaskId::from_external(task_id),
         None,
@@ -2554,7 +2620,9 @@ pub async fn task_verdict(
         unknot_override.as_deref(),
         orbit_cut.as_ref(),
     )
-    .await
+    .await?;
+    merge_queue::start_if_first(state.inner(), &app, &decided);
+    Ok(decided)
 }
 
 #[tauri::command]
@@ -2564,6 +2632,7 @@ pub async fn task_verdict(
 )]
 pub async fn gate_answer(
     state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     id: String,
     outcome: GateAnswer,
     note: Option<String>,
@@ -2572,7 +2641,7 @@ pub async fn gate_answer(
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
-    decide_gate(
+    let decided = decide_gate(
         verdict_host(&state),
         &id,
         outcome,
@@ -2582,7 +2651,9 @@ pub async fn gate_answer(
         unknot_override.as_deref(),
         orbit_cut.as_ref(),
     )
-    .await
+    .await?;
+    merge_queue::start_if_first(state.inner(), &app, &decided);
+    Ok(decided)
 }
 
 /// A comment's text is cut off nowhere: past this it is refused, and the person shortens it.
@@ -3084,6 +3155,8 @@ pub fn list_review_gates(
             runtime_source: None,
             tests: None,
             tests_command: None,
+            gate_observed: false,
+            queued: None,
             arena: None,
         })
         .collect())
@@ -3240,25 +3313,25 @@ fn held_by_unknot(held: &str, slice: &str) -> CommandError {
 /// edited after the Approve was given.
 async fn unknot_allows_merge(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
-    let (task, newest) = blocking(move || {
+    let (task, approved) = blocking(move || {
         let task = task_row(&board, &project, &of)?;
-        let newest = board
-            .verdicts(&task.id)
-            .map_err(|e| CommandError::new("board_unreadable", e))?
-            .pop();
-        Ok((task, newest))
+        let approved = orbit::approve_note(&board, &task.id)?;
+        Ok((task, approved))
     })
     .await?;
+    unknot_stands(&host.root, &task, approved.as_deref()).await
+}
+
+/// What a slice Task's merge asks of Unknot, given the note its Approve carried.
+async fn unknot_stands(root: &Path, task: &Task, approved: Option<&str>) -> Result<()> {
     let Some((slice, campaign)) = crate::unknot::slice_of(&task.body) else {
         return Ok(());
     };
     let marker = crate::unknot::override_marker(&slice, &campaign);
-    if newest.is_some_and(|v| {
-        v.verdict == Verdict::Approve && v.note.as_deref().is_some_and(|n| n.contains(&marker))
-    }) {
+    if approved.is_some_and(|note| note.contains(&marker)) {
         return Ok(());
     }
-    match unknot_hold(&host.root, &slice, &campaign).await? {
+    match unknot_hold(root, &slice, &campaign).await? {
         None => Ok(()),
         Some(held) => Err(held_by_unknot(&held, &slice)),
     }
@@ -3292,6 +3365,7 @@ pub async fn decide_verdict(
     let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
     let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
+        merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
             let gate = board
@@ -3413,14 +3487,29 @@ pub async fn decide_verdict(
         None => live
             .as_ref()
             .map(|(_, runtime)| runtime.clone())
-            .unwrap_or_else(|| "unknown-agent".into()),
+            .unwrap_or_else(|| tervin_work::UNKNOWN_RUNTIME.into()),
     };
+    // Held until this returns: the squash below is inside it.
+    let mut onto = None;
+    let mut _merging = None;
+    if cut.is_some() {
+        let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+        _merging = blocking(move || merge_queue::alone(&board, &git, &root)).await?;
+    } else if verdict == Verdict::Approve && !merged_on_github {
+        match merge_queue::admit(&host, &task, note.as_deref(), &runtime_id, head).await? {
+            merge_queue::Admitted::Queued => return Ok(task),
+            merge_queue::Admitted::Now { target, held } => (onto, _merging) = (target, held),
+        }
+    }
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
+                if onto.is_some() && git.head_commit(&root) != onto {
+                    return Err(tervin_work::WorkError::Invalid("The project's checkout has moved since this was asked. Nothing was merged. Refresh Review and read it again.".into()));
+                }
                 merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
@@ -3709,18 +3798,10 @@ fn squash_for_verdict(
             ));
         }
     }
-    let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
-    if status.detached
-        || status.branch.is_none()
-        || !status.files.is_empty()
-        || status.operation_in_progress.is_some()
-    {
-        return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
-    }
+    let target = destination(git, &repo)?;
     // Stopping a Thread and asking Unknot take time, and a checkout can be switched in it.
     if cut.is_some_and(|c| {
-        status.branch.as_ref() != Some(&c.into)
-            || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
+        target != c.into || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
     }) {
         return Err(CommandError::new("verdict_destination", "The project's checkout has moved since Review was read. Nothing was merged. Refresh Review and read it again."));
     }
@@ -3767,6 +3848,17 @@ fn squash_for_verdict(
         return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
     }
     Ok(Some(merged))
+}
+
+/// The branch a squash lands on, where the project's checkout is ready to take one.
+fn destination(git: &git_service::GitService, repo: &Path) -> Result<String> {
+    let status = git.status(repo).map_err(|e| CommandError::new("git", e))?;
+    status
+        .branch
+        .filter(|_| {
+            !status.detached && status.files.is_empty() && status.operation_in_progress.is_none()
+        })
+        .ok_or_else(|| CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."))
 }
 
 /// The Task's own worktree as Git lists it: its path, its branch and the commit it is at.
@@ -10418,9 +10510,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            66,
+            68,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             five spec-kit commands, the three check commands, the three comment commands, the eight board Task \
+             five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \
