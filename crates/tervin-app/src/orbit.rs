@@ -1638,7 +1638,13 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
         .off_thread({
             let line = sheet.line.clone();
             let task = task.clone();
-            move |h| start_card(h, &task, &line)
+            move |h| {
+                let row = task_row(&h.board, &project_key(&h.root), &task)?;
+                if let Some(why) = crate::work::feature_questions_open(&h.board, &row)? {
+                    return Err(CommandError::new("launch_unmet", why));
+                }
+                start_card(h, &task, &line)
+            }
         })
         .await?;
     let (host, task, detach) = (host.clone(), task.clone(), shown.detach);
