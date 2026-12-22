@@ -1167,7 +1167,9 @@ not met by this machine's project rules, #659) and `tervin ctl try-command` (as 
 under) answer through it, so an agent is told what the person is.
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
-(`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). Each of its rules carries
+(`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). The `.tervin/` panel lists
+it with its rule count or its problem (`project_rules::listed`, which puts nothing in force), apart from
+the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
 cut from it; an action that cannot be placed meets its denies and asks and

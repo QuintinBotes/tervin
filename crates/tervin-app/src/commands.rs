@@ -5541,6 +5541,36 @@ pub struct AgentsOverview {
     /// user to look somewhere that does not exist.
     pub profiles_path: String,
     pub mcp_path: String,
+    pub routing: RoutingInUse,
+}
+
+/// The routing rules in force and what is wrong with the file they come from, as one answer
+/// (spec 002 T025): a count alone would read as the file's while the file was refused.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct RoutingInUse {
+    /// Every rule loaded, the ones switched off included.
+    pub rules: usize,
+    pub off: usize,
+    /// The runtime a Task no rule matches goes to.
+    pub default_runtime: Option<String>,
+    /// Why `agents.toml`, as it is on disk now, cannot be what is loaded.
+    pub problem: Option<String>,
+}
+
+fn routing_in_use(loaded: &ProfileConfig, file: &Path) -> RoutingInUse {
+    let rules = &loaded.routing.rules;
+    // Asked of the link itself, as `ProfileConfig::load` does. A first launch has no file and no
+    // rules, which is not a fault; rules whose file has gone are no longer what it says.
+    let never_written = rules.is_empty()
+        && file
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    RoutingInUse {
+        rules: rules.len(),
+        off: rules.iter().filter(|r| !r.enabled).count(),
+        default_runtime: loaded.default_or_first().map(|p| p.runtime_id.clone()),
+        problem: ProfileConfig::read(file).err().filter(|_| !never_written),
+    }
 }
 
 /// What Tervin found on the machine. Every field here costs a subprocess.
@@ -5610,6 +5640,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
+        routing: routing_in_use(&profiles, &ProfileConfig::path()),
         agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
@@ -13583,6 +13614,16 @@ pub struct WorkspaceProblem {
     pub sentence: String,
 }
 
+/// What `.tervin/policy.yaml` says, for the listing. Read only: nothing is put in force here.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct WorkspacePolicy {
+    pub rules: usize,
+    /// How many of them allow, which wait on the person's approval in Settings.
+    pub allows: usize,
+    /// Why the whole file is refused. No rule is counted then.
+    pub problem: Option<String>,
+}
+
 /// What the open project's `.tervin/` holds, and what the user has said about it.
 #[derive(Debug, Serialize)]
 pub struct WorkspaceDirectory {
@@ -13594,6 +13635,9 @@ pub struct WorkspaceDirectory {
     pub present: bool,
     pub entries: Vec<WorkspaceEntry>,
     pub problems: Vec<WorkspaceProblem>,
+    /// `policy.yaml`, when there is one. Apart from the two lists above because `consent` does
+    /// not cover it: its own approval is Settings', against its own bytes.
+    pub policy: Option<WorkspacePolicy>,
     /// True when discovery stopped at one of its caps, so the lists are partial.
     pub truncated: bool,
     /// Every command line the directory holds. The number a consent decision needs:
@@ -13757,6 +13801,21 @@ fn workspace_view(
                 sentence: p.sentence(),
             })
             .collect(),
+        policy: crate::project_rules::listed(root).map(|read| match read {
+            Ok(rules) => WorkspacePolicy {
+                rules: rules.len(),
+                allows: rules
+                    .iter()
+                    .filter(|r| r.effect == rules_engine::Effect::Allow)
+                    .count(),
+                problem: None,
+            },
+            Err(problem) => WorkspacePolicy {
+                rules: 0,
+                allows: 0,
+                problem: Some(problem),
+            },
+        }),
         truncated: found.truncated,
         consent,
         trigger_problems: active
@@ -17623,6 +17682,49 @@ mod tests {
         assert!(agent_programs_for_restore(&[], &file).is_empty());
         std::fs::remove_file(&file).unwrap();
         assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
+    }
+
+    #[test]
+    fn the_routing_answer_counts_what_is_loaded_and_carries_the_files_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents.toml");
+        // A first launch: nothing written, nothing wrong.
+        let first = routing_in_use(&ProfileConfig::default(), &file);
+        assert_eq!((first.rules, first.problem), (0, None));
+        // One that cannot be looked for is not one that was never written.
+        std::fs::write(dir.path().join("plain"), "").unwrap();
+        let unseen = dir.path().join("plain/agents.toml");
+        assert!(routing_in_use(&ProfileConfig::default(), &unseen)
+            .problem
+            .is_some());
+
+        let two = "[[profile]]\nid = \"claude\"\nname = \"Claude\"\nruntime_id = \"claude-code\"\n\
+                   binary = \"claude\"\n[[routing.rule]]\nid = \"a\"\nagent = \"codex\"\n\
+                   [[routing.rule]]\nid = \"b\"\nagent = \"codex\"\nenabled = false\n";
+        std::fs::write(&file, two).unwrap();
+        let loaded = ProfileConfig::read(&file).unwrap();
+        let mut said = RoutingInUse {
+            rules: 2,
+            off: 1,
+            default_runtime: Some("claude-code".into()),
+            problem: None,
+        };
+        assert_eq!(routing_in_use(&loaded, &file), said);
+
+        // The watcher keeps the two loaded; the same answer says the file is not them.
+        std::fs::write(&file, format!("{two}[[routing.rule]\n")).unwrap();
+        said.problem = ProfileConfig::read(&file).err();
+        assert!(said
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("could not be parsed"));
+        assert_eq!(routing_in_use(&loaded, &file), said);
+
+        std::fs::remove_file(&file).unwrap();
+        let gone = routing_in_use(&loaded, &file);
+        assert_eq!(gone.rules, 2);
+        assert!(gone.problem.unwrap().contains("could not be read"));
     }
 
     #[test]
@@ -22598,6 +22700,40 @@ mod tests {
             compiled: Arc::new(block_engine::CompiledTriggers::empty()),
             problems: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_policy_file_is_listed_with_its_rule_count_or_its_problem() {
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let view = || workspace_view(&store, project.path(), &no_triggers());
+        let before = view();
+        assert_eq!(before.policy, None);
+
+        let file = project.path().join(".tervin/policy.yaml");
+        std::fs::write(
+            &file,
+            "rules:\n  - { name: a, match: program, program: terraform, effect: deny }\n  \
+             - { name: b, match: program, program: ls, effect: allow }\n",
+        )
+        .unwrap();
+        let listed = view();
+        assert_eq!(
+            listed.policy,
+            Some(WorkspacePolicy {
+                rules: 2,
+                allows: 1,
+                problem: None
+            })
+        );
+        // Enabling the directory does not cover it, so it moves neither the lists nor the digest.
+        assert_eq!(listed.digest, before.digest);
+        assert_eq!(listed.entries.len(), before.entries.len());
+
+        std::fs::write(&file, "rules: [").unwrap();
+        let broken = view().policy.expect("a refused file is still listed");
+        assert_eq!(broken.rules, 0);
+        assert!(broken.problem.unwrap().contains(".tervin/policy.yaml"));
     }
 
     #[test]
