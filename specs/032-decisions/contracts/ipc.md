@@ -55,13 +55,16 @@ Every source's rows for the Spec or Task, open and decided, in 001's Open questi
 ## clarifications_write (US2)
 
 ```ts
-clarificationsWrite(req: { specId: string; fileSha256: string }) => Promise<SpecDetail>
+clarificationsWrite(expectedProject: string, specId: string, shownSha256: string) => Promise<number>
 ```
 
-Writes every unsaved `speckit-marker` decision of that feature into its `spec.md` per
-[speckit-clarifications.md](speckit-clarifications.md), then sets `written_to_file_at`. Refuses
-`file_changed` "spec.md changed since it was shown" when the file's `spec_hash` is not
-`fileSha256`; refuses when nothing is unsaved. Never writes any other file.
+*(Built 2026-12-22; specs/feat-decisions-032c/plan.md.)* Writes every unsaved `speckit-marker`
+decision of that feature into its `spec.md` per
+[speckit-clarifications.md](speckit-clarifications.md), then sets `written_to_file_at`, and answers
+how many. Never writes any other file. Refusals, each writing nothing and leaving the answers open:
+`project_moved`, `no_such_spec`, `spec_unreadable`, `file_changed` (the file's `spec_hash` is not
+`shownSha256`), `changed_on_disk` (it changed during the save), `nothing_to_save`,
+`clarification_unreadable`, `write_failed`.
 
 ## Changed shapes
 

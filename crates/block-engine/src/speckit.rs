@@ -148,8 +148,9 @@ pub struct Requirement {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
     pub text: String,
-    /// The answer of a `## Clarifications` bullet whose question contains this marker's
-    /// text, and `None` otherwise: anything else written near it resolves nothing.
+    /// The answer of a `## Clarifications` bullet whose question is this marker's text, or
+    /// contains it and is no other marker's, and `None` otherwise: anything else written
+    /// near it resolves nothing.
     pub resolution: Option<String>,
 }
 
@@ -339,13 +340,27 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
         }
         spec.raw.push(line.to_string());
     }
-    spec.questions = markers(text)
+    let markers = markers(text);
+    let wanted: Vec<String> = markers.iter().map(|marker| normalise(marker)).collect();
+    let answers: Vec<(String, String)> = answers
         .into_iter()
-        .map(|marker| {
-            let wanted = normalise(&marker);
+        .map(|(question, answer)| (normalise(&question), answer))
+        .collect();
+    spec.questions = markers
+        .into_iter()
+        .zip(&wanted)
+        .map(|(marker, own)| {
+            // A clarify session writes a question of its own around the marker's words, so a
+            // bullet that contains them answers it. One that is exactly another marker's
+            // text answers that marker and not every marker whose words it happens to hold.
             let resolution = answers
                 .iter()
-                .find(|(question, _)| normalise(question).contains(&wanted))
+                .find(|(question, _)| question == own)
+                .or_else(|| {
+                    answers.iter().find(|(question, _)| {
+                        question.contains(own.as_str()) && !wanted.contains(question)
+                    })
+                })
                 .map(|(_, answer)| answer.clone());
             Question {
                 text: marker,
@@ -608,6 +623,24 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_bullet_that_is_one_markers_own_text_answers_no_other_marker() {
+        // "contains" is for the question a clarify session words itself. Read for every
+        // bullet, it answered "which colour" with what somebody said about the border.
+        let spec = parse_spec(
+            "# Feature Specification: x\n\n## Clarifications\n\n### Session 2026-12-22\n\n\
+             - Q: Which colour is the border? \u{2192} A: Grey\n\n## Requirements\n\n\
+             - **FR-001**: One [NEEDS CLARIFICATION: which colour].\n\
+             - **FR-002**: Two [NEEDS CLARIFICATION: which colour is the border?].\n",
+        );
+        let answers: Vec<_> = spec
+            .questions
+            .iter()
+            .map(|q| q.resolution.as_deref())
+            .collect();
+        assert_eq!(answers, [None, Some("Grey")]);
     }
 
     #[test]
