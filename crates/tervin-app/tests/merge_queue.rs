@@ -239,6 +239,16 @@ async fn with_an_empty_queue_approve_and_merge_squashes_at_once() {
 }
 
 #[tokio::test]
+async fn git_log_reads_a_squash_tervin_made_as_tervins() {
+    let Some(f) = Fixture::new() else { return };
+    f.approve(&f.task("First", "one", "ONE")).await;
+    let marker = tervin_app::commands::TERVIN_COMMIT_MARKER;
+    let log = f.git.log(&f.root(), 10, Some(marker)).unwrap();
+    let external: Vec<bool> = log.iter().map(|commit| commit.external).collect();
+    assert_eq!(external, [false, true], "the squash, then the base");
+}
+
+#[tokio::test]
 async fn the_second_is_rebased_on_the_first_before_its_squash_and_both_changes_are_kept() {
     let Some(f) = Fixture::new() else { return };
     let first = f.task("First", "one", "ONE");
