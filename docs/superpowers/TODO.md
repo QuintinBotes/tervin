@@ -151,8 +151,10 @@ its own `tasks.md`:
   Specs row, the Board card ("N open questions on <slug>", Clarifying, no agent run) and the
   blocking finding count by one rule, and a launch prompt lists the decisions on its Task and
   Spec. US3: an Orbit run's pending question is answered on its Agents card through `orbit decide`
-  (answer on stdin, recorded once after exit 0). US2 waits on owner decision 2, US4 on 018's
-  launch purpose; Utopia and Stint are not wanted. The rest is carried by
+  (answer on stdin, recorded once after exit 0). US2 (`feat-decisions-032c`, 2026-12-22): a spec-kit marker
+  is answered in the Specs view, stays open on the row, the card and the launch until Save writes it
+  into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 waits on a launch with
+  no Task; Utopia and Stint are not wanted. The rest is carried by
   `specs/032-decisions/tasks.md`. Not observed in the real window.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
@@ -185,8 +187,8 @@ its own `tasks.md`:
   packet, checking the fields it reads against Stint's schema vendored at 9a72d30, checks its hash
   in Stint's canonical form, draws its
   verification as Stint's daemon's and its rules as no gate of Tervin's; a pasted Stint rendering
-  is a prompt. No caller until spec 025's route. The Orbit report (T043, blocked on 018's fixture)
-  and the Fleet edge remain.
+  is a prompt. No caller until spec 025's route. The Orbit report (T043) is built and goes into
+  the next launch after a Send back; its fixture is not a recorded run. The Fleet edge remains.
 - [x] 028 US3 on Tervin's own packets (`feat-handoff-packet`): **Left out** names each step begun
   and never ended and the lines a person types, **Ask of next** is proposed and the person's to
   rewrite, a blank one refused; a handoff that reached an agent is a Run (the ledger's ninth

@@ -6265,10 +6265,11 @@ export interface SpecQuestion {
   /** The question's key within its source. {@link questionResolve} names one question by this. */
   id: string;
   text: string;
+  /** What settles it, or null while it is open. A spec-kit question's is its file's alone. */
   resolution: string | null;
   resolved_at: string | null;
   source: DecisionSource;
-  /** The answer a person gave here, where one was. */
+  /** The answer a person gave here, where one was. A spec-kit one is open until Save writes it. */
   decision: DecisionView | null;
 }
 
@@ -6456,6 +6457,8 @@ export const specApprove = (specId: string, reviewed: string) =>
 export const questionResolve = (answer: {
   source: DecisionSource;
   questionRef: string;
+  /** The project the row was drawn for, which a spec-kit question is refused without. */
+  expectedProject?: string;
   shownSha256: string;
   chosenOption?: string | null;
   answer: string;
@@ -6624,7 +6627,7 @@ export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_c
 /** Merge the pull request shown, at the commit shown, and finish the Task. */
 export const prMerge = (
   taskId: string,
-  shown: { repo: string; number: number; head: string; base: string; orbit_override?: string },
+  shown: { repo: string; number: number; head: string; base: string; orbit_override?: OrbitOverride },
 ) =>
   invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
@@ -6717,6 +6720,22 @@ export interface OrbitRunView {
   live: boolean;
   resume_offered: boolean;
   verify: OrbitVerifyView | null;
+  /** The tree a reason was already given for at the Task's last Approve: a merge does not ask again. */
+  overridden_tree: string | null;
+}
+
+/** A reason to go on over a failing verify, and the tree of the verify the person was shown. */
+export interface OrbitOverride {
+  reason: string;
+  tree_hash: string | null;
+}
+
+/** Orbit's candidate, the branch cut at it and the branch it is merged into. */
+export interface OrbitCut {
+  candidate: string;
+  base: string;
+  branch: string;
+  into: string;
 }
 
 export interface OrbitReportView {
@@ -6726,6 +6745,10 @@ export interface OrbitReportView {
   matched: { criterion_id: string; text: string; status: string; artifacts: number }[];
   own: number;
   range: string | null;
+  /** What Approve and merge does with a candidate Orbit gave no branch, or why it cannot. Both null
+   * where the work under review is not this run's. */
+  cut: OrbitCut | null;
+  cut_problem: string | null;
   problem: string | null;
 }
 
@@ -6744,13 +6767,14 @@ export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_ve
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
- * verify and over a slice Unknot has not accepted. */
-export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: string,
-  unknotOverride?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: string,
-  unknotOverride?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
+ * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
+ * person was shown; the host merges that and nothing else. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
+  unknotOverride?: string, orbitCut?: OrbitCut) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
+  unknotOverride?: string, orbitCut?: OrbitCut) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
 
 /** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
 export interface LineComment {
@@ -7531,6 +7555,15 @@ export const speckitIssuesCreate = (
 /** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
 export const speckitSaveTicks = (expectedProject: string, specId: string) =>
   invoke<number>("speckit_save_ticks", { expectedProject, specId });
+
+/**
+ * Write the answers given here to a feature's questions into its `spec.md`, and say how many.
+ *
+ * Until this has written one, its question is open. `shownSha256` is the digest of the file on
+ * screen, and a file that has changed since is refused and left alone.
+ */
+export const clarificationsWrite = (expectedProject: string, specId: string, shownSha256: string) =>
+  invoke<number>("clarifications_write", { expectedProject, specId, shownSha256 });
 
 /**
  * File a new card and its criteria, in one write: both, or neither.

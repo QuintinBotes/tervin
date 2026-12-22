@@ -1208,6 +1208,15 @@ return), so the next agent is shown a command that differs from the refused one 
 that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
 cannot read it as attribution.
 
+**A report from Orbit** goes into a Task's next launch prompt after you Send back work an Orbit run
+did (#170). It is the report Review last read, field by field and value for value, under
+**Reported by orbit** and labelled "orbit (self-reported)". Its evidence is drawn as "orbit verify"'s
+result, never as something Tervin saw run. A report over the prompt's ceiling is cut from its end,
+and the prompt says how many lines went. The launch modal shows the text before anything is sent,
+and a launch through `tervin ctl launch-task`, which shows nobody its prompt, leaves it out.
+The fixture behind the tests was written from Orbit's types; no recorded run's report has been put
+through it.
+
 What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as

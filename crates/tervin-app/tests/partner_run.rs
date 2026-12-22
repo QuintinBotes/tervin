@@ -602,6 +602,32 @@ fn a_task_that_has_a_branch_is_told_why_it_cannot_be_handed_off() {
 }
 
 #[test]
+fn a_task_whose_feature_has_an_open_question_is_not_handed_off_to_be_implemented() {
+    let Some(mut f) = Fixture::new(Some("codex"), false, Behaviour::default()) else {
+        return;
+    };
+    let feature = f.host.root.join("specs/001-x");
+    std::fs::create_dir_all(&feature).unwrap();
+    std::fs::write(
+        feature.join("spec.md"),
+        "# Feature Specification: X\n\n[NEEDS CLARIFICATION: which cache?]\n",
+    )
+    .unwrap();
+    std::fs::write(feature.join("tasks.md"), "- [ ] T001 Cache it\n").unwrap();
+    let key = f.host.root.display().to_string();
+    tervin_app::speckit::import(&f.host.board, &f.host.root, &key, "001-x").unwrap();
+    f.task = f.host.board.speckit_tasks(&key).unwrap()[0].task_id.clone();
+    let sheet = runtime()
+        .block_on(partner::sheet(&f.host, &f.task, &f.implement()))
+        .unwrap();
+    assert!(!sheet.confirm);
+    assert!(sheet
+        .refusal
+        .unwrap()
+        .starts_with("1 open question on 001-x."));
+}
+
+#[test]
 fn a_dirty_tree_is_refused_by_tervin_with_the_wrappers_reason_before_anything_is_spawned() {
     let Some(f) = Fixture::new(Some("codex"), false, Behaviour::default()) else {
         return;

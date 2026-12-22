@@ -28,6 +28,7 @@ fn resolve(
         board,
         root,
         &work::QuestionAnswer {
+            expected_project: None,
             source: tervin_work::DecisionSource::TervinSpec,
             question_ref: question.to_string(),
             shown_sha256: shown.to_string(),
