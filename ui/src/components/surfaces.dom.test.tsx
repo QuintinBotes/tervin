@@ -2399,7 +2399,7 @@ describe("the project's committed .tervin/ directory", () => {
       consent: { state: "unasked" },
       digest: "d1d1d1",
       consent_key: "workspace_dir.consent:/p/thing",
-      answer_seen: null,
+      revision: 0,
       ...over,
     };
   }
@@ -2660,7 +2660,7 @@ describe("the project's committed .tervin/ directory", () => {
     // was about different text.
     // And the answer it was read beside, so one given in another window since stands (#493).
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
-      listing({ digest: "abc123", answer_seen: '{"digest":"old","at":"x"}' }),
+      listing({ digest: "abc123", revision: 7 }),
     );
     const consent = vi
       .spyOn(api, "workspaceDirConsent")
@@ -2672,7 +2672,7 @@ describe("the project's committed .tervin/ directory", () => {
         true,
         "abc123",
         "workspace_dir.consent:/p/thing",
-        '{"digest":"old","at":"x"}',
+        7,
       ),
     );
   });
@@ -2691,7 +2691,7 @@ describe("the project's committed .tervin/ directory", () => {
     // The answer is still there, and can still be taken back (#492).
     expect(getByTestId("workspace-dir-enable")).toBeTruthy();
     fireEvent.click(getByTestId("workspace-dir-withdraw"));
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", null),
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", 0),
     );
   });
 
@@ -2710,7 +2710,7 @@ describe("the project's committed .tervin/ directory", () => {
     fireEvent.click(await findByTestId("workspace-dir-withdraw"));
     // Nothing is listed, so there is nothing to enable.
     expect(queryByTestId("workspace-dir-enable")).toBeNull();
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", null),
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", 0),
     );
   });
 
@@ -2724,7 +2724,7 @@ describe("the project's committed .tervin/ directory", () => {
     // Enabled, so the rows say so and the control is the way back out.
     expect(getAllByText("enabled", { exact: true }).length).toBe(3);
     fireEvent.click(withdraw);
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", null),
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", 0),
     );
   });
 

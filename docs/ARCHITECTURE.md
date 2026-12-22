@@ -2181,11 +2181,12 @@ because a notebook's fenced commands and a layout's panes are not parsed at that
 are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal deletes the row,
 because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
 `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
-`stale`. A listing carries the row it read, and a grant is written only where that row is still the
-one stored (an unreadable one counts as none): an answer given in another window or another Tervin
-since is the later one, and the grant is refused (#493). Each grant's row is its own, so a grant
-since is told apart from the one read even for the same files. A grant and a withdrawal both made
-since a listing that found no answer leave no answer, and are not told apart from none. An answer
+`stale`. Beside the answer the database keeps a revision, which its own triggers move each time an
+answer is written or taken back, whichever Tervin does it, and which never goes down. A listing
+carries the revision read in the same statement as its answer, and a grant is written only where that
+is still the current one, so an answer given or taken back in another window or another Tervin since
+is the later one, and the grant is refused, also where both happened and nothing is stored again
+(#493). A withdrawal compares nothing and always moves it, so it is never refused as stale. An answer
 names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.

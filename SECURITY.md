@@ -818,6 +818,11 @@ by everything that would act on it, and worded differently to you, who are owed 
 covers file contents rather than parsed documents, because a notebook's fenced commands and a
 layout's panes are not parsed at that stage and would otherwise be free to change under an answer.
 
+**An older grant never stands over a newer withdrawal.** Each answer about a `.tervin/`, given or
+taken back, moves a revision the database keeps beside it, and Enable names the revision of the
+listing you pressed it under. Where that is no longer the current one, nothing is enabled and the
+listing is read again. Withdrawing names none, and is never refused for being late.
+
 **The bounds exist because the input is somebody else's**, and each reports rather than skips: 512
 members, 256 KiB per member taken from the directory entry so an enormous file is *named* as
 over-cap without being read, and four levels of nesting. Hitting one sets `truncated` instead of

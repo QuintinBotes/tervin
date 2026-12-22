@@ -4830,10 +4830,10 @@ export interface WorkspaceDirectory {
   /** Where the answer about this project is stored, handed back with an answer (#492). */
   consent_key: string;
   /**
-   * The answer stored there as this listing read it, handed back with a grant: one given
-   * in another window since is the later answer, and the grant is refused (#493).
+   * The revision of the answer stored there as this listing read it, handed back with a
+   * grant: one given or taken back since is the later answer, and the grant is refused (#493).
    */
-  answer_seen: string | null;
+  revision: number;
 }
 
 /**
@@ -4853,16 +4853,16 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
  * refused with code `workspace_changed` if the directory has changed since it was read,
  * so an answer cannot land on files that arrived after it was given. `project` is the
  * listing's `consent_key`: a withdrawal goes there, and a grant is refused with code
- * `project_changed` if another project is open by then. `seen` is the listing's
- * `answer_seen`, and a grant is refused with code `consent_withdrawn` where another answer
- * has been stored since.
+ * `project_changed` if another project is open by then. `revision` is the
+ * listing's, and a grant is refused with code `consent_withdrawn` where the answer has been
+ * given or taken back since. A withdrawal is never refused for its revision.
  */
 export const workspaceDirConsent = (
   granted: boolean,
   digest: string,
   project: string,
-  seen: string | null,
-) => invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest, project, seen });
+  revision: number,
+) => invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest, project, revision });
 
 /** A committed layout's text, the root it was read under and the digest consent covered. */
 export interface CommittedLayout {

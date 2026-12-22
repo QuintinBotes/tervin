@@ -3206,8 +3206,8 @@ struct ConsentRecord {
     /// The `Workspace::digest` the answer was given against.
     digest: String,
     at: String,
-    /// Makes each answer's record its own, for [`grant_consent`] to compare (#493). Absent
-    /// from one written before it.
+    /// Makes each answer's record its own, for a Tervin before the revision, whose grants
+    /// compare whole records (#493). Absent from one written before it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     answer: String,
 }
@@ -3263,13 +3263,13 @@ pub fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
     consent_in(stored_answer(store, key).as_deref(), digest)
 }
 
-/// The answer stored under `key` as it is written, for a grant to be compared with
-/// ([`grant_consent`]). `None` where there is none, or none that can be read.
-pub fn stored_answer(store: &Store, key: &str) -> Option<String> {
+/// The answer stored under `key` as it is written. `None` where there is none, or none that
+/// can be read.
+fn stored_answer(store: &Store, key: &str) -> Option<String> {
     store.kv_get(key).ok().flatten()
 }
 
-/// What `stored`, as [`stored_answer`] read it, stands for, given the digest of what is
+/// What `stored`, as [`Store::consent_read`] read it, stands for, given the digest of what is
 /// there now. A withdrawal reads as no answer.
 pub fn consent_in(stored: Option<&str>, digest: &str) -> Consent {
     let Some(raw) = stored else {
@@ -3313,19 +3313,18 @@ fn consent_record(digest: &str) -> (String, String) {
     (at, serde_json::to_string(&record).unwrap_or_default())
 }
 
-/// [`record_consent`] under `key`, or `None` and nothing recorded where the answer stored
-/// there is no longer `seen`, the one the listing the grant was pressed under was read
-/// beside: another window's withdrawal or grant since is the later answer, and stands (#290,
-/// #493). A grant of these files already stored there stands as it is. `None` is no answer,
-/// or one that cannot be read, which a grant repairs.
+/// [`record_consent`] under `key`, or `None` and nothing recorded where the answer has been
+/// given or taken back since `revision`, the one the listing the grant was pressed under was
+/// read at: another window's answer since is the later one, and stands (#290, #493). A grant
+/// of these files already stored there stands as it is.
 pub fn grant_consent(
     store: &Store,
     key: &str,
     digest: &str,
-    seen: Option<&str>,
+    revision: i64,
 ) -> Result<Option<Consent>, block_engine::StoreError> {
     let (at, json) = consent_record(digest);
-    if store.kv_swap(key, seen, &json)? {
+    if store.consent_grant(key, revision, &json)? {
         return Ok(Some(Consent::Given { at }));
     }
     Ok(match consent_at(store, key, digest) {
@@ -3335,8 +3334,10 @@ pub fn grant_consent(
 }
 
 /// Take back the answer stored under `key`, leaving the question open.
+///
+/// Compared with nothing, so it is never refused for being older than what is stored.
 pub fn withdraw_consent(store: &Store, key: &str) -> Result<Consent, block_engine::StoreError> {
-    store.kv_delete(key)?;
+    store.consent_withdraw(key)?;
     Ok(Consent::Unasked)
 }
 
@@ -5514,12 +5515,11 @@ mod tests {
         let key = consent_key(&root);
         let second = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
         let found = block_engine::workspace_dir::discover(&root);
-        let grant = |seen: Option<String>| {
-            grant_consent(&first, &key, &found.digest, seen.as_deref()).expect("a write")
-        };
+        let listed = || first.consent_read(&key).unwrap().1;
+        let grant =
+            |revision| grant_consent(&first, &key, &found.digest, revision).expect("a write");
         record_consent(&first, &root, "what was there before").unwrap();
-        let seen = stored_answer(&first, &key);
-        assert!(seen.is_some());
+        let seen = listed();
 
         forget_consent(&second, &root).expect("withdraw the answer");
         assert_eq!(grant(seen), None);
@@ -5529,7 +5529,7 @@ mod tests {
         );
 
         // One over the answer that is there still is recorded.
-        assert!(grant(stored_answer(&first, &key)).is_some());
+        assert!(grant(listed()).is_some());
         assert!(matches!(
             read_consent(&second, &root, &found.digest),
             Consent::Given { .. }
