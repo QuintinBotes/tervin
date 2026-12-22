@@ -74,7 +74,7 @@ it("a_queued_task_says_what_it_is_behind_and_which_file_both_touch", async () =>
   const { queue } = await section([row("T-1"), row("T-2"), row("T-3")], 2);
   const rows = queue.getAllByTestId("merge-queue-row").map((entry) => entry.textContent);
   expect(rows[0]).toContain("Next to merge into main.");
-  await queue.findByText("Queued behind T-1 because both touch src/pay.rs.");
+  await queue.findByText("Queued behind T-1. Both touch src/pay.rs.");
   expect(rows[2]).toContain("Queued behind T-2.");
   expect(queue.getByText(/Branches merge one at a time.*2 checks run on it/)).toBeTruthy();
 });
@@ -99,6 +99,11 @@ it("a_stopped_row_draws_why_and_the_check_tervin_observed_and_can_be_tried_again
   expect(queue.getByText("1 failed")).toBeTruthy();
   expect(queue.getByText(/without these checks/)).toBeTruthy();
   expect(next()!.disabled).toBe(false);
+});
+
+it("a_stopped_row_whose_checks_were_run_again_since_still_says_approve_skips_them", async () => {
+  const { queue } = await section([row("T-1", { state: "stopped", reason: "why", checks: [] })], 1);
+  expect(queue.getByText(/without these checks/)).toBeTruthy();
 });
 
 it("a_finished_step_reads_the_queue_and_the_pending_verdicts_again", async () => {

@@ -2343,13 +2343,8 @@ pub fn describe_review_gates(
     names: &HashMap<String, String>,
 ) {
     let roles = board.roles(&project_key(root)).unwrap_or_default();
-    let queue = board.merge_queue(&project_key(root)).unwrap_or_default();
     let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
     for row in rows {
-        row.queued = queue
-            .iter()
-            .find(|queued| queued.task_id == row.task.id)
-            .map(|queued| queued.state);
         row.gate_observed = store
             .ran_ungateable(&row.task.id, row.task.thread_id.as_ref())
             .unwrap_or_default();
@@ -2477,6 +2472,7 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     blocking(move || {
         let mut rows = list_review_gates(&board, &git, &root, &live)?;
         describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        merge_queue::describe(&mut rows, &board, &git, &root)?;
         arena::describe(&mut rows, &board, &git, &store)?;
         Ok(rows)
     })
@@ -3284,6 +3280,7 @@ pub async fn decide_verdict(
     let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
     let (task, override_line, cut) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
+        merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
             let gate = board
@@ -3403,7 +3400,10 @@ pub async fn decide_verdict(
     // Held until this returns: the squash below is inside it.
     let mut onto = None;
     let mut _merging = None;
-    if verdict == Verdict::Approve && cut.is_none() && !merged_on_github {
+    if cut.is_some() {
+        let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+        _merging = blocking(move || merge_queue::alone(&board, &git, &root)).await?;
+    } else if verdict == Verdict::Approve && !merged_on_github {
         match merge_queue::admit(&host, &task, note.as_deref(), &runtime_id, head).await? {
             merge_queue::Admitted::Queued => return Ok(task),
             merge_queue::Admitted::Now { target, held } => (onto, _merging) = (target, held),

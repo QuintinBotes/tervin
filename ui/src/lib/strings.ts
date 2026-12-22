@@ -3128,7 +3128,7 @@ export const STRINGS = {
   "mergeQueue.empty":
     "Nothing is queued. Approve and merge merges a Task at once where nothing is ahead of it and its branch has the target's newest commit. Any other waits here.",
   "mergeQueue.how":
-    "Branches merge one at a time. Each is rebased onto the one before it and {checks}, then squashed. Send back or Reject takes a Task out.",
+    "Branches merge one at a time. Each is rebased onto the one before it, made one commit and {checks}, then that commit is merged. Send back or Reject takes a Task out.",
   "mergeQueue.checks.none": "is not checked, because this project has no checks",
   "mergeQueue.checks.one": "has the project's 1 check run on it",
   "mergeQueue.checks.many": "has the project's {n} checks run on it",
@@ -3136,13 +3136,13 @@ export const STRINGS = {
   "mergeQueue.first": "Next to merge into {target}.",
   "mergeQueue.now": "Merging into {target} now.",
   "mergeQueue.behind": "Queued behind {key}.",
-  "mergeQueue.behind.paths": "Queued behind {key} because both touch {path}.",
-  "mergeQueue.behind.more": "Queued behind {key} because both touch {path} and {n} more.",
+  "mergeQueue.behind.paths": "Queued behind {key}. Both touch {path}.",
+  "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
   "mergeQueue.approved":
-    "Approved, and in the merge queue. It is merged when its turn comes; nothing is merged yet.",
+    "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
   "mergeQueue.approve.waits": "Approved already: it is in the merge queue below",
   "verdict.gate.observed":
     "Gate was observed, not approved. Tervin saw something this Task's agent did and could not stop it.",

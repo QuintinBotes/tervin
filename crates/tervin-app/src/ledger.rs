@@ -74,7 +74,7 @@
 //!     saw not start has no row.
 //! 15. **A merge queue step ends** (`work/merge_queue.rs`, spec 013). One row per step with
 //!     its Task, `Actor::Human` and `ungated`, because the press of Approve or Merge next is the
-//!     consent: `Ok` once git committed the squash, written before the board records it, and
+//!     consent: `Ok` once git moved the target, written once per commit before the board records it, and
 //!     `Failed` with why where the step stopped. The checks it ran are rows of their own.
 //!
 //! Nothing else writes here; a sixteenth moment moves this list in the same commit. In

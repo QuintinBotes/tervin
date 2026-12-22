@@ -717,12 +717,18 @@ pub struct QueuedMerge {
     pub runtime: String,
     /// The branch it was approved into.
     pub target: String,
-    /// The commit approved, or that a step last put on the target. `None` after a conflict.
-    pub tip: Option<String>,
+    /// The commit approved, or that commit as a step last rebased it.
+    pub tip: String,
+    /// The target's commit the branch was put on, or was being put on when it stopped.
     pub onto: Option<String>,
+    /// The one commit a step made of the branch to land.
+    pub landing: Option<String>,
+    /// Set where a rebase onto `onto` was left to a person, to how many commits it replayed.
+    pub settling: Option<i64>,
     pub reason: Option<String>,
     pub approved_at: Timestamp,
     pub started_at: Option<Timestamp>,
+    pub stopped_at: Option<Timestamp>,
 }
 
 /// Where a queued merge is. There is no word for merged: that row is gone.

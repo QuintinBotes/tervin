@@ -5864,6 +5864,8 @@ fn move_in(
         ));
     }
     refuse_pending_verdict_departure(conn, current, to)?;
+    // A Task whose review predates Pr gates has no gate to refuse for it.
+    merge_queue::refuse_departure(conn, current)?;
     if to == TaskStatus::InProgress {
         refuse_waiting(conn, &current.id)?;
     }
@@ -5878,8 +5880,6 @@ fn move_in(
         params![current.id.as_str(), to.as_str(), rfc3339(&at)],
     )?;
     insert_transition(conn, &current.id, Some(current.status), to, actor, note, at)?;
-    // A Task whose review predates Pr gates can be moved out of it by hand.
-    merge_queue::forget(conn, &current.id)?;
     if to == TaskStatus::InReview {
         insert_gate(
             conn,

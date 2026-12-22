@@ -61,7 +61,7 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
         text: t("mergeQueue.check", { name: check.name, said: check.said }),
         output: check.result === "pass" ? "" : check.output,
       })),
-      override: row.state === "stopped" && at === 0 && row.checks.some((check) => check.result !== "pass")
+      override: row.state === "stopped" && at === 0 && checks > 0
         ? t("mergeQueue.stopped.override") : null,
     })),
     next: rows.length > 0 ? {

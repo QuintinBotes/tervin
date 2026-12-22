@@ -16,7 +16,9 @@ use tervin_app::{
     work::{self, merge_queue, TaskDraft, VerdictHost},
 };
 use tervin_core::{ThreadId, Verdict};
-use tervin_work::{GateResult, MergeState, ProjectGate, Store, Task, TaskStatus};
+use tervin_work::{
+    GateResult, MergeState, ProjectGate, PullRequestState, Store, Task, TaskPullRequest, TaskStatus,
+};
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -119,18 +121,70 @@ impl Fixture {
         }
     }
 
+    /// Two approved Tasks of which the first has merged, so the second waits in the queue.
+    async fn waiting(&self) -> Task {
+        self.approve(&self.task("First", "one", "ONE")).await;
+        let second = self.task_from("HEAD^", "Second", "seven", "SEVEN");
+        assert_eq!(self.approve(&second).await, TaskStatus::InReview);
+        second
+    }
+
+    fn worktree(&self, task: &Task) -> PathBuf {
+        PathBuf::from(task.worktree.as_ref().unwrap())
+    }
+
+    /// A check that waits for `go`, and is seen to have started by `started`.
+    fn check_that_waits(&self, before: &str, after: &str) {
+        let at = |name: &str| self.dir.path().join(name).display().to_string();
+        self.check_with(&format!(
+            "sh -c '{before} touch {}; while [ ! -e {} ]; do sleep 0.05; done; {after}'",
+            at("started"),
+            at("go")
+        ));
+    }
+
+    async fn started(&self) {
+        while !self.dir.path().join("started").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    fn go(&self) {
+        std::fs::write(self.dir.path().join("go"), "").unwrap();
+    }
+
+    fn pull_request(&self, task: &Task) {
+        let open = TaskPullRequest {
+            number: 7,
+            url: "https://github.com/owner/repo/pull/7".into(),
+            state: PullRequestState::Open,
+        };
+        self.board.note_pull_request(&task.id, Some(&open)).unwrap();
+    }
+
+    fn sql(&self, statement: &str) {
+        let board = rusqlite::Connection::open(self.dir.path().join("board.sqlite3")).unwrap();
+        board.execute_batch(statement).unwrap();
+    }
+
     fn check_with(&self, command: &str) {
         let gate = ProjectGate {
             name: "check".into(),
             command: command.into(),
         };
+        let project = self.root().display().to_string();
+        let known = self.board.project_gates(&project).unwrap();
         self.board
-            .save_project_gates(self.root().to_str().unwrap(), &[], &[gate])
+            .save_project_gates(&project, &known, &[gate])
             .unwrap();
     }
 
     /// A Task in Review whose branch, cut from main as it is now, replaces `from` with `to`.
     fn task(&self, title: &str, from: &str, to: &str) -> Task {
+        self.task_from("HEAD", title, from, to)
+    }
+
+    fn task_from(&self, base: &str, title: &str, from: &str, to: &str) -> Task {
         let root = self.root();
         let project = root.to_str().unwrap();
         let mut task = work::create_task(
@@ -151,7 +205,7 @@ impl Fixture {
         let path = self.dir.path().join(thread.as_str());
         let branch = format!("task/{}", task.key.to_lowercase());
         self.git
-            .add_worktree_from(&root, &path, &branch, "HEAD")
+            .add_worktree_from(&root, &path, &branch, base)
             .unwrap();
         let path = path.canonicalize().unwrap();
         let text = std::fs::read_to_string(path.join("source")).unwrap();
@@ -481,31 +535,402 @@ async fn every_queue_step_is_a_run_with_its_task_and_says_no_rule_gated_it() {
 }
 
 #[tokio::test]
-async fn a_squash_that_landed_before_tervin_ended_is_recorded_and_not_made_twice() {
+async fn a_merge_git_made_and_the_board_could_not_record_is_recorded_next_and_not_made_twice() {
     let Some(f) = Fixture::new() else { return };
-    let first = f.task("First", "one", "ONE");
-    let second = f.task("Second", "seven", "SEVEN");
-    f.approve(&first).await;
+    let second = f.waiting().await;
+    // A constraint sqlite looks at only when the transaction commits, which is after git's part.
+    f.sql(
+        "CREATE TABLE late (task TEXT REFERENCES tasks(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER no AFTER INSERT ON verdicts BEGIN INSERT INTO late VALUES ('nobody'); END;",
+    );
+    let ended = f.next().await;
+    assert!(
+        ended.merged && ended.said.contains("could not record it"),
+        "{}",
+        ended.said
+    );
+    assert!(f.source().contains("SEVEN"), "git has it");
+    assert_eq!(f.status(&second), TaskStatus::InReview);
+    let landed = f.subjects();
+    f.sql("DROP TRIGGER no");
+
+    // Neither answer may drop the row that says it is merged, nor a pull request opened since.
+    for verdict in [Verdict::SendBack, Verdict::Reject, Verdict::Approve] {
+        let refused = f.decide(&second, verdict, Some("no")).await.unwrap_err();
+        assert!(refused.message.contains("Press Merge next"), "{refused:?}");
+    }
+    f.pull_request(&second);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(f.subjects(), landed);
+    assert_eq!(f.status(&second), TaskStatus::Done);
+    assert!(!f.worktree(&second).exists());
+    let merges = |run: &&Run| run.intent.starts_with("Merge ");
+    assert_eq!(f.runs(&second).iter().filter(merges).count(), 1);
+}
+
+#[tokio::test]
+async fn a_step_whose_process_ended_during_its_checks_is_taken_up_from_the_approved_commits() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    let (root, worktree) = (f.root(), f.worktree(&second));
+    commit(&worktree, "more", "more\n", "a second commit");
     f.approve(&second).await;
-    // What a step does up to the board's own commit, and then the process is gone.
-    let project = f.root().display().to_string();
-    let (root, worktree) = (f.root(), PathBuf::from(second.worktree.as_ref().unwrap()));
+    // What a step does up to its checks, and then the process is gone.
+    let project = root.display().to_string();
     f.board
         .begin_merge(&project, "merge-gone", tervin_core::now())
         .unwrap();
     git(&worktree, &["rebase", "main"]);
     let onto = git(&root, &["rev-parse", "HEAD"]);
     let tip = git(&worktree, &["rev-parse", "HEAD"]);
-    f.board.note_merge("merge-gone", &tip, &onto).unwrap();
-    git(&root, &["merge", "--squash", &tip]);
-    git(&root, &["commit", "-m", "Second"]);
-    let landed = f.subjects();
-
+    git(&worktree, &["reset", "--soft", &onto]);
+    git(&worktree, &["commit", "-m", "Second"]);
+    let landing = git(&worktree, &["rev-parse", "HEAD"]);
+    f.board
+        .note_merge("merge-gone", &tip, &onto, Some(&landing))
+        .unwrap();
     let row = &f.queue().rows[0];
     assert_eq!(row.state, MergeState::Stopped);
     assert!(row.reason.as_ref().unwrap().contains("Tervin ended"));
+
+    // Its check fails, which leaves the branch with the commits that were reviewed.
+    f.check_with("sh -c 'exit 1'");
+    assert!(!f.next().await.merged);
+    assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), tip);
+    f.check_with("sh -c 'grep -q SEVEN source'");
     let ended = f.next().await;
     assert!(ended.merged, "{}", ended.said);
-    assert_eq!(f.subjects(), landed);
-    assert_eq!(f.status(&second), TaskStatus::Done);
+    assert_eq!(f.subjects(), 3);
+}
+
+#[tokio::test]
+async fn the_same_files_committed_by_someone_else_are_not_taken_for_this_merge() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.check_with("sh -c 'exit 1'");
+    assert!(!f.next().await.merged);
+    let root = f.root();
+    git(
+        &root,
+        &["merge", "--squash", second.branch.as_ref().unwrap()],
+    );
+    git(&root, &["commit", "-m", "by hand"]);
+    let ended = f.next().await;
+    assert!(!ended.merged, "{}", ended.said);
+    assert!(f.board.verdicts(&second.id).unwrap().is_empty());
+    assert!(f.worktree(&second).exists());
+}
+
+#[tokio::test]
+async fn a_check_that_passed_on_work_no_commit_holds_merges_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.check_that_waits("", "grep -q fixed source");
+    let host = f.host();
+    let step = merge_queue::step(&host, f.checks());
+    let meanwhile = async {
+        f.started().await;
+        std::fs::write(f.worktree(&second).join("source"), "fixed\n").unwrap();
+        f.go();
+    };
+    let (ended, ()) = tokio::join!(step, meanwhile);
+    let ended = ended.unwrap().unwrap();
+    assert!(
+        !ended.merged && ended.said.contains("no commit holds"),
+        "{}",
+        ended.said
+    );
+    assert!(!f.source().contains("SEVEN"));
+    let kept = std::fs::read_to_string(f.worktree(&second).join("source")).unwrap();
+    assert_eq!(kept, "fixed\n", "the work is left where it was");
+}
+
+#[tokio::test]
+async fn a_target_that_moved_during_the_checks_is_not_merged_into() {
+    let Some(f) = Fixture::new() else { return };
+    f.waiting().await;
+    f.check_that_waits("", "true");
+    let host = f.host();
+    let step = merge_queue::step(&host, f.checks());
+    let meanwhile = async {
+        f.started().await;
+        commit(&f.root(), "other", "x\n", "from a terminal");
+        f.go();
+    };
+    let (ended, ()) = tokio::join!(step, meanwhile);
+    let ended = ended.unwrap().unwrap();
+    assert!(
+        !ended.merged && ended.said.contains("moved while its checks ran"),
+        "{}",
+        ended.said
+    );
+    assert!(!f.source().contains("SEVEN"));
+    assert!(
+        f.next().await.merged,
+        "the next step puts it on that commit"
+    );
+    assert!(f.source().contains("SEVEN") && f.root().join("other").exists());
+}
+
+#[tokio::test]
+async fn a_run_that_began_on_the_branch_as_it_was_does_not_pass_it_as_it_is() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    // What it read before it waited decides: nothing of the first Task's on the branch as it
+    // was approved, and all of it once the branch is rebased.
+    f.check_that_waits("! grep -q ONE source; seen=$?;", "exit $seen");
+    let (checks, id) = (f.checks(), second.id.clone());
+    let earlier = std::thread::spawn(move || gates::run(&checks, &id));
+    f.started().await;
+    let host = f.host();
+    let step = merge_queue::step(&host, f.checks());
+    let meanwhile = async {
+        while f.queue().rows[0].state != MergeState::Merging {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        f.go();
+    };
+    let (ended, ()) = tokio::join!(step, meanwhile);
+    earlier.join().unwrap().unwrap();
+    let ended = ended.unwrap().unwrap();
+    assert!(
+        !ended.merged && ended.said.contains("did not pass"),
+        "{}",
+        ended.said
+    );
+}
+
+#[tokio::test]
+async fn a_pull_request_opened_during_the_checks_takes_the_approval_out_of_the_queue() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.check_that_waits("", "true");
+    let host = f.host();
+    let step = merge_queue::step(&host, f.checks());
+    let meanwhile = async {
+        f.started().await;
+        f.pull_request(&second);
+        f.go();
+    };
+    let (ended, ()) = tokio::join!(step, meanwhile);
+    let ended = ended.unwrap().unwrap();
+    assert!(
+        !ended.merged && ended.said.contains("has a pull request now"),
+        "{}",
+        ended.said
+    );
+    assert!(f.queue().rows.is_empty() && !f.source().contains("SEVEN"));
+    assert_eq!(f.status(&second), TaskStatus::InReview);
+}
+
+#[tokio::test]
+async fn an_operation_the_queue_did_not_start_leaves_the_approval_of_that_commit_alone() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    let worktree = f.worktree(&second);
+    // A cherry-pick of someone's own that stops, is abandoned, and has unread work after it.
+    git(&worktree, &["checkout", "-b", "aside", "HEAD^"]);
+    commit(&worktree, "source", "conflicts\n", "aside");
+    git(&worktree, &["checkout", second.branch.as_ref().unwrap()]);
+    let picked = Command::new("git")
+        .current_dir(&worktree)
+        .args(["cherry-pick", "aside"])
+        .output()
+        .unwrap();
+    assert!(!picked.status.success());
+    assert!(f.next().await.said.contains("Finish it"));
+    git(&worktree, &["cherry-pick", "--abort"]);
+    commit(&worktree, "late", "unread\n", "after the approval");
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("approve it again"),
+        "{}",
+        ended.said
+    );
+    assert!(!f.root().join("late").exists());
+}
+
+#[tokio::test]
+async fn work_added_to_a_settled_conflict_is_not_what_was_approved() {
+    let Some(f) = Fixture::new() else { return };
+    f.approve(&f.task("First", "one", "ONE")).await;
+    let second = f.task_from("HEAD^", "Second", "one", "uno");
+    f.approve(&second).await;
+    assert!(!f.next().await.merged);
+    let worktree = f.worktree(&second);
+    git(&worktree, &["checkout", "--theirs", "source"]);
+    git(&worktree, &["add", "source"]);
+    git(
+        &worktree,
+        &["-c", "core.editor=true", "rebase", "--continue"],
+    );
+    commit(&worktree, "late", "unread\n", "one more");
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("approve it again"),
+        "{}",
+        ended.said
+    );
+}
+
+#[tokio::test]
+async fn two_worktrees_of_one_repository_opened_as_projects_merge_one_at_a_time() {
+    let Some(f) = Fixture::new() else { return };
+    f.waiting().await;
+    let linked = f.dir.path().join("linked");
+    f.git
+        .add_worktree_from(&f.root(), &linked, "elsewhere", "HEAD")
+        .unwrap();
+    f.check_that_waits("", "true");
+    let host = f.host();
+    let step = merge_queue::step(&host, f.checks());
+    let meanwhile = async {
+        f.started().await;
+        let mut other = f.host();
+        other.root = linked.canonicalize().unwrap();
+        let refused = merge_queue::step(&other, f.checks()).await.unwrap_err();
+        assert!(refused.message.contains("already running"), "{refused:?}");
+        f.go();
+    };
+    let (ended, ()) = tokio::join!(step, meanwhile);
+    assert!(ended.unwrap().unwrap().merged);
+}
+
+#[tokio::test]
+async fn a_send_back_withdraws_the_check_a_person_was_asked_about_and_ends_the_step() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.check_with("touch held");
+    let rules = Arc::new(RulesEngine::new());
+    let pattern = Pattern::Prefix {
+        prefix: "touch held".into(),
+    };
+    rules.add_rule(PolicyRule::new("touch", pattern, Effect::RequireApproval));
+    let checks = gates::Host {
+        rules: rules.clone(),
+        asked: Box::new(|_| {}),
+        ..f.checks()
+    };
+    let host = f.host();
+    let step = merge_queue::step(&host, checks);
+    let meanwhile = async {
+        while rules.pending_count() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        f.decide(&second, Verdict::SendBack, Some("not yet"))
+            .await
+            .unwrap();
+    };
+    let both = async { tokio::join!(step, meanwhile) };
+    let (ended, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), both)
+        .await
+        .expect("the step let go of the repository");
+    assert!(!ended.unwrap().unwrap().merged);
+    assert_eq!(rules.pending_count(), 0, "nobody is left a question");
+    assert_eq!(f.status(&second), TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
+async fn a_task_with_no_thread_says_its_checks_cannot_run_and_approve_still_merges_it() {
+    let Some(f) = Fixture::new() else { return };
+    let mut second = f.waiting().await;
+    second.thread_id = None;
+    f.board.update_task(&second).unwrap();
+    second = f.board.task(&second.id).unwrap().unwrap();
+    f.check_with("sh -c 'exit 0'");
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("no Thread"),
+        "{}",
+        ended.said
+    );
+    assert_eq!(f.approve(&second).await, TaskStatus::Done);
+    assert!(f.source().contains("SEVEN"));
+}
+
+#[tokio::test]
+async fn a_thread_resumed_since_the_approval_keeps_its_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    let thread = second.thread_id.clone().unwrap();
+    f.threads.write().insert(
+        thread.clone(),
+        ThreadRuntime {
+            session: Arc::new(Resumed),
+            profile_id: "fixture".into(),
+            runtime_id: "fixture".into(),
+            identity: tervin_core::AgentIdentity::new(
+                "fixture",
+                "Fixture",
+                tervin_core::Tier::Structured,
+            ),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: f.worktree(&second),
+                reason: "fixture".into(),
+            },
+        },
+    );
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("was resumed"),
+        "{}",
+        ended.said
+    );
+    assert!(f.worktree(&second).exists());
+    f.threads.write().remove(&thread);
+    assert!(f.next().await.merged);
+}
+
+#[tokio::test]
+async fn a_later_run_of_the_checks_is_not_drawn_as_what_stopped_the_merge() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    let flag = f.dir.path().join("flag");
+    f.check_with(&format!("sh -c '[ -e {} ]'", flag.display()));
+    assert!(!f.next().await.merged);
+    assert_eq!(f.queue().rows[0].checks[0].result, GateResult::Fail);
+    std::fs::write(&flag, "").unwrap();
+    gates::run(&f.checks(), &second.id).unwrap();
+    let row = &f.queue().rows[0];
+    assert!(row.checks.is_empty(), "{:?}", row.checks);
+    assert!(row.reason.as_ref().unwrap().contains("did not pass"));
+}
+
+/// A session that runs, for a Thread somebody resumed. Nothing here is asked more than that.
+struct Resumed;
+
+#[async_trait::async_trait]
+impl agent_runtime::AgentSession for Resumed {
+    async fn send_input(
+        &self,
+        _content: String,
+        _attachments: Vec<agent_runtime::Attachment>,
+    ) -> Result<agent_runtime::runtime::Sent, agent_runtime::RuntimeError> {
+        unreachable!("the queue sends a Thread nothing")
+    }
+    async fn interrupt(&self) -> Result<(), agent_runtime::RuntimeError> {
+        unreachable!("the queue stops no Thread")
+    }
+    async fn set_permission_mode(&self, _mode: &str) -> Result<(), agent_runtime::RuntimeError> {
+        unreachable!("the queue changes no Thread")
+    }
+    async fn shutdown(&self) -> Result<(), agent_runtime::RuntimeError> {
+        unreachable!("the queue stops no Thread")
+    }
+    fn session_metadata(&self) -> agent_runtime::SessionMetadata {
+        Default::default()
+    }
+    fn permissions(&self) -> agent_runtime::PermissionState {
+        unreachable!("not read here")
+    }
+    fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+        Vec::new()
+    }
+    fn capabilities(&self) -> tervin_core::Capabilities {
+        tervin_core::Capabilities::unknown(tervin_core::Tier::Structured)
+    }
+    fn is_running(&self) -> bool {
+        true
+    }
 }

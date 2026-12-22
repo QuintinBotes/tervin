@@ -25,15 +25,22 @@ pub(super) fn step(conn: &Connection) -> Result<()> {
             runtime     TEXT NOT NULL,
             -- The branch the person was told it merges into.
             target      TEXT NOT NULL,
-            -- The commit this approval is of. NULL once a conflict was left to a person.
-            tip         TEXT,
-            -- The target's commit `tip` was put on top of, written before the squash.
+            -- The commit this approval is of, or that commit rebased by a step.
+            tip         TEXT NOT NULL,
+            -- The target's commit a step put the branch on, or was putting it on.
             onto        TEXT,
+            -- The branch as the one commit that is checked and lands: it is merged where the
+            -- target holds this, whatever was written since.
+            landing     TEXT,
+            -- How many commits a rebase left to a person was replaying: what they settle holds
+            -- no more than that on top of `onto`.
+            settling    INTEGER,
             -- Which attempt holds the row while it is merging.
             step        TEXT,
             reason      TEXT,
             approved_at TEXT NOT NULL,
-            started_at  TEXT
+            started_at  TEXT,
+            stopped_at  TEXT
         );
         "#,
     )?;
@@ -42,7 +49,11 @@ pub(super) fn step(conn: &Connection) -> Result<()> {
 
 fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
     let task_id: String = row.get("task_id")?;
-    let started: Option<String> = row.get("started_at")?;
+    let at = |column: &'static str| -> Result<Option<Timestamp>> {
+        row.get::<_, Option<String>>(column)?
+            .map(|at| parse_ts("merge_queue", column, &task_id, &at))
+            .transpose()
+    };
     Ok(QueuedMerge {
         position: row.get("position")?,
         state: unwire(
@@ -56,6 +67,8 @@ fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
         target: row.get("target")?,
         tip: row.get("tip")?,
         onto: row.get("onto")?,
+        landing: row.get("landing")?,
+        settling: row.get("settling")?,
         reason: row.get("reason")?,
         approved_at: parse_ts(
             "merge_queue",
@@ -63,9 +76,8 @@ fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
             &task_id,
             &row.get::<_, String>("approved_at")?,
         )?,
-        started_at: started
-            .map(|at| parse_ts("merge_queue", "started_at", &task_id, &at))
-            .transpose()?,
+        started_at: at("started_at")?,
+        stopped_at: at("stopped_at")?,
         task_id: TaskId::from_external(task_id),
     })
 }
@@ -81,8 +93,26 @@ fn read(conn: &Connection, project_root: &str) -> Result<Vec<QueuedMerge>> {
         .collect()
 }
 
+/// Refuse to move a queued Task: its approval is a person's, and only a verdict answers it.
+pub(super) fn refuse_departure(conn: &Connection, task: &Task) -> Result<()> {
+    let queued = conn
+        .query_row(
+            "SELECT 1 FROM merge_queue WHERE task_id = ?1",
+            [task.id.as_str()],
+            |_| Ok(()),
+        )
+        .optional()?;
+    match queued {
+        None => Ok(()),
+        Some(()) => Err(WorkError::Invalid(format!(
+            "{} is approved and waits in the merge queue. Send back or Reject in Review takes it out.",
+            task.key
+        ))),
+    }
+}
+
 /// Take a Task's approval out of the queue, whoever holds it.
-pub(super) fn forget(conn: &Connection, task: &TaskId) -> Result<()> {
+fn forget(conn: &Connection, task: &TaskId) -> Result<()> {
     conn.execute(
         "DELETE FROM merge_queue WHERE task_id = ?1",
         [task.as_str()],
@@ -140,7 +170,8 @@ impl Store {
             "INSERT INTO merge_queue (task_id, state, note, runtime, tip, approved_at, target)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8)
              ON CONFLICT(task_id) DO UPDATE SET state = ?2, note = ?3, tip = ?5, target = ?8,
-                onto = NULL, step = NULL, reason = NULL, approved_at = ?6, started_at = NULL,
+                onto = NULL, landing = NULL, settling = NULL, step = NULL, reason = NULL,
+                approved_at = ?6, started_at = NULL, stopped_at = NULL,
                 -- An approval given again is given with no Thread left to name.
                 runtime = CASE WHEN ?4 = ?7 THEN runtime ELSE ?4 END",
             params![
@@ -173,7 +204,8 @@ impl Store {
             return Ok(None);
         };
         tx.execute(
-            "UPDATE merge_queue SET state = ?2, step = ?3, reason = NULL, started_at = ?4
+            "UPDATE merge_queue SET state = ?2, step = ?3, reason = NULL, started_at = ?4,
+                stopped_at = NULL
               WHERE task_id = ?1",
             params![
                 head.task_id.as_str(),
@@ -186,14 +218,21 @@ impl Store {
         Ok(Some(head))
     }
 
-    /// Record what `step` is about to squash and onto what, so a step that ends with its process
-    /// can be told from one whose commit landed.
-    pub fn note_merge(&self, step: &str, tip: &str, onto: &str) -> Result<()> {
+    /// Record where `step` put the branch, and the one commit it made of it once it has, so a step
+    /// that ends with its process can be told from one whose commit landed.
+    pub fn note_merge(
+        &self,
+        step: &str,
+        tip: &str,
+        onto: &str,
+        landing: Option<&str>,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let changed = tx.execute(
-            "UPDATE merge_queue SET tip = ?2, onto = ?3 WHERE step = ?1",
-            [step, tip, onto],
+            "UPDATE merge_queue SET tip = ?2, onto = ?3, landing = ?4, settling = NULL
+              WHERE step = ?1",
+            params![step, tip, onto, landing],
         )?;
         if changed != 1 {
             return Err(gone());
@@ -202,17 +241,29 @@ impl Store {
         Ok(())
     }
 
-    /// Stop `step`'s row with why. `resolved_by_person` forgets the commit it was approved at: a
-    /// conflict was left for a person, and what they make of it is theirs to merge.
-    pub fn stop_merge(&self, step: &str, reason: &str, resolved_by_person: bool) -> Result<()> {
+    /// Stop `step`'s row with why. `settling` is the commit a rebase of the step's own was
+    /// replaying onto when it stopped for a person, and how many commits it was replaying.
+    pub fn stop_merge(
+        &self,
+        step: &str,
+        reason: &str,
+        settling: Option<(&str, usize)>,
+        at: Timestamp,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         tx.execute(
-            "UPDATE merge_queue SET state = ?2, reason = ?3, step = NULL,
-                tip = CASE WHEN ?4 THEN NULL ELSE tip END,
-                onto = CASE WHEN ?4 THEN NULL ELSE onto END
+            "UPDATE merge_queue SET state = ?2, reason = ?3, step = NULL, stopped_at = ?4,
+                onto = COALESCE(?5, onto), settling = COALESCE(?6, settling)
               WHERE step = ?1",
-            params![step, wire(MergeState::Stopped)?, reason, resolved_by_person],
+            params![
+                step,
+                wire(MergeState::Stopped)?,
+                reason,
+                rfc3339(&at),
+                settling.map(|(onto, _)| onto),
+                settling.map(|(_, commits)| commits as i64),
+            ],
         )?;
         tx.commit()?;
         Ok(())
@@ -351,7 +402,8 @@ mod tests {
                 .unwrap();
         }
         store.begin_merge("/p", "one", now).unwrap().unwrap();
-        store.stop_merge("one", "why", false).unwrap();
+        store.note_merge("one", "1b", "0", Some("1c")).unwrap();
+        store.stop_merge("one", "why", None, now).unwrap();
         store
             .queue_merge(&a, &at(Some("read"), UNKNOWN_RUNTIME, "2"), false, now)
             .unwrap();
@@ -360,7 +412,7 @@ mod tests {
             [(a.id, MergeState::Queued), (b.id, MergeState::Queued)]
         );
         let head = store.merge_queue("/p").unwrap().remove(0);
-        assert_eq!(head.tip.as_deref(), Some("2"));
+        assert_eq!((head.tip.as_str(), head.landing), ("2", None));
         assert_eq!(head.runtime, "codex", "the first approval knew the agent");
         assert!(store.merge_queue("/other").unwrap().is_empty());
     }
@@ -381,7 +433,7 @@ mod tests {
             .queue_merge(&a, &at(None, "x", "2"), true, now)
             .unwrap();
         // The step that was given the row before no longer holds it.
-        assert!(store.note_merge("one", "3", "0").is_err());
+        assert!(store.note_merge("one", "3", "0", None).is_err());
     }
 
     #[test]
@@ -426,5 +478,45 @@ mod tests {
         assert_eq!(done.unwrap().status, TaskStatus::Done);
         assert_eq!(store.verdicts(&a.id).unwrap().len(), 1);
         assert!(store.merge_queue("/p").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_rebase_left_to_a_person_keeps_what_was_approved_and_how_much_it_replayed() {
+        let (_dir, store) = board();
+        let a = task(&store, "A");
+        let now = tervin_core::now();
+        store
+            .queue_merge(&a, &at(None, "x", "1"), false, now)
+            .unwrap();
+        let head = |store: &Store| store.merge_queue("/p").unwrap().remove(0);
+        store.begin_merge("/p", "one", now).unwrap().unwrap();
+        store
+            .stop_merge("one", "conflict", Some(("0", 2)), now)
+            .unwrap();
+        // A later stop for another reason does not forget it.
+        store.begin_merge("/p", "two", now).unwrap().unwrap();
+        store.stop_merge("two", "unfinished", None, now).unwrap();
+        let row = head(&store);
+        assert_eq!((row.tip.as_str(), row.settling), ("1", Some(2)));
+        assert_eq!(row.onto.as_deref(), Some("0"));
+        assert_eq!(row.stopped_at, Some(now));
+        store.begin_merge("/p", "three", now).unwrap().unwrap();
+        assert_eq!(head(&store).stopped_at, None);
+        store.note_merge("three", "2", "0", None).unwrap();
+        assert_eq!(head(&store).settling, None);
+    }
+
+    #[test]
+    fn a_queued_task_whose_review_predates_gates_leaves_review_only_by_a_verdict() {
+        let (_dir, store) = board();
+        let a = task(&store, "A");
+        assert!(store.open_gates().unwrap().is_empty());
+        let now = tervin_core::now();
+        store
+            .queue_merge(&a, &at(None, "x", "1"), false, now)
+            .unwrap();
+        let moved = store.move_task(&a.id, TaskStatus::Done, &MoveActor::Person, None, now);
+        assert!(moved.unwrap_err().to_string().contains("merge queue"));
+        assert_eq!(store.merge_queue("/p").unwrap().len(), 1);
     }
 }

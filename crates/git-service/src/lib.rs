@@ -590,6 +590,20 @@ pub struct SquashMessage<'a> {
     pub runtime_id: &'a str,
 }
 
+impl SquashMessage<'_> {
+    fn text(&self) -> String {
+        let mut text = format!("{}: {}\n\n", self.task_key, self.task_title);
+        if let Some(slug) = self.spec_slug {
+            text.push_str(&format!("Spec: .tervin/specs/{slug}.md\n\n"));
+        }
+        text.push_str(&format!(
+            "Co-Authored-By: {0} <{0}@tervin.invalid>\n",
+            self.runtime_id
+        ));
+        text
+    }
+}
+
 /// The commit git wrote, read back after a successful squash and commit.
 /// This is a git result, not a member of the board's TaskStatus vocabulary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1426,15 +1440,7 @@ impl GitService {
         branch: &str,
         message: &SquashMessage<'_>,
     ) -> Result<Merged> {
-        let mut text = format!("{}: {}\n\n", message.task_key, message.task_title);
-        if let Some(slug) = message.spec_slug {
-            text.push_str(&format!("Spec: .tervin/specs/{slug}.md\n\n"));
-        }
-        text.push_str(&format!(
-            "Co-Authored-By: {0} <{0}@tervin.invalid>\n",
-            message.runtime_id
-        ));
-
+        let text = message.text();
         let merge = ["merge", "--squash", "--", branch];
         check_write(&merge, self.run_write(root, &merge)?)?;
         let commit = ["commit", "-m", &text];
@@ -1444,31 +1450,53 @@ impl GitService {
         })
     }
 
-    /// Whether the first commit `root`'s branch took after `onto` holds exactly the content of
-    /// `tip`: what a squash of a branch rebased onto `onto` leaves, and nothing else that was
-    /// committed there would.
-    pub fn squash_landed(&self, root: &Path, onto: &str, tip: &str) -> Result<bool> {
-        let range = format!("{onto}..HEAD");
-        let since = self.run(
-            root,
-            &[
-                "rev-list",
-                "--first-parent",
-                "--reverse",
-                "--end-of-options",
-                &range,
-                "--",
-            ],
-        )?;
-        let Some(first) = since.lines().next() else {
-            return Ok(false);
-        };
-        Ok(self
-            .resolve_commit(root, &format!("{first}^"))
-            .ok()
-            .as_deref()
-            == Some(onto)
-            && self.resolve_tree(root, first)? == self.resolve_tree(root, tip)?)
+    /// Make everything `worktree`'s branch holds after `onto` one commit on it, and answer with
+    /// that commit. `tip` is where the branch is now, and `onto` is below it.
+    ///
+    /// On the branch and not on the target, so it can be checked as the commit that will land;
+    /// [`Self::fast_forward`] then lands that one or nothing. A refused commit, a hook's say, puts
+    /// the branch back at `tip`.
+    pub fn squash_branch(
+        &self,
+        worktree: &Path,
+        onto: &str,
+        tip: &str,
+        message: &SquashMessage<'_>,
+    ) -> Result<String> {
+        self.move_branch(worktree, tip, onto)?;
+        let commit = ["commit", "-m", &message.text()];
+        let made = self
+            .run_write(worktree, &commit)
+            .and_then(|out| check_write(&commit, out))
+            .and_then(|()| self.resolve_commit(worktree, "HEAD"));
+        if made.is_err() {
+            self.move_branch(worktree, onto, tip)?;
+        }
+        made
+    }
+
+    /// Point `worktree`'s branch at `to` where it is still at `from`, in one step of git's own.
+    /// No file and nothing staged is changed.
+    pub fn move_branch(&self, worktree: &Path, from: &str, to: &str) -> Result<()> {
+        let args = ["update-ref", "-m", "tervin: merge queue", "HEAD", to, from];
+        check_write(&args, self.run_write(worktree, &args)?)
+    }
+
+    /// Whether `a` and `b` hold the same files.
+    pub fn same_tree(&self, root: &Path, a: &str, b: &str) -> bool {
+        matches!((self.resolve_tree(root, a), self.resolve_tree(root, b)), (Ok(a), Ok(b)) if a == b)
+    }
+
+    /// Whether `commit` is `of` or below it.
+    pub fn contains(&self, root: &Path, of: &str, commit: &str) -> bool {
+        self.merge_base(root, of, commit).ok().as_deref() == Some(commit)
+    }
+
+    /// Move the current checkout to `commit`, which git refuses unless nothing else was
+    /// committed there meanwhile.
+    pub fn fast_forward(&self, root: &Path, commit: &str) -> Result<()> {
+        let args = ["merge", "--ff-only", "--end-of-options", commit];
+        check_write(&args, self.run_write(root, &args)?)
     }
 
     /// Remove a worktree and delete its directory.
@@ -3699,7 +3727,42 @@ mod tests {
     }
 
     #[test]
-    fn a_squash_is_recognised_as_landed_and_another_commit_there_is_not() {
+    fn a_branch_squashed_in_place_lands_by_fast_forward_or_not_at_all() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let head = || repo.read_git(&["rev-parse", "HEAD"]);
+        let onto = head();
+        repo.git(&["checkout", "feature"]);
+        repo.git(&["rebase", &onto]);
+        repo.git(&["commit", "--allow-empty", "-m", "a second one"]);
+        let tip = head();
+        let made = svc()
+            .squash_branch(repo.path(), &onto, &tip, &squash_message())
+            .unwrap();
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD^"]), onto, "one commit");
+        assert!(svc().same_tree(repo.path(), &made, &tip));
+        assert_eq!(repo.read_git(&["status", "--porcelain"]), "");
+
+        repo.git(&["checkout", "-B", "target", &onto]);
+        assert!(!svc().contains(repo.path(), "HEAD", &made));
+        // The same files in somebody else's commit are not this one.
+        repo.git(&["merge", "--squash", &tip]);
+        repo.git(&["commit", "-m", "someone else's"]);
+        assert!(!svc().contains(repo.path(), "HEAD", &made));
+        let theirs = head();
+        assert!(svc().fast_forward(repo.path(), &made).is_err());
+        assert_eq!(head(), theirs, "a target that moved is left alone");
+
+        repo.git(&["reset", "--hard", &onto]);
+        svc().fast_forward(repo.path(), &made).unwrap();
+        repo.git(&["commit", "--allow-empty", "-m", "and more after it"]);
+        assert!(svc().contains(repo.path(), "HEAD", &made));
+    }
+
+    #[test]
+    fn a_squash_a_hook_refuses_leaves_the_branch_and_its_files_as_they_were() {
         if !have_git() {
             return;
         }
@@ -3708,22 +3771,21 @@ mod tests {
         repo.git(&["checkout", "feature"]);
         repo.git(&["rebase", &onto]);
         let tip = repo.read_git(&["rev-parse", "HEAD"]);
-        repo.git(&["checkout", "-B", "target", &onto]);
-        let landed = || svc().squash_landed(repo.path(), &onto, &tip).unwrap();
-        assert!(!landed(), "nothing was committed");
-
-        std::fs::write(repo.path().join("unrelated"), "x\n").unwrap();
-        repo.git(&["add", "unrelated"]);
-        repo.git(&["commit", "-m", "someone else's"]);
-        assert!(!landed(), "another commit is there");
-
-        repo.git(&["reset", "--hard", &onto]);
-        svc()
-            .merge_squash(repo.path(), &tip, &squash_message())
-            .unwrap();
-        assert!(landed());
-        repo.git(&["commit", "--allow-empty", "-m", "and more after it"]);
-        assert!(landed(), "work after it does not hide it");
+        let hook = repo.path().join(".git/hooks/pre-commit");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\necho not today >&2\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let why = svc()
+            .squash_branch(repo.path(), &onto, &tip, &squash_message())
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("not today"), "{why}");
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), tip);
+        assert_eq!(repo.read_git(&["status", "--porcelain"]), "");
     }
 
     #[test]

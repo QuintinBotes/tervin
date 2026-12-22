@@ -1564,22 +1564,31 @@ window holds first, and refuses when a stop cannot be confirmed.
 `tervin-app/src/work/merge_queue.rs` merges approved Tasks one at a time (spec 013 US2). Approve and
 merge squashes at once where nothing is ahead of the Task and its branch already holds the target's
 newest commit. Any other approval is a row of `merge_queue`, with the commit and the target branch
-it was given for. **No verdict is recorded and the Pr gate stays open until the squash lands**, so
-nothing that moves a card can finish a queued Task, and a Send back or a Reject takes the row out in
-that verdict's own transaction.
+it was given for. **No verdict is recorded and the Pr gate stays open until the merge lands**, so
+nothing that moves a card can finish a queued Task, a Task with no gate is refused a move by its row,
+and a Send back or a Reject takes the row out in that verdict's own transaction.
 
-A step takes the first row, rebases its branch onto the target in the Task's own worktree, runs the
-project's checks there (`gates.rs`, under Rules as any run of them), and squashes only if the target
-is still at the commit the checks passed on and the row is still that step's. The checks run without
-`AppState::verdicts`, so a person can answer meanwhile. One file lock per repository, let go by the
-system when a process ends, keeps two steps, or a step and an Approve, from merging at once.
+**What lands is the commit that was checked.** A step takes the first row, rebases its branch onto the
+target in the Task's own worktree, and makes it one commit there (`GitService::squash_branch`, the
+person's hooks included). The project's checks run on that commit (`gates.rs`, under Rules as any run
+of them), in a run of the step's own whose results it reads and nobody else's. Then the target is
+moved to it by a fast-forward or not at all, only while the worktree is clean at that commit, the
+target is where it was, the row is still that step's, and a pull request, Orbit, Unknot and a resumed
+Thread have each been asked again. A step that does not land puts the branch's own commits back.
 
-A step writes the tip and the target's commit before it squashes. A process that ended between git's
-commit and the board's leaves a row the next step reads against git (`GitService::squash_landed`):
-where the target's next commit holds that tip's exact tree, the approval is recorded and nothing is
-squashed twice. A conflict is left in the worktree for Review's Conflicts section, and what a person
-makes of it is what Merge next merges. An approval of a stopped, up to date branch merges it without
-the checks: that is a person's own answer, and Review says so beside it.
+The checks run without `AppState::verdicts`, so a person can answer meanwhile, and a Send back or a
+Reject withdraws a check that waits for a person. One file lock per repository, keyed on the git
+directory its worktrees share and let go by the system when a process ends, keeps two steps, or a
+step and an Approve, from merging at once.
+
+The row holds the one commit before the checks start, so a merge has landed where the target holds
+that commit and by no other sign. A step asks that first: a process that ended, or a board that could
+not be written, between git's move and the board's leaves a row the next step only records, and no
+verdict on that Task is taken until it has. A conflict is left in the worktree for Review's Conflicts
+section, and what a person makes of it is what Merge next merges, up to the number of commits the
+rebase was replaying; more than that is work nobody approved. A process that ends between the rebase
+and the note of it asks for the approval again. An approval of a stopped, up to date branch merges it
+without the checks: that is a person's own answer, and Review says so beside it.
 
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
