@@ -186,6 +186,23 @@ describe("what the window draws, measured", () => {
     expect([...new Set(drawn.ruled)]).toEqual([drawn.want]);
   });
 
+  it("a_button_that_says_border_and_no_colour_draws_the_hairline", async () => {
+    // The Role not chosen in the launch dialog was the brighter of the two, and a spec's row was ringed in ink.
+    const drawn = await browser.execute(() => {
+      const button = document.createElement("button");
+      button.className = "border";
+      button.style.color = "var(--foreground)";
+      const hairline = document.createElement("i");
+      hairline.style.color = "var(--border)";
+      document.querySelector("main")!.append(button, hairline);
+      const got = { button: getComputedStyle(button).borderTopColor, want: getComputedStyle(hairline).color };
+      button.remove();
+      hairline.remove();
+      return got;
+    });
+    expect(drawn.button).toBe(drawn.want);
+  });
+
   it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async () => {
     // The pane came back blank, prompt and all, until the next resize. Last in the file: it leaves a second tab.
     await press("1", "Digit1");

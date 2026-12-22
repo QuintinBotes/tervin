@@ -219,9 +219,10 @@ export function AgentsSurface() {
       {status.problem && <p className="text-xs text-muted-foreground">{status.problem}</p>}
       {agents.timeline ? (
         // The timeline in the groups' place. It brings its own composer, and what is fixed
-        // around the timeline comes to about 550px: with a card waiting above it at 800px
-        // high the timeline had half a line. The surface scrolls instead.
-        <div className="flex min-h-[720px] min-w-0 flex-1 flex-col rounded-xl border bg-card">
+        // around the timeline comes to about 600px with Tervin's hook installed: with a card
+        // waiting above it at 800px high the timeline had half a line. The surface scrolls
+        // instead.
+        <div className="flex min-h-[800px] min-w-0 flex-1 flex-col rounded-xl border bg-card">
           <ThreadPanel />
         </div>
       ) : (

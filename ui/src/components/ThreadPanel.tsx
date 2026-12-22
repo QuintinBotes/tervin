@@ -3283,19 +3283,23 @@ function HookRuns({
 
   return (
     <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")}>
-      {/* Tervin's own registrations, one row per event this launch registered. "fired" is
+      {/* Tervin's own registrations, one per event this launch registered. "fired" is
           the server's fired set and nothing else: a Tervin run that answered with silence
           carries no marker among the runs below, so reading them would draw an event Tervin
           was consulted on as one it never was. */}
       {events.length > 0 && <div>{t("thread.hook.events")}</div>}
-      {events.map((e) => (
-        <div key={e.event} className="flex min-w-0 items-center gap-2" data-testid="thread-hook-event">
-          <span className="font-mono">{e.event}</span>
-          <span className={e.fired ? "text-foreground" : undefined}>
-            {t(e.fired ? "thread.hook.event.fired" : "thread.hook.event.registered")}
-          </span>
-        </div>
-      ))}
+      {/* Side by side: one line each took 110px from the timeline above, at 900px high all
+          but one of its lines. */}
+      {events.length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-0.5">
+        {events.map((e) => (
+          <div key={e.event} className="flex min-w-0 items-center gap-2" data-testid="thread-hook-event">
+            <span className="font-mono">{e.event}</span>
+            <span className={e.fired ? "text-foreground" : undefined}>
+              {t(e.fired ? "thread.hook.event.fired" : "thread.hook.event.registered")}
+            </span>
+          </div>
+        ))}
+      </div>}
       {/* Grouped, not listed. One broken hook fires per tool call, so an hour of
           work produced 59 byte-identical lines and a panel nobody could read. The
           same reasoning the working hooks already got: the count is the

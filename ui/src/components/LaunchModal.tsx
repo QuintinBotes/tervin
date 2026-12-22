@@ -432,7 +432,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
                 {preview.roles.map((entry) => {
                   const selected = entry.id === roleId;
                   return <ToggleGroupItem key={entry.id} value={entry.id} aria-label={entry.name} aria-describedby={`${tileNote}-${entry.id}`} data-slot="role-tile"
-                    className="h-11 min-w-[120px] flex-1 justify-start gap-2 border border-border px-2"
+                    className="h-11 min-w-[120px] flex-1 justify-start gap-2 border px-2"
                     style={entry.colour ? {
                       backgroundColor: `color-mix(in srgb, ${entry.colour} ${selected ? 14 : 8}%, transparent)`,
                       borderColor: selected ? `color-mix(in srgb, ${entry.colour} 60%, transparent)` : undefined,

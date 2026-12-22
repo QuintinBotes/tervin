@@ -289,8 +289,6 @@ it("a_long_role_name_ellipsises_and_the_row_wraps", async () => {
   expect(one.className).toMatch(/min-w-\[120px\]/);
   expect(one.className).toContain("flex-1");
   expect(one.closest('[data-slot="role-tiles"]')!.className).toContain("flex-wrap");
-  // A bare `border` on a button is drawn in full ink, which read as the chosen one.
-  for (const tile of tiles()) expect(tile.className).toContain("border-border");
 });
 
 it("a_three_digit_accent_is_mixed_with_color_mix_not_concatenated", async () => {
