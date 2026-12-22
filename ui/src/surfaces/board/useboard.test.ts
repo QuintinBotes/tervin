@@ -547,6 +547,7 @@ describe("duplicating a card", () => {
     source.criteria[0]!.text = "The scanner is off its per-read buffer";
     source.criteria[0]!.test_name = "a_marker_split_across_reads_is_still_read";
     source.criteria[0]!.spec_criterion = "C1";
+    source.task.spec_id = "spec_1";
     const view = await board([source]);
 
     await act(async () => {
@@ -566,6 +567,22 @@ describe("duplicating a card", () => {
       },
       { text: "It works", testName: undefined },
     ]);
+  });
+
+  it("leaves_out_the_link_of_an_imported_tasks_criterion_which_the_host_would_refuse", async () => {
+    const create = vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
+    const source = card("a", "backlog");
+    source.task.spec_id = null;
+    source.criteria = [criterion("a", false)];
+    source.criteria[0]!.spec_criterion = "SC-001";
+    const view = await board([source]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
+        .onSelect();
+    });
+
+    expect(create.mock.calls[0]![2]).toEqual([{ text: "It works", testName: undefined }]);
   });
 
   it("says_the_hosts_own_words_when_the_copy_is_refused", async () => {

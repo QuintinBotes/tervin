@@ -546,6 +546,14 @@ fn ids_named(text: &str, prefix: &str) -> Vec<String> {
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
+        // `SC-001draft` is no criterion's id either.
+        if text[at + prefix.len() + digits.len()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
         let id = format!("{prefix}{digits}");
         if !digits.is_empty() && !ids.contains(&id) {
             ids.push(id);
@@ -562,6 +570,10 @@ pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Resu
     let project = expected_project(root, expected)?;
     let feature = Feature::named(&project, feature)?;
     let file = parse_tasks(&feature.tasks_text()?);
+    // A line filed without the criteria it names is never given them by a later import.
+    if let Some(problem) = feature.problem {
+        return Err(CommandError::new("spec_unreadable", problem));
+    }
     let lines: Vec<SpeckitLine> = file
         .tasks
         .iter()

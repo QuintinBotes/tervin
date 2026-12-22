@@ -327,10 +327,18 @@ fn an_import_links_each_new_task_to_the_criteria_its_line_names_and_they_can_be_
     write(
         dir.path(),
         "specs/002-payments/tasks.md",
-        "## Phase 1: Setup\n\n- [ ] T001 Charge once (SC-001, SC-009, NSC-002)\n- [ ] T002 Draw it\n",
+        "## Phase 1: Setup\n\n- [ ] T001 Charge once (SC-001, SC-009, NSC-002)\n- [ ] T002 Rename SC-002draft\n",
     );
     let board = Store::open_in_memory().unwrap();
     let project = key(dir.path());
+    // Filed now, the lines would never be given the criteria nobody could read.
+    let spec = dir.path().join("specs/002-payments/spec.md");
+    let whole = std::fs::read_to_string(&spec).unwrap();
+    std::fs::write(&spec, format!("{whole}{}", "x".repeat(300 * 1024))).unwrap();
+    let unread = speckit::import(&board, dir.path(), &project, "002-payments").unwrap_err();
+    assert_eq!(unread.code, "spec_unreadable");
+    assert!(board.speckit_tasks(&project).unwrap().is_empty());
+    std::fs::write(&spec, whole).unwrap();
     speckit::import(&board, dir.path(), &project, "002-payments").unwrap();
     let held = board.speckit_tasks(&project).unwrap();
     let of = |t_id: &str| {
