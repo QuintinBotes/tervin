@@ -2764,6 +2764,10 @@ impl Store {
     /// `isolation` is the tier the launch was wrapped in, never a draft's (spec 008, T020).
     /// The transition and these fields commit together; the durable claim remains
     /// when this fails, so a running agent cannot be duplicated by retrying.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is a column of the one write, and its one caller has them apart"
+    )]
     pub fn finish_task_launch(
         &self,
         id: &TaskId,

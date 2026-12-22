@@ -1043,6 +1043,7 @@ async fn a_task_thread_stored_before_its_roles_tools_is_not_resumed_unchecked() 
             thread.worktree.as_deref().unwrap(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .unwrap();
     let refusal = refused(world.resume(&id).await);
