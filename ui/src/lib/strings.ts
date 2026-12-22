@@ -1896,6 +1896,10 @@ export const STRINGS = {
   "palette.id.fixed": "Fixed: it is the file name and what the workspace stores.",
   "palette.id.new": "The file name an export writes, and what the workspace stores.",
 
+  "settings.acp.addedRunner": "Added {name}. {runner} was found; adding this profile did not run {package}.",
+  "settings.acp.replaces":
+    "You already have a profile this name belongs to, {name}. Add replaces it, with its command, environment and settings.",
+  "settings.acp.thePackage": "the package it names",
   "settings.acp.unconfirmed": "Tervin could not confirm the command runs.",
   "settings.binding.noChord":
     "Record a chord or sequence first: the binding has nothing to fire on.",
@@ -1915,6 +1919,12 @@ export const STRINGS = {
   "settings.composer.vim.why":
     "Normal and insert modes, with the motions and operators that carry the weight.",
   "settings.discovered.found": "Found",
+  "settings.discovered.runnerFound": "{runner} found",
+  "settings.discovered.runnerFound.why":
+    "Tervin found {runner}, which fetches and runs {name}. It has not checked that it can.",
+  "settings.discovered.runnerAbsent.why":
+    "Tervin did not find {runner}, which fetches and runs {name}. The note below says what was looked for.",
+  "settings.tools.runner": "{runner}, for {name}",
   "settings.discovered.foundNotReady": "Found, not ready",
   "settings.discovered.notFound": "Not found",
   "settings.discovered.unproven": "Could not be checked",
@@ -2349,7 +2359,7 @@ export const STRINGS = {
   "settings.label.visualBell": "Visual bell",
   "settings.label.whatThisTabReports": "What this tab reports",
   "settings.label.yourBindings": "Your bindings",
-  "settings.placeholder.acpCommand": "gemini --experimental-acp",
+  "settings.placeholder.acpCommand": "gemini --acp",
   "settings.placeholder.endpointUrl": "http://127.0.0.1:1234",
   "settings.placeholder.keyVariable": "OPENAI_API_KEY",
   "settings.placeholder.name": "Name",
@@ -2572,6 +2582,34 @@ export const STRINGS = {
     "A program in a pane can ask for the clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here: it would cover every pane and host at once. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration is remembered as this machine rather than itself.",
   "settings.acpAgent.hint":
     "Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode.",
+  "settings.registry.read": "Read the ACP registry from cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Reading the ACP registry…",
+  "settings.registry.head":
+    "Read {time} from {url}. Published by the ACP project. Reading this list does not run or verify its entries.",
+  "settings.registry.empty": "The registry lists no agents.",
+  "settings.registry.unreadable":
+    "{n, plural, one {One entry could not be read, or was too large, and is not listed.} other {# entries could not be read, or were too large, and are not listed.}}",
+  "settings.registry.version": "Published version",
+  "settings.registry.choose": "Choose {kind}",
+  "settings.registry.chooseFor": "Choose {kind} for {name}",
+  "settings.registry.noDistribution": "The registry names no way to start it.",
+  "settings.registry.unknownKind": "Tervin cannot read this distribution:",
+  "settings.registry.command": "Published command:",
+  "settings.registry.npx":
+    "When it is launched, this command has npm fetch {package} and run it with your privileges. `-y` skips npm's own confirmation, because the agent's input is the protocol. npm may run a copy already on this machine instead of fetching one.",
+  "settings.registry.uvx":
+    "When it is launched, this command has uv fetch {package} and run it with your privileges. uv may run a copy already on this machine instead of fetching one.",
+  "settings.registry.needsEnv":
+    "This entry needs environment variables the Add form cannot carry; set it up in agents.toml.",
+  "settings.registry.notTypable":
+    "This entry's command cannot be typed into the command-line field without changing it; set it up in agents.toml.",
+  "settings.registry.notPinned":
+    "This entry does not name one version of one package, so Tervin cannot say what its command would run; set it up in agents.toml.",
+  "settings.registry.archive": "Published archive:",
+  "settings.registry.noArchive": "The registry publishes no archive for this platform, {platform}.",
+  "settings.registry.digest": "The registry's published SHA-256:",
+  "settings.registry.noDigest": "The registry published no SHA-256 for it.",
+  "settings.registry.install": "Install it, then type its path here. Tervin downloads nothing.",
   "settings.modelEndpoint.hint":
     "Anything speaking the OpenAI dialect at an address Tervin does not already probe. A model answers questions and carries context between agents; it cannot run commands or edit files.",
   "settings.unclassified.hint":
@@ -3831,6 +3869,21 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.breaker.link",
   "settings.breaker.evals",
   "settings.acp.unconfirmed",
+  "settings.acp.addedRunner",
+  "settings.discovered.runnerFound.why",
+  // The ACP registry: whose words the list is, what launching a choice does, and what
+  // Tervin did not do or could not carry.
+  "settings.registry.head",
+  "settings.registry.npx",
+  "settings.registry.uvx",
+  "settings.registry.needsEnv",
+  "settings.registry.notTypable",
+  "settings.registry.notPinned",
+  "settings.acp.replaces",
+  "settings.discovered.runnerAbsent.why",
+  "settings.registry.digest",
+  "settings.registry.noDigest",
+  "settings.registry.install",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped
   // covering what it was given for.

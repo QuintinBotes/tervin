@@ -1423,8 +1423,15 @@ that asks nothing.
 `agent-runtime/src/registry.rs`, which is the `RuntimeRegistry` of adapters this build runs. An
 index entry is somebody else's description of an agent nobody here has run, so it parses into a
 value and nothing more: a missing field is empty rather than a failed index, and a distribution kind
-this build does not know is kept whole rather than dropped from the list. Fetching the index is an
-outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
+this build does not know is kept whole rather than dropped from the list. So is a known kind whose
+command could not be restated as published, because a form filled from what was left would run
+something else.
+
+`read_index` is the one request, and `acp_registry_read` its one caller: a fixed address, no proxy,
+redirect or retry, ten seconds and 4 MiB, sent on the press of the button that names the host and
+written nowhere. Choosing an entry fills the Add form at most, and only where the form can hold the
+whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
+the runner's version as the runner's and no gate until something has seen the agent.
 
 ### A route names the rule that picked it, and picks only among the person's profiles
 

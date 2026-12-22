@@ -195,10 +195,11 @@ round trip. The in-process `Cursor` tests stay as unit tests.
 **Acceptance Scenarios**:
 
 1. **Given** Advanced › Agents, **When** the user presses "Read the ACP registry from cdn.agentclientprotocol.com", **Then** `acp_registry_read` makes one
-   `GET` of the index URL and the list heads "Read <time> from <URL>. Curated by the ACP project; Tervin has run none of these."
-2. **Given** an `npx` or `uvx` entry, **When** picked, **Then** `AddAcpAgent`'s name and command fields are filled (`npx -y <package> <args>`) with "this
-   command downloads <package> from npm when it first runs"; nothing is added until Add is pressed. A `binary` entry shows its archive URL and `sha256` for
-   this platform and "install it, then type its path here"; Tervin downloads nothing. An entry's `env` is shown and never applied silently.
+   `GET` of the index URL and the list heads "Read <time> from <URL>. Published by the ACP project. Reading this list does not run or verify its entries."
+2. **Given** an `npx` or `uvx` entry, **When** picked, **Then** `AddAcpAgent`'s name and command fields are filled (`npx -y <package> <args>`, or
+   `uvx <package> <args>`) with "When it is launched, this command has npm [or uv] fetch <package> and run it with your privileges"; nothing is added until Add is pressed. A `binary` entry shows its archive URL and `sha256` for
+   this platform and "install it, then type its path here"; Tervin downloads nothing. An entry's `env` is shown and never applied silently: such an entry, or one whose
+   command the form cannot hold unchanged or whose package is not one pinned version, is shown and not filled.
 3. **Given** an agent added this way, **Then** it is US3.1's Unverified row until a session ran.
 
 ### Edge Cases
@@ -234,7 +235,7 @@ round trip. The in-process `Cursor` tests stay as unit tests.
 - **FR-008**: `mcp_server.rs` is dual-era (US4.1-3); `PROTOCOL_VERSION` becomes the two supported constants.
 - **FR-009**: MRTR on `tervin_memory_append` per US4.4-5, after spec 014 FR-005 lands; 014 FR-010 holds: it never replaces the person's Approve.
 - **FR-010**: `acp/registry.rs` (new, named in `docs/ARCHITECTURE.md` per `ui/src/lib/docs.cratemap.test.ts:224-255`) parses the index; it joins `OUTBOUND`
-  and `SECURITY.md`'s table (reaches: the index URL; carries: nothing).
+  and `SECURITY.md`'s table (reaches: the index URL; carries: no application payload, `reviews/us5-registry.md` F7).
 - **FR-011**: IPC `acp_registry_read` with an `invoke()` caller (`ui/src/lib/ipc.registered.test.ts`). A written plan and an adversarial Codex review
   (`CLAUDE.md` "Repository-specific agent policy", Constitution IV) precede code for: the new IPC command; FR-002 to FR-005 (the approvals path and
   what the gate claims); US3.3's "Request ACP 2" switch, which changes what an agent's approvals cover; and FR-009, a new consent step on the MCP

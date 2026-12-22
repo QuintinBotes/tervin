@@ -31,7 +31,7 @@ const THEMES: readonly Theme[] = ["dark", "light"];
  * Board rules joined Advanced in spec 012, Checks in spec 001, Skills in spec 038, Sidecars
  * in spec 041, Integrations in spec 015, and Routines in spec 030).
  */
-const SECTION_COUNT = 21;
+const SECTION_COUNT = 22;
 
 /** The sections a page files under it, read off the page rather than written out here. */
 function groupsOn(dialog: HTMLElement): string[] {

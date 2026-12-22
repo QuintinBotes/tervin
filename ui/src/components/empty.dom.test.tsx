@@ -1380,6 +1380,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Spec 015: the matrix is a fixed set of rows; an empty delivery log is one plain line " +
       "saying nothing has been sent, which has no route because a post follows an event.",
   },
+  "surfaces/settings/acpregistry.tsx": {
+    sites: false,
+    because: "The ACP registry's list; an empty one is one plain line, with the button that reads it above.",
+  },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },

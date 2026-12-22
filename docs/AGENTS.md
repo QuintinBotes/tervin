@@ -15,7 +15,7 @@ A practical guide to the part that is genuinely different from other terminals.
 | The strongest permission gate | **an ACP agent** | The agent blocks waiting for Tervin's answer. Deny actually denies. |
 | Claude Code's own features: hooks, plugins, subagents, skills | **Claude Code (direct)** | Its full feature set, plus a hook-based gate that can refuse actions. |
 | Nothing leaving your machine | **a local model** | Anything speaking the OpenAI dialect on an address you control. Tervin probes a set of loopback addresses and names each row after what answered there rather than after the port. Answers about your work; cannot act. |
-| An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. |
+| An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. The button there reads the ACP project's registry, and choosing an entry fills the form for you to read and add; reading the list runs and verifies none of them. |
 | OpenAI's Codex, asked before it leaves its sandbox | **Codex** | Held open over `codex app-server`: each command it asks to run outside its sandbox comes to you, to allow once or deny; file changes and network access it asks for are declined. What the sandbox allows runs unasked and is observed. See below. |
 | A tool with no protocol at all | **a managed pane** | Full terminal fidelity, no structured events, and the Bridge panel says so. |
 

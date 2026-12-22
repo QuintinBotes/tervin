@@ -1480,6 +1480,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::event_raw_payload,
             commands::project_instructions,
             commands::skills_list,
+            commands::acp_registry_read,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,

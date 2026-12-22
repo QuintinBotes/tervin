@@ -197,7 +197,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Twenty rows, fourteen of which reach something. Two of them are the ones spec 19.5's survey
+/// Twenty-four rows, eighteen of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -256,6 +256,8 @@ struct Site {
 /// `forge-cli`, and one run's event stream followed, each on a press.
 /// The twenty-third is spec 020's review: review-voice sends a branch's diff to Claude, from
 /// the sheet that shows it.
+/// The twenty-fourth is spec 033's read of the ACP registry: one `GET` of one fixed address, on
+/// the press of the button that names it.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -316,6 +318,24 @@ const OUTBOUND: &[Site] = &[
                   (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), \
                   read from Tervin's environment or the login shell for that request \
                   only, and nothing else: no body, no query, no other header of Tervin's.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/acp/registry.rs",
+        constructs: &["reqwest"],
+        reaches: "the ACP project's registry index, `GET \
+                  https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`, \
+                  directly: no proxy, no redirect, no retry. `acp_registry_read` is the only \
+                  path to it, and Tervin's window calls that only from the Settings button \
+                  that names the host; the host cannot tell a press from another call by the \
+                  window.",
+        carries: "no application payload: no body, no cookie, no token, nothing of yours. The \
+                  method, the target and two headers, `Accept: */*` and `User-Agent: \
+                  acp-client`, are fixed. Over HTTP/1.1 they are sent as a request line with \
+                  `Host` beside them; over HTTP/2, as the `:method`, `:scheme`, `:authority` \
+                  and `:path` pseudo-headers and those two; neither adds a body or another \
+                  header. Like any HTTPS request, the connection shows the CDN this machine's \
+                  address, the time and the TLS client, and the DNS resolver sees the host \
+                  name.",
     },
     Site {
         path: "crates/agent-runtime/src/local/identify.rs",
@@ -950,7 +970,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 24] = [
+    const NUMERAL: [&str; 25] = [
         "Zero",
         "One",
         "Two",
@@ -975,6 +995,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-one",
         "Twenty-two",
         "Twenty-three",
+        "Twenty-four",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
