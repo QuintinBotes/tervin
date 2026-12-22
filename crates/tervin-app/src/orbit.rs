@@ -212,16 +212,31 @@ impl FinalReport {
         }
     }
 
-    /// "K of M mandatory criteria PASS", or "no evidence record" when there is none.
+    /// "K of M mandatory criteria supported", or "no evidence record" when there is none. The
+    /// words are `CriterionStatus`'s (`src/evidence/types.ts`); any other is named as it came.
     pub fn evidence_sentence(&self) -> String {
         if self.evidence.is_none() {
             return "no evidence record".into();
         }
-        let mandatory = self.criteria.iter().filter(|c| c.mandatory);
-        let (pass, all) = mandatory.fold((0, 0), |(pass, all), c| {
-            (pass + usize::from(c.status == "PASS"), all + 1)
-        });
-        format!("{pass} of {all} mandatory criteria PASS")
+        let (mut supported, mut all) = (0, 0);
+        let mut unknown = std::collections::BTreeSet::new();
+        for criterion in self.criteria.iter().filter(|c| c.mandatory) {
+            all += 1;
+            match criterion.status.as_str() {
+                "supported" => supported += 1,
+                "unsupported" | "unverified" | "blocked" => {}
+                other => {
+                    unknown.insert(format!("{other:?}"));
+                }
+            }
+        }
+        let mut said = format!("{supported} of {all} mandatory criteria supported");
+        if !unknown.is_empty() {
+            let names: Vec<String> = unknown.into_iter().collect();
+            said.push_str(", with statuses Tervin does not know: ");
+            said.push_str(&names.join(", "));
+        }
+        said
     }
 }
 
@@ -3236,9 +3251,38 @@ mod tests {
         assert_eq!(report.evidence_sentence(), "no evidence record");
         let report =
             parse_report(fixture(include_str!("../tests/fixtures/orbit/report.json"))).unwrap();
-        // AC-1 and AC-2 are mandatory and PASS; AC-3 is not mandatory.
-        assert_eq!(report.evidence_sentence(), "2 of 2 mandatory criteria PASS");
+        // AC-1 and AC-2 are mandatory; AC-3 is not.
+        assert_eq!(
+            report.evidence_sentence(),
+            "2 of 2 mandatory criteria supported"
+        );
         assert!(parse_report(r#"{"schema":"orbit.final/2"}"#).is_err());
+    }
+
+    /// The words of `CriterionStatus` (`src/evidence/types.ts`), and three Orbit never wrote.
+    #[test]
+    fn only_supported_counts_and_a_status_tervin_does_not_know_is_named_and_not_counted() {
+        let mut report =
+            parse_report(fixture(include_str!("../tests/fixtures/orbit/report.json"))).unwrap();
+        let mut said = |statuses: &[&str]| {
+            let one = report.criteria[0].clone();
+            report.criteria = statuses
+                .iter()
+                .map(|status| ReportCriterion {
+                    status: (*status).into(),
+                    ..one.clone()
+                })
+                .collect();
+            report.evidence_sentence()
+        };
+        assert_eq!(
+            said(&["supported", "unsupported", "unverified", "blocked"]),
+            "1 of 4 mandatory criteria supported"
+        );
+        assert_eq!(
+            said(&["supported", "PASS", "waived\n", "PASS"]),
+            "1 of 4 mandatory criteria supported, with statuses Tervin does not know: \"PASS\", \"waived\\n\""
+        );
     }
 
     #[test]

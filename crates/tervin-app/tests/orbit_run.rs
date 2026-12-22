@@ -1180,7 +1180,7 @@ async fn a_criterion_matched_on_exact_text_draws_orbits_status_and_artifacts_and
         .iter()
         .map(|m| (m.criterion_id.as_str(), m.status.as_str(), m.artifacts))
         .collect();
-    assert_eq!(matched, [("c1", "PASS", 2), ("c2", "PASS", 0)]);
+    assert_eq!(matched, [("c1", "supported", 2), ("c2", "supported", 0)]);
     assert!(f
         .host
         .board
@@ -1194,7 +1194,7 @@ async fn a_criterion_matched_on_exact_text_draws_orbits_status_and_artifacts_and
         view.sub
     );
     assert!(
-        view.sub.contains("2 of 2 mandatory criteria PASS"),
+        view.sub.contains("2 of 2 mandatory criteria supported"),
         "{}",
         view.sub
     );
