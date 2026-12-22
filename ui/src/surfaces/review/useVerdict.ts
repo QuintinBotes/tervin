@@ -65,6 +65,34 @@ function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
 }
 
 /**
+ * The diff of the range Approve would merge. Held under the range it was read for, so what is
+ * drawn and what Approve sends cannot be two candidates.
+ */
+function useCandidateDiff(cut: api.OrbitCut | null, here: string) {
+  const { base, candidate } = cut ?? {};
+  const [attempt, setAttempt] = useState(0);
+  const key = cut && [here, base, candidate, attempt].join("\u0000");
+  const [held, setHeld] = useState<{ key: string; files: api.FileDiff[] | null; problem: string | null } | null>(null);
+  useEffect(() => {
+    if (!key || !base || !candidate) return;
+    let current = true;
+    api.gitDiff({ range: { base, candidate } }).then(
+      (files) => { if (current) setHeld({ key, files, problem: null }); },
+      (error) => { if (current) setHeld({ key, files: null, problem: t("orbit.diff.failed", { why: describeError(error) }) }); },
+    );
+    return () => { current = false; };
+  }, [key, base, candidate]);
+  if (!cut || !key) return null;
+  const read = held?.key === key ? held : null;
+  return {
+    key, range: `${short(cut.base)}..${short(cut.candidate)}`, files: read?.files ?? null, problem: read?.problem ?? null,
+    /** Why Approve waits, or null once this very range is on screen. */
+    waiting: read?.files ? null : read?.problem ?? t("orbit.diff.loading"),
+    again: () => setAttempt((n) => n + 1),
+  };
+}
+
+/**
  * Task identity and checkout identity are different; only gate_list joins them. `carry` is what
  * Send back takes of the comments on a Task's checkout, read at the press.
  */
@@ -182,6 +210,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
   });
   // Orbit's candidate and not the Task's own branch: a pull request of that branch is about other work.
   const cut = orbit?.report?.cut ?? null;
+  const candidate = useCandidateDiff(cut, here);
   const approveLabel = !cut && (github.onGithub === "open" || github.onGithub === "merged") ? "Approve" : "Approve and merge";
   function choose(id: string) {
     if (!sameProject() || writing.current || loading) return;
@@ -202,6 +231,12 @@ export function useVerdict(chooseRoot: (path: string) => void,
     }
     if (verdict === "approve" && orbit?.report?.cut_problem) {
       return { disabled: true, disabledReason: orbit.report.cut_problem };
+    }
+    if (verdict === "approve" && orbit && !orbit.report && !orbit.problem) {
+      return { disabled: true, disabledReason: t("orbit.report.loading") };
+    }
+    if (verdict === "approve" && candidate?.waiting) {
+      return { disabled: true, disabledReason: candidate.waiting };
     }
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
       ? "Choose the Task this verdict is about" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && incompleteLaunch
@@ -309,10 +344,11 @@ export function useVerdict(chooseRoot: (path: string) => void,
     "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
     ...(github.fact ? [] : [`Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
     "The commit message uses the Task key, title and available attribution; editing it here is not built yet."]),
-    "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
+    cut ? t("orbit.diff.below") : orbit ? t("orbit.diff.not")
+      : "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
   ] : [];
   return {
-    rows, chosen, busy, loading, problem, facts, clearSelection,
+    rows, chosen, busy, loading, problem, facts, clearSelection, candidate,
     sub: orbit ? orbit.report?.sub : chosen ? verdictSub(chosen) : null,
     orbit: orbit && { ...orbit, action: { disabled: verifyDisabled, onClick: () => void verifyOrbit() } },
     pullRequest: chosen ? { ...github.panel, read: github.read } : null,

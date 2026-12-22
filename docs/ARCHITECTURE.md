@@ -431,9 +431,10 @@ A verify that named no tree is matched to nothing.
 
 `orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
 directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria
-by their exact text and leaves a person's ticks alone. Without a branch, Review names the
-range of the two full commit ids in the report, whose diff it does not draw yet, and `orbit::cut` says what Approve and merge would do with the
-second (T031): the branch `task/<key>`, with the run's id added where that name is taken, and the
+by their exact text and leaves a person's ticks alone. Without a branch, Review draws
+the diff of the two full commit ids Approve would merge, in place of the checkout's own changes,
+and holds Approve until that very range is on screen. `orbit::cut` says what Approve and merge
+would do with the second (T031): the branch `task/<key>`, with the run's id added where that name is taken, and the
 branch it is merged into. The press sends all of that back and the host refuses anything else
 (`orbit_candidate_moved`). It cuts the branch once the project's checkout is found clean and still
 where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
