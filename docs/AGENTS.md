@@ -1607,7 +1607,8 @@ Tervin walks the caller's parent chain to the process it started in a pane, and 
 else in words naming Settings → Bridge, where *Any program running as you* widens it. A request
 carrying a live sidecar nonce is the one other caller admitted by default, and only from that
 sidecar's process or a program it started (the same parent walk, to the process Tervin started
-for it); the audit row says so. `browser-act` and `browser-read` are admitted by the token Tervin gave
+for it), which *Any program running as you* does not widen; the audit row says so. Keep that connection open until
+the reply: a caller that has gone cannot be placed, and is refused. `browser-act` and `browser-read` are admitted by the token Tervin gave
 the Thread, from wherever its agent runs (see "Driving a preview"). A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
