@@ -122,6 +122,10 @@ impl Breaker {
             // It would name another project's session than the one `dir` is in.
             .env_remove("CLAUDE_PROJECT_DIR")
             .stdin(std::process::Stdio::null());
+        // And these would have the git it runs look at another tree.
+        for name in git_service::REPOSITORY_VARIABLES {
+            command.env_remove(name);
+        }
         match binaries::run_bounded_keeping_stderr(&mut command, limit, most) {
             Ok((status, out, err)) => {
                 let err = String::from_utf8_lossy(&err);
@@ -192,6 +196,12 @@ impl Breaker {
         let (exit, said, complaint) = self
             .run(dir, &args, READ_BOUND, CHECK_OUTPUT)
             .map_err(|unrun| unrun.why)?;
+        // Exit 2 is an answer whether or not its reason came with it.
+        let said = match (exit, said.as_str(), complaint.as_str()) {
+            (2, "", "") => "`cb check-stop` exited 2 and gave no reason".to_string(),
+            (2, "", why) => why.to_string(),
+            _ => said,
+        };
         if !matches!(exit, 0 | 2 | 3) || said.is_empty() {
             return Err(format!("`cb check-stop` exited {exit}: {complaint}"));
         }

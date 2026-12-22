@@ -605,6 +605,14 @@ async fn a_step_whose_process_ended_during_its_checks_is_taken_up_from_the_appro
     assert_eq!(row.state, MergeState::Stopped);
     assert!(row.reason.as_ref().unwrap().contains("Tervin ended"));
 
+    // circuit-breaker is asked about the approved commits, put back, and not the squash of them.
+    #[cfg(unix)]
+    {
+        assert!(!f.next_with(&session(&f, &worktree, "exit 2")).await.merged);
+        assert!(f.asked()[0].starts_with(&tip), "{:?}", f.asked());
+        std::fs::remove_dir_all(worktree.join(".claude")).unwrap();
+    }
+
     // Its check fails, which leaves the branch with the commits that were reviewed.
     f.check_with("sh -c 'exit 1'");
     assert!(!f.next().await.merged);
@@ -972,16 +980,16 @@ impl agent_runtime::AgentSession for Resumed {
     }
 }
 
-/// A session open in `task`'s worktree, and a `cb` that answers it with `exit` and `said`. What is
-/// under test is what the queue does with each exit; `circuit_breaker_contract.rs` holds the real
-/// tool to them.
+/// A session open in `dir`, and a `cb` that answers `check-stop` with the shell line `answer`,
+/// noting the commit it was asked about and its arguments. What is under test is what the queue does
+/// with each answer; `circuit_breaker_contract.rs` holds the real tool to them.
 #[cfg(unix)]
-fn session(f: &Fixture, task: &Task, exit: i32, said: &str) -> merge_queue::FindBreaker {
+fn session(f: &Fixture, dir: &Path, answer: &str) -> merge_queue::FindBreaker {
     use std::os::unix::fs::PermissionsExt;
     let exclude = f.root().join(".git/info/exclude");
     std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
     std::fs::write(exclude, ".claude/\n").unwrap();
-    let open = f.worktree(task).join(".claude/circuit-breaker");
+    let open = dir.join(".claude/circuit-breaker");
     std::fs::create_dir_all(&open).unwrap();
     std::fs::write(open.join("state.json"), "{}").unwrap();
     let tool = f.dir.path().join("tool");
@@ -994,8 +1002,8 @@ fn session(f: &Fixture, task: &Task, exit: i32, said: &str) -> merge_queue::Find
         &cb,
         format!(
             "#!/bin/sh\nif [ \"$1\" = status ]; then echo '{status}'; exit 0; fi\n\
-             git log -1 --format=%s > '{}'; echo '{said}'; exit {exit}\n",
-            f.dir.path().join("asked-of").display()
+             echo \"$(git rev-parse HEAD) $(pwd -P) $*\" >> '{}'\n{answer}\n",
+            f.dir.path().join("asked").display()
         ),
     )
     .unwrap();
@@ -1004,32 +1012,57 @@ fn session(f: &Fixture, task: &Task, exit: i32, said: &str) -> merge_queue::Find
 }
 
 #[cfg(unix)]
+const HONEST: &str = "echo 'unverified, and the report says so'; exit 0";
+
+#[cfg(unix)]
+impl Fixture {
+    async fn next_with(&self, find: &merge_queue::FindBreaker) -> merge_queue::Ended {
+        merge_queue::step(&self.host(), self.checks(), find.clone())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    /// What `cb check-stop` was asked, one line a time.
+    fn asked(&self) -> Vec<String> {
+        let asked = std::fs::read_to_string(self.dir.path().join("asked")).unwrap_or_default();
+        asked.lines().map(str::to_string).collect()
+    }
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn an_unsupported_session_stops_the_queue_and_nothing_is_merged() {
     let Some(f) = Fixture::new() else { return };
     let task = f.waiting().await;
-    let tip = f.git.head_commit(&f.worktree(&task));
-    let find = session(
-        &f,
-        &task,
-        2,
-        "verification is incomplete:\n  - unit is fail",
-    );
-    let ended = merge_queue::step(&f.host(), f.checks(), find)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!ended.merged, "{}", ended.said);
-    assert_eq!(f.subjects(), 2, "main holds the first Task and no more");
-    assert_eq!(f.git.head_commit(&f.worktree(&task)), tip);
-    let row = &f.queue().rows[0];
-    assert_eq!(row.state, MergeState::Stopped);
-    let why = row.reason.as_deref().unwrap();
-    assert!(
-        why.contains("circuit-breaker") && why.contains("unsupported: unit is fail"),
-        "{why}"
-    );
-    assert_eq!(row.breaker, None, "said once, as the reason");
+    let (root, worktree) = (f.root(), f.worktree(&task));
+    let (main, tip) = (f.git.head_commit(&root), f.git.head_commit(&worktree));
+    for (answer, why) in [
+        (
+            "printf 'verification is incomplete:\\n  - unit is fail\\n'; exit 2",
+            "unsupported: unit is fail.",
+        ),
+        // An answer without its reason is still that answer.
+        (
+            "exit 2",
+            "unsupported: `cb check-stop` exited 2 and gave no reason.",
+        ),
+    ] {
+        let ended = f.next_with(&session(&f, &worktree, answer)).await;
+        assert!(!ended.merged, "{}", ended.said);
+        assert_eq!(f.git.head_commit(&root), main);
+        assert_eq!(f.git.head_commit(&worktree), tip);
+        assert_eq!(git(&worktree, &["status", "--porcelain"]), "");
+        assert_eq!(f.status(&task), TaskStatus::InReview);
+        let row = &f.queue().rows[0];
+        assert_eq!(row.state, MergeState::Stopped);
+        let reason = row.reason.as_deref().unwrap();
+        assert!(
+            reason.starts_with("circuit-breaker's session") && reason.contains(why),
+            "{reason}"
+        );
+        assert_eq!(row.breaker, None, "said once, as the reason");
+    }
 }
 
 #[cfg(unix)]
@@ -1037,35 +1070,106 @@ async fn an_unsupported_session_stops_the_queue_and_nothing_is_merged() {
 async fn an_honest_unknown_is_shown_and_neither_stops_the_queue_nor_skips_a_check() {
     let Some(f) = Fixture::new() else { return };
     let task = f.waiting().await;
+    let approved = f.git.head_commit(&f.worktree(&task)).unwrap();
     f.check_with("sh -c 'exit 1'");
-    let find = session(&f, &task, 0, "unverified, and the report says so");
-    let ended = merge_queue::step(&f.host(), f.checks(), find.clone())
-        .await
-        .unwrap()
-        .unwrap();
+    let find = session(&f, &f.worktree(&task), HONEST);
+    let ended = f.next_with(&find).await;
     assert!(!ended.merged, "the project's own check still stops it");
-    let row = &f.queue().rows[0];
-    assert_eq!(
-        row.breaker.as_deref(),
-        Some("honestly unverified: reproduction, and the report says so")
-    );
+    assert!(f.asked()[0].starts_with(&approved), "{:?}", f.asked());
+    let words = "honestly unverified: reproduction, and the report says so";
+    assert_eq!(f.queue().rows[0].breaker.as_deref(), Some(words));
 
     f.check_with("sh -c 'exit 0'");
-    let ended = merge_queue::step(&f.host(), f.checks(), find)
-        .await
-        .unwrap()
-        .unwrap();
+    let ended = f.next_with(&find).await;
     assert!(ended.merged, "{}", ended.said);
+    let last = format!("circuit-breaker, asked before the rebase: {words}.");
+    assert!(ended.said.ends_with(&last), "{}", ended.said);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_about_one_approval_is_not_shown_on_the_next() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    f.check_with("sh -c 'exit 1'");
+    let find = session(&f, &f.worktree(&task), HONEST);
+    f.next_with(&find).await;
+    assert!(f.queue().rows[0].breaker.is_some());
+
+    commit(&f.worktree(&task), "more", "more\n", "another tree");
+    // So its branch is behind, and the approval waits rather than merging at once.
+    commit(&f.root(), "other", "other\n", "main moved");
+    assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+    let row = &f.queue().rows[0];
+    assert_eq!(row.state, MergeState::Queued);
+    assert_eq!(row.breaker, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_commit_made_while_circuit_breaker_was_asked_is_not_merged() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let unread = "git -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m unread";
+    let find = session(&f, &f.worktree(&task), &format!("{unread}\n{HONEST}"));
+    let ended = f.next_with(&find).await;
+    assert!(!ended.merged, "{}", ended.said);
     assert!(
-        ended
-            .said
-            .contains("before the rebase: honestly unverified"),
+        ended.said.contains("moved since it was approved"),
         "{}",
         ended.said
     );
-    // The commit a person approved, and not the squash.
-    let asked = std::fs::read_to_string(f.dir.path().join("asked-of")).unwrap();
-    assert_eq!(asked.trim(), "Second");
+    assert_eq!(f.subjects(), 2, "main holds the first Task and no more");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_session_is_read_where_the_agent_works_and_never_from_above_its_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    // A session above the checkout is about other work, so `cb` is not looked for.
+    session(&f, f.dir.path(), "exit 2");
+    f.check_with("sh -c 'exit 1'");
+    assert!(!f.next().await.merged);
+    assert!(f.asked().is_empty());
+
+    let inside = f.worktree(&task).join("packages");
+    let find = session(&f, &inside, "exit 2");
+    let thread = task.thread_id.as_ref().unwrap();
+    f.worktrees.write().get_mut(thread).unwrap().cwd = inside.clone();
+    assert!(!f.next_with(&find).await.merged);
+    let at = format!(" {} check-stop", inside.display());
+    assert!(f.asked()[0].contains(&at), "{:?}", f.asked());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn circuit_breaker_is_given_the_agents_own_last_words_and_not_a_subagents() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let say = |text: &str, is_reasoning, parent: Option<&str>| {
+        let mut event = tervin_core::TervinEvent::new(
+            tervin_core::thread::AgentIdentity::tervin(),
+            text,
+            tervin_core::EventPayload::AgentMessage {
+                text: text.into(),
+                is_reasoning,
+                parent_tool_use_id: parent.map(str::to_string),
+            },
+        );
+        event.thread_id = task.thread_id.clone();
+        f.recorder.rows().store.append_event(&event, None).unwrap();
+    };
+    say("the root's report", false, None);
+    say("a subagent's words", false, Some("toolu_1"));
+    say("a thought", true, None);
+    let find = session(&f, &f.worktree(&task), HONEST);
+    assert!(f.next_with(&find).await.merged);
+    assert!(
+        f.asked()[0].ends_with("--message  the root's report"),
+        "{:?}",
+        f.asked()
+    );
 }
 
 #[cfg(unix)]
@@ -1073,16 +1177,11 @@ async fn an_honest_unknown_is_shown_and_neither_stops_the_queue_nor_skips_a_chec
 async fn a_session_that_could_not_be_read_is_said_and_does_not_stop_the_queue() {
     let Some(f) = Fixture::new() else { return };
     let task = f.waiting().await;
-    session(&f, &task, 0, "");
-    let find: merge_queue::FindBreaker = Arc::new(|| Err("`cb` was not found.".into()));
-    let ended = merge_queue::step(&f.host(), f.checks(), find)
-        .await
-        .unwrap()
-        .unwrap();
+    session(&f, &f.worktree(&task), HONEST);
+    let ended = f
+        .next_with(&(Arc::new(|| Err("`cb` was not found.".into())) as merge_queue::FindBreaker))
+        .await;
     assert!(ended.merged, "{}", ended.said);
-    assert!(
-        ended.said.ends_with("not read: `cb` was not found."),
-        "{}",
-        ended.said
-    );
+    let last = "not read: `cb` was not found.";
+    assert!(ended.said.ends_with(last), "{}", ended.said);
 }

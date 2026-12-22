@@ -1641,12 +1641,16 @@ and the note of it asks for the approval again. An approval of a stopped, up to 
 without the checks: that is a person's own answer, and Review says so beside it.
 
 **A circuit-breaker session in the Task's worktree is asked first** (spec 022 T031). `cb check-stop` is
-read of the tree that was approved, before the rebase: after one, every verification in the session
-would be of another tree. Only its exit 2, `unsupported`, stops the step, before git is written
-(`an_unsupported_session_stops_the_queue_and_nothing_is_merged`). An honest unknown, or a session that
+read of the branch as the step found it, before the rebase: after one, every verification in the
+session would be of another tree. It is read without `AppState::verdicts`, and the approval is asked
+again after it (`a_commit_made_while_circuit_breaker_was_asked_is_not_merged`). Only its exit 2,
+`unsupported`, stops the step, before the rebase and the squash
+(`an_unsupported_session_stops_the_queue_and_nothing_is_merged`); all a stopped step has done to the
+branch is put back the commits an interrupted one had squashed. An honest unknown, or a session that
 could not be read, is said on the row and in the sentence a merge ends with, and is never drawn as
-verified. No answer of `cb` skips a check. The branch a person settled a conflict on is a new tree, so
-its session has to be verified again or ended.
+verified. No answer of `cb` skips a check. A step that rebased and then stopped, or a conflict a person
+settled, leaves a new tree, whose session `cb` can call unverified until it is verified again or ended;
+an approval that merges without the queue, above, does not ask `cb` at all.
 
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 

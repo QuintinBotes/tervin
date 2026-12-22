@@ -216,7 +216,7 @@ pub fn thread_branch_name(label: &str) -> String {
 /// and git clears when it moves into another repository; `GIT_NAMESPACE` is added because
 /// it narrows which refs every command sees. A `-c` handed down from a parent `git`
 /// (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`) is on git's list for the same reason.
-const REPOSITORY_VARIABLES: [&str; 16] = [
+pub const REPOSITORY_VARIABLES: [&str; 16] = [
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_CONFIG",
     "GIT_CONFIG_PARAMETERS",

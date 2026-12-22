@@ -53,9 +53,34 @@ host, so neither is added.
 
 ## Tests
 
-- `an_unsupported_session_stops_the_queue_and_nothing_is_merged`,
-  `an_honest_unknown_is_shown_and_does_not_stop_the_queue`,
-  `a_session_cb_could_not_read_is_said_and_does_not_stop_the_queue` in
-  `crates/tervin-app/tests/merge_queue.rs`, a stand-in `cb` run as a process.
+- `crates/tervin-app/tests/merge_queue.rs`, a stand-in `cb` run as a process:
+  `an_unsupported_session_stops_the_queue_and_nothing_is_merged`,
+  `an_honest_unknown_is_shown_and_neither_stops_the_queue_nor_skips_a_check`,
+  `an_answer_about_one_approval_is_not_shown_on_the_next`,
+  `a_commit_made_while_circuit_breaker_was_asked_is_not_merged`,
+  `a_session_is_read_where_the_agent_works_and_never_from_above_its_checkout`,
+  `circuit_breaker_is_given_the_agents_own_last_words_and_not_a_subagents`,
+  `a_session_that_could_not_be_read_is_said_and_does_not_stop_the_queue`.
 - `a_cb_refusals_run_names_the_audit_row_that_says_who_refused` in `state.rs`, over the real `cb`.
+- `a_refusal_whose_reason_cannot_be_read_is_still_a_row_and_gives_none` in `ledger.rs`.
 - `a_cb_refusal_row_names_circuit_breaker_and_its_state` in `ui/src/surfaces/ledger/`.
+
+## After the review
+
+`review-round1.md` was NO-GO on what this plan first built. What was done for each finding:
+
+1. **Fixed.** `cb` is asked between two checks of the approval, and the rebase is refused where the
+   branch is not at the commit the approval is of. The older, shorter race is closed with it.
+2. **Fixed.** An answer is kept with the time its step started and drawn on that step's row only.
+3. **Fixed.** Exit 2 with nothing on stdout is still `unsupported`, with stderr or a plain sentence.
+4. **Fixed.** The session is read where the agent was started, as Review reads it, and never from above
+   the Task's checkout. Git's repository variables are taken out of `cb`'s environment.
+5. **Kept, and written down.** Putting back what an interrupted step squashed restores the commits the
+   approval is of, which is the tree `cb` has to be asked about. The interrupted case is now tested.
+6. **Fixed.** `cb` runs without the verdict lock.
+7. **Fixed.** `Store::newest_report` skips reasoning and a subagent's words, and so does `lastMessage`,
+   which Review's reading and an Agents row share.
+8. **Fixed.** A reason that is not text is skipped, and an audit log that cannot be read is logged and
+   costs the page its reasons, not its rows.
+9. **Fixed**, except the retry after a raised limit, which has no test of its own here.
+10. **Fixed** in both documents and above.

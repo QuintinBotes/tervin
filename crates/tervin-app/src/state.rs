@@ -6573,31 +6573,49 @@ mod tests {
         let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
             return;
         };
-        let input = serde_json::json!({ "file_path": repo.join("a.txt") });
-        denied_because(claude_asks(&arbiter, &repo, "Edit", input.clone()).await);
-        let (heard, delivered) = tokio::sync::oneshot::channel();
+        let input = |command: &str| serde_json::json!({ "command": command });
+        denied_because(claude_asks(&arbiter, &repo, "Bash", input("touch one")).await);
+        // Two at once, whose deliveries are reported in the other order.
         let (thread, cwd) = (ThreadId::new(), repo.display().to_string());
-        let asked = ArbiterRequest {
-            runtime_id: "claude-code",
-            cwd: &cwd,
-            wait: Some(Duration::from_secs(4)),
-            ..ask(&thread, "Edit", &input)
-        };
-        denied_because(arbiter.decide_reporting(asked, delivered).await);
-        heard.send(Delivery::Stopped).unwrap();
+        let mut heard = Vec::new();
+        for command in ["cb end", "touch three"] {
+            let (report, delivered) = tokio::sync::oneshot::channel();
+            let input = input(command);
+            let asked = ArbiterRequest {
+                runtime_id: "claude-code",
+                cwd: &cwd,
+                wait: Some(Duration::from_secs(4)),
+                ..ask(&thread, "Bash", &input)
+            };
+            denied_because(arbiter.decide_reporting(asked, delivered).await);
+            heard.push(report);
+        }
+        for report in heard.into_iter().rev() {
+            report.send(Delivery::Stopped).unwrap();
+        }
         assert!(arbiter.recorder.settle(Duration::from_secs(10)));
 
         let store = &arbiter.recorder.rows().store;
+        let audit = store.recent_audit(20).unwrap();
         let rows = crate::ledger::recent(store, 10).unwrap();
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 3);
         for row in rows {
             let refusal = row.refusal.expect("the refusal says who and why");
             assert_eq!(refusal.by, "circuit-breaker");
-            assert!(refusal.detail.contains("OBSERVE"), "{refusal:?}");
+            let of = audit
+                .iter()
+                .find(|had| row.run.run.id.as_str().contains(&had.id))
+                .expect("its id is an audit row's");
+            assert_eq!(of.action, row.run.run.intent);
+            assert_eq!(of.detail.as_deref(), Some(refusal.detail.as_str()));
+            assert_eq!(
+                refusal.detail.contains("OBSERVE"),
+                !of.action.contains("cb end")
+            );
         }
         assert!(matches!(
             store.verify_ledger().unwrap(),
-            block_engine::run::Verification::Intact { checked: 2, .. }
+            block_engine::run::Verification::Intact { checked: 3, .. }
         ));
     }
 
