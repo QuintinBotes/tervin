@@ -1087,8 +1087,9 @@ Each row cites the vendor page it was read from, on 2026-11-19 (`agent_runtime::
 `specs/038-agent-skills/research.md`). A host with no row, Muse and the generic agents among them,
 is said to be one Tervin has not confirmed, and no skill is claimed for it. Found in a directory a
 host reads is not loaded: the `skills` capability is Partial for that reason. A Thread's Skills
-line, read on a press, marks a skill Claude Code's own session report named as reported by the
-host, by name only, since the report names no folder.
+line, read on a press, marks a skill the host itself named as reported by the host, by name only:
+Claude Code in its session report, and Codex when asked for the skills it finds for the Thread's
+directory, plugin and bundled ones included. A skill turned off in Codex is not marked.
 
 **A Role names skills** (Settings → Advanced → Roles), from your own directories only. At launch
 each name is written into the prompt, as one `Skills:` line, only when one of your own skills of

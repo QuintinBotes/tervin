@@ -53,7 +53,7 @@ Tervin runs, copies, links and sends nothing from a skill folder.
 - **Reports**: Claude Code's `init` event names the skills it found (observed on 2.1.328, with the
   project skill in `.claude/skills` and not the one in `.agents/skills`); Codex's app-server answers
   `skills/list` (observed on 0.169.0, reading `.agents/skills` and not `.claude/skills`). Tervin
-  reads neither yet (T014, T035).
+  reads both since T014 and T035.
 - **One prompt naming a skill made Claude Code load it**, once, on `haiku`. Not observed for any
   launch Tervin composes.
 

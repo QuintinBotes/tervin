@@ -507,6 +507,7 @@ impl CodexNormalizer {
             | "account/updated"
             | "account/rateLimits/updated"
             | "remoteControl/status/changed"
+            | "skills/changed"
             | "mcpServer/startupStatus/updated" => Vec::new(),
             "warning" => {
                 let message = params
