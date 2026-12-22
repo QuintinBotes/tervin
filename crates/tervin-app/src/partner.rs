@@ -869,10 +869,15 @@ fn prepare(
         .map(PathBuf::from)
         .filter(|tree| !implement && tree.is_dir())
         .unwrap_or_else(|| host.root.clone());
+    let asking = match implement {
+        true => crate::work::feature_questions_open(&host.board, &task)?,
+        false => None,
+    };
     let branch = implement.then(|| format!("partner/{}/{slug}", draft.agent.name()));
     let mut refusal = task.branch.filter(|_| implement).map(|name| format!(
         "This Task already has branch {name}. A partner run cuts its own branch from HEAD; hand off before launching, or file a new Task."
-    ));
+    ))
+    .or(asking);
     let argv = match &host.stack {
         Ok(stack) => draft.argv(stack, &slug)?,
         Err(_) => Vec::new(),

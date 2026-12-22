@@ -41,7 +41,7 @@ import { t } from "@/lib/strings";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import { IssuesSheet } from "./IssuesSheet";
-import { SPEC_STATUS_WORD, TRACE_EMPTY, traceLine, type ProposedPlan, type SpecsView } from "./useSpecs";
+import { SPEC_STATUS_WORD, TRACE_EMPTY, traceLine, unsavedAnswer, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 function Campaign({ specs }: { specs: SpecsView }) {
   const { status, selected, choose, plan, problem, written, filed, write, file } = specs.campaign;
@@ -314,12 +314,6 @@ function SpecRow({
   );
 }
 
-/**
- * The selected spec-kit feature: its questions and its file, to read.
- *
- * Nothing here edits, approves or answers, because the file is spec-kit's and Tervin writes
- * nothing under `specs/`.
- */
 /** Spec 023: each hop drawn only where a link exists, the tag the last hop's state. */
 function TracePanel({ trace }: { trace: api.TraceRow[] }) {
   return (
@@ -344,7 +338,14 @@ function TracePanel({ trace }: { trace: api.TraceRow[] }) {
   );
 }
 
+/**
+ * The selected spec-kit feature: its questions, to answer, and its file, to read.
+ *
+ * Nothing here edits or approves the file, which is spec-kit's. An answer is held here and its
+ * question stays open until Save has written it into `spec.md`'s Clarifications (spec 032 US2).
+ */
 function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
+  const unsaved = detail.questions.filter(unsavedAnswer).length;
   return (
     <div data-testid="feature-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
       {detail.findings.map((finding) => (
@@ -356,15 +357,35 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
         <div className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>questions</div>
           {detail.questions.map((question) => (
-            <div key={question.id} className={`flex min-w-0 flex-col gap-1 ${LINE_INSET}`}>
-              <span className="max-w-[76ch] select-text [text-wrap:pretty]">{question.text}</span>
-              <span className={`max-w-[76ch] select-text ${NOTE}`}>
-                {question.resolution === null
-                  ? "Open. /speckit-clarify answers it in the file."
-                  : `Resolved: ${question.resolution}`}
-              </span>
-            </div>
+            <Question
+              key={question.id}
+              question={question}
+              doubled={false}
+              busy={specs.busy}
+              onResolve={(answer) => specs.resolve(question, answer)}
+            />
           ))}
+          {unsaved > 0 && (
+            <div className={`flex min-w-0 flex-wrap items-center gap-2 ${LINE_INSET}`}>
+              <Button
+                data-testid="feature-save-answers"
+                disabled={specs.busy}
+                onClick={() => specs.saveAnswers()}
+                title="Adds each answer under Clarifications in spec.md, and changes nothing else in it."
+              >
+                {unsaved === 1 ? "Save 1 answer to spec.md" : `Save ${unsaved} answers to spec.md`}
+              </Button>
+            </div>
+          )}
+          {specs.refusal !== null && (
+            <span
+              data-testid="feature-save-refusal"
+              role="alert"
+              className={`max-w-[76ch] text-xs [text-wrap:pretty] ${LINE_INSET}`}
+            >
+              {specs.refusal}
+            </span>
+          )}
         </div>
       )}
       {/* Spec 023 T014: FR lines are the requirements; a feature with none draws no panel. */}
@@ -715,7 +736,13 @@ function Question({
       className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}
     >
       <span className="max-w-[76ch] select-text [text-wrap:pretty]">{question.text}</span>
-      {question.decision ? (
+      {unsavedAnswer(question) && question.decision ? (
+        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
+          Answered here at {clock(question.decision.decided_at)}: {question.decision.answer}. Still
+          open; Save writes it into spec.md&apos;s Clarifications.
+        </span>
+      ) : question.decision &&
+        (question.source !== "speckit-marker" || question.decision.written_to_file) ? (
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
           Decided here at {clock(question.decision.decided_at)}: {question.decision.answer}
         </span>
@@ -742,7 +769,10 @@ function Question({
             disabledReason={
               answer.trim() === ""
                 ? "A resolution cannot be blank. Leave the question open rather than answering it with nothing."
-                : null
+                : // Two writes at once can answer out of order, and the older reading would be drawn.
+                  busy
+                  ? "Something else on this Spec is still running."
+                  : null
             }
             onClick={() => onResolve(answer)}
             title={

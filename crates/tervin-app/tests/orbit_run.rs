@@ -544,6 +544,37 @@ async fn the_codex_sentence_follows_data_policy_eligible_as_read_and_the_file_is
 }
 
 #[tokio::test]
+async fn a_task_whose_feature_has_an_open_question_is_not_run() {
+    let Some(mut f) = Fixture::new() else { return };
+    let feature = f.root().join("specs/001-x");
+    std::fs::create_dir_all(&feature).unwrap();
+    std::fs::write(
+        feature.join("spec.md"),
+        "# Feature Specification: X\n\n[NEEDS CLARIFICATION: which cache?]\n",
+    )
+    .unwrap();
+    std::fs::write(feature.join("tasks.md"), "- [ ] T001 Cache it\n").unwrap();
+    let key = f.root().display().to_string();
+    tervin_app::speckit::import(&f.host.board, f.root(), &key, "001-x").unwrap();
+    f.task = f.host.board.speckit_tasks(&key).unwrap()[0].task_id.clone();
+    let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
+        .await
+        .unwrap();
+    let shown = Shown {
+        mode: "supervised".into(),
+        digest: sheet.digest,
+        detach: false,
+        line: sheet.line,
+        goal: sheet.goal,
+    };
+    let refused = orbit::launch(&f.host, &f.task, &shown).await.unwrap_err();
+    assert_eq!(refused.code, "launch_unmet");
+    assert!(refused.message.starts_with("1 open question on 001-x."));
+    assert!(!f.verbs().iter().any(|v| v == "run"), "{:?}", f.verbs());
+    assert_eq!(f.status(), TaskStatus::ReadyForAgent);
+}
+
+#[tokio::test]
 async fn a_config_changed_after_the_sheet_refuses_the_spawn() {
     let Some(f) = Fixture::new() else { return };
     let sheet = orbit::preview(&f.host, &f.task, "supervised", false)
