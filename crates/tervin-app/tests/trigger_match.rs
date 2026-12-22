@@ -405,7 +405,13 @@ fn a_trigger_read_from_other_files_than_the_approved_ones_is_withheld_and_then_r
     past_the_remembered_answer();
     let consent = state.match_answer(&read).0;
     assert!(
-        matches!(consent, TriggerConsent::Stale { .. }),
+        matches!(
+            consent,
+            TriggerConsent::Stale {
+                was_approved: true,
+                ..
+            }
+        ),
         "{consent:?}"
     );
     // Nobody has approved it yet, so nothing is loaded.
@@ -434,6 +440,32 @@ fn a_trigger_read_from_other_files_than_the_approved_ones_is_withheld_and_then_r
     assert!(state.match_refusal(waiting, MatchAct::Run).is_some());
     let now = match_now(&state);
     assert_eq!(state.match_refusal(now, MatchAct::Run), None);
+}
+
+/// A pull, and the project opened again before anybody read it: the set in force was never the
+/// approved one, so it may not hold a pane against the user's own triggers.
+#[test]
+fn a_changed_file_loaded_before_it_is_approved_was_never_the_approved_one() {
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = project(home.path(), "a", "echo old");
+    open_and_enable(&state, &a);
+    project(home.path(), "a", "echo pulled");
+    state.reload_project_triggers();
+    std::thread::sleep(tervin_app::state::PROJECT_CONSENT_TTL * 11 / 10);
+    assert_eq!(in_force(&state), ["echo pulled"]);
+    let read = state.triggers().compiled.project.clone().expect("a read");
+    let consent = state.match_answer(&read).0;
+    assert!(
+        matches!(
+            consent,
+            TriggerConsent::Stale {
+                was_approved: false,
+                ..
+            }
+        ),
+        "{consent:?}"
+    );
 }
 
 #[test]

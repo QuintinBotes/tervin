@@ -9653,4 +9653,32 @@ mod annotation_tests {
             .unwrap();
         assert_eq!(store.annotations_for(&id).unwrap().len(), 1);
     }
+
+    /// A file from before the table opens with its answer standing, and an older Tervin's grant,
+    /// which is a plain update of the row, moves the revision (#493).
+    #[test]
+    fn an_answer_from_before_the_revision_stands_and_a_plain_update_moves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let key = "workspace_dir.consent:/p";
+        let store = Store::open(&path).unwrap();
+        store.kv_set(key, "old answer").unwrap();
+        drop(store);
+        let old = rusqlite::Connection::open(&path).unwrap();
+        old.execute_batch(
+            "DROP TRIGGER consent_moves_on_insert; DROP TRIGGER consent_moves_on_update;
+             DROP TRIGGER consent_moves_on_delete; DROP TABLE consent_revisions;",
+        )
+        .unwrap();
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.consent_read(key).unwrap(),
+            (Some("old answer".to_string()), 0)
+        );
+        old.execute("UPDATE kv SET value = 'older grant' WHERE key = ?1", [key])
+            .unwrap();
+        assert_eq!(store.consent_read(key).unwrap().1, 1);
+        assert!(!store.consent_grant(key, 0, "late grant").unwrap());
+    }
 }

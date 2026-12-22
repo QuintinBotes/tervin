@@ -1034,8 +1034,9 @@ answer covers both that and the files on disk. Files approved in another window 
 set nobody approved, which is `TriggerConsent::OtherFiles` and is said as that; the thread that
 follows the stored triggers then loads the approved files, within a few seconds (#444). A match
 withheld because its trigger is not the one approved keeps its pane until its Block finishes, as its
-command would have, so no other trigger's runs in its place. One from a directory nobody approved
-keeps nothing, so a clone cannot stop the reader's own triggers.
+command would have, so no other trigger's runs in its place. One from a directory nobody approved,
+or from changed files that were never the approved ones, keeps nothing, so neither a clone nor a
+pull can stop the reader's own triggers.
 
 ### A capture waits for the Block it will be written on
 
@@ -2281,7 +2282,8 @@ carries the revision read in the same statement as its answer, and a grant is wr
 is still the current one, so an answer given or taken back in another window or another Tervin since
 is the later one, and the grant is refused, also where both happened and nothing is stored again
 (#493). A withdrawal compares nothing and always moves it, so it is never refused as stale. An
-older Tervin on the same database moves the revision and does not check it. An answer
+older Tervin on the same database moves the revision where an answer was stored, and does not check
+it. An answer
 names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.

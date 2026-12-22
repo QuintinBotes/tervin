@@ -5198,6 +5198,9 @@ export interface TriggerWithheld {
   run: number;
   /** How many `start_thread` actions were held back. */
   startThread: number;
+  /** Whether the pane is kept for this match until its Block finishes. False for a file nobody
+   * ever approved, which must not stop the user's own triggers. */
+  keepsPane: boolean;
 }
 
 /** One `start_thread` action, as `trigger://fired` carries it. */

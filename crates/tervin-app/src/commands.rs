@@ -1830,7 +1830,17 @@ fn withheld_payload(
     if run == 0 && threads == 0 {
         return None;
     }
-    Some(serde_json::json!({ "reason": reason, "run": run, "startThread": threads }))
+    // Whether the pane stays held for this match's command (#444). Only a set somebody approved
+    // may hold one: a pull that nobody has read must not stop the user's own triggers.
+    let keeps_pane = run > 0
+        && match consent {
+            crate::state::TriggerConsent::Stale { was_approved, .. } => *was_approved,
+            crate::state::TriggerConsent::OtherFiles { .. } => true,
+            _ => false,
+        };
+    Some(serde_json::json!({
+        "reason": reason, "run": run, "startThread": threads, "keepsPane": keeps_pane,
+    }))
 }
 
 /// Build the event one match produces.
@@ -18693,7 +18703,7 @@ mod tests {
                 assert_eq!(payload["run"], serde_json::json!([]));
                 assert_eq!(
                     payload["withheld"],
-                    serde_json::json!({ "reason": "unasked", "run": 1, "startThread": 0 })
+                    serde_json::json!({ "reason": "unasked", "run": 1, "startThread": 0, "keepsPane": false })
                 );
                 // And the match itself still happened and is still said. Withholding the
                 // command is not withholding the fact that output matched, which is the
@@ -18722,14 +18732,19 @@ mod tests {
                 // once and is watching a trigger they enabled stop working.
                 let trigger =
                     from_the_project("Rust error", r"^error\[E\d+\]", "run = \"cargo check\"\n");
-                let payload = fire(
-                    &trigger,
-                    TriggerConsent::Stale {
-                        at: "2026-08-01T09:00:00Z".to_string(),
-                    },
-                );
-                assert_eq!(payload["run"], serde_json::json!([]));
-                assert_eq!(payload["withheld"]["reason"], "stale");
+                for was_approved in [true, false] {
+                    let payload = fire(
+                        &trigger,
+                        TriggerConsent::Stale {
+                            at: "2026-08-01T09:00:00Z".to_string(),
+                            was_approved,
+                        },
+                    );
+                    assert_eq!(payload["run"], serde_json::json!([]));
+                    assert_eq!(payload["withheld"]["reason"], "stale");
+                    // The pane is held only for a command somebody approved once.
+                    assert_eq!(payload["withheld"]["keepsPane"], was_approved);
+                }
             }
 
             #[test]
@@ -18746,7 +18761,7 @@ mod tests {
                 assert_eq!(payload["startThread"], serde_json::json!([]));
                 assert_eq!(
                     payload["withheld"],
-                    serde_json::json!({ "reason": "unasked", "run": 0, "startThread": 1 })
+                    serde_json::json!({ "reason": "unasked", "run": 0, "startThread": 1, "keepsPane": false })
                 );
             }
 
@@ -22933,7 +22948,7 @@ mod tests {
     fn a_policy_file_is_listed_with_its_rule_count_or_its_problem() {
         let project = testbed();
         let store = block_engine::Store::open_in_memory().expect("an in-memory store");
-        let view = || workspace_view(&store, project.path(), &no_triggers());
+        let view = || workspace_view(&store, project.path(), &no_triggers()).unwrap();
         let before = view();
         assert_eq!(before.policy, None);
 

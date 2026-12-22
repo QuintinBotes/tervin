@@ -776,7 +776,7 @@ describe("a match the host withheld because the project is not enabled", () => {
         triggerId: "project:triggers.toml#0",
         triggerName: "Rust error",
         run: [],
-        withheld: { reason: "unasked", run: 1, startThread: 0 },
+        withheld: { reason: "unasked", run: 1, startThread: 0, keepsPane: false },
       }),
       ports(),
     );
@@ -800,7 +800,7 @@ describe("a match the host withheld because the project is not enabled", () => {
       fired({
         triggerId: "project:triggers.toml#0",
         run: [],
-        withheld: { reason: "stale", run: 0, startThread: 1 },
+        withheld: { reason: "stale", run: 0, startThread: 1, keepsPane: false },
       }),
       ports(),
     );
@@ -820,7 +820,7 @@ describe("a match the host withheld because the project is not enabled", () => {
       fired({
         triggerId: "project:triggers.toml#0",
         run: [],
-        withheld: { reason, run: 1, startThread: 0 },
+        withheld: { reason, run: 1, startThread: 0, keepsPane: reason !== "unasked" },
         ...over,
       }),
       ports(),
@@ -880,8 +880,33 @@ describe("a match the host withheld because the project is not enabled", () => {
     expect(writes).toEqual(["echo mine\r"]);
   });
 
+  it("a_changed_file_nobody_approved_stops_no_other_trigger", async () => {
+    withheldRun("stale", { withheld: { reason: "stale", run: 1, startThread: 0, keepsPane: false } });
+    expect(notices()[0]).not.toContain("No other trigger");
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
+  it("a_kept_pane_is_said_for_each_block_and_holds_no_match_of_another", () => {
+    // What is said, not what the rail draws: it does not repeat a line still on it.
+    const said: string[] = [];
+    const mine = (blockId: string) =>
+      runTriggerCommands(fired({ triggerId: "t_mine", run: ["echo mine"], blockId }), {
+        ...ports(),
+        say: (sentence) => void said.push(sentence),
+      });
+    for (const blockId of ["b_1", "b_2"]) {
+      withheldRun("stale", { blockId });
+      expect(mine(blockId)).toEqual({ kind: "held", reason: "pane_kept" });
+      mine(blockId);
+    }
+    expect(said.filter((n) => n.includes("that pane is kept"))).toHaveLength(2);
+    // Kept for b_2 still: a match in the next Block is not refused for the last one.
+    expect(mine("b_3")).not.toEqual({ kind: "held", reason: "pane_kept" });
+  });
+
   it("a_withheld_thread_keeps_no_pane_because_it_would_have_used_none", async () => {
-    withheldRun("stale", { withheld: { reason: "stale", run: 0, startThread: 1 } });
+    withheldRun("stale", { withheld: { reason: "stale", run: 0, startThread: 1, keepsPane: false } });
     await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
     expect(writes).toEqual(["echo mine\r"]);
   });
@@ -894,7 +919,7 @@ describe("a match the host withheld because the project is not enabled", () => {
         fired({
           triggerId: "project:triggers.toml#0",
           run: [],
-          withheld: { reason: "unasked", run: 1, startThread: 0 },
+          withheld: { reason: "unasked", run: 1, startThread: 0, keepsPane: false },
         }),
         ports(),
       );

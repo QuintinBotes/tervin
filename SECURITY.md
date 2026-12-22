@@ -1048,8 +1048,9 @@ without a restart. A withheld match is emptied rather than flagged: it reaches t
 no command line and no prompt, only a count of what was held back and the reason. The consent has to
 cover the files the matching set was read from as well as the ones on disk, so a trigger loaded from a
 version nobody approved runs nothing; approved in another window, the new files are loaded here within
-a few seconds. While a match is withheld for either reason, no other trigger runs a command in that
-pane in its place until the command it matched in finishes.
+a few seconds. While a match of a trigger you once approved is withheld for either reason, no other trigger runs a
+command in that pane in its place until the command it matched in finishes; one from changed files
+you never approved holds nothing.
 
 **A match waits, so whether it may run is asked once more as it does.** The host numbers what
 matched, and the write or the launch that carries it out hands the number back. It is refused, and

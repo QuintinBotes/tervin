@@ -312,6 +312,8 @@ interface RunState {
    * hold a new thing to say rather than a repeat.
    */
   saidHold: TriggerHold | null;
+  /** The Block a kept pane was last said about. */
+  keptSaidFor: string | null;
 }
 
 /**
@@ -438,6 +440,7 @@ export function runTriggerCommands(
     busy: null,
     quietUntil: 0,
     saidHold: null,
+    keptSaidFor: null,
   };
   runs.set(key, state);
 
@@ -452,7 +455,7 @@ export function runTriggerCommands(
     // Named by trigger and by count, and pointed at the one control that changes it.
     // The command line itself is deliberately not here: the host did not send it, and
     // the place to read it is the panel that lists the file it came from.
-    const { reason, run, startThread } = fired.withheld;
+    const { reason, run, startThread, keepsPane } = fired.withheld;
     // Counted, and no more than counted. Whether a `start_thread` asked to attach the
     // matched command's output is not on this event and is not guessed at here: the
     // panel shows it per action, beside the pattern that fires it.
@@ -467,9 +470,9 @@ export function runTriggerCommands(
       .filter((part): part is string => part !== null)
       .join(" and ");
     const { hold, because, then } = WITHHELD[reason];
-    // Not for a directory nobody enabled: no trigger in it was ever consented to, and a
-    // clone must not be able to stop the user's own.
-    const kept = reason !== "unasked" && run > 0 && keepPane(fired, ports);
+    // Only where the host says this trigger was consented to once: a clone, or a pull nobody
+    // has read, must not be able to stop the user's own.
+    const kept = keepsPane && keepPane(fired, ports);
     sayOnce(
       hold,
       `Trigger “${fired.triggerName}” matched, and it comes from this project's ` +
@@ -525,7 +528,13 @@ export function runTriggerCommands(
     return { kind: "no_pane" };
   }
 
-  if (keptPanes.has(pane.paneId)) {
+  // For this Block only: one that finished can still be held while its record is written.
+  if (fired.blockId !== null && keptPanes.get(pane.paneId) === fired.blockId) {
+    // Once a Block, because this hold can last for days and each one is a command not run.
+    if (state.keptSaidFor !== fired.blockId) {
+      state.keptSaidFor = fired.blockId;
+      state.saidHold = null;
+    }
     sayOnce(
       "pane_kept",
       `Trigger “${fired.triggerName}” matched, and that pane is kept for a trigger of ` +

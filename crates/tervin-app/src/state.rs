@@ -2631,7 +2631,10 @@ impl AppState {
                 Consent::Stale { at } => TriggerConsent::OtherFiles { at },
                 Consent::Unasked => TriggerConsent::Unasked,
             },
-            Consent::Stale { at } => TriggerConsent::Stale { at },
+            Consent::Stale { at } => TriggerConsent::Stale {
+                at,
+                was_approved: open && matches!(self.match_consent(read), Consent::Given { .. }),
+            },
             Consent::Given { .. } | Consent::Unasked => TriggerConsent::Unasked,
         };
         (consent, answers)
@@ -3255,8 +3258,9 @@ pub enum TriggerConsent {
     Unasked,
     /// Given, for the files that are there now and that the set was read from.
     Given { at: String },
-    /// As [`Consent::Stale`].
-    Stale { at: String },
+    /// As [`Consent::Stale`]. `was_approved` is whether the set in force is the one the answer
+    /// covered: a file nobody approved must not hold a pane against the user's own triggers.
+    Stale { at: String, was_approved: bool },
     /// Given for the files that are there now, and the set was read from others (#444).
     OtherFiles { at: String },
 }
