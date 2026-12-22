@@ -1178,11 +1178,11 @@ impl Normalizer {
             .map(String::from);
         let summary = summarise_tool_input(&name, &input, &self.cwd);
 
-        // A plan written to disk is still a plan. `ExitPlanMode` is only in a session's
-        // tool list when the session was *started* in plan mode, so a Thread launched
-        // any other way proposes its plan by writing the runtime's own plans directory
-        // — which is what the agent did in the session this recognition was written
-        // from, three times, while `plan.proposed` stayed at zero.
+        // A plan written to disk is still a plan. `ExitPlanMode` comes from a session in
+        // plan mode, so a Thread launched any other way mostly proposes its plan by writing
+        // the runtime's own plans directory — which is what the agent did in the session
+        // this recognition was written from, three times, while `plan.proposed` stayed at
+        // zero.
         //
         // `Write` only, and never `Edit`. An `Edit` puts `old_string` and `new_string`
         // on the wire and not the file, so the plan is not there to carry; an event

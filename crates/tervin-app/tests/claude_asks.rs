@@ -1,0 +1,340 @@
+//! A call Claude Code wants approved comes to the person, and only they allow it (#201).
+//!
+//! The real adapter over a real pipe, with the application's own arbiter and the one path
+//! every surface answers by. The peer is a stand-in, never the real `claude`: it sends the
+//! `can_use_tool` recorded from 2.1.325 (`tool-deferred.jsonl`, spec 029 R14) and runs the
+//! command only when it is answered `allow`.
+#![cfg(unix)]
+
+mod throwaway_home;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use agent_runtime::claude::ClaudeCodeRuntime;
+use agent_runtime::runtime::{AgentRuntime, LaunchConfig, LaunchedSession};
+use block_engine::run::Gate;
+use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope, Effect, Pattern, PolicyRule};
+use serde_json::{json, Value};
+use tervin_app::commands::resolve_request;
+use tervin_app::state::AppState;
+use tervin_core::{CapabilityLevel, EventPayload, ThreadId};
+
+const LINE: &str = "touch probe-b.txt";
+const RECORDED: &str =
+    include_str!("../../agent-runtime/tests/fixtures/claude-stream/tool-deferred.jsonl");
+
+/// `FAKE_ASK` is the recorded request it sends once prompted. An interrupt is acknowledged and
+/// withdraws the request, as the runtime does. `FAKE_HELPER` leaves a child behind that holds
+/// stdout open after it exits.
+const STAND_IN: &str = r#"import json,os,subprocess,sys
+if '--version' in sys.argv:
+ print('2.1.325 (Claude Code)'); sys.exit()
+json.dump(sys.argv[1:],open('argv','w'))
+def say(message): print(json.dumps(message),flush=True)
+ask=json.loads(os.environ['FAKE_ASK'])
+for line in sys.stdin:
+ with open('heard','a') as f: f.write(line)
+ m=json.loads(line)
+ if m['type']=='user':
+  if os.environ.get('FAKE_HELPER'): subprocess.Popen(['/bin/sleep','20'],stdin=subprocess.DEVNULL)
+  say(ask)
+ elif m['type']=='control_request':
+  say({'type':'control_response','response':{'subtype':'success','request_id':m['request_id'],'response':{}}})
+  if m['request']['subtype']=='interrupt':
+   say({'type':'control_cancel_request','request_id':ask['request_id']})
+ elif m['type']=='control_response':
+  answer=m['response']['response']
+  if answer['behavior']=='allow': subprocess.run(answer['updatedInput']['command'],shell=True)
+  open('done','w').write('answered')
+"#;
+
+struct Fixture {
+    _home: throwaway_home::ThrowawayHome,
+    dir: tempfile::TempDir,
+    state: Arc<AppState>,
+    thread: ThreadId,
+    python: PathBuf,
+}
+
+/// The recorded request for [`LINE`].
+fn recorded() -> Value {
+    RECORDED
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|m| m["type"] == "control_request" && m["request"]["input"]["command"] == LINE)
+        .expect("the recording asks about the line")
+}
+
+async fn until(what: &str, mut met: impl FnMut() -> bool) {
+    for _ in 0..800 {
+        if met() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{what} never happened")
+}
+
+impl Fixture {
+    async fn launch(&self, ask: Value, helper: bool) -> LaunchedSession {
+        let script = self.dir.path().join("stand-in.py");
+        std::fs::write(&script, STAND_IN).unwrap();
+        // A discovered Python may be a shell shim, which a kernel shebang cannot run.
+        let binary = self.dir.path().join("claude");
+        let quoted = |path: &std::path::Path| format!("'{}'", path.display());
+        let shim = format!(
+            "#!/bin/sh\nexec {} {} \"$@\"\n",
+            quoted(&self.python),
+            quoted(&script)
+        );
+        std::fs::write(&binary, shim).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let mut config = LaunchConfig::new(self.thread.clone(), self.dir.path().to_string_lossy())
+            .with_prompt("go");
+        config.binary = Some(binary.to_string_lossy().into_owned());
+        config.permission_mode = Some("manual".into());
+        config.env = vec![("FAKE_ASK".into(), ask.to_string())];
+        if helper {
+            config.env.push(("FAKE_HELPER".into(), "1".into()));
+        }
+        ClaudeCodeRuntime::new()
+            .with_arbiter(self.state.arbiter().expect("an arbiter"))
+            .launch(config)
+            .await
+            .unwrap()
+    }
+
+    /// The one request held for a person.
+    async fn held(&self) -> ApprovalRequest {
+        until("a request held for a person", || {
+            self.state.rules.pending_requests().len() == 1
+        })
+        .await;
+        self.state.rules.pending_requests().remove(0)
+    }
+
+    fn answer(&self, request: &ApprovalRequest, outcome: ApprovalOutcome) -> Value {
+        resolve_request(&self.state, request.id.as_str(), outcome, "user")
+    }
+
+    fn ran(&self) -> bool {
+        self.dir.path().join("probe-b.txt").exists()
+    }
+
+    /// The answer the stand-in was sent, once it has acted on it.
+    async fn told(&self) -> Value {
+        until("an answer", || self.dir.path().join("done").exists()).await;
+        self.answers_heard().remove(0)
+    }
+
+    fn answers_heard(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.dir.path().join("heard"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|m| m["type"] == "control_response")
+            .map(|m| m["response"]["response"].clone())
+            .collect()
+    }
+
+    /// Every decision recorded about the line, newest first.
+    fn decisions(&self) -> Vec<String> {
+        assert!(self.state.recorder.settle(Duration::from_secs(10)));
+        self.state
+            .store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.phase == "decided" && row.action == LINE)
+            .filter_map(|row| row.decision)
+            .collect()
+    }
+}
+
+/// `true` for each approval the Thread's timeline was told of, `false` for each refusal.
+fn verdicts(launched: &mut LaunchedSession) -> Vec<bool> {
+    std::iter::from_fn(|| launched.events.try_recv().ok())
+        .filter_map(|event| match event.payload {
+            EventPayload::PermissionGranted { .. } => Some(true),
+            EventPayload::PermissionDenied { .. } => Some(false),
+            _ => None,
+        })
+        .collect()
+}
+
+const ONCE: ApprovalOutcome = ApprovalOutcome::Approve {
+    scope: ApprovalScope::Once,
+};
+
+fn case<F: std::future::Future<Output = ()>>(body: impl FnOnce(Fixture) -> F) {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
+        return;
+    };
+    let home = throwaway_home::ThrowawayHome::new();
+    std::env::set_var("HOME", home.path());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        body(Fixture {
+            state: AppState::new().expect("the application state"),
+            dir: tempfile::tempdir().unwrap(),
+            thread: ThreadId::new(),
+            _home: home,
+            python,
+        })
+        .await
+    });
+}
+
+#[test]
+fn a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_then_runs() {
+    case(|f| async move {
+        // An allow rule and a low rating would each answer this under Tervin's own policy.
+        f.state.rules.add_rule(PolicyRule::new(
+            "touch",
+            Pattern::Program {
+                program: "touch".into(),
+            },
+            Effect::Allow,
+        ));
+        let mut launched = f.launch(recorded(), false).await;
+        let request = f.held().await;
+        assert_eq!((request.action.as_str(), request.once_only), (LINE, true));
+        assert!(!f.ran() && f.answers_heard().is_empty());
+        let argv = std::fs::read_to_string(f.dir.path().join("argv")).unwrap();
+        assert!(
+            argv.contains(r#""--permission-prompt-tool", "stdio""#),
+            "{argv}"
+        );
+        // The hook was never called here, so this is the request's own evidence.
+        assert_eq!(
+            launched.session.capabilities().native_permission_bridge,
+            CapabilityLevel::Supported
+        );
+        let says = launched.session.permissions().explanation;
+        assert!(says.contains("waits for your answer"), "{says}");
+
+        assert_eq!(f.answer(&request, ONCE)["result"], "approved");
+        // The input as it came, and none of the standing permissions the runtime suggested.
+        assert_eq!(
+            f.told().await,
+            json!({ "behavior": "allow", "updatedInput": recorded()["request"]["input"] })
+        );
+        assert!(f.ran());
+        assert_eq!(verdicts(&mut launched), [true]);
+        assert_eq!(f.decisions(), ["approved", "held"]);
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn the_bridge_is_not_claimed_before_claude_asks() {
+    case(|f| async move {
+        let launched = f.launch(json!({ "type": "nothing" }), false).await;
+        assert!(matches!(
+            launched.session.capabilities().native_permission_bridge,
+            CapabilityLevel::Partial { .. }
+        ));
+        assert!(!launched.session.permissions().tervin_can_intercept);
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn a_call_the_person_refuses_does_not_run_and_the_agent_is_told_why() {
+    case(|f| async move {
+        let mut launched = f.launch(recorded(), false).await;
+        let request = f.held().await;
+        let reason = Some("Not in this directory.".to_string());
+        f.answer(&request, ApprovalOutcome::Deny { reason });
+        let told = f.told().await;
+        assert_eq!(told["behavior"], "deny");
+        let why = told["message"].as_str().unwrap();
+        assert!(why.contains("Not in this directory."), "{why}");
+        assert!(!f.ran());
+        assert_eq!(verdicts(&mut launched), [false]);
+        launched.session.shutdown_and_wait().await.unwrap();
+        assert!(f.state.recorder.settle(Duration::from_secs(10)));
+        let runs = f.state.store.recent_runs(10).unwrap();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
+    });
+}
+
+#[test]
+fn a_deny_rule_refuses_the_call_and_nobody_is_asked() {
+    case(|f| async move {
+        f.state.rules.add_rule(PolicyRule::new(
+            "no touch",
+            Pattern::Program {
+                program: "touch".into(),
+            },
+            Effect::Deny,
+        ));
+        let launched = f.launch(recorded(), false).await;
+        assert_eq!(f.told().await["behavior"], "deny");
+        assert!(f.state.rules.pending_requests().is_empty());
+        assert!(!f.ran());
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn a_question_nobody_answered_ends_with_its_session_though_a_helper_holds_stdout_open() {
+    case(|f| async move {
+        let mut launched = f.launch(recorded(), true).await;
+        let request = f.held().await;
+        launched.session.shutdown_and_wait().await.unwrap();
+        until("the wait ended", || f.state.holds.blocked() == 0).await;
+        let recorded = f.decisions();
+        assert!(recorded.contains(&"unanswered".into()), "{recorded:?}");
+
+        // Pressed too late: it says so, and nothing anywhere calls the command approved.
+        assert_eq!(f.answer(&request, ONCE)["result"], "undelivered");
+        assert_eq!(f.decisions()[0], "undelivered");
+        assert!(verdicts(&mut launched).is_empty());
+        assert!(f.answers_heard().is_empty());
+        assert!(!f.ran());
+    });
+}
+
+#[test]
+fn an_interrupt_is_answered_while_a_question_waits_and_the_withdrawn_question_ends() {
+    case(|f| async move {
+        let mut launched = f.launch(recorded(), false).await;
+        let request = f.held().await;
+        // The adapter gives an interrupt ten seconds, and returns an error after.
+        launched.session.interrupt().await.unwrap();
+        until("the wait ended", || f.state.holds.blocked() == 0).await;
+        assert_eq!(f.answer(&request, ONCE)["result"], "undelivered");
+        assert!(verdicts(&mut launched).is_empty());
+        // Whatever was sent before this answer has been read once it comes.
+        launched.session.interrupt().await.unwrap();
+        assert!(f.answers_heard().is_empty());
+        assert!(!f.ran());
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn a_question_tervin_cannot_show_is_refused_rather_than_answered_empty() {
+    case(|f| async move {
+        // Not recorded: the tool's name is, in the recording's tool list, and the envelope is.
+        let mut ask = recorded();
+        ask["request"]["tool_name"] = json!("AskUserQuestion");
+        ask["request"]["input"] = json!({ "questions": [{ "question": "Which one?" }] });
+        let launched = f.launch(ask, false).await;
+        let told = f.told().await;
+        assert_eq!(told["behavior"], "deny");
+        assert!(told["message"].as_str().unwrap().contains("in your reply"));
+        assert!(f.state.rules.pending_requests().is_empty());
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
