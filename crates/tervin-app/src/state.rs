@@ -2620,17 +2620,61 @@ impl AppState {
     ///
     /// Given only where that project is the one open, its answer covers the files on disk now,
     /// and covers the ones that were read: a set left behind by a project switch acts in
-    /// nobody's pane, and one read from other bytes runs nothing (#471, #491). The count is
-    /// read first, so an answer given after the read is seen by the write (#470).
-    pub fn match_answer(&self, read: &ProjectRead) -> (Consent, u64) {
+    /// nobody's pane, and one read from other bytes runs nothing (#444, #471, #491). The count
+    /// is read first, so an answer given after the read is seen by the write (#470).
+    pub fn match_answer(&self, read: &ProjectRead) -> (TriggerConsent, u64) {
         let answers = self.consent_answers(&read.key);
         let open = consent_key(&self.project_root()) == read.key;
         let consent = match self.project_consent() {
-            Consent::Given { .. } if open => self.match_consent(read),
-            Consent::Given { .. } => Consent::Unasked,
-            other => other,
+            Consent::Given { .. } if open => match self.match_consent(read) {
+                Consent::Given { at } => TriggerConsent::Given { at },
+                Consent::Stale { at } => TriggerConsent::OtherFiles { at },
+                Consent::Unasked => TriggerConsent::Unasked,
+            },
+            Consent::Stale { at } => TriggerConsent::Stale {
+                at,
+                was_approved: open && matches!(self.match_consent(read), Consent::Given { .. }),
+            },
+            Consent::Given { .. } | Consent::Unasked => TriggerConsent::Unasked,
         };
         (consent, answers)
+    }
+
+    /// The set in force, the project's triggers in it, and what stands for those: of one
+    /// set, so a panel never says of one what is true of another.
+    pub fn triggers_and_consent(&self) -> (Arc<ActiveTriggers>, Arc<Vec<Trigger>>, TriggerConsent) {
+        let (active, project) = {
+            let _turn = self.trigger_change.lock();
+            (self.triggers(), self.project_triggers())
+        };
+        let consent = active
+            .compiled
+            .project
+            .as_ref()
+            .map_or(TriggerConsent::Unasked, |read| self.match_answer(read).0);
+        (active, project, consent)
+    }
+
+    /// Load the project's triggers again where the files on disk are the approved ones and the
+    /// set in force was read from others, so an answer given in another window takes effect
+    /// here without the project being opened again (#444).
+    ///
+    /// Reads `.tervin/` only while the stored answer is about other files than the ones loaded.
+    pub fn follow_approved_triggers(&self) {
+        let Some(read) = self.triggers().compiled.project.clone() else {
+            return;
+        };
+        if matches!(self.match_consent(&read), Consent::Stale { .. })
+            && matches!(
+                self.match_answer(&read).0,
+                TriggerConsent::OtherFiles { .. }
+            )
+        {
+            // As after an answer given in this window: a match still waiting is of a trigger
+            // the answer that stands now was not about.
+            self.answered_about(&read.key);
+            self.reload_project_triggers();
+        }
     }
 
     /// Keep a match that asked to run something, and answer the number it is kept under.
@@ -3022,7 +3066,8 @@ pub fn read_triggers_at(
 /// the write it guards (specs/fix-security-7/plan.md).
 const FOLLOW_TRIGGERS_EVERY: Duration = Duration::from_secs(2);
 
-/// Read the stored trigger set every [`FOLLOW_TRIGGERS_EVERY`] for as long as `state` lives.
+/// Read the stored trigger set, and the answer about the project's, every
+/// [`FOLLOW_TRIGGERS_EVERY`] for as long as `state` lives.
 fn follow_stored_triggers(state: std::sync::Weak<AppState>) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("tervin-triggers".into())
@@ -3030,6 +3075,7 @@ fn follow_stored_triggers(state: std::sync::Weak<AppState>) -> std::io::Result<(
             std::thread::sleep(FOLLOW_TRIGGERS_EVERY);
             let Some(state) = state.upgrade() else { return };
             state.follow_stored_triggers();
+            state.follow_approved_triggers();
         })
         .map(drop)
 }
@@ -3203,14 +3249,30 @@ pub enum Consent {
     },
 }
 
+/// What stands for a set of the project's triggers: the answer about its `.tervin/`, and
+/// whether it is about the files that set was read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TriggerConsent {
+    /// As [`Consent::Unasked`].
+    Unasked,
+    /// Given, for the files that are there now and that the set was read from.
+    Given { at: String },
+    /// As [`Consent::Stale`]. `was_approved` is whether the set in force is the one the answer
+    /// covered: a file nobody approved must not hold a pane against the user's own triggers.
+    Stale { at: String, was_approved: bool },
+    /// Given for the files that are there now, and the set was read from others (#444).
+    OtherFiles { at: String },
+}
+
 /// One project's stored answer.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct ConsentRecord {
     /// The `Workspace::digest` the answer was given against.
     digest: String,
     at: String,
-    /// Makes each answer's record its own, for [`grant_consent`] to compare (#493). Absent
-    /// from one written before it.
+    /// Makes each answer's record its own, for a Tervin before the revision, whose grants
+    /// compare whole records (#493). Absent from one written before it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     answer: String,
 }
@@ -3266,13 +3328,13 @@ pub fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
     consent_in(stored_answer(store, key).as_deref(), digest)
 }
 
-/// The answer stored under `key` as it is written, for a grant to be compared with
-/// ([`grant_consent`]). `None` where there is none, or none that can be read.
-pub fn stored_answer(store: &Store, key: &str) -> Option<String> {
+/// The answer stored under `key` as it is written. `None` where there is none, or none that
+/// can be read.
+fn stored_answer(store: &Store, key: &str) -> Option<String> {
     store.kv_get(key).ok().flatten()
 }
 
-/// What `stored`, as [`stored_answer`] read it, stands for, given the digest of what is
+/// What `stored`, as [`Store::consent_read`] read it, stands for, given the digest of what is
 /// there now. A withdrawal reads as no answer.
 pub fn consent_in(stored: Option<&str>, digest: &str) -> Consent {
     let Some(raw) = stored else {
@@ -3316,19 +3378,18 @@ fn consent_record(digest: &str) -> (String, String) {
     (at, serde_json::to_string(&record).unwrap_or_default())
 }
 
-/// [`record_consent`] under `key`, or `None` and nothing recorded where the answer stored
-/// there is no longer `seen`, the one the listing the grant was pressed under was read
-/// beside: another window's withdrawal or grant since is the later answer, and stands (#290,
-/// #493). A grant of these files already stored there stands as it is. `None` is no answer,
-/// or one that cannot be read, which a grant repairs.
+/// [`record_consent`] under `key`, or `None` and nothing recorded where the answer has been
+/// given or taken back since `revision`, the one the listing the grant was pressed under was
+/// read at: another window's answer since is the later one, and stands (#290, #493). A grant
+/// of these files already stored there stands as it is.
 pub fn grant_consent(
     store: &Store,
     key: &str,
     digest: &str,
-    seen: Option<&str>,
+    revision: i64,
 ) -> Result<Option<Consent>, block_engine::StoreError> {
     let (at, json) = consent_record(digest);
-    if store.kv_swap(key, seen, &json)? {
+    if store.consent_grant(key, revision, &json)? {
         return Ok(Some(Consent::Given { at }));
     }
     Ok(match consent_at(store, key, digest) {
@@ -3338,8 +3399,10 @@ pub fn grant_consent(
 }
 
 /// Take back the answer stored under `key`, leaving the question open.
+///
+/// Compared with nothing, so it is never refused for being older than what is stored.
 pub fn withdraw_consent(store: &Store, key: &str) -> Result<Consent, block_engine::StoreError> {
-    store.kv_delete(key)?;
+    store.consent_withdraw(key)?;
     Ok(Consent::Unasked)
 }
 
@@ -4236,8 +4299,15 @@ type LimitReader = Arc<dyn Fn(&ThreadId) -> Option<rules_engine::LimitReached> +
 /// database that will not accept a row must not also stop the gate from refusing the
 /// action. Logged at `warn` rather than `debug` for the reason the Block recorder is — a
 /// ledger that quietly stopped recording is the one failure this feature cannot tolerate.
+///
+/// `audit` is the id of the row that says who refused and why, where one was written.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "`ledger::record_refusal`'s, and whether the text is a command"
+)]
 fn record_refusal(
     store: &Store,
+    audit: Option<&str>,
     thread_id: &ThreadId,
     runtime_id: &str,
     action: &str,
@@ -4247,6 +4317,7 @@ fn record_refusal(
 ) {
     if let Err(e) = crate::ledger::record_refusal(
         store,
+        crate::ledger::refused_id(audit),
         thread_id,
         runtime_id,
         action,
@@ -4527,9 +4598,10 @@ impl TervinArbiter {
             let ground = ground.clone();
             self.recorder.queue(move |rows| {
                 let action = row.action.clone();
-                rows.audit(row);
+                let audit = rows.record(row).ok();
                 record_refusal(
                     &rows.store,
+                    audit.as_deref(),
                     &thread_id,
                     &runtime_id,
                     &action,
@@ -4541,10 +4613,14 @@ impl TervinArbiter {
         };
         // Passing a refusal on does not prove the runtime stopped the call (#651), and an
         // unanswered hold is told to the runtime as one (#660).
+        // The denial's audit row, set by the job that writes it, which the recorder runs before the
+        // one that writes the refusal.
+        let denied = Arc::new(std::sync::OnceLock::<String>::new());
         let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>,
                                      gate: Gate| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
             let (ground, action, call) = (ground.clone(), action.clone(), call.clone());
+            let denied = Arc::clone(&denied);
             // Counted from now, so a quit waits for the row this report decides.
             let promised = self.recorder.promise();
             tokio::spawn(async move {
@@ -4561,6 +4637,7 @@ impl TervinArbiter {
                     match delivery {
                         Delivery::Stopped => record_refusal(
                             &rows.store,
+                            denied.get().map(String::as_str),
                             &thread_id,
                             &runtime_id,
                             &action,
@@ -4705,26 +4782,66 @@ impl TervinArbiter {
             }
         };
 
-        match decision {
+        let decision = match decision {
             Decision::Allow { reason, .. } => {
                 let row = AuditRecord {
                     detail: Some(reason),
                     ..decided("allowed")
                 };
-                match self.recorder.attempted(move |rows| rows.record(row)).await {
-                    Some(Ok(_)) => ArbiterDecision::Allow,
+                let given_up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let late = Arc::clone(&given_up);
+                let attempt = self.recorder.attempted(move |rows| {
+                    // Nobody is waiting for it, and the refusal's own row is behind it.
+                    if late.load(std::sync::atomic::Ordering::Acquire) {
+                        return Err(crate::recorder::NOT_RECORDED_IN_TIME.to_string());
+                    }
+                    rows.record(row)
+                });
+                // Inside the hold: a hook that expires unanswered leaves the call to the agent's
+                // own checks, and SQLite alone can take longer than an older one is held (#836).
+                // The clock is read again because a row written as the hold ends wins the timeout.
+                let recorded = match wait {
+                    Some(hold) => {
+                        tokio::time::timeout(hold.saturating_sub(asked.elapsed()), attempt)
+                            .await
+                            .ok()
+                            .filter(|_| asked.elapsed() < hold)
+                    }
+                    None => Some(attempt.await),
+                };
+                match recorded {
+                    Some(Some(Ok(_))) => return ArbiterDecision::Allow,
                     // Nobody decided this but Tervin, so it is not done unrecorded (#587), and a
                     // recording that panicked is answered rather than left hanging (#502).
-                    Some(Err(why)) => ArbiterDecision::Deny {
-                        reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
-                        role: None,
-                    },
-                    None => ArbiterDecision::Deny {
-                        reason: crate::recorder::NOT_RECORDED.to_string(),
-                        role: None,
-                    },
+                    Some(Some(Err(why))) => {
+                        return ArbiterDecision::Deny {
+                            reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                            role: None,
+                        }
+                    }
+                    Some(None) => {
+                        return ArbiterDecision::Deny {
+                            reason: crate::recorder::NOT_RECORDED.to_string(),
+                            role: None,
+                        }
+                    }
+                    // Refused as a rule's refusal is, with its row, its delivery and its Run. An
+                    // "allowed" row SQLite was already writing may land first; this one is after.
+                    None => {
+                        given_up.store(true, std::sync::atomic::Ordering::Release);
+                        Decision::Deny {
+                            reason: crate::recorder::NOT_RECORDED_IN_TIME.to_string(),
+                            matched_rule: None,
+                        }
+                    }
                 }
             }
+            decision => decision,
+        };
+
+        match decision {
+            // Answered above.
+            Decision::Allow { .. } => ArbiterDecision::Allow,
             Decision::Deny { reason, .. } => {
                 let mut row = AuditRecord {
                     detail: Some(reason.clone()),
@@ -4743,7 +4860,12 @@ impl TervinArbiter {
                 }
                 match delivered {
                     Some(delivered) => {
-                        self.recorder.queue(move |rows| rows.audit(row));
+                        let denied = Arc::clone(&denied);
+                        self.recorder.queue(move |rows| {
+                            if let Ok(id) = rows.record(row) {
+                                let _ = denied.set(id);
+                            }
+                        });
                         refuse_once_delivered(delivered, Gate::EnforcedDeny);
                     }
                     None => refuse(row, Gate::EnforcedDeny),
@@ -4892,6 +5014,7 @@ impl TervinArbiter {
                                 let gate = Gate::EnforcedUnanswered;
                                 record_refusal(
                                     &rows.store,
+                                    None,
                                     &thread,
                                     &runtime,
                                     &action,
@@ -5519,12 +5642,11 @@ mod tests {
         let key = consent_key(&root);
         let second = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
         let found = block_engine::workspace_dir::discover(&root);
-        let grant = |seen: Option<String>| {
-            grant_consent(&first, &key, &found.digest, seen.as_deref()).expect("a write")
-        };
+        let listed = || first.consent_read(&key).unwrap().1;
+        let grant =
+            |revision| grant_consent(&first, &key, &found.digest, revision).expect("a write");
         record_consent(&first, &root, "what was there before").unwrap();
-        let seen = stored_answer(&first, &key);
-        assert!(seen.is_some());
+        let seen = listed();
 
         forget_consent(&second, &root).expect("withdraw the answer");
         assert_eq!(grant(seen), None);
@@ -5534,7 +5656,7 @@ mod tests {
         );
 
         // One over the answer that is there still is recorded.
-        assert!(grant(stored_answer(&first, &key)).is_some());
+        assert!(grant(listed()).is_some());
         assert!(matches!(
             read_consent(&second, &root, &found.digest),
             Consent::Given { .. }
@@ -6437,6 +6559,73 @@ mod tests {
             .any(|e| e.decision.as_deref() == Some("held")));
     }
 
+    /// #836: a real writer holds the database for longer than the agent waits.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_allow_not_recorded_by_the_end_of_the_hold_is_refused_then() {
+        let (arbiter, dir) = arbiter();
+        let other = rusqlite::Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "ls -la" });
+        let asked = std::time::Instant::now();
+        let (report, delivered) = tokio::sync::oneshot::channel();
+        let answer = arbiter
+            .decide_reporting(
+                ArbiterRequest {
+                    wait: Some(Duration::from_millis(400)),
+                    call_id: Some("toolu_1"),
+                    ..ask(&thread, "execute", &input)
+                },
+                delivered,
+            )
+            .await;
+        let took = asked.elapsed();
+        report.send(Delivery::Stopped).unwrap();
+        other.execute_batch("ROLLBACK").unwrap();
+        match answer {
+            ArbiterDecision::Deny { reason, .. } => {
+                assert_eq!(reason, crate::recorder::NOT_RECORDED_IN_TIME)
+            }
+            other => panic!("an unrecorded allow went ahead: {other:?}"),
+        }
+        assert!(took < Duration::from_secs(2), "answered after {took:?}");
+
+        // The last word is the refusal, whether or not SQLite had begun the other row.
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let rows = arbiter.recorder.rows().store.recent_audit(10).unwrap();
+        let said: Vec<_> = rows.iter().filter_map(|r| r.decision.as_deref()).collect();
+        assert!(
+            said == ["denied"] || said == ["denied", "allowed"],
+            "{said:?}"
+        );
+        // Sealed as any refusal the agent was told of is.
+        let runs = arbiter.recorder.rows().store.recent_runs(10).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+
+        // Nor is one that was written, but only as the hold ended.
+        for _ in 0..50 {
+            let spent = ArbiterRequest {
+                wait: Some(Duration::ZERO),
+                ..ask(&thread, "execute", &input)
+            };
+            assert!(matches!(
+                arbiter.decide(spent).await,
+                ArbiterDecision::Deny { .. }
+            ));
+        }
+        // With the database free, the same call goes ahead.
+        assert!(matches!(
+            arbiter
+                .decide(ArbiterRequest {
+                    wait: Some(Duration::from_secs(10)),
+                    ..ask(&thread, "execute", &input)
+                })
+                .await,
+            ArbiterDecision::Allow
+        ));
+    }
+
     /// circuit-breaker's own `bin/cb`: `TERVIN_CB`, else the owner's checkout, else PATH.
     fn real_cb() -> Option<PathBuf> {
         let found = std::env::var_os("TERVIN_CB")
@@ -6545,6 +6734,58 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].run.outcome, block_engine::run::Outcome::Refused);
         assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
+    }
+
+    /// Both ways a refusal is recorded: at once, and once its adapter says it was passed on.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cb_refusals_run_names_the_audit_row_that_says_who_refused() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        let input = |command: &str| serde_json::json!({ "command": command });
+        denied_because(claude_asks(&arbiter, &repo, "Bash", input("touch one")).await);
+        // Two at once, whose deliveries are reported in the other order.
+        let (thread, cwd) = (ThreadId::new(), repo.display().to_string());
+        let mut heard = Vec::new();
+        for command in ["cb end", "touch three"] {
+            let (report, delivered) = tokio::sync::oneshot::channel();
+            let input = input(command);
+            let asked = ArbiterRequest {
+                runtime_id: "claude-code",
+                cwd: &cwd,
+                wait: Some(Duration::from_secs(4)),
+                ..ask(&thread, "Bash", &input)
+            };
+            denied_because(arbiter.decide_reporting(asked, delivered).await);
+            heard.push(report);
+        }
+        for report in heard.into_iter().rev() {
+            report.send(Delivery::Stopped).unwrap();
+        }
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+
+        let store = &arbiter.recorder.rows().store;
+        let audit = store.recent_audit(20).unwrap();
+        let rows = crate::ledger::recent(store, 10).unwrap();
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            let refusal = row.refusal.expect("the refusal says who and why");
+            assert_eq!(refusal.by, "circuit-breaker");
+            let of = audit
+                .iter()
+                .find(|had| row.run.run.id.as_str().contains(&had.id))
+                .expect("its id is an audit row's");
+            assert_eq!(of.action, row.run.run.intent);
+            assert_eq!(of.detail.as_deref(), Some(refusal.detail.as_str()));
+            assert_eq!(
+                refusal.detail.contains("OBSERVE"),
+                !of.action.contains("cb end")
+            );
+        }
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            block_engine::run::Verification::Intact { checked: 3, .. }
+        ));
     }
 
     #[tokio::test]

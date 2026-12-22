@@ -776,7 +776,7 @@ describe("a match the host withheld because the project is not enabled", () => {
         triggerId: "project:triggers.toml#0",
         triggerName: "Rust error",
         run: [],
-        withheld: { reason: "unasked", run: 1, startThread: 0 },
+        withheld: { reason: "unasked", run: 1, startThread: 0, keepsPane: false },
       }),
       ports(),
     );
@@ -800,7 +800,7 @@ describe("a match the host withheld because the project is not enabled", () => {
       fired({
         triggerId: "project:triggers.toml#0",
         run: [],
-        withheld: { reason: "stale", run: 0, startThread: 1 },
+        withheld: { reason: "stale", run: 0, startThread: 1, keepsPane: false },
       }),
       ports(),
     );
@@ -815,6 +815,102 @@ describe("a match the host withheld because the project is not enabled", () => {
     expect(api.rulesEvaluate).not.toHaveBeenCalled();
   });
 
+  const withheldRun = (reason: api.TriggerWithheld["reason"], over = {}) =>
+    runTriggerCommands(
+      fired({
+        triggerId: "project:triggers.toml#0",
+        run: [],
+        withheld: { reason, run: 1, startThread: 0, keepsPane: reason !== "unasked" },
+        ...over,
+      }),
+      ports(),
+    );
+
+  it("each_reason_a_match_is_withheld_for_is_said_once_as_itself", () => {
+    // #444. The file changed, that was said, and the new file was enabled in another
+    // window: what holds the old trigger back now is something else, and is said too.
+    for (const reason of ["unasked", "stale", "stale", "other_files", "other_files"] as const) {
+      withheldRun(reason);
+    }
+    expect(notices()).toHaveLength(3);
+    expect(notices()[2]).toContain("for other files than the ones this trigger was read from");
+    expect(notices()[2]).toContain("by itself");
+  });
+
+  it("no_other_trigger_runs_in_the_place_of_one_that_is_not_the_one_consented_to", async () => {
+    // #444. Two triggers match one line, and the first is withheld.
+    for (const reason of ["stale", "other_files"] as const) {
+      forgetTriggerRuns();
+      useWorkspace.setState({ notices: [] });
+      withheldRun(reason);
+      expect(notices()[0]).toContain("No other trigger runs a command in that pane");
+
+      const second = fired({ triggerId: "t_second", run: ["echo second"] });
+      expect(runTriggerCommands(second, ports())).toEqual({ kind: "held", reason: "pane_kept" });
+      expect(notices()[1]).toContain("`echo second` was not submitted in its place");
+      await settle();
+      finishMatchedBlock();
+      await settle();
+      expect(writes).toEqual([]);
+    }
+
+    // The pane is let go once that command finished, and another match there runs.
+    await dispatch({ triggerId: "t_second", run: ["echo second"], blockId: MATCHED_BLOCK });
+    expect(writes).toEqual(["echo second\r"]);
+  });
+
+  it("the_pane_of_a_withheld_match_is_kept_for_as_long_as_its_command_runs", async () => {
+    withheldRun("stale");
+    await settle();
+    await vi.advanceTimersByTimeAsync(TRIGGER_BLOCK_WAIT_MS * 2 + 1);
+    expect(runTriggerCommands(fired({ run: ["echo second"] }), ports())).toEqual({
+      kind: "held",
+      reason: "pane_kept",
+    });
+    finishMatchedBlock();
+    await settle();
+    await dispatch({ run: ["echo second"] });
+    expect(writes).toEqual(["echo second\r"]);
+  });
+
+  it("a_project_nobody_enabled_stops_no_other_trigger", async () => {
+    withheldRun("unasked");
+    expect(notices()[0]).not.toContain("No other trigger");
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
+  it("a_changed_file_nobody_approved_stops_no_other_trigger", async () => {
+    withheldRun("stale", { withheld: { reason: "stale", run: 1, startThread: 0, keepsPane: false } });
+    expect(notices()[0]).not.toContain("No other trigger");
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
+  it("a_kept_pane_is_said_for_each_block_and_holds_no_match_of_another", () => {
+    // What is said, not what the rail draws: it does not repeat a line still on it.
+    const said: string[] = [];
+    const mine = (blockId: string) =>
+      runTriggerCommands(fired({ triggerId: "t_mine", run: ["echo mine"], blockId }), {
+        ...ports(),
+        say: (sentence) => void said.push(sentence),
+      });
+    for (const blockId of ["b_1", "b_2"]) {
+      withheldRun("stale", { blockId });
+      expect(mine(blockId)).toEqual({ kind: "held", reason: "pane_kept" });
+      mine(blockId);
+    }
+    expect(said.filter((n) => n.includes("that pane is kept"))).toHaveLength(2);
+    // Kept for b_2 still: a match in the next Block is not refused for the last one.
+    expect(mine("b_3")).not.toEqual({ kind: "held", reason: "pane_kept" });
+  });
+
+  it("a_withheld_thread_keeps_no_pane_because_it_would_have_used_none", async () => {
+    withheldRun("stale", { withheld: { reason: "stale", run: 0, startThread: 1, keepsPane: false } });
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
   it("a_thousand_held_back_matches_are_one_sentence_and_not_a_thousand", () => {
     // The flood this exists to avoid: a committed trigger on `warning:` against a build
     // that prints two hundred thousand of them. The reason is worth saying once.
@@ -823,7 +919,7 @@ describe("a match the host withheld because the project is not enabled", () => {
         fired({
           triggerId: "project:triggers.toml#0",
           run: [],
-          withheld: { reason: "unasked", run: 1, startThread: 0 },
+          withheld: { reason: "unasked", run: 1, startThread: 0, keepsPane: false },
         }),
         ports(),
       );

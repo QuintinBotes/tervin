@@ -387,10 +387,15 @@ describe("The look of the window across a relaunch", () => {
     expect((await themes()).terminal).toBe(true);
 
     await openTerminalSurface();
-    await $('[data-testid="pinned-agents"]').waitForDisplayed({
-      timeout: 20_000,
-      timeoutMsg: "the pinned Agents panel did not come back",
-    });
+    // A window under `pinnedPanelMin` keeps the pin and draws no panel, which is a small display's
+    // whole screen: there, what survives is the pin. 1400 is clear of that minimum at any default.
+    if (await browser.execute(() => window.innerWidth >= 1400)) {
+      await $('[data-testid="pinned-agents"]').waitForDisplayed({
+        timeout: 20_000,
+        timeoutMsg: "the pinned Agents panel did not come back",
+      });
+    }
+    expect(await ipc<string | null>("settings_get", { key: "agentsPanelPinned" })).toBe("true");
 
     await browser.keys([Key.Command, ","]);
     await $('[data-testid="settings-readout-tokens"]').waitForExist({ timeout: 20_000 });

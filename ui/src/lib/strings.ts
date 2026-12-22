@@ -120,6 +120,18 @@ export const STRINGS = {
   "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
   "board.handoff.launch": "Launch handoff",
   "launch.handoff.title": "Hand off this Task",
+  "checks.title": "Checks, per the stack",
+  "checks.run": "Run Ponytail",
+  "checks.asking": "Asking Claude for its plugins",
+  "checks.running": "Ponytail is running as a Thread in this checkout. Its findings arrive here when it ends.",
+  "checks.notStarted": "The check did not start: {reason}",
+  "checks.empty": "No finding from a check is kept on this change set. Run one above.",
+  "checks.sends": "Starts Claude Code under {profile}, with that profile's own arguments and account, and sends it this message. Changed files in it: {count}. It is a paid agent run.",
+  "checks.held":
+    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says. Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
+  "checks.files": "Files sent",
+  "checks.send": "Run",
+  "checks.cancel": "Cancel",
   "partner.review": "Partner review",
   "partner.hand": "Hand to a partner",
   "partner.title.review": "Partner review, through stack-partner",
@@ -169,7 +181,6 @@ export const STRINGS = {
   "settings.stack.partial": "configured and allowed, not yet observed from Tervin",
   "settings.stack.observedOn": "has been observed working from Tervin, on {day}",
   "settings.stack.muse": "Muse answers have not been observed from Tervin against a live Muse; stack-partner parses its final answer generically.",
-  "settings.stack.env": "STACK_PARTNERS is read from Tervin's environment; a value exported only in your login shell is not seen yet.",
   "settings.stack.notListed": "stack-partner is part of the stack plugin, which no host lists",
   "board.view.scf": "SCF",
   "scf.read.board": "Board",
@@ -734,6 +745,8 @@ export const STRINGS = {
   "ledger.unsealable":
     "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "What the audit log says of this refusal. The seal does not cover it.",
   "ledger.row.does":
     "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",
@@ -1985,6 +1998,8 @@ export const STRINGS = {
 
   "triggers.consent.given": "This project's .tervin/ is approved.",
   "triggers.consent.none": "This project's .tervin/ has not been approved.",
+  "triggers.consent.otherFiles":
+    "This project's .tervin/ is approved, and these triggers were read from other files than the approved ones.",
   "triggers.consent.stale":
     "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.",
   "triggers.notOffered.highlight":
@@ -2275,6 +2290,8 @@ export const STRINGS = {
   "settings.tools.checking": "Checking which agent tools are installed.",
   "settings.tools.none": "Tervin knows of no agent tools to look for.",
   "settings.hostPlugins.reading": "Asking claude and codex which plugins they have.",
+  "settings.hostPlugins.unknotPane":
+    "A host started in a pane carries no TERVIN_AGENT.",
   "settings.hostPlugins.unread": "Tervin could not ask the hosts which plugins they have. {reason}",
   "settings.hostPlugins.readAt": "Plugins, as each host listed them at {time}.",
   "settings.hostPlugins.notInstalled": "{binary} was not found on the login PATH.",
@@ -2647,7 +2664,7 @@ export const STRINGS = {
   "settings.ctlMode.spawned.why":
     "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
   "settings.ctlMode.sameUser.why":
-    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included.",
+    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included. Only a sidecar and the programs it starts can act under its name.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
@@ -3177,6 +3194,7 @@ export const STRINGS = {
   "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
   "mergeQueue.approved":
     "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
@@ -3969,6 +3987,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // covering what it was given for.
   "triggers.notOffered.highlight",
   "triggers.consent.stale",
+  "triggers.consent.otherFiles",
   // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
   // taking the steps out produces. Each is the clause that keeps a control from reading
   // as more, or less, final than it is.

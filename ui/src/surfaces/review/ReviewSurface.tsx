@@ -15,6 +15,7 @@ import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { BreakerSection, ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { ChecksSection } from "../../design/tervin/Checks";
 import { MergeQueueSection } from "../../design/tervin/MergeQueue";
 import { ReviewVoiceSection } from "../../design/tervin/ReviewVoice";
 import { useWorkspace } from "../../lib/store";
@@ -99,6 +100,7 @@ function Changes() {
           <ReachSection reach={reach} />
           <ReviewVoiceSection voice={voice} />
           <ConflictsSection conflicts={conflicts} />
+          <ChecksSection check={review.check} onPartner={review.onPartner} />
           <MergeQueueSection queue={queue} />
           {review.leftovers && (
             <div

@@ -125,7 +125,7 @@
 //! pane*, matched in that pane, consumed once and expiring. Where neither answers, the row
 //! is still [`Actor::Human`], which is what it was for all of them before.
 
-use block_engine::run::{Actor, Gate, Outcome, Run};
+use block_engine::run::{Actor, Gate, Outcome, Run, SealedRun};
 use block_engine::{Block, BlockStatus, Store};
 use tervin_core::{RunId, ThreadId};
 
@@ -387,6 +387,58 @@ pub fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, 
     }
 }
 
+const REFUSED: &str = "refused-";
+
+/// The id of a refusal's Run, made from the audit row that says who refused and why, so the two are
+/// joined by something the seal covers and not by their times.
+pub(crate) fn refused_id(audit: Option<&str>) -> RunId {
+    // Where the audit row was not written there is nothing to name.
+    audit.map_or_else(RunId::new, |id| {
+        RunId::from_external(format!("{REFUSED}{id}"))
+    })
+}
+
+/// Who refused, and the first line of why, as the audit log has it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Refusal {
+    pub by: String,
+    pub detail: String,
+}
+
+/// One row as the window draws it: the sealed run, and what the audit log says of a refusal.
+#[derive(Debug, serde::Serialize)]
+pub struct Drawn {
+    #[serde(flatten)]
+    pub run: SealedRun,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<Refusal>,
+}
+
+/// The newest rows, each refusal with its reason where its id names the audit row that has one.
+pub fn recent(store: &Store, limit: usize) -> Result<Vec<Drawn>, block_engine::StoreError> {
+    let runs = store.recent_runs(limit)?;
+    let named = |run: &SealedRun| {
+        let id = run.run.id.as_str().strip_prefix(REFUSED)?;
+        // The Ledger marked the id as it was appended.
+        Some(id.split_once('~').map_or(id, |(id, _)| id).to_string())
+    };
+    let ids: Vec<String> = runs.iter().filter_map(named).collect();
+    // The rows are the Ledger's and stand without their reasons.
+    let mut said = store.denials(&ids).unwrap_or_else(|e| {
+        tracing::warn!("why the ledger's refusals were refused could not be read: {e}");
+        Default::default()
+    });
+    Ok(runs
+        .into_iter()
+        .map(|run| Drawn {
+            refusal: named(&run)
+                .and_then(|id| said.remove(&id))
+                .map(|(by, detail)| Refusal { by, detail }),
+            run,
+        })
+        .collect())
+}
+
 /// Record an action a gate stopped, or let go of before anybody answered.
 ///
 /// The half of the ledger that a record of executions cannot contain. "An agent asked to
@@ -404,6 +456,7 @@ pub fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, 
 )]
 pub fn record_refusal(
     store: &Store,
+    id: RunId,
     thread_id: &ThreadId,
     runtime_id: &str,
     action: &str,
@@ -413,7 +466,7 @@ pub fn record_refusal(
 ) -> Result<RunId, block_engine::StoreError> {
     let at = tervin_core::now();
     let run = Run {
-        id: RunId::new(),
+        id,
         parent_id: None,
         actor: Actor::Agent {
             runtime_id: runtime_id.to_string(),
@@ -727,6 +780,7 @@ mod tests {
         };
         record_refusal(
             &store,
+            RunId::new(),
             &thread,
             "claude-code",
             "rm -rf /",
@@ -1226,6 +1280,7 @@ mod tests {
         .unwrap();
         record_refusal(
             &store,
+            RunId::new(),
             &thread,
             "claude-code",
             "rm -rf /",
@@ -1296,5 +1351,54 @@ mod tests {
         assert!(
             matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 5)
         );
+    }
+
+    /// The Ledger's rows stand whatever became of the audit log's.
+    #[test]
+    fn a_refusal_whose_reason_cannot_be_read_is_still_a_row_and_gives_none() {
+        let (store, dir) = store();
+        let (thread, ground) = (ThreadId::new(), rules_engine::Ground::default());
+        let audit = |detail| {
+            store
+                .append_audit(
+                    None,
+                    "tervin",
+                    "rm x",
+                    "decided",
+                    Some("denied"),
+                    Some("tervin"),
+                    None,
+                    None,
+                    Some(detail),
+                )
+                .unwrap()
+        };
+        let (said, damaged) = (audit("a rule denies it"), audit("damaged"));
+        for id in [Some(&said), Some(&damaged), None] {
+            record_refusal(
+                &store,
+                refused_id(id.map(String::as_str)),
+                &thread,
+                "claude-code",
+                "rm x",
+                "/tmp",
+                &ground,
+                Gate::EnforcedDeny,
+            )
+            .unwrap();
+        }
+        let other = rusqlite::Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute("UPDATE audit SET detail = x'ff' WHERE id = ?1", [&damaged])
+            .unwrap();
+        let read = || -> Vec<Option<String>> {
+            let rows = recent(&store, 10).unwrap();
+            rows.into_iter()
+                .map(|row| row.refusal.map(|refusal| refusal.detail))
+                .collect()
+        };
+        assert_eq!(read(), [None, None, Some("a rule denies it".into())]);
+        other.execute_batch("DROP TABLE audit").unwrap();
+        assert_eq!(read(), [None, None, None]);
     }
 }

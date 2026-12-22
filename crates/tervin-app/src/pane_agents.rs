@@ -556,7 +556,7 @@ mod tests {
 
         let restarted = PaneAgents::new();
         let now = PaneId::from_external("pane_2");
-        let mut adopted = |session: &str| {
+        let adopted = |session: &str| {
             restarted
                 .observe(&activity(AgentEvent::SessionStart, session), &now, &store)
                 .thread

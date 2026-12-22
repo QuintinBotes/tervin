@@ -133,7 +133,7 @@ export function StackSection({ paneId: given }: { paneId?: string | null } = {})
               : <span key={name} data-testid="stack-partner-partial"><Badge variant="outline">Partial</Badge> {name}: {t("settings.stack.partial")}</span>;
           })}
           {!observed.has("muse") && <span>{t("settings.stack.muse")}</span>}
-          <span className="text-muted-foreground">{t("settings.stack.env")}</span>
+          <span className="text-muted-foreground">{status.partners_from}</span>
         </div>
       )}
       {notice && <SettingsNote>{notice}</SettingsNote>}

@@ -15,7 +15,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { describeError } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
+import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import type { DiffSide } from "../../design/tervin/DiffView";
 import { clock, hunkPatch } from "./useComments";
 
@@ -140,8 +142,18 @@ export function useFindings({ here, tree, filesOf, propose }: {
       },
     );
   };
+  // A partner review's findings, and a check's, are kept by the host when its run ends (spec 026).
+  useEffect(() => {
+    if (tree === null) return;
+    load(tree);
+    // Without the event the findings are still read on the next visit.
+    // A read already out is of the list before this, so it is read again when it answers.
+    const again = () => { changes.current += 1; load(tree); };
+    const listening = [api.onPartnerChanged(again), api.onCheckEnded(again)]
+      .map((event) => event.catch(() => () => {}));
+    return () => { for (const event of listening) void event.then((stop) => stop()); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` reads refs and setters; it is made anew each render
-  useEffect(() => { if (tree !== null) load(tree); }, [here, tree]);
+  }, [here, tree]);
 
   const running = runs.filter((r) => !r.answer && !r.problem);
   useEffect(() => {
@@ -247,6 +259,14 @@ export function useFindings({ here, tree, filesOf, propose }: {
     );
   }
 
+  function fill(command: string) {
+    const s = useWorkspace.getState();
+    const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
+    const wrote = paneId ? writeToPane(paneId, command) : null;
+    setJudgeProblem(wrote === "written" ? null : wrote === null ? t("app.notice.noShellForText")
+      : paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+  }
+
   function findingRow(held: Held) {
     const { finding: f, patch, reviewer, state, judged_by, judged_at } = held.f;
     const side: DiffSide = f.side;
@@ -262,14 +282,18 @@ export function useFindings({ here, tree, filesOf, propose }: {
       failingCase: f.failing_case,
       evidence: f.evidence,
       cut: f.cut.length > 0 ? `Shortened by Tervin: ${f.cut.join(", ")}.` : null,
-      placement: patch === null
+      placement: held.kept && held.f.diff_mark === "" ? `${reviewer} read its own diff, so this is not placed on the one drawn here.` : patch === null
         ? `Listed under its file: that line is not in the diff it reviewed${held.kept ? ", or its hunk is over 64 KiB" : ""}.`
         // A change set not read yet has not been seen to change.
         : files && !hunk ? "The hunk it is on has changed since the review." : null,
       state: state === "candidate" ? "Candidate: the reviewer's claim, not verified"
-        : `Verified by ${judged_by === "person" ? "you" : judged_by} at ${judged_at ? moment(new Date(judged_at)) : "an unrecorded time"}`,
+        : `${judged_by?.startsWith("block ") ? `Verified: observed in Block ${judged_by.slice("block ".length)},`
+          : `Verified by ${judged_by === "person" ? "you" : judged_by}`} at ${judged_at ? moment(new Date(judged_at)) : "an unrecorded time"}`,
       verify: state === "candidate" ? () => judge(held, "verified") : null,
       drop: () => judge(held, "dropped"),
+      // Typed at the prompt and never run. stack-partner's failing case is prose by its schema.
+      fill: state === "candidate" && f.failing_case && !/[\r\n]/.test(f.failing_case) && !f.cut.includes("failing_case")
+        && !reviewer.startsWith("stack-partner:") ? () => fill(f.failing_case!) : null,
       // Only a verified finding goes anywhere, and then only into the tray, for the person to send.
       propose: state === "verified" && file && hunk
         ? () => propose(held.tree, file.path, hunk, side, f.line, `Per ${reviewer}: ${f.text}`) : null,
@@ -290,6 +314,8 @@ export function useFindings({ here, tree, filesOf, propose }: {
 
   const reviewers = list?.reviewers ?? [];
   return {
+    /** Whether a finding of a check is drawn: Ponytail's or a partner's, and not a named reviewer's. */
+    checked: drawn.some((h) => h.kept && (h.f.reviewer === "ponytail" || h.f.reviewer.startsWith("stack-partner:"))),
     offers: tree === null ? [] : reviewers.map((reviewer) => ({
       label: `Review with ${reviewer.name}`,
       onPress: () => {
@@ -331,7 +357,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
       const of = drawn.filter((h) => h.f.run_id === id);
       const { reviewer, head, not_drawn, diff_mark } = of[0]!.f;
       return { key: id, title: `per ${reviewer}, run ${id}`, status: null, stop: null, lines: [], head: readBy(reviewer, head),
-        changed: markNow !== null && markNow !== diff_mark ? CHANGED : null, findings: of.map(findingRow), notDrawn: more(not_drawn) };
+        changed: markNow !== null && diff_mark !== "" && markNow !== diff_mark ? CHANGED : null, findings: of.map(findingRow), notDrawn: more(not_drawn) };
     })],
   };
 }

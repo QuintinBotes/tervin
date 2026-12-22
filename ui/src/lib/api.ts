@@ -2206,8 +2206,13 @@ export type LedgerVerification =
       detail: string;
     };
 
+/** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
+export interface LedgerRow extends SealedRun {
+  refusal?: { by: string; detail: string };
+}
+
 export const ledgerRecent = (limit?: number) =>
-  invoke<SealedRun[]>("ledger_recent", { limit });
+  invoke<LedgerRow[]>("ledger_recent", { limit });
 
 /**
  * Walk the whole ledger and check its seals.
@@ -2738,8 +2743,8 @@ export type BreakerReading =
     kind: "open";
     version: string | null;
     status: BreakerStatus;
-    check_stop: { exit: number; line: string; missing: string[] } | null;
-    check_stop_problem: string | null;
+    /** What `cb check-stop` answered, in the clause the merge queue draws too. */
+    words: string;
     /** The Block Tervin saw run what a record names; a record not here is the agent's word. */
     experiments_seen: Record<string, string>;
     gates_seen: Record<string, string>;
@@ -3655,6 +3660,8 @@ export interface PartnerSheet {
   sends_to: string;
   sends: string[];
   allowed_by: PartnerCheckLine;
+  /** Where the `STACK_PARTNERS` that line was printed under came from, in a sentence. */
+  partners_from: string;
   confirm: boolean;
   refusal: string | null;
   ledger: string;
@@ -3747,6 +3754,8 @@ export interface StackStatus {
   graph: { lines: string[]; note: string | null };
   tools: StackToolRow[];
   partners: PartnerCheckLine[];
+  /** Where the `STACK_PARTNERS` those lines were printed under came from, in a sentence. */
+  partners_from: string;
   /** `[partner, day]` for each partner a run Tervin started was observed to work for. */
   observed: [string, string][];
 }
@@ -4911,10 +4920,10 @@ export interface WorkspaceDirectory {
   /** Where the answer about this project is stored, handed back with an answer (#492). */
   consent_key: string;
   /**
-   * The answer stored there as this listing read it, handed back with a grant: one given
-   * in another window since is the later answer, and the grant is refused (#493).
+   * The revision of the answer stored there as this listing read it, handed back with a
+   * grant: one given or taken back since is the later answer, and the grant is refused (#493).
    */
-  answer_seen: string | null;
+  revision: number;
 }
 
 /**
@@ -4934,16 +4943,16 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
  * refused with code `workspace_changed` if the directory has changed since it was read,
  * so an answer cannot land on files that arrived after it was given. `project` is the
  * listing's `consent_key`: a withdrawal goes there, and a grant is refused with code
- * `project_changed` if another project is open by then. `seen` is the listing's
- * `answer_seen`, and a grant is refused with code `consent_withdrawn` where another answer
- * has been stored since.
+ * `project_changed` if another project is open by then. `revision` is the
+ * listing's, and a grant is refused with code `consent_withdrawn` where the answer has been
+ * given or taken back since. A withdrawal is never refused for its revision.
  */
 export const workspaceDirConsent = (
   granted: boolean,
   digest: string,
   project: string,
-  seen: string | null,
-) => invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest, project, seen });
+  revision: number,
+) => invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest, project, revision });
 
 /** A committed layout's text, the root it was read under and the digest consent covered. */
 export interface CommittedLayout {
@@ -5039,6 +5048,13 @@ export interface TriggerProblem {
   sentence: string;
 }
 
+/**
+ * What stands for the project's triggers in force: the answer about the directory, and
+ * whether it covers the files these were read from. `other_files` means the files there now
+ * are approved and these came from others; Tervin loads the approved ones by itself (#444).
+ */
+export type TriggerConsent = WorkspaceConsent | { state: "other_files"; at: string };
+
 export interface TriggerSet {
   /** Every trigger as stored, in the user's order, including any that did not compile. */
   triggers: Trigger[];
@@ -5050,11 +5066,11 @@ export interface TriggerSet {
    */
   project: Trigger[];
   /**
-   * What stands for the open project's `.tervin/`, which is what decides whether the
-   * `run` and `start_thread` actions of the triggers above are dispatched. Read fresh
-   * when one of them fires, so this is what stood a moment ago rather than a promise.
+   * What stands for the triggers above, which is what decides whether their `run` and
+   * `start_thread` actions are dispatched. Read fresh when one of them fires, so this is
+   * what stood a moment ago rather than a promise.
    */
-  project_consent: WorkspaceConsent;
+  project_consent: TriggerConsent;
   problems: TriggerProblem[];
   /** How many are compiled and would be matched against output — both sets, and not the
    * same number as `triggers.length`, which is what `problems` explains. */
@@ -5179,13 +5195,17 @@ export interface TriggerWithheld {
   /**
    * `stale` means the directory was enabled and the files have changed since — a `git
    * pull`. Told apart from never having answered, because it reads differently to
-   * somebody watching a trigger they enabled stop working.
+   * somebody watching a trigger they enabled stop working. `other_files` means the files
+   * there now are approved and this trigger was read from others (#444).
    */
-  reason: "unasked" | "stale";
+  reason: "unasked" | "stale" | "other_files";
   /** How many `run` actions were held back. */
   run: number;
   /** How many `start_thread` actions were held back. */
   startThread: number;
+  /** Whether the pane is kept for this match until its Block finishes. False for a file nobody
+   * ever approved, which must not stop the user's own triggers. */
+  keepsPane: boolean;
 }
 
 /** One `start_thread` action, as `trigger://fired` carries it. */
@@ -7032,6 +7052,8 @@ export interface MergeQueueRow {
   target: string;
   /** The project's checks this step ran, up to the first that did not pass. */
   checks: TaskGate[];
+  /** What circuit-breaker's session said of the branch in this step, where it did not stop it. */
+  breaker: string | null;
 }
 
 export interface MergeQueue {
@@ -7116,6 +7138,16 @@ export const findingList = (worktree: string) =>
   invoke<{ task_id: string; findings: KeptFinding[] } | null>("finding_list", { worktree });
 export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
   invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
+
+/** What Run Ponytail sends before the change set, and the profile it runs under (spec 026 US3). */
+export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
+/** `text` is its last message, where that was not the findings shape. */
+export interface CheckEnded { task_id: string; said: string; text: string | null }
+export const checkSheet = () => invoke<CheckSheet>("check_sheet");
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn });
+export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
+  listen<CheckEnded>("check://ended", (event) => handler(event.payload));
 
 // ---------------------------------------------------------- review-voice (spec 020)
 

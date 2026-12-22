@@ -444,6 +444,7 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">{f.state}</span>
                 {f.verify && <Button variant="outline" size="xs" onClick={f.verify}>Verify</Button>}
+                {f.fill && <Button variant="outline" size="xs" onClick={f.fill}>Fill a pane with the failing case</Button>}
                 {f.propose && <Button variant="outline" size="xs" onClick={f.propose}>Comment with it</Button>}
                 <Button variant="ghost" size="xs" onClick={f.drop}>Drop</Button>
               </div>

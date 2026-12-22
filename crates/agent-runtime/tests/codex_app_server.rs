@@ -253,6 +253,7 @@ def turn():
         "gate-declined-item": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
         "gate-deaf": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
         "gate-hold": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
+        "gate-unknot": ("item/commandExecution/requestApproval", {"command": "unknot graph hubs", "kind": "command"}),
         "gate-file": ("item/fileChange/requestApproval", {"reason": "write outside"}),
         "gate-run": ("item/commandExecution/requestApproval", {"command": "touch side-effect", "kind": "command",
                      "reason": "needs to write here",
@@ -1053,6 +1054,46 @@ async fn a_command_a_person_allows_is_accepted_once_and_asked_as_human_once() {
     let granted = kinds.iter().position(|k| *k == "permission.granted");
     assert!(requested.is_some() && requested < granted, "{kinds:?}");
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// Spec 021 T034: Unknot's confinement is Claude Code hooks, which Codex runs none of, so what
+/// answers here is Tervin Rules and the events say so.
+#[tokio::test]
+async fn an_unknot_command_codex_asks_about_is_answered_by_tervin_rules_and_never_by_unknot() {
+    let refused = ArbiterDecision::Deny {
+        reason: "not here".into(),
+        role: None,
+    };
+    for (answer, decision) in [(ArbiterDecision::Allow, "accept"), (refused, "decline")] {
+        let Some(peer) = Peer::new() else { return };
+        let arbiter = TestArbiter::answering(Some(answer));
+        let mut launched = gated(&peer, "gate-unknot", arbiter.clone())
+            .await
+            .expect("launch");
+        let events = drain(&mut launched).await;
+        assert_eq!(replies_to(&peer, 600)[0]["result"]["decision"], decision);
+        assert_eq!(arbiter.asked()[0].2, "unknot graph hubs");
+        let decided: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::PermissionGranted { authority, .. }
+                | EventPayload::PermissionDenied { authority, .. } => {
+                    Some((*authority, &e.summary))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(decided.len(), 1, "{decided:?}");
+        assert_eq!(decided[0].0, tervin_core::events::DecisionAuthority::Tervin);
+        let said = format!(
+            "{} {}",
+            decided[0].1,
+            launched.session.permissions().explanation
+        );
+        assert!(said.contains("Tervin"), "{said}");
+        assert!(!said.contains("Unknot"), "{said}");
+        let _ = launched.session.shutdown_and_wait().await;
+    }
 }
 
 #[tokio::test]

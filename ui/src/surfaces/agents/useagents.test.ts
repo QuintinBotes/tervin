@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
-import { agentsHeading, useAgents } from "./useAgents";
+import { agentsHeading, lastMessage, useAgents } from "./useAgents";
 
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
@@ -570,4 +570,13 @@ describe("circuit-breaker's phase on a running agent (spec 022)", () => {
     expect(said).toMatch(/^circuit-breaker session open; `cb` could not be asked · /);
     expect(said).not.toMatch(/OBSERVE|VERIFY/);
   });
+});
+
+it("the_last_message_is_the_agents_own_and_not_its_reasoning_or_a_subagents", () => {
+  const said = (text: string, over = {}) => event(at(0), { payload: { type: "agent.message", text, ...over } });
+  expect(lastMessage(thread({ events: [
+    said("the root's report"),
+    said("a subagent's words", { parent_tool_use_id: "toolu_1" }),
+    said("a thought", { is_reasoning: true }),
+  ] }))).toBe("the root's report");
 });

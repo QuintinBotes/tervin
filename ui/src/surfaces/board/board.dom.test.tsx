@@ -1238,7 +1238,7 @@ describe("launch consent from the Board", () => {
       else if (triggerKind === "chord" || triggerKind === "ctrl-chord") { source.focus(); fireEvent.keyDown(source, {key: "Enter", metaKey: triggerKind === "chord", ctrlKey: triggerKind === "ctrl-chord"}); }
       else { dragBoxes(); boardPointer("pointerdown", 50, source); boardPointer("pointermove", 150); boardPointer("pointerup", 150); }
       // The dialog portals to the body, so its words are read off the dialog itself.
-      expect(screen.getByRole("dialog", {name:"Start agent run"}).textContent).toContain("fetch");
+      expect(screen.getByRole("dialog", {name:"Start agent run"}).textContent).toContain("Reading the launch preview");
       expect(move).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", {name:"Cancel"}));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

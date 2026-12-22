@@ -691,9 +691,15 @@ const PROJECT_FILE: &str = "rules:
     reason: This repository is never force-pushed.
   - name: Clean builds
     match: exact
-    command: rm -rf build
+    command: make build
     effect: allow
 ";
+
+/// The project's allow decided it. The line is one the classifier would let through as well, so
+/// what is read is the rule named: a line it asks about is never an allow rule's (006 T027).
+fn clean_builds_decided(decision: &Decision) -> bool {
+    matches!(decision, Decision::Allow { matched_rule: Some(name), .. } if name == "Clean builds")
+}
 
 #[test]
 fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_approved() {
@@ -727,10 +733,11 @@ fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_appr
         None
     );
     // The allow is not.
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::RequireApproval { .. }
-    ));
+    assert!(!clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
     // A project rule is the file's to change.
     assert_eq!(
         remove_user_rule(&ws.state, &format!("project:policy.yaml#1@{inside}"))
@@ -751,38 +758,43 @@ fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_appr
         panic!("the file was not read");
     };
     assert!(approved);
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::Allow { matched_rule: Some(ref name), .. } if name == "Clean builds"
-    ));
+    assert!(clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
     // Still only inside the project.
-    assert!(!matches!(
-        decided_at(&ws, "rm -rf build", &ws.cwd),
-        Decision::Allow { .. }
-    ));
+    assert!(!clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &ws.cwd
+    )));
 
     // An edit puts the allow out of force at once, before any read of the file (#101 review).
     std::fs::write(
         project.join(".tervin/policy.yaml"),
-        PROJECT_FILE.replace("rm -rf build", "rm -rf build # widened"),
+        PROJECT_FILE.replace("make build", "make build # widened"),
     )
     .unwrap();
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::RequireApproval { .. }
-    ));
+    assert!(!clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
     std::fs::write(project.join(".tervin/policy.yaml"), PROJECT_FILE).unwrap();
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::Allow { .. }
-    ));
+    assert!(clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
     // Another repository checked out inside this one does not meet this one's allow.
     let nested = project.join("vendor/other");
     std::fs::create_dir_all(nested.join(".git")).unwrap();
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &nested.display().to_string()),
-        Decision::RequireApproval { .. }
-    ));
+    assert!(!clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &nested.display().to_string()
+    )));
     // Nor does a pane on another machine that names the same path.
     let mut remote = rules_engine::ActionContext::user(inside.clone());
     remote.host = "build-server".to_string();
@@ -790,11 +802,11 @@ fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_appr
         tervin_app::commands::preview_line(
             &ws.state.rules,
             &shell_integration::ShellAliases::default(),
-            "rm -rf build",
+            "make build",
             &remote
         )
-        .decision,
-        "ask"
+        .rule,
+        None
     );
 
     // A change to the file drops the approval at the next read, and the allow with it.
@@ -807,10 +819,11 @@ fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_appr
         panic!("the file was not read");
     };
     assert!(!approved);
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::RequireApproval { .. }
-    ));
+    assert!(!clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
     let key = format!(
         "{}{}",
         tervin_app::project_rules::APPROVAL_PREFIX,
@@ -861,16 +874,17 @@ fn an_allow_from_a_set_another_tervin_revised_decides_nothing_here() {
         panic!("the file was not read");
     };
     answer(&ws.state, &project, Some(&digest)).unwrap();
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::Allow { .. }
-    ));
+    assert!(clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
 
     let other = ws.relaunch();
     std::fs::write(
         &file,
         format!(
-            "{PROJECT_FILE}  - name: Not now\n    match: exact\n    command: rm -rf build\n    effect: deny\n"
+            "{PROJECT_FILE}  - name: Not now\n    match: exact\n    command: make build\n    effect: deny\n"
         ),
     )
     .unwrap();
@@ -880,16 +894,13 @@ fn an_allow_from_a_set_another_tervin_revised_decides_nothing_here() {
     answer(&other, &project, Some(&digest)).unwrap();
 
     assert!(
-        !matches!(
-            decided_at(&ws, "rm -rf build", &inside),
-            Decision::Allow { .. }
-        ),
+        !clean_builds_decided(&decided_at(&ws, "make build", &inside)),
         "the first Tervin's allow passed the revision's vouch"
     );
     // Read here, the revision's deny decides it.
     reload(&ws.state, &project);
     assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
+        decided_at(&ws, "make build", &inside),
         Decision::Deny { .. }
     ));
 }
@@ -911,10 +922,11 @@ fn an_answer_is_for_the_project_named_and_a_withdrawal_holds() {
     };
     assert_eq!(root, project);
     answer(&ws.state, &root, Some(&digest)).unwrap();
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::Allow { .. }
-    ));
+    assert!(clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
 
     let ProjectPolicy::Read { approved, .. } = answer(&ws.state, &root, None).unwrap() else {
         panic!("the file was not read");
@@ -927,10 +939,11 @@ fn an_answer_is_for_the_project_named_and_a_withdrawal_holds() {
             ..
         }
     ));
-    assert!(matches!(
-        decided_at(&ws, "rm -rf build", &inside),
-        Decision::RequireApproval { .. }
-    ));
+    assert!(!clean_builds_decided(&decided_at(
+        &ws,
+        "make build",
+        &inside
+    )));
     assert!(phases(&ws.audit())
         .iter()
         .any(|p| p.starts_with("project_policy_approval_withdrawn")));
@@ -1041,6 +1054,19 @@ fn a_line_from_a_threads_worktree_meets_the_rules_of_its_repository() {
 
 /// What the rules would answer for `command` submitted through `tervin ctl` at `at`.
 fn tried_at(ws: &Workspace, command: &str, at: &std::path::Path) -> &'static str {
+    preview_at(ws, command, at).decision
+}
+
+/// The rule that decides `command` at `at`, by name.
+fn rule_at(ws: &Workspace, command: &str, at: &std::path::Path) -> Option<String> {
+    preview_at(ws, command, at).rule
+}
+
+fn preview_at(
+    ws: &Workspace,
+    command: &str,
+    at: &std::path::Path,
+) -> tervin_app::commands::RulePreview {
     let at = at.display().to_string();
     let mut ctx = rules_engine::ActionContext::external("t", at.clone());
     ctx.ground = ws.state.ground_at(&at);
@@ -1050,7 +1076,6 @@ fn tried_at(ws: &Workspace, command: &str, at: &std::path::Path) -> &'static str
         command,
         &ctx,
     )
-    .decision
 }
 
 /// A Thread's worktree registered for `project`, at `<home>/worktrees/<name>`.
@@ -1084,10 +1109,13 @@ fn an_approved_allow_stops_at_a_checkout_inside_a_worktree() {
     };
     answer(&ws.state, &project, Some(&digest)).unwrap();
     let checkout = worktree_of(&ws, &project, "t2");
-    assert_eq!(tried_at(&ws, "rm -rf build", &checkout), "allow");
+    assert_eq!(
+        rule_at(&ws, "make build", &checkout).as_deref(),
+        Some("Clean builds")
+    );
     let vendor = checkout.join("vendor");
     std::fs::create_dir_all(vendor.join(".git")).unwrap();
-    assert_eq!(tried_at(&ws, "rm -rf build", &vendor), "ask");
+    assert_eq!(rule_at(&ws, "make build", &vendor), None);
 }
 
 /// Meeting a project's rules waits on no database lock and drops no approval: the denial is in
@@ -1322,7 +1350,7 @@ fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
         tervin_app::commands::evaluate_line(
             &ws.state,
             &shell_integration::ShellAliases::default(),
-            "rm -rf build",
+            "make build",
             cwd,
             Some(pane.as_str()),
             Asker::Trigger("on-build"),
@@ -1330,7 +1358,7 @@ fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
         .unwrap()
         .decision
     };
-    assert!(matches!(asked(None), Decision::Allow { .. }));
+    assert!(clean_builds_decided(&asked(None)));
     // `ssh buildbox`, whose shell reports the same path there.
     let mut osc7 = terminal_core::ChunkAssembler::new();
     osc7.push(format!("\x1b]7;file://buildbox{at}\x07").as_bytes());
@@ -1344,5 +1372,5 @@ fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
         .consume(&chunk);
     // The window still holds the pane's last local directory.
     let remote = asked(Some(at.clone()));
-    assert!(!matches!(remote, Decision::Allow { .. }), "{remote:?}");
+    assert!(!clean_builds_decided(&remote), "{remote:?}");
 }

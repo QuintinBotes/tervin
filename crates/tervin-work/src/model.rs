@@ -667,7 +667,7 @@ pub struct KeptFinding {
     /// How many findings of its run were past the bound, so a later visit still says so.
     pub not_drawn: usize,
     pub state: FindingState,
-    /// `person`, `block <id>` or `check <name>`. `None` on a candidate.
+    /// `person`, or `block <id>, exit <code>` where a Block was seen to fail on it. `None` on a candidate.
     pub judged_by: Option<String>,
     pub judged_at: Option<Timestamp>,
     pub created_at: Timestamp,

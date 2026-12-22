@@ -101,6 +101,17 @@ pub fn tool_names(kind: tervin_core::ToolKind) -> &'static [&'static str] {
         .map_or(&[], |(_, names)| names)
 }
 
+/// The names a launch that only reads passes as `disallowed_tools`: a Grill, and a check of a
+/// Task's checkout. An MCP server's tools are not among them; those go to the hook.
+pub fn read_only_disallowed() -> Vec<String> {
+    use tervin_core::ToolKind::{Edit, Shell, Subagent};
+    [Edit, Shell, Subagent]
+        .into_iter()
+        .flat_map(tool_names)
+        .map(|name| (*name).to_string())
+        .collect()
+}
+
 /// The built-in names of every kind `tools` lacks, which a launch passes as
 /// `--disallowed-tools` (T017). `mcp` is left to the hook: `--help` names no wildcard.
 fn lacked_names(tools: &std::collections::BTreeSet<tervin_core::ToolKind>) -> Vec<String> {

@@ -187,7 +187,8 @@ describe("your rules", () => {
   it("a_change_is_drawn_in_both_lists_of_rules", async () => {
     vi.spyOn(api, "rulesRemove").mockResolvedValue(true);
     const view = await open();
-    expect(view.getAllByText("No recursive deletes")).toHaveLength(2);
+    // Two lists, each with a read of its own.
+    await waitFor(() => expect(view.getAllByText("No recursive deletes")).toHaveLength(2));
     vi.mocked(api.rulesList).mockResolvedValue([BUILT_IN]);
     await act(async () => {
       fireEvent.click(view.getByTestId("settings-rule-u1-remove"));
