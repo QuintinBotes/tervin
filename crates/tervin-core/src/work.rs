@@ -307,7 +307,7 @@ pub struct ThreadRole {
     #[serde(default)]
     pub permission: PermissionLevel,
     /// The tool kinds the launch fixed, which a resume holds it to again (spec 012). `None`
-    /// for a Thread stored before Tervin kept them, which is not checked.
+    /// for a Thread stored before Tervin kept them, whose session is not continued (#718).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<std::collections::BTreeSet<ToolKind>>,
 }

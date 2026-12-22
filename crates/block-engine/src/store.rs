@@ -2036,6 +2036,27 @@ impl Store {
         Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
+    /// Every Thread that ran this session, oldest first, whether it is the one the Thread is on
+    /// now or an earlier one its runtime reported and moved on from: the runtime still opens
+    /// both. A UUID is matched however it is asked for, since a runtime reads any form of one.
+    ///
+    /// An unreadable row is an error rather than left out: the caller asks what the session was
+    /// restricted to, and an absence would answer "nothing".
+    pub fn threads_of_session(&self, resume_id: &str) -> Result<Vec<tervin_core::thread::Thread>> {
+        let issued = uuid::Uuid::try_parse(resume_id)
+            .map(|u| u.hyphenated().to_string())
+            .unwrap_or_else(|_| resume_id.to_string());
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT json FROM threads WHERE resume_id IN (?1, ?2) OR id IN \
+             (SELECT thread_id FROM events WHERE kind = 'thread.started' \
+              AND json_extract(payload, '$.resume_id') IN (?1, ?2)) \
+             ORDER BY updated_at",
+        )?;
+        let rows = stmt.query_map(params![resume_id, issued], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
     pub fn list_threads(&self, limit: usize) -> Result<Vec<tervin_core::thread::Thread>> {
         let conn = self.conn.lock();
         let mut stmt =
@@ -7218,6 +7239,39 @@ mod migration_tests {
             Store::open(&path).is_ok(),
             "reopening a current database failed"
         );
+    }
+
+    #[test]
+    fn a_session_is_found_by_any_id_its_thread_ran_and_an_unreadable_row_is_an_error() {
+        const FIRST: &str = "9443933a-9e17-4bee-9255-59879e365cca";
+        let store = Store::open_in_memory().unwrap();
+        let thread: tervin_core::thread::Thread =
+            serde_json::from_str(&thread_json("thr_a", Some("sess-later"))).unwrap();
+        store.upsert_thread(&thread).unwrap();
+        let mut started = tervin_core::TervinEvent::new(
+            thread.agent.clone(),
+            "started",
+            tervin_core::EventPayload::ThreadStarted {
+                tier: tervin_core::Tier::Structured,
+                task_title: None,
+                resume_id: Some(FIRST.into()),
+            },
+        );
+        started.thread_id = Some(thread.id.clone());
+        store.append_event(&started, None).unwrap();
+        for id in ["sess-later", FIRST, &FIRST.to_uppercase()] {
+            let found = store.threads_of_session(id).unwrap();
+            assert_eq!(found.len(), 1, "{id}");
+            assert_eq!(found[0].id, thread.id, "{id}");
+        }
+        assert!(store.threads_of_session("sess-other").unwrap().is_empty());
+
+        store
+            .conn
+            .lock()
+            .execute("UPDATE threads SET json = '{}'", [])
+            .unwrap();
+        assert!(store.threads_of_session("sess-later").is_err());
     }
 
     #[test]
