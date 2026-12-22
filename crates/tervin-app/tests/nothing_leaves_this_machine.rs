@@ -421,7 +421,10 @@ const OUTBOUND: &[Site] = &[
                   reads the repository's name, issues and labels, and the body of an issue \
                   titled for one of the feature's Tasks, when the sheet is opened, and \
                   Create issues runs one `gh issue create` per issue the sheet showed, on its \
-                  own press. Nothing at startup and nothing on a timer.",
+                  own press. Launchpad reads the same repository's open issues and pull \
+                  requests when it is opened, refreshed or focused again, and one issue's \
+                  text when a person makes it a Task. Nothing at startup and nothing on a \
+                  timer.",
         carries: "on a read, the repository's name, the Task's branch name and a pull \
                   request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \

@@ -158,7 +158,7 @@ export type BoardView = "tasks" | "specs" | "scf";
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
 /** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
-export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints";
+export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints" | "launchpad";
 
 /** The checkout (null is the project's own) and file a git view was opened on. */
 export interface ReviewAt {

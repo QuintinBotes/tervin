@@ -15,7 +15,7 @@ import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "..
 import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
 import { MergeQueueSection } from "../../design/tervin/MergeQueue";
 import { useWorkspace } from "../../lib/store";
-import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
+import { BlameView, CheckpointsView, GraphView, LaunchpadView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useMergeQueue } from "./useMergeQueue";
@@ -33,6 +33,7 @@ export function ReviewSurface() {
   if (view === "graph") return <GraphView />;
   if (view === "blame") return <BlameView />;
   if (view === "stashes") return <StashesView />;
+  if (view === "launchpad") return <LaunchpadView />;
   if (view === "rebase") return <RebaseView />;
   // Keyed, so a restore's answer about one copy is never drawn under another.
   if (view === "checkpoints") return <CheckpointsView key={root ?? ""} />;
@@ -46,8 +47,8 @@ function Changes() {
   const map = useReviewMap(review.paths, overlap.paths);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
-
   const queue = useMergeQueue(review.verdict.rows, overlap.shared);
+
   function importers(path: string) {
     if (map.problem) return null;
     const row = map.results.get(path);
@@ -75,8 +76,8 @@ function Changes() {
           <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
           <ConflictsSection conflicts={conflicts} />
-          {review.leftovers && (
           <MergeQueueSection queue={queue} />
+          {review.leftovers && (
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
               data-testid="review-leftovers"

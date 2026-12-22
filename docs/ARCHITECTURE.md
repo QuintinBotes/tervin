@@ -2300,6 +2300,11 @@ draft that differs. Each `gh issue create` passes Rules as the person's own comm
 project is open, is their Run, and is recorded only where `gh` answers with an address on the
 repository shown. A label the repository lacks is left off and named, rather than created.
 
+Launchpad (spec 013 US5) is the other way round and the same `gh`: `Issues::launchpad` lists what is
+open on the one repository `origin` names, up to 50 issues and 50 pull requests, and
+`Issues::take` files one issue as a Task whose body says whose words they are, records it on
+`task_issues`, and sends nothing. An issue a Task already holds is refused, naming the Task.
+
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
 repository, because a clone that could name its checks could run commands here. They run in order in

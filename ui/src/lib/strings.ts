@@ -3038,6 +3038,22 @@ export const STRINGS = {
   "glyph.lost": "Lost",
   "glyph.unreachable": "Not reachable",
 
+  // --- Launchpad (spec 013 US5) ---
+  "launchpad.title": "Launchpad",
+  "launchpad.where":
+    "Launchpad lists this repository's open issues and pull requests, and makes an issue a Task. Open it from the palette or from a change set.",
+  "launchpad.reading": "Reading the open issues and pull requests through gh.",
+  "launchpad.sentence":
+    "Open on github.com/{repo}, as gh read it. Make a Task files an issue on the Board; nothing is sent and no agent starts.",
+  "launchpad.more": "GitHub may hold more than the {n} of each that are read.",
+  "launchpad.issues": "Issues",
+  "launchpad.pulls": "Pull requests",
+  "launchpad.none": "None open.",
+  "launchpad.take": "Make a Task",
+  "launchpad.takeOne": "Make a Task of #{n}",
+  "launchpad.held": "On {key}",
+  "launchpad.took": "#{n} is {key} on the Board.",
+
   // --- The merge queue in Review (spec 013 US2) ---
   "mergeQueue.title": "Merge queue",
   "mergeQueue.reading": "Reading the merge queue.",

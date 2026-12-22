@@ -438,6 +438,7 @@ export function useChanges() {
       views: [
         { label: "Commit graph", onPress: () => showReview("graph") },
         { label: "Stashes", onPress: () => showReview("stashes") },
+        { label: "Launchpad", onPress: () => showReview("launchpad") },
         // Tervin rebases an agent's copy of the repo, and not the project directory.
         ...(selectedKey ? [
           { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },

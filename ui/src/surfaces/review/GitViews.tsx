@@ -5,12 +5,14 @@
 
 import type { ReactNode } from "react";
 import { Button } from "../../components/ui/button";
+import { LaunchpadRows } from "../../design/tervin/Launchpad";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { BlameRows, GitPage, GraphRows } from "../../design/tervin/ReviewHistory";
 import { CheckpointRows, RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
 import { useWorkspace } from "../../lib/store";
-import { useBlame, useGraph } from "./useGitHistory";
 import { t } from "../../lib/strings";
+import { useBlame, useGraph } from "./useGitHistory";
+import { useLaunchpad } from "./useLaunchpad";
 import { useCheckpoints, useRebase, useStashes } from "./useRewrite";
 
 function View({ title, onRefresh, children }: { title: string; onRefresh: () => void; children: ReactNode }) {
@@ -42,6 +44,11 @@ export function BlameView() {
 export function StashesView() {
   const stashes = useStashes();
   return <View title="Stashes" onRefresh={stashes.again}><StashRows stashes={stashes} /></View>;
+}
+
+export function LaunchpadView() {
+  const launchpad = useLaunchpad();
+  return <View title={t("launchpad.title")} onRefresh={launchpad.again}><LaunchpadRows launchpad={launchpad} /></View>;
 }
 
 export function RebaseView() {

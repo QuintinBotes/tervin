@@ -7579,6 +7579,32 @@ export interface IssuesCreated {
 export const speckitIssues = (expectedProject: string, specId: string) =>
   invoke<IssuesView>("speckit_issues", { expectedProject, specId });
 
+/** An open issue or pull request on the project's own GitHub repository. */
+export interface LaunchpadItem {
+  number: number;
+  title: string;
+  url: string;
+  /** The Task it is recorded on. */
+  task_key: string | null;
+}
+
+export interface Launchpad {
+  repo: string | null;
+  absent: string | null;
+  /** Why `gh` could not read it. */
+  problem: string | null;
+  issues: LaunchpadItem[];
+  pull_requests: LaunchpadItem[];
+  /** GitHub may hold more than was read. */
+  more: boolean;
+}
+
+export const launchpadList = (expectedProject: string) => invoke<Launchpad>("launchpad_list", { expectedProject });
+
+/** File one open issue as a Task, answering with its key. Sends nothing. */
+export const launchpadTake = (expectedProject: string, number: number) =>
+  invoke<string>("launchpad_take", { expectedProject, number });
+
 /**
  * File the issues the sheet showed, through `gh`, each put to Tervin Rules as the person's own
  * command. Refused, with nothing sent, where the host would now send anything else.

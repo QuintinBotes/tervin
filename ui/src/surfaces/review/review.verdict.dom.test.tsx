@@ -301,12 +301,12 @@ it("with_nowhere_to_open_a_pull_request_create_is_absent_and_the_panel_says_why"
   expect(group.textContent).toContain("no `origin` remote");
 });
 
-it("launchpad_says_it_needs_the_connector_and_lists_nothing", async () => {
+it("the_pull_request_group_says_where_launchpad_is", async () => {
   const view = render(<ReviewSurface />);
   await choose(view);
   const group = view.getByRole("group", { name: "Pull request" });
   expect(group.textContent).toContain("Launchpad");
-  expect(group.textContent).toContain("lists nothing in this build");
+  expect(group.textContent).toContain("makes an issue a Task");
   expect(api.prCompose).not.toHaveBeenCalled();
 });
 

@@ -591,3 +591,72 @@ async fn a_repository_with_no_labels_leaves_every_label_off() {
     assert_eq!(view.labels_left_off, ["speckit", "001-demo", "US1"]);
     assert_eq!(view.drafts.len(), 3);
 }
+
+// ------------------------------------------------------------- Launchpad (spec 013 US5)
+
+const OPEN: &str = r#"[{"number":9,"title":"Retry the charge","state":"OPEN","url":"https://github.com/owner/repo/issues/9"}]"#;
+
+fn launchpad() -> Option<Fixture> {
+    let f = Fixture::new()?;
+    f.answer("issue-list", OPEN);
+    f.answer(
+        "pr-list",
+        r#"[{"number":12,"title":"Add a retry","state":"OPEN","url":"https://github.com/owner/repo/pull/12"}]"#,
+    );
+    f.answer(
+        "issue-view",
+        r#"{"number":9,"title":"Retry the charge","state":"OPEN","url":"https://github.com/owner/repo/issues/9","body":"It fails once an hour."}"#,
+    );
+    Some(f)
+}
+
+#[tokio::test]
+async fn an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent() {
+    let Some(f) = launchpad() else { return };
+    let before = f.cards().len();
+    let pad = f.issues().launchpad(&f.key()).await.unwrap();
+    assert_eq!(pad.repo.as_deref(), Some("owner/repo"));
+    assert_eq!((pad.issues[0].number, pad.pull_requests[0].number), (9, 12));
+    assert_eq!(pad.issues[0].task_key, None);
+    assert_eq!(f.cards().len(), before, "listing files nothing");
+
+    let key = f.issues().take(&f.key(), 9).await.unwrap();
+    let cards = f.cards();
+    let card = cards.iter().find(|card| card.task.key == key).unwrap();
+    assert_eq!(card.task.title, "Retry the charge");
+    assert_eq!(
+        card.task.body,
+        "From https://github.com/owner/repo/issues/9, as it was written there:\n\nIt fails once an hour."
+    );
+    assert_eq!(card.issue.as_ref().unwrap().number, 9);
+    assert!(card.task.thread_id.is_none(), "no agent was started");
+
+    let again = f.issues().take(&f.key(), 9).await.unwrap_err();
+    assert!(again.message.contains(&key), "{again:?}");
+    assert_eq!(f.cards().len(), before + 1);
+    let pad = f.issues().launchpad(&f.key()).await.unwrap();
+    assert_eq!(pad.issues[0].task_key.as_ref(), Some(&key));
+    assert!(f.created().is_empty() && f.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_issue_closed_since_it_was_listed_is_not_filed() {
+    let Some(f) = launchpad() else { return };
+    let before = f.cards().len();
+    f.answer(
+        "issue-view",
+        r#"{"number":9,"title":"Retry the charge","state":"CLOSED","url":"https://github.com/owner/repo/issues/9","body":""}"#,
+    );
+    let refused = f.issues().take(&f.key(), 9).await.unwrap_err();
+    assert!(refused.message.contains("no longer open"), "{refused:?}");
+    assert_eq!(f.cards().len(), before);
+}
+
+#[tokio::test]
+async fn a_project_with_no_github_origin_lists_nothing_and_asks_github_nothing() {
+    let Some(f) = launchpad() else { return };
+    git(&f.root(), &["remote", "remove", "origin"]);
+    let pad = f.issues().launchpad(&f.key()).await.unwrap();
+    assert!(pad.absent.is_some() && pad.issues.is_empty());
+    assert!(!f.dir.path().join("calls/0.args").exists());
+}

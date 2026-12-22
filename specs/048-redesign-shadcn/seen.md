@@ -1605,3 +1605,16 @@ Composed, not drawn by the pack (032's owner decision 3, accepted as composed):
 The Decided section and the spec-kit Save control were not built. None was opened in a running
 Tervin; jsdom holds them (`specs.files.dom.test.tsx`, `board.dom.test.tsx`,
 `agents.dom.test.tsx`).
+
+## Spec 013's merge queue and Launchpad (2026-12-22)
+
+Composed, not drawn by the pack (013 T039 and 001 T042, as decided):
+
+| Screen | Composed from |
+| --- | --- |
+| Merge queue, a section of Review under Conflicts: position, Task, state, the reason, each check's result, Merge next | the Overlap and Conflicts sections, and `StateGlyph` with two new states, Queued and Merging |
+| Launchpad, a view of Review: open issues with Make a Task, open pull requests | the Stashes view's header and card rows |
+| "Gate was observed, not approved" on a verdict | a muted line among the verdict's facts; the brief's amber is refused by the tailwind usage tests |
+
+None was opened in a running Tervin; jsdom holds them (`review.queue.dom.test.tsx`,
+`launchpad.dom.test.tsx`).
