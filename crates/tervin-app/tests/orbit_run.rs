@@ -1737,13 +1737,13 @@ async fn the_report_names_the_review_of_the_reported_tree_and_not_the_first() {
     let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     let report = fixture("report.json").replace(
         "\"reviews\":[{",
-        "\"reviews\":[{\"id\":\"rv-0\",\"provider\":\"claude\",\"model\":null,\"verdict\":\"request_changes\",\"tree_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"findings\":2},{",
+        "\"reviews\":[{\"id\":\"rv-0\",\"provider\":\"claude\",\"model\":null,\"verdict\":\"REPAIR_REQUIRED\",\"tree_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"findings\":2},{",
     );
     assert!(report.contains(tree));
     f.answer("report", &report, 0);
     let view = orbit::report(&f.host, &f.task).await.unwrap();
-    assert!(view.sub.contains("review approve by codex"), "{}", view.sub);
-    assert!(!view.sub.contains("request_changes"), "{}", view.sub);
+    assert!(view.sub.contains("review APPROVE by codex"), "{}", view.sub);
+    assert!(!view.sub.contains("REPAIR_REQUIRED"), "{}", view.sub);
 }
 
 // ------------------------------------------------- after review round 1 (coordinator)
