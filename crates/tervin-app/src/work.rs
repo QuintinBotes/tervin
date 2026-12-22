@@ -6611,6 +6611,9 @@ pub struct LaunchIsolation {
     pub skills_home: Option<PathBuf>,
     /// What picks the agent when the draft names no profile (spec 002).
     pub routing: LaunchRouting,
+    /// Where Orbit's run records are, whose report a launch after a Send back carries (spec
+    /// 028 T043). `None` reads none.
+    pub orbit: Option<PathBuf>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -6682,6 +6685,7 @@ impl Default for LaunchIsolation {
             defaults: Default::default(),
             skills_home: None,
             routing: Default::default(),
+            orbit: None,
         }
     }
 }
@@ -6695,6 +6699,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
+    docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
     docker
 }
 
@@ -7128,6 +7133,8 @@ pub struct PreparedLaunch {
     /// The approved notes the preview counted, which the launch renders or refuses.
     notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
+    /// Orbit's report on the work that came back, as the preview rendered it.
+    orbit_packet: Option<String>,
     /// The person's answers on the Task and its Spec, read once at preview so the prompt
     /// sent is the prompt shown (spec 032).
     decisions: Vec<(String, String)>,
@@ -7656,6 +7663,10 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    let orbit_packet = match (&review_note, &docker.orbit) {
+        (Some(_), Some(dir)) => orbit::packet(board, dir, root, &task)?,
+        _ => None,
+    };
     let decisions = launch_decisions(board, &task)?;
     let prompt = match (&grill, &spec_path) {
         (Some(Ok(text)), Some(path)) => grill_prompt(&task, &criteria, path, text),
@@ -7669,6 +7680,7 @@ pub fn preview_launch(
             &branch,
             task.port,
             review_note.as_deref(),
+            orbit_packet.as_deref(),
             &decisions,
             role.as_ref(),
             &skills.0,
@@ -7734,7 +7746,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
 }
 
 #[allow(
@@ -7749,6 +7761,7 @@ fn launch_prompt(
     branch: &str,
     port: Option<u16>,
     review_note: Option<&str>,
+    orbit_packet: Option<&str>,
     decisions: &[(String, String)],
     role: Option<&Role>,
     skills: &[LaunchSkill],
@@ -7789,6 +7802,10 @@ fn launch_prompt(
     if !named.is_empty() {
         prompt.push_str("\nSkills: ");
         prompt.push_str(&serde_json::Value::from(named).to_string());
+    }
+    if let Some(packet) = orbit_packet {
+        prompt.push_str("\n\n");
+        prompt.push_str(packet);
     }
     // Last, so nothing after the person's text can be imitated by it.
     if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
@@ -8175,6 +8192,7 @@ pub fn attempt_launch<T>(
                 &view.branch,
                 Some(port),
                 prepared.review_note.as_deref(),
+                prepared.orbit_packet.as_deref(),
                 &prepared.decisions,
                 prepared.role.as_ref(),
                 &prepared.skills.0,

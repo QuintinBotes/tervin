@@ -285,6 +285,92 @@ impl Fixture {
         orbit::settle(&self.host, &launched.run_id);
         launched.run_id
     }
+
+    /// A run that ended SUCCEEDED, so the Task is in Review by Orbit's own move.
+    async fn succeeded(&self) {
+        self.a_run_that_blocks_then_succeeds();
+        let run = self.launch().await;
+        self.answer("questions", "[]", 0);
+        orbit::resume(&self.host, &self.task).await.unwrap();
+        orbit::settle(&self.host, &run);
+        assert_eq!(self.status(), TaskStatus::InReview);
+    }
+
+    async fn decide(
+        &self,
+        verdict: Verdict,
+        note: Option<&str>,
+        head: Option<&str>,
+        over: Option<&str>,
+    ) -> Result<tervin_work::Task, tervin_app::commands::CommandError> {
+        let threads = parking_lot::RwLock::new(HashMap::new());
+        let worktrees = parking_lot::RwLock::new(HashMap::new());
+        let serial = tokio::sync::Mutex::new(());
+        let containers = tervin_app::containers::Reaper::new(
+            self.dir.path().join("records"),
+            self.host.board.clone(),
+            git_service::GitService::new(),
+        );
+        let host = VerdictHost {
+            board: self.host.board.clone(),
+            git: git_service::GitService::new(),
+            root: self.host.root.clone(),
+            threads: &threads,
+            worktrees: &worktrees,
+            serial: &serial,
+            containers: &containers,
+            orbit: self.host.dir.clone(),
+        };
+        work::decide_verdict(host, &self.task, None, verdict, note, head, over, None).await
+    }
+
+    /// The prompt a preview shows, and the prompt the launch of it hands the agent.
+    fn next_launch(&self) -> (String, String) {
+        let profile: agent_runtime::profile::AgentProfile =
+            serde_json::from_value(serde_json::json!({
+                "id": "fixture", "name": "Fixture", "runtime_id": "fixture",
+                "binary": "/bin/sh", "model": "fixture"
+            }))
+            .unwrap();
+        let options = agent_runtime::runtime::LaunchOptions {
+            observed_termination: tervin_core::CapabilityLevel::Supported,
+            models: vec![agent_runtime::runtime::LaunchChoice::new(
+                "fixture", "Fixture",
+            )],
+            ..Default::default()
+        };
+        let docker = work::LaunchIsolation {
+            orbit: Some(self.host.dir.clone()),
+            ..Default::default()
+        };
+        let git = git_service::GitService::new();
+        let prepared = work::preview_launch(
+            &self.host.board,
+            &git,
+            self.root(),
+            &self.dir.path().join("trees"),
+            &[profile],
+            &HashMap::from([("fixture".into(), options.clone())]),
+            &work::LaunchDraft {
+                task_id: self.task.to_string(),
+                profile_id: Some("fixture".into()),
+                ..Default::default()
+            },
+            &docker,
+        )
+        .unwrap();
+        let launched = work::attempt_launch(
+            &self.host.board,
+            &self.host.store,
+            &git,
+            &prepared,
+            &options,
+            &docker,
+            |config| Ok(config.prompt.unwrap()),
+        )
+        .unwrap();
+        (prepared.view.prompt, launched.launched)
+    }
 }
 
 fn fixture_named(name: &str) -> String {
@@ -2004,4 +2090,78 @@ async fn an_orbit_reply_for_another_question_records_nothing() {
 
     assert_eq!(refused.code, "orbit_reply_mismatch");
     assert!(f.host.board.decisions_for_task(&f.task).unwrap().is_empty());
+}
+
+// ------------------------------------------- the report in the next launch (spec 028 T043)
+
+#[tokio::test]
+async fn a_send_back_on_orbits_work_puts_its_report_in_the_next_launch_as_orbits() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    f.answer("report", &fixture("report-null-branch.json"), 0);
+    orbit::report(&f.host, &f.task).await.unwrap();
+    f.answer("verify", &fixture("verify-fail.json"), 14);
+    orbit::verify(&f.host, &f.task).await.unwrap();
+    f.decide(Verdict::SendBack, Some("Bound the cache"), None, None)
+        .await
+        .unwrap();
+    let (shown, sent) = f.next_launch();
+    for prompt in [&shown, &sent] {
+        assert!(
+            prompt.contains("\nReview note: Bound the cache"),
+            "{prompt}"
+        );
+        let (_, report) = prompt.split_once("\n## Reported by orbit\n").unwrap();
+        assert!(report.contains("orbit (self-reported)"), "{prompt}");
+        assert!(report.contains("- outcome: \"SUCCEEDED\""), "{prompt}");
+        // The verify that came after the report, with its reasons.
+        assert!(
+            report.contains("- Orbit verify: FAIL on 4b825dc6"),
+            "{prompt}"
+        );
+        assert!(report.contains("- AC-1: check unit failed"), "{prompt}");
+        assert!(!prompt.contains("observed by Tervin"), "{prompt}");
+    }
+}
+
+#[tokio::test]
+async fn orbits_report_is_in_no_launch_its_work_was_not_sent_back_from() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    f.answer("report", &fixture("report-null-branch.json"), 0);
+    orbit::report(&f.host, &f.task).await.unwrap();
+    f.decide(Verdict::SendBack, Some("Not by Orbit"), None, None)
+        .await
+        .unwrap();
+    // An agent takes the Task up, and it is the agent's work that comes back this time.
+    let (first, _) = f.next_launch();
+    assert!(first.contains("## Reported by orbit"), "{first}");
+    let moved = |to| {
+        f.host
+            .board
+            .move_task(&f.task, to, &MoveActor::Person, None, tervin_core::now())
+            .unwrap()
+    };
+    moved(TaskStatus::InReview);
+    f.decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap();
+    let (second, _) = f.next_launch();
+    assert!(second.contains("Review note: Again"), "{second}");
+    assert!(!second.contains("## Reported by orbit"), "{second}");
+}
+
+#[tokio::test]
+async fn a_resume_drops_the_report_of_the_candidate_it_replaces() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    f.answer("report", &fixture("report-null-branch.json"), 0);
+    orbit::report(&f.host, &f.task).await.unwrap();
+    let kept = || std::fs::read_to_string(f.host.dir.join(format!("{RUN}.json"))).unwrap();
+    assert!(kept().contains("orbit.final/1"));
+    f.answer("questions", "[]", 0);
+    orbit::resume(&f.host, &f.task).await.unwrap();
+    orbit::settle(&f.host, &run);
+    assert!(!kept().contains("orbit.final/1"));
 }

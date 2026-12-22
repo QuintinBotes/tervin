@@ -477,7 +477,7 @@ use std::time::Duration;
 use block_engine::run::{Actor, Gate, Run};
 use parking_lot::Mutex;
 use tervin_core::{binaries, paths, RunId, TaskId, Timestamp};
-use tervin_work::{MoveActor, TaskStatus};
+use tervin_work::{MoveActor, Task, TaskStatus};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::work::{project_key, task_row};
@@ -1120,6 +1120,9 @@ struct Record {
     /// Every reason given to merge over this run's failing verify.
     #[serde(default)]
     overrides: Vec<String>,
+    /// `orbit report --json` as last read, for the next launch after a Send back.
+    #[serde(default)]
+    report: Option<String>,
 }
 
 /// Orbit's states after which a run does nothing more by itself.
@@ -1654,6 +1657,7 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
             verify: None,
             paused: false,
             overrides: Vec::new(),
+            report: None,
         };
         // Until the record is saved, dropping the process stops the child; a detached
         // run can go on in Orbit's service.
@@ -1701,6 +1705,8 @@ pub async fn resume(host: &Arc<Host>, task: &TaskId) -> CommandResult<()> {
             r.problem = None;
             r.state = None;
             r.paused = false;
+            // It names the candidate this Resume replaces.
+            r.report = None;
             Ok(())
         });
         let record = match saved {
@@ -2514,6 +2520,7 @@ pub fn record_verified(
         verify: Some(verify),
         paused: false,
         overrides: Vec::new(),
+        report: None,
     }
     .save(dir)
 }
@@ -2554,6 +2561,70 @@ fn safe_branch(branch: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
+// Not `Host::edit`: that tells the window the runs changed, and Review reads the report again
+// when they do.
+fn keep_report(host: &Host, id: &str, text: String) -> CommandResult<()> {
+    let _lock = WRITER.lock();
+    let mut record = Record::read(&host.dir, id)?;
+    // A Resume can have started since Orbit was asked, and it drops the report.
+    if record.state.is_some() {
+        record.report = Some(text);
+        record.save(&host.dir)?;
+    }
+    Ok(())
+}
+
+/// The newest Orbit run of a Task, where the work last put in Review is that run's: Tervin has
+/// no checkout for the Task, or Orbit made the last move into Review. A checkout an earlier
+/// attempt left behind is then not the work.
+fn work_under_review(
+    board: &tervin_work::Store,
+    dir: &Path,
+    root: &Path,
+    task: &Task,
+) -> CommandResult<Option<Record>> {
+    let newest = records(dir)?
+        .into_iter()
+        .find(|r| same_root(&r.root, root) && r.task_id == task.id);
+    if newest.is_none() || task.worktree.is_none() {
+        return Ok(newest);
+    }
+    let last = board
+        .transitions(&task.id)?
+        .into_iter()
+        .rfind(|t| t.to_status == TaskStatus::InReview);
+    let orbits =
+        last.is_some_and(|t| matches!(&t.actor, MoveActor::External { tool } if tool == "orbit"));
+    Ok(newest.filter(|_| orbits))
+}
+
+/// Orbit's last report on a Task it worked, as the packet the next launch's prompt carries
+/// after a Send back (spec 028 T043). `None` where the work was not Orbit's or no report of it
+/// was read.
+pub fn packet(
+    board: &tervin_work::Store,
+    dir: &Path,
+    root: &Path,
+    task: &Task,
+) -> CommandResult<Option<String>> {
+    let Some(record) = work_under_review(board, dir, root, task)? else {
+        return Ok(None);
+    };
+    let Some(report) = record.report else {
+        return Ok(None);
+    };
+    // The report cannot hold a verify a person ran after it, which can be why it came back.
+    let verified: Vec<String> = record
+        .verify
+        .into_iter()
+        .flat_map(|v| std::iter::once(v.sentence).chain(v.reasons))
+        .collect();
+    let mut bundle =
+        agent_runtime::ContextBundle::from_orbit(&report, &verified).map_err(problem)?;
+    bundle.fit();
+    Ok(Some(bundle.to_prompt()))
+}
+
 pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
     let record = host.newest(task).await?;
     let id = record.run_id;
@@ -2567,7 +2638,8 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
         view.problem = Some(why);
         return Ok(view);
     }
-    let report = parse_report(&answer.success(&record.version)?).map_err(problem)?;
+    let text = answer.success(&record.version)?;
+    let report = parse_report(&text).map_err(problem)?;
     if report.run_id != id {
         return Err(problem("Orbit's report names a different run."));
     }
@@ -2604,6 +2676,7 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
     }
     let task = task.clone();
     host.off_thread(move |host| {
+        keep_report(host, &id, text)?;
         let criteria = host.board.criteria(&task)?;
         for item in report.criteria {
             if let Some(c) = criteria.iter().find(|c| c.text == item.statement) {

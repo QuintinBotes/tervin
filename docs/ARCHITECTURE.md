@@ -431,7 +431,10 @@ by their exact text and leaves a person's ticks alone. Without a branch, Review 
 two full commit ids in the report. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
-the seal and can grow on Resume. At startup a child whose end the window missed gets an
+the seal and can grow on Resume. The report Review last read is kept, as printed, in the run's
+record; when the newest verdict on work Orbit did is Send back, the Task's next launch prompt
+carries it under "Reported by orbit", through `ContextBundle::from_orbit` in `agent-runtime`, and
+Resume drops it with the candidate it described. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
 `tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
