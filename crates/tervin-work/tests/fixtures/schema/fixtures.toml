@@ -137,3 +137,9 @@ version = 21
 file = "v21.sqlite3"
 commit = "feat-remainders-c-protected"
 reason = "v20.sqlite3 opened by feat-remainders-c-protected's own Store (the first tree stamping 21: the findings step), then one candidate finding saved on the first Task through Store::save_findings; checkpointed, WAL as v20."
+
+[[fixture]]
+version = 22
+file = "v22.sqlite3"
+commit = "feat-unblocked-2"
+reason = "v21.sqlite3 opened by feat-unblocked-2's own Store (the first tree stamping 22: the handoff arena's maker step), then the first Task's arena given a maker by SQL, because Store::reserve_arena needs a Task In progress and the fixture's is not; checkpointed, WAL as v21."

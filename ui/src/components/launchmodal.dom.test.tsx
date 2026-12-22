@@ -897,6 +897,26 @@ it("an_arena_shows_each_lanes_agent_and_one_prompt_and_its_press_launches_exactl
   expect(single).not.toHaveBeenCalled();
 });
 
+it("a_handoff_goes_to_several_agents_only_once_a_person_adds_them", async () => {
+  vi.spyOn(api, "isolationProbe").mockReturnValue(new Promise(() => {}));
+  const single = vi.spyOn(api, "launchPreview").mockResolvedValue(preview());
+  const read = vi.spyOn(api, "arenaPreview").mockImplementation(async (draft) => arenaPreview(draft.lanes.length));
+  const launch = vi.spyOn(api, "arenaLaunch").mockResolvedValue({ task: { id: "task-a" } as api.Task, lanes: [] });
+  render(<LaunchModal taskId="task-a" purpose="handoff" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  await flush();
+  expect(single).toHaveBeenLastCalledWith({ taskId: "task-a", purpose: "handoff" });
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Launch agent" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "2" })); await flush();
+  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ taskId: "task-a", handoff: true, lanes: [expect.anything(), {}] }));
+  expect(screen.getAllByText("One prompt for every lane.")).toHaveLength(1);
+  // It fetches nothing with several agents either.
+  expect(screen.getByRole("dialog").textContent).not.toContain("fetches the configured remote");
+  fireEvent.click(screen.getByRole("button", { name: "Launch 2 agents" })); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ handoff: true, previewId: "arena-1" }));
+});
+
 it("an_arena_the_host_refuses_says_why_beside_the_disabled_press", async () => {
   vi.spyOn(api, "arenaPreview").mockResolvedValue(arenaPreview(2, { launch_unmet: "Lane B: Choose a model before launching." }));
   mountArena(); await flush();

@@ -1555,6 +1555,7 @@ impl AppState {
             GitService::new(),
         ));
         crate::containers::start(containers.clone());
+        crate::work::arena::settle_abandoned(&work);
         let state = Arc::new(Self {
             holds: Arc::default(),
             thread_forms: Arc::default(),

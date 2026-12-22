@@ -552,6 +552,17 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
     Ok(TaskHold(Some(path)))
 }
 
+/// [`hold_task`] where nothing holds the Task, this process included, which that never says no to.
+pub(super) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
+    let hold = hold_task(board, task).ok()?;
+    let path = hold.0.as_ref()?;
+    let alone = TASK_HOLDS
+        .lock()
+        .get(path)
+        .is_some_and(|(_, holds)| *holds == 1);
+    alone.then_some(hold)
+}
+
 /// One Spec, as a row in the list.
 ///
 /// Every count here is a count of something read from the file rather than of
@@ -8991,6 +9002,25 @@ fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch
     Ok(())
 }
 
+/// Refuse a handoff its maker still works on, or whose last commit is not all of its work.
+fn refuse_handoff(
+    board: &Board,
+    git: &git_service::GitService,
+    prepared: &PreparedLaunch,
+    docker: &LaunchIsolation,
+) -> Result<()> {
+    if prepared.handoff.is_none() {
+        return Ok(());
+    }
+    let maker = prepared.maker_name(board)?;
+    let task = &prepared.task;
+    if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
+        return Err(CommandError::new("launch_unmet", why));
+    }
+    crate::containers::quarantine(&docker.records, &task.id, true)
+        .map_err(|e| CommandError::new("launch_unmet", e.message))
+}
+
 /// Blocking composition, independent of Tauri, with only the external runtime as
 /// a seam. The command runs the ENTIRE function on `blocking`, including SQLite,
 /// Git and the callback's async runtime bridge.
@@ -9055,20 +9085,17 @@ pub fn attempt_launch<T>(
     if prepared.lane.is_none() {
         fetch_and_check_base(git, prepared)?;
     }
+    // An arena asked the rest once, as it took the Task from its maker.
+    if prepared.lane.is_none() {
+        refuse_handoff(board, git, prepared, docker)?;
+    }
     if let Some(packet) = &prepared.handoff {
-        let maker = prepared.maker_name(board)?;
-        let task = &prepared.task;
-        if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
-            return Err(CommandError::new("launch_unmet", why));
-        }
         if !ledger.thread_exists(&packet.from)? {
             return Err(CommandError::new(
                 "stale_preview",
                 "The Thread this handoff was built from was forgotten. Preview again.",
             ));
         }
-        crate::containers::quarantine(&docker.records, &prepared.task.id, true)
-            .map_err(|e| CommandError::new("launch_unmet", e.message))?;
     }
     // Asked of the file again: a preview can stand open while its spec.md is edited.
     if let Some(reason) = feature_questions_open(board, &prepared.task)? {
@@ -9772,6 +9799,18 @@ pub fn prepare_launch(
     root: &Path,
     draft: &LaunchDraft,
 ) -> Result<PreparedLaunch> {
+    prepare_beside(state, root, draft, None)
+}
+
+/// [`prepare_launch`], with the packet of the lane before it in an arena: its text says when it was
+/// built, so two lanes that built their own would never be sent the same bytes.
+pub(crate) fn prepare_beside(
+    state: &Arc<AppState>,
+    root: &Path,
+    draft: &LaunchDraft,
+    beside: Option<crate::commands::TaskPacket>,
+) -> Result<PreparedLaunch> {
+    arena::settle_abandoned(&state.work);
     {
         // One read, so the profiles, the rules and the default all come from the same file.
         let config = state.profiles.read().clone();
@@ -9801,12 +9840,15 @@ pub fn prepare_launch(
             let id = TaskId::from_external(&draft.task_id);
             let holder = task_row(&state.work, &project_key(root), &id)?.thread_id;
             if let Some(from) = holder {
+                let earlier = beside
+                    .or_else(|| state.launches.packet(&from))
+                    .or_else(|| state.arenas.packet(&from));
                 docker.packet = Some(crate::commands::task_packet(
                     &state.store,
                     &state.handoff_snapshots,
                     &from,
                     &crate::commands::runtime_display_names(&state.agents.read()),
-                    state.launches.packet(&from),
+                    earlier,
                 )?);
             }
         }
@@ -10231,12 +10273,13 @@ pub async fn launch_prepared(
     let current = runtime.launch_options();
     // A handoff is refused while its maker can still take a prompt, so no resume of the maker may
     // run between that reading and the claim, and a maker forgotten before the send is never sent.
-    // A person's resume, stop and forget take the same lock.
-    let ordered = match prepared.handoff {
-        Some(_) => Some(state.verdicts.lock().await),
-        None => None,
-    };
-    confirm_maker_ended(&state, &prepared).await?;
+    // A person's resume, stop and forget take the same lock. For a lane, whoever starts it holds
+    // that lock, and its maker was confirmed ended when the arena took the Task.
+    let mut ordered = None;
+    if prepared.handoff.is_some() && prepared.lane.is_none() {
+        ordered = Some(state.verdicts.lock().await);
+        confirm_maker_ended(&state, &prepared).await?;
+    }
     let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();

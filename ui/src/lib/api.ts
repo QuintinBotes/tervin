@@ -8583,6 +8583,8 @@ export interface ArenaDraft {
   roleId?: string;
   baseBranch?: string;
   previewId?: string;
+  /** Take the Task from the Thread that holds it, whose packet every lane is sent. */
+  handoff?: boolean;
 }
 
 /** Mirrors `ArenaPreview` in `crates/tervin-app/src/work/arena.rs`. */

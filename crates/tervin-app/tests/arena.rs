@@ -241,7 +241,8 @@ impl Fixture {
             .iter()
             .map(|lane| (lane.preview.worktree.clone(), lane.letter.clone()))
             .collect();
-        let (_held, reserved) = arena::reserve(&self.board, &self.git, prepared)?;
+        let (_held, reserved) =
+            arena::reserve(&self.board, &self.git, &Default::default(), prepared)?;
         arena::launch_lanes(
             &self.board,
             &self.serial,

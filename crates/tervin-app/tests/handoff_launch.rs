@@ -16,8 +16,8 @@ use agent_runtime::runtime::AgentSession;
 use tervin_app::commands::{self, CommandError, HandoffSent};
 use tervin_app::state::{AppState, ThreadRuntime};
 use tervin_app::work::{
-    attempt_launch, create_task, launch_error, launch_isolation, prepare_launch, project_key,
-    LaunchDraft, LaunchPurpose, PreparedLaunch, TaskDraft,
+    self, arena, attempt_launch, create_task, launch_error, launch_isolation, prepare_launch,
+    project_key, LaunchDraft, LaunchPurpose, PreparedLaunch, TaskDraft,
 };
 use tervin_core::thread::Thread;
 use tervin_core::{EventPayload, RoleId, TervinEvent, ThreadId, ToolKind};
@@ -674,5 +674,200 @@ fn a_task_leaves_its_maker_only_once_every_process_in_the_checkout_is_confirmed_
     assert_eq!(
         said,
         "Another Thread is running in Coder's worktree. Stop it or wait for it to end."
+    );
+}
+
+/// Two lanes of the one agent here, taking `task` from its maker.
+fn arena_draft(task: &Task) -> arena::ArenaDraft {
+    arena::ArenaDraft {
+        task_id: task.id.to_string(),
+        lanes: vec![arena::LaneDraft::default(); 2],
+        handoff: true,
+        ..Default::default()
+    }
+}
+
+impl Fixture {
+    fn arena(&self, task: &Task) -> arena::PreparedArena {
+        arena::compose(&self.state, &self.root(), &arena_draft(task)).unwrap()
+    }
+
+    fn reserve(&self, prepared: arena::PreparedArena) -> (work::TaskHold, Vec<PreparedLaunch>) {
+        self.agents
+            .block_on(arena::claim(&self.state, prepared))
+            .unwrap()
+    }
+}
+
+#[test]
+fn a_handoff_arena_sends_the_confirmed_packet_byte_identically_to_every_lane() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    // A press never stops a live maker, whatever the preview is asked for.
+    let refused = f.arena(&task).view.launch_unmet.unwrap();
+    assert!(refused.contains("still running"), "{refused}");
+    f.stop(&maker);
+
+    let prepared = f.arena(&task);
+    assert_eq!(prepared.view.launch_unmet, None);
+    let shown = prepared.view.prompt.clone();
+    assert!(shown.contains("Fix the parser, please."), "{shown}");
+    let tip = git(&worktree(&task), &["rev-parse", "HEAD"]);
+    assert!(prepared
+        .view
+        .lanes
+        .iter()
+        .all(|lane| lane.preview.base_sha == tip));
+    // Read again, as every change to the form does, it is the packet already on screen.
+    f.state.arenas.remember(prepared);
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    let prepared = f.arena(&task);
+    assert_eq!(prepared.view.prompt, shown);
+
+    let (_held, lanes) = f.reserve(prepared);
+    let taken = f.stored(&task);
+    assert_eq!(
+        (taken.thread_id, taken.branch, taken.worktree),
+        (None, None, None)
+    );
+    let mut to = Vec::new();
+    for lane in lanes {
+        let (thread, moved, sent) = f.launch(lane).unwrap();
+        assert!(sent.unwrap().handed_over);
+        assert_eq!(
+            (moved.thread_id, moved.status),
+            (None, TaskStatus::InProgress)
+        );
+        to.push(thread);
+    }
+    let prompts = f.received(3);
+    assert_eq!(prompts[1..], [shown.clone(), shown.clone()]);
+
+    let sha = tervin_app::handoff_snapshots::sha256_hex(&shown);
+    let intents = f.intents();
+    for thread in &to {
+        let sent: Vec<_> = intents
+            .iter()
+            .filter(|i| i["kind"] == "handoff" && i["to_thread"] == thread.as_str())
+            .collect();
+        assert_eq!(sent.len(), 1, "{intents:?}");
+        assert_eq!(sent[0]["from_thread"], maker.as_str());
+        assert_eq!(sent[0]["bundle_sha256"], sha);
+        let events = f.state.store.thread_events(thread, 50).unwrap();
+        let receipts = events.iter().filter(|e| {
+            matches!(&e.payload, EventPayload::HandoffReceived { from_thread: Some(from), .. } if from == &maker)
+        });
+        assert_eq!(receipts.count(), 1);
+    }
+    let launches: Vec<_> = intents
+        .iter()
+        .filter(|i| i["purpose"] == "handoff")
+        .collect();
+    assert_eq!(launches.len(), 2);
+    assert!(launches
+        .iter()
+        .all(|i| i["bundle_sha256"] == sha && i["arena"]["of"] == 2));
+    assert!(
+        worktree(&task).is_dir(),
+        "the maker's worktree was taken away"
+    );
+
+    // Agents are running, so nothing is given back whatever else is asked.
+    f.state.work.fail_arena_lane(&to[0], "said late").unwrap();
+    arena::settle_abandoned(&f.state.work);
+    assert_eq!(f.stored(&task).thread_id, None);
+}
+
+#[test]
+fn a_handoff_arena_no_lane_starts_in_leaves_the_task_with_its_maker() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let before = f.stored(&task);
+    let (_held, lanes) = f.reserve(f.arena(&task));
+    let refused = f
+        .agents
+        .block_on(arena::launch_lanes(
+            &f.state.work,
+            &f.state.verdicts,
+            lanes,
+            |_| false,
+            |_| async {
+                Err(CommandError {
+                    code: "launch".into(),
+                    message: "the agent could not start".into(),
+                })
+            },
+        ))
+        .unwrap_err();
+    assert_eq!(refused.code, "arena_not_started");
+    let after = f.stored(&task);
+    assert_eq!(
+        (&after.thread_id, &after.branch, &after.worktree, after.port),
+        (
+            &before.thread_id,
+            &before.branch,
+            &before.worktree,
+            before.port
+        )
+    );
+    // The Task has had its arena, so it goes to one agent from here.
+    let again = f.arena(&task).view.launch_unmet.unwrap();
+    assert!(again.contains("Hand it to one agent"), "{again}");
+    assert_eq!(f.handoff(&after).view.launch_unmet, None);
+}
+
+#[test]
+fn a_task_whose_handoff_arena_ended_with_its_tervin_goes_back_to_its_maker() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let before = f.stored(&task);
+    let (held, _lanes) = f.reserve(f.arena(&task));
+    // This process is still launching it, and asks itself as another preview would.
+    arena::settle_abandoned(&f.state.work);
+    assert_eq!(f.stored(&task).thread_id, None);
+    // The system lets the hold go with the process, however it ends.
+    drop(held);
+    arena::settle_abandoned(&f.state.work);
+    let after = f.stored(&task);
+    assert_eq!(
+        (after.thread_id, after.branch, after.worktree),
+        (Some(maker), before.branch, before.worktree)
+    );
+    let arena = f.state.work.arena(&task.id).unwrap().unwrap();
+    assert!(arena.closed_at.is_some());
+    assert!(arena.lanes.iter().all(|lane| lane
+        .note
+        .as_deref()
+        .is_some_and(|n| n.contains("ended before"))));
+}
+
+#[test]
+fn a_lane_that_may_have_an_agent_keeps_the_task_from_its_maker() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (held, lanes) = f.reserve(f.arena(&task));
+    // The last write before an agent is started, and then nothing more is known.
+    f.state
+        .work
+        .allocate_arena_lane_port(&lanes[0].thread_id, 49152..=65535)
+        .unwrap();
+    drop(held);
+    arena::settle_abandoned(&f.state.work);
+    assert_eq!(f.stored(&task).thread_id, None);
+    let arena = f.state.work.arena(&task.id).unwrap().unwrap();
+    assert_eq!(arena.closed_at, None);
+    assert_eq!(
+        arena.lanes.iter().map(|l| l.outcome).collect::<Vec<_>>(),
+        [
+            tervin_work::LaneOutcome::Claimed,
+            tervin_work::LaneOutcome::Failed
+        ]
     );
 }

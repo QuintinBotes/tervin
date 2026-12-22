@@ -52,7 +52,7 @@ fn lanes(of: usize) -> Vec<ArenaLane> {
 }
 
 fn reserve(board: &Store, task: &Task, lanes: &[ArenaLane]) -> Result<(), tervin_work::WorkError> {
-    board.reserve_arena(task, &[], None, None, "base", lanes)
+    board.reserve_arena(task, &[], None, None, "base", lanes, None)
 }
 
 /// Every lane started, in Review.
@@ -402,7 +402,7 @@ fn a_plan_a_lane_proposes_opens_the_plan_gate_of_a_supervised_spec() {
     let task = board.task(&task.id).unwrap().unwrap();
     let lanes = lanes(2);
     board
-        .reserve_arena(&task, &[], Some("hash"), None, "base", &lanes)
+        .reserve_arena(&task, &[], Some("hash"), None, "base", &lanes, None)
         .unwrap();
     assert!(board
         .open_plan_gate(&ThreadId::new(), at)

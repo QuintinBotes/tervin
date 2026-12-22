@@ -120,6 +120,8 @@ export const STRINGS = {
   "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
   "board.handoff.launch": "Launch handoff",
   "launch.handoff.title": "Hand off this Task",
+  "launch.handoff.lanes":
+    "One agent takes the Task over. With two or more, each works in its own worktree from the same packet, and you pick one in Review.",
   "checks.title": "Checks, per the stack",
   "checks.run": "Run Ponytail",
   "checks.asking": "Asking Claude for its plugins",

@@ -6,9 +6,9 @@
 //! closes the arena.
 
 use super::{
-    check_launch, forget_task_gates, free_port, insert_transition, parse_ts, parse_ts_opt,
-    refuse_pending_verdict_departure, rfc3339, task_row, unwire, wire, writing, Result, Store,
-    WorkError,
+    add_column_if_missing, check_launch, forget_task_gates, free_port, insert_transition, parse_ts,
+    parse_ts_opt, refuse_pending_verdict_departure, rfc3339, task_row, unwire, wire, writing,
+    Result, Store, WorkError,
 };
 use crate::model::{mint_id, Arena, ArenaLane, Criterion, LaneOutcome, MoveActor, Role, Task};
 use crate::status::{can_transition, TaskStatus};
@@ -60,6 +60,15 @@ pub(super) fn step(conn: &Connection) -> Result<()> {
         );
         "#,
     )?;
+    Ok(())
+}
+
+/// The schema step for a handoff arena (spec 031 T044): who the Task was taken from, all NULL where
+/// that was nobody, which is what every arena before it was.
+pub(super) fn maker_step(conn: &Connection) -> Result<()> {
+    for column in ["from_thread", "from_branch", "from_worktree"] {
+        add_column_if_missing(conn, "arenas", column, "TEXT")?;
+    }
     Ok(())
 }
 
@@ -179,6 +188,10 @@ pub const ARENA_UNPICKED: &str = "Pick a lane first.";
 pub const ARENA_LAUNCHED: &str = "This Task was launched before, and an arena starts from a Task \
      that never was. File a new Task for it, or use Start agent run.";
 
+/// Why a Task handed over has no second arena.
+pub const ARENA_SPENT: &str = "This Task had an arena before, and a Task has one. Hand it to one \
+     agent instead.";
+
 impl Store {
     /// A Task's arena with its lanes, open or closed.
     pub fn arena(&self, task: &TaskId) -> Result<Option<Arena>> {
@@ -209,6 +222,13 @@ impl Store {
 
     /// Claim every lane at once, in the transaction that checks what the preview showed. A
     /// refusal claims none of them.
+    ///
+    /// `from` is the Thread a handoff takes the Task from, which gives its checkout up in the same
+    /// write and has it back where no lane starts.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the preview showed, and its one caller has them apart"
+    )]
     pub fn reserve_arena(
         &self,
         expected: &Task,
@@ -217,28 +237,47 @@ impl Store {
         role: Option<&Role>,
         base_sha: &str,
         lanes: &[ArenaLane],
+        from: Option<&ThreadId>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        check_launch(&tx, expected, criteria, approved_hash, None, role)?;
+        check_launch(&tx, expected, criteria, approved_hash, from, role)?;
         // `check_launch` compared the row with `expected`, so these are the stored columns.
-        if expected.branch.is_some()
-            || expected.worktree.is_some()
-            || expected.port.is_some()
-            || read(&tx, &expected.id)?.is_some()
+        let had = read(&tx, &expected.id)?.is_some();
+        if from.is_some() && had {
+            return Err(WorkError::Invalid(ARENA_SPENT.into()));
+        }
+        if from.is_none()
+            && (had
+                || expected.branch.is_some()
+                || expected.worktree.is_some()
+                || expected.port.is_some())
         {
             return Err(WorkError::Invalid(ARENA_LAUNCHED.into()));
         }
         let id = mint_id("arena");
+        let at = rfc3339(&tervin_core::now());
+        // The three are the maker's, where there is one: a Task held by nobody has none of them.
         tx.execute(
-            "INSERT INTO arenas (id, task_id, base_sha, reserved_at) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO arenas (id, task_id, base_sha, reserved_at, from_thread, from_branch,
+                 from_worktree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 id,
                 expected.id.as_str(),
                 base_sha,
-                rfc3339(&tervin_core::now())
+                at,
+                from.map(ThreadId::as_str),
+                expected.branch,
+                expected.worktree,
             ],
         )?;
+        if from.is_some() {
+            tx.execute(
+                "UPDATE tasks SET thread_id = NULL, branch = NULL, worktree = NULL, updated_at = ?2
+                  WHERE id = ?1",
+                params![expected.id.as_str(), at],
+            )?;
+        }
         for lane in lanes {
             tx.execute(
                 "INSERT INTO arena_lanes (arena_id, letter, thread_id, profile_id, profile_name,
@@ -350,7 +389,8 @@ impl Store {
     }
 
     /// Record that a lane's agent did not start, and why. The arena closes with the last one,
-    /// so the Task can be launched again. A lane already past its claim is left as it is.
+    /// so the Task can be launched again, and one that was handed over is its maker's again. A lane
+    /// already past its claim is left as it is.
     pub fn fail_arena_lane(&self, thread: &ThreadId, why: &str) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -360,16 +400,59 @@ impl Store {
               WHERE thread_id = ?1 AND outcome = 'claimed'",
             params![thread.as_str(), at, why],
         )?;
-        tx.execute(
-            "UPDATE arenas SET closed_at = ?2
-              WHERE closed_at IS NULL
-                AND id = (SELECT arena_id FROM arena_lanes WHERE thread_id = ?1)
-                AND NOT EXISTS (SELECT 1 FROM arena_lanes
-                                 WHERE arena_id = arenas.id AND outcome <> 'failed')",
-            params![thread.as_str(), at],
-        )?;
+        let arena: Option<String> = tx
+            .query_row(
+                "SELECT arena_id FROM arena_lanes WHERE thread_id = ?1",
+                [thread.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(arena) = arena {
+            close_where_none_started(&tx, &arena, &at)?;
+        }
         tx.commit()?;
         Ok(())
+    }
+
+    /// The Tasks an open arena took from a Thread, with a lane that was reserved and never
+    /// started. Its launch may still be under way: whoever asks has to see that nobody holds it.
+    pub fn unstarted_handoffs(&self) -> Result<Vec<TaskId>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT task_id FROM arenas WHERE closed_at IS NULL AND from_thread IS NOT NULL
+                AND EXISTS (SELECT 1 FROM arena_lanes WHERE arena_id = arenas.id AND {UNSTARTED})"
+        ))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        rows.map(|id| Ok(TaskId::from_external(id?))).collect()
+    }
+
+    /// Fail the lanes of such a Task whose launch ended with its process, and answer whether its
+    /// maker holds it again.
+    pub fn abandon_unstarted_lanes(&self, task: &TaskId, why: &str) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let at = rfc3339(&tervin_core::now());
+        let arena: Option<String> = tx
+            .query_row(
+                "SELECT id FROM arenas
+                  WHERE task_id = ?1 AND closed_at IS NULL AND from_thread IS NOT NULL",
+                [task.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(arena) = arena else {
+            return Ok(false);
+        };
+        tx.execute(
+            &format!(
+                "UPDATE arena_lanes SET outcome = 'failed', ended_at = ?2, note = ?3
+                  WHERE arena_id = ?1 AND {UNSTARTED}"
+            ),
+            params![arena, at, why],
+        )?;
+        let given_back = close_where_none_started(&tx, &arena, &at)?;
+        tx.commit()?;
+        Ok(given_back)
     }
 
     /// Record that the window holding a lane's agent saw it stop. Its checkout and number stay.
@@ -470,6 +553,34 @@ impl Store {
         tx.commit()?;
         Ok(task)
     }
+}
+
+/// A lane has its port in the write before its agent is started, so one without was never started.
+/// One with a port and still claimed may have an agent, and nothing says it has not.
+const UNSTARTED: &str = "outcome = 'claimed' AND port IS NULL";
+
+/// Close an arena whose every lane failed to start, and give a Task it took from a Thread back to
+/// that Thread. Answers whether it did, which it does not where a verdict closed it first.
+fn close_where_none_started(conn: &Connection, arena: &str, at: &str) -> Result<bool> {
+    let closed = conn.execute(
+        "UPDATE arenas SET closed_at = ?2
+          WHERE id = ?1 AND closed_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM arena_lanes
+                             WHERE arena_id = arenas.id AND outcome <> 'failed')",
+        params![arena, at],
+    )?;
+    if closed == 0 {
+        return Ok(false);
+    }
+    let given_back = conn.execute(
+        "UPDATE tasks SET thread_id = a.from_thread, branch = a.from_branch,
+                worktree = a.from_worktree, updated_at = ?2
+           FROM arenas AS a
+          WHERE a.id = ?1 AND tasks.id = a.task_id AND a.from_thread IS NOT NULL
+            AND tasks.thread_id IS NULL",
+        params![arena, at],
+    )?;
+    Ok(given_back > 0)
 }
 
 /// The Task of a lane whose claim is unspent, in an arena no verdict has closed.

@@ -751,7 +751,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -972,7 +972,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 21 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 22 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1638,6 +1638,17 @@ lane is sent the same bytes. Two lines of the ordinary prompt would differ, the 
 port, so an arena's prompt says where each agent finds its own. A preview whose lanes would be sent
 different prompts is refused: work done from two prompts is not a comparison.
 
+**A handoff arena takes the Task from its maker and can give it back.** The reservation moves the
+maker's Thread, branch and worktree from the Task to the arena row in the one write, under the
+verdict lock and after the maker is confirmed ended, so no resume of it runs between. When the last
+lane fails to start, the write that closes the arena puts the three back. A Tervin that ends in
+between leaves lanes that are claimed and have no port. A port is written before an agent is started,
+so those never were: `arena::settle_abandoned` fails them at the next start or preview, and only where
+the Task's lock is free, which the reserving process holds until its last lane is answered. A lane
+with a port and no answer may have an agent, so nothing is given back and a person decides. All lanes
+are sent the packet one read of the maker made, each by `send_task_handoff`, with a receipt and a Run
+of its own and one digest. A Task has one arena, so one given back is handed to a single agent next.
+
 **The arena row keeps the verdict that closed it**, written in that verdict's transaction. The
 losing lanes' worktrees go only after reading an Approve back from the row, so a refused or
 unwritten verdict removes nothing. Removal is git's own and never forced: uncommitted work keeps
@@ -1649,7 +1660,8 @@ registration, and a verdict holds it throughout, so a verdict finds every starte
 and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
 window holds first, and refuses when a stop cannot be confirmed.
 
-`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents, and
+`handoff_launch.rs` beside it drives the handoff.
 
 ### An approval waits as a row, and is not a verdict until it lands
 
