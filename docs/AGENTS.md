@@ -1133,6 +1133,17 @@ machine, a user name or password in the URL, or an `Authorization` header writte
 `headers`. An HTTP server goes only to an agent that declares HTTP MCP support; any other is
 told it was left out. Stdio entries are read and passed on exactly as before.
 
+SCF's own MCP server is one of these. SCF's source answers at `/api/v1/mcp` under the server's
+address (read on SCF's `main` at `18f79c0`; not seen on a running server from here), so an ACP agent
+gets it from this entry, with your own address and variable:
+
+```json
+{ "mcpServers": { "scf": { "type": "http", "url": "https://scf.example/api/v1/mcp",
+                           "bearerTokenEnv": "SCF_TOKEN" } } }
+```
+
+Naming the server in Settings, Integrations does not write it: `mcp.json` is yours to edit.
+
 A stdio server may take `"envFrom": ["NAME", ...]`: each variable is read as the session starts,
 from Tervin's environment and then your login shell, and given to that server under its own name,
 so a token stays out of the file. A variable that is not set is said on the Thread, naming it, and

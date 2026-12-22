@@ -191,6 +191,8 @@ export const STRINGS = {
   "integrations.scf.url": "SCF server",
   "integrations.scf.tokenEnv": "Token variable",
   "integrations.scf.tokenLine": "Tervin keeps the name and reads the value when it connects.",
+  "integrations.scf.mcp":
+    "SCF's MCP server speaks HTTP, and Tervin hands an HTTP server to an ACP agent that declares support for one. Saving here adds none: write it into {file} as type http, with its url and bearerTokenEnv naming this variable.",
   "integrations.scf.sends": "Sends on a press only: a read through scf-cli or forge-cli, or one run's event stream while you follow it. The token goes only as that variable or a bearer header.",
   "grill.row": "Grill this Task",
   "grill.noSpec": "Grill needs a Spec to hang its questions on",
