@@ -486,11 +486,12 @@ branch it is merged into. The press sends all of that back and the host refuses 
 where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
 own ref keeps the candidate. Where another approval waits or the target has moved past the candidate
 it is a row in the merge queue like any other (T029), and the branch is cut in a worktree of its own,
-`orbit/merges/<task id>.<candidate>` under Tervin's data directory, whose name is the only record of
-whose it is and what was approved. The step reads the Task with that checkout in place of its own,
+`orbit/merges/<task id>.<candidate>` under Tervin's data directory, whose name says whose it is and
+what was approved. A file beside it names the branch Tervin cut and each commit the queue made there,
+and nothing that is not in that file is deleted. An approval given again starts from the candidate. The step reads the Task with that checkout in place of its own,
 and Review lists it under Conflicts. A step goes on only for the candidate `orbit::cut` still names.
 Send back and Reject remove the worktree, without force, and the branch, and keep and name one that
-holds a commit neither Orbit nor the queue made. A project's checks run there as no Thread's work:
+is on another branch or holds a commit neither Orbit nor the queue made, a settled conflict included. A project's checks run there as no Thread's work:
 Rules is asked, and a person's yes to one is for once and its line cannot be edited. Whose work is in Review is read from the board's moves: it is the last
 run's unless somebody else took the Task up again after that run's child began. A worktree an
 earlier attempt left is then neither merged nor removed. Approve is refused with the reason

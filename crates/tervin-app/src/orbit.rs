@@ -2616,7 +2616,7 @@ pub struct Cut {
 }
 
 /// The checkout an Approve in the merge queue rebases a candidate in (T029). Its directory's name
-/// is the record of whose it is and which commit was approved, so nothing has to agree with it.
+/// says whose it is and which commit was approved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MergeCheckout {
     pub candidate: String,
@@ -2624,6 +2624,71 @@ pub struct MergeCheckout {
     /// `None` while git has a rebase there under way.
     pub branch: Option<String>,
     pub head: Option<String>,
+    /// `None` where Tervin has no record that it made this.
+    pub made: Option<Made>,
+}
+
+/// What Tervin made in a merge's checkout, kept beside it: a branch or a commit that is not here
+/// is somebody else's, whatever it holds, and is never deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    pub branch: String,
+    /// The candidate, and what the queue's own rebases and squashes made of it.
+    pub commits: Vec<String>,
+}
+
+impl MergeCheckout {
+    /// The branch and the commit it is at, where both are Tervin's own to delete.
+    pub fn ours(&self) -> Option<(&str, &str)> {
+        let made = self.made.as_ref()?;
+        let (branch, head) = (self.branch.as_deref()?, self.head.as_deref()?);
+        (branch == made.branch && made.commits.iter().any(|c| c == head)).then_some((branch, head))
+    }
+}
+
+fn made_file(checkout: &Path) -> PathBuf {
+    let mut name = checkout.as_os_str().to_owned();
+    name.push(".json");
+    name.into()
+}
+
+fn made(checkout: &Path) -> Option<Made> {
+    serde_json::from_slice(&fs::read(made_file(checkout)).ok()?).ok()
+}
+
+fn keep_made(checkout: &Path, made: &Made) -> CommandResult<()> {
+    let text = serde_json::to_vec(made).map_err(problem)?;
+    // Whole or not at all: half a record would leave Tervin's own branch as nobody's.
+    let part = made_file(checkout).with_extension("part");
+    fs::write(&part, text)?;
+    fs::rename(part, made_file(checkout))?;
+    Ok(())
+}
+
+/// Record that the queue made `to` out of `from` in a merge's checkout, where `from` was its own.
+/// One made of what a person settled holds their work, and stays theirs.
+pub(crate) fn made_from(checkout: &Path, from: &str, to: &str) {
+    let Some(mut made) = made(checkout) else {
+        return;
+    };
+    if made.commits.iter().any(|c| c == from) && made.commits.iter().all(|c| c != to) {
+        made.commits.push(to.to_string());
+        if let Err(e) = keep_made(checkout, &made) {
+            tracing::warn!("a commit of the merge queue's own could not be recorded, so its checkout will be kept: {}", e.message);
+        }
+    }
+}
+
+/// Forget that Tervin made `checkout`: it is gone, or no approval is of it any more.
+pub(crate) fn forget_made(checkout: &Path) {
+    let _ = fs::remove_file(made_file(checkout));
+}
+
+/// Whether an approved candidate of Orbit's waits for its merge on `task`.
+pub(crate) fn waits(dir: &Path, task: &TaskId) -> bool {
+    merge_paths(dir)
+        .iter()
+        .any(|(of, path)| of == task && made(path).is_some())
 }
 
 fn merges(dir: &Path) -> PathBuf {
@@ -2641,7 +2706,8 @@ pub fn merge_paths(dir: &Path) -> Vec<(TaskId, PathBuf)> {
             let name = entry.file_name();
             let (task, _) = name.to_str()?.rsplit_once('.')?;
             let path = entry.path().canonicalize().ok()?;
-            Some((TaskId::from_external(task), path))
+            // Beside each is its record, a file.
+            path.is_dir().then(|| (TaskId::from_external(task), path))
         })
         .collect()
 }
@@ -2653,30 +2719,32 @@ pub fn merge_checkout(
     root: &Path,
     task: &TaskId,
 ) -> CommandResult<Option<MergeCheckout>> {
-    let Some((_, path)) = merge_paths(dir).into_iter().find(|(of, _)| of == task) else {
+    let paths: Vec<_> = merge_paths(dir)
+        .into_iter()
+        .filter(|(of, _)| of == task)
+        .map(|(_, path)| path)
+        .collect();
+    if paths.is_empty() {
         return Ok(None);
-    };
-    let candidate = path
-        .file_name()
-        .and_then(|name| name.to_str()?.rsplit_once('.'))
-        .map(|(_, candidate)| candidate.to_string())
-        .unwrap_or_default();
+    }
     let listed = git
         .worktrees(root)
         .map_err(|e| CommandError::new("git", e))?;
-    Ok(listed
-        .into_iter()
-        .find(|w| Path::new(&w.path) == path)
-        .map(|w| MergeCheckout {
-            candidate,
-            path,
+    Ok(listed.into_iter().find_map(|w| {
+        let path = paths.iter().find(|path| Path::new(&w.path) == *path)?;
+        let (_, candidate) = path.file_name()?.to_str()?.rsplit_once('.')?;
+        Some(MergeCheckout {
+            candidate: candidate.to_string(),
+            made: made(path),
+            path: path.clone(),
             branch: w.branch,
             head: w.head_sha,
-        }))
+        })
+    }))
 }
 
 /// Cut `cut.branch` at the candidate in a checkout of its own. Git refuses a name or a directory
-/// that is taken, so what is removed later is what this made.
+/// that is taken, and only what it made is recorded as made here.
 pub fn add_merge_checkout(
     git: &git_service::GitService,
     dir: &Path,
@@ -2687,17 +2755,30 @@ pub fn add_merge_checkout(
     let dir = merges(dir);
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{task}.{}", cut.candidate));
+    let refused = |e: String| {
+        CommandError::new(
+            "verdict_checkout",
+            format!(
+                "Orbit's candidate could not be checked out to wait for its merge: {e}. \
+                 Nothing was approved."
+            ),
+        )
+    };
     git.add_worktree_from(root, &path, &cut.branch, &cut.candidate)
-        .map(drop)
-        .map_err(|e| {
-            CommandError::new(
-                "verdict_checkout",
-                format!(
-                    "Orbit's candidate could not be checked out to wait for its merge: {e}. \
-                     Nothing was approved."
-                ),
-            )
-        })
+        .map_err(|e| refused(e.to_string()))?;
+    let path = path.canonicalize()?;
+    let made = Made {
+        branch: cut.branch.clone(),
+        commits: vec![cut.candidate.clone()],
+    };
+    keep_made(&path, &made).map_err(|e| {
+        refused(format!(
+            "{} is made and Tervin could not record that it made it ({}). Remove it with git \
+             worktree remove",
+            path.display(),
+            e.message
+        ))
+    })
 }
 
 fn safe_branch(branch: &str) -> bool {
@@ -2916,16 +2997,13 @@ pub fn cut(
         ));
     }
     let at = |name: &str| git.resolve_commit(root, &format!("refs/heads/{name}")).ok();
-    let waiting =
-        merge_checkout(git, dir, root, &task.id)?.filter(|waiting| waiting.candidate == candidate);
+    let waiting = merge_checkout(git, dir, root, &task.id)?
+        .filter(|waiting| waiting.candidate == candidate)
+        .and_then(|waiting| waiting.made);
     let mut branch = format!("task/{}", task.key);
     let second = format!("{branch}-{}", record.run_id);
     if let Some(waiting) = waiting {
-        // Git names no branch while a rebase is under way there.
-        branch = waiting.branch.unwrap_or(match at(&second) {
-            Some(_) => second,
-            None => branch,
-        });
+        branch = waiting.branch;
     } else if at(&branch).is_some() {
         branch = second;
         // Whoever made it, and an Approve that was cut short can have: what this deletes

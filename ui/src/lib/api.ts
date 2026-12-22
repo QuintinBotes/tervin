@@ -7073,6 +7073,8 @@ export interface MergeQueueRow {
   voice: string | null;
   /** The letter of the arena lane the person picked. */
   lane: string | null;
+  /** Orbit's candidate, which an approval given again checks again. */
+  candidate: boolean;
 }
 
 export interface MergeQueue {

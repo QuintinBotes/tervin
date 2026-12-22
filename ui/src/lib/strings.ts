@@ -3207,6 +3207,8 @@ export const STRINGS = {
   "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.stopped.candidate":
+    "Merge next tries it again. Approve and merge in the verdict starts again from Orbit's candidate, and these checks run again.",
   "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",

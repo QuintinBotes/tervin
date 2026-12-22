@@ -460,7 +460,7 @@ impl Fixture {
 
     fn queue(&self) -> Vec<merge_queue::QueueRow> {
         let git = git_service::GitService::new();
-        merge_queue::list_queue(&self.host.board, &git, self.root())
+        merge_queue::list_queue(&self.host.board, &git, self.root(), &self.host.dir)
             .unwrap()
             .rows
     }
@@ -2692,10 +2692,13 @@ async fn a_check_that_fails_on_a_candidate_merges_nothing_and_send_back_removes_
     assert!(!ended.merged && ended.said.contains("exit 3"), "{ended:?}");
     assert_eq!(git(f.root(), &["rev-parse", "HEAD"]), main);
     assert_eq!(f.status(), TaskStatus::InReview);
-    // Approved again as it stands: the same row, in the same checkout.
+    assert!(f.queue()[0].candidate);
+    // Approved again: the same row, from the candidate Review shows and not from the rebase.
     let at = f.waiting_in();
+    assert_ne!(git(&at, &["rev-parse", "HEAD"]), cut.candidate);
     f.approve(&cut).await;
     assert_eq!((f.queue().len(), f.waiting_in()), (1, at.clone()));
+    assert_eq!(git(&at, &["rev-parse", "HEAD"]), cut.candidate);
 
     f.decide(Verdict::SendBack, Some("Fix the check"), None, None)
         .await
@@ -2779,6 +2782,179 @@ async fn work_that_is_not_orbits_in_a_merges_checkout_is_neither_merged_nor_dele
     assert_eq!(f.status(), TaskStatus::ReadyForAgent);
     assert!(at.join("mine").exists());
     assert_eq!(f.branches(), format!("main\n{}", cut.branch));
+}
+
+#[tokio::test]
+async fn a_branch_that_is_not_tervins_in_a_merges_checkout_is_neither_merged_nor_deleted() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let at = f.waiting_in();
+    // Where Orbit's own delivery would leave it: at the candidate itself.
+    git(
+        f.root(),
+        &["branch", "orbit/delivered", cut.candidate.as_str()],
+    );
+    git(&at, &["switch", "-q", "orbit/delivered"]);
+    let ended = f.next().await;
+    assert!(!ended.merged && ended.said.contains("branch"), "{ended:?}");
+    let kept = f
+        .decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap_err();
+    assert!(kept.message.contains("is kept"), "{}", kept.message);
+    assert_eq!(
+        git(f.root(), &["rev-parse", "orbit/delivered"]),
+        cut.candidate
+    );
+}
+
+#[tokio::test]
+async fn a_conflict_a_person_settled_outlives_a_failed_check_and_a_send_back() {
+    let Some(f) = Fixture::new() else { return };
+    f.queued_behind("source", "moved on\n").await;
+    f.check_with("sh -c 'exit 3'");
+    assert!(!f.next().await.merged);
+    let at = f.waiting_in();
+    std::fs::write(at.join("source"), "both\n").unwrap();
+    git(&at, &["add", "source"]);
+    git(&at, &["-c", "core.editor=true", "rebase", "--continue"]);
+    let ended = f.next().await;
+    assert!(ended.said.contains("exit 3"), "{ended:?}");
+    // Moved past again, so the queue rebases what the person made of it.
+    f.commit("later", "more\n");
+    let ended = f.next().await;
+    assert!(ended.said.contains("exit 3"), "{ended:?}");
+    let kept = f
+        .decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap_err();
+    assert!(kept.message.contains("is kept"), "{}", kept.message);
+    assert_eq!(git(&at, &["show", "HEAD:source"]), "both");
+}
+
+#[tokio::test]
+async fn a_candidate_approved_into_another_branch_takes_nothing_of_the_first_one_with_it() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    f.check_with("sh -c 'exit 3'");
+    assert!(!f.next().await.merged);
+    git(f.root(), &["switch", "-q", "-c", "release", &cut.base]);
+    let shown = f.reports(&cut.base, &cut.candidate).await.cut.unwrap();
+    assert_eq!(shown.into, "release");
+    f.approve(&shown).await;
+    f.check_with("sh -c 'exit 0'");
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(git(f.root(), &["show", "release:source"]), "the candidate");
+    let files = git(f.root(), &["ls-tree", "--name-only", "release"]);
+    assert!(!files.contains("other"), "{files}");
+}
+
+#[tokio::test]
+async fn an_approval_that_ends_before_its_checkout_is_cut_leaves_none_of_an_older_candidate() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("source", "moved on\n").await;
+    // A conflict that was called off, which leaves the row expecting a person's answer to it.
+    assert!(!f.next().await.merged);
+    git(&f.waiting_in(), &["rebase", "--abort"]);
+    let tree = format!("{}^{{tree}}", cut.candidate);
+    let newer = git(
+        f.root(),
+        &["commit-tree", &tree, "-p", &cut.base, "-m", "again"],
+    );
+    let shown = f.reports(&cut.base, &newer).await.cut.unwrap();
+    let taken = f.host.dir.join(format!("merges/{}.{newer}", f.task));
+    std::fs::create_dir_all(taken.join("a file is in it")).unwrap();
+    let refused = f
+        .decide(Verdict::Approve, None, Some(&shown), None)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message.contains("Nothing was approved"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        f.queue().is_empty(),
+        "the older approval is not of this one"
+    );
+}
+
+/// Run a step whose one check waits until `meanwhile` has ended.
+async fn while_it_is_checked(
+    f: &Fixture,
+    window: &Window,
+    meanwhile: impl std::future::Future<Output = ()>,
+) -> merge_queue::Ended {
+    let (began, go) = (f.dir.path().join("began"), f.dir.path().join("go"));
+    f.check_with(&format!(
+        "sh -c 'touch {}; until test -f {}; do sleep 0.05; done'",
+        began.display(),
+        go.display()
+    ));
+    let host = window.host(f);
+    let step = merge_queue::step(
+        &host,
+        f.checks(rules_engine::Effect::Allow),
+        Arc::new(|| panic!("no session is open")),
+    );
+    let beside = async {
+        while !began.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        meanwhile.await;
+    };
+    let both = async { tokio::join!(step, beside) };
+    tokio::time::timeout(std::time::Duration::from_secs(30), both)
+        .await
+        .expect("the step ended")
+        .0
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_approval_given_while_the_candidate_is_checked_changes_nothing_in_its_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let window = Window::new(&f);
+    let ended = while_it_is_checked(&f, &window, async {
+        let refused = f
+            .decide(Verdict::Approve, None, Some(&cut), None)
+            .await
+            .unwrap_err();
+        assert!(refused.message.contains("Another merge"), "{refused:?}");
+        std::fs::write(f.dir.path().join("go"), "").unwrap();
+    })
+    .await;
+    assert!(ended.merged, "{}", ended.said);
+}
+
+#[tokio::test]
+async fn checks_recorded_since_the_candidates_own_do_not_let_it_merge() {
+    let Some(f) = Fixture::new() else { return };
+    f.queued_behind("other", "main moved").await;
+    let window = Window::new(&f);
+    let ended = while_it_is_checked(&f, &window, async {
+        // Held, so the step stands between its checks and its merge.
+        let _serial = window.serial.lock().await;
+        std::fs::write(f.dir.path().join("go"), "").unwrap();
+        let board = &f.host.board;
+        while board.task_gates(&f.task).unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        // What another window's run in an earlier attempt's checkout writes.
+        let mut passed = board.task_gates(&f.task).unwrap().remove(0);
+        passed.at = tervin_core::now();
+        board.begin_task_gates(&f.task, "another").unwrap();
+        assert!(board.record_task_gate(&f.task, "another", &passed).unwrap());
+    })
+    .await;
+    assert!(
+        !ended.merged && ended.said.contains("changed since they ran"),
+        "{ended:?}"
+    );
 }
 
 #[tokio::test]
@@ -2934,6 +3110,10 @@ async fn a_blocking_finding_of_review_voices_on_a_candidate_stops_its_merge() {
         !ended.merged && ended.said.contains("blocking finding"),
         "{ended:?}"
     );
+    // Nor does approving the same candidate again.
+    f.approve(&cut).await;
+    let ended = f.next().await;
+    assert!(ended.said.contains("blocking finding"), "{ended:?}");
     assert_eq!(git(f.root(), &["show", "HEAD:source"]), "base");
 }
 

@@ -27,7 +27,7 @@ const review = (id: string, seen: Partial<api.GateReview> = {}): api.GateReview 
   runtime_name: null, runtime_source: null, tests: null, tests_command: null, ...seen,
 });
 const row = (id: string, over: Partial<api.MergeQueueRow> = {}): api.MergeQueueRow => ({
-  task_id: id, key: id, title: `Review ${id}`, state: "queued", reason: null, target: "main", checks: [], breaker: null, voice: null, lane: null, ...over,
+  task_id: id, key: id, title: `Review ${id}`, state: "queued", reason: null, target: "main", checks: [], breaker: null, voice: null, lane: null, candidate: false, ...over,
 });
 const check = (over: Partial<api.TaskGate>): api.TaskGate => ({
   position: 0, name: "tests", command: "pnpm test", result: "pass", said: "exit 0", output: "", at: "2026-12-22T00:00:00Z", ...over,
@@ -179,4 +179,10 @@ it("an_observed_gate_carries_its_note_and_never_reads_approved", async () => {
   expect(bar()).toContain("Gate was observed, not approved.");
   await choose(view, "T-2");
   expect(bar()).not.toContain("Gate was observed");
+});
+
+it("a_stopped_candidate_of_orbits_is_not_said_to_merge_without_its_checks", async () => {
+  const { queue } = await section([row("T-1", { state: "stopped", reason: "A check failed.", candidate: true })], 1);
+  expect(queue.getByText(/starts again from Orbit's candidate, and these checks run again/)).toBeTruthy();
+  expect(queue.queryByText(/without these checks/)).toBeNull();
 });

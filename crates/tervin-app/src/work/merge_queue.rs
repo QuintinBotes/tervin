@@ -118,9 +118,12 @@ fn placed(
     };
     if row.runtime == ORBIT {
         let found = orbit::merge_checkout(git, orbit_dir, repo, &task.id);
-        if let Some(at) = found.map_err(|e| stop(e.message))? {
+        // One with no record is not an approval's: what an agent called `orbit` made is its own.
+        let found = found.map_err(|e| stop(e.message))?;
+        if let Some((at, made)) = found.and_then(|at| at.made.clone().map(|made| (at, made))) {
             placed.task.worktree = Some(at.path.display().to_string());
-            placed.task.branch = at.branch;
+            // Another branch checked out there is not what was approved, and is not Tervin's.
+            placed.task.branch = at.branch.filter(|branch| *branch == made.branch);
             // An earlier attempt's Thread did none of this work.
             placed.task.thread_id = None;
             placed.candidate = Some(at.candidate);
@@ -137,9 +140,8 @@ pub(super) fn row_of(board: &Board, task: &Task) -> Result<Option<QueuedMerge>> 
 
 /// Remove the checkout an Approve cut for Orbit's candidate, and its branch, once nothing is to be
 /// merged from it. Kept, with why, where it holds what neither Orbit nor the queue made: a conflict
-/// a person settled is theirs.
+/// a person settled is theirs. `row` is the Task's as the verdict that took it out found it.
 pub(super) fn release(
-    board: &Board,
     git: &GitService,
     orbit_dir: &Path,
     records: &Path,
@@ -147,52 +149,40 @@ pub(super) fn release(
     task: &TaskId,
     row: Option<&QueuedMerge>,
 ) -> std::result::Result<(), String> {
+    // A step may be in it, and the step looks whether its row is still there as it ends.
+    if row.is_some_and(|row| row.state == MergeState::Merging) {
+        return Ok(());
+    }
     let Some(repo) = git.repo_root(root) else {
         return Ok(());
     };
-    let found = orbit::merge_checkout(git, orbit_dir, &repo, task).map_err(|e| e.message)?;
-    let Some(at) = found else {
-        return Ok(());
-    };
-    let _held = match hold(board, git, &repo).map_err(|e| e.message)? {
-        Held::Here(held) => held,
-        // A step may be in it, and the step looks whether its row is still there as it ends.
-        Held::Elsewhere => return Ok(()),
-    };
-    remove_merge_checkout(git, &repo, records, &made_by(row), at)
-}
-
-/// The commits a row says the queue left its branch at.
-fn made_by(row: Option<&QueuedMerge>) -> Vec<&str> {
-    row.into_iter()
-        .flat_map(|row| std::iter::once(row.tip.as_str()).chain(row.landing.as_deref()))
-        .collect()
+    match orbit::merge_checkout(git, orbit_dir, &repo, task).map_err(|e| e.message)? {
+        Some(at) => remove_merge_checkout(git, &repo, records, at),
+        None => Ok(()),
+    }
 }
 
 fn remove_merge_checkout(
     git: &GitService,
     repo: &Path,
     records: &Path,
-    made: &[&str],
     at: orbit::MergeCheckout,
 ) -> std::result::Result<(), String> {
-    let shown = at.path.display().to_string();
-    let ours = |head: &String| *head == at.candidate || made.contains(&head.as_str());
-    let (Some(branch), Some(head)) = (at.branch, at.head.filter(ours)) else {
+    let Some((branch, head)) = at.ours() else {
         return Err(format!(
-            "{shown} was cut to merge Orbit's candidate and holds work that is not Orbit's, so it is kept. Remove it with git worktree remove when it is not needed."
+            "{} was cut to merge Orbit's candidate and holds work or a branch that Tervin has no record of making, so it is kept. Remove it with git worktree remove when it is not needed.",
+            at.path.display()
         ));
     };
-    cleanup_approved(
-        git,
-        &VerdictMerge {
-            repo: repo.to_path_buf(),
-            path: Some(at.path),
-            branch,
-            source_tip: head,
-        },
-        records,
-    )
+    let merge = VerdictMerge {
+        repo: repo.to_path_buf(),
+        path: Some(at.path.clone()),
+        branch: branch.to_string(),
+        source_tip: head.to_string(),
+    };
+    cleanup_approved(git, &merge, records)?;
+    orbit::forget_made(&at.path);
+    Ok(())
 }
 
 /// Whether the commit a step made for `row` is on the target already.
@@ -237,37 +227,31 @@ pub(super) enum Admitted {
     Queued,
 }
 
-/// What an Approve of Orbit's candidate queues: the candidate, or where this row has already
-/// brought it. The checkout it is rebased in is made here where there is none.
+/// Cut the checkout Orbit's candidate waits in. One there already is replaced, so an approval given
+/// again is of the candidate Review shows and never of what an earlier attempt made of it, which
+/// can hold a target's commits that nobody was shown.
 fn queue_candidate(
+    board: &Board,
     git: &GitService,
     orbit_dir: &Path,
     records: &Path,
     repo: &Path,
     task: &Task,
-    own: Option<&QueuedMerge>,
     cut: &orbit::Cut,
-) -> Result<String> {
-    let kept = |e: String| CommandError::new("verdict_checkout", e);
+) -> Result<()> {
     if let Some(at) = orbit::merge_checkout(git, orbit_dir, repo, &task.id)? {
-        if at.candidate == cut.candidate {
-            let head = at.head.clone().unwrap_or_default();
-            let tip = match own {
-                Some(row) => approved_at(git, &at.path, row, &head).map_err(|e| kept(e.why))?,
-                None => (head == cut.candidate).then(|| head.clone()),
-            };
-            return tip.ok_or_else(|| {
-                kept(format!(
-                    "The checkout this waits for its merge in, {}, holds commits that are not Orbit's candidate. Remove it with git worktree remove, then approve again.",
-                    at.path.display()
-                ))
-            });
+        // First, so an end in between leaves no approval beside a candidate it was not of.
+        if at.candidate != cut.candidate && at.ours().is_some() {
+            board.withdraw_merge(&task.id).map_err(board_error)?;
         }
-        // Another candidate's, which this one replaces.
-        remove_merge_checkout(git, repo, records, &made_by(own), at).map_err(kept)?;
+        remove_merge_checkout(git, repo, records, at).map_err(|e| {
+            CommandError::new(
+                "verdict_checkout",
+                format!("{e} Nothing was approved. Where it holds a conflict you settled, Merge next goes on from it."),
+            )
+        })?;
     }
-    orbit::add_merge_checkout(git, orbit_dir, repo, &task.id, cut)?;
-    Ok(cut.candidate.clone())
+    orbit::add_merge_checkout(git, orbit_dir, repo, &task.id, cut)
 }
 
 /// Merge at once, or queue. The caller holds `VerdictHost::serial` and stopped the Thread.
@@ -298,10 +282,7 @@ pub(super) async fn admit(
         let Some(repo) = git.repo_root(&root) else {
             return now(None, None);
         };
-        let waiting = match &cut {
-            Some(_) => orbit::merge_checkout(&git, &orbit_dir, &repo, &task.id)?,
-            None => None,
-        };
+        let waiting = orbit::merge_checkout(&git, &orbit_dir, &repo, &task.id)?;
         let path = match (&cut, &task.worktree, &task.branch) {
             (Some(_), ..) => waiting.as_ref().map(|at| at.path.display().to_string()),
             (None, Some(path), Some(_)) => Some(path.clone()),
@@ -333,8 +314,13 @@ pub(super) async fn admit(
             return now(None, None);
         };
         let held = hold(&board, &git, &repo)?;
+        // Its checkout may be the one that merge is in.
+        if cut.is_some() && own.is_some() && matches!(held, Held::Elsewhere) {
+            return Err(busy());
+        }
         if first {
             let up_to_date = git.contains(&repo, &tip, &target);
+            let waiting = cut.as_ref().and(waiting.as_ref());
             match held {
                 // One in a checkout already is a row's, and goes on from there.
                 Held::Here(held) if up_to_date && waiting.is_none() => return now(Some(target), held),
@@ -351,10 +337,20 @@ pub(super) async fn admit(
                 .and_then(|s| s.branch)
                 .ok_or(e)
         })?;
-        let tip = match &cut {
-            Some(cut) => queue_candidate(&git, &orbit_dir, &records, &repo, &task, own, cut)?,
-            None => tip,
-        };
+        match (&cut, waiting) {
+            (Some(cut), _) => {
+                queue_candidate(&board, &git, &orbit_dir, &records, &repo, &task, cut)?
+            }
+            // Left by an earlier attempt that was Orbit's, and what is approved now is not in it.
+            (None, Some(at)) => {
+                let path = at.path.clone();
+                if let Err(e) = remove_merge_checkout(&git, &repo, &records, at) {
+                    tracing::warn!("{e}");
+                }
+                orbit::forget_made(&path);
+            }
+            (None, None) => {}
+        }
         board
             .queue_merge(
                 &task,
@@ -379,8 +375,6 @@ struct Stopped {
     /// The commit the step's own rebase was replaying onto when it left a conflict in the Task's
     /// worktree for a person, and how many commits it was replaying.
     settling: Option<(String, usize)>,
-    /// Where the step put the branch back, once it had made it one commit.
-    tip: Option<String>,
     /// Git has the merge, and what stopped is the board's record of it.
     landed: bool,
 }
@@ -390,7 +384,6 @@ impl<T: Into<String>> From<T> for Stopped {
         Self {
             why: why.into(),
             settling: None,
-            tip: None,
             landed: false,
         }
     }
@@ -526,11 +519,7 @@ pub async fn step(
             let left = orbit::merge_checkout(&git, &orbit_dir, &repo, &row.task_id)
                 .map_err(|e| e.message)
                 .and_then(|at| match at {
-                    Some(at) => {
-                        let mut made = made_by(Some(&row));
-                        made.extend(stopped.tip.as_deref());
-                        remove_merge_checkout(&git, &repo, &records, &made, at)
-                    }
+                    Some(at) => remove_merge_checkout(&git, &repo, &records, at),
                     None => Ok(()),
                 });
             if let Err(e) = left {
@@ -750,10 +739,7 @@ async fn merge(
             let _serial = host.serial.lock().await;
             off_thread(move || {
                 put_back(&git, &ready);
-                Err(Stopped {
-                    tip: Some(ready.tip.clone()),
-                    ..stopped
-                })
+                Err(stopped)
             })
             .await
         }
@@ -812,6 +798,7 @@ async fn finish(
     started: Timestamp,
 ) -> Stepped<Option<String>> {
     let ledger = checks.recorder.clone();
+    let mut checked = started;
     if !ready.landed {
         let of = own.clone();
         off_thread(move || {
@@ -826,6 +813,7 @@ async fn finish(
                 .map_err(|why| stop(format!("{why}.")))
         })
         .await?;
+        checked = tervin_core::now();
         // Asked again: the checks can take an hour, or wait for a person.
         unknot_stands(&host.root, task, row.note.as_deref())
             .await
@@ -846,6 +834,7 @@ async fn finish(
     let done = off_thread(move || {
         land(
             &git, &board, &ledger, &root, &orbit, &records, &step, &row, &id, &ready, started,
+            checked,
         )
     })
     .await;
@@ -994,7 +983,13 @@ fn approved(
         )
         .into());
     }
-    let branch = task.branch.as_ref().ok_or_else(gone)?;
+    let branch = task.branch.as_ref().ok_or_else(|| match &own.candidate {
+        Some(_) => format!(
+            "{path} is not on the branch Tervin cut for Orbit's candidate. Switch it back, then press Merge next."
+        )
+        .into(),
+        None => gone(),
+    })?;
     let (_, _, head) = task_checkout(git, repo, path, branch).map_err(again)?;
     let Some(tip) = approved_at(git, worktree, row, &head)? else {
         return Err(
@@ -1044,7 +1039,9 @@ fn prepare(
     let tip = match git.contains(repo, &tip, &onto) {
         true => tip,
         false => {
-            let tip = rebase(git, worktree, &tip, &onto, &target)?;
+            let approved = tip;
+            let tip = rebase(git, worktree, &approved, &onto, &target)?;
+            orbit::made_from(worktree, &approved, &tip);
             board.note_merge(step, &tip, &onto, None).map_err(stop)?;
             tip
         }
@@ -1066,6 +1063,7 @@ fn prepare(
                 "Its commits could not be made one, and are as they were: {e}"
             ))
         })?;
+    orbit::made_from(worktree, &tip, &commit);
     let ready = Ready {
         merge: VerdictMerge {
             repo: repo.to_path_buf(),
@@ -1137,7 +1135,6 @@ fn rebase(
         return Err(Stopped {
             why: format!("Its rebase onto {target} stopped. Settle it under Conflicts, then press Merge next. Git said:\n{words}"),
             settling: Some((onto.to_string(), picks.len())),
-            tip: None,
             landed: false,
         });
     }
@@ -1163,6 +1160,7 @@ fn land(
     id: &TaskId,
     ready: &Ready,
     started: Timestamp,
+    checked: Timestamp,
 ) -> Stepped<Option<String>> {
     let mut committed = ready.landed;
     let mut left = Vec::new();
@@ -1184,7 +1182,15 @@ fn land(
                 &task,
                 ready.candidate.as_deref(),
             )?;
-            if !gates::still_passed(board, &task).map_err(stop)? {
+            // A Task's results do not say which checkout they are of, and an earlier attempt's is
+            // still one the Board can check.
+            let anothers = ready.candidate.is_some()
+                && board
+                    .task_gates(&task.id)
+                    .map_err(stop)?
+                    .iter()
+                    .any(|check| check.at > checked);
+            if anothers || !gates::still_passed(board, &task).map_err(stop)? {
                 return Err("Its checks, or the work they passed on, changed since they ran. Merge next runs them again.".into());
             }
             // Asked again: a review can end while the checks run, or wait for a person.
@@ -1243,6 +1249,8 @@ fn land(
         Ok(()) => {
             if let Err(e) = cleanup_approved(git, &ready.merge, records) {
                 left.push(format!("Its cleanup is incomplete: {e}"));
+            } else if let (Some(_), Some(path)) = (&ready.candidate, &ready.merge.path) {
+                orbit::forget_made(path);
             }
             Ok(Some(left.join(" ")).filter(|left| !left.is_empty()))
         }
@@ -1305,6 +1313,8 @@ pub struct QueueRow {
     pub voice: Option<String>,
     /// The letter of the arena lane a person picked, where the work came from an arena.
     pub lane: Option<String>,
+    /// Whether it is Orbit's candidate, which an approval given again checks again.
+    pub candidate: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1347,7 +1357,12 @@ pub(super) fn describe(
     Ok(())
 }
 
-pub fn list_queue(board: &Board, git: &GitService, root: &Path) -> Result<QueueView> {
+pub fn list_queue(
+    board: &Board,
+    git: &GitService,
+    root: &Path,
+    orbit_dir: &Path,
+) -> Result<QueueView> {
     let project = project_key(root);
     let rows = as_they_are(board, git, root)?
         .into_iter()
@@ -1379,6 +1394,7 @@ pub fn list_queue(board: &Board, git: &GitService, root: &Path) -> Result<QueueV
                 voice: tools.as_ref().and_then(|tools| tools.voice.clone()),
                 breaker: tools.and_then(|tools| tools.breaker),
                 lane,
+                candidate: row.runtime == ORBIT && orbit::waits(orbit_dir, &row.task_id),
                 task_id: row.task_id,
                 key: task.key,
                 title: task.title,
@@ -1399,7 +1415,8 @@ pub fn list_queue(board: &Board, git: &GitService, root: &Path) -> Result<QueueV
 #[tauri::command]
 pub async fn merge_queue_list(state: State<'_, Arc<AppState>>) -> Result<QueueView> {
     let (board, git, root) = (state.work.clone(), state.git.clone(), state.project_root());
-    blocking(move || list_queue(&board, &git, &root)).await
+    let orbit = verdict_host(state.inner()).orbit;
+    blocking(move || list_queue(&board, &git, &root, &orbit)).await
 }
 
 /// Merge the first of the queue. It answers once the step is started; [`EVENT`] says how it goes.
@@ -1413,7 +1430,8 @@ pub async fn merge_queue_next(
     let root = state.project_root();
     let view = {
         let (board, git, root) = (state.work.clone(), state.git.clone(), root.clone());
-        blocking(move || list_queue(&board, &git, &root)).await?
+        let orbit = verdict_host(state.inner()).orbit;
+        blocking(move || list_queue(&board, &git, &root, &orbit)).await?
     };
     let refused = match view.rows.first() {
         None => Some("Nothing is queued."),

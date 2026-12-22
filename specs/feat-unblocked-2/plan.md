@@ -24,9 +24,10 @@ one field, `delivered`.
 
 **The checkout to rebase in.** An Approve of a candidate that is not first, or that the target has moved
 past, is queued like any other. The press then cuts `cut.branch` at the candidate in a worktree of its
-own, `<data>/orbit/merges/<task id>.<candidate>`. The name is the record: which Task it is for and which
-commit was approved are read from where git lists the worktree, so nothing else has to be kept in step
-with it and a process that ends in between leaves nothing unnamed. `Task.worktree` is not written, since
+own, `<data>/orbit/merges/<task id>.<candidate>`. The name says which Task it is for and which commit was
+approved. Since the review, a file beside it names the branch Tervin cut and the commits the queue made:
+a branch at the right commit was not proof of who made it. A process that ends before that file is written
+leaves a checkout that is kept and named, never deleted. `Task.worktree` is not written, since
 an earlier attempt's checkout can be there and is neither merged nor removed.
 
 - The first in line with nothing ahead and the target where it was still squashes at once, as before.

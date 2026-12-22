@@ -3702,17 +3702,18 @@ pub async fn decide_verdict(
     let released = match verdict {
         Verdict::Approve => Ok(()),
         Verdict::SendBack | Verdict::Reject => {
-            let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+            let (git, root) = (host.git.clone(), host.root.clone());
             let (orbit, records) = (host.orbit.clone(), host.containers.dir.clone());
             let id = task.id.clone();
             blocking(move || {
-                merge_queue::release(&board, &git, &orbit, &records, &root, &id, queued.as_ref())
-                    .map_err(|e| {
+                merge_queue::release(&git, &orbit, &records, &root, &id, queued.as_ref()).map_err(
+                    |e| {
                         CommandError::new(
                             "verdict_cleanup",
                             format!("The verdict is recorded. {e}"),
                         )
-                    })
+                    },
+                )
             })
             .await
         }

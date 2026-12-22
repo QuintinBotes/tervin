@@ -268,7 +268,7 @@ impl Fixture {
     }
 
     fn queue(&self) -> merge_queue::QueueView {
-        merge_queue::list_queue(&self.board, &self.git, &self.root()).unwrap()
+        merge_queue::list_queue(&self.board, &self.git, &self.root(), self.dir.path()).unwrap()
     }
 
     fn status(&self, task: &Task) -> TaskStatus {
