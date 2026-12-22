@@ -1666,3 +1666,40 @@ All twelve `pnpm screens` scenarios, before and after, compared row by row.
 
 Not seen: the real window, and the paste, open-path, scrollback, alternate-screen and clipboard
 furniture anywhere.
+
+## The real window, on a locked screen (2026-12-22)
+
+The e2e build (`pnpm e2e:build`) in its own window, driven over WebDriver with the Mac locked, on a scratch
+profile with real shells and stand-in agents. Each line below is a screenshot somebody read. What repeats is in
+`tests/e2e/window-walks.e2e.ts`. Not possible this way: VoiceOver, native surfaces, and the keyboard's real focus.
+
+### T116, the pack beside the app, dark and light
+
+- **Main, TerminalSplit.** Cards, headers, order and states match. Differs: exit words are muted, the fold is ten
+  lines, there are no "earlier steps" (Option A), the agent is named by its runtime id, the composer is always
+  drawn, the focused pane has a blue ring. A card with no output drew two lines at its foot; fixed.
+- **Narrow, Wide.** The rail and the pinned panel match. The rail's icons were beside its mark; fixed.
+- **Approval, ApprovalLight.** The sheet's words, risk and buttons match, as a modal and not the design's card in
+  the pane: a launched Thread has no pane to draw it in.
+- **Palette, Settings, Agents, Board, Review.** Match, after fixes: Settings scrolled sideways, an empty Board
+  column took no drop, a gated Thread's timeline had no height, Review called a conflicted file accepted.
+- **No design of their own:** Specs, History (Commands, Runs, Decisions, Prompts), Graph, Usage and Diagnostics
+  read well in both. History's Decisions needs a sideways scroll at 1280 to reach its Gate column.
+- **The terminal's own markup** after its move to Tailwind: finished, running and restored cards, the block
+  header, find and vi mode were read in both themes. The find bar covered the pane header; fixed. The approval
+  card in a pane was not seen.
+- **Renderers:** the same picture in both. The DOM one joined `--` and `</` with ligatures off; fixed.
+
+### T104, the overlays
+
+- **Dark and light:** paste history, command history, saved commands, Connections, the keys reference, search
+  everywhere, describe a command, the profile switcher, New Thread, Workflows, Notebooks, Explorer, the Threads
+  column, the graph dock, the key hint bar, the inspector, the repository beside Review, the project directory,
+  the tab menu, the pane menu.
+- **Dark only:** the workflow run and its consent list, completion, hint mode, the multi-line paste, the launch
+  dialog, a second window.
+- **Not opened:** the quick terminal, Sleepy Mode, Open a different project, the native paste question.
+
+### What was seen wrong and left
+
+In `docs/superpowers/TODO.md`, under "What the real window showed".
