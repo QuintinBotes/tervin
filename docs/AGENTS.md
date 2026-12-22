@@ -771,6 +771,15 @@ all, and Tervin holds it as above. Which of the two a prompt gets is decided in 
 `agent_runtime::runtime::dispatch_prompt`, so no host is sent a steer it did not declare
 (`a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a_steer`).
 
+### A Thread longer than the window holds
+
+A Thread's panel holds its newest 5,000 events. Of older ones it leaves out only messages, command
+output and the like, says how many are not shown, and reads them back a page at a time when you press
+**Show earlier events**
+(`asking_for_earlier_events_loads_the_page_above_and_says_when_there_are_no_more`). Requests, plans, tool
+calls and costs stay, so nothing that waits on you is among what was left out. Events the history
+retention setting removed cannot be read back, and the window says so.
+
 ## Reading the permission status
 
 The Thread panel states who decides. There are four states and they are not
@@ -1466,6 +1475,9 @@ the gate cover them:
   non-empty `env` list is refused before Tervin Rules are asked, and runs nothing: the rules
   rate the command line, and `GIT_CONFIG_COUNT` and its keys there would choose a program
   `git` runs that the line does not show.
+- A write or a command nobody answered is refused, as a denied one is: the file is not made and the
+  command is not started (`an_unanswered_write_is_refused_and_the_file_is_never_made`,
+  `an_unanswered_command_is_never_started`).
 
 That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
 agent that answers `initialize` with any other version, or with none, is disconnected before a

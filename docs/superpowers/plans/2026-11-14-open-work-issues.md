@@ -14,7 +14,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 |---|---|---|---|
 | F1 | Browser preview: prove a page cannot reach the host by any transport (Channel fetch included), or move it out of process | enhancement, security | 034 FR-001 |
 | F2 | Browser preview: the window, loopback navigation, no persistence, no import **(built as `tervin preview open`, a separate process; F1 is met by construction; no palette entry, no menu)** | enhancement | 034 US1, US2 |
-| F3 | #149 Browser preview: an agent's read is attached by the person, single-use and bound | enhancement, security | 034 US3 |
+| F3 | #149 Browser preview: an agent's read is attached by the person, single-use and bound **(issue closed)** | enhancement, security | 034 US3 |
 | F4 | Quick terminal: a second window with its own entry point and capability, on its own chord **(built, never run in the real app)** | enhancement | 035 |
 | F5 | Quick terminal: `main`'s close decision by label, and "in front of you" means any Tervin window **(built)** | bug | 035 FR-006, FR-007 |
 | F6 | Attention: the tab marker and ⌥⌘U read one derivation **(built)** | bug | 036 US2 |
@@ -22,7 +22,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | F8 | Attention: a program's notification as a macOS banner, opt-in, with a title the program cannot write **(built without the pane place or SSH profile, which the host is not told; no real banner seen)** | enhancement | 036 US4 |
 
 | F9 | #150 Quick terminal: run it in the real app (chord delivery, focus-loss hide, second monitor, full-screen space), SC-001 timing, SC-004 pid check, a macOS-table row, the Dock click | verification | 035 |
-| F10 | #151 Program banners: send a pane's place and SSH profile to the host (`SpawnRequest`, every attach path) so the banner can say where it came from; see a real banner and a real click | enhancement | 036 US4 AS2, AS4 |
+| F10 | #151 Program banners: send a pane's place and SSH profile to the host (`SpawnRequest`, every attach path) so the banner can say where it came from; see a real banner and a real click **(issue closed)** | enhancement | 036 US4 AS2, AS4 |
 | F11 | Program status (OSC 7501): read, drawn as the program's claim, and a blocked report makes the pane one that wants you **(built from revision 0.4, read 2026-11-15; never run in the real app, no program observed emitting it)** | enhancement | 039 US1 to US3 |
 | F12 | Program status: run it in the real app (T046), then decide the feature-detection reply, child records (`id=`), and whether `done` and `error` clear on a visit | verification, enhancement | 039 T046, research.md |
 
@@ -47,16 +47,36 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H15 | ~~#159 One blocked PTY write freezes every pane on the daemon connection~~ **(fixed: a writer thread per pane, and input past the bound is refused)** | bug | US7.1 |
 | H16 | Synchronized output can be held forever and grow without limit **(landed in `a0feb9a`)** | bug | US7.2 |
 | H17 | ~~#160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry~~ **(the first fixed with daemon protocol 5; the second not reachable on macOS, where the child is a session leader that holds its terminal while it runs; see plan.md finding 4)** | bug | US7.3, US7.4 |
-| H18 | ~~#161 The shell hooks emit raw `$PWD`~~, and a Block's exit status can be forged from the stream **(the second half said in `SECURITY.md`, `e3fb4a1`; the first fixed for the zsh, bash, fish and PowerShell hooks, which percent-encode the directory and check the host, spec 037 T072 to T076 after shell-hooks review round 2; zsh and bash observed, fish and PowerShell by reading only; nushell's own OSC 7 and title stay open, plan.md D7)** | bug, security | US8 |
-| H19 | #162 Blocks, spill files and `audit` are never pruned **(the Blocks half was a document defect: Blocks are kept by policy, `docs/ARCHITECTURE.md` corrected in `809d0a1` and the notebook's copy in `0e92d3c`; aging `audit` deferred, spec 037 plan.md D4)** | bug | US9.1 |
+| H18 | ~~#161 The shell hooks emit raw `$PWD`~~, and a Block's exit status can be forged from the stream **(the second half said in `SECURITY.md`, `e3fb4a1`; the first fixed for the zsh, bash, fish and PowerShell hooks, which percent-encode the directory and check the host, spec 037 T072 to T076 after shell-hooks review round 2; zsh and bash observed, fish and PowerShell by reading only; nushell's title fixed in #212; its own OSC 7 and the forged status stay open, below)** | bug, security | US8 |
+| H19 | #162 Blocks, spill files and `audit` are never pruned **(the Blocks half was a document defect: Blocks are kept by policy, `docs/ARCHITECTURE.md` corrected in `809d0a1` and the notebook's copy in `0e92d3c`; aging `audit` is open, below)** | bug | US9.1 |
 | H20 | ~~#163 Two processes opening a database one version behind: one fails; the annotation index can double~~ **(fixed: one migration lock, the stamp read and a newer one refused under it, the workspace's index rebuilt under it on every open; a second opener can still fail, by name and having changed nothing, when the lock outlasts five seconds, spec 037 plan.md D5; T082 to T085, GO in stores review round 2, part B)** | bug | US9.2 |
 | H21 | `agents.toml`, terminal profiles and notebooks are overwritten in place **(landed: `write_private` in `1cc632c`; the notebook save through US2, GO in round 7)** | bug | US9.3 |
 | H22 | #164 Thread events grow without limit in memory, and each one re-renders every pane twice **(landed: the re-render in `6af8118`; the cap, the newest events of a recorded Thread and "Show earlier events" with #138, 2026-12-22)** | bug, performance | US9.4 |
 | H23 | The plan notice skips de-duplication **(landed in `5a8bd6d`)** | bug | US9.5 |
 
 | H24 | The six forms round 1's fixes left Low (a function defined then called, brace expansion, a variable as a program word or as git's subcommand, `coproc`, `trap`, an alias) **(closed by the round 2 fixes, `e9fb098`: each is unread and asks; round 3 found all six CLOSED)** | bug, security | US1 |
-| H26 | #166 Still rated Low after the round 2 fixes, and Low before the hardening too: wrappers the classifier does not know (`busybox`, `setsid`, `watch`, `flock`, `parallel`, `ssh host …`); environment that runs a program (`GIT_SSH_COMMAND`, `PAGER`); options that run a program (`vim -c '!…'`, `tar --checkpoint-action=exec=`, `ssh -o ProxyCommand=`, `sed …/e`, `git submodule foreach`, `git bisect run`); a variable as an argument (`x=-rf; rm $x ~/y`); abbreviated long options (`git reset --har`); code piped to an interpreter | bug, security | US1 |
-| H25 | #165 Ordinary commands that ask now and did not before the hardening: `IFS=$'\n' read`, `sort -t$'\t'`, `VERSION="$(git describe)"`, `trap cleanup EXIT`, `alias ll=…`, a function definition, `if (cd x && make); then`, any `case`, `awk -f file`, `find … -exec {} \;` with the braces as the program (High, measured at `e5e12e4`), awk with `/` inside brackets. Whether ordinary work asks too often is to be watched in use; nothing is claimed until it is. Decide which are worth an exemption | follow-up | US1 |
+| H26 | #166 Still rated Low after the round 2 fixes, and Low before the hardening too: wrappers the classifier does not know (`busybox`, `setsid`, `watch`, `flock`, `parallel`, `ssh host …`); environment that runs a program (`GIT_SSH_COMMAND`, `PAGER`); options that run a program (`vim -c '!…'`, `tar --checkpoint-action=exec=`, `ssh -o ProxyCommand=`, `sed …/e`, `git submodule foreach`, `git bisect run`); a variable as an argument (`x=-rf; rm $x ~/y`); abbreviated long options (`git reset --har`); code piped to an interpreter **(#166 closed. Rated again on 2026-12-22 with `rules_engine::classify`: `busybox`, `setsid`, `PAGER` and code piped to an interpreter are Critical; `GIT_SSH_COMMAND`, vim, tar, ssh, sed, `submodule foreach`, `x=-rf; rm $x` and `git reset --har` are High. What is still open is in "Still open from spec 037" below)** | bug, security | US1 |
+| H25 | #165 Ordinary commands that ask now and did not before the hardening: `IFS=$'\n' read`, `sort -t$'\t'`, `VERSION="$(git describe)"`, `trap cleanup EXIT`, `alias ll=…`, a function definition, `if (cd x && make); then`, any `case`, `awk -f file`, `find … -exec {} \;` with the braces as the program (High, measured at `e5e12e4`), awk with `/` inside brackets. Whether ordinary work asks too often is to be watched in use; nothing is claimed until it is. Decide which are worth an exemption **(#165 closed; the watch goes on in use)** | follow-up | US1 |
+
+### Still open from spec 037
+
+Each read or run against the code on 2026-12-22 (spec 037 T108). The defects T108 also listed that
+have since been fixed are not repeated: the ledger's tail (#155), two processes appending at once
+(#208), a CRLF file's hunk (#209), a human denial with no Run (#210), the plan looked for among the
+oldest events (#211), nushell's title (#212) and a long Thread's list (#164).
+
+| What | Where it stands |
+|---|---|
+| `cargo +nightly publish` is rated Low; `cargo publish` is High. The toolchain word is read as the subcommand | a defect, small, no issue yet |
+| The classifier parses no foreign language: a command that perl, PHP or awk builds before running it is High and never Critical | by design, said in `SECURITY.md` |
+| A `.tervin` save can still be redirected by a directory above it that is swapped for a link while the save runs | said in `SECURITY.md`; closing it means opening each directory by descriptor |
+| Any program in a pane can print the marks that set a Block's exit status | #161; needs marks a program cannot copy, a design for the owner |
+| nushell's own OSC 7 is not percent-encoded as Tervin's is, so a directory with `%41` in its name is recorded with `A` | plan.md D7; the shell writes it, not Tervin |
+| PowerShell's `$LASTEXITCODE` can be stale, so a cmdlet that succeeded can carry an earlier program's status | said in `SECURITY.md`; no change planned |
+| `tervin mcp` reads a batch, or any JSON line that is not an object, as a notification and sends no reply | `mcp_server.rs`, `handle`; a defect, small, no issue yet |
+| `audit` is never aged | #162; two reviews were NO-GO, spec 037 T077, T078 and T080 |
+| Blocks and their spill files are kept until you delete them | policy, `docs/ARCHITECTURE.md` |
+| A live Thread of nothing but tool calls is not bounded in memory, since the cap omits no call | said in `docs/ARCHITECTURE.md` |
 
 ## Reviews owed
 
@@ -64,7 +84,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 |---|---|---|
 | R1 | #167 Adversarial review of the classifier diff, the write-path diff and the policy plan (`2026-11-14-037-policy-follows-the-classifier.md`); the Codex call was declined twice, and a third time on 2026-11-14 after the goal was set, at the step that only asks whether `codex` is installed. The owner then ran round 1 (`2026-11-14-r1-review-round1.md`): NO-GO on all three. Fixes are written against it; **round 2 is owed**. *2026-11-16: rounds 2 to 7 are on record. The write paths are GO (round 7); the policy plan is GO (round 4); the classifier merged on the owner's decision after round 6, its completeness moved to spec 054* | review |
 
-| R2 | Seven reviews owed for the rest of spec 037, each a design and correctness review before code: `docs/superpowers/plans/2026-11-16-037-review-brief-{edit-and-run,approvals,mcp-server,shell-hooks,stores,pane-writes,file-writes}.txt`. The coordinating session runs them | review |
+| R2 | Seven reviews owed for the rest of spec 037, each a design and correctness review before code: `docs/superpowers/plans/2026-11-16-037-review-brief-{edit-and-run,approvals,mcp-server,shell-hooks,stores,pane-writes,file-writes}.txt`. The coordinating session runs them **(all seven have run)** | review |
 
 ## Carried from the spec 028 handover
 
@@ -83,8 +103,8 @@ review of a protected surface.
 
 | # | Title | Labels |
 |---|---|---|
-| K1 | #226 The Ledger can seal an unasked call with an earlier call's decision: `gate_recorded_as` matches by Thread and action text (012 D2; approvals round 1, C3.3) | bug |
-| K2 | #236 A Rules denial on Claude's hook is sealed as enforced before the hook delivers it, so a late answer leaves an enforced refusal for a call that ran (012 D14; approvals round 2, C2.2) | bug |
+| K1 | #226 The Ledger can seal an unasked call with an earlier call's decision: `gate_recorded_as` matches by Thread and action text (012 D2; approvals round 1, C3.3) **(issue closed)** | bug |
+| K2 | #236 A Rules denial on Claude's hook is sealed as enforced before the hook delivers it, so a late answer leaves an enforced refusal for a call that ran (012 D14; approvals round 2, C2.2) **(issue closed)** | bug |
 
 ## Not issues
 
