@@ -811,7 +811,11 @@ again.
   record and the session id its runtime reported. `thread_resume`, on a press in its menu, starts
   it again with the runtime's own resume, as the same Thread, in its own worktree, under the profile,
   mode, Role and token limit it ran with; it sends nothing, and refuses with a sentence where any of
-  those cannot be established (`crates/tervin-app/tests/thread_resume.rs`).
+  those cannot be established (`crates/tervin-app/tests/thread_resume.rs`). `thread_start` with a
+  `resume_id` continues a session as a new Thread, and holds it the same way: `stored_session` finds
+  the Thread that ran it, by any session id its runtime reported, and the new one keeps that Thread's
+  mode, Role and token limit or is refused. Only a session Tervin did not launch, seen in a pane or
+  in no record, is continued unheld (#718).
 - **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
   `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The line under the replay states that.
