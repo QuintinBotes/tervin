@@ -1160,7 +1160,8 @@ function ambiguousTailStart(buf: Uint8Array): number {
  */
 export class ImageAddonGate {
   state: ImageAddonState;
-  private held: Uint8Array[] = [];
+  /** Reads waiting for the addon, and Tervin's own writes that have to follow them. */
+  private held: (Uint8Array | (() => void))[] = [];
   /**
    * Bytes withheld because the last read ended inside a possible introducer. At most
    * `INTRO_CARRY` of them, and they are genuinely unwritten — the next read decides
@@ -1220,6 +1221,15 @@ export class ImageAddonGate {
     this.pending = buf.slice(holdFrom);
   }
 
+  /**
+   * `term.write`, behind every read given to `write` so far. Straight to the terminal, it
+   * would land ahead of reads held here for the addon (#187, finding 12).
+   */
+  writeAfter(text: string, then?: () => void): void {
+    if (this.state === "loading") this.held.push(() => this.term.write(text, then));
+    else this.term.write(text, then);
+  }
+
   /** Drop what is held and let a late-resolving fetch fall through harmlessly. */
   dispose(): void {
     this.disposed = true;
@@ -1256,7 +1266,10 @@ export class ImageAddonGate {
     const held = this.held;
     this.held = [];
     if (!this.disposed) {
-      for (const chunk of held) this.term.write(chunk);
+      for (const next of held) {
+        if (typeof next === "function") next();
+        else this.term.write(next);
+      }
       this.onReleased();
     }
   }
@@ -4552,13 +4565,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // the replay's own marks would go in behind it, which is exactly the entries
             // it exists to remove. The callback runs when the queue reaches it, which is
             // after the replay and before the banner below. Same mechanism, same reason,
-            // as the `block://started` handler.
-            term.write("", () => {
+            // as the `block://started` handler. Through the image gate, because a replay
+            // with an image in it is held there until the addon has loaded.
+            handles.images.writeAfter("", () => {
               if (handles.disposed) return;
               forgetBlockStarts();
               handles.history.resume("replay");
             });
-            term.write(reattachedBanner(boundary));
+            handles.images.writeAfter(reattachedBanner(boundary));
           },
         );
         if (handles.disposed) return false;

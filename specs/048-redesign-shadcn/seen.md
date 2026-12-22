@@ -1632,3 +1632,15 @@ Composed, not drawn by the pack (013 T039 and 001 T042, as decided):
 
 None was opened in a running Tervin; jsdom holds them (`review.queue.dom.test.tsx`,
 `launchpad.dom.test.tsx`).
+
+## Spec 049, the store's body (2026-12-22)
+
+`pnpm screens Main TerminalSplit`, read beside each design PNG. Before this the harness showed
+neither: the first-run page covered every screen and no fixture answered `block_output_page`, so a
+card said its stored output could not be read. Both are fixed in `ui/src/screens.tsx`.
+
+- **Matches:** the two finished cards, their headers, order, spacing and state words, in a pane and in a
+  split; `npm test` folded, with the line that says how many lines are hidden.
+- **Differs, as decided:** the fold shows ten lines where the design draws four, so it says "Show 35 more
+  lines" and not 41; the running command is form A in the grid (Q6), so no nested card and no time.
+- **Not seen:** the real window.
