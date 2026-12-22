@@ -19,6 +19,7 @@
 //! are spec 014's, whose index of a project's text is a file of its own.
 
 mod arena;
+pub mod findings;
 pub mod merge_queue;
 
 pub use arena::{ARENA_LAUNCHED, ARENA_OPEN, ARENA_UNPICKED};
@@ -46,7 +47,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Nineteen since spec 030's `routines` (eighteen was spec 031's `arenas` and `arena_lanes`,
+/// Twenty-one since spec 043's `findings` (twenty was spec 013's `merge_queue`, nineteen spec
+/// 030's `routines`, eighteen spec 031's `arenas` and `arena_lanes`,
 /// seventeen spec 043's `line_comments`, sixteen spec 032's `decisions`, fifteen spec
 /// 002's `routes`, thirteen spec 023's `task_criteria.spec_criterion`, twelve spec 015's
 /// `integrations` and `notifications`, eleven spec 001's `task_issues`), and it
@@ -66,7 +68,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 20;
+const SCHEMA_VERSION: i64 = 21;
 
 /// What one numbered step does.
 ///
@@ -1578,6 +1580,7 @@ impl Store {
         arena::step(&tx)?;
         routines_step(&tx)?;
         merge_queue::step(&tx)?;
+        findings::step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape

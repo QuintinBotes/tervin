@@ -2,8 +2,9 @@
 //! the person's press with the change set the sheet showed on its standard input, its output
 //! read into `tervin.findings/v1` by `tervin_work::findings`.
 //!
-//! Nothing is stored: a run, its findings and whether the person verified one live in the
-//! window for the visit.
+//! A run's findings are kept on the Task holding the change set it read, each a candidate until
+//! the person verifies or drops it. A change set no Task holds keeps them in the window, for the
+//! visit, and the answer says so. The run itself is never stored.
 
 use std::collections::HashMap;
 use std::io::Read as _;
@@ -16,7 +17,9 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tervin_work::findings::{read_findings, FindingsRead};
+use tervin_core::{TaskId, Timestamp};
+use tervin_work::findings::{read_findings, FindingsRead, ReviewFinding, Side};
+use tervin_work::{FindingState, KeptFinding, Store as Board};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
@@ -86,6 +89,16 @@ pub struct RunAnswer {
     pub outcome: Outcome,
     pub stderr_tail: String,
     pub read: Option<FindingsRead>,
+}
+
+/// A run's answer, and what was kept of it on a Task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeptRun {
+    #[serde(flatten)]
+    pub answer: RunAnswer,
+    pub kept: Vec<KeptFinding>,
+    /// Why findings the answer holds were not kept. `None` where they were, or there are none.
+    pub not_kept: Option<String>,
 }
 
 /// The file's shape: `[[reviewer]]` tables, each exactly a name and an argv.
@@ -391,6 +404,168 @@ pub async fn stop(run_id: &str) -> bool {
     answer.await.unwrap_or(false)
 }
 
+/// The hunk of `files` a finding's line is on, as git wrote it from its `@@` header.
+fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) -> Option<String> {
+    let path = finding.path.as_str();
+    let file = files
+        .iter()
+        .find(|f| f.path == path || f.old_path.as_deref() == Some(path))?;
+    let hunk = file.hunks.iter().find(|hunk| {
+        hunk.lines.iter().any(|line| {
+            let number = match finding.side {
+                Side::New => line.new_lineno,
+                Side::Old => line.old_lineno,
+            };
+            number.map(u64::from) == Some(finding.line)
+        })
+    })?;
+    // The window compares this with its own text of a hunk, which ends at its last line.
+    let raw = hunk.raw.strip_suffix(b"\n").unwrap_or(&hunk.raw);
+    // A comment is refused past the same bound, so a longer hunk could not be commented on.
+    (raw.len() <= crate::work::MAX_COMMENT_PATCH_BYTES)
+        .then(|| String::from_utf8_lossy(raw).into_owned())
+}
+
+/// [`run`], its findings kept on the Task holding `worktree`. That Task is found before the run:
+/// a reviewer has no time limit, and what it read is that Task's work whoever holds the checkout
+/// when it answers. Nothing about keeping them can lose the answer.
+pub async fn run_and_keep(
+    file: &Path,
+    request: RunRequest,
+    board: Arc<Board>,
+    project: String,
+    worktree: Option<String>,
+) -> Result<KeptRun> {
+    let task = {
+        let board = board.clone();
+        crate::commands::blocking(move || match worktree {
+            Some(worktree) => crate::work::task_holding(&board, &project, &worktree),
+            None => Ok(None),
+        })
+        .await
+    };
+    let input = request.input.clone();
+    let answer = run(file, request).await?;
+    let nothing_to_keep = !matches!(&answer.read, Some(FindingsRead::Findings { findings, .. }) if !findings.is_empty());
+    let kept = match task {
+        _ if nothing_to_keep => Ok(Vec::new()),
+        Ok(Some(task)) => {
+            let answer = answer.clone();
+            crate::commands::blocking(move || {
+                keep(&board, &task.id, &input, &answer, tervin_core::now())
+            })
+            .await
+            .map_err(|e| format!("The board could not keep these findings: {}", e.message))
+        }
+        Ok(None) => Err(
+            "No one unfinished Task on this project's board holds this change set, so these \
+             findings are held for this visit only."
+                .to_string(),
+        ),
+        Err(e) => Err(format!(
+            "The board could not be read, so these findings are held for this visit only: {}",
+            e.message
+        )),
+    };
+    let (kept, not_kept) = match kept {
+        Ok(kept) => (kept, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    Ok(KeptRun {
+        answer,
+        kept,
+        not_kept,
+    })
+}
+
+/// Save what `answer` found of `input` on `task`, every one a candidate.
+fn keep(
+    board: &Board,
+    task: &TaskId,
+    input: &str,
+    answer: &RunAnswer,
+    now: Timestamp,
+) -> Result<Vec<KeptFinding>> {
+    let Some(FindingsRead::Findings {
+        head,
+        findings,
+        not_drawn,
+        ..
+    }) = &answer.read
+    else {
+        return Ok(Vec::new());
+    };
+    // A diff that does not parse places nothing; its findings are still the reviewer's.
+    let files = git_service::parse_unified_diff(input.as_bytes()).unwrap_or_default();
+    let kept: Vec<KeptFinding> = findings
+        .iter()
+        .map(|finding| KeptFinding {
+            id: tervin_work::mint_id("fnd"),
+            task_id: task.clone(),
+            run_id: answer.run_id.clone(),
+            reviewer: answer.reviewer.clone(),
+            head: head.clone(),
+            patch: hunk_of(&files, finding),
+            finding: finding.clone(),
+            not_drawn: *not_drawn,
+            state: FindingState::Candidate,
+            judged_by: None,
+            judged_at: None,
+            created_at: now,
+        })
+        .collect();
+    board.save_findings(&kept).map_err(unreadable)?;
+    Ok(kept)
+}
+
+fn unreadable(e: tervin_work::WorkError) -> CommandError {
+    CommandError::new("board_unreadable", e)
+}
+
+/// The findings kept on the Task holding `worktree`, less the dropped ones.
+pub fn list_findings(board: &Board, project: &str, worktree: &str) -> Result<Vec<KeptFinding>> {
+    match crate::work::task_holding(board, project, worktree)? {
+        Some(task) => board.findings(&task.id).map_err(unreadable),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// What a person can make of a finding. There is no way back to a candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Judgement {
+    Verified,
+    Dropped,
+}
+
+/// Verify or drop a finding of the Task holding `worktree`, as the person, answering it as it
+/// then stands.
+pub fn judge_finding(
+    board: &Board,
+    project: &str,
+    worktree: &str,
+    id: &str,
+    judgement: Judgement,
+    now: Timestamp,
+) -> Result<KeptFinding> {
+    let state = match judgement {
+        Judgement::Verified => FindingState::Verified,
+        Judgement::Dropped => FindingState::Dropped,
+    };
+    let judged = match crate::work::task_holding(board, project, worktree)? {
+        Some(task) => board
+            .judge_finding(&task.id, id, state, "person", now)
+            .map_err(unreadable)?,
+        None => None,
+    };
+    judged.ok_or_else(|| {
+        CommandError::new(
+            "no_finding",
+            "No unfinished Task holding this change set has that finding, so nothing was recorded.",
+        )
+    })
+}
+
 fn reviewers_file() -> PathBuf {
     tervin_core::paths::config_dir().join("reviewers.toml")
 }
@@ -411,8 +586,10 @@ pub async fn reviewer_run(
     command: Vec<String>,
     root: Option<String>,
     input: String,
-) -> Result<RunAnswer> {
+) -> Result<KeptRun> {
     let project = state.project_root();
+    let key = crate::work::project_key(&project);
+    let worktree = root.clone();
     let worktrees = state.worktree_roots();
     let cwd = crate::commands::blocking(move || {
         crate::commands::confined_to_project(root, &project, &worktrees)
@@ -425,7 +602,48 @@ pub async fn reviewer_run(
         cwd,
         input,
     };
-    run(&reviewers_file(), request).await
+    run_and_keep(
+        &reviewers_file(),
+        request,
+        state.work.clone(),
+        key,
+        worktree,
+    )
+    .await
+}
+
+/// The findings kept on the Task holding a checkout. The project is read here, never sent.
+#[tauri::command]
+pub async fn finding_list(
+    state: tauri::State<'_, Arc<crate::state::AppState>>,
+    worktree: String,
+) -> Result<Vec<KeptFinding>> {
+    let board = state.work.clone();
+    let project = crate::work::project_key(&state.project_root());
+    crate::commands::blocking(move || list_findings(&board, &project, &worktree)).await
+}
+
+/// The person's Verify or Drop on one of those findings.
+#[tauri::command]
+pub async fn finding_judge(
+    state: tauri::State<'_, Arc<crate::state::AppState>>,
+    worktree: String,
+    id: String,
+    judgement: Judgement,
+) -> Result<KeptFinding> {
+    let board = state.work.clone();
+    let project = crate::work::project_key(&state.project_root());
+    crate::commands::blocking(move || {
+        judge_finding(
+            &board,
+            &project,
+            &worktree,
+            &id,
+            judgement,
+            tervin_core::now(),
+        )
+    })
+    .await
 }
 
 /// Ask a run to stop: `true` only where this is what ended it.

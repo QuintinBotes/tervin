@@ -1626,6 +1626,8 @@ pub fn run() -> anyhow::Result<()> {
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
+            reviewers::finding_list,
+            reviewers::finding_judge,
             // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,
             // History's Decisions view: the open project's verdicts (spec 011 T005)

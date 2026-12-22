@@ -7066,11 +7066,27 @@ export interface ReviewerRun {
   stderr_tail: string;
   /** Present only for a run that completed with exit 0 and was handed the whole input. */
   read: FindingsRead | null;
+  /** Its findings as the Task holding the change set keeps them, or why findings it read were not kept. */
+  kept: KeptFinding[];
+  not_kept: string | null;
+}
+/** A reviewer's finding kept on a Task, a candidate until the person judges it. */
+export interface KeptFinding {
+  id: string; task_id: string; run_id: string; reviewer: string; head: string | null; finding: ReviewFinding;
+  /** The hunk it is on in the diff that was sent; null where its line was in none, or the hunk was over 64 KiB. */
+  patch: string | null;
+  not_drawn: number;
+  state: "candidate" | "verified" | "dropped";
+  judged_by: string | null; judged_at: string | null; created_at: string;
 }
 export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
 export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string) =>
   invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
+/** The findings kept on the Task holding a checkout, less the dropped ones; none where no Task holds it. */
+export const findingList = (worktree: string) => invoke<KeptFinding[]>("finding_list", { worktree });
+export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
+  invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
 
 // ---------------------------------------------------------- review-voice (spec 020)
 
