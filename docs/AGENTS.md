@@ -522,6 +522,37 @@ executable, host paths that do not reach inside, so Container is not offered for
 profile until a Claude in a container has been observed asking through Tervin. A container
 limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
 
+### Two to four agents on one Task: an arena
+
+**Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four
+agents at once. You choose each lane's profile, model and effort; the Role and the base are the
+same for all. Each lane is a separate agent using its own quota, in a worktree of its own on
+`task/<key>-a`, `-b` and so on, and each is sent the same prompt, which the window shows once.
+Lanes are worktrees only, so a Task or a project set to
+launch in a container is refused one.
+
+The card shows a row per lane. When the agents are done, move the Task to Review. Review shows each
+lane's changed files, how many are not committed, the last test run seen in its Thread, and what it
+committed. Pick one lane; the pick is yours and is made once. Approve and Send back are then about
+that lane's work. Reject needs no pick.
+
+- **Any verdict stops the other lanes' agents** that this window holds.
+- **Approve removes the other lanes' worktrees and keeps their branches.** A worktree with
+  uncommitted work is kept, and the lane says so. Files git ignores go with a worktree, as they do
+  for any Task, so an agent's only copy of something should not be in one.
+- **Approve is of the commit Review showed.** If the lane has moved since, nothing is merged and
+  Review asks to be read again.
+- **Send back and Reject remove nothing.** Archiving the Task then takes the worktrees with
+  nothing uncommitted.
+
+The project's checks run on the lane you pick, once you pick it. Until then no check has run on any
+lane, and no lane's agent is held to one.
+
+If Tervin quit while an arena was starting, its card may be back in To do. **Move to In progress**, in
+its menu, does that without another launch; then move it to Review.
+
+A Task takes one arena. After a Send back it is launched again as any other Task is.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and
@@ -1207,6 +1238,15 @@ command's bytes, and a shell does not treat them alike (`printf '%s' 'a\rb'` wri
 return), so the next agent is shown a command that differs from the refused one in its line breaks. Any wording in it
 that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
 cannot read it as attribution.
+
+**A report from Orbit** goes into a Task's next launch prompt after you Send back work an Orbit run
+did (#170). It is the report Review last read, field by field and value for value, under
+**Reported by orbit** and labelled "orbit (self-reported)". Its evidence is drawn as "orbit verify"'s
+result, never as something Tervin saw run. A report over the prompt's ceiling is cut from its end,
+and the prompt says how many lines went. The launch modal shows the text before anything is sent,
+and a launch through `tervin ctl launch-task`, which shows nobody its prompt, leaves it out.
+The fixture behind the tests was written from Orbit's types; no recorded run's report has been put
+through it.
 
 What a bundle leaves out, and says it left out:
 

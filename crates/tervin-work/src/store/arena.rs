@@ -1,0 +1,490 @@
+//! Arenas and their lanes (spec 031): two to four agents on one Task, and the one pick.
+//!
+//! A lane carries its own launch claim, because `tasks.thread_id` can name one Thread and the
+//! Task holds none of them until a person picks. Picking copies the lane's four launch columns
+//! onto the Task, which makes it an ordinary Task under review; the verdict's own transaction
+//! closes the arena.
+
+use super::{
+    check_launch, forget_task_gates, free_port, insert_transition, parse_ts, parse_ts_opt,
+    refuse_pending_verdict_departure, rfc3339, task_row, unwire, wire, writing, Result, Store,
+    WorkError,
+};
+use crate::model::{mint_id, Arena, ArenaLane, Criterion, LaneOutcome, MoveActor, Role, Task};
+use crate::status::{can_transition, TaskStatus};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::path::Path;
+use tervin_core::{GateKind, Isolation, RoleId, TaskId, ThreadId, Timestamp, Verdict};
+
+/// The schema step for spec 031: two new tables and nothing else, so one function the batch
+/// runs too.
+pub(super) fn step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS arenas (
+            id          TEXT PRIMARY KEY,
+            -- One arena per Task, ever: its lanes are the only record of who was asked.
+            task_id     TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+            base_sha    TEXT NOT NULL,
+            reserved_at TEXT NOT NULL,
+            -- A lane's letter. NULL until a person picks.
+            picked      TEXT,
+            picked_at   TEXT,
+            closed_at   TEXT,
+            -- The verdict that closed it, NULL where no lane started. Read back to decide
+            -- whether the other lanes' checkouts may go, so no caller has to remember which
+            -- press recorded it.
+            verdict     TEXT
+        );
+        CREATE TABLE IF NOT EXISTS arena_lanes (
+            arena_id      TEXT NOT NULL REFERENCES arenas(id) ON DELETE CASCADE,
+            letter        TEXT NOT NULL,
+            thread_id     TEXT NOT NULL UNIQUE,
+            profile_id    TEXT NOT NULL,
+            profile_name  TEXT NOT NULL,
+            runtime_id    TEXT NOT NULL,
+            model         TEXT,
+            effort        TEXT,
+            -- Written at reservation, before git makes either, so a lane whose launch was
+            -- interrupted still says where its work would be.
+            branch        TEXT NOT NULL,
+            worktree      TEXT NOT NULL,
+            -- Held as a Task's is: until the Task is deleted.
+            port          INTEGER,
+            prompt_sha256 TEXT NOT NULL,
+            outcome       TEXT NOT NULL,
+            claimed_at    TEXT NOT NULL,
+            ended_at      TEXT,
+            note          TEXT,
+            PRIMARY KEY (arena_id, letter)
+        );
+        "#,
+    )?;
+    Ok(())
+}
+
+fn read(conn: &Connection, task: &TaskId) -> Result<Option<Arena>> {
+    let Some(mut arena) = conn
+        .query_row(
+            "SELECT * FROM arenas WHERE task_id = ?1",
+            [task.as_str()],
+            |row| Ok(arena_from_row(row)),
+        )
+        .optional()?
+        .transpose()?
+    else {
+        return Ok(None);
+    };
+    let mut stmt = conn.prepare("SELECT * FROM arena_lanes WHERE arena_id = ?1 ORDER BY letter")?;
+    let rows = stmt.query_map([&arena.id], |row| Ok(lane_from_row(row)))?;
+    arena.lanes = rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .collect::<Result<_>>()?;
+    Ok(Some(arena))
+}
+
+fn arena_from_row(row: &Row<'_>) -> Result<Arena> {
+    let id: String = row.get("id")?;
+    let ts_opt = |column| parse_ts_opt("arenas", column, &id, row.get(column)?);
+    Ok(Arena {
+        task_id: TaskId::from_external(row.get::<_, String>("task_id")?),
+        base_sha: row.get("base_sha")?,
+        reserved_at: parse_ts(
+            "arenas",
+            "reserved_at",
+            &id,
+            &row.get::<_, String>("reserved_at")?,
+        )?,
+        picked: row.get("picked")?,
+        picked_at: ts_opt("picked_at")?,
+        closed_at: ts_opt("closed_at")?,
+        verdict: row
+            .get::<_, Option<String>>("verdict")?
+            .map(|word| unwire("arenas", "verdict", &id, &word))
+            .transpose()?,
+        lanes: Vec::new(),
+        id,
+    })
+}
+
+fn lane_from_row(row: &Row<'_>) -> Result<ArenaLane> {
+    let thread: String = row.get("thread_id")?;
+    Ok(ArenaLane {
+        letter: row.get("letter")?,
+        profile_id: row.get("profile_id")?,
+        profile_name: row.get("profile_name")?,
+        runtime_id: row.get("runtime_id")?,
+        model: row.get("model")?,
+        effort: row.get("effort")?,
+        branch: row.get("branch")?,
+        worktree: row.get("worktree")?,
+        port: row.get("port")?,
+        prompt_sha256: row.get("prompt_sha256")?,
+        outcome: unwire(
+            "arena_lanes",
+            "outcome",
+            &thread,
+            &row.get::<_, String>("outcome")?,
+        )?,
+        claimed_at: parse_ts(
+            "arena_lanes",
+            "claimed_at",
+            &thread,
+            &row.get::<_, String>("claimed_at")?,
+        )?,
+        ended_at: parse_ts_opt("arena_lanes", "ended_at", &thread, row.get("ended_at")?)?,
+        note: row.get("note")?,
+        thread_id: ThreadId::from_external(thread),
+    })
+}
+
+/// A single launch beside an arena still being decided would be a lane nobody compares.
+pub(super) fn refuse_an_open_arena(conn: &Connection, task: &TaskId) -> Result<()> {
+    if read(conn, task)?.is_some_and(|arena| arena.closed_at.is_none()) {
+        return Err(WorkError::Invalid(ARENA_OPEN.into()));
+    }
+    Ok(())
+}
+
+/// Close the Task's arena with the verdict being recorded, in that verdict's transaction.
+///
+/// Approve and Send back are about one lane's work, so they need a pick; Reject is about none
+/// and does not. An arena already closed is history and is left as it is.
+pub(super) fn close(
+    conn: &Connection,
+    task: &TaskId,
+    verdict: Verdict,
+    at: Timestamp,
+) -> Result<()> {
+    let Some(arena) = read(conn, task)?.filter(|arena| arena.closed_at.is_none()) else {
+        return Ok(());
+    };
+    if verdict != Verdict::Reject && arena.picked.is_none() {
+        return Err(WorkError::Invalid(ARENA_UNPICKED.into()));
+    }
+    conn.execute(
+        "UPDATE arenas SET closed_at = ?2, verdict = ?3 WHERE id = ?1",
+        params![arena.id, rfc3339(&at), wire(verdict)?],
+    )?;
+    Ok(())
+}
+
+/// Why a Task whose arena is undecided takes no ordinary launch.
+pub const ARENA_OPEN: &str = "This Task has an arena no verdict has closed. Move it to In \
+     progress and then to Review, pick a lane or reject it, then launch again.";
+/// Why an arena nobody picked from takes no Approve and no Send back.
+pub const ARENA_UNPICKED: &str = "Pick a lane first.";
+/// Why a launched Task takes no arena.
+pub const ARENA_LAUNCHED: &str = "This Task was launched before, and an arena starts from a Task \
+     that never was. File a new Task for it, or use Start agent run.";
+
+impl Store {
+    /// A Task's arena with its lanes, open or closed.
+    pub fn arena(&self, task: &TaskId) -> Result<Option<Arena>> {
+        read(&self.conn.lock(), task)
+    }
+
+    /// The Task and letter of the arena lane a Thread or a checkout belongs to.
+    pub fn arena_lane_of(
+        &self,
+        thread: Option<&ThreadId>,
+        worktree: Option<&Path>,
+    ) -> Result<Option<(TaskId, String)>> {
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT arenas.task_id, letter FROM arena_lanes
+                   JOIN arenas ON arenas.id = arena_id
+                  WHERE thread_id = ?1 OR worktree = ?2",
+                params![
+                    thread.map(ThreadId::as_str),
+                    worktree.map(|path| path.display().to_string())
+                ],
+                |row| Ok((TaskId::from_external(row.get::<_, String>(0)?), row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Claim every lane at once, in the transaction that checks what the preview showed. A
+    /// refusal claims none of them.
+    pub fn reserve_arena(
+        &self,
+        expected: &Task,
+        criteria: &[Criterion],
+        approved_hash: Option<&str>,
+        role: Option<&Role>,
+        base_sha: &str,
+        lanes: &[ArenaLane],
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        check_launch(&tx, expected, criteria, approved_hash, role)?;
+        // `check_launch` compared the row with `expected`, so these are the stored columns.
+        if expected.branch.is_some()
+            || expected.worktree.is_some()
+            || expected.port.is_some()
+            || read(&tx, &expected.id)?.is_some()
+        {
+            return Err(WorkError::Invalid(ARENA_LAUNCHED.into()));
+        }
+        let id = mint_id("arena");
+        tx.execute(
+            "INSERT INTO arenas (id, task_id, base_sha, reserved_at) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id,
+                expected.id.as_str(),
+                base_sha,
+                rfc3339(&tervin_core::now())
+            ],
+        )?;
+        for lane in lanes {
+            tx.execute(
+                "INSERT INTO arena_lanes (arena_id, letter, thread_id, profile_id, profile_name,
+                     runtime_id, model, effort, branch, worktree, prompt_sha256, outcome, claimed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    id,
+                    lane.letter,
+                    lane.thread_id.as_str(),
+                    lane.profile_id,
+                    lane.profile_name,
+                    lane.runtime_id,
+                    lane.model,
+                    lane.effort,
+                    lane.branch,
+                    lane.worktree,
+                    lane.prompt_sha256,
+                    wire(LaneOutcome::Claimed)?,
+                    rfc3339(&lane.claimed_at),
+                ],
+            )?;
+        }
+        forget_task_gates(&tx, &expected.id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether a reserved lane may still start: its claim is unspent and no verdict came first.
+    pub fn arena_lane_may_start(&self, thread: &ThreadId) -> Result<()> {
+        claimed(&self.conn.lock(), thread).map(drop)
+    }
+
+    /// Record a lane's port before its agent receives it.
+    pub fn allocate_arena_lane_port(
+        &self,
+        thread: &ThreadId,
+        range: std::ops::RangeInclusive<u16>,
+    ) -> Result<u16> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        claimed(&tx, thread)?;
+        let port = free_port(&tx, range)?;
+        tx.execute(
+            "UPDATE arena_lanes SET port = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), port],
+        )?;
+        tx.commit()?;
+        Ok(port)
+    }
+
+    /// Record that a lane's agent started, moving the Task to In progress with the first one.
+    ///
+    /// The Task is left where it is when a person has moved it since: a lane that starts late
+    /// must not take a card back out of Review.
+    pub fn finish_arena_lane(
+        &self,
+        thread: &ThreadId,
+        worktree: &str,
+        role: Option<&RoleId>,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let task = task_row(&tx, &claimed(&tx, thread)?)?;
+        let first: bool = tx.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM arena_lanes JOIN arenas ON arenas.id = arena_id
+              WHERE arenas.task_id = ?1 AND outcome IN ('running', 'stopped'))",
+            [task.id.as_str()],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "UPDATE arena_lanes SET outcome = ?2, worktree = ?3 WHERE thread_id = ?1",
+            params![thread.as_str(), wire(LaneOutcome::Running)?, worktree],
+        )?;
+        let at = tervin_core::now();
+        if first
+            && (task.status == TaskStatus::InProgress
+                || can_transition(task.status, TaskStatus::InProgress))
+            && refuse_pending_verdict_departure(&tx, &task, TaskStatus::InProgress).is_ok()
+        {
+            // As `finish_task_launch` resolves a Role deleted since the claim to none (#255).
+            tx.execute(
+                "UPDATE tasks SET status = ?2, updated_at = ?3, isolation = ?4, role_id =
+                    (SELECT id FROM roles WHERE id = ?5 AND project_root IN (?6, ''))
+                  WHERE id = ?1",
+                params![
+                    task.id.as_str(),
+                    TaskStatus::InProgress.as_str(),
+                    rfc3339(&at),
+                    wire(Isolation::Worktree)?,
+                    role.map(RoleId::as_str),
+                    task.project_root
+                ],
+            )?;
+            if task.status != TaskStatus::InProgress {
+                insert_transition(
+                    &tx,
+                    &task.id,
+                    Some(task.status),
+                    TaskStatus::InProgress,
+                    &MoveActor::Person,
+                    Some("The first lane of an arena started."),
+                    at,
+                )?;
+            }
+        }
+        let task = task_row(&tx, &task.id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Record that a lane's agent did not start, and why. The arena closes with the last one,
+    /// so the Task can be launched again. A lane already past its claim is left as it is.
+    pub fn fail_arena_lane(&self, thread: &ThreadId, why: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let at = rfc3339(&tervin_core::now());
+        tx.execute(
+            "UPDATE arena_lanes SET outcome = 'failed', ended_at = ?2, note = ?3
+              WHERE thread_id = ?1 AND outcome = 'claimed'",
+            params![thread.as_str(), at, why],
+        )?;
+        tx.execute(
+            "UPDATE arenas SET closed_at = ?2
+              WHERE closed_at IS NULL
+                AND id = (SELECT arena_id FROM arena_lanes WHERE thread_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM arena_lanes
+                                 WHERE arena_id = arenas.id AND outcome <> 'failed')",
+            params![thread.as_str(), at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Record that the window holding a lane's agent saw it stop. Its checkout and number stay.
+    pub fn end_arena_lane(&self, thread: &ThreadId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE arena_lanes SET outcome = 'stopped', ended_at = ?2
+              WHERE thread_id = ?1 AND outcome IN ('claimed', 'running')",
+            params![thread.as_str(), rfc3339(&tervin_core::now())],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether a Thread is a lane of an open arena, which a resume needs it to be. Its row says
+    /// running again before the agent does, so no other window takes its checkout for free.
+    pub fn resume_arena_lane(&self, thread: &ThreadId) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let open = tx.execute(
+            "UPDATE arena_lanes SET outcome = 'running', ended_at = NULL
+              WHERE thread_id = ?1 AND outcome IN ('running', 'stopped')
+                AND EXISTS (SELECT 1 FROM arenas WHERE id = arena_id AND closed_at IS NULL)",
+            [thread.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(open > 0)
+    }
+
+    /// Say on a lane why its checkout was kept, or that it is gone.
+    pub fn note_arena_lane(&self, thread: &ThreadId, note: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE arena_lanes SET note = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), note],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Record a person's pick and make the lane's work the Task's, in one transaction.
+    pub fn pick_arena_lane(&self, id: &TaskId, letter: &str, at: Timestamp) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let task = task_row(&tx, id)?;
+        let arena = read(&tx, id)?
+            .filter(|arena| arena.closed_at.is_none())
+            .ok_or_else(|| {
+                WorkError::Invalid("This Task has no open arena to pick from.".into())
+            })?;
+        if let Some(picked) = &arena.picked {
+            return Err(WorkError::Invalid(format!(
+                "Lane {} is already this arena's pick. Send the Task back or reject it to change course.",
+                picked.to_uppercase()
+            )));
+        }
+        if task.status != TaskStatus::InReview || task.archived_at.is_some() {
+            return Err(WorkError::Invalid(
+                "Move the Task to Review before picking a lane.".into(),
+            ));
+        }
+        let lane = arena
+            .lanes
+            .iter()
+            .find(|lane| lane.letter == letter)
+            .ok_or_else(|| WorkError::Invalid(format!("This arena has no lane {letter}.")))?;
+        if lane.outcome == LaneOutcome::Failed {
+            return Err(WorkError::Invalid(format!(
+                "Lane {} did not start, so there is no work of its to pick.",
+                letter.to_uppercase()
+            )));
+        }
+        tx.execute(
+            "UPDATE arenas SET picked = ?2, picked_at = ?3 WHERE id = ?1",
+            params![arena.id, letter, rfc3339(&at)],
+        )?;
+        tx.execute(
+            "UPDATE tasks SET thread_id = ?2, branch = ?3, worktree = ?4, port = ?5,
+                              updated_at = ?6 WHERE id = ?1",
+            params![
+                id.as_str(),
+                lane.thread_id.as_str(),
+                lane.branch,
+                lane.worktree,
+                lane.port,
+                rfc3339(&at)
+            ],
+        )?;
+        // The open request was made while the Task named no Thread; the answer is about this one.
+        tx.execute(
+            "UPDATE gate_requests SET thread_id = ?2
+              WHERE task_id = ?1 AND kind = ?3 AND answered_at IS NULL",
+            params![id.as_str(), lane.thread_id.as_str(), wire(GateKind::Pr)?],
+        )?;
+        let task = task_row(&tx, id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+}
+
+/// The Task of a lane whose claim is unspent, in an arena no verdict has closed.
+fn claimed(conn: &Connection, thread: &ThreadId) -> Result<TaskId> {
+    conn.query_row(
+        "SELECT arenas.task_id FROM arena_lanes JOIN arenas ON arenas.id = arena_id
+          WHERE thread_id = ?1 AND outcome = 'claimed' AND closed_at IS NULL",
+        [thread.as_str()],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()?
+    .map(TaskId::from_external)
+    .ok_or_else(|| {
+        WorkError::Invalid(
+            "This lane's arena was decided before the lane started. Nothing was started.".into(),
+        )
+    })
+}

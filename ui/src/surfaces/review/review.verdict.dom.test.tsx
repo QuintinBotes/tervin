@@ -5,10 +5,11 @@ import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
 import { useChanges } from "./useChanges";
+import { arena, lane } from "../board/lanes.testkit";
 
 vi.mock("../../lib/api", async (load) => ({
   ...await load<typeof import("../../lib/api")>(),
-  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(), prCompose: vi.fn(), prStatus: vi.fn(),
+  arenaPick: vi.fn(), gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(), prCompose: vi.fn(), prStatus: vi.fn(),
 }));
 
 function task(id = "task_a", over: Partial<api.Task> = {}): api.Task {
@@ -330,14 +331,14 @@ it.each([["recorded", null], ["refused", new Error("The Thread could not be conf
 const orbitRun = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
   task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "SUCCEEDED",
   pill: "waiting_on_you", open_questions: [], cost_usd: 0.42, problem: null, live: false,
-  resume_offered: false, verify: null, ...over,
+  resume_offered: false, verify: null, overridden_tree: null, ...over,
 });
 const orbitReport = (): api.OrbitReportView => ({
   run_id: "orb-20261217-044000-a1b2c3",
-  sub: "Orbit run orb-20261217-044000-a1b2c3: SUCCEEDED, 1 of 1 mandatory criteria PASS, review APPROVE by codex (as reported)",
+  sub: "Orbit run orb-20261217-044000-a1b2c3: SUCCEEDED, 1 of 1 mandatory criteria supported, review APPROVE by codex (as reported)",
   note: "Orbit's workers ran outside Tervin's hooks; Tervin held none of their actions.",
-  matched: [{ criterion_id: "c1", text: "The reader keeps its cache across a restart", status: "PASS", artifacts: 2 }],
-  own: 1, range: "1111111..2222222", problem: null,
+  matched: [{ criterion_id: "c1", text: "The reader keeps its cache across a restart", status: "supported", artifacts: 2 }],
+  own: 1, range: "1111111..2222222", cut: null, cut_problem: null, problem: null,
 });
 
 it("the_verdict_sub_and_note_name_orbit_and_say_as_reported", async () => {
@@ -366,7 +367,7 @@ it("a_matched_criterion_shows_orbits_status_and_no_tick", async () => {
   await choose(view);
   const row = await view.findByTestId("orbit-criterion");
   expect(row.textContent).toContain("The reader keeps its cache across a restart");
-  expect(row.textContent).toContain("orbit: PASS, 2 artifacts");
+  expect(row.textContent).toContain("orbit: supported, 2 artifacts");
   expect(row.textContent).not.toMatch(/[✓✔]/);
   expect(row.querySelector("svg")).toBeNull();
   expect(row.textContent).not.toMatch(/\bmet\b/i);
@@ -388,5 +389,241 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
   fireEvent.change(view.getByLabelText("Reason to approve over Orbit's verify"), { target: { value: " The check is flaky on CI only " } });
   expect(approve.disabled).toBe(false);
   fireEvent.click(approve);
-  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined, "The check is flaky on CI only"));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined,
+    { reason: "The check is flaky on CI only", tree_hash: "abc123" }));
+});
+
+const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1", into: "release" };
+
+it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_back_the_merge_shown", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain(
+    `Approve and merge cuts branch task/TERV-1 at Orbit's candidate ${"2".repeat(7)}`));
+  expect(bar.textContent).toContain("and deletes that branch");
+  expect(bar.textContent).toContain("squashes it into release");
+  // The Task's own worktree, where it has one, is an earlier attempt's: not what is merged.
+  expect(bar.textContent).not.toContain("Approve and merge deletes it and its branch");
+  expect(bar.textContent).not.toContain("without performing a merge");
+  await waitFor(() => expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(view.getByRole("button", { name: "Approve and merge" }));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined,
+    undefined, undefined, undefined, CUT));
+});
+
+const changed = (path: string, line: string, over: Partial<api.FileDiff> = {}): api.FileDiff => ({
+  path, old_path: null, kind: "modified", binary: false, added_lines: 1, removed_lines: 0,
+  raw_header: [`diff --git a/${path} b/${path}`], hunks: [{ old_start: 1, old_lines: 0, new_start: 1, new_lines: 1,
+    section: "", digest: line, lines: [{ kind: "added", content: line, old_lineno: null, new_lineno: 1 }] }] as unknown as api.Hunk[], ...over,
+});
+const rangeOf = (cut: api.OrbitCut) => ({ range: { base: cut.base, candidate: cut.candidate } });
+/** The checkout has an edit of its own; `range` answers for the candidate's. */
+function diffs(range: (mode: { range: { base: string; candidate: string } }) => Promise<api.FileDiff[]>) {
+  return vi.mocked(api.gitDiff).mockImplementation((mode) =>
+    typeof mode === "string" ? Promise.resolve([changed("mine.ts", "my own edit")]) : range(mode));
+}
+const approveOf = (view: ReturnType<typeof render>) =>
+  view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement;
+
+it("the_candidates_own_range_is_drawn_in_place_of_the_checkouts_edits_and_nothing_acts_on_it", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  const read = diffs(async () => [
+    changed("src/reader.ts", "the candidate line"),
+    changed("logo.png", "", { binary: true, hunks: [] }),
+    changed("run.sh", "", { hunks: [], added_lines: 0, raw_header: ["diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755"] }),
+  ]);
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.getByTestId("review-detail").textContent).toContain("my own edit"));
+  await choose(view);
+  const detail = view.getByTestId("review-detail");
+  await waitFor(() => expect(detail.textContent).toContain("the candidate line"));
+  expect(read).toHaveBeenCalledWith(rangeOf(CUT));
+  expect(detail.textContent).toContain("1111111..2222222");
+  expect(detail.textContent).not.toContain("mine.ts");
+  expect(detail.textContent).not.toContain("my own edit");
+  expect(view.queryByRole("button", { name: /^(Accept|Reject) (file|hunk|\d|all)/ })).toBeNull();
+  expect(view.getByRole("region", { name: "Task verdict" }).textContent).not.toContain("working-tree and index changes");
+  // Every file is listed, and one with no line to draw says what did change.
+  fireEvent.click(view.getByRole("button", { name: /logo\.png/ }));
+  expect(detail.textContent).toContain("logo.png is a binary file");
+  fireEvent.click(view.getByRole("button", { name: /run\.sh/ }));
+  expect(detail.textContent).toContain("old mode 100644");
+  expect(detail.textContent).toContain("new mode 100755");
+});
+
+it("approve_waits_for_the_candidates_diff_and_says_so", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  const report = deferred<api.OrbitReportView>();
+  vi.spyOn(api, "orbitReport").mockReturnValue(report.promise);
+  const range = deferred<api.FileDiff[]>();
+  diffs(() => range.promise);
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  // Until the report is read, nothing says which commit Approve would merge.
+  expect(approveOf(view).disabled).toBe(true);
+  expect(view.container.textContent).toContain("Waiting for Orbit's report of this run");
+  await act(async () => report.resolve({ ...orbitReport(), cut: CUT }));
+  expect(approveOf(view).disabled).toBe(true);
+  expect(view.container.textContent).toContain("Waiting for the diff of Orbit's candidate");
+  expect(view.getByTestId("review-detail").textContent).not.toContain("my own edit");
+  await act(async () => range.resolve([changed("src/reader.ts", "the candidate line")]));
+  expect(approveOf(view).disabled).toBe(false);
+  fireEvent.click(approveOf(view));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined,
+    undefined, undefined, undefined, CUT));
+});
+
+it("a_candidates_diff_that_failed_holds_approve_with_the_reason_until_it_is_read_again", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  let fails = true;
+  diffs(async () => {
+    if (fails) throw new Error("git stopped after 300 seconds");
+    return [changed("src/reader.ts", "the candidate line")];
+  });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const why = "The diff of Orbit's candidate could not be read: git stopped after 300 seconds";
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain(why));
+  expect(approveOf(view).disabled).toBe(true);
+  const detail = view.getByTestId("review-detail");
+  expect(detail.textContent).toContain(why);
+  expect(detail.textContent).not.toContain("my own edit");
+  fails = false;
+  fireEvent.click(view.getByRole("button", { name: "Read the candidate's diff again" }));
+  await waitFor(() => expect(detail.textContent).toContain("the candidate line"));
+  expect(approveOf(view).disabled).toBe(false);
+});
+
+it("the_diff_of_one_candidate_never_stands_for_another", async () => {
+  const other = { ...CUT, candidate: "4".repeat(40), branch: "task/TERV-2" };
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(), reviewTask(task("task_b"))]);
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun(), orbitRun({ task_id: "task_b", run_id: "orb-b" })]);
+  vi.spyOn(api, "orbitReport").mockImplementation(async (id) => ({ ...orbitReport(), cut: id === "task_b" ? other : CUT }));
+  const first = deferred<api.FileDiff[]>();
+  const second = deferred<api.FileDiff[]>();
+  diffs((mode) => mode.range.candidate === CUT.candidate ? first.promise : second.promise);
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith(rangeOf(CUT)));
+  await choose(view, "task_b");
+  await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith(rangeOf(other)));
+  // The first candidate's diff answers late, under the second's Approve.
+  await act(async () => first.resolve([changed("first.ts", "the first candidate")]));
+  expect(approveOf(view).disabled).toBe(true);
+  expect(view.container.textContent).not.toContain("the first candidate");
+  await act(async () => second.resolve([changed("second.ts", "the second candidate")]));
+  expect(approveOf(view).disabled).toBe(false);
+  expect(view.getByTestId("review-detail").textContent).toContain("the second candidate");
+  // And one already drawn is not carried to the next choice of the first.
+  await choose(view);
+  await waitFor(() => expect(view.getByTestId("review-detail").textContent).toContain("the first candidate"));
+  expect(view.container.textContent).not.toContain("the second candidate");
+});
+
+it("a_candidate_that_cannot_be_merged_holds_approve_and_says_why_and_leaves_send_back", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut_problem: "Orbit's candidate is not in this repository." });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain("Orbit's candidate is not in this repository."));
+  expect(bar.textContent).toContain("not Orbit's candidate");
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Again" } });
+  expect((view.getByRole("button", { name: "Send back" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("a_reason_typed_over_one_verify_is_gone_when_a_refresh_finds_another", async () => {
+  const failed = (tree: string) => orbitRun({ verify: { verdict: "fail",
+    sentence: `Orbit verify: FAIL on ${tree}, as reported by orbit`, tree_hash: tree, reasons: [] } });
+  const runs = vi.spyOn(api, "orbitRuns").mockResolvedValue([failed("aaa")]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const box = async () => await view.findByLabelText("Reason to approve over Orbit's verify") as HTMLInputElement;
+  fireEvent.change(await box(), { target: { value: "Flaky" } });
+  // The same verify read again keeps what was typed.
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(runs).toHaveBeenCalledTimes(2));
+  expect((await box()).value).toBe("Flaky");
+  runs.mockResolvedValue([failed("bbb")]);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(view.container.textContent).toContain("FAIL on bbb"));
+  expect((await box()).value).toBe("");
+});
+
+const laneReview = (letter: string, over: Partial<api.ArenaReview["lanes"][number]> = {}): api.ArenaReview["lanes"][number] =>
+  ({ letter, tip: letter.repeat(40), files: 1, outside: 0, uncommitted: 0, tests: null, tests_command: null, ...over });
+const arenaReview = (over: Partial<api.Arena> = {}, converged = false): api.ArenaReview => ({
+  arena: arena({ lanes: [lane("a"), lane("b")], ...over }), converged,
+  lanes: [laneReview("a", { uncommitted: 2 }), laneReview("b", { files: null, tests_command: "cargo test", tests: { passed: 4, failed: 1 } as api.TestSummary })],
+});
+
+it("an_unpicked_arena_takes_a_pick_before_an_approval_and_the_verdict_is_then_about_that_lane", async () => {
+  const picked = task("task_a", { worktree: "/repo/.worktrees/a-b", branch: "tervin/a-b" });
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  vi.mocked(api.arenaPick).mockResolvedValue(picked);
+  const view = render(<ReviewSurface />); await choose(view);
+  const press = (name: string) => view.getByRole("button", { name }) as HTMLButtonElement;
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "A note" } });
+  expect(press("Approve and merge").disabled).toBe(true);
+  expect(press("Send back").disabled).toBe(true);
+  expect(press("Reject").disabled).toBe(false);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  expect(bar.textContent).toContain("Pick a lane first");
+  expect(view.getByTestId("lane-a").textContent).toContain("2 files not committed, which an approval does not merge");
+  expect(view.getByTestId("lane-b").textContent).toContain("Its change could not be read");
+  expect(view.getByTestId("lane-b").textContent).toContain("Tests reported in the output of cargo test: 4 passed, 1 failed");
+  expect(bar.textContent).not.toContain("The lanes converged");
+
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(picked, false, false, { arena: arenaReview({ picked: "b" }, true) })]);
+  fireEvent.click(press("Pick Lane B"));
+  await waitFor(() => expect(api.arenaPick).toHaveBeenCalledExactlyOnceWith("task_a", "b"));
+  // Made once: the presses go, and an approval is about the lane picked.
+  await waitFor(() => expect(view.queryByRole("button", { name: /^Pick Lane/ })).toBeNull());
+  await waitFor(() => expect(press("Approve and merge").disabled).toBe(false));
+  expect(view.getByTestId("lane-b").textContent).toContain("Picked");
+  expect(bar.textContent).toContain("The lanes converged");
+  await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith("working_tree", undefined, "/repo/.worktrees/a-b"));
+  // Read again: the answer about a Task with no branch was not about this lane's.
+  expect(api.prStatus).toHaveBeenCalledTimes(2);
+  fireEvent.click(press("Approve and merge"));
+  await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledExactlyOnceWith("task_a", "approve", "A note", "b".repeat(40)));
+});
+
+it("a_picked_lane_whose_branch_could_not_be_read_is_not_approved", async () => {
+  const picked = task("task_a", { worktree: "/w", branch: "tervin/a-b" });
+  const review = arenaReview({ picked: "b" });
+  review.lanes[1]!.tip = null;
+  review.lanes[0]!.outside = 2;
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(picked, false, false, { arena: review })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  await waitFor(() => expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain("The picked lane's branch could not be read"));
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(view.getByTestId("lane-a").textContent).toContain("2 files outside this project's directory, which the diff here does not show and an approval merges");
+});
+
+it("a_lanes_committed_change_is_read_from_the_base_to_its_own_tip_on_a_press", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  vi.mocked(api.gitDiff).mockResolvedValue([{ path: "src/lane-b.rs", hunks: [], binary: true } as unknown as api.FileDiff]);
+  fireEvent.click(view.getByRole("button", { name: "Show what Lane B committed" }));
+  await waitFor(() => expect(view.getByTestId("lane-b").textContent).toContain("src/lane-b.rs"));
+  expect(api.gitDiff).toHaveBeenLastCalledWith({ range: { base: "a".repeat(40), candidate: "b".repeat(40) } });
+  expect(view.getByTestId("lane-a").textContent).not.toContain("src/lane-b.rs");
+});
+
+it("a_refused_pick_is_said_and_leaves_the_lanes_to_pick_from", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  vi.mocked(api.arenaPick).mockRejectedValue(new Error("Lane A never started"));
+  const view = render(<ReviewSurface />); await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Pick Lane A" }));
+  await waitFor(() => expect(view.getByRole("alert").textContent).toBe("Lane A never started"));
+  expect(view.getByRole("button", { name: "Pick Lane B" })).toBeTruthy();
 });

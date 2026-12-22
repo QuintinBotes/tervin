@@ -28,6 +28,7 @@ import type {
   BoardColumnView,
   BoardView,
 } from "@/surfaces/board/useBoard";
+import { LaneRows } from "./Lanes";
 import { AttentionBadge, StateGlyph } from "./StateGlyph";
 import { TestsLine } from "./TestsLine";
 
@@ -37,7 +38,8 @@ function AgentLine({ card }: { card: BoardCardView }) {
     return <StateGlyph state={card.ended} className="text-xs text-muted-foreground" />;
   }
   if (agent.kind === "none") {
-    if (card.orbit) return null;
+    // An open arena's agents are on its lanes, drawn above.
+    if (card.orbit || card.arena?.line) return null;
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 text-xs text-muted-foreground">No agent</span>
@@ -259,6 +261,17 @@ function BoardCard({
                 </Button>
               )}
             </div>
+          </div>
+        )}
+        {card.arena && (
+          <div className="flex flex-col gap-1.5" data-testid="board-card-arena">
+            {card.arena.line && (
+              <span className="flex flex-wrap items-center gap-2 text-xs">
+                {card.arena.line.waiting && <AttentionBadge state="waitingAnswer" />}
+                <span>{card.arena.line.text}</span>
+              </span>
+            )}
+            <LaneRows lanes={card.arena.lanes} />
           </div>
         )}
         <AgentLine card={card} />

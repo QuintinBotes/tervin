@@ -6542,9 +6542,32 @@ export interface GateReview {
   /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
   tests: TestSummary | null;
   tests_command: string | null;
+  /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
+  arena?: ArenaReview | null;
+}
+
+export interface ArenaReview {
+  arena: Arena;
+  /** Null is "could not be read", never zero. */
+  lanes: {
+    letter: string;
+    /** The commit its branch is at. */
+    tip: string | null;
+    files: number | null;
+    /** Of those, files outside the open project's directory, which no diff here draws. */
+    outside: number | null;
+    uncommitted: number | null;
+    tests: TestSummary | null;
+    tests_command: string | null;
+  }[];
+  /** Every lane that ran committed the same content, and it is not the base's. */
+  converged: boolean;
 }
 
 export const gateList = () => invoke<GateReview[]>("gate_list");
+
+/** Make one lane of an open arena the Task's own work, for the verdict to be about. */
+export const arenaPick = (taskId: string, lane: string) => invoke<Task>("arena_pick", { taskId, lane });
 
 /** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
 export type PrDestination =
@@ -6627,7 +6650,7 @@ export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_c
 /** Merge the pull request shown, at the commit shown, and finish the Task. */
 export const prMerge = (
   taskId: string,
-  shown: { repo: string; number: number; head: string; base: string; orbit_override?: string },
+  shown: { repo: string; number: number; head: string; base: string; orbit_override?: OrbitOverride },
 ) =>
   invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
@@ -6720,6 +6743,22 @@ export interface OrbitRunView {
   live: boolean;
   resume_offered: boolean;
   verify: OrbitVerifyView | null;
+  /** The tree a reason was already given for at the Task's last Approve: a merge does not ask again. */
+  overridden_tree: string | null;
+}
+
+/** A reason to go on over a failing verify, and the tree of the verify the person was shown. */
+export interface OrbitOverride {
+  reason: string;
+  tree_hash: string | null;
+}
+
+/** Orbit's candidate, the branch cut at it and the branch it is merged into. */
+export interface OrbitCut {
+  candidate: string;
+  base: string;
+  branch: string;
+  into: string;
 }
 
 export interface OrbitReportView {
@@ -6729,6 +6768,10 @@ export interface OrbitReportView {
   matched: { criterion_id: string; text: string; status: string; artifacts: number }[];
   own: number;
   range: string | null;
+  /** What Approve and merge does with a candidate Orbit gave no branch, or why it cannot. Both null
+   * where the work under review is not this run's. */
+  cut: OrbitCut | null;
+  cut_problem: string | null;
   problem: string | null;
 }
 
@@ -6747,13 +6790,14 @@ export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_ve
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
- * verify and over a slice Unknot has not accepted. */
-export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: string,
-  unknotOverride?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: string,
-  unknotOverride?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
+ * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
+ * person was shown; the host merges that and nothing else. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
+  unknotOverride?: string, orbitCut?: OrbitCut) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
+  unknotOverride?: string, orbitCut?: OrbitCut) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
 
 /** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
 export interface LineComment {
@@ -7291,6 +7335,42 @@ export interface TaskCard {
   open_questions?: number;
   /** Its Spec's file name, for "N open questions on <slug>". */
   spec_slug?: string | null;
+  /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */
+  arena?: Arena | null;
+}
+
+/** Mirrors `tervin_work::Arena`: the agents one Task was given to at once, and the one pick. */
+export interface Arena {
+  id: string;
+  task_id: string;
+  base_sha: string;
+  reserved_at: string;
+  /** A lane's letter, once a person picked it. */
+  picked: string | null;
+  picked_at: string | null;
+  /** Null while no verdict has ended it. */
+  closed_at: string | null;
+  verdict: Verdict | null;
+  lanes: ArenaLane[];
+}
+
+export interface ArenaLane {
+  letter: string;
+  thread_id: string;
+  profile_id: string;
+  profile_name: string;
+  runtime_id: string;
+  model: string | null;
+  effort: string | null;
+  branch: string;
+  worktree: string;
+  port: number | null;
+  prompt_sha256: string;
+  outcome: "claimed" | "running" | "failed" | "stopped";
+  claimed_at: string;
+  ended_at: string | null;
+  /** Why it did not start, or what became of its worktree, in the host's words. */
+  note: string | null;
 }
 
 /** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
@@ -8008,6 +8088,38 @@ export interface RouteDecision {
 /** Opening the modal fetches before resolving the commit; its trigger says so. */
 export const launchPreview = (draft: LaunchDraft) => invoke<LaunchPreview>("launch_preview", { draft });
 export const taskLaunch = (draft: LaunchDraft) => invoke<Task>("task_launch", { draft });
+
+/** Who runs one lane of an arena: the only thing its lanes differ in (spec 031). */
+export type LaneDraft = Pick<LaunchDraft, "profileId" | "model" | "effort">;
+
+export interface ArenaDraft {
+  taskId: string;
+  lanes: LaneDraft[];
+  roleId?: string;
+  baseBranch?: string;
+  previewId?: string;
+}
+
+/** Mirrors `ArenaPreview` in `crates/tervin-app/src/work/arena.rs`. */
+export interface ArenaPreview {
+  preview_id: string;
+  max_lanes: number;
+  lanes: { letter: string; preview: LaunchPreview }[];
+  /** The bytes every lane is sent. */
+  prompt: string;
+  launch_unmet: string | null;
+}
+
+/** One lane's answer: `said` is why it did not start, or what went wrong after it did. */
+export interface LaneLaunched {
+  letter: string;
+  started: boolean;
+  said: string | null;
+}
+
+export const arenaPreview = (draft: ArenaDraft) => invoke<ArenaPreview>("arena_preview", { draft });
+export const arenaLaunch = (draft: ArenaDraft) =>
+  invoke<{ task: Task; lanes: LaneLaunched[] }>("arena_launch", { draft });
 
 /** Mirrors `agent_runtime::isolation::Probe`: what docker answered, and when. */
 interface IsolationProbe {

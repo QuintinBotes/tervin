@@ -28,6 +28,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (15, "v15.sqlite3"),
     (16, "v16.sqlite3"),
     (17, "v17.sqlite3"),
+    (18, "v18.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -313,6 +314,21 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             comments.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
             if version >= 17 {
                 vec!["Fixture comment"]
+            } else {
+                vec![]
+            },
+            "{name}"
+        );
+        // Step 18 adds the arena tables empty; v18 holds one open arena on the first Task.
+        let arena = store.arena(&first).unwrap();
+        assert_eq!(
+            arena
+                .iter()
+                .flat_map(|arena| &arena.lanes)
+                .map(|lane| (lane.letter.as_str(), lane.port))
+                .collect::<Vec<_>>(),
+            if version >= 18 {
+                vec![("a", Some(49200)), ("b", Some(49201))]
             } else {
                 vec![]
             },

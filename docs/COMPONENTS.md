@@ -131,6 +131,11 @@ there is no Rerun and no Insert, and Copy output reads the Block's stored text.
 `design/tervin/commandcard.dom.test.tsx` holds it, and `exit-timing.test.ts` holds the two exit
 durations.
 
+**`Lanes.tsx`: an arena's lanes, one row each (spec 031).** The Board's card and Review draw the
+same rows: the letter, who runs it, its state as a glyph and a word, its cost and port, and what
+became of it. A lane this window holds no Thread for draws no state. Review adds what git reports
+of each lane, its committed diff and the pick.
+
 **`DiffView.tsx`: one file's diff, unified, as git produced it.** Each line keeps git's old and new
 numbers, and a changed line carries its sign in a column of its own as well as its tint, so added
 and removed never differ by colour alone. The container is the terminal's surface. Lines do not
@@ -145,7 +150,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `PageHeader.tsx` | the 56px header a surface opens with, its name at 16px in 600 and its actions | the surface tests |
 | `Agents.tsx` | the Agents surface's three groups, Waiting on you, Running and Finished, and the pinned panel beside the Terminal | `surfaces/agents/`, `pinned.dom.test.tsx` |
 | `Board.tsx` | the four columns and their cards; the drag is pointer events, never HTML5 drag and drop | `surfaces/board/board.dom.test.tsx` |
-| `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set | `surfaces/review/` |
+| `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set; Orbit's candidate, read only | `surfaces/review/` |
 | `History.tsx`, `Runs.tsx`, `Decisions.tsx` | History's frame, its Runs view and its Decisions view | `surfaces/history/`, `surfaces/runs/`, `surfaces/ledger/` |
 | `Diagnostics.tsx` | who holds the panes, the file index, the tool versions and the background work | `surfaces/diagnostics/` |
 | `Settings.tsx` | the one scrolling page: a 720px column of sections and rows. Agent tools files Model providers (spec 009, `surfaces/settings/providers.tsx`: one row per provider the host returns, its word in an outlined Badge, a test only on a press, and Look again and Add a model endpoint under its Local row) and Isolation defaults (spec 008, `surfaces/settings/isolation.tsx`: what docker answered, the saved tier and image, and a check that starts containers only when pressed) as groups beside Agents and Bridge | `surfaces/settings/` |

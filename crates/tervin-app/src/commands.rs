@@ -8306,14 +8306,23 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
 
     // A Task's Thread only while its Task still names it (055 review I6): a Send back or an
     // archive that let it go is not undone by a resume.
+    let mut lane = false;
     if let Some(task_id) = &launch.task_id {
+        // A lane nobody has picked from yet is the Task's as much as a claim is (spec 031).
+        lane = state
+            .work
+            .arena(task_id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .is_some_and(|arena| {
+                arena.closed_at.is_none() && arena.lanes.iter().any(|l| &l.thread_id == id)
+            });
         state
             .work
             .task(task_id)
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .filter(|task| {
                 task.archived_at.is_none()
-                    && task.thread_id.as_ref() == Some(id)
+                    && (task.thread_id.as_ref() == Some(id) || lane)
                     && !matches!(
                         task.status,
                         tervin_work::TaskStatus::Done | tervin_work::TaskStatus::Cancelled
@@ -8329,6 +8338,19 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
             })?;
     }
     let hold = stored_hold(&state.work, &thread, &launch)?;
+    // Last, so a refusal above leaves the row saying stopped. Asked again in the write: a verdict
+    // that closed the arena since has let the lane go.
+    if lane
+        && !state
+            .work
+            .resume_arena_lane(id)
+            .map_err(|e| CommandError::new("board_unwritable", e))?
+    {
+        return Err(refuse(
+            "resume_task_moved",
+            "This Thread's arena was closed by a verdict, so it is not resumed.".into(),
+        ));
+    }
 
     let mut config = LaunchConfig::new(id.clone(), placement.cwd().display().to_string());
     config.project = launch.project.clone();
