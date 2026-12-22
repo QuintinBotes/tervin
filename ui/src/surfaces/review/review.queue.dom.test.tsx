@@ -155,3 +155,14 @@ it("an_observed_gate_carries_its_note_and_never_reads_approved", async () => {
   await choose(view, "T-2");
   expect(bar()).not.toContain("Gate was observed");
 });
+
+it("a_merge_that_stopped_has_conflicts_read_again_and_not_left_saying_there_are_none", async () => {
+  const { view } = await section([row("T-1")]);
+  await view.findByText("No conflict in any checkout, and no merge or rebase in progress.");
+  vi.mocked(api.gitConflicts).mockResolvedValue({ unread: [], checkouts: [{
+    checkout: { root: "/repo/T-1", task_key: "T-1", role_name: "Tester" } as api.Checkout,
+    conflicts: { operation: { label: "Rebase in progress", token: "t", runs: [] }, files: [], changed: [] },
+  }] });
+  await say("T-1 is not merged. Its rebase onto main stopped.");
+  await view.findByText(/^Rebase in progress in /);
+});

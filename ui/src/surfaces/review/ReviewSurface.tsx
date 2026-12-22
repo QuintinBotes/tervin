@@ -7,6 +7,8 @@
  * `useChanges()`.
  */
 
+import { useEffect } from "react";
+import * as api from "../../lib/api";
 import { Button } from "../../components/ui/button";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
@@ -57,6 +59,13 @@ function Changes() {
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
   const queue = useMergeQueue(review.verdict.rows, overlap.shared);
+  // A merge that stops sends the person to Conflicts, which read before the rebase left one.
+  const { again: readConflicts } = conflicts;
+  const { again: readOverlap } = overlap;
+  useEffect(() => {
+    const stop = api.on(api.MERGE_EVENT, () => { readConflicts(); readOverlap(); });
+    return () => { void stop.then((done) => done()); };
+  }, [readConflicts, readOverlap]);
 
   function importers(path: string) {
     if (map.problem) return null;

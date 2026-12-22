@@ -805,7 +805,8 @@ export default function App() {
       // A merge from the queue runs those checks too, and ends whichever surface is open.
       api.on<{ said: string | null }>(api.MERGE_EVENT, (p) => {
         void store().refreshApprovals();
-        if (p.said) store().pushNotice(p.said);
+        // Git's own words are on the queue's row; a notice of a dozen lines covers the row.
+        if (p.said) store().pushNotice(p.said.split(/\s*Git said:/)[0]!);
       }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
