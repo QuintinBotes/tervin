@@ -132,11 +132,11 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
      not the spec's `a_version_tervin_did_not_ask_for_closes_the_connection_before_any_session`. Default: keep the landed name
      and amend SC-001 when the spec is next touched.
 
-## Dependencies on other specs (verified absent from the tree)
+## Dependencies on other specs (absent when planned; re-read 2026-12-22)
 
-- **Spec 030 FR-001** `Capabilities.steer`: `grep -n steer crates/tervin-core/src/capability.rs` is empty. US2.6's steer
-  declaration waits for it; the composer sentence and the v2 send path do not.
-- **Spec 014 FR-005** `tervin_memory_append`: no match under `crates/`. US4.4-5 (FR-009) wait for it.
+- **Spec 030 FR-001** `Capabilities.steer`: landed (`b2047514`), so US2.6's steer declaration waits only for ACP 2, as the
+  rest of US2 does (re-read 2026-12-22).
+- **Spec 014 FR-005** `tervin_memory_append`: landed on 2026-12-10 (`7599689a`), and US4.4-5 (FR-009) on 2026-12-22.
 - **Spec 003 US1.5** (Muse fingerprint) and **spec 027 FR-010** (Codex app-server contract): neither was in the tree on
   2026-11-04. Both landed by 2026-11-16 and neither leaves a value a Settings row can read (see the re-read below), so
   US3.4's Muse and Codex rows still wait; the Claude Code and `tervin mcp` rows do not.
@@ -244,4 +244,5 @@ The three design reviews, each with a written plan and briefs the coordinating s
 | The protocol record and the switch | `reviews/us3-switch.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt`, `reviews/protocol-record-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record-round2.txt`, `reviews/protocol-record-review-round2.md` (NO-GO) | Deferred out of 033 (above): T008, T013, T039 to T046, T067 |
 | The registry read | `reviews/us5-registry.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt`, `reviews/registry-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-registry-round2.txt`, `reviews/registry-review-round2.md` | GO for T066; T058 and T060 NO-GO as written, corrected in F7 and F9, and land with T061 in spec 048 |
 
-MRTR (T049 to T052) has no brief: its subject is spec 014's `tervin_memory_append`, which is not in `crates/`.
+MRTR (T049 to T052) was built on 2026-12-22 under the owner's one-review rule: `reviews/us4-mrtr.md` is the plan and
+`reviews/us4-mrtr-review-round1.md` the review of the built diff.

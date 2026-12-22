@@ -869,8 +869,8 @@ export interface LaunchOptions {
    *
    * Not the same as the modes a live session reports. Plan mode only means
    * anything at launch: an agent proposes a plan by calling `ExitPlanMode`, and it
-   * only does that when it started in plan mode. A Thread launched in `auto` can
-   * never produce one, so the Plan surface stays empty however long you wait.
+   * does that to leave plan mode. A Thread launched in `auto` produces one only if
+   * the agent enters plan mode itself.
    */
   modes: LaunchChoice[];
 }
