@@ -87,6 +87,13 @@ function pendingRequest(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRe
   };
 }
 
+/** What the host is holding: startup reads it, so a request only in the store is dropped. */
+let held: api.ApprovalRequest[] = [];
+function hold(request: api.ApprovalRequest) {
+  held = [request];
+  return held;
+}
+
 /** A file as `git status` reports one. */
 function changed(path: string): api.FileStatus {
   return {
@@ -180,10 +187,14 @@ beforeEach(() => {
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   // What the host answers once a decision has been made: the rules engine drops the
   // request from its pending set, so the re-read comes back empty.
-  vi.spyOn(api, "rulesPending").mockResolvedValue([]);
-  vi.spyOn(api, "rulesResolve").mockResolvedValue({
+  held = [];
+  vi.spyOn(api, "rulesPending").mockImplementation(async () => held);
+  vi.spyOn(api, "rulesResolve").mockImplementation(async () => {
+    held = [];
+    return {
     result: "approved",
     command: "rm -rf build",
+  };
   });
 });
 
@@ -347,7 +358,7 @@ describe("opening and closing zone 4", () => {
     useWorkspace.setState({
       threads: { [thread().id]: thread() },
       activeThreadId: thread().id,
-      pendingApprovals: [pendingRequest({ interceptable: false })],
+      pendingApprovals: hold(pendingRequest({ interceptable: false })),
       // Answered here rather than in the sheet, so the card is the rendering on screen.
       deferredApprovalId: "req-1",
       inspectorOpen: true,
@@ -394,7 +405,7 @@ describe("answering a permission request", () => {
     useWorkspace.setState({
       threads: { [thread().id]: thread() },
       activeThreadId: thread().id,
-      pendingApprovals: [pendingRequest()],
+      pendingApprovals: hold(pendingRequest()),
     });
   }
 
@@ -461,7 +472,7 @@ describe("answering a permission request", () => {
     // And the pending set was re-read from the host rather than inferred by dropping
     // the answered request locally — a scope wider than `once` leaves a grant behind.
     const resolved = vi.mocked(api.rulesResolve).mock.invocationCallOrder[0]!;
-    const reread = vi.mocked(api.rulesPending).mock.invocationCallOrder[0]!;
+    const reread = vi.mocked(api.rulesPending).mock.invocationCallOrder.at(-1)!;
     expect(reread).toBeGreaterThan(resolved);
   });
 
@@ -507,7 +518,7 @@ describe("answering a permission request", () => {
     useWorkspace.setState({
       threads: { [thread().id]: thread(), [other.id]: other },
       activeThreadId: thread().id,
-      pendingApprovals: [pendingRequest()],
+      pendingApprovals: hold(pendingRequest()),
     });
     await mountApp();
 
@@ -533,7 +544,7 @@ describe("answering a permission request", () => {
     // A command Tervin classified in a pane has no Thread and therefore no card. An
     // absent control is correct here; a disabled one would be the silent disabled
     // control docs/DESIGN.md rejects by name.
-    useWorkspace.setState({ pendingApprovals: [pendingRequest({ thread_id: null })] });
+    useWorkspace.setState({ pendingApprovals: hold(pendingRequest({ thread_id: null })) });
     await mountApp();
 
     expect(sheet()).not.toBeNull();
