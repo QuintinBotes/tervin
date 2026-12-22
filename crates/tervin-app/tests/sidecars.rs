@@ -1858,5 +1858,7 @@ fn a_watch_a_nonce_opened_ends_once_its_caller_no_longer_descends_from_the_sidec
     assert!(project.state.sidecars.who(&nonce).is_some(), "still live");
     let next = heard("pane-second");
     assert!(next.contains("\"ok\":false"), "an event reached it: {next}");
+    assert!(next.contains("running sidecar"), "{next}");
+    assert!(!next.contains("widen"), "widening does not help it: {next}");
     project.reap();
 }

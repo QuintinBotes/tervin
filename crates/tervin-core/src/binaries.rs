@@ -815,11 +815,15 @@ fn run_bounded_with(
     } else {
         std::process::Stdio::null()
     };
-    let mut child = in_its_own_session(command)
+    let deadline = std::time::Instant::now() + limit;
+    in_its_own_session(command)
         .stdout(std::process::Stdio::piped())
-        .stderr(stderr)
-        .spawn()
-        .map_err(|e| RunFailure::NotStarted(e.to_string()))?;
+        .stderr(stderr);
+    let mut child = match spawn_before(command, limit) {
+        Some(Ok(child)) => child,
+        Some(Err(e)) => return Err(RunFailure::NotStarted(e.to_string())),
+        None => return Err(RunFailure::TimedOut),
+    };
     // Read to its end and keep only the head, so a program with a lot to say on standard
     // error is not stopped by a pipe nobody reads.
     let kept = child
@@ -843,7 +847,6 @@ fn run_bounded_with(
     let (read, ended) = drain(pipe, max_bytes);
     let past = || lock(&read).len() as u64 > max_bytes;
 
-    let deadline = std::time::Instant::now() + limit;
     let status = loop {
         // Read while it runs, so a child still printing past the bound is stopped now
         // rather than at the deadline.
@@ -857,13 +860,8 @@ fn run_bounded_with(
             }
             // Out of time: whatever it is still doing, nobody is waiting for it now.
             Ok(None) => return stop(&mut child, RunFailure::TimedOut),
-            // It cannot be waited on, so its id may no longer be its own: its group is not
-            // signalled.
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(RunFailure::TimedOut);
-            }
+            // It cannot be waited on, so its id may no longer be its own: nothing is signalled.
+            Err(_) => return Err(RunFailure::TimedOut),
         }
     };
 
@@ -914,6 +912,33 @@ fn in_its_own_session(command: &mut std::process::Command) -> &mut std::process:
         });
     }
     command
+}
+
+/// `command.spawn()`, waited for no longer than `limit`; `None` past it, and `command` is spent.
+///
+/// With a `pre_exec` the parent waits on a pipe until the child execs. macOS marks that pipe
+/// close-on-exec in a second step, so a child another thread starts in between holds it open, and
+/// the wait lasts as long as that child lives, which for a sidecar is for ever (#423's gap).
+fn spawn_before(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Option<std::io::Result<std::process::Child>> {
+    let mut own = std::mem::replace(command, std::process::Command::new(""));
+    // No capacity, so a child that arrives late comes back to the sender rather than being
+    // dropped, still running, with the channel.
+    let (send, spawned) = std::sync::mpsc::sync_channel(0);
+    let started = std::thread::Builder::new().spawn(move || {
+        let child = own.spawn();
+        if let Err(std::sync::mpsc::SendError((_, Ok(mut late)))) = send.send((own, child)) {
+            end_whole(&mut late);
+        }
+    });
+    if let Err(e) = started {
+        return Some(Err(e));
+    }
+    let (own, child) = spawned.recv_timeout(limit).ok()?;
+    *command = own;
+    Some(child)
 }
 
 /// Kill a child started by [`in_its_own_session`] and everything still in its group, then reap
@@ -1176,11 +1201,15 @@ pub fn run_briefly_bounded(
     if Instant::now() >= deadline {
         return Err(COULD_NOT_CHECK_IN_TIME.to_string());
     }
-    let mut child = in_its_own_session(command)
+    in_its_own_session(command)
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("could not be started: {e}"))?;
+        .stderr(std::process::Stdio::null());
+    let left = deadline.saturating_duration_since(Instant::now());
+    let mut child = match spawn_before(command, left) {
+        Some(Ok(child)) => child,
+        Some(Err(e)) => return Err(format!("could not be started: {e}")),
+        None => return Err(COULD_NOT_CHECK_IN_TIME.to_string()),
+    };
     let Some(pipe) = child.stdout.take() else {
         end_whole(&mut child);
         return Err("could not be started: no output pipe".to_string());
@@ -1201,11 +1230,8 @@ pub fn run_briefly_bounded(
             match child.try_wait() {
                 Ok(Some(status)) => exited = Some(status),
                 Ok(None) => {}
-                Err(e) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("could not be waited on: {e}"));
-                }
+                // Its id may no longer be its own, so nothing is signalled.
+                Err(e) => return Err(format!("could not be waited on: {e}")),
             }
         }
         if let Some(status) = exited {
@@ -1267,6 +1293,45 @@ mod tests {
     /// A search path that deliberately contains nothing interesting.
     fn bare_path() -> OsString {
         OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")
+    }
+
+    /// The bound covers the spawn too, which can wait on a pipe an unrelated child holds. Stood in
+    /// for by a child that is slow to exec, which is the same wait in the parent.
+    #[cfg(unix)]
+    #[test]
+    fn a_spawn_that_does_not_return_is_past_the_bound_and_what_it_started_is_ended() {
+        use std::os::unix::process::CommandExt;
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let slow = || {
+            let mut command = std::process::Command::new("/bin/sh");
+            command
+                .args(["-c", "sleep 1; : > \"$1\"", "sh"])
+                .arg(&marker);
+            // SAFETY: `sleep` is async-signal-safe.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::sleep(2);
+                    Ok(())
+                });
+            }
+            command
+        };
+        let started = Instant::now();
+        let limit = Duration::from_millis(200);
+        assert_eq!(
+            run_bounded(&mut slow(), limit, 1024),
+            Err(RunFailure::TimedOut)
+        );
+        assert_eq!(
+            run_briefly_bounded(&mut slow(), Instant::now() + limit, 1024),
+            Err(COULD_NOT_CHECK_IN_TIME.to_string())
+        );
+        assert!(started.elapsed() < Duration::from_millis(1800));
+        // Past when either would have written it.
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "a child that came late was left running");
     }
 
     #[test]
