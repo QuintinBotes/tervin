@@ -5037,6 +5037,21 @@ mod tests {
     }
 
     #[test]
+    fn a_conflicted_file_is_unmerged_in_the_unstaged_diff_and_not_missing_from_it() {
+        if !have_git() {
+            return;
+        }
+        // Missing, it reads as wholly staged, which is what Review calls accepted.
+        let repo = conflicted_repo("a.txt");
+        let files = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            (files[0].path.as_str(), files[0].kind),
+            ("a.txt", ChangeKind::Unmerged)
+        );
+    }
+
+    #[test]
     fn choosing_a_side_writes_those_bytes_and_stages_them_and_leaves_no_conflicted_path() {
         if !have_git() {
             return;

@@ -339,6 +339,16 @@ describe("what a file says about itself", () => {
     expect(other.textContent).toContain("Not reviewed");
   });
 
+  it("a_conflicted_file_is_not_called_accepted_and_still_shows_what_it_holds", async () => {
+    repo[""]!.pending = [file("src/a.ts", { kind: "unmerged", hunks: [] })];
+    const view = await review();
+    const open = view.getByTestId("review-file");
+    expect(open.textContent).toContain("Settle it under Conflicts");
+    expect(open.textContent).toContain("const session = 1;");
+    expect(open.textContent).not.toContain("Accepted");
+    expect(view.queryByRole("button", { name: "Accept file" })).toBeNull();
+  });
+
   it("the_open_file_says_its_place_and_its_counts", async () => {
     const view = await review();
     const head = view.getByTestId("review-file").textContent ?? "";

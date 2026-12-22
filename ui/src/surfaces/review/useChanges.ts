@@ -293,7 +293,8 @@ export function useChanges() {
     const held = trees[key];
     const match = (d: api.FileDiff) => d.path === path || d.old_path === path;
     const whole = held?.whole.find(match);
-    return whole ? (held!.pending.find(match) ?? whole).hunks : null;
+    const pending = held?.pending.find(match);
+    return whole ? (pending && pending.kind !== "unmerged" ? pending : whole).hunks : null;
   };
   const thread = threadId ? threads[threadId] : undefined;
   const target: CommentTarget = selectedKey === PROJECT
@@ -326,7 +327,7 @@ export function useChanges() {
   const [deletions, setDeletions] = useState<{ key: string; checked: api.DeletionCheck } | null>(null);
   const openPath = open && open.removed_lines > 0 ? open.path : null;
   // The diff drawn is the unstaged one while the file has hunks to accept, so lines match it.
-  const deletionMode: api.DiffMode = openPending ? "unstaged" : "working_tree";
+  const deletionMode: api.DiffMode = openPending && openPending.kind !== "unmerged" ? "unstaged" : "working_tree";
   const deletionKey = openPath === null ? null : `${selectedKey ?? ""}\u0000${openPath}\u0000${deletionMode}\u0000${loadedAt}`;
   useEffect(() => {
     if (deletionKey === null || openPath === null) return;
@@ -471,7 +472,8 @@ export function useChanges() {
         changedBy: changedBy(attribution, open.path),
         attribution: attribution !== null ? attributionLines(attribution.find((a) => a.path === open.path)) : null,
         binary: open.binary ? t("review.binary", { path: open.path }) : null,
-        hunks: (openPending ?? open).hunks,
+        // A conflicted file has no unstaged hunks of its own; what it holds now is drawn.
+        hunks: (openPending && openPending.kind !== "unmerged" ? openPending : open).hunks,
         deletions: deletions !== null && deletions.key === deletionKey ? deletions.checked : null,
         // Blame reads the last commit, which has nothing of a file this change adds.
         onBlame: open.kind === "untracked" || open.kind === "added" ? null
