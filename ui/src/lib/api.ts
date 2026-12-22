@@ -4862,6 +4862,13 @@ export interface WorkspaceProblem {
   sentence: string;
 }
 
+/** Mirrors `commands::WorkspacePolicy`: a file with a `problem` counts no rules. */
+export interface WorkspacePolicy {
+  rules: number;
+  allows: number;
+  problem: string | null;
+}
+
 /**
  * What the user has said about this project's `.tervin/`.
  *
@@ -4880,6 +4887,8 @@ export interface WorkspaceDirectory {
   present: boolean;
   entries: WorkspaceEntry[];
   problems: WorkspaceProblem[];
+  /** `policy.yaml`, which {@link consent} does not cover, or null when there is none. */
+  policy: WorkspacePolicy | null;
   /** True when discovery stopped at one of its caps, so the lists are partial. */
   truncated: boolean;
   command_count: number;

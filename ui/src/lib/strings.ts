@@ -450,6 +450,8 @@ export const STRINGS = {
   "workspace.member.triggers": "Triggers",
   "workspace.member.sidecars": "Sidecars",
   "workspace.member.routing": "Routing rules",
+  "workspace.member.policy": "Rules for Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
   "sidecars.unread": "Tervin could not read this project's sidecars: {why}",
   "sidecars.none": "{project} declares no sidecars.",
@@ -523,6 +525,10 @@ export const STRINGS = {
     "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
   "workspace.reach.routing":
     "Rules proposing which agent a Task goes to. Enabling lets the rules that are on pick the agent ahead of yours, among your own profiles; a rule names a runtime and nothing else, and runs nothing.",
+  "workspace.reach.policy":
+    "Not covered by enabling this directory. Settings, Approvals says which of these rules are in force, and is where a rule that allows is approved.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# of them allows, and is} other {# of them allow, and are}} in force only while you have approved this file's exact bytes there.",
   "workspace.routing.keywords": "when the Task says",
   "workspace.routing.categories": "or for the category",
   "workspace.routing.off.why": "The committed file switched this rule off. It picks nothing.",
@@ -3587,6 +3593,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "workspace.reach.triggers",
   "workspace.reach.sidecars",
   "workspace.reach.routing",
+  "workspace.reach.policy",
+  "workspace.reach.policy.allows",
   "form.no_password",
   "workspace.stale",
   "workspace.stale.matching",

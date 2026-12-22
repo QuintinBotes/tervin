@@ -136,7 +136,7 @@ export function WorkspaceDirectory() {
               to the repository, holding workflows, notebooks, saved commands and launch
               configurations that everyone working on the repository gets.
             </div>
-          ) : dir.entries.length === 0 && dir.problems.length === 0 ? (
+          ) : dir.entries.length === 0 && dir.problems.length === 0 && !dir.policy ? (
             // The one empty state in this panel with something to point at. `.tervin/`
             // exists and holds nothing, so the sentence names what goes in it and where
             // each kind is written from — which is the difference between a directory
@@ -155,6 +155,7 @@ export function WorkspaceDirectory() {
               {dir.problems.map((problem) => (
                 <Problem key={problem.path} problem={problem} />
               ))}
+              {dir.policy && <Policy policy={dir.policy} />}
               {/* A committed pattern that will not compile. Here rather than on the
                   notice rail, where the same report for the user's own triggers goes:
                   this is the mistake of whoever committed the file, and a cloned
@@ -482,6 +483,32 @@ function reach(entry: api.WorkspaceEntry): string | null {
     case "routing":
       return t("workspace.reach.routing");
   }
+}
+
+/**
+ * `policy.yaml`: its rule count, or why it is refused. No enabled tag either way, because the
+ * answer below does not cover it.
+ */
+function Policy({ policy }: { policy: api.WorkspacePolicy }) {
+  return (
+    <div data-testid="workspace-dir-policy" className={ROW}>
+      <div className={LINE}>
+        <span className={NAME}>policy.yaml</span>
+        <span className={SUB}>
+          {t("workspace.member.policy")}
+          {policy.problem === null && ` · ${t("workspace.policy.rules", { n: policy.rules })}`}
+        </span>
+        {policy.problem !== null && (
+          <Tag title={t("workspace.tag.unreadable.why")}>{t("workspace.tag.unreadable")}</Tag>
+        )}
+      </div>
+      {policy.problem !== null && <div className={SENTENCE}>{policy.problem}</div>}
+      <div className="text-xs text-muted-foreground">
+        {t("workspace.reach.policy")}
+        {policy.allows > 0 && ` ${t("workspace.reach.policy.allows", { n: policy.allows })}`}
+      </div>
+    </div>
+  );
 }
 
 /** A file that is in `.tervin/` and could not be used. */

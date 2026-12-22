@@ -13611,6 +13611,16 @@ pub struct WorkspaceProblem {
     pub sentence: String,
 }
 
+/// What `.tervin/policy.yaml` says, for the listing. Read only: nothing is put in force here.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct WorkspacePolicy {
+    pub rules: usize,
+    /// How many of them allow, which wait on the person's approval in Settings.
+    pub allows: usize,
+    /// Why the whole file is refused. No rule is counted then.
+    pub problem: Option<String>,
+}
+
 /// What the open project's `.tervin/` holds, and what the user has said about it.
 #[derive(Debug, Serialize)]
 pub struct WorkspaceDirectory {
@@ -13622,6 +13632,9 @@ pub struct WorkspaceDirectory {
     pub present: bool,
     pub entries: Vec<WorkspaceEntry>,
     pub problems: Vec<WorkspaceProblem>,
+    /// `policy.yaml`, when there is one. Apart from the two lists above because `consent` does
+    /// not cover it: its own approval is Settings', against its own bytes.
+    pub policy: Option<WorkspacePolicy>,
     /// True when discovery stopped at one of its caps, so the lists are partial.
     pub truncated: bool,
     /// Every command line the directory holds. The number a consent decision needs:
@@ -13785,6 +13798,21 @@ fn workspace_view(
                 sentence: p.sentence(),
             })
             .collect(),
+        policy: crate::project_rules::listed(root).map(|read| match read {
+            Ok(rules) => WorkspacePolicy {
+                rules: rules.len(),
+                allows: rules
+                    .iter()
+                    .filter(|r| r.effect == rules_engine::Effect::Allow)
+                    .count(),
+                problem: None,
+            },
+            Err(problem) => WorkspacePolicy {
+                rules: 0,
+                allows: 0,
+                problem: Some(problem),
+            },
+        }),
         truncated: found.truncated,
         consent,
         trigger_problems: active
@@ -22663,6 +22691,40 @@ mod tests {
             compiled: Arc::new(block_engine::CompiledTriggers::empty()),
             problems: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_policy_file_is_listed_with_its_rule_count_or_its_problem() {
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let view = || workspace_view(&store, project.path(), &no_triggers());
+        let before = view();
+        assert_eq!(before.policy, None);
+
+        let file = project.path().join(".tervin/policy.yaml");
+        std::fs::write(
+            &file,
+            "rules:\n  - { name: a, match: program, program: terraform, effect: deny }\n  \
+             - { name: b, match: program, program: ls, effect: allow }\n",
+        )
+        .unwrap();
+        let listed = view();
+        assert_eq!(
+            listed.policy,
+            Some(WorkspacePolicy {
+                rules: 2,
+                allows: 1,
+                problem: None
+            })
+        );
+        // Enabling the directory does not cover it, so it moves neither the lists nor the digest.
+        assert_eq!(listed.digest, before.digest);
+        assert_eq!(listed.entries.len(), before.entries.len());
+
+        std::fs::write(&file, "rules: [").unwrap();
+        let broken = view().policy.expect("a refused file is still listed");
+        assert_eq!(broken.rules, 0);
+        assert!(broken.problem.unwrap().contains(".tervin/policy.yaml"));
     }
 
     #[test]
