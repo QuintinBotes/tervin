@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 101 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 100 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 102 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 101 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 101 expressions and 100 controls, all of them accounted for in
+the tree, and it is current: 102 expressions and 101 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-101 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 101 are below: 100 controls and, as in §1's `.catch` count, one comment
+102 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 102 are below: 101 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -377,6 +377,7 @@ settles it, and nobody has done that hover.
 | `surfaces/settings/hostplugins.tsx` · Install on a host, and Run under its listed lines | a sequence is running anywhere in the window, or the hosts are being read again after one | nothing but the dim, for the length of the run or the read: the run says where it is on the notice rail and, when it ends, in a sentence under the rows; the read ends with the rows redrawn, and an offer the new answer no longer makes disappears with its Run. Two expressions | added by spec 004 (`feat-plugins-004`) |
 | `surfaces/settings/stack.tsx` · Run stack-doctor | the doctor is running | nothing but the dim, for the length of one run: the lines it printed replace the old ones, under their exit, when it ends. One expression | added by spec 026 (`feat-stack-026`) |
 | `surfaces/specs/SpecFiles.tsx` · Import tasks.md, Tick what is done in tasks.md | either of them is running | nothing but the dim: the count above them changes when it ends. Two expressions | added by spec 001, `feat-factory` |
+| `surfaces/specs/SpecFiles.tsx` · Save N answers to spec.md | the save, or anything else on the feature, is running | nothing but the dim: when it ends the control goes, or the reason it was refused is drawn beside it. One expression | added by spec 032 US2, `feat-decisions-032c` |
 | `surfaces/specs/SpecFiles.tsx` · File as GitHub issues… | an import or a tick is running | nothing but the dim, as the two beside it, whose count changes when it ends. One expression | added by spec 001 T015, `feat-001-008` |
 | `surfaces/specs/IssuesSheet.tsx` · Cancel and Create issues | the issues are being sent | the label reads "Sending…". Two expressions | added by spec 001 T015, `feat-001-008` |
 | `surfaces/specs/SpecFiles.tsx` · `Guarded`, the Specs view's guarded button | the action's own precondition, which the caller passes as a reason | the reason drawn beside the control and joined by `aria-describedby`, the rule the old `Button`'s union used to hold | added by spec 048 phase 7 |

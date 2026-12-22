@@ -1553,6 +1553,7 @@ pub fn run() -> anyhow::Result<()> {
             work::task_gates_run,
             work::speckit_import,
             work::speckit_save_ticks,
+            work::clarifications_write,
             work::speckit_issues,
             work::speckit_issues_create,
             work::task_create,
