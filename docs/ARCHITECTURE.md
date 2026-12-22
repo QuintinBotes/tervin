@@ -443,6 +443,20 @@ each a candidate until the person verifies or drops it; where no Task holds it t
 for the visit, and the answer says so. The run is not stored. `finding_list` and `finding_judge`
 reach only that Task's rows. Tervin's own process opens no connection here; the reviewer may.
 
+`tervin-app/src/lane_findings.rs` (spec 026 US3) verifies a kept finding from a Block and from
+nothing else: one that started after the finding was kept, in the Task's checkout, whose command
+is the finding's one-line failing case and which exited non-zero, 126 and 127 aside. It runs
+nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is never matched.
+
+The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
+the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
+set the sheet showed. `check_sheet` answers why it cannot run and `check_run` starts it, one per
+Task, under the verdict lock, only where git says the path is still the Task's checkout on its
+branch and the profile is the one that was shown. A verdict that releases the Task stops it. The
+Thread carries no launch record, so it is not resumed with its tools. When it ends, its last
+message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`,
+`check://ended` says what became of it, and its session and registration go.
+
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
 read is kept as printed, and a category word it does not know is kept as written. Everything read
@@ -532,14 +546,15 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
 
-`tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
-`stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
-the child, never removes a partner's worktree or branch, and runs nothing until a person presses the
-sheet's Confirm, whose exact command goes to Tervin Rules as the person's own line. The child gets one
-sealed Ledger row on exit with the command as intent and the exit as observed. What the partner said
-is read from its state directory, checked against the stack's two schemas, and drawn as the partner's
-own report beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the
-stack's version, `stack-graph status`, `stack-doctor` only when a person asks, and whether rtk and
+`tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's
+own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
+it, unchanged, writes no stack variable of its own for the child, never removes a partner's
+worktree or branch, and runs nothing until a person presses the sheet's Confirm, whose exact
+command goes to Tervin Rules as the person's own line. The child gets one sealed Ledger row on
+exit with the command as intent and the exit as observed. What the partner said is read from its
+state directory, checked against the stack's two schemas, and drawn as the partner's own report
+beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the stack's
+version, `stack-graph status`, `stack-doctor` only when a person asks, and whether rtk and
 graphify are on PATH.
 
 `tervin-app/src/warden.rs` (spec 019) is what Tervin knows of Warden, the owner's QA platform,

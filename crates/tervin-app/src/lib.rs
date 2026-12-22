@@ -46,6 +46,7 @@ pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
 pub mod knowledge;
+pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -1627,6 +1628,8 @@ pub fn run() -> anyhow::Result<()> {
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
             reviewers::finding_list,
+            lane_findings::check_sheet,
+            lane_findings::check_run,
             reviewers::finding_judge,
             // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,

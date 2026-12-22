@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
 import * as api from "../../lib/api";
+import * as pane from "../../components/TerminalPane";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
 import { markOf, payloadOf } from "./useFindings";
@@ -253,7 +254,7 @@ describe("outside reviewers", () => {
       held("fnd_a", { not_drawn: 3 }),
       held("fnd_b", { state: "verified", judged_by: "person", judged_at: "2026-12-20T09:41:00Z" }),
       held("fnd_c", { patch: null }),
-      held("fnd_d", { patch: HUNK.replace("= 2", "= 9"), state: "verified", judged_by: "block blk_1", judged_at: "2026-12-20T09:41:00Z" }),
+      held("fnd_d", { patch: HUNK.replace("= 2", "= 9"), state: "verified", judged_by: "block blk_1, exit 1", judged_at: "2026-12-20T09:41:00Z" }),
     ] });
     const view = await mounted();
     await waitFor(() => expect(view.getAllByTestId("reviewer-finding")).toHaveLength(4));
@@ -269,9 +270,43 @@ describe("outside reviewers", () => {
     expect(b!.getByRole("button", { name: "Comment with it" })).toBeTruthy();
     expect(c!.getByText(/not in the diff it reviewed, or its hunk is over 64 KiB\.$/)).toBeTruthy();
     expect(d!.getByText("The hunk it is on has changed since the review.")).toBeTruthy();
-    expect(d!.getByText(/^Verified by block blk_1 at/)).toBeTruthy();
+    expect(d!.getByText(/^Verified: observed in Block blk_1, exit 1, at \d\d:\d\d/)).toBeTruthy();
     expect(d!.queryByRole("button", { name: "Comment with it" })).toBeNull();
     expect(run.queryByText("The diff has changed since this review.")).toBeNull();
+  });
+
+  it("a_partner_reviews_findings_arrive_when_its_run_ends_and_are_not_said_to_be_off_the_diff", async () => {
+    let ended = () => {};
+    vi.spyOn(api, "onPartnerChanged").mockImplementation(async (f) => { ended = f; return () => {}; });
+    const view = await mounted();
+    expect(view.queryByTestId("reviewer-finding")).toBeNull();
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [held("fnd_p", {
+      reviewer: "stack-partner:codex", run_id: "tsk-1-20261222-101500", patch: null, diff_mark: "",
+      finding: { ...held("x").finding, failing_case: "an empty list returns 1" },
+    })] });
+    await act(async () => ended());
+    const row = within(await view.findByTestId("reviewer-finding"));
+    expect(view.getByText("per stack-partner:codex, run tsk-1-20261222-101500")).toBeTruthy();
+    expect(row.getByText("Candidate: the reviewer's claim, not verified")).toBeTruthy();
+    expect(row.getByText("stack-partner:codex read its own diff, so this is not placed on the one drawn here.")).toBeTruthy();
+    expect(view.queryByText("The diff has changed since this review.")).toBeNull();
+    // Prose by its own schema: only a person's Verify applies.
+    expect(row.queryByRole("button", { name: "Fill a pane with the failing case" })).toBeNull();
+  });
+
+  it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
+      held("fnd_a", { finding: { ...held("x").finding, failing_case: "cargo test -p a" } }),
+      held("fnd_b", { finding: { ...held("x").finding, failing_case: "one\ntwo" } }),
+    ] });
+    useWorkspace.setState({ tabs: [{ id: "t1", activePaneId: "p1" }] as never, activeTabId: "t1" });
+    const write = vi.spyOn(pane, "writeToPane").mockReturnValue("written");
+    const view = await mounted();
+    await waitFor(() => expect(view.getAllByTestId("reviewer-finding")).toHaveLength(2));
+    fireEvent.click(view.getByRole("button", { name: "Fill a pane with the failing case" }));
+    expect(write).toHaveBeenCalledExactlyOnceWith("p1", "cargo test -p a");
+    // Typing it proves nothing.
+    expect(view.getAllByText("Candidate: the reviewer's claim, not verified")).toHaveLength(2);
   });
 
   it("a_later_visit_says_the_diff_changed_where_the_findings_own_hunk_did_not", async () => {

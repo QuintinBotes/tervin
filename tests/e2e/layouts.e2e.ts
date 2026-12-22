@@ -977,6 +977,17 @@ describe("Pane layouts in the real window (spec 051)", () => {
       { timeout: 20_000, timeoutMsg: "the review was never drawn" },
     );
 
+    // Rects are scaled while the dialog zooms in, so nothing is measured until it has.
+    await browser.waitUntil(
+      () =>
+        browser.execute(() =>
+          document
+            .getAnimations()
+            .every((a) => !(a.effect as KeyframeEffect).target?.contains(document.querySelector('[data-testid="layout-review"]'))),
+        ),
+      { timeout: 5_000, timeoutMsg: "the review's dialog never finished opening" },
+    );
+
     // What the review says, and that every space of a's command keeps its advance at 40
     // characters wide: the jsdom half of this holds only the computed `white-space`.
     const drawn = await browser.execute(() => {
@@ -999,7 +1010,10 @@ describe("Pane layouts in the real window (spec 051)", () => {
       // probe placed beside the command is a flex item that `min-width: 0` lets shrink, and the
       // first run read 0.49px a character that way.
       const probe = document.createElement("span");
-      probe.style.font = getComputedStyle(command).font;
+      // The longhands: the `font` shorthand is empty when one of them has no place in it, and an
+      // empty one measured the page's own font.
+      const { fontFamily, fontSize, fontWeight } = getComputedStyle(command);
+      Object.assign(probe.style, { fontFamily, fontSize, fontWeight });
       probe.style.position = "absolute";
       probe.style.whiteSpace = "pre";
       probe.textContent = "0".repeat(100);

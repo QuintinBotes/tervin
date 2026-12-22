@@ -294,6 +294,7 @@ impl World {
             resume_id: None,
             share_worktree: false,
             trigger_match: None,
+            read_only: false,
         };
         // No prompt, as a handoff starts one: the fixture answers nothing past the handshake.
         let started = tokio::time::timeout(

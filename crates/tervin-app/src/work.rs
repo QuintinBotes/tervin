@@ -1792,6 +1792,12 @@ fn partner_host(
     let root = state.project_root();
     let project = root.clone();
     let previewing = state.clone();
+    // Only the sheet and the launch run the wrapper; a stop or a poll starts no login shell.
+    let (env, partners_from) = if stack {
+        crate::stack::partner_env()
+    } else {
+        (crate::stack::child_env(), String::new())
+    };
     Arc::new(crate::partner::Host {
         stack: if stack {
             crate::stack::install_path()
@@ -1801,7 +1807,8 @@ fn partner_host(
         board: state.work.clone(),
         store: state.store.clone(),
         root,
-        env: crate::stack::child_env(),
+        env,
+        partners_from,
         permit: Arc::new(move |line| {
             if project != state.project_root() {
                 return Err(CommandError::new(
@@ -1905,11 +1912,15 @@ pub async fn stack_status(state: State<'_, Arc<AppState>>) -> Result<crate::stac
     let root = state.project_root();
     blocking(move || {
         let stack = crate::stack::install_path();
-        let env = crate::stack::child_env();
+        // A login shell is started only where there is a wrapper to run under its value.
+        let (env, partners_from) = match &stack {
+            Ok(_) => crate::stack::partner_env(),
+            Err(_) => (crate::stack::child_env(), String::new()),
+        };
         Ok(crate::stack::status_at(
             stack.as_deref().map_err(String::as_str),
             &root,
-            &env,
+            (&env, partners_from),
             &tervin_core::binaries::locate_without_probe,
         ))
     })
@@ -3725,7 +3736,15 @@ async fn stop_task_thread(
             })?;
         remove_verdict_thread(host, task, session);
     }
-    Ok(())
+    // A check reads the same checkout under a Thread the Task does not name.
+    crate::lane_findings::stop_checks(host.threads, &task.id)
+        .await
+        .map_err(|e| {
+            CommandError::new(
+                "verdict_stop",
+                format!("The Task's check could not be confirmed stopped, so no verdict was recorded: {e}"),
+            )
+        })
 }
 
 /// What an Approve finds on GitHub, as of the last read of it.
@@ -7055,6 +7074,9 @@ fn plan_refusal(
     }
 }
 
+/// Why a slice Task launches only on Claude Code (spec 021 US4).
+pub(crate) const SLICE_HOST: &str = "Unknot's slice confinement runs in Claude Code hooks only.";
+
 fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
     match &options.observed_termination {
         tervin_core::CapabilityLevel::Supported => None,
@@ -8105,6 +8127,12 @@ pub fn preview_launch(
         .iter()
         .filter(|p| seen.insert(p.id.as_str()))
         .collect();
+    // Unknot holds an agent to its slice through Claude Code's hooks and no other agent's.
+    let slice = crate::unknot::slice_of(&task.body).is_some();
+    let claude = |runtime: &str| runtime == agent_runtime::claude::RUNTIME_ID;
+    if slice && !profiles.iter().any(|p| claude(&p.runtime_id)) {
+        return Err(CommandError::new("no_profile", SLICE_HOST));
+    }
     let profile_views: Vec<_> = profiles
         .iter()
         .map(|p| {
@@ -8114,7 +8142,9 @@ pub fn preview_launch(
             let env = p.resolved_env();
             let located =
                 (!conversational).then(|| tervin_core::binaries::locate_for(&p.binary, &env));
-            let lifecycle_unmet = options.get(&p.runtime_id).and_then(lifecycle_refusal);
+            let lifecycle_unmet = (slice && !claude(&p.runtime_id))
+                .then(|| SLICE_HOST.to_string())
+                .or_else(|| options.get(&p.runtime_id).and_then(lifecycle_refusal));
             let note = lifecycle_unmet.clone().or_else(|| {
                 located
                     .as_ref()
@@ -8157,8 +8187,10 @@ pub fn preview_launch(
         .collect();
     // The same decision `tervin route` makes, from the candidates the picker offers: the
     // person's pick when there is one, else the rules, else `default_profile` (spec 002).
+    // A slice Task is routed among Claude Code's alone; a pick of another is shown why not.
     let candidates: Vec<_> = profile_views
         .iter()
+        .filter(|p| !slice || claude(&p.runtime_id) || draft.profile_id.as_ref() == Some(&p.id))
         .map(|p| agent_runtime::routing::Candidate {
             profile_id: p.id.clone(),
             runtime_id: p.runtime_id.clone(),
@@ -8197,6 +8229,12 @@ pub fn preview_launch(
         .iter()
         .find(|p| p.id == profile.id)
         .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
+    if slice && !route.warnings.is_empty() {
+        // Its own words say no profile runs the rule's agent, and one may: it was not offered.
+        route.warnings = vec![format!(
+            "A routing rule for another agent matched and was skipped. {SLICE_HOST}"
+        )];
+    }
     // Said on the PATH the profile's own environment sets, as the picker says it.
     route.unavailable = selected
         .located
@@ -9219,11 +9257,7 @@ pub fn attempt_launch<T>(
             (Some(text), Some(path)) => {
                 // The runtime's own refusal, not a hook: the Grill only reads (spec 018 US1).
                 if prepared.profile.runtime_id == agent_runtime::claude::RUNTIME_ID {
-                    config.disallowed_tools = [ToolKind::Edit, ToolKind::Shell, ToolKind::Subagent]
-                        .into_iter()
-                        .flat_map(agent_runtime::claude::tool_names)
-                        .map(|name| (*name).to_string())
-                        .collect();
+                    config.disallowed_tools = agent_runtime::claude::read_only_disallowed();
                 }
                 grill_prompt(&prepared.task, &prepared.criteria, path, text)
             }
