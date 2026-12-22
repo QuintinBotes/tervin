@@ -94,7 +94,7 @@ fn render(notes: &[MemoryNote]) -> String {
     format!("{RENDERED} Digest: {}\n{body}", digest(&body))
 }
 
-fn digest(body: &str) -> String {
+pub(crate) fn digest(body: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(body.as_bytes())
         .iter()
