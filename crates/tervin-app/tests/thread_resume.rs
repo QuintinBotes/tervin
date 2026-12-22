@@ -966,6 +966,64 @@ async fn a_roles_session_continued_as_a_new_thread_keeps_the_roles_tools() {
 }
 
 #[tokio::test]
+async fn a_session_whose_task_was_handed_on_is_not_continued_as_a_new_thread() {
+    let Some(world) = World::start() else { return };
+    let first = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let stored = |id: &ThreadId| world.state.store.get_thread(id).unwrap().unwrap();
+    let id = stored(&first).launch.unwrap().task_id.unwrap();
+    let held_by = |thread: Option<&ThreadId>| {
+        let mut task = world.state.work.task(&id).unwrap().unwrap();
+        task.thread_id = thread.cloned();
+        world.state.work.update_task(&task).unwrap();
+        task
+    };
+
+    // While the Task is still the session's own, it goes on, and so does what it went on as, even
+    // where the runtime gave the session a new id then.
+    held_by(Some(&first));
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("its own");
+    started.launched.session.shutdown_and_wait().await.unwrap();
+    world.state.starting.write().remove(&started.thread_id);
+    assert_eq!(started.launch.continues.as_ref(), Some(&first));
+    drop(started.task_hold);
+    let forked = ThreadId::new();
+    let mut second = stored(&first);
+    second.id = forked.clone();
+    second.launch = Some(started.launch);
+    world.state.store.upsert_thread(&second).unwrap();
+    world.edit(&first, |t| t.resume_id = Some("sess-before".into()));
+    let again = world.continued("sess-fixture", None).await.expect("a fork");
+    again.launched.session.shutdown_and_wait().await.unwrap();
+    assert_eq!(again.launch.continues.as_ref(), Some(&first));
+    drop(again.task_hold);
+    std::fs::remove_file(world.project.join("loaded.json")).unwrap();
+
+    // Handed on: another Thread holds it, under a Role of its own.
+    let mut next = stored(&first);
+    next.id = ThreadId::new();
+    next.resume_id = Some("sess-next".into());
+    next.role.as_mut().unwrap().name = "Coder".into();
+    world.state.store.upsert_thread(&next).unwrap();
+    let task = held_by(Some(&next.id));
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_task_held", "{}", refusal.message);
+    for said in [&*task.key, "Coder's Thread", "start a new Thread"] {
+        assert!(refusal.message.contains(said), "{}", refusal.message);
+    }
+    assert!(!world.agent_loaded(), "the agent was started");
+
+    // Taken back, it is the session's again.
+    held_by(Some(&first));
+    let back = world.continued("sess-fixture", None).await.expect("back");
+    back.launched.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_request_made_while_a_roles_session_loads_already_meets_the_role() {
     let Some(world) = World::start() else { return };
     world

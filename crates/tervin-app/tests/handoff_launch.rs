@@ -677,6 +677,31 @@ fn a_task_leaves_its_maker_only_once_every_process_in_the_checkout_is_confirmed_
     );
 }
 
+#[test]
+fn a_task_is_not_handed_on_while_its_makers_session_goes_on_in_another_worktree() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+    let runtime = f.state.agents.read().get("test-acp").unwrap();
+    let config = agent_runtime::runtime::LaunchConfig::new(ThreadId::new(), "/tmp".to_string());
+    let live = f.agents.block_on(runtime.launch(config)).unwrap();
+    let continued = ThreadId::new();
+    f.register(&continued, live.session.into(), f.root());
+    // As `start_thread_agent` holds a session it continues to the Task it was launched for.
+    let level = tervin_core::PermissionLevel::AsRules;
+    f.state
+        .hold_to(&continued, level, task.id.clone(), None)
+        .unwrap();
+    assert_eq!(
+        f.refused(&task),
+        "Another Thread is still running on this Task. Stop it or wait for it to end."
+    );
+    f.stop(&continued);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+}
+
 /// A runtime's answer to a launch that failed and whose process it did not see end.
 fn unseen() -> CommandError {
     launch_error(agent_runtime::runtime::RuntimeError::ProcessUnconfirmed {

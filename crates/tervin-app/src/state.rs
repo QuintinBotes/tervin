@@ -1836,6 +1836,12 @@ impl AppState {
         self.launch_terms.write().threads.remove(thread_id);
     }
 
+    /// The Task a Thread's agent was started for, as [`Self::hold_to`] was told it.
+    pub fn started_for(&self, thread_id: &ThreadId) -> Option<tervin_core::TaskId> {
+        let terms = self.launch_terms.read();
+        terms.threads.get(thread_id)?.task.clone()
+    }
+
     /// How an action of a Thread driving a preview is judged (spec 044), while the Thread runs:
     /// as its other actions are, with its permission level and its Task's token limit, here
     /// where every agent's context is made. `actor` says who held its token.

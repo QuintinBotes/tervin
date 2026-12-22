@@ -8242,6 +8242,7 @@ mod migration_tests {
             tier: tervin_core::Isolation::Worktree,
             task_id: None,
             port: None,
+            continues: None,
         });
         store.upsert_thread(&thread).unwrap();
         store.set_thread_resume_id(&thread.id, "sess-1").unwrap();

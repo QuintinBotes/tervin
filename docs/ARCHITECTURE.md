@@ -944,7 +944,10 @@ again.
   the Thread that ran it, by any session id its runtime reported, and the new one keeps the mode,
   Role and token limit on that Thread's record or is refused; so does `thread_resume` where another
   Thread's record puts the session under a Role. A Thread launched for no Task had no hold and gets
-  none, and a session seen only in a pane, or in no record, is continued as asked (#718). An ACP
+  none, and a session seen only in a pane, or in no record, is continued as asked (#718). A session
+  whose Task is now held by a Thread it never ran as, or by an arena's lanes, is refused and told who
+  holds it (`task_held_by_session`, #844); the check and the registration are under
+  `AppState::verdicts`, as a resume's are, and a handoff waits for any live Thread of its Task. An ACP
   agent launched with no mode named is held to the one it reported when its session opened, kept
   apart from a mode anyone asked for: a session it loads in another is put back in it before
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and

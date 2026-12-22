@@ -7387,8 +7387,9 @@ pub struct LaunchIsolation {
     /// 028 T043). `None` reads none.
     pub orbit: Option<PathBuf>,
     /// The Threads whose session can still take a prompt, and where each works: a handoff waits
-    /// for its maker's to end, and for any other in the maker's checkout.
-    pub live: Vec<(ThreadId, PathBuf)>,
+    /// for its maker's to end, for any other in the maker's checkout, and for any other started for
+    /// the Task, which each is beside.
+    pub live: Vec<(ThreadId, PathBuf, Option<TaskId>)>,
     /// The packet of the Thread that holds the Task, for a handoff.
     pub packet: Option<crate::commands::TaskPacket>,
 }
@@ -7484,7 +7485,10 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
         .read()
         .iter()
         .filter(|(_, runtime)| session_can_continue(runtime.session.as_ref()))
-        .map(|(id, runtime)| (id.clone(), runtime.placement.cwd().to_path_buf()))
+        .map(|(id, runtime)| {
+            let cwd = runtime.placement.cwd().to_path_buf();
+            (id.clone(), cwd, state.started_for(id))
+        })
         .collect();
     docker
 }
@@ -8756,16 +8760,26 @@ fn handoff_refusal(
         return Some("Only a Task In progress is handed from one agent to the next.".into());
     }
     // A press never stops a live maker (spec 012 T039).
-    if now.live.iter().any(|(id, _)| id == from) {
+    if now.live.iter().any(|(id, ..)| id == from) {
         return Some(format!(
             "{whose} Thread is still running on this Task. Stop it or wait for it to end."
         ));
     }
     // The maker's session can have been continued as another Thread, in the same checkout.
-    if now.live.iter().any(|(_, cwd)| works_in(cwd, task)) {
+    if now.live.iter().any(|(_, cwd, _)| works_in(cwd, task)) {
         return Some(format!(
             "Another Thread is running in {whose} worktree. Stop it or wait for it to end."
         ));
+    }
+    // Or as one with a worktree of its own (#844).
+    if now
+        .live
+        .iter()
+        .any(|(.., on)| on.as_ref() == Some(&task.id))
+    {
+        return Some(
+            "Another Thread is still running on this Task. Stop it or wait for it to end.".into(),
+        );
     }
     let branch = task.branch.as_deref().unwrap_or_default();
     let recorded = task.worktree.as_deref().unwrap_or_default();
@@ -10422,6 +10436,7 @@ pub async fn launch_prepared(
             tier: attempt.tier,
             task_id: Some(attempt.task.id.clone()),
             port: Some(port),
+            continues: None,
         });
     }
     let registration = crate::commands::register_launched_thread(

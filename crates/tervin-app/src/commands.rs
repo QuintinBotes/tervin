@@ -7458,6 +7458,12 @@ pub(crate) async fn launch_thread(
     announce: bool,
 ) -> Result<ThreadStartResponse> {
     let ResolvedLaunch { profile, runtime } = resolved;
+    // As a resume of a Thread holds it: a handoff of the session's Task lands before the check of
+    // who holds it, or finds this Thread registered and waits for it to end.
+    let _verdict = match request.resume_id {
+        Some(_) => Some(state.verdicts.lock().await),
+        None => None,
+    };
     let started = start_thread_agent(
         state,
         &profile,
@@ -7671,6 +7677,7 @@ pub async fn start_thread_agent(
     };
     attachment_notices.extend(unchecked);
     // A continued session's own, which it was just put back in, and not the one it was loaded in.
+    launch.continues = continued.as_ref().and_then(|c| c.continues.clone());
     launch.reported_mode = continued
         .as_ref()
         .and_then(|c| c.thread.launch.as_ref()?.reported_mode.clone())
@@ -7692,6 +7699,8 @@ struct StoredSession {
     permission_mode: Option<String>,
     hold: Option<StoredHold>,
     task_hold: Option<crate::work::TaskHold>,
+    /// [`tervin_core::thread::LaunchRecord::continues`], for the Thread it goes on as.
+    continues: Option<ThreadId>,
 }
 
 /// What a session named by `resume_id` was launched with, or `None` for one Tervin did not
@@ -7743,6 +7752,13 @@ fn stored_session(
              mean, or launch its Task again from the board.",
         ));
     }
+    let ran_as: Vec<ThreadId> = ran
+        .iter()
+        .flat_map(|t| {
+            let under = t.launch.as_ref().and_then(|l| l.continues.clone());
+            std::iter::once(t.id.clone()).chain(under)
+        })
+        .collect();
     // The last of equals, which is the newest.
     let Some(mut thread) = ran.into_iter().max_by_key(|t| {
         let task = t.launch.as_ref().is_some_and(|l| l.task_id.is_some());
@@ -7798,12 +7814,62 @@ fn stored_session(
         .as_ref()
         .map(|hold| crate::work::hold_task(work, &hold.task))
         .transpose()?;
+    // After the lock, so no other Tervin hands the Task on in between.
+    let continues = match &hold {
+        Some(hold) => task_held_by_session(store, work, &hold.task, &ran_as)?,
+        None => None,
+    };
     Ok(Some(StoredSession {
         task_hold,
+        continues,
         permission_mode: launch.permission_mode,
         thread,
         hold,
     }))
+}
+
+/// Which of a session's Threads (`ran_as`) its Task is held under, refusing where another Thread
+/// holds it: the agent the Task was handed to is at work on it, and this session's would be a second
+/// (#844). `None` where nobody holds the Task, which leaves nobody to work beside.
+fn task_held_by_session(
+    store: &block_engine::Store,
+    work: &tervin_work::Store,
+    task: &tervin_core::TaskId,
+    ran_as: &[ThreadId],
+) -> Result<Option<ThreadId>> {
+    let unreadable = |e| CommandError::new("board_unreadable", e);
+    let Some(task) = work.task(task).map_err(unreadable)? else {
+        return Ok(None);
+    };
+    let (holder, whose) = if let Some(holder) = &task.thread_id {
+        if ran_as.contains(holder) {
+            return Ok(Some(holder.clone()));
+        }
+        let agent = store
+            .get_thread(holder)?
+            .map(|t| t.role.map_or(t.agent.display_name, |role| role.name));
+        // A launch that did not get as far as a Thread, or one since forgotten.
+        let whose = agent.map_or_else(|| "another".to_string(), |name| format!("{name}'s"));
+        (format!("held by {whose} Thread now"), "that Thread")
+    } else {
+        // Nobody picked from it yet, so the Task names no Thread and its lanes hold it.
+        let open = work.arena(&task.id).map_err(unreadable)?;
+        let Some(arena) = open.filter(|arena| arena.closed_at.is_none()) else {
+            return Ok(None);
+        };
+        if let Some(lane) = arena.lanes.iter().find(|l| ran_as.contains(&l.thread_id)) {
+            return Ok(Some(lane.thread_id.clone()));
+        }
+        ("held by the lanes of its arena now".to_string(), "a lane")
+    };
+    Err(CommandError::new(
+        "resume_task_held",
+        format!(
+            "This session worked on {}, which is {holder}, so it is not continued: two agents would \
+             change one Task's work. Go on in {whose}, or start a new Thread.",
+            task.key
+        ),
+    ))
 }
 
 /// How long a continued session has to take its first prompt: past the 60s Codex and Muse are
@@ -7978,6 +8044,7 @@ pub fn launch_record(
         },
         task_id,
         port,
+        continues: None,
     }
 }
 
@@ -17827,6 +17894,7 @@ mod tests {
                 tier: Default::default(),
                 task_id: None,
                 port: None,
+                continues: None,
             });
             thread
         };
