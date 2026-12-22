@@ -390,3 +390,42 @@ What the commands taken out need before a review could pass them, each a change 
    selection, a statement in `PRIVACY.md` that the agents may read any file of the checkout and the
    merge-base copies and history of changed files, and a way to pin the agent program and account
    (`REVIEW_VOICE_CLAUDE_BIN`, `ANTHROPIC_API_KEY`) to what a sheet can name (round 1, P1 9).
+
+## Round 4: what is built from 2026-12-22
+
+The owner lifted the three-round cap on 2026-12-10. The contract is now review-voice 1.30.0. A and B are
+restored from `19098f64` with a change, and a test seen failing without it, for each round 3 finding:
+
+| Round 3 | Change |
+|---|---|
+| P2 1, a quit between spawn and registration | One lock covers the spawn and the registration, and `stop_all` closes it: `a_child_started_as_the_app_closes_is_in_its_sweep_and_none_starts_after_it` |
+| P2 2, a dead mount holds the press | A press is bounded as a whole on a thread of its own, and a child SIGKILL does not end is left to another: `a_lookup_that_never_returns_does_not_hold_the_press`, `a_child_the_kernel_will_not_end_is_left_registered_until_it_does` |
+| P2 3, fingerprinted at one file and run from another | The bundle path is made canonical once: `the_bundle_that_is_fingerprinted_is_the_file_node_runs` |
+| P2 4, the default store differs | The path is folded as Node's `path.join` folds it, then made canonical: `the_data_dir_is_the_one_review_voice_opens_and_a_relative_one_is_refused` |
+| P2 5, Save ran the read | Save writes the setting and nothing else |
+| P2 6, scopes that read alike, a null provenance | Two rows that read alike offer no Approve and name their ids; a null provenance is a sentence |
+| P2 7, a stale Approve | `policy show` is read again just before the approve, and a version approved before is refused. review-voice still does not check it inside its transaction, so a terminal's command landing between the two processes is not caught |
+| Round 2 P2 4 and P2 7, still open then | A store replaced between the two reads, and a bundle replaced during a run, clear what was printed and say so |
+
+### E, the branch review, rebuilt (US1)
+
+Four commands: `review_voice_prepare(root, base)` answers a sheet and sends nothing,
+`review_voice_run(id)` runs that sheet once, `review_voice_stop(id)` stops it and
+`review_voice_discard(id)` drops a cancelled one. Round 1's findings:
+
+| Round 1 | Answer |
+|---|---|
+| P1 7, a project below its git top level | Refused, with the top level named |
+| P1 8, the sheet can match two snapshots, and misses nested conventions | The review runs in a repository of Tervin's own with `HEAD` at one commit over the checkout's objects, so nothing can move it. The sheet's diff is review-voice's own `diff.patch` from there, and is compared with the run's after it ends. `conventions` is given `--files`, so a touched folder's own rules are listed |
+| P1 9, readable inputs not listed; another program or account | The sheet says what agents may read beyond the diff. `claude` is resolved to an absolute path the sheet names, the environment is cleared, and no API key or GitHub token is passed |
+| P1 10, a partial clone fetches; `textconv` runs | A partial clone is refused and `GIT_NO_LAZY_FETCH=1` is set. The snapshot has no configuration, so no `textconv`, external diff, filter or hook runs |
+| P2 3, the bound ends when Tervin quits | Quitting stops a review and waits for its Ledger row; if Tervin dies, a shell in the review's process group ends it. A row whose end was missed is `Unobserved` at the next start |
+| P2 12, ending copy | The process's ending and whether there is a report are said apart; a stopped or failed review is never drawn as a clean one |
+| P2 13, the outbound table | The twenty-third site, with its row and its numeral |
+
+### The review of what was built
+
+`reviews/round4.md` holds the verdict, NO-GO with four P1, and what was done with each finding. The
+fixes came after it and were not reviewed. For the owner, in review-voice, added to the list above: an
+agent input folder that holds only what the sheet names (P1 2), a suppression that matches the severity
+its sentence states (P1 4), and signals to process groups that may have been reused (P2 9).

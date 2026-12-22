@@ -12,7 +12,7 @@
  * Rerun and no Insert. Copy output reads the Block's stored text, which is not a pane.
  */
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { BlockStatus } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { formatDuration } from "@/lib/time";
@@ -28,6 +28,12 @@ export const FOLD_ROWS = 10;
 
 /** A control that reveals one or two lines costs more than the lines, so those just show. */
 export const FOLD_MIN_HIDDEN = 3;
+
+/** How near the top of what is loaded the reader is when more is: a few lines off screen. */
+const NEAR = "200px 0px";
+
+/** How far a card is left behind before it folds: two heights of the column, either way. */
+const FAR = "200% 0px";
 
 function runStyle(run: CellRun): CSSProperties | undefined {
   if (!run.fg && !run.bg && !run.bold && !run.dim && !run.italic && !run.underline && !run.strike) return undefined;
@@ -120,7 +126,7 @@ function Line({ row, current = false, linkify }: { row: CardRow; current?: boole
 
 /** How a card's command ended, as `StateGlyph` draws it, or a sentence where nothing said. */
 function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: number | null }) {
-  if (status === "succeeded") return <StateGlyph state={{ exit: 0 }} />;
+  if (status === "succeeded") return <StateGlyph state={exitCode === null ? "finished" : { exit: exitCode }} />;
   if (status === "failed") return <StateGlyph state={exitCode === null ? "failed" : { exit: exitCode }} />;
   if (status === "interrupted") return <span>{t("card.interrupted")}</span>;
   if (status === "unknown") return <span>{t("card.unknown")}</span>;
@@ -135,7 +141,9 @@ const seconds = (ms: number) => formatDuration(ms).replace(/^([\d.]+)([a-z]+)$/,
 export function cardName(command: string, status: BlockStatus | null, exitCode: number | null, durationMs: number | null): string {
   const ended =
     status === "succeeded"
-      ? t("glyph.exit", { code: 0 })
+      ? exitCode === null
+        ? t("glyph.finished")
+        : t("glyph.exit", { code: exitCode })
       : status === "failed"
         ? exitCode === null
           ? t("glyph.failed")
@@ -168,6 +176,14 @@ export interface CommandCardProps {
   /** The agent that ran it, for a nested card: the header says so. */
   ranBy?: string | null;
   lines: CardRow[];
+  /** Lines of the output above `lines` that are stored and not loaded. */
+  above?: number;
+  /** The output's size, while its lines have not been counted: the fold names it instead. */
+  size?: string | null;
+  /** Load the lines above, or, while there is a `size`, the output itself. */
+  onEarlier?: () => void;
+  /** The card folded: what was loaded for reading can go. */
+  onFold?: () => void;
   /** Sentences under the body, each a fact about what the body is or is not. */
   notes?: string[];
   /** Cards nested inside this one: an agent's commands. */
@@ -179,7 +195,7 @@ export interface CommandCardProps {
   setsize?: number;
   /** Inside another card: the well's own colour, as the design draws it. */
   inner?: boolean;
-  /** The find bar's current match, as an index into `lines`; a folded card opens to show it. */
+  /** The find bar's current match, counted from the output's first line; a folded card opens to show it. */
   match?: number | null;
   /** The links in a line's text: the grid's matcher, passed in so this stays presentational. */
   linkify?: (text: string) => CardLink[];
@@ -193,6 +209,10 @@ export function CommandCard({
   durationMs,
   ranBy = null,
   lines,
+  above = 0,
+  size = null,
+  onEarlier,
+  onFold,
   notes = [],
   nested,
   onCopy,
@@ -206,10 +226,13 @@ export function CommandCard({
   const toggle = useRef<HTMLButtonElement>(null);
   // Where the control sat in its scroller before a press, so the press can put it back.
   const before = useRef<number | null>(null);
-  const hidden = lines.length - FOLD_ROWS >= FOLD_MIN_HIDDEN ? lines.length - FOLD_ROWS : 0;
+  const total = above + lines.length;
+  const hidden = total - FOLD_ROWS >= FOLD_MIN_HIDDEN ? total - FOLD_ROWS : 0;
+  const folds = hidden > 0 || size !== null;
   // A match in the folded part opens the card, as pressing the control would.
   const open = opened || (match !== null && match < hidden);
-  const shown = open || hidden === 0 ? lines : lines.slice(hidden);
+  const first = open || hidden === 0 ? above : hidden;
+  const shown = lines.slice(first - above);
 
   useLayoutEffect(() => {
     if (before.current === null) return;
@@ -219,9 +242,82 @@ export function CommandCard({
     before.current = null;
   }, [open]);
 
+  /** Fold or open, with the control staying where it is on screen. */
+  const turn = (to: boolean) => {
+    before.current = toggle.current?.getBoundingClientRect().top ?? null;
+    setOpen(to);
+    if (!to) onFold?.();
+  };
+
+  // The latest of each, for the observers below, which outlive the render that made them.
+  const load = useRef(onEarlier);
+  const fold = useRef(turn);
+  useEffect(() => {
+    load.current = onEarlier;
+    fold.current = turn;
+  });
+
+  // Output not read yet is read first and opened when it is here, which is when `size` goes:
+  // opened at once, the lines would be exchanged for others under the reader.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (size !== null || !asked.current) return;
+    asked.current = false;
+    fold.current(true);
+  }, [size]);
+
+  // Lines loaded above the ones being read push them down by their own height, so the
+  // scroller goes with them. Their height is read off the lines themselves: the reader may
+  // have scrolled since they were asked for.
+  const body = useRef<HTMLDivElement>(null);
+  const was = useRef(above);
+  useLayoutEffect(() => {
+    const added = was.current - above;
+    was.current = above;
+    const rows = body.current?.querySelectorAll<HTMLElement>(":scope > [data-line]");
+    const box = scroller(body.current);
+    if (!open || added <= 0 || !box || !rows?.[added]) return;
+    box.scrollTop += rows[added].getBoundingClientRect().top - rows[0]!.getBoundingClientRect().top;
+  }, [above, open]);
+
+  // The lines above load as the reader comes near them. Without `IntersectionObserver` (jsdom)
+  // the control is what loads them, and it is there either way for a keyboard.
+  const earlier = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const el = earlier.current;
+    if (!open || !el || typeof IntersectionObserver !== "function") return;
+    const near = new IntersectionObserver(
+      ([entry]) => entry?.isIntersecting && load.current?.(),
+      { root: scroller(el), rootMargin: NEAR },
+    );
+    near.observe(el);
+    // Watched again after each page: one that left the control in view reports no crossing.
+    return () => near.disconnect();
+  }, [open, above]);
+
+  // A card left far behind folds, and lets go of what it had loaded.
+  const article = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = article.current;
+    const box = scroller(el);
+    if (!opened || !el || !box || typeof IntersectionObserver !== "function") return;
+    const far = new IntersectionObserver(
+      ([entry]) => {
+        // A column a running command has taken the rows of is hidden, not scrolled.
+        if (!entry || entry.isIntersecting || box.clientHeight === 0) return;
+        if (window.getSelection()?.containsNode(el, true) && !window.getSelection()?.isCollapsed) return;
+        fold.current(false);
+      },
+      { root: box, rootMargin: FAR },
+    );
+    far.observe(el);
+    return () => far.disconnect();
+  }, [opened]);
+
   const name = command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs);
   return (
     <article
+      ref={article}
       data-slot="command-card"
       aria-label={name}
       aria-posinset={posinset}
@@ -273,25 +369,36 @@ export function CommandCard({
           </span>
         )}
       </div>
-      {(shown.length > 0 || hidden > 0 || notes.length > 0 || nested) && (
-        <div data-slot="command-card-body" className="select-text px-3 py-2">
-          {hidden > 0 && !open && <span className="sr-only">{t("card.fold.showing", { shown: FOLD_ROWS, total: lines.length })}</span>}
-          {shown.map((row, i) => {
-            const at = (open || hidden === 0 ? 0 : hidden) + i;
-            return <Line key={at} row={row} current={at === match} linkify={linkify} />;
-          })}
-          {hidden > 0 && (
+      {(shown.length > 0 || folds || notes.length > 0 || nested) && (
+        <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2">
+          {folds && !open && (
+            <span className="sr-only">
+              {size === null
+                ? t("card.fold.showing", { shown: FOLD_ROWS, total })
+                : t("card.fold.showingLast", { shown: shown.length })}
+            </span>
+          )}
+          {open && above > 0 && onEarlier && (
+            <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
+              {t("card.earlier", { n: above })}
+            </button>
+          )}
+          {shown.map((row, i) => (
+            <Line key={first + i} row={row} current={first + i === match} linkify={linkify} />
+          ))}
+          {folds && (
             <button
               ref={toggle}
               type="button"
               aria-expanded={open}
               onClick={() => {
-                before.current = toggle.current?.getBoundingClientRect().top ?? null;
-                setOpen(!open);
+                if (open || size === null) return turn(!open);
+                asked.current = true;
+                onEarlier?.();
               }}
               className="mt-0.5 font-sans text-xs text-terminal-muted underline"
             >
-              {open ? t("card.fold.fewer") : t("card.fold.more", { n: hidden })}
+              {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
             </button>
           )}
           {notes.map((note) => (

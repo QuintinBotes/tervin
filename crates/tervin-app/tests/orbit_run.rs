@@ -394,12 +394,25 @@ impl Fixture {
         )
     }
 
-    /// The prompt a preview shows, and the prompt the launch of it hands the agent.
-    fn next_launch(&self) -> (String, String) {
-        self.next_launch_by(None)
+    /// Orbit's work, with a report read, that a person sent back.
+    async fn sent_back_with_a_report(&self) {
+        self.succeeded().await;
+        self.answer("report", &fixture("report-null-branch.json"), 0);
+        orbit::report(&self.host, &self.task).await.unwrap();
+        self.decide(Verdict::SendBack, Some("Bound the cache"), None, None)
+            .await
+            .unwrap();
     }
 
-    fn next_launch_by(&self, tool: Option<&str>) -> (String, String) {
+    /// The prompt a preview shows, and the prompt the launch of it hands the agent.
+    fn next_launch(&self) -> (String, String) {
+        self.next_launch_as(|prepared| prepared)
+    }
+
+    fn next_launch_as(
+        &self,
+        made: impl Fn(work::PreparedLaunch) -> work::PreparedLaunch,
+    ) -> (String, String) {
         let profile: agent_runtime::profile::AgentProfile =
             serde_json::from_value(serde_json::json!({
                 "id": "fixture", "name": "Fixture", "runtime_id": "fixture",
@@ -433,10 +446,7 @@ impl Fixture {
             &docker,
         )
         .unwrap();
-        let prepared = match tool {
-            Some(tool) => prepared.launched_by_external(tool),
-            None => prepared,
-        };
+        let prepared = made(prepared);
         let launched = work::attempt_launch(
             &self.host.board,
             &self.host.store,
@@ -2657,14 +2667,37 @@ async fn a_report_asked_for_before_a_resume_is_not_kept_after_it() {
 #[tokio::test]
 async fn a_launch_a_tool_asked_for_carries_no_orbit_report() {
     let Some(f) = Fixture::new() else { return };
-    f.succeeded().await;
-    f.answer("report", &fixture("report-null-branch.json"), 0);
-    orbit::report(&f.host, &f.task).await.unwrap();
-    f.decide(Verdict::SendBack, Some("Bound the cache"), None, None)
-        .await
-        .unwrap();
+    f.sent_back_with_a_report().await;
     // `tervin ctl launch-task`: nobody is shown the prompt.
-    let (_, sent) = f.next_launch_by(Some("agent-x"));
+    let (_, sent) = f.next_launch_as(|prepared| prepared.launched_by_external("agent-x"));
+    assert!(sent.contains("Review note: Bound the cache"), "{sent}");
+    assert!(!sent.contains("## Reported by orbit"), "{sent}");
+}
+
+#[tokio::test]
+async fn a_routines_launch_carries_no_orbit_report() {
+    let Some(f) = Fixture::new() else { return };
+    f.sent_back_with_a_report().await;
+    let board = &f.host.board;
+    let mut draft = tervin_work::RoutineDraft {
+        id: None,
+        name: "Nightly".into(),
+        at: "02:00".into(),
+        days: vec![tervin_work::Day::Mon],
+        profile_id: "fixture".into(),
+        enabled: false,
+    };
+    let project = work::project_key(f.root());
+    let mut save = |on| {
+        draft.enabled = on;
+        let now = tervin_core::now();
+        let saved = board.save_routine(&project, &draft, (None, None), now);
+        draft.id = saved.as_ref().ok().map(|r| r.id.clone());
+        saved.unwrap()
+    };
+    save(false);
+    let routine = save(true);
+    let (_, sent) = f.next_launch_as(|prepared| prepared.launched_by_routine(&routine));
     assert!(sent.contains("Review note: Bound the cache"), "{sent}");
     assert!(!sent.contains("## Reported by orbit"), "{sent}");
 }

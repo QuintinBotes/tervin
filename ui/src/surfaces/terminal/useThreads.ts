@@ -476,8 +476,9 @@ export function useThreads() {
                 onSelect: () =>
                   void api
                     .threadResume(thread.id)
-                    .then(() => {
+                    .then((resumed) => {
                       s.pushNotice(t("threads.resume.done", { title: thread.title }));
+                      for (const notice of resumed.attachment_notices) s.pushNotice(notice);
                       // Its history before the restart, under what it does now.
                       void s.loadThreadEvents(thread.id).catch(() => {});
                     })

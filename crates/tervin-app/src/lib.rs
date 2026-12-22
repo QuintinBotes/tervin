@@ -25,6 +25,7 @@
 pub mod agent_blocks;
 pub mod block_watch;
 pub mod checkpoints;
+pub mod circuit_breaker;
 pub mod cli;
 pub mod code_map;
 pub mod commands;
@@ -69,8 +70,11 @@ pub mod pull_request;
 pub mod quick;
 pub mod recorder;
 pub mod review_git;
+pub mod review_voice;
+pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
+pub mod routines;
 pub mod scf;
 pub mod settings_file;
 pub mod sidecar;
@@ -1267,6 +1271,8 @@ pub fn run() -> anyhow::Result<()> {
 
             // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
             scf::reconcile(&orbit_state.store);
+            // So does a review-voice review whose end was missed (spec 020).
+            review_voice_run::reconcile(&orbit_state.store);
 
             // Every project opened from now on is reconciled too (`open_project`).
             let _ = work::ORBIT_APP.set(handle.clone());
@@ -1343,6 +1349,9 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
             });
 
+            // After the project is known and the window is there: a fire's Threads are drawn in it.
+            routines::watch(Arc::clone(&ctl_state), handle.clone());
+
             config_watch::spawn(
                 watch_state,
                 config_watch::WatchedConfigs::new(
@@ -1377,6 +1386,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::blocks_query,
             commands::block_get,
             commands::block_output,
+            commands::block_output_page,
             commands::block_set_bookmark,
             commands::block_set_tags,
             commands::block_set_note,
@@ -1400,6 +1410,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::overlap_report,
             commands::proofmesh_reach,
             commands::proofmesh_freshness,
+            commands::circuit_breaker_found,
+            commands::circuit_breaker_session,
+            commands::circuit_breaker_phases,
+            commands::circuit_breaker_verb,
             commands::unknot_status,
             commands::unknot_reach,
             commands::unknot_architecture,
@@ -1466,6 +1480,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::event_raw_payload,
             commands::project_instructions,
             commands::skills_list,
+            commands::acp_registry_read,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
@@ -1593,10 +1608,20 @@ pub fn run() -> anyhow::Result<()> {
             work::role_save,
             work::board_rule_list,
             work::board_rule_save,
+            routines::routine_list,
+            routines::routine_save,
             work::role_delete,
             work::comment_list,
             work::comment_save,
             work::comment_delete,
+            review_voice::review_voice_status,
+            review_voice::review_voice_policy,
+            review_voice::review_voice_feedback,
+            review_voice::review_voice_explain,
+            review_voice_run::review_voice_prepare,
+            review_voice_run::review_voice_run,
+            review_voice_run::review_voice_stop,
+            review_voice_run::review_voice_discard,
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
@@ -1724,6 +1749,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
+            // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
+            review_voice_run::stop_all(std::time::Duration::from_secs(8));
             // A partner run's Run is sealed when its process ends, so it is ended here.
             partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than

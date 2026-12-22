@@ -39,8 +39,11 @@ its own `tasks.md`:
   real binary. No modern MCP client was run against it. MRTR waits for spec 014.
 - [x] 033 US5, the parse: `agent-runtime/src/acp/registry.rs` reads the ACP registry index from a
   copy taken 2026-11-15, keeps unknown distribution kinds and entries missing fields, and fetches
-  nothing. The fetch, its `OUTBOUND` row and the IPC are blocked on the review briefed in
-  `specs/033-protocol-currency/reviews/us5-registry.md`; the picker waits for spec 048.
+  nothing. The fetch and the picker landed later, below.
+- [x] 033 US5, the read and the picker (2026-12-22, #129): Settings, Agents reads the ACP registry on the press of
+  the button that names the host, one bounded `GET` with no proxy, redirect or retry, and choosing an entry fills the Add
+  form at most. Tested against a hand-written local server; the real registry was not read by Tervin, and no listed agent
+  was run. US3.1's Unverified row waits with US3.
 - [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
   `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
   registry copy. Neither agent was run.
@@ -77,8 +80,7 @@ its own `tasks.md`:
   1.4.20 speaks ACP 1). They return, re-planned from round 2's findings, when ACP 2 is stable and an installable agent
   speaks it (`plan.md`, "Deferred out of 033"). 033 keeps two ACP 1 defects the reviews found (T068, an option with no
   kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
-  an agent's arguments twice), T070 (an added agent after a restart) and T063. Blocked elsewhere: T049 to T052 (spec 014), and the registry read and picker,
-  T057, T058, T060 and T061 (spec 048), with registry round 2's corrections written into `reviews/us5-registry.md`.
+  an agent's arguments twice), T070 (an added agent after a restart) and T063. Open since `tervin_memory_append` landed on 2026-12-10: T049 to T052, T049's review first.
   Counts on 2026-11-16 (033 T063) on `8b22ee17`'s code, which holds T068, T069 and T066 (after it,
   one unused import dropped from T066's test, rechecked with clippy and the test, and documents):
   `cargo test --workspace --no-fail-fast` 2,871 passed, 0 failed in 97 test binaries; Vitest 5,501
@@ -841,8 +843,11 @@ and on specs 012, 015, 016 and 011; each task's own line is in
       until a confirmation an agent cannot give is built (T051, its own later change). done.
 - [x] Routines (US2's schedule half) and their Insights counts (US4) left 030 at the review cap:
       round 3 was NO-GO on a relative executable path and on checkpoints after the claim losing
-      the full flush. Nothing of them is in the tree; plan.md D8 holds both findings. recorded,
-      2026-11-19.
+      the full flush. plan.md D8 holds both findings. recorded, 2026-11-19.
+- [x] Schedule routines (US2) and their counts in Usage (US4), on `feat-routines-030`: both
+      findings are closed, as `specs/feat-routines-030/plan.md` says. done, 2026-12-22.
+- [ ] Left out of routines: event routines (D3), fire now (D4), delete (D5), "nobody was present"
+      (D6) and a guard across routines (D7). open.
 
 What is not claimed:
 

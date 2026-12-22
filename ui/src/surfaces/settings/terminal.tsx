@@ -31,6 +31,7 @@ const WRITING_THE_HOOK = "the hook is being written";
 import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { runnerOf } from "../../lib/profiles";
 import { t } from "../../lib/strings";
 import { PALETTES, paletteExists } from "../../design/themes";
 import { Button } from "@/components/ui/button";
@@ -731,7 +732,12 @@ export function LookAgain() {
                   observed: String(found.length),
                   absent: String(count("absent").length),
                   unproven: String(count("unproven").length),
-                  names: found.map((d) => d.runtime_id).join(", "),
+                  names: found
+                    .map((d) => {
+                      const runner = runnerOf(d, useWorkspace.getState().agents?.profiles ?? []);
+                      return runner ? t("settings.tools.runner", { runner, name: d.runtime_id }) : d.runtime_id;
+                    })
+                    .join(", "),
                 }).trimEnd(),
               );
             })

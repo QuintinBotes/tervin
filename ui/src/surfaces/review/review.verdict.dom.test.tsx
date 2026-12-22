@@ -51,6 +51,8 @@ beforeEach(() => {
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.spyOn(api, "circuitBreakerSession").mockResolvedValue({ kind: "none" });
+  vi.spyOn(api, "circuitBreakerPhases").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
   vi.spyOn(api, "gitConflicts").mockResolvedValue({ checkouts: [], unread: [] });
   vi.spyOn(api, "mergeQueueList").mockResolvedValue({ rows: [], checks: 0 });
@@ -557,6 +559,26 @@ it("a_reason_typed_over_one_verify_is_gone_when_a_refresh_finds_another", async 
   fireEvent.click(view.getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(view.container.textContent).toContain("FAIL on bbb"));
   expect((await box()).value).toBe("");
+});
+
+it("circuit_breakers_word_on_the_checkout_is_not_drawn_over_a_candidate_it_never_saw", async () => {
+  vi.mocked(api.circuitBreakerSession).mockResolvedValue({
+    kind: "open", version: "0.2.0",
+    status: { state: "VERIFY", treeNow: "aaaa", hypotheses: [], experiments: [], verification: null },
+    check_stop: null, check_stop_problem: null, experiments_seen: {}, gates_seen: {},
+  });
+  const plain = render(<ReviewSurface />);
+  await choose(plain);
+  await waitFor(() => expect(plain.getByTestId("verdict-breaker").textContent).toContain("circuit-breaker, VERIFY"));
+  cleanup();
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  diffs(async () => [changed("src/reader.ts", "the candidate line")]);
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  await waitFor(() => expect(view.getByTestId("review-detail").textContent).toContain("the candidate line"));
+  await act(async () => {});
+  expect(view.queryByTestId("verdict-breaker")).toBeNull();
 });
 
 const laneReview = (letter: string, over: Partial<api.ArenaReview["lanes"][number]> = {}): api.ArenaReview["lanes"][number] =>

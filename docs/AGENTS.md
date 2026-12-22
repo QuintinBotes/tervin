@@ -15,7 +15,7 @@ A practical guide to the part that is genuinely different from other terminals.
 | The strongest permission gate | **an ACP agent** | The agent blocks waiting for Tervin's answer. Deny actually denies. |
 | Claude Code's own features: hooks, plugins, subagents, skills | **Claude Code (direct)** | Its full feature set, plus a hook-based gate that can refuse actions. |
 | Nothing leaving your machine | **a local model** | Anything speaking the OpenAI dialect on an address you control. Tervin probes a set of loopback addresses and names each row after what answered there rather than after the port. Answers about your work; cannot act. |
-| An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. |
+| An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. The button there reads the ACP project's registry, and choosing an entry fills the form for you to read and add; reading the list runs and verifies none of them. |
 | OpenAI's Codex, asked before it leaves its sandbox | **Codex** | Held open over `codex app-server`: each command it asks to run outside its sandbox comes to you, to allow once or deny; file changes and network access it asks for are declined. What the sandbox allows runs unasked and is observed. See below. |
 | A tool with no protocol at all | **a managed pane** | Full terminal fidelity, no structured events, and the Bridge panel says so. |
 
@@ -181,6 +181,27 @@ Three things the adapter is deliberately careful about:
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
 
+## With circuit-breaker
+
+[circuit-breaker](https://github.com/QuintinBotes/circuit-breaker) keeps a debugging session whose
+phase says what an agent may do: in `OBSERVE` it reads and changes nothing. When a session is open in
+the project a Thread was started in, or where the call stands, Tervin asks circuit-breaker's `cb`
+before its own rules, for every agent that asks Tervin.
+
+- **A refusal by either one stands.** circuit-breaker's refusal reaches the agent in its own words, with
+  no question to you. What it permits still goes to Tervin Rules, which ask or refuse as they always do.
+- **No answer is a refusal, in Tervin's name.** `cb` not found, no answer in two seconds, or a session
+  file of another version refuses every call, reads included, and says which.
+- **`cb` has to be on your PATH.** The plugin does not put it there: link circuit-breaker's own `bin/cb`
+  into a directory that is. A wrapper script, or another program called `cb`, is not used.
+- **A Thread that does not ask Tervin is not held by this.** `codex exec` never asks, and Codex over
+  the app-server asks only about what its sandbox would block.
+- **What you can see and do.** A running Agent's row starts with the phase, with `observed` where the
+  agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
+  `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
+  with nothing uncommitted has no diff to choose, so its session is offered there by name.
+- **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
+
 ## Muse Code
 
 **Not launchable yet, and Settings does not list it.** The adapter is built
@@ -279,13 +300,38 @@ Both routes exist only for a session Tervin can see in a pane of this window. A 
 Tervin started has no pane at all — its agent is a child of the app, not of a shell —
 so there is nothing to cross to and nothing is offered.
 
+## A routine launches ready Tasks at a time you chose
+
+Settings, Advanced, Routines. A routine is a name, a time, some days and an agent. While it is on
+and Tervin is open, it launches this project's Tasks that are **Ready for agent** at that time,
+newest first, at most ten a fire. A Task you file by hand starts out ready for an agent, so a
+routine that is on will take it. A new routine is saved switched off, and so is a change to one.
+
+- **It is your press, made without you.** Each Task launches as the Launch dialog would open on
+  it, with its own Role and the agent as Settings has it, in a new worktree. Every launch can use paid
+  tokens. The Ledger files it under the routine, with the git name of whoever saved it.
+  Orbit's report on work you sent back is left out of its prompt, since nobody reads that first.
+- **It answers nothing.** Your rules decide what its agent asks to do, as on any Thread, and what
+  they leave to you waits for you. The routine gives no approval and no verdict and merges nothing.
+  Only an agent that waits for that answer can be chosen: the ACP agents today. Settings says why
+  each other one cannot. That says nothing about an action an agent takes without asking.
+- **Some Tasks are left for you**: one that launches in a container, and one an outside tool made
+  ready. The routine's row says which was refused first and why.
+- **A date fires at most once, within two minutes of its time.** If Tervin was closed, asleep or
+  on another project then, nothing is launched later: the row says the date was missed, and that no
+  fire was recorded, because Tervin did not see why. At most a week of missed dates is recorded.
+- **Turning it off stops it**, also in the middle of a fire, and so does opening another project.
+  An agent already started or starting keeps running. There is no delete and no way to fire one now.
+
+A routine is made in Settings and nowhere else. Nothing in `.tervin/` can carry one or turn one on.
+
 ## A trigger is a way a Thread starts
 
 A trigger is a regular expression matched against a pane's output — one line at a time,
 escape sequences already removed — and a list of things a match asks for. Most of them
 stay inside the window: a line on the notice rail, a note written onto the Block. One
-does not. **Start a Thread** is the only path in Tervin that sends text to a provider
-without a person pressing anything, so it is built to be asked for rather than arrived
+does not. **Start a Thread** and a routine are the only paths in Tervin that send text to a provider
+without a person pressing anything, so each is built to be asked for rather than arrived
 at.
 
 **The asking is `attach_output`, and it travels with the action.** A `start_thread` that
@@ -1450,6 +1496,28 @@ branch that merges through a queue has no Merge, because the queue could merge a
 the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
 neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
 waits: approving would merge here and delete a branch that may be under review there.
+
+## Review Voice
+
+Settings, Advanced, Review Voice runs your own code reviewer, the review-voice plugin (1.30.0 or newer).
+Tervin runs the `review-voice.mjs` whose path you save there, or with none saved the one enabled install
+a host lists. Opening the page runs nothing. Read review-voice's store shows its `status` and its policy
+versions in its own words, Propose rules runs its `calibrate` once, and Approve makes a pending version
+the active one. Approve is refused for a version that was approved before: going back to one is
+`/review-voice:policy`'s. Tervin never creates the store; `/review-voice:init` does.
+
+In Review, Review commits with Review Voice builds a sheet for the commits on the checkout against the branch you
+name. The sheet shows the exact diff, the convention documents and the command, and says what else
+review-voice's agents may read, which includes its stored reviews and its configuration; nothing is sent until you press Run. A review goes to Claude through your
+own Claude Code, on whichever account that is signed in to, which Tervin does not check. It covers commits and not uncommitted work, and is always of the
+commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
+reasons, are drawn as review-voice printed them. Keep, Dismiss,
+Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
+rules reads. Why these findings shows its `explain` for the run. Tervin posts nothing to GitHub. Stop, 45 minutes or
+quitting Tervin ends a review.
+
+This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in
+a running window.
 
 ## Driving Tervin from outside
 

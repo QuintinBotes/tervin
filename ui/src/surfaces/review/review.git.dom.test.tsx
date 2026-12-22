@@ -14,6 +14,8 @@ beforeEach(() => {
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.spyOn(api, "circuitBreakerSession").mockResolvedValue({ kind: "none" });
+  vi.spyOn(api, "circuitBreakerPhases").mockResolvedValue([]);
   vi.spyOn(api, "gateList").mockResolvedValue([]);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
@@ -176,19 +178,19 @@ describe("Conflicts", () => {
     vi.spyOn(api, "gitResolveConflict").mockRejectedValue({ code: "error", message: "src/chain.rs changed since its conflicts were shown." });
     const view = render(<ReviewSurface />);
     fireEvent.click(await view.findByRole("button", { name: "Edit" }));
-    fireEvent.change(view.getByRole("textbox"), { target: { value: "an hour of work" } });
+    fireEvent.change(view.getByRole("textbox", { name: /holds in place of/ }), { target: { value: "an hour of work" } });
     const later = merge();
     later.checkouts[0]!.conflicts.files[0]!.snapshot = "another";
     report.mockResolvedValue(later);
     fireEvent.click(view.getByRole("button", { name: "Use this" }));
     await view.findByText(/which has changed since/);
-    expect((view.getByRole("textbox") as HTMLTextAreaElement).value).toBe("an hour of work");
+    expect((view.getByRole("textbox", { name: /What you typed for/ }) as HTMLTextAreaElement).value).toBe("an hour of work");
     vi.spyOn(api, "gitResolveConflict").mockResolvedValue(true);
     fireEvent.click(view.getByRole("button", { name: "Take ours" }));
     await view.findByText("src/chain.rs is marked resolved.");
-    expect((view.getByRole("textbox") as HTMLTextAreaElement).value).toBe("an hour of work");
+    expect((view.getByRole("textbox", { name: /What you typed for/ }) as HTMLTextAreaElement).value).toBe("an hour of work");
     fireEvent.click(view.getByRole("button", { name: "Discard it" }));
-    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByRole("textbox", { name: /What you typed for/ })).toBeNull();
   });
 
   it("a_question_about_what_abort_discards_is_asked_again_when_that_changed", async () => {

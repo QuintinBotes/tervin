@@ -354,7 +354,8 @@ pub enum MoveActor {
     /// A named agent runtime. The name is the runtime's id, never a vendor's brand.
     Agent { runtime_id: String },
     /// A board rule moving a card after the change that fired it (spec 012, US6). Never
-    /// a person, so a rule's move never reads as a drag somebody made.
+    /// a person, so a rule's move never reads as a drag somebody made. Also a routine's
+    /// launch (spec 030), under the routine's id.
     Automation { rule_id: String },
     /// A tool outside Tervin that moved the card by its own report, such as `orbit` (spec 018).
     /// Never a person and never an agent Tervin ran, so its moves never read as either.

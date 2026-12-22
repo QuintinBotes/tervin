@@ -1606,6 +1606,15 @@ The Decided section and the spec-kit Save control were not built. None was opene
 Tervin; jsdom holds them (`specs.files.dom.test.tsx`, `board.dom.test.tsx`,
 `agents.dom.test.tsx`).
 
+## Spec 022's circuit-breaker session (2026-12-22)
+
+Composed, not drawn by the pack (022 T028 as decided): Review's Circuit breaker section between the
+Verdict and Overlap, in the git sections' own band, its rows text with whose word each is in muted text,
+and Acknowledge, Interrupt and End as `sm` outline Buttons, End asking in place; one line in the Verdict
+under the Role line; the phase as the first clause of a running Agent's activity line; and the
+`circuit-breaker (cb)` row under Discovered runtimes in Settings. Not seen in the real window (022
+T033); jsdom holds them.
+
 ## Spec 013's merge queue and Launchpad (2026-12-22)
 
 Composed, not drawn by the pack (013 T039 and 001 T042, as decided):

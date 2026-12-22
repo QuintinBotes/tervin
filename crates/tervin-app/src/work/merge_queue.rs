@@ -276,7 +276,7 @@ pub async fn step(host: &VerdictHost<'_>, checks: gates::Host) -> Result<Option<
     Ok(Some(Ended { key, merged, said }))
 }
 
-/// One row of the Ledger for a step (`ledger.rs`, the thirteenth moment).
+/// One row of the Ledger for a step (`ledger.rs`, the fifteenth moment).
 fn record(
     ledger: &crate::recorder::Recorder,
     repo: &Path,

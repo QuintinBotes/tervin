@@ -125,6 +125,11 @@ hairlines, and `--terminal-card` the ground of a strip drawn inside a pane. Ever
 window is furniture around it. A pane, the command cards, the pane header and the diff view sit on
 these tokens and not on the chrome's.
 
+**A finished command's card draws less than the grid did, and this is the list.** It has no OSC 8
+target whose address is not in the text, no image, no blink and no underline colour or style, and
+a wide glyph takes the font's width rather than two cells (spec 049). A line's colours, weight,
+slant, underline, strike and inverse are all there.
+
 **In the dark theme `--terminal` is the darkest colour the theme writes.** It is `#05070c`, under
 the sidebar's `#0a0e17` and the page's `#0d111c`.
 `the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `theme.test.ts` measures every dark

@@ -406,6 +406,7 @@ export function useChanges() {
     paths,
     /** The checkout on screen, "" for the project: a clean one still has commits to check. */
     root: selectedKey ?? PROJECT,
+    loadedAt,
     count: t("review.count", { n: keys.length }),
     refreshLabel: loading ? t("review.refresh.busy") : t("review.refresh"),
     // One Refresh for the diff and the verdicts: the verdict bar's own is drawn only while

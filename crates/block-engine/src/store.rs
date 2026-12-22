@@ -13,14 +13,14 @@ use crate::model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
     MAX_ANNOTATION,
 };
-use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
+use crate::parse::{OutputScan, SgrState};
+use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder, PREVIEW_CHARS};
 use jiff::SignedDuration;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
+use std::collections::VecDeque;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
-
-/// Characters of output text kept on a summary row for preview.
-const PREVIEW_CHARS: usize = 2000;
 
 /// The schema this build writes, and the highest one it will open.
 ///
@@ -1073,6 +1073,63 @@ impl Store {
         match &block.output.spill_path {
             Some(path) if path.exists() => Ok(std::fs::read(path)?),
             _ => Ok(block.output.inline),
+        }
+    }
+
+    /// The page of a Block's stored output that ends at byte `before`, or at its end: at most
+    /// `lines` lines and at most `bytes` bytes, whichever is less (spec 049, FR-004).
+    ///
+    /// Asked for from the end because a card shows its last lines first. The offset a page
+    /// starts at is the next call's `before`, and it stays good: output is written once, when
+    /// the command ends. A page is whole lines. Output with a line longer than `bytes`, or that
+    /// moves the cursor off its own line anywhere, has no pages: see [`OutputPage::pane_only`].
+    ///
+    /// Reads from the first byte whatever page is asked for, since the graphic state a page
+    /// starts in is known no other way. That is one pass over at most
+    /// [`crate::model::DEFAULT_MAX_SPILL`] in a fixed buffer.
+    ///
+    /// A spill file that is gone, or that holds less than the command wrote, is an error and
+    /// not a shorter answer: [`Store::read_full_output`]'s fallback to the inline head would
+    /// put the first lines of the output where the last ones belong.
+    pub fn read_output_page(
+        &self,
+        id: &BlockId,
+        before: Option<u64>,
+        lines: usize,
+        bytes: usize,
+    ) -> Result<OutputPage> {
+        let output = self
+            .get_block(id)?
+            .ok_or_else(|| StoreError::NotFound(id.clone()))?
+            .output;
+        match &output.spill_path {
+            Some(path) => {
+                let unreadable = |e: std::io::Error| {
+                    StoreError::Invalid(format!(
+                        "The stored output of block {id} is not readable: {e}"
+                    ))
+                };
+                let file = std::fs::File::open(path).map_err(unreadable)?;
+                let held = file.metadata().map_err(unreadable)?.len();
+                refuse_a_part(id, held, &output)?;
+                let mut page = page_of(file, held, before, lines, bytes)?;
+                if before.is_none_or(|b| b >= held) {
+                    let blank = crate::builder::blanked_tail(&page.bytes);
+                    page.bytes.truncate(page.bytes.len() - blank);
+                }
+                Ok(page)
+            }
+            None => {
+                let held = output.inline.len() as u64;
+                refuse_a_part(id, held, &output)?;
+                page_of(
+                    std::io::Cursor::new(&output.inline),
+                    held,
+                    before,
+                    lines,
+                    bytes,
+                )
+            }
         }
     }
 
@@ -2554,6 +2611,16 @@ impl Store {
         Ok(decision.flatten().as_deref().and_then(gate_recorded_as))
     }
 
+    /// Whether the ledger says an agent ran this Block, rather than a person in its session.
+    pub fn an_agent_ran(&self, block: &BlockId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE block_id = ?1 AND actor_kind = 'agent')",
+            params![block.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The most recent runs, newest first.
     pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
         let conn = self.conn.lock();
@@ -3623,6 +3690,98 @@ fn fts_query(input: &str) -> String {
         return "\"\"".to_string();
     }
     terms.join(" AND ")
+}
+
+/// Part of a Block's stored output, as [`Store::read_output_page`] cuts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputPage {
+    /// The byte this page starts at. Zero is the beginning of the output.
+    pub start: u64,
+    /// Whole lines of output above this page.
+    pub lines_above: u64,
+    /// The graphic state at `start`, as one SGR sequence or nothing.
+    pub prefix: Vec<u8>,
+    /// The output's own bytes.
+    pub bytes: Vec<u8>,
+    /// Only the pane that ran the command can draw this output, and there are no bytes here: it
+    /// moves the cursor off its line, or has a line longer than a page.
+    pub pane_only: bool,
+}
+
+/// Refuse output of which the store holds only a part, unless the Block itself says it was cut.
+fn refuse_a_part(id: &BlockId, held: u64, output: &BlockOutput) -> Result<()> {
+    if held < output.total_bytes && !output.truncated {
+        return Err(StoreError::Invalid(format!(
+            "The store holds {held} of the {} bytes block {id} printed.",
+            output.total_bytes
+        )));
+    }
+    Ok(())
+}
+
+/// The page of `source`, `held` bytes long, that ends at `before`.
+fn page_of(
+    mut source: impl Read + Seek,
+    held: u64,
+    before: Option<u64>,
+    lines: usize,
+    bytes: usize,
+) -> Result<OutputPage> {
+    let end = before.unwrap_or(held).min(held);
+    let floor = end.saturating_sub(bytes as u64);
+    // The last `lines` line starts. A page begins on one, where no sequence, no character and no
+    // line being drawn over is open.
+    let mut starts: VecDeque<(u64, u64, SgrState)> = VecDeque::with_capacity(lines + 1);
+    let mut scan = OutputScan::default();
+    let mut at_line_start = true;
+    let mut line = 0u64;
+    let mut longest = 0u64;
+    let mut at = 0u64;
+    let mut buffer = vec![0u8; 64 * 1024];
+    while at < end {
+        let want = buffer.len().min((end - at) as usize);
+        let got = source.read(&mut buffer[..want])?;
+        if got == 0 {
+            return Err(StoreError::Invalid(format!(
+                "The stored output ended at byte {at} of {end}."
+            )));
+        }
+        for &b in &buffer[..got] {
+            if at_line_start {
+                if starts.len() == lines.max(1) {
+                    starts.pop_front();
+                }
+                starts.push_back((at, scan.lines, scan.sgr));
+                line = at;
+            }
+            at_line_start = scan.step(b);
+            at += 1;
+            longest = longest.max(at - line);
+        }
+    }
+    if scan.pane_only() || longest > bytes as u64 {
+        return Ok(OutputPage {
+            start: 0,
+            lines_above: 0,
+            prefix: Vec::new(),
+            bytes: Vec::new(),
+            pane_only: true,
+        });
+    }
+    let (start, lines_above, sgr) = starts
+        .into_iter()
+        .find(|(offset, ..)| *offset >= floor)
+        .unwrap_or_default();
+    let mut page = Vec::new();
+    source.seek(SeekFrom::Start(start))?;
+    source.take(at - start).read_to_end(&mut page)?;
+    Ok(OutputPage {
+        start,
+        lines_above,
+        prefix: sgr.sequence(),
+        bytes: page,
+        pane_only: false,
+    })
 }
 
 fn row_to_block(row: &Row<'_>) -> rusqlite::Result<Block> {
@@ -5924,6 +6083,36 @@ mod search_tests {
         b
     }
 
+    /// The window is told of a Block by an event and reads the same Block from here later. A
+    /// field that differed between the two would change under the person with nothing run.
+    #[test]
+    fn a_block_is_announced_as_the_store_would_read_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let mut b = block(
+            "make",
+            &format!("\u{1b}[31mé{}\u{1b}[0m", "x".repeat(9_000)),
+        );
+        b.thread_id = Some(ThreadId::new());
+        b.exit_code = Some(2);
+        b.duration_ms = Some(12);
+        b.project = Some("proj".into());
+        b.git.branch = Some("main".into());
+        b.tags = vec!["slow".into()];
+        b.note = Some("why".into());
+        b.bookmarked = true;
+        b.parsed.error_count = 3;
+        b.parsed.warning_count = 4;
+        b.parsed.ports = vec![5173];
+        b.output.truncated = true;
+        store.upsert_block(&b).unwrap();
+        let read = store.query_blocks(&BlockFilter::default()).unwrap();
+        assert_eq!(
+            serde_json::to_value(BlockSummary::from(&b)).unwrap(),
+            serde_json::to_value(&read[0]).unwrap()
+        );
+    }
+
     fn prompt(text: &str) -> TervinEvent {
         TervinEvent::new(
             AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
@@ -5932,6 +6121,170 @@ mod search_tests {
                 text: text.to_string(),
             },
         )
+    }
+
+    /// A Block whose output went past the inline head, with the real file it spilled to.
+    fn spilled(dir: &tempfile::TempDir, output: &[u8]) -> Block {
+        let mut b = block("make", "");
+        let path = dir.path().join(format!("{}.raw", b.id));
+        std::fs::write(&path, output).unwrap();
+        b.output.inline = output[..output.len().min(crate::model::MAX_INLINE_OUTPUT)].to_vec();
+        b.output.total_bytes = output.len() as u64;
+        b.output.spill_path = Some(path);
+        b
+    }
+
+    fn page_text(page: &OutputPage) -> String {
+        String::from_utf8(page.bytes.clone()).unwrap()
+    }
+
+    #[test]
+    fn a_page_of_inline_output_is_the_bytes_between_its_line_breaks() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block("seq 5", "1\r\n2\r\n3\r\n4\r\n5");
+        store.upsert_block(&b).unwrap();
+        let last = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        assert_eq!((page_text(&last).as_str(), last.lines_above), ("4\r\n5", 3));
+        let middle = store
+            .read_output_page(&b.id, Some(last.start), 2, 1024)
+            .unwrap();
+        assert_eq!(
+            (page_text(&middle).as_str(), middle.lines_above),
+            ("2\r\n3\r\n", 1)
+        );
+        let first = store
+            .read_output_page(&b.id, Some(middle.start), 2, 1024)
+            .unwrap();
+        assert_eq!(
+            (page_text(&first).as_str(), first.lines_above, first.start),
+            ("1\r\n", 0, 0)
+        );
+        // Past either end there is nothing, and asking is not an error.
+        assert_eq!(
+            store
+                .read_output_page(&b.id, Some(0), 2, 1024)
+                .unwrap()
+                .bytes,
+            b""
+        );
+        assert_eq!(
+            store
+                .read_output_page(&b.id, Some(u64::MAX), 2, 1024)
+                .unwrap(),
+            last
+        );
+    }
+
+    #[test]
+    fn a_page_past_the_inline_head_is_read_from_the_spill() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let output: String = (1..=60_000).map(|n| format!("line {n}\r\n")).collect();
+        assert!(output.len() > crate::model::MAX_INLINE_OUTPUT);
+        // zsh's end-of-line mark, blanked again, which is not output (#188).
+        let b = spilled(&dir, format!("{output}%   \r \r").as_bytes());
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        // The blanked mark is a line of the file, so two lines is one of the output's.
+        assert_eq!(
+            (page_text(&page).as_str(), page.lines_above),
+            ("line 60000\r\n", 59_999)
+        );
+        // Every page, joined, is the output byte for byte.
+        let mut whole = page.bytes.clone();
+        let mut start = page.start;
+        while start > 0 {
+            let above = store
+                .read_output_page(&b.id, Some(start), 7_000, 1 << 20)
+                .unwrap();
+            assert!(above.start < start);
+            start = above.start;
+            whole.splice(0..0, above.bytes);
+        }
+        assert_eq!(String::from_utf8(whole).unwrap(), output);
+    }
+
+    #[test]
+    fn a_page_that_starts_inside_a_colour_carries_that_colour() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block("ls", "\x1b[1;32mone\r\ntwo\r\n\x1b[0mthree\r\n");
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        assert_eq!(page_text(&page), "two\r\n\x1b[0mthree\r\n");
+        assert_eq!(page.prefix, b"\x1b[0;1;32m");
+        let last = store.read_output_page(&b.id, None, 1, 1024).unwrap();
+        assert_eq!(
+            (page_text(&last).as_str(), last.prefix.len()),
+            ("\x1b[0mthree\r\n", 9)
+        );
+    }
+
+    /// Pages are parsed on their own, so what one line did to another cannot survive the cut:
+    /// the whole output is judged, whichever page was asked for.
+    #[test]
+    fn output_only_its_pane_can_draw_has_no_pages() {
+        let store = Store::open_in_memory().unwrap();
+        let tail = "tail\r\n".repeat(50);
+        for (what, output) in [
+            (
+                "erased above the last page",
+                format!("before\r\n\x1b[2J\x1b[H{tail}"),
+            ),
+            (
+                "a line longer than a page",
+                format!("needle{}\r\nend\r\n", "X".repeat(100)),
+            ),
+            (
+                "an image",
+                format!("one\r\n\x1b]1337;File=:{}\x07", "A".repeat(9_000)),
+            ),
+            ("cut inside a sequence", format!("{tail}\x1b[3")),
+        ] {
+            let b = block(what, &output);
+            store.upsert_block(&b).unwrap();
+            let page = store.read_output_page(&b.id, None, 10, 100).unwrap();
+            assert!(page.pane_only && page.bytes.is_empty(), "{what}");
+        }
+        let b = block("progress", &format!("1%\r\x1b[K2%\r\n{tail}"));
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 10, 100).unwrap();
+        assert!(!page.pane_only);
+        assert_eq!(page_text(&page), "tail\r\n".repeat(10));
+    }
+
+    #[test]
+    fn a_missing_spill_file_is_an_error_naming_the_block_not_an_empty_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let b = spilled(&dir, &b"x\n".repeat(200_000));
+        store.upsert_block(&b).unwrap();
+        std::fs::remove_file(b.output.spill_path.as_ref().unwrap()).unwrap();
+        let error = store
+            .read_output_page(&b.id, None, 10, 1024)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(b.id.as_str()), "{error}");
+    }
+
+    #[test]
+    fn output_the_store_holds_a_part_of_is_refused_unless_the_block_says_it_was_cut() {
+        let store = Store::open_in_memory().unwrap();
+        // The spill could not be written, so only the head was kept: its last lines are not
+        // the output's last lines.
+        let mut b = block("make", "head\n");
+        b.output.total_bytes = 900_000;
+        store.upsert_block(&b).unwrap();
+        let error = store
+            .read_output_page(&b.id, None, 10, 1024)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(b.id.as_str()) && error.contains("900000"),
+            "{error}"
+        );
+        b.output.truncated = true;
+        store.upsert_block(&b).unwrap();
+        assert!(store.read_output_page(&b.id, None, 10, 1024).is_ok());
     }
 
     fn find_blocks(store: &Store, text: &str) -> usize {
@@ -7320,6 +7673,7 @@ mod migration_tests {
             model: None,
             effort: None,
             permission_mode: Some("read-only".into()),
+            reported_mode: None,
             project: Some("proj".into()),
             repo: None,
             commit: None,

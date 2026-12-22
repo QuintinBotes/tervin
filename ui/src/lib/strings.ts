@@ -1291,13 +1291,13 @@ export const STRINGS = {
   "threads.kebab.window": "Open in new window",
   "threads.kebab.resume": "Resume",
   "threads.resume.offer":
-    "Resume, in its menu, starts it again with its runtime's own resume, where it ran, under the profile, mode, Role and token limit it ran with. Tervin sends it nothing, and the turn it was in is not continued by Tervin.",
+    "Resume, in its menu, starts it again with its runtime's own resume, where it ran, under the profile, mode, Role and token limit on its record. Tervin sends it no prompt, and the turn it was in is not continued by Tervin.",
   "threads.resume.unrecorded":
     "Tervin has no record of how this Thread was launched, so it cannot resume it: it was started before Tervin kept one, seen in a pane, run in a container, or stopped.",
   "threads.resume.noSession":
     "{runtime} reported no session id for this Thread, so there is nothing to resume.",
   "threads.resume.done":
-    "Tervin started “{title}” again with its saved session id and sent it nothing. Whether its runtime took the session back shows when it answers.",
+    "Tervin started “{title}” again with its saved session id and sent it no prompt. Whether its runtime took the session back shows when it answers.",
   "threads.kebab.reason.record":
     "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
@@ -1896,6 +1896,10 @@ export const STRINGS = {
   "palette.id.fixed": "Fixed: it is the file name and what the workspace stores.",
   "palette.id.new": "The file name an export writes, and what the workspace stores.",
 
+  "settings.acp.addedRunner": "Added {name}. {runner} was found; adding this profile did not run {package}.",
+  "settings.acp.replaces":
+    "You already have a profile this name belongs to, {name}. Add replaces it, with its command, environment and settings.",
+  "settings.acp.thePackage": "the package it names",
   "settings.acp.unconfirmed": "Tervin could not confirm the command runs.",
   "settings.binding.noChord":
     "Record a chord or sequence first: the binding has nothing to fire on.",
@@ -1915,6 +1919,12 @@ export const STRINGS = {
   "settings.composer.vim.why":
     "Normal and insert modes, with the motions and operators that carry the weight.",
   "settings.discovered.found": "Found",
+  "settings.discovered.runnerFound": "{runner} found",
+  "settings.discovered.runnerFound.why":
+    "Tervin found {runner}, which fetches and runs {name}. It has not checked that it can.",
+  "settings.discovered.runnerAbsent.why":
+    "Tervin did not find {runner}, which fetches and runs {name}. The note below says what was looked for.",
+  "settings.tools.runner": "{runner}, for {name}",
   "settings.discovered.foundNotReady": "Found, not ready",
   "settings.discovered.notFound": "Not found",
   "settings.discovered.unproven": "Could not be checked",
@@ -2349,7 +2359,7 @@ export const STRINGS = {
   "settings.label.visualBell": "Visual bell",
   "settings.label.whatThisTabReports": "What this tab reports",
   "settings.label.yourBindings": "Your bindings",
-  "settings.placeholder.acpCommand": "gemini --experimental-acp",
+  "settings.placeholder.acpCommand": "gemini --acp",
   "settings.placeholder.endpointUrl": "http://127.0.0.1:1234",
   "settings.placeholder.keyVariable": "OPENAI_API_KEY",
   "settings.placeholder.name": "Name",
@@ -2451,10 +2461,14 @@ export const STRINGS = {
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
   "settings.section.boardRules":
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
+  "settings.section.routines":
+    "At a time on the days you choose, launch the Tasks that are ready for an agent.",
   "settings.section.checks":
     "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.reviewers":
     "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
+  "settings.section.reviewVoice":
+    "Your code reviewer's own store: what it has recorded, and the rules it proposes from your feedback.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -2516,6 +2530,21 @@ export const STRINGS = {
   "settings.label.boardRules": "Board rules",
   "settings.boardRules.hint":
     "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
+  "settings.label.routines": "Routines",
+  // What turning one on allows, said before the switch.
+  "settings.routines.hint":
+    "While Tervin is open, a routine that is on launches this project's Tasks that are ready for an agent, at most 10 a fire, nobody pressing. Each can use paid tokens. What needs your approval waits for you.",
+  "routines.unread": "Tervin could not read this project's routines, so none are listed. {problem}",
+  "routines.unreadable": "{name} never fires: its schedule could not be read. {why}",
+  "routines.line": "{name}: at {at} on {days}, launch Tasks that are ready for an agent with {agent}.",
+  "routines.name": "Name",
+  "routines.at": "Time, 24 hours",
+  "routines.days": "Days",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Change",
+  "routines.change.off": "A change is saved switched off. Turn it on again from its row.",
+  "routines.change.named": "Change {name}",
   "roles.level.ask": "asks before changes",
   "roles.level.plan": "plan only",
   "settings.label.checks": "Checks",
@@ -2553,6 +2582,34 @@ export const STRINGS = {
     "A program in a pane can ask for the clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here: it would cover every pane and host at once. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration is remembered as this machine rather than itself.",
   "settings.acpAgent.hint":
     "Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode.",
+  "settings.registry.read": "Read the ACP registry from cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Reading the ACP registry…",
+  "settings.registry.head":
+    "Read {time} from {url}. Published by the ACP project. Reading this list does not run or verify its entries.",
+  "settings.registry.empty": "The registry lists no agents.",
+  "settings.registry.unreadable":
+    "{n, plural, one {One entry could not be read, or was too large, and is not listed.} other {# entries could not be read, or were too large, and are not listed.}}",
+  "settings.registry.version": "Published version",
+  "settings.registry.choose": "Choose {kind}",
+  "settings.registry.chooseFor": "Choose {kind} for {name}",
+  "settings.registry.noDistribution": "The registry names no way to start it.",
+  "settings.registry.unknownKind": "Tervin cannot read this distribution:",
+  "settings.registry.command": "Published command:",
+  "settings.registry.npx":
+    "When it is launched, this command has npm fetch {package} and run it with your privileges. `-y` skips npm's own confirmation, because the agent's input is the protocol. npm may run a copy already on this machine instead of fetching one.",
+  "settings.registry.uvx":
+    "When it is launched, this command has uv fetch {package} and run it with your privileges. uv may run a copy already on this machine instead of fetching one.",
+  "settings.registry.needsEnv":
+    "This entry needs environment variables the Add form cannot carry; set it up in agents.toml.",
+  "settings.registry.notTypable":
+    "This entry's command cannot be typed into the command-line field without changing it; set it up in agents.toml.",
+  "settings.registry.notPinned":
+    "This entry does not name one version of one package, so Tervin cannot say what its command would run; set it up in agents.toml.",
+  "settings.registry.archive": "Published archive:",
+  "settings.registry.noArchive": "The registry publishes no archive for this platform, {platform}.",
+  "settings.registry.digest": "The registry's published SHA-256:",
+  "settings.registry.noDigest": "The registry published no SHA-256 for it.",
+  "settings.registry.install": "Install it, then type its path here. Tervin downloads nothing.",
   "settings.modelEndpoint.hint":
     "Anything speaking the OpenAI dialect at an address Tervin does not already probe. A model answers questions and carries context between agents; it cannot run commands or edit files.",
   "settings.unclassified.hint":
@@ -2580,6 +2637,11 @@ export const STRINGS = {
     "Tervin removes it from any agent's mode list, says so in that session, and refuses it under every spelling: bypass-permissions, bypass_all.",
   "settings.discoveredRuntimes.hint":
     "Every agent Tervin recognises, whether or not it has a deep adapter.",
+  "settings.breaker.none": "None to use",
+  "settings.breaker.link":
+    "Tervin asks `cb` only where a circuit-breaker session is open, and then its refusal stands whatever your rules allow. The plugin puts `cb` on no PATH: link circuit-breaker's own bin/cb into a directory on it, or every action under an open session is refused.",
+  "settings.breaker.evals":
+    "Its own evals scored the plugin arm worse on three of five cases and better on none (mean delta -0.147), not re-scored since.",
   "settings.foundAgents.hint":
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
@@ -3001,8 +3063,13 @@ export const STRINGS = {
   "card.copied": "Copied the output of {command}",
   "card.copyFailed": "The stored output of {command} could not be read, so nothing was copied: {detail}",
   "card.fold.more": "{n, plural, one {Show # more line} other {Show # more lines}}",
+  "card.fold.full": "Show the full output ({size})",
   "card.fold.fewer": "Show fewer lines",
   "card.fold.showing": "Showing the last {shown} of {total} lines",
+  "card.fold.showingLast": "Showing the last {shown} lines",
+  "card.earlier": "{n, plural, one {Show # earlier line} other {Show earlier lines, # above}}",
+  "card.stored.failed": "The stored output could not be read, so this is what the screen held: {detail}",
+  "card.stored.aboveFailed": "{n, plural, one {# line} other {# lines}} above could not be read from the stored output: {detail}",
   "card.ended": "Ended, no status reported yet",
   "card.interrupted": "Interrupted",
   "card.unknown": "No exit status reported",
@@ -3441,6 +3508,17 @@ export const STRINGS = {
     "{n, plural, one {# Task on this board has} other {# Tasks on this board have}} a move that could not be read.",
   "usage.cycles.unscoped":
     "{n, plural, one {# Task records no project and is not counted: it cannot} other {# Tasks record no project and are not counted: they cannot}} be placed in a project.",
+  "usage.routines": "What routines did",
+  "usage.routines.about":
+    "By the date a routine fired or missed. Of what it launched, how many are held for you or have failed is read now, and a request is not kept over a restart.",
+  "usage.routines.none": "No routine has fired in this window.",
+  "usage.routines.some": "{n, plural, one {# routine} other {# routines}} fired or missed a date in this window.",
+  "usage.routines.count":
+    "{fired} fired, {missed} missed; {launched} launched, of them {held} held for you and {failed} failed; {refused} refused, {notStarted} failed to start",
+  "usage.routines.unfinished":
+    "{n, plural, one {# fire has} other {# fires have}} no recorded end and {n, plural, one {is} other {are}} not counted as fired.",
+  "usage.routines.unread":
+    "{n, plural, one {# launched Thread} other {# launched Threads}} could not be read, so whether {n, plural, one {it is} other {they are}} held or failed is not known.",
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":
@@ -3832,7 +3910,24 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.profile.unreadable",
   "settings.discovered.foundNotReady",
   "settings.discovered.unproven",
+  "settings.breaker.link",
+  "settings.breaker.evals",
   "settings.acp.unconfirmed",
+  "settings.acp.addedRunner",
+  "settings.discovered.runnerFound.why",
+  // The ACP registry: whose words the list is, what launching a choice does, and what
+  // Tervin did not do or could not carry.
+  "settings.registry.head",
+  "settings.registry.npx",
+  "settings.registry.uvx",
+  "settings.registry.needsEnv",
+  "settings.registry.notTypable",
+  "settings.registry.notPinned",
+  "settings.acp.replaces",
+  "settings.discovered.runnerAbsent.why",
+  "settings.registry.digest",
+  "settings.registry.noDigest",
+  "settings.registry.install",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped
   // covering what it was given for.
