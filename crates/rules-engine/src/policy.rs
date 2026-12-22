@@ -1277,15 +1277,13 @@ impl RulesEngine {
             // still says it and the person's approval is of those bytes. Rated first: the vouch
             // reads the database, and a line no allow decides must not wait on it (#654). So a
             // project's allow is not named on one.
-            // A Critical line asks whatever is switched off; a High one only by a check still on.
-            // A control-socket verb is allowed by no other means than such a rule, so High there
-            // is the rule's to decide.
+            // Only by a check still on: a rule that allows must not bring back a question the
+            // person switched off. A control-socket verb is allowed by no other means than such a
+            // rule, so High there is the rule's to decide.
             let asks_anyway = !allowing.is_empty() && {
-                let rated = rate(&[]);
+                let rated = rate(&off);
                 rated.level == tervin_core::RiskLevel::Critical
-                    || !control
-                        && rated.requires_confirmation()
-                        && rate(&off).requires_confirmation()
+                    || !control && rated.requires_confirmation()
             };
             if let Some(rule) = allowing.iter().find(|r| {
                 r.within.is_none()
@@ -4125,17 +4123,32 @@ mod tests {
     }
 
     #[test]
-    fn an_allow_rule_decides_a_high_line_only_where_its_check_is_switched_off() {
+    fn an_allow_rule_decides_a_line_that_asks_only_where_its_check_is_switched_off() {
         // Otherwise writing an allow would bring back a question the person switched off.
-        for (e, asked) in [(engine(), true), (switched(&["built_in.delete"]), false)] {
-            e.add_rule(PolicyRule::new(
-                "Mine",
-                Pattern::Exact {
-                    command: "rm -rf build".to_string(),
-                },
-                Effect::Allow,
-            ));
-            assert_eq!(asks(&e, "rm -rf build"), asked);
+        for (id, line) in [
+            ("built_in.delete", "rm -rf build"),
+            ("built_in.sudo", "sudo ls"),
+        ] {
+            for off in [false, true] {
+                let e = switched(if off { std::slice::from_ref(&id) } else { &[] });
+                e.add_rule(PolicyRule::new(
+                    "Mine",
+                    Pattern::Exact {
+                        command: line.to_string(),
+                    },
+                    Effect::Allow,
+                ));
+                let decided = e.evaluate(line, ActionKind::Command, &ctx());
+                if off {
+                    assert!(
+                        matches!(&decided, Decision::Allow { matched_rule: Some(name), .. }
+                            if name == "Mine"),
+                        "{decided:?}"
+                    );
+                } else {
+                    require(decided);
+                }
+            }
         }
     }
 
