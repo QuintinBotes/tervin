@@ -131,7 +131,7 @@ export const PANE_CHECK_MS = 2000;
 /**
  * How many times one step may be edited at the approval sheet before the run gives up.
  *
- * "Run edited command" resolves the request and hands back different text, which has to
+ * An edit resolves the request and hands back different text, which has to
  * be gated again — and the new text can raise a new question, so this is a loop with a
  * person in it. Eight is well past the point where anyone is still editing rather than
  * arguing with the classifier, and it is here so that a run cannot raise pending
@@ -457,7 +457,10 @@ export function livePorts(access: PaneAccess): StepPorts {
         // to anyone. Asked of the engine rather than taken from the decision in hand, for
         // `resolveApproval`'s reason: what is pending is the engine's set, and one read
         // of it cannot disagree with the list the sheet is drawn from.
-        await useWorkspace.getState().refreshApprovals();
+        //
+        // Not waited for: the caller subscribes once this returns, and an answer given in
+        // another window while the read was out would be over before anyone listened.
+        void useWorkspace.getState().refreshApprovals();
       }
       return evaluation;
     },
@@ -1003,7 +1006,7 @@ type GateResult =
 /**
  * Put one step to Tervin Rules, including any questions that raises.
  *
- * Loops because "Run edited command" is an answer that produces a different command,
+ * Loops because an edit is an answer that produces a different command,
  * and a different command has to be gated rather than inherited — `RulesEngine::resolve`
  * makes the same point about `EditAndRun` on its own side: approving `ls` and editing it
  * to `rm -rf /` must not carry the approval across.
@@ -1157,6 +1160,13 @@ function beginWait<T>(settle: (result: T) => void): Wait<T> {
  */
 const NOT_A_DECISION = new Set(["unconfirmed", "unavailable", "once_only"]);
 
+/**
+ * How long `unknown` waits for the answer that beat it. That answer is told once its audit row
+ * is written, which is milliseconds; a second allows for a busy disk, and a run that stops is
+ * the cost of being wrong.
+ */
+const ANSWERED_ELSEWHERE_MS = 1_000;
+
 /** Wait for one request to be answered, or for the run to be called off. */
 function waitForAnswer(
   ports: StepPorts,
@@ -1172,9 +1182,12 @@ function waitForAnswer(
     // The pane is re-checked after the answer instead.
     wait.whenDone(
       ports.watchApprovals((answer) => {
-        if (answer.requestId === requestId && !NOT_A_DECISION.has(answer.result)) {
-          wait.done(answer);
-        }
+        if (answer.requestId !== requestId || NOT_A_DECISION.has(answer.result)) return;
+        if (answer.result !== "unknown") return wait.done(answer);
+        // Another window's answer took the request first and is still being recorded. That one
+        // is the decision, so this one stands only if no other arrives.
+        const late = setTimeout(() => wait.done(answer), ANSWERED_ELSEWHERE_MS);
+        wait.whenDone(() => clearTimeout(late));
       }),
     );
     wait.whenDone(control.onCancel(() => wait.done("cancelled")));

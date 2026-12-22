@@ -1217,6 +1217,8 @@ export interface TervinEvent {
   raw: { kind: string; pointer: string; byte_len: number; redacted: boolean } | null;
   links: Record<string, unknown>[];
   payload: { type: string } & Record<string, unknown>;
+  /** Set by the window when the host could not store it, so this copy is the only one. */
+  unstored?: true;
 }
 
 export interface ThreadInfo {
@@ -4290,8 +4292,25 @@ export const threadQuestionEngaged = (threadId: string, questionId: string) =>
 export const threadInfo = (threadId: string) =>
   invoke<ThreadInfo | null>("thread_info", { threadId });
 
-export const threadEvents = (threadId: string, limit: number) =>
-  invoke<TervinEvent[]>("thread_events", { threadId, limit });
+/** Part of a stored Thread, oldest first, with what was left out of it (spec 037 US9). */
+export interface ThreadPage {
+  events: TervinEvent[];
+  /** Older stored events that are not here, heartbeats aside. */
+  omitted: number;
+  /** Whether some of those are tool calls or file reads, because there were too many. */
+  cut: boolean;
+  /** Stored rows this build could not decode. */
+  unreadable: number;
+  /** The event to ask `before` for what is older, or null where nothing older is left out. */
+  before: string | null;
+}
+
+/**
+ * A Thread's newest `limit` stored events, and of the older ones every kind not in `mayOmit`.
+ * With `before`, the `limit` events just older than that one and nothing left out between them.
+ */
+export const threadEvents = (threadId: string, limit: number, mayOmit: string[] = [], before: string | null = null) =>
+  invoke<ThreadPage>("thread_events", { threadId, limit, mayOmit, before });
 
 export interface PreviewRow {
   id: number;

@@ -1152,6 +1152,14 @@ over IPC: a hole in the model rather than in a default install, and closed eithe
 move, and `a_safe_head_does_not_hide_a_dangerous_tail_from_a_trigger` is the same line arriving
 from the one actor with nobody at the keyboard.
 
+**A built-in git rule reads what git runs, and not only the text of the line.** "Force push", "Hard
+reset" and "Git clean" were regular expressions over the line, so a standing approval of
+`git -C repo reset --hard` answered for the next one. Each still matches its expression, and now
+also whatever the classifier's git reader finds doing the same thing; an allow rule is never widened
+this way. `the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_one` and
+`the_force_push_rule_holds_back_every_spelling_git_reads_as_one` are the claims, and
+`no_git_rule_matches_less_than_its_regex` is the guard on what must not move.
+
 ## Why unsigned was a decision, and what changed
 
 **The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is

@@ -182,6 +182,21 @@ describe("an approval drawn in its pane", () => {
     expect(answer).toHaveBeenCalledWith("req_2", expect.objectContaining({ outcome: "deny" }));
   });
 
+  it("stopping_an_agent_at_its_limit_stops_it_though_another_request_is_answered_meanwhile", async () => {
+    await paneWithAgent();
+    ask(request({ id: "req_2", limit: { task_id: "task_1", used: 120, limit: 100 } }));
+    vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "denied", command: null });
+    let listed!: (list: api.ApprovalRequest[]) => void;
+    vi.spyOn(api, "rulesPending").mockReturnValueOnce(new Promise((done) => (listed = done)));
+    const stop = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    fireEvent.click([...card()!.querySelectorAll("button")].find((b) => b.textContent === "Stop the agent")!);
+    await waitFor(() => expect(useWorkspace.getState().lastApprovalAnswer?.requestId).toBe("req_2"));
+    // Another window's answer to another request, while this one's list read is out.
+    await act(async () => void useWorkspace.getState().noteApprovalAnswered("req_9", "approved", null));
+    await act(async () => listed([]));
+    await waitFor(() => expect(stop).toHaveBeenCalledWith(THREAD));
+  });
+
   it("any_other_request_offers_no_token_limit", async () => {
     await paneWithAgent();
     ask(request());

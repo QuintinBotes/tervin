@@ -1481,6 +1481,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             Err(e) => {
                                 tracing::warn!("could not persist observed event: {e}");
                                 let _ = app.emit("thread://event", event);
+                                tell_unstored(&app, event);
                             }
                             Ok(()) => {
                                 let _ = app.emit("thread://event", event);
@@ -4790,9 +4791,9 @@ fn told_to_other_windows(result: &str) -> bool {
 /// Both rows are queued inside this function rather than by the caller, and that placement
 /// is the point: they are the whole of what makes a decision reviewable afterwards, and a
 /// caller that had to remember to write them is a caller that can forget. It returns once
-/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
-/// not been decided on yet, and an id the engine is not holding is a surface answering
-/// late, not a decision.
+/// they have been attempted. `Unknown` writes nothing on purpose — an id the engine is not
+/// holding is a surface answering late, not a decision. `ReEvaluate` writes the denial of the
+/// original and nothing about the edited text, which nobody has been asked about yet.
 ///
 /// Slice 18.4b added the one thing above the engine call, and its placement is the same
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
@@ -5042,13 +5043,53 @@ pub fn resolve_request(
             });
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
-            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            // The original ends denied, and on record before the edited text is handed to
+            // anyone: the step runner puts it to Tervin Rules as a line of its own, and nothing
+            // of this request answers for it (spec 037 US4.2).
+            let row = AuditRecord {
+                detail: Some(EDITED.to_string()),
+                call_id: call.clone(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            let recorded = state.recorder.start(move |rows| rows.record(row));
+            // The engine refuses an edit to a request an agent is held on, so none is expected
+            // here; if one ever is, it hears the denial rather than waiting on nothing.
+            state.holds.release(
+                &id,
+                crate::state::HeldAnswer::Denied {
+                    reason: EDITED.to_string(),
+                },
+            );
+            let unrecorded = match recorded.wait() {
+                Some(Ok(_)) => None,
+                Some(Err(why)) => Some(why),
+                None => Some("the write did not finish".to_string()),
+            };
             state.blocks.events.approval_answered(
                 request_id,
-                "edited",
+                if unrecorded.is_none() {
+                    "edited"
+                } else {
+                    "denied"
+                },
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
+            if let Some(why) = unrecorded {
+                return serde_json::json!({
+                    "result": "denied",
+                    "command": null,
+                    "origin": null,
+                    "recorded": false,
+                    "notice": crate::recorder::edit_not_recorded(&why),
+                });
+            }
             ("re_evaluate", Some(command.clone()), None)
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None, None),
@@ -5061,6 +5102,10 @@ pub fn resolve_request(
 
     serde_json::json!({ "result": kind, "command": command, "origin": origin })
 }
+
+/// What the audit says of a request the person answered with an edit. It claims no run and no
+/// re-evaluation, because neither has happened when it is written.
+const EDITED: &str = "Original request denied because the user edited the command.";
 
 /// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
 pub const DELIVERED: &str = "delivered";
@@ -5119,7 +5164,7 @@ pub const TOUCH_ID_CONFIRMED: &str = "Confirmed with Touch ID before it was put 
 /// The refusal writes no audit row, and that is not an omission. The audit table holds
 /// decisions, and nothing was decided here: the request is still pending, the action is
 /// still unrun, and the next press of Approve is the same decision arriving for the first
-/// time. `ReEvaluate` and `Unknown` write nothing for the same reason.
+/// time. `Unknown` writes nothing for the same reason.
 ///
 /// The setting is read on every call rather than cached at startup, for the reason
 /// [`HELP_PARSING_KEY`] is: it decides whether a security check runs, so turning it on has
@@ -8072,8 +8117,13 @@ pub(crate) async fn register_launched_thread(
                     .with_thread(thread_id.clone());
                     let _ = app.emit("thread://event", &said);
                     let store = store.clone();
-                    let _ =
-                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                    let app = app.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store
+                            .append_event(&said, None)
+                            .inspect_err(|_| tell_unstored(&app, &said))
+                    })
+                    .await;
                 }
 
                 // Save what the runtime actually said alongside the event. Without
@@ -8085,13 +8135,16 @@ pub(crate) async fn register_launched_thread(
                 let event = event.clone();
                 let board = app_state.work.clone();
                 let planner = thread_id.clone();
+                let app = app.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
                     // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
                     if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
                         tracing::warn!("could not open the plan gate: {}", e.message);
                     }
-                    store.append_event(&event, body.as_deref())
+                    store
+                        .append_event(&event, body.as_deref())
+                        .inspect_err(|_| tell_unstored(&app, &event))
                 })
                 .await;
             }
@@ -8994,18 +9047,34 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
     })
 }
 
+/// Tells the windows that an event they were sent is not in the store, so the copy each holds is
+/// the only one and must not be left out of memory as something that can be read back.
+pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
+    let _ = app.emit(
+        "thread://unstored",
+        serde_json::json!({ "threadId": event.thread_id, "eventId": event.id }),
+    );
+}
+
+/// A Thread's newest events, or with `before` the ones just older than that event (spec 037
+/// US9). `may_omit` is the window's, because only it knows which kinds its views derive from.
 #[tauri::command]
 pub async fn thread_events(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
     limit: usize,
-) -> Result<Vec<tervin_core::TervinEvent>> {
+    may_omit: Vec<String>,
+    before: Option<String>,
+) -> Result<block_engine::ThreadPage> {
     let store = state.store.clone();
     let id = ThreadId::from_external(thread_id);
+    let limit = limit.min(5000);
     blocking(move || {
-        store
-            .thread_events(&id, limit.min(5000))
-            .map_err(CommandError::from)
+        match before {
+            Some(before) => store.thread_page_before(&id, &before, limit),
+            None => store.thread_page(&id, limit, &may_omit),
+        }
+        .map_err(CommandError::from)
     })
     .await
 }

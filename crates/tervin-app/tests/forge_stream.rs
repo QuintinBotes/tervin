@@ -169,7 +169,7 @@ async fn follow_as(
     let draw = move |d: Drawn| {
         let text = match d {
             Drawn::Thread(t) => serde_json::to_string(&t).unwrap(),
-            Drawn::Event(e) => serde_json::to_string(&e).unwrap(),
+            Drawn::Event(e) | Drawn::Unstored(e) => serde_json::to_string(&e).unwrap(),
         };
         sink.lock().unwrap().push(text);
     };
@@ -471,6 +471,55 @@ async fn the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload() {
 }
 
 #[tokio::test]
+async fn a_drawn_event_the_store_refused_is_said_to_be_the_only_copy() {
+    // Spec 037 US9: the window leaves old events out of memory because the store has them, so
+    // it has to be told of one the store does not have.
+    let server = serve(vec![vec![
+        event(1, "agent.message", "observed", "kept"),
+        event(2, "agent.message", "observed", "lost"),
+        done(3),
+    ]]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tervin.sqlite3");
+    let store = Arc::new(block_engine::Store::open(&path).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_lost BEFORE INSERT ON events WHEN NEW.summary LIKE '%lost%'
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+        )
+        .unwrap();
+    let mut thread = Thread::new(scf::identity(), "/", "SCF run");
+    store.upsert_thread(&thread).unwrap();
+    let seen = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+    let sink = seen.clone();
+    let end = tokio::time::timeout(
+        Duration::from_secs(20),
+        scf::follow_with(
+            &store,
+            &server.base,
+            RUN,
+            &|| Ok(TOKEN.to_string()),
+            &mut thread,
+            QUICK,
+            &Arc::new(Notify::new()),
+            &move |d: Drawn| match d {
+                Drawn::Event(e) => sink.lock().unwrap().0.push(e.id),
+                Drawn::Unstored(e) => sink.lock().unwrap().1.push((e.id, e.summary)),
+                Drawn::Thread(_) => {}
+            },
+        ),
+    )
+    .await
+    .expect("the follow ended");
+    assert_eq!(end, End::Ended(ThreadState::Completed));
+    let (drawn, unstored) = seen.lock().unwrap().clone();
+    assert_eq!(unstored.len(), 1, "{unstored:?}");
+    assert!(unstored[0].1.contains("lost"), "{unstored:?}");
+    assert!(drawn.contains(&unstored[0].0), "it was drawn as well");
+}
+
+#[tokio::test]
 async fn a_follow_is_one_ledger_run_by_the_person_with_no_token_in_it() {
     let server = serve(vec![vec![
         event(1, "agent.message", "observed", "one"),
@@ -490,7 +539,7 @@ async fn a_follow_is_one_ledger_run_by_the_person_with_no_token_in_it() {
         Arc::new(move |d: Drawn| {
             let text = match d {
                 Drawn::Thread(t) => serde_json::to_string(&t).unwrap(),
-                Drawn::Event(e) => serde_json::to_string(&e).unwrap(),
+                Drawn::Event(e) | Drawn::Unstored(e) => serde_json::to_string(&e).unwrap(),
             };
             sink.lock().unwrap().push(text);
         }),
