@@ -81,6 +81,7 @@ function detail(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
     task_count: 0,
     requirement_rows: [],
     trace: [],
+    decided: [],
     ...over,
   };
 }
@@ -280,12 +281,14 @@ describe("a spec-kit feature in the list", () => {
     read.mockResolvedValue(detail({
       summary: { ...shown, open_questions: 0 },
       questions: [marker({ resolution: "Twice", decision: { ...answered.decision!, written_to_file: true } })],
+      decided: [{ question: "How often?", source: "speckit-marker", decision: { ...answered.decision!, written_to_file: true }, task_key: null, asked: true }],
     }));
     await press();
     expect(notices.at(-1)).toBe("Saved 1 answer into spec.md.");
     expect(panel.querySelector('[data-testid="feature-save-refusal"]')).toBeNull();
     expect(panel.querySelector('[data-testid="feature-save-answers"]')).toBeNull();
-    expect(panel.textContent).toMatch(/Decided here at \d\d:\d\d: Twice/);
+    expect(panel.querySelector('[data-testid="spec-decided"]')!.textContent).toMatch(/Decided here at .*: Twice/);
+    expect(panel.querySelector('[data-testid^="spec-question-"]'), "drawn once").toBeNull();
   });
 
   it("draws_the_files_own_answer_where_it_is_not_the_one_given_here", async () => {
@@ -668,7 +671,33 @@ describe("the spec files a project holds", () => {
     for (const row of rows()) expect(row.querySelector("input, button")).not.toBeNull();
   });
 
-  it("draws_a_question_decided_here_as_a_persons_decision_and_offers_no_second_answer", async () => {
+  it("draws_every_decision_in_a_section_with_no_control_and_none_where_there_is_none", async () => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({
+      decided: [
+        { question: "Which cache?", source: "tervin-spec", decision: { ...DECIDED, answer: "Redis" }, task_key: null, asked: false },
+        { question: "Disk or RAM?", source: "orbit", task_key: "TERV-7", asked: null,
+          decision: { ...DECIDED, answer: "B", foreign_id: "dec-answer-q-8f50", unblocks: ["AC-2"] } },
+      ],
+    }));
+    const { container } = await mount([summary()]);
+    const open = () => act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await open();
+    const section = container.querySelector('[data-testid="spec-decided"]')!;
+    expect(section.textContent).toContain("decided on work-model");
+    expect(section.textContent).toMatch(/Which cache\?Decided here at .*2026.*: Redis · the file no longer asks it/);
+    expect(section.textContent).toMatch(/: B · recorded by orbit as dec-answer-q-8f50 · on TERV-7 · unblocks AC-2/);
+    expect(section.querySelector("button, input, a")).toBeNull();
+
+    read.mockResolvedValue(detail());
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-revalidate"]')!);
+    });
+    expect(container.querySelector('[data-testid="spec-decided"]')).toBeNull();
+  });
+
+  it("draws_a_question_decided_here_once_and_offers_no_second_answer", async () => {
     // Spec 032: a decided question is never answered twice from its row.
     const decided: api.SpecQuestion = {
       ...asked("specq_1", "Q?"),
@@ -676,10 +705,9 @@ describe("the spec files a project holds", () => {
       resolved_at: "2026-12-18T10:42:00Z",
       decision: { ...DECIDED, answer: "Redis", decided_at: "2026-12-18T10:42:00Z" },
     };
-    const { rows } = await opened([decided]);
-    const row = rows()[0]!;
-    expect(row.textContent).toMatch(/Decided here at \d\d:\d\d: Redis/);
-    expect(row.querySelector("input, button")).toBeNull();
+    const { rows, readAgain } = await opened([asked("specq_1", "Q?")]);
+    await readAgain([decided]);
+    expect(rows(), "it is the Decided section's").toHaveLength(0);
   });
 
   it("draws_one_row_for_each_question_and_keeps_a_draft_with_the_question_it_answers", async () => {

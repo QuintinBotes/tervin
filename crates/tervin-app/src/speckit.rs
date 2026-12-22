@@ -197,7 +197,12 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         &criteria,
         &linked,
     ));
+    let of_tasks: Vec<_> = held
+        .iter()
+        .map(|task| (task.task_id.clone(), task.key.clone()))
+        .collect();
     Ok(SpecDetail {
+        decided: crate::work::decided_rows(board, feature.settled(decided), &of_tasks)?,
         summary: feature.summary(),
         requirements: feature
             .spec
@@ -241,14 +246,11 @@ pub(crate) fn saved(board: &Board, project: &str, feature: &str) -> Result<Vec<D
     let Some(feature) = Feature::open(project, feature) else {
         return Ok(Vec::new());
     };
-    let mut decided = feature.decided(board)?;
-    decided.retain(|decision| {
-        feature.questions().iter().any(|question| {
-            feature.question_ref(question) == decision.question_ref
-                && is_written(question, decision)
-        })
-    });
-    Ok(decided)
+    let settled = feature.settled(feature.decided(board)?);
+    Ok(settled
+        .into_iter()
+        .filter_map(|(decision, asked)| asked.then_some(decision))
+        .collect())
 }
 
 fn unreadable(feature: &Feature) -> CommandError {
@@ -854,6 +856,24 @@ impl Feature {
         board
             .decisions_from(&self.project, DecisionSource::SpeckitMarker)
             .map_err(|e| CommandError::new("board_unreadable", e))
+    }
+
+    /// Those of `decided` its `spec.md` holds, or held until the question was taken out of it, each
+    /// with whether it is still asked. One that is asked and not written there is open.
+    fn settled(&self, decided: Vec<Decision>) -> Vec<(Decision, bool)> {
+        let questions = self.questions();
+        decided
+            .into_iter()
+            .filter_map(|decision| {
+                let of = |q: &&&Question| self.question_ref(q) == decision.question_ref;
+                match questions.iter().find(of) {
+                    Some(question) => is_written(question, &decision).then_some((decision, true)),
+                    None => (decision.written_to_file_at.is_some()
+                        && decision.question_ref.split('#').next() == Some(self.name.as_str()))
+                    .then_some((decision, false)),
+                }
+            })
+            .collect()
     }
 
     /// Replace one of its files, where it still holds `was`, keeping its permissions.

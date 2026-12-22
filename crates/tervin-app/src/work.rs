@@ -704,6 +704,50 @@ pub struct SpecDetail {
     /// One row per requirement with an id: the criterion, Task and test hops that exist
     /// (spec 023 US1), from the same read as `findings`.
     pub trace: Vec<tervin_work::traceability::TraceRow>,
+    /// Every answer on record that this Spec's questions, and its Tasks' runs, were given, in the
+    /// order they were given (spec 032's "Decided on").
+    pub decided: Vec<DecidedRow>,
+}
+
+/// One answer on record, by the question as it was asked.
+#[derive(Debug, Clone, Serialize)]
+pub struct DecidedRow {
+    pub question: String,
+    pub source: DecisionSource,
+    pub decision: DecisionView,
+    /// The Task whose run asked it.
+    pub task_key: Option<String>,
+    /// Whether the file still asks it. `None` for a question that was never in a file.
+    pub asked: Option<bool>,
+}
+
+/// `of_spec`, each with whether the file still asks it, and what each of `tasks` was answered.
+pub(crate) fn decided_rows(
+    board: &Board,
+    of_spec: Vec<(Decision, bool)>,
+    tasks: &[(TaskId, String)],
+) -> Result<Vec<DecidedRow>> {
+    let mut held: Vec<(Decision, Option<String>, Option<bool>)> = of_spec
+        .into_iter()
+        .map(|(decision, asked)| (decision, None, Some(asked)))
+        .collect();
+    for (id, key) in tasks {
+        let given = board
+            .decisions_for_task(id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        held.extend(given.into_iter().map(|d| (d, Some(key.clone()), None)));
+    }
+    held.sort_by_key(|(decision, ..)| decision.created_at);
+    Ok(held
+        .into_iter()
+        .map(|(decision, task_key, asked)| DecidedRow {
+            decision: DecisionView::from(&decision),
+            question: decision.question,
+            source: decision.source,
+            task_key,
+            asked,
+        })
+        .collect())
 }
 
 /// Something validation found, and whether it stands between this Spec and approval.
@@ -4895,7 +4939,21 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     if snapshot.problem.is_none() {
         findings.extend(traced);
     }
+    let of_spec = board
+        .decisions_for_spec(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|decision| {
+            let asked = questions.iter().any(|q| q.id == decision.question_ref);
+            (decision, asked)
+        })
+        .collect();
+    let of_tasks: Vec<_> = tasks
+        .iter()
+        .map(|t| (t.id.clone(), t.key.clone()))
+        .collect();
     Ok(SpecDetail {
+        decided: decided_rows(board, of_spec, &of_tasks)?,
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what
         // was parsed and hashed have to be one document.

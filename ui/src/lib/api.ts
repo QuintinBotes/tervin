@@ -6557,6 +6557,19 @@ export interface SpecDetail {
   requirement_rows: Requirement[];
   /** One row per requirement with an id, each hop drawn only where a link exists. */
   trace: TraceRow[];
+  /** Every answer on record that this Spec's questions and its Tasks' runs were given, oldest first. */
+  decided: DecidedRow[];
+}
+
+/** One answer on record, by the question as it was asked (spec 032). */
+export interface DecidedRow {
+  question: string;
+  source: DecisionSource;
+  decision: DecisionView;
+  /** The Task whose run asked it. */
+  task_key: string | null;
+  /** Whether the file still asks it, or null for a question that was never in a file. */
+  asked: boolean | null;
 }
 
 /** One requirement line, with the id an `R1:` prefix gave it. */
