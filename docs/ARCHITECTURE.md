@@ -795,6 +795,17 @@ finds the same median chunk count on both paths, which makes "the socket is not 
 the pump coalesced" a measurement. The supervisor is OS threads and a blocking `UnixListener` for
 the same reason: an async runtime would have to be threaded through `PtySession`, where the timing
 lives.
+
+The synchronized-output hold is bounded twice. It is measured from the first request, so a program
+that repeats the request cannot restart it, and a held batch is released at a quarter of a daemon
+frame whatever the clock says
+(`a_synchronized_hold_is_measured_from_the_first_request_and_bounded_in_bytes`).
+
+**Input goes out on a thread of the pane's own.** `PtySession::write` queues the bytes and returns, so
+a program that has stopped reading its terminal holds up its own pane and no other on the connection
+(`a_pane_whose_program_is_not_reading_does_not_stop_input_to_another`). The queue is bounded, and a
+write past the bound is refused with the pane and the count rather than dropped
+(`input_to_a_pane_that_stopped_reading_is_refused_past_the_bound_and_says_how_much`).
 **Terminal bytes never become JSON on this socket either.** Control is one JSON object per line, always
 opening `{`; terminal bytes are a binary frame carrying the chunk's own bytes verbatim, with the
 non-byte half of `PtyChunk` omitted when empty. `a_plain_chunk_carries_no_json_at_all` asserts that
@@ -988,6 +999,23 @@ user's history, which is worse than not opening it. It went to 2 when phase 3 ad
 and `runs.spec_hash`, to 3 for the ledger's recorded end, and to 4 when spec 005 added
 `runs.role_id` and `runs.role_name`; the ledger section below says why sealed columns are worth a
 bump when an unseen column usually is not.
+
+**One connection migrates a file at a time.** The app and `tervin mcp` open the same databases, so both
+this store and the board's take SQLite's write lock before they read the version, and read it again
+under that lock. The one that waited finds the work done, or refuses a version that became newer than
+it while it waited (`two_openers_of_a_board_one_version_behind_run_its_step_once`,
+`a_newer_stamp_committed_while_a_workspace_opener_waits_is_refused_and_left_as_it_is`). A wait past the
+five-second busy timeout fails the open with a sentence naming the file, and changes nothing in it
+(`an_opener_that_cannot_get_the_lock_fails_by_name_and_changes_nothing`).
+
+**A long Thread is held whole at its new end only.** The window keeps the newest 5,000 events of a
+Thread, live or read back, and every older one of a kind some view derives a state from: requests,
+answers, plans, tool calls, costs and edits. `Store::thread_page` applies the same rule in one
+transaction, except that it reads at most 15,000 of the older tool calls and file reads and says when
+there were more (`a_long_thread_s_newest_page_is_its_newest_rows_in_insertion_order`,
+`the_cap_never_drops_an_event_a_waiting_state_depends_on`). What is left out is counted, and Show
+earlier events reads it a page at a time into the panel, never through the live reducer. A live run of
+nothing but tool calls is therefore not bounded.
 
 ### A trigger matches where the Block is assembled, not where the bytes arrive
 
@@ -1523,7 +1551,10 @@ is made to refuse it. A file that cannot be read is never read as no defaults: w
 chosen in the launch modal the preview refuses and names the file. It and the container records
 are written by `paths::write_private_within`, which refuses a symbolic link at the file or at a
 directory between the configuration directory and it, where `paths::write_private` keeps a
-dotfile link on purpose. The defaults file sits directly in the configuration directory and is
+dotfile link on purpose.
+Both write a temporary file beside the target, sync it and rename it, so a crash leaves the old
+contents or the new and never an empty file
+(`a_private_file_is_replaced_whole_and_never_emptied_in_place`). The defaults file sits directly in the configuration directory and is
 read by `paths::open_not_following`, which refuses a link at the file's own name and nowhere
 else. The records are read, listed and removed through `paths::CheckedDir`, which holds
 `containers/` open by a descriptor opened without following a link and does each inside it, so a

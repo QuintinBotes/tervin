@@ -1170,6 +1170,14 @@ this way. `the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_
 `the_force_push_rule_holds_back_every_spelling_git_reads_as_one` are the claims, and
 `no_git_rule_matches_less_than_its_regex` is the guard on what must not move.
 
+**A wrapped command is rated as what it runs, or it asks.** A subshell, a group, `!`, process
+substitution, an upper-case program name, git's own global options and an interpreter's inline program
+are read for the command inside
+(`every_wrapped_form_in_the_specification_rates_at_least_as_high_as_its_bare_form`), and shell grammar
+Tervin does not expand is rated High rather than guessed at. **Tervin does not parse another
+language.** A program that perl, PHP or awk builds in a variable before running it is High and not
+Critical, since what it will run is not on the line.
+
 ## Why unsigned was a decision, and what changed
 
 **The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is
