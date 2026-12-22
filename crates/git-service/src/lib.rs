@@ -890,6 +890,9 @@ impl GitService {
         args.extend(REVIEW_DIFF);
         mode.revisions(&mut args)?;
         if let DiffMode::Range { base, candidate } = &mode {
+            // What a merge of the range takes, whatever `diff.submodule` or a committed
+            // `.gitmodules` says to leave out of a diff.
+            args.extend(["--submodule=short", "--ignore-submodules=none"]);
             // Hex says only that it is a name. A tree diffs too, and a name the store
             // lacks is a refusal the caller should read as one, not as no changes.
             for id in [base, candidate] {
@@ -1473,6 +1476,13 @@ impl GitService {
     pub fn delete_branch(&self, root: &Path, name: &str) -> Result<()> {
         self.run(root, &["branch", "-d", name])?;
         Ok(())
+    }
+
+    /// A new branch at `commit`, which nothing is checked out on. Git refuses a name that is
+    /// taken, so this never moves a branch somebody has work on.
+    pub fn create_branch(&self, root: &Path, name: &str, commit: &str) -> Result<()> {
+        let args = ["branch", "--no-track", "--", name, commit];
+        check_write(&args, self.run_write(root, &args)?)
     }
 
     /// Delete even a branch whose commits are not ancestors of HEAD.
@@ -2249,6 +2259,39 @@ mod tests {
                 .unwrap_err();
             assert!(refused.to_string().contains("commit"), "{refused}");
         }
+    }
+
+    /// `.gitmodules` is a committed file, so whoever wrote the candidate could otherwise
+    /// leave its submodule change out of the diff a person merges by.
+    #[test]
+    fn a_range_shows_a_submodule_change_the_repository_asks_git_to_ignore() {
+        let repo = TempRepo::new();
+        let head = || {
+            let out = repo.git_output(&["rev-parse", "HEAD"]);
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let link = |id: &str| {
+            let entry = format!("160000,{},s", id.repeat(40));
+            repo.git_output(&["update-index", "--add", "--cacheinfo", &entry]);
+            repo.git_output(&["commit", "-q", "-m", id]);
+        };
+        repo.commit_file(
+            ".gitmodules",
+            "[submodule \"s\"]\n\tpath = s\n\turl = ./s\n\tignore = all\n",
+            "modules",
+        );
+        repo.git_output(&["config", "diff.submodule", "log"]);
+        link("1");
+        let base = head();
+        link("2");
+        let candidate = head();
+        assert_ne!(base, candidate);
+        let diffs = svc()
+            .diff(repo.path(), DiffMode::Range { base, candidate }, "")
+            .unwrap();
+        let paths: Vec<&str> = diffs.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(paths, ["s"]);
+        assert_eq!(diffs[0].hunks.len(), 1);
     }
 
     #[test]

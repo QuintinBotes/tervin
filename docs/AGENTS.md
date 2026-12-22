@@ -289,6 +289,7 @@ routine that is on will take it. A new routine is saved switched off, and so is 
 - **It is your press, made without you.** Each Task launches as the Launch dialog would open on
   it, with its own Role and the agent as Settings has it, in a new worktree. Every launch can use paid
   tokens. The Ledger files it under the routine, with the git name of whoever saved it.
+  Orbit's report on work you sent back is left out of its prompt, since nobody reads that first.
 - **It answers nothing.** Your rules decide what its agent asks to do, as on any Thread, and what
   they leave to you waits for you. The routine gives no approval and no verdict and merges nothing.
   Only an agent that waits for that answer can be chosen: the ACP agents today. Settings says why
@@ -1231,6 +1232,15 @@ command's bytes, and a shell does not treat them alike (`printf '%s' 'a\rb'` wri
 return), so the next agent is shown a command that differs from the refused one in its line breaks. Any wording in it
 that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
 cannot read it as attribution.
+
+**A report from Orbit** goes into a Task's next launch prompt after you Send back work an Orbit run
+did (#170). It is the report Review last read, field by field and value for value, under
+**Reported by orbit** and labelled "orbit (self-reported)". Its evidence is drawn as "orbit verify"'s
+result, never as something Tervin saw run. A report over the prompt's ceiling is cut from its end,
+and the prompt says how many lines went. The launch modal shows the text before anything is sent,
+and a launch through `tervin ctl launch-task`, which shows nobody its prompt, leaves it out.
+The fixture behind the tests was written from Orbit's types; no recorded run's report has been put
+through it.
 
 What a bundle leaves out, and says it left out:
 
