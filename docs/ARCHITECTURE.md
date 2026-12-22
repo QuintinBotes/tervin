@@ -3424,6 +3424,12 @@ are its to end. The programs and the store named on the sheet are compared again
 review is a Ledger Run, held in a marker with its owner's pid until the row is written, so another
 Tervin on the same database leaves it alone.
 
+`keep` files a whole review's findings on the Task under `review-voice`, and leaves the head, the merge
+base and the count under `review_voice.last.<task>` in the Ledger's key and value rows. `standing` is
+the merge queue's read of them, before the rebase: a `blocking` finding on the approved commit that nobody
+dropped stops the step, and anything else is words on the row. A review sends code and costs
+allowance, so the queue starts none, and having none is said and never drawn as a pass.
+
 An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
 version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.
 

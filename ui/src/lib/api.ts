@@ -7054,6 +7054,10 @@ export interface MergeQueueRow {
   checks: TaskGate[];
   /** What circuit-breaker's session said of the branch in this step, where it did not stop it. */
   breaker: string | null;
+  /** What is on record of a review-voice review of the approved commit, where it did not stop this step. */
+  voice: string | null;
+  /** The letter of the arena lane the person picked. */
+  lane: string | null;
 }
 
 export interface MergeQueue {
@@ -7184,6 +7188,8 @@ export interface VoiceReviewed {
   asShown: boolean | null;
   /** Set when the Ledger has no row for it. */
   ledger: string | null;
+  /** What was kept of it on the Task that held the commits, or why nothing could be. */
+  kept: string | null;
 }
 export const reviewVoicePrepare = (root: string | null, base: string) =>
   invoke<VoiceSheet>("review_voice_prepare", { root, base });

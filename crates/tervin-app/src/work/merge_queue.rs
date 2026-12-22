@@ -27,6 +27,7 @@ use crate::circuit_breaker::{self, Breaker, Reading};
 use crate::commands::{blocking, CommandError, Result};
 use crate::gates::{self, Held, Lock};
 use crate::orbit;
+use crate::review_voice_run;
 use crate::state::AppState;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use git_service::{GitService, RebaseStep, RebaseVerb, SquashMessage};
@@ -48,12 +49,27 @@ const EVENT: &str = "board://merge";
 /// circuit-breaker's `cb`, or why there is none to ask.
 pub type FindBreaker = Arc<dyn Fn() -> std::result::Result<Breaker, String> + Send + Sync>;
 
-/// What circuit-breaker said of the branch a step is merging, where it did not stop it, and when
-/// that step started: an answer is about the tree one step found and is no other step's.
+/// What the tools said of the branch a step is merging, where they did not stop it, and when that
+/// step started: an answer is about the tree one step found and is no other step's.
+#[derive(Clone)]
+struct Said {
+    started: Timestamp,
+    breaker: Option<String>,
+    voice: Option<String>,
+}
+
 /// shortcut: kept in this process, so a restart or another Tervin does not show it; keep it on the
 /// queue's row when somebody needs it after the step.
-static BREAKER_SAID: LazyLock<parking_lot::Mutex<HashMap<TaskId, (Timestamp, String)>>> =
-    LazyLock::new(Default::default);
+static SAID: LazyLock<parking_lot::Mutex<HashMap<TaskId, Said>>> = LazyLock::new(Default::default);
+
+/// Keep one tool's words beside the others of the step that started at `started`.
+fn said(task: &TaskId, started: Timestamp, put: impl FnOnce(&mut Said)) {
+    put(SAID.lock().entry(task.clone()).or_insert(Said {
+        started,
+        breaker: None,
+        voice: None,
+    }));
+}
 
 fn board_error(e: WorkError) -> CommandError {
     CommandError::new("merge_queue", e)
@@ -310,7 +326,7 @@ pub async fn step(
         return Ok(None);
     };
     // An earlier step's answer was about the tree as it was then.
-    BREAKER_SAID.lock().remove(&row.task_id);
+    SAID.lock().remove(&row.task_id);
     (checks.changed)();
     let ledger = checks.recorder.clone();
     let (key, done) = match task {
@@ -331,7 +347,11 @@ pub async fn step(
     };
     if merged {
         // Its row is gone, so this is the last place that can say it.
-        if let Some((_, words)) = BREAKER_SAID.lock().remove(&row.task_id) {
+        let tools = SAID.lock().remove(&row.task_id);
+        if let Some(words) = tools.as_ref().and_then(|tools| tools.voice.as_ref()) {
+            said = format!("{said} review-voice: {words}.");
+        }
+        if let Some(words) = tools.and_then(|tools| tools.breaker) {
             said = format!("{said} circuit-breaker, asked before the rebase: {words}.");
         }
     }
@@ -525,9 +545,7 @@ async fn merge(
                     off_thread(move || consult(&recorder.rows().store, &|| find(), &who, &dir))
                         .await?;
                 if let Some(words) = words {
-                    BREAKER_SAID
-                        .lock()
-                        .insert(task.id.clone(), (started, words));
+                    said(&task.id, started, |said| said.breaker = Some(words));
                     (checks.changed)();
                 }
                 asked = Some(tip);
@@ -538,13 +556,21 @@ async fn merge(
             }
             let (git, board) = (host.git.clone(), host.board.clone());
             let (repo, row, task) = (repo.to_path_buf(), row.clone(), task.clone());
-            let step = step.to_string();
+            let (step, recorder) = (step.to_string(), checks.recorder.clone());
             off_thread(move || {
                 let found = check()?;
                 if asked.is_some_and(|tip| tip != found.tip) {
                     return Err("Its branch moved while circuit-breaker was asked about it, so nothing was merged. Read it in Review and approve it again.".into());
                 }
-                prepare(&git, &board, &step, &repo, &row, &task, found)
+                let store = &recorder.rows().store;
+                let words = review_voice_run::standing(
+                    store, &board, &git, &repo, &task.id, &found.tip, &found.onto,
+                )?;
+                said(&task.id, started, |said| said.voice = Some(words));
+                let tip = found.tip.clone();
+                let ready = prepare(&git, &board, &step, &repo, &row, &task, found)?;
+                review_voice_run::replayed(store, &task.id, &tip, &ready.tip);
+                Ok(ready)
             })
             .await?
         }
@@ -1046,6 +1072,11 @@ pub struct QueueRow {
     pub checks: Vec<TaskGate>,
     /// What circuit-breaker's session said of the branch in this step, where it did not stop it.
     pub breaker: Option<String>,
+    /// What is on record of review-voice's review of the approved commit, where it did not stop
+    /// this step. The queue never starts one.
+    pub voice: Option<String>,
+    /// The letter of the arena lane a person picked, where the work came from an arena.
+    pub lane: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1106,12 +1137,20 @@ pub fn list_queue(board: &Board, git: &GitService, root: &Path) -> Result<QueueV
                     })
                     .collect(),
             };
+            let tools = SAID
+                .lock()
+                .get(&row.task_id)
+                .filter(|said| row.started_at == Some(said.started))
+                .cloned();
+            let lane = board
+                .arena(&row.task_id)
+                .map_err(board_error)?
+                .and_then(|arena| arena.picked)
+                .map(|letter| letter.to_uppercase());
             Ok(QueueRow {
-                breaker: BREAKER_SAID
-                    .lock()
-                    .get(&row.task_id)
-                    .filter(|(at, _)| row.started_at == Some(*at))
-                    .map(|(_, words)| words.clone()),
+                voice: tools.as_ref().and_then(|tools| tools.voice.clone()),
+                breaker: tools.and_then(|tools| tools.breaker),
+                lane,
                 task_id: row.task_id,
                 key: task.key,
                 title: task.title,

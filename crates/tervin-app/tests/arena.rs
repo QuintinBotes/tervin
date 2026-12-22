@@ -687,6 +687,20 @@ async fn approve_merges_the_picked_lane_alone_after_the_others_stopped_and_befor
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_picked_lane_that_waits_in_the_merge_queue_is_named_there() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.in_review().await;
+    let picked = f.pick(&task, "b").await.unwrap();
+    std::fs::write(f.root().join("other"), "other\n").unwrap();
+    git(&f.root(), &["add", "other"]);
+    git(&f.root(), &["commit", "-m", "main moved"]);
+    let waits = f.decide(&picked, Verdict::Approve, None).await.unwrap();
+    assert_eq!(waits.status, TaskStatus::InReview);
+    let queue = work::merge_queue::list_queue(&f.board, &f.git, &f.root()).unwrap();
+    assert_eq!(queue.rows[0].lane.as_deref(), Some("B"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_losing_lanes_uncommitted_work_survives_the_verdict_and_the_archive() {
     let Some(f) = Fixture::new() else { return };
     let task = f.in_review().await;

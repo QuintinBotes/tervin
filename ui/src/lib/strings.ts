@@ -3195,6 +3195,8 @@ export const STRINGS = {
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
   "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
+  "mergeQueue.voice": "review-voice: {words}.",
+  "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
   "mergeQueue.approved":
     "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",

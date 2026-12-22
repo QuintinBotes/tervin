@@ -33,11 +33,14 @@ use std::time::{Duration, Instant};
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use tauri::Emitter;
 use tervin_core::binaries::{self, Located};
 use tervin_core::{RunId, TaskId, Timestamp};
+use tervin_work::findings::{read_findings, FindingsRead};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::review_voice::{self, Bundle, Ended, Identity, Output};
+use crate::reviewers::{self, KeepOn};
 use crate::state::{AppState, ThreadWorktree};
 
 /// A review runs up to eight agents in turn and upstream measured most under twenty minutes.
@@ -529,6 +532,8 @@ pub struct Reviewed {
     pub as_shown: Option<bool>,
     /// Set when the Ledger has no row for it.
     pub ledger: Option<String>,
+    /// What was kept of it on the Task that held the commits, or why nothing could be.
+    pub kept: Option<String>,
 }
 
 /// Run a prepared review to its end, its stop or its bound, and record it.
@@ -614,6 +619,7 @@ pub fn review(
         output,
         as_shown,
         ledger,
+        kept: None,
     })
 }
 
@@ -695,6 +701,192 @@ pub fn reconcile(store: &block_engine::Store) {
             Err(e) => tracing::warn!("a review Tervin missed the end of was not recorded: {e}"),
         }
     }
+}
+
+// ------------------------------------------------------------------ what is kept on the Task
+
+/// What a review's findings are filed under on a Task.
+pub const REVIEWER: &str = "review-voice";
+
+/// review-voice's own word for a finding that should stop a merge.
+const BLOCKING: &str = "blocking";
+
+/// Where the last whole review of a Task's commits is found, for the merge queue.
+const LAST_PREFIX: &str = "review_voice.last.";
+
+/// Where the merge queue leaves which approved commit its own rebase replayed.
+const REPLAYED_PREFIX: &str = "review_voice.replayed.";
+
+/// A review that ended with a whole report of the commit and the diff its sheet named.
+#[derive(Serialize, Deserialize)]
+struct Last {
+    head: String,
+    merge_base: String,
+    raised: usize,
+}
+
+/// Keep what a whole review found on the Task that held the commits, each finding a candidate, and
+/// answer with what to say of it. `None` for a review that was not whole: nothing is kept of it
+/// and an earlier one stands.
+pub fn keep(
+    board: &tervin_work::Store,
+    store: &block_engine::Store,
+    task: &TaskId,
+    sheet: &Sheet,
+    done: &Reviewed,
+) -> Option<String> {
+    let whole = answered(&done.output).ok()?;
+    let read = read_findings(whole.as_bytes());
+    let FindingsRead::Findings {
+        reviewer,
+        head,
+        findings,
+        not_drawn,
+    } = &read
+    else {
+        return None;
+    };
+    if done.as_shown != Some(true) || head.as_ref() != Some(&sheet.head) {
+        return None;
+    }
+    let raised = findings.len() + not_drawn;
+    let run = reviewer.run_id.as_deref().unwrap_or(&sheet.id);
+    let on = KeepOn {
+        task_id: task.clone(),
+        // The window has a mark of its own diff only, and this review read another.
+        diff_mark: String::new(),
+    };
+    let last = Last {
+        head: sheet.head.clone(),
+        merge_base: sheet.merge_base.clone(),
+        raised,
+    };
+    let kept = reviewers::keep(
+        board,
+        &on,
+        &sheet.diff,
+        run,
+        REVIEWER,
+        &read,
+        tervin_core::now(),
+    )
+    .map_err(|e| e.message)
+    .and_then(|kept| {
+        let last = serde_json::to_string(&last).map_err(|e| e.to_string())?;
+        store
+            .kv_set(&format!("{LAST_PREFIX}{task}"), &last)
+            .map_err(|e| e.to_string())?;
+        Ok(kept.len())
+    });
+    Some(match kept {
+        Ok(0) => "The merge queue will name this review of the commit.".into(),
+        Ok(1) => "The finding is kept on the Task, a candidate under From reviewers.".into(),
+        Ok(n) if n < raised => format!(
+            "The first {n} of {raised} findings are kept on the Task, each a candidate under From reviewers."
+        ),
+        Ok(n) => format!("The {n} findings are kept on the Task, each a candidate under From reviewers."),
+        Err(e) => format!("This review could not be kept on the Task: {e}"),
+    })
+}
+
+/// The approved commit, and the commit a step of the merge queue made of it on a newer target.
+#[derive(Serialize, Deserialize)]
+struct Replayed {
+    approved: String,
+    tip: String,
+}
+
+/// The commit a person approved, where the queue's own rebase has since made `tip` of it.
+fn approved_as(store: &block_engine::Store, task: &TaskId, tip: &str) -> Option<String> {
+    let kept = store.kv_get(&format!("{REPLAYED_PREFIX}{task}")).ok()??;
+    let replayed: Replayed = serde_json::from_str(&kept).ok()?;
+    (replayed.tip == tip).then_some(replayed.approved)
+}
+
+/// Keep which approved commit `to` was made of, so a review of it is still found by a later step.
+pub(crate) fn replayed(store: &block_engine::Store, task: &TaskId, from: &str, to: &str) {
+    if from == to {
+        return;
+    }
+    let approved = approved_as(store, task, from).unwrap_or_else(|| from.to_string());
+    let kept = serde_json::json!({ "approved": approved, "tip": to }).to_string();
+    // Unwritten, the next step says it has no review of that commit, which is never a pass.
+    if let Err(e) = store.kv_set(&format!("{REPLAYED_PREFIX}{task}"), &kept) {
+        tracing::warn!("could not keep which commit was approved: {e}");
+    }
+}
+
+/// What is on record of review-voice about the commit `tip` a merge is approved at, before it is
+/// put on `onto`. An `Err` is a blocking finding of it that nobody dropped, which stops the merge.
+///
+/// It starts no review: one sends code to Claude and is billed, so only a press on its sheet does.
+/// Having none is said and is never a pass.
+pub(crate) fn standing(
+    store: &block_engine::Store,
+    board: &tervin_work::Store,
+    git: &git_service::GitService,
+    repo: &Path,
+    task: &TaskId,
+    tip: &str,
+    onto: &str,
+) -> Result<String, String> {
+    let short = |sha: &str| sha.chars().take(8).collect::<String>();
+    let findings = board
+        .findings(task)
+        .map_err(|e| format!("The findings kept on it could not be read: {e}"))?;
+    let approved = approved_as(store, task, tip).unwrap_or_else(|| tip.to_string());
+    let of_tip = |f: &&tervin_work::KeptFinding| {
+        let head = f.head.as_deref();
+        f.reviewer == REVIEWER && (head == Some(tip) || head == Some(approved.as_str()))
+    };
+    if let Some(found) = findings
+        .iter()
+        .filter(of_tip)
+        .find(|f| f.finding.severity.as_deref() == Some(BLOCKING))
+    {
+        return Err(format!(
+            "review-voice has a blocking finding on the approved work, read at {}, at {}:{}. Have it fixed and approve the new commit, or drop the finding under From reviewers and press Merge next.",
+            short(found.head.as_deref().unwrap_or(tip)), found.finding.path, found.finding.line
+        ));
+    }
+    let last = match store.kv_get(&format!("{LAST_PREFIX}{task}")) {
+        Ok(None) => None,
+        Ok(Some(json)) => match serde_json::from_str::<Last>(&json) {
+            Ok(last) => Some(last),
+            Err(e) => return Ok(format!("not read: {e}")),
+        },
+        Err(e) => return Ok(format!("not read: {e}")),
+    };
+    let none = format!(
+        "no whole review of the approved commit {} is on record, and the queue starts none",
+        short(&approved)
+    );
+    let Some(last) = last else {
+        return Ok(none);
+    };
+    if last.head != tip && last.head != approved {
+        return Ok(format!("{none}; the last was of {}", short(&last.head)));
+    }
+    let raised = match last.raised {
+        0 => "raised no finding".to_string(),
+        1 => "raised 1 finding, not a blocking one that stands".to_string(),
+        n => format!("raised {n} findings, none a blocking one that stands"),
+    };
+    // The person names what a review is against, which can be a commit of the branch's own.
+    let part = match git.merge_base(repo, onto, &last.head) {
+        Ok(from) if git.contains(repo, &from, &last.merge_base) => String::new(),
+        _ => format!(", of only the commits after {}", short(&last.merge_base)),
+    };
+    let read = short(&last.head);
+    Ok(match last.head == approved {
+        true => {
+            format!("its review of the approved commit {read}{part}, before the rebase, {raised}")
+        }
+        false => format!(
+            "its review of {read}{part}, which the queue made of the approved commit {}, {raised}",
+            short(&approved)
+        ),
+    })
 }
 
 // ------------------------------------------------------------------ IPC
@@ -813,6 +1005,7 @@ pub async fn review_voice_prepare(
 #[tauri::command]
 pub async fn review_voice_run(
     state: tauri::State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     id: String,
 ) -> CommandResult<Reviewed> {
     let (open, worktrees) = (state.project_root(), state.thread_worktrees());
@@ -846,7 +1039,15 @@ pub async fn review_voice_run(
             .ok()
             .flatten()
             .map(|held| held.task_id);
-        review(prepared, &store, task, &stop, REVIEW_BOUND).map_err(refused)
+        let sheet = prepared.sheet.clone();
+        let mut reviewed =
+            review(prepared, &store, task.clone(), &stop, REVIEW_BOUND).map_err(refused)?;
+        reviewed.kept = task.and_then(|task| keep(&board, &store, &task, &sheet, &reviewed));
+        if reviewed.kept.is_some() {
+            // What tells Review to read the kept findings again.
+            let _ = app.emit("partner://changed", ());
+        }
+        Ok(reviewed)
     })
     .await
 }
