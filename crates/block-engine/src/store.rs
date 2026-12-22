@@ -2533,6 +2533,16 @@ impl Store {
         Ok(decision.flatten().as_deref().and_then(gate_recorded_as))
     }
 
+    /// Whether the ledger says an agent ran this Block, rather than a person in its session.
+    pub fn an_agent_ran(&self, block: &BlockId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE block_id = ?1 AND actor_kind = 'agent')",
+            params![block.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The most recent runs, newest first.
     pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
         let conn = self.conn.lock();

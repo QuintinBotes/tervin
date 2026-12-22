@@ -468,7 +468,8 @@ circuit-breaker's refusal, and its audit row's actor and authority say so. Every
 two seconds passing, `cb` not on PATH, a `cb` that is another program) is refused in Tervin's own name,
 because circuit-breaker decided nothing. With no session file at or above the call's directory, or the
 one the Thread was started in, no process starts. The second directory is there because an agent can
-`cd` out of the project, and must not leave its session behind. A host's own names for a shell or a file
+`cd` out of the project, and must not leave its session behind; it is known from before the agent starts
+(`AppState::started_in`). A host's own names for a shell or a file
 write are turned into `Bash` and `Edit` from the `ActionKind` the arbiter picked, because `cb` lets a
 name it has not heard of through. `cb` is asked when the call arrives, so a call held for a person is
 answered under the phase it was asked in. It holds only what reaches the arbiter: `codex exec` never

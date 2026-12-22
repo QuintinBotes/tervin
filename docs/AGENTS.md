@@ -198,7 +198,8 @@ before its own rules, for every agent that asks Tervin.
   the app-server asks only about what its sandbox would block.
 - **What you can see and do.** A running Agent's row starts with the phase, with `observed` where the
   agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
-  `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session.
+  `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
+  with nothing uncommitted has no diff to choose, so its session is offered there by name.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code

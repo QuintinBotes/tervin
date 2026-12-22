@@ -74,6 +74,8 @@
 //!   exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
 //!   lists as unmerged there, and of the last one HEAD holds, so neither reaches a file
 //!   outside it.
+//! - [`circuit_breaker_session`] and [`circuit_breaker_verb`]: their `root` is one of those
+//!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
@@ -2794,13 +2796,40 @@ pub async fn proofmesh_reach(
     .await
 }
 
-/// The directory of one checkout Review holds; `None` is the open project's own.
-fn breaker_root(app: &AppState, root: Option<&str>) -> Result<PathBuf> {
+/// The directory the agents of one checkout Review holds were started in; `None` is the open
+/// project's own. `project` is the one the window drew: another window can open another before
+/// this is read, and a person's End must not close that one's session.
+fn breaker_root(app: &AppState, project: &str, root: Option<&str>) -> Result<PathBuf> {
+    let open = app.project_root();
+    if open != Path::new(project) {
+        return Err(CommandError::new(
+            "project_changed",
+            "Another project was opened after this was drawn, so nothing was asked of \
+             circuit-breaker.",
+        ));
+    }
     if root.is_none() {
-        return Ok(app.project_root());
+        return Ok(open);
     }
     let seen = crate::review_git::Seen::of(app);
-    Ok(crate::review_git::checkout(&app.git, &app.work, &app.project_root(), &seen, root)?.path)
+    let path = crate::review_git::checkout(&app.git, &app.work, &open, &seen, root)?.path;
+    let worktrees = app.worktrees.read();
+    let started = worktrees.values().find(|w| w.path == path);
+    Ok(started.map_or(path, |w| w.cwd.clone()))
+}
+
+/// A person's verb, with a quit held off until its Ledger row is written, for as long as the
+/// recorder holds one. A `cb` still running after that leaves none.
+pub fn tell_breaker(
+    app: &AppState,
+    project: &str,
+    root: Option<&str>,
+    verb: &crate::circuit_breaker::Verb,
+    find: &dyn Fn() -> std::result::Result<crate::circuit_breaker::Breaker, String>,
+) -> Result<String> {
+    let dir = breaker_root(app, project, root)?;
+    let _promised = app.recorder.promise();
+    Ok(crate::circuit_breaker::tell(&dir, verb, &app.store, find)?)
 }
 
 /// Which `cb` Tervin asks, or why it has none to ask (spec 022 FR-008).
@@ -2819,12 +2848,13 @@ pub async fn circuit_breaker_found() -> Result<crate::circuit_breaker::Found> {
 #[tauri::command]
 pub async fn circuit_breaker_session(
     state: State<'_, Arc<AppState>>,
+    project: String,
     root: Option<String>,
     message: Option<String>,
 ) -> Result<crate::circuit_breaker::Reading> {
     let app = Arc::clone(&state);
     blocking(move || {
-        let dir = breaker_root(&app, root.as_deref())?;
+        let dir = breaker_root(&app, &project, root.as_deref())?;
         let find = crate::circuit_breaker::Breaker::find;
         Ok(crate::circuit_breaker::read(
             &dir,
@@ -2844,11 +2874,12 @@ pub async fn circuit_breaker_phases(
 ) -> Result<Vec<crate::circuit_breaker::Phase>> {
     let app = Arc::clone(&state);
     blocking(move || {
+        // Where each was started, as the arbiter looks, and not its checkout's root.
         let threads: Vec<_> = app
-            .thread_locations()
-            .into_iter()
-            .filter(|at| at.running)
-            .map(|at| (at.thread_id, at.dir))
+            .threads
+            .read()
+            .iter()
+            .map(|(id, runtime)| (id.to_string(), runtime.placement.cwd().to_path_buf()))
             .collect();
         let find = crate::circuit_breaker::Breaker::find;
         Ok(crate::circuit_breaker::phases(&threads, &find))
@@ -2862,6 +2893,7 @@ pub async fn circuit_breaker_phases(
 pub async fn circuit_breaker_verb(
     window: tauri::Window,
     state: State<'_, Arc<AppState>>,
+    project: String,
     root: Option<String>,
     verb: String,
     hypothesis: Option<String>,
@@ -2875,11 +2907,8 @@ pub async fn circuit_breaker_verb(
     let app = Arc::clone(&state);
     blocking(move || {
         let verb = crate::circuit_breaker::Verb::parse(&verb, hypothesis.as_deref())?;
-        let dir = breaker_root(&app, root.as_deref())?;
         let find = crate::circuit_breaker::Breaker::find;
-        Ok(crate::circuit_breaker::tell(
-            &dir, &verb, &app.store, &find,
-        )?)
+        tell_breaker(&app, &project, root.as_deref(), &verb, &find)
     })
     .await
 }
@@ -7336,6 +7365,8 @@ pub async fn start_thread_agent(
             .write()
             .insert(thread_id.clone(), worktree.clone());
     }
+    let starts = placement.cwd().to_path_buf();
+    state.starting.write().insert(thread_id.clone(), starts);
     // Asked again, because cutting a worktree takes a while.
     let launched = match match_acts(
         state,
@@ -7352,6 +7383,7 @@ pub async fn start_thread_agent(
     let launched = match launched {
         Ok(launched) => launched,
         Err(e) => {
+            state.starting.write().remove(&thread_id);
             state.placing.write().remove(&thread_id);
             // A worktree for a Thread that never started is an empty checkout nobody
             // will ever look at. It is clean by construction, so this is the one
@@ -7505,6 +7537,7 @@ pub(crate) async fn register_launched_thread(
             placement: placement.clone(),
         },
     );
+    state.starting.write().remove(&thread_id);
 
     let persistence_problem = {
         let store = state.store.clone();
@@ -7828,7 +7861,10 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     if let Some(worktree) = placement.worktree() {
         state.placing.write().insert(id.clone(), worktree.clone());
     }
+    let starts = placement.cwd().to_path_buf();
+    state.starting.write().insert(id.clone(), starts);
     let refused = |e: CommandError| {
+        state.starting.write().remove(id);
         state.placing.write().remove(id);
         if held {
             state.release_hold(id);

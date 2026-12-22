@@ -249,16 +249,17 @@ fn check_stop_is_the_exit_and_the_words_and_takes_the_last_message_where_there_i
     );
 }
 
-/// What an agent's `command` left behind in `root`, `ago` seconds before now.
-fn ran(store: &Store, root: &Path, command: &str, exit: i32, ago: i64, thread: bool) -> String {
+/// What `command` left behind in `dir`, `ago` seconds before now: its Block, and the Ledger's row
+/// for who ran it, where there is one.
+fn ran(store: &Store, dir: &Path, command: &str, exit: i32, ago: i64, by: Option<Actor>) -> String {
     let mut block = Block::new(
         PaneId::new(),
         SessionId::new(),
         command,
-        root.display().to_string(),
+        dir.display().to_string(),
         "local",
     );
-    block.thread_id = thread.then(ThreadId::new);
+    block.thread_id = Some(ThreadId::new());
     block.started_at = tervin_core::now() - jiff::SignedDuration::from_secs(ago);
     block.exit_code = Some(exit);
     block.status = if exit == 0 {
@@ -267,7 +268,17 @@ fn ran(store: &Store, root: &Path, command: &str, exit: i32, ago: i64, thread: b
         BlockStatus::Failed
     };
     store.upsert_block(&block).unwrap();
+    if let Some(actor) = by {
+        let run = tervin_app::ledger::block_run(&block, block.started_at, actor, Gate::Observed);
+        store.append_run(&run).unwrap();
+    }
     block.id.to_string()
+}
+
+fn agent() -> Option<Actor> {
+    Some(Actor::Agent {
+        runtime_id: "codex".into(),
+    })
 }
 
 /// The session file with an experiment and a gate as `cb` at `97f63ab` writes them, 10 seconds
@@ -304,20 +315,27 @@ fn a_record_is_the_agents_word_unless_a_block_with_its_command_and_exit_sits_in_
     let find = || Breaker::at(&cb);
     let (_at, store) = store();
     let (_other, elsewhere) = repository();
+    let nested = root.join("copies/task-a");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join(".git"), "gitdir: elsewhere\n").unwrap();
+    let test = "cargo test -p a";
     // Each of these is one thing away from the record.
-    ran(&store, &root, "cargo test -p a", 1, 30, true);
-    ran(&store, &root, "cargo test -p ab", 0, 30, true);
-    ran(&store, &root, "cargo test -p a", 0, 90, true);
-    ran(&store, &root, "cargo test -p a", 0, 5, true);
-    ran(&store, &root, "cargo test -p a", 0, 30, false);
-    ran(&store, &elsewhere, "cargo test -p a", 0, 30, true);
-    ran(&store, &root, "cargo bench", 0, 30, true);
+    ran(&store, &root, test, 1, 30, agent());
+    ran(&store, &root, "cargo test -p ab", 0, 30, agent());
+    ran(&store, &root, test, 0, 90, agent());
+    ran(&store, &root, test, 0, 5, agent());
+    ran(&store, &elsewhere, test, 0, 30, agent());
+    ran(&store, &nested, test, 0, 30, agent());
+    // A person can run a line in the agent's session, and some Blocks nobody is named for.
+    ran(&store, &root, test, 0, 30, Some(Actor::Human));
+    ran(&store, &root, test, 0, 30, None);
+    ran(&store, &root, "cargo bench", 0, 30, agent());
     let session = open(read(&root, None, &store, &find));
     assert!(session.gates_seen.is_empty(), "{:?}", session.gates_seen);
     assert!(session.experiments_seen.is_empty());
 
-    let gate = ran(&store, &root, "cargo test -p a", 0, 30, true);
-    let experiment = ran(&store, &root, "cargo bench", 1, 30, true);
+    let gate = ran(&store, &root, test, 0, 30, agent());
+    let experiment = ran(&store, &root, "cargo bench", 1, 30, agent());
     let session = open(read(&root, None, &store, &find));
     assert_eq!(session.gates_seen.get("unit"), Some(&gate));
     assert_eq!(session.experiments_seen.get("E1"), Some(&experiment));

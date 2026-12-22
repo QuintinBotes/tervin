@@ -1207,6 +1207,9 @@ pub struct AppState {
     /// while answering `session/new`, before [`Self::worktrees`] holds it (#625). Confinement
     /// never reads it, so it grants nothing.
     pub placing: RwLock<HashMap<ThreadId, ThreadWorktree>>,
+    /// Where a Thread still being launched starts, one with no worktree included, so what it asks
+    /// first is held to the circuit-breaker session it starts in (spec 022).
+    pub starting: RwLock<HashMap<ThreadId, PathBuf>>,
     /// The files the file panel currently has open, and what is known about each.
     ///
     /// Deliberately narrow, and the narrowness is the decision: see
@@ -1596,6 +1599,7 @@ impl AppState {
             handoff_snapshots,
             worktrees: RwLock::new(HashMap::new()),
             placing: RwLock::new(HashMap::new()),
+            starting: RwLock::default(),
             open_files: crate::open_files::OpenFiles::new(),
             spill_dir,
             project_root: Mutex::new(project_root),
@@ -1694,11 +1698,7 @@ impl AppState {
             }),
             publish_guard: Arc::new(crate::publish_guard::Guard::locate),
             breaker: Arc::new(crate::circuit_breaker::Breaker::find),
-            started_in: Arc::new(move |thread_id| {
-                let state = for_start.upgrade()?;
-                let threads = state.threads.read();
-                Some(threads.get(thread_id)?.placement.cwd().to_path_buf())
-            }),
+            started_in: Arc::new(move |thread_id| for_start.upgrade()?.started_in(thread_id)),
         });
         let tasks = Arc::new(crate::gates::Completion {
             board: Arc::clone(&state.work),
@@ -2008,6 +2008,24 @@ impl AppState {
         // Whoever stands here meets the project's own rules, opened in the window or not (#620).
         crate::project_rules::meet(self, &ground);
         ground
+    }
+
+    /// The directory a Thread was started in, from before its agent can ask anything.
+    ///
+    /// In this order, and each lock let go before the next: a launch leaves `starting` and
+    /// `placing` only once a later one here holds the Thread.
+    pub fn started_in(&self, thread_id: &ThreadId) -> Option<PathBuf> {
+        if let Some(dir) = self.starting.read().get(thread_id) {
+            return Some(dir.clone());
+        }
+        if let Some(worktree) = self.placing.read().get(thread_id) {
+            return Some(worktree.cwd.clone());
+        }
+        if let Some(worktree) = self.worktrees.read().get(thread_id) {
+            return Some(worktree.cwd.clone());
+        }
+        let threads = self.threads.read();
+        Some(threads.get(thread_id)?.placement.cwd().to_path_buf())
     }
 
     /// [`Self::ground_for`] for a line with no Thread named, such as one `tervin ctl` submits:
@@ -4270,32 +4288,30 @@ const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it
      stopped anything.";
 
 impl TervinArbiter {
-    /// circuit-breaker's refusal of the call `args` describe, or Tervin's where a session is open
-    /// and could not be asked. `left` is what remains of the caller's hold.
+    /// circuit-breaker's refusal of a call put to it as `asks`, or Tervin's where a session is
+    /// open and could not be asked. `left` is what remains of the caller's hold.
     async fn ask_breaker(
         &self,
         thread_id: &ThreadId,
         cwd: &str,
-        args: Vec<String>,
+        asks: Vec<Vec<String>>,
         left: Option<Duration>,
     ) -> Option<crate::publish_guard::Refusal> {
-        use crate::circuit_breaker::{consult, session_file, Answer, CHECK_BOUND, NAME};
+        use crate::circuit_breaker::{consult, Answer, CHECK_BOUND, NAME};
         let mut dirs = vec![PathBuf::from(cwd)];
         dirs.extend((self.started_in)(thread_id));
-        // The ordinary case, and it costs a few `stat`s: no session, no process, no thread.
-        dirs.iter().find_map(|dir| session_file(dir))?;
-        // `run_bounded` may wait its limit twice, and both come out of the hold.
-        let most = left.map_or(2 * CHECK_BOUND, |left| left.min(2 * CHECK_BOUND));
+        // One bound over all of it, the look for a session too: a share that stopped answering
+        // must not hold the call past its hook.
+        let most = left.map_or(CHECK_BOUND, |left| left.min(CHECK_BOUND));
         let find = Arc::clone(&self.breaker);
-        let asked =
-            tokio::task::spawn_blocking(move || consult(&dirs, &args, most / 2, &|| find()));
+        let asked = tokio::task::spawn_blocking(move || consult(&dirs, &asks, most, &|| find()));
         let answer = match tokio::time::timeout(most, asked).await {
             Ok(Ok(answer)) => answer?,
-            _ => Answer::Failed(
-                "a session is open here and Tervin could not ask it in the time this call can be \
-                 held, so this is refused. A person can close the session with `cb end`."
-                    .to_string(),
-            ),
+            _ => Answer::Failed(format!(
+                "Tervin could not learn within {} ms whether a session holds this call, so it is \
+                 refused. A person can close a session with `cb end`.",
+                most.as_millis()
+            )),
         };
         let (why, authority) = match answer {
             Answer::Permitted => return None,
@@ -4613,7 +4629,7 @@ impl TervinArbiter {
         // Spec 022 FR-001: before a person is asked, so nobody approves what circuit-breaker
         // refuses. Its permit approves nothing.
         let stopped = if refused_by_role.is_none() {
-            let args = crate::circuit_breaker::check_args(
+            let asks = crate::circuit_breaker::asks(
                 runtime_id,
                 kind,
                 tool_name,
@@ -4625,7 +4641,7 @@ impl TervinArbiter {
                     .as_deref(),
             );
             let left = wait.map(|w| w.saturating_sub(asked.elapsed()));
-            self.ask_breaker(thread_id, cwd, args, left).await
+            self.ask_breaker(thread_id, cwd, asks, left).await
         } else {
             None
         };
@@ -6575,6 +6591,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_persons_verb_is_refused_in_powershell_too_and_in_a_phase_that_permits_edits() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        let file = repo.join(".claude/circuit-breaker/state.json");
+        let mut session: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        session["state"] = "PATCH".into();
+        session["hypotheses"] = serde_json::json!([{ "id": "H1", "status": "confirmed" }]);
+        session["activeFix"] = serde_json::json!({ "hypothesis": "H1" });
+        std::fs::write(&file, session.to_string()).unwrap();
+        // So a refusal below is of the verb, and not of any change.
+        let edit = crate::circuit_breaker::asks(
+            "claude-code",
+            ActionKind::FileWrite,
+            "Edit",
+            "",
+            Some(&repo.join("a.txt")),
+        );
+        let cwd = repo.display().to_string();
+        let refused = arbiter
+            .ask_breaker(&ThreadId::new(), &cwd, edit, None)
+            .await;
+        assert!(refused.is_none(), "an edit is permitted here");
+        for line in ["cb end", "cb interrupt", "cb acknowledge H1"] {
+            let input = serde_json::json!({ "command": line });
+            let asked = claude_asks(&arbiter, &repo, "PowerShell", input).await;
+            let reason = denied_because(asked);
+            assert!(reason.starts_with("circuit-breaker: "), "{line}: {reason}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_acp_agents_write_to_the_session_waits_for_a_person_whatever_a_rule_allows() {
+        let (arbiter, _dir) = arbiter();
+        arbiter.rules.add_rule(rules_engine::PolicyRule::new(
+            "writes",
+            rules_engine::Pattern::Regex {
+                pattern: ".*".into(),
+            },
+            rules_engine::Effect::Allow,
+        ));
+        let thread = ThreadId::new();
+        for (path, held) in [("/tmp/x/a.json", 0), (SESSION_FILE, 1)] {
+            let input = serde_json::json!({ "path": path, "bytes": 2 });
+            let _ = arbiter
+                .decide(ask(&thread, "fs/write_text_file", &input))
+                .await;
+            assert_eq!(arbiter.rules.pending_count(), held, "{path}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_foreign_state_version_denies_naming_the_file() {
         let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
             return;
@@ -6613,6 +6682,8 @@ mod tests {
         assert!(matches!(read, ArbiterDecision::Allow), "{read:?}");
     }
 
+    const SESSION_FILE: &str = "/tmp/x/.claude/circuit-breaker/state.json";
+
     /// An open session, as far as Tervin looks: it checks that the file is there and no more.
     fn session_in(dir: &Path) {
         std::fs::create_dir_all(dir.join(".claude/circuit-breaker")).unwrap();
@@ -6646,18 +6717,27 @@ mod tests {
         std::fs::create_dir_all(tool.join("bin")).unwrap();
         std::fs::write(tool.join("package.json"), r#"{"name":"circuit-breaker"}"#).unwrap();
         let cb = tool.join("bin/cb");
-        std::fs::write(&cb, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        std::fs::set_permissions(&cb, std::fs::Permissions::from_mode(0o755)).unwrap();
-        arbiter.breaker = Arc::new(move || crate::circuit_breaker::Breaker::at(&cb));
-        let started = std::time::Instant::now();
-        let input = serde_json::json!({ "command": "ls -la" });
-        let reason = denied_because(claude_asks(&arbiter, dir.path(), "Bash", input).await);
-        assert!(reason.contains("did not answer within"), "{reason}");
-        assert!(
-            started.elapsed() < Duration::from_secs(4),
-            "{:?}",
-            started.elapsed()
-        );
+        for (script, found_after) in [
+            ("#!/bin/sh\nexec sleep 30\n", Duration::ZERO),
+            // A permit that comes after the bound, though neither half took all of it.
+            (
+                "#!/bin/sh\nsleep 1.4\nexit 0\n",
+                Duration::from_millis(1400),
+            ),
+        ] {
+            std::fs::write(&cb, script).unwrap();
+            std::fs::set_permissions(&cb, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let cb = cb.clone();
+            arbiter.breaker = Arc::new(move || {
+                std::thread::sleep(found_after);
+                crate::circuit_breaker::Breaker::at(&cb)
+            });
+            let started = std::time::Instant::now();
+            let input = serde_json::json!({ "command": "ls -la" });
+            let reason = denied_because(claude_asks(&arbiter, dir.path(), "Bash", input).await);
+            assert!(reason.contains("within 2000 ms"), "{reason}");
+            assert!(started.elapsed() < Duration::from_millis(3500));
+        }
     }
 
     #[tokio::test]

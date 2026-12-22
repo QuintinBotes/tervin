@@ -341,7 +341,7 @@ fn append_block_run(
 }
 
 /// The Run a finished Block is recorded as.
-fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
+pub fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
     Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is

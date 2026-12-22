@@ -38,15 +38,15 @@ export function ReviewSurface() {
   return <Changes />;
 }
 
-function Breaker({ root, session }: { root: string; session: ReturnType<typeof useBreakerSession> }) {
-  return <BreakerSection breaker={useBreaker(root, session)} />;
+function Breaker({ session }: { session: ReturnType<typeof useBreakerSession> }) {
+  return <BreakerSection breaker={useBreaker(session)} />;
 }
 
 function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
   const reach = useReach(review.root);
-  const breaker = useBreakerSession(review.root);
+  const breaker = useBreakerSession(review.root, review.loadedAt);
   const map = useReviewMap(review.paths, overlap.paths);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
@@ -67,7 +67,7 @@ function Changes() {
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); breaker.again(); map.again(); }}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>
@@ -77,7 +77,7 @@ function Changes() {
           <VerdictBar verdict={review.verdict} status={map.status}
             // Only of the chosen Task's own checkout, which choosing it puts on screen.
             breaker={(review.verdict.chosen?.task.worktree ?? "") === review.root ? breaker.note : null} />
-          <Breaker key={breaker.here} root={review.root} session={breaker} />
+          <Breaker key={breaker.here} session={breaker} />
           <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
           <ConflictsSection conflicts={conflicts} />

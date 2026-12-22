@@ -821,8 +821,9 @@ fn file_of(ctx: &ActionContext) -> File {
 /// may write there can rewrite the session that holds it, so no rule or grant answers for a
 /// person (spec 022 FR-007). Compared without case, as macOS opens it, and with `..` taken out
 /// of the text; a link elsewhere that leads there is not followed, for [`file_of`]'s reason.
-fn is_breaker_record(kind: ActionKind, ctx: &ActionContext) -> bool {
-    if !matches!(kind, ActionKind::FileWrite | ActionKind::FileDelete) {
+fn is_breaker_record(ctx: &ActionContext) -> bool {
+    // Not the kind: an ACP agent's `fs/write_text_file` arrives as a tool call (review round 1).
+    if ctx.terms.reads {
         return false;
     }
     let Some(Some(path)) = file_of(ctx) else {
@@ -1213,7 +1214,7 @@ impl RulesEngine {
         }
         // One answer each time: a standing yes would be the level, or the limit, switched off.
         let at_limit = ctx.terms.limit.as_ref();
-        let record = is_breaker_record(kind, ctx);
+        let record = is_breaker_record(ctx);
         let human_once = human_once || changes || at_limit.is_some() || record;
 
         // 2. A rule that always asks overrides both grants and classification.

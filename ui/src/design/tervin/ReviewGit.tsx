@@ -109,6 +109,12 @@ export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBrea
     <Section title="Circuit breaker">
       {breaker.problem && <Problem>{breaker.problem}</Problem>}
       {breaker.done && <p role="status" className="m-0">{breaker.done}</p>}
+      {breaker.place && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{breaker.place.text}</span>
+          <Button variant="outline" size="sm" onClick={breaker.place.back.onPress}>{breaker.place.back.label}</Button>
+        </div>
+      )}
       {breaker.absent && <p className="m-0 text-muted-foreground">{breaker.absent}</p>}
       {breaker.header && <p className="m-0" data-testid="review-breaker-header">{breaker.header}</p>}
       {breaker.stale && <p className="m-0 font-medium">{breaker.stale}</p>}
@@ -131,6 +137,9 @@ export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBrea
           {breaker.actions.map((press) => <Asks key={press.label} press={press} busy={busy} />)}
         </div>
       )}
+      {breaker.elsewhere.map((go, at) => (
+        <Button key={at} variant="outline" size="sm" className="self-start" onClick={go.onPress}>{go.label}</Button>
+      ))}
     </Section>
   );
 }

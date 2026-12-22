@@ -2715,9 +2715,9 @@ export interface BreakerStatus {
     gates?: Record<string, { result: string; evidence?: string | null; by?: string }> } | null;
 }
 
-/** `root` null is the project; `message` is what the Thread there said last. */
-export const circuitBreakerSession = (root: string | null, message: string | null) =>
-  invoke<BreakerReading>("circuit_breaker_session", { root, message });
+/** `project` is the one drawn, refused if another is open; `root` null is that project; `message` is what the Thread there said last. */
+export const circuitBreakerSession = (project: string, root: string | null, message: string | null) =>
+  invoke<BreakerReading>("circuit_breaker_session", { project, root, message });
 
 /** Mirrors `circuit_breaker::Phase`; a null `state` is a session that could not be read. */
 export interface BreakerPhase {
@@ -2730,8 +2730,8 @@ export interface BreakerPhase {
 export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
 
 /** What only a person may tell the session. Answers with what `cb` said. */
-export const circuitBreakerVerb = (root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
-  invoke<string>("circuit_breaker_verb", { root, verb, hypothesis });
+export const circuitBreakerVerb = (project: string, root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
+  invoke<string>("circuit_breaker_verb", { project, root, verb, hypothesis });
 
 /**
  * Which map an Unknot answer was read from, and by which Unknot (spec 021). Mirrors

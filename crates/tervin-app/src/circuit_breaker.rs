@@ -28,7 +28,7 @@ pub const NAME: &str = "circuit-breaker";
 
 /// How long one `cb check` may take. It answered in 60 ms on 2026-12-22 and does no git work;
 /// two seconds is a loaded machine starting `node`, and leaves a Claude Code hook that holds for
-/// 3.5 s some time for the rules after it.
+/// 3.5 s some time for the rules after it. Looking for the session and for `cb` counts too.
 pub const CHECK_BOUND: Duration = Duration::from_secs(2);
 
 /// Far past any reason `cb` prints; more is not an answer.
@@ -353,10 +353,11 @@ fn seen(
         blocks
             .into_iter()
             .find(|b| {
-                b.thread_id.is_some()
-                    && b.command.trim() == command
-                    && Path::new(&b.cwd).starts_with(root)
+                b.command.trim() == command
                     && b.exit_code.is_some_and(ended)
+                    && in_checkout(Path::new(&b.cwd), root)
+                    // A person can run a line in the agent's session too.
+                    && store.an_agent_ran(&b.id).unwrap_or(false)
             })
             .map(|b| b.id.to_string())
     };
@@ -398,6 +399,16 @@ fn seen(
         }
     }
     (experiments, gates)
+}
+
+/// Whether `dir` is in the checkout at `root` and in none nested below it.
+fn in_checkout(dir: &Path, root: &Path) -> bool {
+    dir.is_dir()
+        && dir.starts_with(root)
+        && dir
+            .ancestors()
+            .take_while(|dir| *dir != root)
+            .all(|dir| !dir.join(".git").exists())
 }
 
 /// The phase of the session a Thread works in.
@@ -584,14 +595,14 @@ pub fn session_file(dir: &Path) -> Option<PathBuf> {
         .find(|file| file.try_exists().unwrap_or(true))
 }
 
-/// Ask about one call in every session `dirs` stand in, the strictest answer first found.
+/// Ask about one call, put as each of `asks`, in every session `dirs` stand in, the strictest answer first found.
 /// `None` where there is no session, and then nothing was run.
 ///
 /// Two directories because an agent can `cd` out of the project its Thread was started in, and
 /// that must not leave the project's session behind.
 pub fn consult(
     dirs: &[PathBuf],
-    args: &[String],
+    asks: &[Vec<String>],
     limit: Duration,
     find: &dyn Fn() -> Result<Breaker, String>,
 ) -> Option<Answer> {
@@ -616,13 +627,38 @@ pub fn consult(
         Err(why) => return Some(failed(first, &why)),
     };
     for (dir, file) in &sessions {
-        match breaker.check(dir, args, limit / sessions.len() as u32) {
-            Answer::Permitted => {}
-            Answer::Failed(why) => return Some(failed(file, &why)),
-            refused => return Some(refused),
+        for args in asks {
+            match breaker.check(dir, args, limit) {
+                Answer::Permitted => {}
+                Answer::Failed(why) => return Some(failed(file, &why)),
+                refused => return Some(refused),
+            }
         }
     }
     Some(Answer::Permitted)
+}
+
+/// Every way a call is put to `cb`, which has to permit them all ([`check_args`]).
+pub fn asks(
+    runtime_id: &str,
+    kind: ActionKind,
+    tool_name: &str,
+    command: &str,
+    path: Option<&Path>,
+) -> Vec<Vec<String>> {
+    let mut asks = vec![check_args(runtime_id, kind, tool_name, command, path)];
+    // As a change, because no `cb` can say what its line does, and as a line, because every `cb`
+    // knows the verbs that are a person's (review round 1).
+    if tool_name == "PowerShell" && kind != ActionKind::Command {
+        asks.push(check_args(
+            runtime_id,
+            ActionKind::Command,
+            tool_name,
+            command,
+            path,
+        ));
+    }
+    asks
 }
 
 /// `cb check`'s arguments for a call, from the [`ActionKind`] the arbiter picked and the host's
