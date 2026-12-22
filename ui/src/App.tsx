@@ -2151,6 +2151,12 @@ export function TabStrip({
   // element's tabs for their boxes — see `lib/reorder.ts` for why that is not
   // `elementFromPoint`.
   const stripRef = useRef<HTMLDivElement | null>(null);
+  // A row of tabs wider than the band scrolls, and a tab opened by a chord is off its end.
+  // Optional, because jsdom has no `scrollIntoView`.
+  useEffect(() => {
+    const selected = stripRef.current?.querySelector('[role="tab"][aria-selected="true"]');
+    selected?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [s.activeTabId, s.tabs.length]);
   // Whether the press that is ending was a drag. A `click` still fires after one, and
   // acting on it would select whichever tab the pointer was released over rather than
   // the one that was pressed. Cleared on the next press, not in the click handler

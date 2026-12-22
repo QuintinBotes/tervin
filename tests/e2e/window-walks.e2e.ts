@@ -159,4 +159,20 @@ describe("what the window draws, measured", () => {
       { timeout: 5_000, timeoutMsg: "the pane's grid is below the pane" },
     );
   });
+
+  it("more_tabs_than_fit_scroll_and_do_not_run_over_the_controls_beside_them", async () => {
+    await setCssWidth(1000, HEIGHT);
+    for (let n = 0; n < 14; n++) await press("t", "KeyT");
+    await settle();
+    const read = await browser.execute(() => {
+      const strip = document.querySelector('[data-testid="pane-tab-strip"]')!;
+      const box = strip.getBoundingClientRect();
+      const tab = strip.querySelector('[role="tab"][aria-selected="true"]')!.getBoundingClientRect();
+      const wider = strip.scrollWidth > strip.clientWidth;
+      return { wider, clips: getComputedStyle(strip).overflowX, past: Math.max(tab.right - box.right, box.left - tab.left) };
+    });
+    expect(read.wider).toBe(true);
+    expect(read.clips).toBe("auto");
+    expect(read.past).toBeLessThanOrEqual(0.5);
+  });
 });
