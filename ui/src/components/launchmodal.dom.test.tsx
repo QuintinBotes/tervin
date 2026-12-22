@@ -837,6 +837,23 @@ it("a_purpose_changed_on_an_open_modal_drops_the_preview_and_reads_one_for_the_n
   expect(read).toHaveBeenLastCalledWith({taskId:"task-a",purpose:"grill"});
 });
 
+it("a_handoff_launch_shows_the_whole_bundle_before_consent", async () => {
+  const packet = `Continue the parser.\n${"A line of the packet.\n".repeat(400)}## Left out\nNothing.`;
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ prompt: packet, purpose_note: "Handoff: from Coder's Thread." }));
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise(() => {}));
+  render(<LaunchModal taskId="task-a" purpose="handoff" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  await flush();
+  expect(read).toHaveBeenLastCalledWith({ taskId: "task-a", purpose: "handoff" });
+  const dialog = screen.getByRole("dialog");
+  expect([...dialog.querySelectorAll("pre")].map((el) => el.textContent)).toEqual([packet]);
+  expect(dialog.textContent).toContain("Handoff: from Coder's Thread.");
+  // It starts from a branch of this machine's own, so nothing says a remote is fetched.
+  expect(dialog.textContent).not.toContain("fetches the configured remote");
+  expect(launch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Launch agent" })); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", purpose: "handoff", previewId: "preview-1" });
+});
+
 const arenaPreview = (count: number, over: Partial<api.ArenaPreview> = {}): api.ArenaPreview => ({
   preview_id: "arena-1", max_lanes: 4, prompt: "One prompt for every lane.", launch_unmet: null,
   lanes: Array.from({ length: count }, (_, i) => {

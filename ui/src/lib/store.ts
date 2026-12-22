@@ -107,6 +107,7 @@ import { appendLogLine, type LogLine } from "./logfeed";
 // cycle at runtime. `import type` is erased before the bundler sees it, and the two
 // shapes below are the vocabulary the two modules have to agree on.
 import type { ApprovalAnswer, StepRun } from "./steprunner";
+import type { NewTaskFrom } from "./blocktask";
 import type { OptionAsMeta } from "./optionmeta";
 // Values, and that is safe where the line above is not: `runrecord` imports nothing at
 // runtime, so this is a leaf rather than the other half of a cycle.
@@ -2243,6 +2244,10 @@ interface WorkspaceState {
    * the Specs view, which then reads this once its list has answered and clears it.
    */
   wantedSpec: string | null;
+  /** What New task opens filled with, or null: a Block's (spec 012 US5). Taken once it opens. */
+  newTaskFrom: NewTaskFrom | null;
+  /** The Block each trigger's notice is about, by the notice's sentence. */
+  noticeBlocks: Record<string, string>;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
   /** The Run a commit's line asked the Runs view to open, until that view has selected it. */
@@ -3427,6 +3432,9 @@ interface WorkspaceActions {
   showSpec: (specId: string) => void;
   /** Said by the Specs view once it has selected the Spec a card asked for. */
   specShown: () => void;
+  /** Show the Board with New task open and filled in. Files nothing. */
+  showNewTask: (from: NewTaskFrom) => void;
+  newTaskShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
   /** Show the Runs view on one Run. */
@@ -4718,7 +4726,7 @@ interface WorkspaceActions {
    * In place rather than appended because a row that jumped to the bottom every time it
    * changed would walk past whatever is under it while a build scrolls.
    */
-  replaceNotice: (previous: string | null, next: string) => void;
+  replaceNotice: (previous: string | null, next: string, blockId?: string | null) => void;
 }
 
 const APPEARANCE_KEY = "appearance";
@@ -5695,6 +5703,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   agentsPanelForceClosed: false,
   boardView: "tasks",
   wantedSpec: null,
+  newTaskFrom: null,
+  noticeBlocks: {},
   historyView: "commands",
   wantedRun: null,
   reviewView: "changes",
@@ -5896,6 +5906,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   specShown: () => set({ wantedSpec: null }),
+
+  showNewTask: (newTaskFrom) => {
+    get().showBoard("tasks");
+    set({ newTaskFrom });
+  },
+
+  newTaskShown: () => set({ newTaskFrom: null }),
 
   showHistory: (historyView) => {
     get().setSurface("history");
@@ -9666,14 +9683,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         : {},
     ),
 
-  replaceNotice: (previous, next) =>
+  replaceNotice: (previous, next, blockId) =>
     set((s) => {
       const at = previous === null ? -1 : s.notices.indexOf(previous);
-      if (at === -1) return s.notices.includes(next) ? {} : { notices: [...s.notices, next] };
-      if (s.notices[at] === next) return {};
       const notices = [...s.notices];
-      notices[at] = next;
-      return { notices };
+      if (at !== -1) notices[at] = next;
+      else if (!notices.includes(next)) notices.push(next);
+      // Only the sentences still drawn keep their Block, so the map is as short as the rail.
+      const noticeBlocks = Object.fromEntries(
+        Object.entries(s.noticeBlocks).filter(([text]) => text !== next && notices.includes(text)),
+      );
+      if (blockId) noticeBlocks[next] = blockId;
+      return { notices, noticeBlocks };
     }),
 
   dismissNotice: (index) =>

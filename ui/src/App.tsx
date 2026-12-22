@@ -301,7 +301,8 @@ const triggerThreadPorts: TriggerThreadPorts = {
  * `reportTriggerMatch`, which is where the counting and the window live.
  */
 const triggerNoticePorts: TriggerNoticePorts = {
-  show: (previous, next) => useWorkspace.getState().replaceNotice(previous, next),
+  show: (previous, next, blockId) =>
+    useWorkspace.getState().replaceNotice(previous, next, blockId),
   now: () => Date.now(),
 };
 

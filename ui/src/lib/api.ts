@@ -7720,6 +7720,16 @@ export interface TaskCard {
   spec_slug?: string | null;
   /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */
   arena?: Arena | null;
+  /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
+  handoff?: HandoffReady | null;
+}
+
+/** A handoff a person may launch, and what was recorded that makes it due. */
+export interface HandoffReady {
+  to_role: string;
+  because:
+    | { kind: "tests_passed"; block_id: string; passed: number; at: string }
+    | { kind: "thread_completed"; at: string };
 }
 
 /** Mirrors `tervin_work::Arena`: the agents one Task was given to at once, and the one pick. */
@@ -8346,8 +8356,11 @@ export interface LaunchDraft {
   previewId?: string;
   /** The person turned on Proofmesh's row (#339). Off unless they did. */
   proofmesh?: boolean;
-  /** What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread. */
-  purpose?: "work" | "grill";
+  /**
+   * What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread; a
+   * handoff moves the Task from the Thread that holds it to a new one (spec 012 US4).
+   */
+  purpose?: "work" | "grill" | "handoff";
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */

@@ -338,7 +338,10 @@ impl Reaper {
             }
             None => kept.push("The repository could not be found; the worktree is kept.".into()),
         }
-        if let Err(e) = self.board.release_task_launch(&task, &thread, record.port) {
+        if let Err(e) =
+            self.board
+                .release_task_launch(&task, &thread, record.port, record.handed_from.as_ref())
+        {
             kept.push(format!("Launch claim could not be released: {e}"));
         }
         (!kept.is_empty()).then(|| kept.join(" "))

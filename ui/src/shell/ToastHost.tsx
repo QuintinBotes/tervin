@@ -31,7 +31,9 @@
 import { useEffect, useState } from "react";
 import { Toast } from "../design/tervin/Toast";
 import { ClipboardRequestRow } from "../App";
+import { makeTaskFromBlock } from "../lib/blocktask";
 import { dwellFor } from "../lib/dwell";
+import { t } from "../lib/strings";
 import { useWorkspace } from "../lib/store";
 
 export function ToastHost() {
@@ -103,11 +105,14 @@ export function ToastHost() {
  * "Copied." to a two-line account of why a path was refused, and one number cannot be right
  * for both.
  *
- * Dismiss is the toast's one action. It is a verb, it is the control that says the user has
+ * Dismiss is the toast's one action, and a trigger's notice has Make a Task beside it (spec
+ * 012 US5), acting on the Block the line was printed in. Dismiss is a verb, it is the control that says the user has
  * read this, and it is the only route that records that.
  */
 function NoticeToast({ notice, index }: { notice: string; index: number }) {
   const [reading, setReading] = useState(false);
+  const blockId = useWorkspace((s) => s.noticeBlocks[notice]);
+  const dismiss = () => useWorkspace.getState().dismissNotice(index);
 
   useEffect(() => {
     if (reading) return;
@@ -151,11 +156,12 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
         tone="info"
         text={notice}
         wrap
-        action={{
-          label: "Dismiss",
-          testId: "notice-dismiss",
-          onSelect: () => useWorkspace.getState().dismissNotice(index),
-        }}
+        action={
+          blockId === undefined
+            ? { label: "Dismiss", testId: "notice-dismiss", onSelect: dismiss }
+            : { label: t("maketask.notice"), onSelect: () => void makeTaskFromBlock(blockId) }
+        }
+        onDismiss={blockId === undefined ? undefined : dismiss}
         onHold={() => setReading(true)}
         onRelease={() => setReading(false)}
       />

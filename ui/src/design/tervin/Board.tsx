@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { MapHeader } from "./UnknotMap";
 import { RowMenu } from "./RowMenu";
 import { beginBoardDrag, type BoardDragTarget } from "@/lib/boarddrag";
+import { t } from "@/lib/strings";
 import type {
   BoardCardView,
   BoardColumnView,
@@ -196,6 +197,14 @@ function BoardCard({
           >
             {card.waitsOn}
           </span>
+        )}
+        {card.handoff && (
+          <div className="flex flex-col items-start gap-1" data-testid="board-card-handoff">
+            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{card.handoff.line}</span>
+            <Button variant="outline" size="sm" onClick={card.handoff.launch}>
+              {t("board.handoff.launch")}
+            </Button>
+          </div>
         )}
         {card.issue && (
           <span className="text-xs text-muted-foreground" data-testid="board-card-issue">

@@ -7094,6 +7094,7 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     // Through the snapshots, so a packet prepared from this Thread goes with it.
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
+        state.launches.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -7114,6 +7115,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let _verdict = lock.verdicts.lock().await;
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
+        state.launches.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -8141,6 +8143,7 @@ pub(crate) async fn register_launched_thread(
                             crate::agent_blocks::apply(&store, &watch, &app, update)
                         {
                             crate::checkpoints::after_block(&host, &app, &block, restores);
+                            tell_the_card(&host, &app, &thread);
                         }
                     })
                     .await;
@@ -8249,15 +8252,25 @@ pub(crate) async fn register_launched_thread(
                 let board = app_state.work.clone();
                 let planner = thread_id.clone();
                 let app = app.clone();
+                let host = app_state.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
                     // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
                     if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
                         tracing::warn!("could not open the plan gate: {}", e.message);
                     }
-                    store
+                    let kept = store
                         .append_event(&event, body.as_deref())
-                        .inspect_err(|_| tell_unstored(&app, &event))
+                        .inspect_err(|_| tell_unstored(&app, &event));
+                    if matches!(
+                        event.payload,
+                        tervin_core::EventPayload::ThreadCompleted { .. }
+                            | tervin_core::EventPayload::ThreadFailed { .. }
+                            | tervin_core::EventPayload::UserPrompted { .. }
+                    ) {
+                        tell_the_card(&host, &app, &planner);
+                    }
+                    kept
                 })
                 .await;
             }
@@ -9173,6 +9186,15 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
     })
 }
 
+/// Say that what a Task's card proposes from may have changed, once it is written: the card is read
+/// from the record, and `thread://event` goes out before there is one.
+fn tell_the_card(state: &AppState, app: &tauri::AppHandle, thread: &ThreadId) {
+    let on_a_task = (state.threads.read().get(thread)).is_some_and(|t| t.task_hold.is_some());
+    if on_a_task {
+        let _ = app.emit("board://handoff", ());
+    }
+}
+
 /// Tells the windows that an event they were sent is not in the store, so the copy each holds is
 /// the only one and must not be left out of memory as something that can be read back.
 pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
@@ -9244,44 +9266,16 @@ pub async fn thread_handoff(
 /// handing over its oldest part.
 const HANDOFF_EVENT_LIMIT: usize = 50_000;
 
-/// Build a packet from a Thread and keep it as a snapshot, the body of `thread_handoff`.
-///
-/// Everything from the read of the Thread to the insert of its snapshot happens while holding
-/// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
-/// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
-/// another Tervin on this database does not know this one forgot a Thread, and its agent can
-/// still append events for it, which prove nothing about the record the person asked to delete.
-///
-/// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
-/// packet that called the agent "claude-code" would name it as nothing calls itself.
-pub fn prepare_handoff(
+/// A Thread's packet as text, marked as built at `built_at`. Called with the snapshots held: see
+/// [`prepare_handoff`].
+fn build_packet(
     store: &block_engine::Store,
-    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
-    id: &ThreadId,
-    names: &std::collections::HashMap<String, String>,
-) -> Result<HandoffResponse> {
-    prepare_handoff_with(store, snapshots, id, names, None, &[])
-}
-
-/// [`prepare_handoff`] with the person's ask of the next agent, in place of the one Tervin
-/// proposes, and lines they typed for `## Left out`.
-pub fn prepare_handoff_with(
-    store: &block_engine::Store,
-    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
     id: &ThreadId,
     names: &std::collections::HashMap<String, String>,
     ask_of_next: Option<&str>,
     left_out: &[String],
-) -> Result<HandoffResponse> {
-    if ask_of_next.is_some_and(|ask| {
-        ask.trim().is_empty() || ask.chars().count() > agent_runtime::handoff::MAX_ASK
-    }) {
-        return Err(CommandError::new(
-            "packet_blank_ask",
-            "Write one instruction for the next agent.",
-        ));
-    }
-    let mut held = snapshots.guard();
+    built_at: tervin_core::Timestamp,
+) -> Result<(agent_runtime::ContextBundle, String)> {
     let no_record = || {
         CommandError::new(
             "no_events",
@@ -9345,13 +9339,158 @@ pub fn prepare_handoff_with(
         ));
     }
 
-    let built_at = tervin_core::now();
     bundle.packet = Some(agent_runtime::handoff::PacketMark {
         from_thread: id.clone(),
         built_at,
     });
     bundle.fit();
     let prompt = bundle.to_prompt();
+    Ok((bundle, prompt))
+}
+
+/// A packet a Task's handoff launch was previewed with (spec 012 US4). Kept with the retained
+/// preview rather than among the snapshots, whose eight places a form's previews would fill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskPacket {
+    pub from: ThreadId,
+    pub text: String,
+    pub built_at: tervin_core::Timestamp,
+}
+
+/// The packet of `from` for a Task's handoff. `earlier` is given back where the Thread's record
+/// still says the same: the time is in the text, and a preview read again must not change under
+/// the person reading it.
+pub fn task_packet(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    from: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+    earlier: Option<TaskPacket>,
+) -> Result<TaskPacket> {
+    let _held = snapshots.guard();
+    let build = |at| build_packet(store, from, names, None, &[], at).map(|(_, text)| text);
+    if let Some(earlier) = earlier.filter(|e| &e.from == from) {
+        if build(earlier.built_at)? == earlier.text {
+            return Ok(earlier);
+        }
+    }
+    let built_at = tervin_core::now();
+    Ok(TaskPacket {
+        from: from.clone(),
+        text: build(built_at)?,
+        built_at,
+    })
+}
+
+/// Send the prompt of a Task's handoff to the Thread just started for it: `text` is the whole of
+/// what the person read, `packet` where it came from. The receipt and the Run are
+/// [`deliver_handoff`]'s. A failure says what became of the new Thread, which holds the Task.
+pub async fn send_task_handoff(
+    state: &Arc<AppState>,
+    packet: &TaskPacket,
+    text: String,
+    to_thread: &ThreadId,
+    emit: impl Fn(&tervin_core::TervinEvent),
+) -> Result<HandoffSent> {
+    let unsent = |cause: &str| {
+        CommandError::new(
+            "handoff_not_sent",
+            format!(
+                "A new Thread holds this Task now, but nothing was sent to its agent: {cause}. \
+                 Give it its task from that Thread, or stop it."
+            ),
+        )
+    };
+    let snapshot =
+        crate::handoff_snapshots::Snapshot::new(packet.from.clone(), text.clone(), packet.built_at)
+            .map_err(|e| unsent(&format!("the system gave Tervin no random id ({e})")))?;
+    let id = snapshot.id.clone();
+    {
+        let mut held = state.handoff_snapshots.guard();
+        if !state.store.thread_exists(&packet.from)? {
+            return Err(unsent("the Thread it was built from was forgotten"));
+        }
+        held.insert(snapshot);
+    }
+    let Some(taken) = state.handoff_snapshots.take(&id) else {
+        return Err(unsent("the Thread it was built from was forgotten"));
+    };
+    let (session, identity) = state
+        .threads
+        .read()
+        .get(to_thread)
+        .map(|t| (t.session.clone(), t.identity.clone()))
+        .ok_or_else(|| unsent("the new Thread was stopped first"))?;
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        state.thread_worktree(to_thread).map(|w| w.path),
+        to_thread.as_str().to_string(),
+        text.clone(),
+    )
+    .await;
+    if let Some(said) = said {
+        crate::checkpoints::refused(&said);
+    }
+    let delivered = deliver_handoff(&state.store, taken, &session, to_thread, identity, text)
+        .await
+        .map_err(|e| {
+            tracing::warn!("a Task's handoff was not delivered: {}", e.message);
+            if e.code == "handoff_possibly_sent" {
+                return CommandError::new(
+                    &e.code,
+                    "A new Thread holds this Task now, but the send to its agent failed partway, \
+                     so Tervin cannot say whether it received the handoff. Read its Thread \
+                     before you send anything more, or stop it.",
+                );
+            }
+            unsent("the agent did not take it")
+        })?;
+    if let Some(receipt) = &delivered.receipt {
+        emit(receipt);
+    }
+    Ok(delivered.sent)
+}
+
+/// Build a packet from a Thread and keep it as a snapshot, the body of `thread_handoff`.
+///
+/// Everything from the read of the Thread to the insert of its snapshot happens while holding
+/// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
+/// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
+/// another Tervin on this database does not know this one forgot a Thread, and its agent can
+/// still append events for it, which prove nothing about the record the person asked to delete.
+///
+/// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
+/// packet that called the agent "claude-code" would name it as nothing calls itself.
+pub fn prepare_handoff(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+) -> Result<HandoffResponse> {
+    prepare_handoff_with(store, snapshots, id, names, None, &[])
+}
+
+/// [`prepare_handoff`] with the person's ask of the next agent, in place of the one Tervin
+/// proposes, and lines they typed for `## Left out`.
+pub fn prepare_handoff_with(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+    ask_of_next: Option<&str>,
+    left_out: &[String],
+) -> Result<HandoffResponse> {
+    if ask_of_next.is_some_and(|ask| {
+        ask.trim().is_empty() || ask.chars().count() > agent_runtime::handoff::MAX_ASK
+    }) {
+        return Err(CommandError::new(
+            "packet_blank_ask",
+            "Write one instruction for the next agent.",
+        ));
+    }
+    let mut held = snapshots.guard();
+    let built_at = tervin_core::now();
+    let (bundle, prompt) = build_packet(store, id, names, ask_of_next, left_out, built_at)?;
     let snapshot = crate::handoff_snapshots::Snapshot::new(id.clone(), prompt.clone(), built_at)
         .map_err(|e| {
             CommandError::new(
@@ -9597,6 +9736,17 @@ where
     .await;
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
+    }
+    // The checkpoint can take a while, and the person can forget the source Thread meanwhile. A
+    // forget takes the same lock, so it lands before this reading or after the send.
+    let _ordered = state.verdicts.lock().await;
+    if taken.forgotten() {
+        let mut e = not_sent("its Thread was forgotten first", taken.put_back());
+        if launched {
+            e.message
+                .push_str(" A new Thread was started for it, and nothing was sent to it.");
+        }
+        return Err(e);
     }
     // Before the send, not after: a Task's old check results are not about the new work
     // (#702), and a send that fails or may have gone must not leave them standing, nor may a
@@ -9982,10 +10132,12 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
         }
         // A held session keeps its record however quiet it has been: the window draws and
         // ends it from its row (#355).
-        state
+        let pruned = state
             .handoff_snapshots
             .prune(&state.store, days, &state.threads)
-            .map_err(CommandError::from)
+            .map_err(CommandError::from);
+        state.launches.forget_packets(&state.store);
+        pruned
     })
     .await
 }

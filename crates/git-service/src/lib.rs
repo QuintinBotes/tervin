@@ -1278,6 +1278,20 @@ impl GitService {
             .collect())
     }
 
+    /// The submodules checked out in `root`, by path. [`Self::status`] never looks inside one, so
+    /// a caller that must know a checkout holds nothing uncommitted asks each for its own.
+    pub fn submodules(&self, root: &Path) -> Result<Vec<PathBuf>> {
+        use std::os::unix::ffi::OsStrExt;
+        let raw = self.run_bytes(root, &["ls-files", "--stage", "-z"], &[root])?;
+        Ok(raw
+            .split(|b| *b == 0)
+            .filter(|entry| entry.starts_with(b"160000 "))
+            .filter_map(|entry| entry.splitn(2, |b| *b == b'\t').nth(1))
+            .map(|path| root.join(std::ffi::OsStr::from_bytes(path)))
+            .filter(|path| path.join(".git").exists())
+            .collect())
+    }
+
     pub fn worktrees(&self, root: &Path) -> Result<Vec<Worktree>> {
         let raw = self.run(root, &["worktree", "list", "--porcelain"])?;
         let current = self.repo_root(root).map(|p| p.display().to_string());

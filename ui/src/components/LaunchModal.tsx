@@ -23,9 +23,10 @@ interface LaunchModalProps {
   taskId: string | null;
   /**
    * A Grill (spec 018): the same consent, a read-only Thread. An arena (spec 031): the same
-   * prompt to two or more agents, each in its own worktree. Absent is a work launch.
+   * prompt to two or more agents, each in its own worktree. A handoff (spec 012 US4): the next
+   * agent, sent the packet drawn here. Absent is a work launch.
    */
-  purpose?: "grill" | "arena";
+  purpose?: "grill" | "arena" | "handoff";
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
   /**
@@ -199,7 +200,7 @@ function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[]
 
 export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
   const arena = purpose === "arena";
-  const opened = (id: string | null): api.LaunchDraft => ({ taskId: id ?? "", ...(purpose === "grill" ? { purpose } : {}) });
+  const opened = (id: string | null): api.LaunchDraft => ({ taskId: id ?? "", ...(purpose === "grill" || purpose === "handoff" ? { purpose } : {}) });
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
   const switches = useWorkspace((s) => s.projectSwitches);
   const scope = `${switches}\u0000${project ?? ""}`;
@@ -373,11 +374,12 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
     <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
       className="max-h-[85vh] w-[640px] max-w-[92vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-[92vw]">
     <DialogHeader className="border-b px-4 py-3 pr-10">
-      <DialogTitle className="text-[15px] font-semibold">{purpose === "grill" ? t("grill.row") : arena ? "Start arena run" : "Start agent run"}</DialogTitle>
+      <DialogTitle className="text-[15px] font-semibold">{purpose === "grill" ? t("grill.row") : purpose === "handoff" ? t("launch.handoff.title") : arena ? "Start arena run" : "Start agent run"}</DialogTitle>
       {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
     </DialogHeader>
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
-    <p className="text-xs text-muted-foreground">Opening this preview fetches the configured remote before naming the base commit.</p>
+    {/* A handoff starts from a branch of this machine's own, and fetches nothing. */}
+    {purpose !== "handoff" && <p className="text-xs text-muted-foreground">Opening this preview fetches the configured remote before naming the base commit.</p>}
     {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
     {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
     {launching ? <p role="status">Starting the reviewed launch attempt…</p> : <>

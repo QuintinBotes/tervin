@@ -1045,8 +1045,8 @@ fn the_preview_carries_the_pattern_sentence_for_its_launch() {
     assert_eq!(
         wire["pattern"]["sentence"],
         "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
-         pass, by the Coder role's rule. Change the rule in Settings. This build does not yet \
-         propose or launch a handoff."
+         pass, by the Coder role's rule. Change the rule in Settings. The Task's card says \
+         when it is due, and you launch it."
     );
     assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
 
