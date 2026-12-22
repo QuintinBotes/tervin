@@ -303,7 +303,7 @@ export function useChanges() {
     : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
-  const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? [],
+  const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? null,
     propose: comments.propose });
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];

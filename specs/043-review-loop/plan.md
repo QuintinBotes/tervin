@@ -183,7 +183,7 @@ Two surfaces are reviewed, each on its own, with a verdict asked per piece.
 Three commands, registered in `crates/tervin-app/src/lib.rs`'s `generate_handler!` in the same
 commit as their `api.ts` wrappers and first `invoke()` callers. Nothing is persisted: a run, its
 findings and their state (candidate, or verified by the person) live in the window for the visit,
-so there is no board schema step (FR-003's table is deferred with it). A verified finding reaches an
+so there is no board schema step (FR-003's table is deferred with it). **Since 2026-12-22** a run's findings are kept on the Task holding the change set, as board schema 21: `specs/feat-remainders-c-protected/plan.md`. A verified finding reaches an
 agent only by being added to the comment tray and sent through `thread_send`, unchanged.
 
 - **R1. `reviewer_list()` → `{ file, reviewers: [{ name, command: [string] }], problem? }`.** Reads

@@ -146,7 +146,8 @@
 //!
 //! *The three `comment_*` commands take a checkout path and open no file.* [`comment_list`],
 //! [`comment_save`] and [`comment_delete`] compare `worktree` as a string with the `worktree`
-//! of this project's unfinished Tasks, and use it for nothing else: it names which Task's
+//! of this project's unfinished Tasks, and use it for nothing else (`finding_list` and
+//! `finding_judge` in `reviewers.rs` do the same for `findings`): it names which Task's
 //! `line_comments` rows they read or write, scoped to the project key `AppState` holds, and a
 //! path no one Task holds reaches no row.
 //!
@@ -2673,7 +2674,7 @@ pub struct CommentDraft {
 
 /// The one unfinished Task of this project holding `worktree`. A finished Task's checkout path
 /// can be reused, and where two live Tasks name one checkout neither is guessed at.
-fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<Task>> {
+pub(crate) fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<Task>> {
     let tasks = board
         .tasks(&TaskFilter {
             project_root: Some(project.to_string()),

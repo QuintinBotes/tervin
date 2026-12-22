@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tervin_core::{GateKind, RoleId, SpecId, TaskId, Verdict};
 use tervin_work::{
-    DecisionSource, GateAnswer, GateResult, MergeState, MoveActor, NoteState, PermissionLevel,
-    ProjectGate, PullRequestState, Store, TaskFilter, TaskIssue, TaskPullRequest, TaskStatus,
-    TokenUse,
+    DecisionSource, FindingState, GateAnswer, GateResult, MergeState, MoveActor, NoteState,
+    PermissionLevel, ProjectGate, PullRequestState, Store, TaskFilter, TaskIssue, TaskPullRequest,
+    TaskStatus, TokenUse,
 };
 
 const FIXTURES: &[(i64, &str)] = &[
@@ -32,6 +32,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (18, "v18.sqlite3"),
     (19, "v19.sqlite3"),
     (20, "v20.sqlite3"),
+    (21, "v21.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -361,6 +362,20 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
                 .collect::<Vec<_>>(),
             if version >= 20 {
                 vec![(first.as_str(), MergeState::Stopped, "main")]
+            } else {
+                vec![]
+            },
+            "{name}"
+        );
+        // Step 21 adds the findings table empty; v21 holds one candidate on the first Task.
+        let findings = store.findings(&first).unwrap();
+        assert_eq!(
+            findings
+                .iter()
+                .map(|f| (f.finding.text.as_str(), f.state))
+                .collect::<Vec<_>>(),
+            if version >= 21 {
+                vec![("Fixture finding", FindingState::Candidate)]
             } else {
                 vec![]
             },
