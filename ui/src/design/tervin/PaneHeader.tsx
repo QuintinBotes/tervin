@@ -250,9 +250,12 @@ function AgentState({ agent }: { agent: PaneHeaderAgent }) {
     <>
       {agent.state ? (
         <>
-          {agent.name}
-          {" · "}
-          <StateGlyph state={agent.state} />
+          {/* The name gives way and the state does not: at 400px it read "Runr". */}
+          <span className="min-w-0 truncate">{agent.name}</span>
+          <span className="inline-flex shrink-0 items-center gap-1">
+            {" · "}
+            <StateGlyph state={agent.state} />
+          </span>
         </>
       ) : (
         agent.name
@@ -272,7 +275,8 @@ function AgentState({ agent }: { agent: PaneHeaderAgent }) {
       )}
     </>
   );
-  const shape = "inline-flex min-w-0 shrink items-center gap-1 overflow-hidden text-ellipsis";
+  // 12 characters: a glyph and the longest state, which the path and branch give way to.
+  const shape = "inline-flex min-w-[12ch] shrink items-center gap-1 overflow-hidden text-ellipsis";
   return agent.onOpen ? (
     <button
       type="button"

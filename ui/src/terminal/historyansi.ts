@@ -4,8 +4,8 @@
  * Since spec 049 a finished command is no longer in the grid's buffer, so `SerializeAddon`
  * alone would save only the last prompt. The cards go first, as the text and colours they
  * were read with, and the restored pane releases all of it as one card at its first prompt
- * (spec Q2's default). Hex colours become truecolour SGR; anything else a run carries (the
- * well's own ink, which inverse resolves to) is left to the terminal's default.
+ * (spec Q2's default). Hex colours become truecolour SGR; the well's own ink on
+ * its own ground the other way round is inverse, and is written as that.
  */
 
 import type { HistoryCard } from "./history";
@@ -28,6 +28,7 @@ function run(r: CellRun): string {
     r.italic && "3",
     r.underline && "4",
     r.strike && "9",
+    r.fg === "var(--terminal-card)" && r.bg === "var(--terminal-foreground)" && "7",
   ].filter(Boolean);
   return sgr.length === 0 ? r.text : `\x1b[${sgr.join(";")}m${r.text}\x1b[0m`;
 }

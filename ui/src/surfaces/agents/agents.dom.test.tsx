@@ -714,6 +714,14 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("an_agent_in_its_own_copy_of_the_repo_is_named_by_the_project_and_not_the_copy", () => {
+    const events = [{ project: "shop-api", payload: { type: "thread.started" } }] as unknown as ThreadView["events"];
+    const info = { metadata: { cwd: "/data/worktrees/thr_0bee8d6147884cb3bd7283dc5b1cfc93" } } as unknown as ThreadView["info"];
+    const row = show([agent("run", { state: "editing", events, info })]).querySelector('[data-testid="agents-row"]')!;
+    expect(row.textContent).toContain("claude-code · shop-api");
+    expect(row.textContent).not.toContain("thr_0bee");
+  });
+
   it("agents_are_grouped_as_waiting_running_and_finished", () => {
     const view = show(
       [

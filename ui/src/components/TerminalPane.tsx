@@ -168,6 +168,7 @@ import {
   closeCard,
   disposeCardsOn,
   openCard,
+  retintCards,
   sealCard,
   subscribeCards,
 } from "../terminal/blockcards";
@@ -5441,9 +5442,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (target) void api.ptyResize(target, cols, rows);
       // A reflow moves text between rows and a path span's `x` and `width` are cell
       // counts that are not re-derived, so every one of them is dropped here and the next
-      // frame's `onRender` reads the new line text. The card's own decorations need no
-      // such thing: they span the full width and follow their markers.
+      // frame's `onRender` reads the new line text. A running card's ground is registered per
+      // row at the old width, so it is filled again.
       disposePathsOn(term);
+      retintCards(term);
     });
 
     // ResizeObserver rather than a window listener: a pane also changes size
@@ -6666,22 +6668,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         )}
 
         {/*
-          What a full-screen program has taken over, and what Tervin stopped doing while it
-          has it.
-
-          Last of the bottom-edge marks to be offered and first in consequence, so it is
-          drawn only when none of the three below it are: a pane that has lost its
-          supervisor, or whose remote session has ended, has something to say that outranks
-          "recording is paused", and two strips on one edge read as a mistake. `behind` is
-          zero on the alternate screen — there is no scrollback to be above — so the
-          jump-to-bottom strip is not a case that arises rather than one suppressed here.
-        */}
-        {altScreen &&
-          !supervisorLost &&
-          !(remote && (exited || connecting)) &&
-          !scrollbackView && <AltScreenStrip command={runningCommand} />}
-
-        {/*
           Where the bottom is, while you are not at it.
 
           Suppressed under the connection strip below rather than stacked over it: both sit
@@ -6735,6 +6721,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           />
         )}
       </div>
+
+      {/*
+        What a full-screen program has taken over, and what Tervin stopped doing while it
+        has it. Not beside a lost supervisor or an ended remote session: those outrank
+        "recording is paused".
+
+        In normal flow, below the grid: a program on the alternate screen draws its own
+        command line on the last row (`:` in vim, `(END)` in less), and drawn over the grid
+        these bars hid it. So the program is told of the rows it has.
+      */}
+      {altScreen &&
+        !supervisorLost &&
+        !(remote && (exited || connecting)) &&
+        !scrollbackView && <AltScreenStrip command={runningCommand} />}
 
       {/*
         An approval for the Thread running here, at the pane's foot and in normal flow:
@@ -7371,7 +7371,7 @@ function ScrollbackStrip({
 /**
  * The sentence a full-screen program's arrival is owed, and the one that says how it ends.
  *
- * Two bars on the well's bottom edge, and they carry two different claims on purpose.
+ * Two bars below the grid, and they carry two different claims on purpose.
  * The upper one is the state — Block capture is paused, because the program is painting
  * the whole grid and there are no prompt marks in what it paints — and it is drawn in the
  * well's accent, which is the one colour in this product that means *this concerns you*.
@@ -7389,23 +7389,15 @@ function ScrollbackStrip({
  * is the command the Block recorded, labelled as that, so a reader can tell it apart from
  * a claim about the foreground process — which nothing here makes.
  *
- * Stacked with the existing arithmetic rather than a nested column: both bars are
- * 28px, so the upper one sits exactly one bar above the lower, which is the same sum
- * the two top-edge marks make. A column would have been one absolute box whose height is
- * the sum of two rungs, which is the same number written twice.
+ * Below the grid rather than over it, unlike the marks on the well's other edges: the last
+ * row is where the program keeps its own command line.
  */
 function AltScreenStrip({ command }: { command: string | null }) {
   return (
     <>
       <div
-        className="well-strip well-mark min-w-0 gap-2"
+        className="well-strip well-mark min-w-0 flex-none gap-2"
         style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          // One rung up, over the escape row below it.
-          bottom: BROADCAST_STRIP_H,
-          zIndex: 6,
           gap: "8px",
           padding: "0 8px",
           // The accent, filled rather than outlined: this is the one moment the pane
@@ -7433,16 +7425,8 @@ function AltScreenStrip({ command }: { command: string | null }) {
         </span>
       </div>
       <div
-        className="well-strip well-mark min-w-0 gap-2"
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 6,
-          padding: "0 8px",
-          borderTop: "1px solid var(--terminal-border)",
-        }}
+        className="well-strip well-mark min-w-0 flex-none gap-2"
+        style={{ padding: "0 8px", borderTop: "1px solid var(--terminal-border)" }}
         aria-hidden="true"
       >
         {/* The bar above it is the news and this is the standing explanation under it.
@@ -8274,7 +8258,9 @@ function applyAppearance(
   // because a terminal profile can override either on one pane. Only the caller inside
   // React can see that, so it resolves and this applies. The background is the theme's
   // `--terminal`, which `toXtermTheme` reads off the root when it is called.
+  const ground = term.options.theme?.background;
   term.options.theme = toXtermTheme(findPalette(pane.paletteId));
+  if (term.options.theme?.background !== ground) retintCards(term);
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;

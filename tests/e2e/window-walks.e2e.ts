@@ -1,0 +1,128 @@
+/**
+ * Layout faults seen on 2026-12-22 by walking the real window, each held by a measurement.
+ *
+ * jsdom lays nothing out, so every one of these passed the unit suite while it was wrong on
+ * the screen. None of them needs the window to hold the keyboard, so this file runs on a
+ * locked Mac.
+ *
+ * Local only: vim and a scripted OSC 777 line in panes of the throwaway profile. No agent.
+ */
+import { spawnSync } from "node:child_process";
+import { waitForWorkspace } from "./ipc";
+import { openTerminalSurface, paneIds, typeInNamedPane } from "./pane";
+import { setCssWidth, settle } from "./visual";
+
+const HEIGHT = 800;
+
+/** A ⌘ chord, dispatched in the page: a real key press needs the window to hold the keyboard. */
+const press = (key: string, code: string) =>
+  browser.execute(
+    (k: string, c: string) =>
+      void document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k, code: c, metaKey: true, bubbles: true, cancelable: true }),
+      ),
+    key,
+    code,
+  );
+
+describe("what the window draws, measured", () => {
+  before(async () => {
+    await waitForWorkspace();
+    await openTerminalSurface();
+  });
+
+  it("a_full_screen_programs_last_row_is_above_the_bars", async function () {
+    // vim draws its command line on the last row. The bars that say recording is paused were
+    // drawn over it, so what a person typed after `:` could not be seen.
+    if (spawnSync("vim", ["--version"]).status !== 0) return this.skip();
+    const pane = (await paneIds())[0]!;
+    await typeInNamedPane(pane, "vim -u NONE\n");
+    const bar = $(`[data-pane="${pane}"] [data-testid="alt-screen-paused"]`);
+    await bar.waitForExist({ timeout: 20_000, timeoutMsg: "vim never took the grid" });
+    try {
+      const gap = () =>
+        browser.execute((id: string) => {
+          const well = document.querySelector(`[data-pane="${id}"]`)!;
+          const screen = well.querySelector(".xterm-screen")!.getBoundingClientRect();
+          const strip = well.querySelector('[data-testid="alt-screen-paused"]')!.parentElement!;
+          return strip.getBoundingClientRect().top - screen.bottom;
+        }, pane);
+      await browser.waitUntil(async () => (await gap()) >= 0, {
+        timeout: 10_000,
+        timeoutMsg: "the bars cover the grid's last row",
+      });
+    } finally {
+      await typeInNamedPane(pane, ":q!\n");
+      await bar.waitForExist({ reverse: true, timeout: 20_000 });
+    }
+  });
+
+  it("the_rails_icons_are_under_its_mark", async () => {
+    await setCssWidth(900, HEIGHT);
+    await settle();
+    const offsets = await browser.execute(() => {
+      const centre = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return r.left + r.width / 2;
+      };
+      const rail = document.querySelector('[data-testid="sidebar"]')!;
+      const mark = centre(rail.querySelector('[role="img"]')!);
+      return [...rail.querySelectorAll("button svg")].map((svg) => Math.abs(centre(svg) - mark));
+    });
+    expect(offsets.length).toBeGreaterThan(4);
+    expect(Math.max(...offsets)).toBeLessThan(1);
+  });
+
+  it("a_narrow_pane_header_says_the_agents_state_in_full", async () => {
+    await setCssWidth(1000, HEIGHT);
+    await press("d", "KeyD");
+    await browser.waitUntil(async () => (await paneIds()).length === 2, { timeoutMsg: "the pane did not split" });
+    await settle();
+    const pane = (await paneIds())[0]!;
+    const said = (event: string) =>
+      `printf '\\033]777;notify;warp://cli-agent;{"v":1,"agent":"claude","event":"${event}","session_id":"walk-1","cwd":"/tmp","query":"walk"}\\007'`;
+    // Slept between, as a real agent's two hooks are apart; a trailing sleep keeps it running.
+    await typeInNamedPane(pane, `${said("session_start")}; sleep 1; ${said("prompt_submit")}; sleep 30\n`);
+    const header = $(`[data-pane="${pane}"] [data-testid="pane-head-agent"]`);
+    await browser.waitUntil(async () => (await header.isExisting()) && (await header.getText()).includes("Running"), {
+      timeout: 20_000,
+      timeoutMsg: "the pane's header never said an agent is running in it",
+    });
+    const cut = await browser.execute((id: string) => {
+      const box = document.querySelector(`[data-pane="${id}"] [data-testid="pane-head-agent"]`)!;
+      const words = [...box.querySelectorAll("span")].filter((e) => e.textContent === "Running").at(-1)!;
+      return words.getBoundingClientRect().right - box.getBoundingClientRect().right;
+    }, pane);
+    expect(cut).toBeLessThanOrEqual(0.5);
+  });
+
+  it("a_diff_in_review_can_be_read_to_its_end", async () => {
+    // The card clips its own corners, so it shrank to 126px of its 559 and nothing scrolled.
+    await setCssWidth(1280, HEIGHT);
+    await press("4", "Digit4");
+    const card = $('[data-testid="review-detail"] article');
+    await card.waitForExist({ timeout: 20_000, timeoutMsg: "Review drew no file of the fixture's changes" });
+    await settle();
+    const read = await browser.execute(() => {
+      const detail = document.querySelector('[data-testid="review-detail"]')!;
+      const cut = [...detail.querySelectorAll("article")].map((a) => a.scrollHeight - a.clientHeight);
+      return { cut: Math.max(...cut), height: detail.clientHeight };
+    });
+    expect(read.cut).toBeLessThanOrEqual(1);
+    expect(read.height).toBeGreaterThanOrEqual(400);
+  });
+
+  it("settings_does_not_scroll_sideways", async () => {
+    // The Warden row's note is a path, and one long word pushed the page wider than itself.
+    await setCssWidth(1000, HEIGHT);
+    await press(",", "Comma");
+    await $('[data-testid="settings-theme-light"]').waitForExist({ timeout: 20_000 });
+    await settle();
+    const wide = await browser.execute(() =>
+      [...document.querySelectorAll("main, main *")]
+        .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth)
+        .map((e) => `${e.className}: ${e.scrollWidth} > ${e.clientWidth}`),
+    );
+    expect(wide).toEqual([]);
+  });
+});
