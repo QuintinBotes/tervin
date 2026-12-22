@@ -828,6 +828,12 @@ by everything that would act on it, and worded differently to you, who are owed 
 covers file contents rather than parsed documents, because a notebook's fenced commands and a
 layout's panes are not parsed at that stage and would otherwise be free to change under an answer.
 
+**An older grant never stands over a newer withdrawal.** Each answer about a `.tervin/`, given or
+taken back, moves a revision the database keeps beside it, and Enable names the revision of the
+listing you pressed it under. Where that is no longer the current one, nothing is enabled and the
+listing is read again. Withdrawing names none, and is never refused for being late. A Tervin older than
+this, open on the same database, still presses Enable by the rules it was built with.
+
 **The bounds exist because the input is somebody else's**, and each reports rather than skips: 512
 members, 256 KiB per member taken from the directory entry so an enormous file is *named* as
 over-cap without being read, and four levels of nesting. Hitting one sets `truncated` instead of
@@ -1040,7 +1046,12 @@ and says which trigger and why.
 top of the Rules decision. That consent is read when a match is *dispatched* rather than when the
 file was loaded, which is what makes a `git pull` rewriting `triggers.toml` turn its command off
 without a restart. A withheld match is emptied rather than flagged: it reaches the interface with
-no command line and no prompt, only a count of what was held back and the reason.
+no command line and no prompt, only a count of what was held back and the reason. The consent has to
+cover the files the matching set was read from as well as the ones on disk, so a trigger loaded from a
+version nobody approved runs nothing; approved in another window, the new files are loaded here within
+a few seconds. While a match of a trigger you once approved is withheld for either reason, no other trigger runs a
+command in that pane in its place until the command it matched in finishes; one from changed files
+you never approved holds nothing.
 
 **A match waits, so whether it may run is asked once more as it does.** The host numbers what
 matched, and the write or the launch that carries it out hands the number back. It is refused, and

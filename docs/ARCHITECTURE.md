@@ -1028,6 +1028,16 @@ prompt, and that is the whole of the evidence there is. A match with no Block is
 What was true as it matched may not be by then, so `AppState::match_refusal` asks again at the two
 doors it leaves by, `pty_write` and `start_thread_agent`, and is the one place that does.
 
+**A project's trigger runs only from the files that were approved.** The set in force carries the
+digest it was read at, and `AppState::match_answer` lets a command or a Thread out only where the
+answer covers both that and the files on disk. Files approved in another window leave this one with a
+set nobody approved, which is `TriggerConsent::OtherFiles` and is said as that; the thread that
+follows the stored triggers then loads the approved files, within a few seconds (#444). A match
+withheld because its trigger is not the one approved keeps its pane until its Block finishes, as its
+command would have, so no other trigger's runs in its place. One from a directory nobody approved,
+or from changed files that were never the approved ones, keeps nothing, so neither a clone nor a
+pull can stop the reader's own triggers.
+
 ### A capture waits for the Block it will be written on
 
 A Block reaches the database when it *finishes*, and until then `Store::add_annotation` and the
@@ -2269,11 +2279,14 @@ because a notebook's fenced commands and a layout's panes are not parsed at that
 are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal deletes the row,
 because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
 `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
-`stale`. A listing carries the row it read, and a grant is written only where that row is still the
-one stored (an unreadable one counts as none): an answer given in another window or another Tervin
-since is the later one, and the grant is refused (#493). Each grant's row is its own, so a grant
-since is told apart from the one read even for the same files. A grant and a withdrawal both made
-since a listing that found no answer leave no answer, and are not told apart from none. An answer
+`stale`. Beside the answer the database keeps a revision, which its own triggers move each time an
+answer is written or taken back, whichever Tervin does it, and which never goes down. A listing
+carries the revision read in the same statement as its answer, and a grant is written only where that
+is still the current one, so an answer given or taken back in another window or another Tervin since
+is the later one, and the grant is refused, also where both happened and nothing is stored again
+(#493). A withdrawal compares nothing and always moves it, so it is never refused as stale. An
+older Tervin on the same database moves the revision where an answer was stored, and does not check
+it. An answer
 names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.

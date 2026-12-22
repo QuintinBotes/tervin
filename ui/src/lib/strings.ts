@@ -1996,6 +1996,8 @@ export const STRINGS = {
 
   "triggers.consent.given": "This project's .tervin/ is approved.",
   "triggers.consent.none": "This project's .tervin/ has not been approved.",
+  "triggers.consent.otherFiles":
+    "This project's .tervin/ is approved, and these triggers were read from other files than the approved ones.",
   "triggers.consent.stale":
     "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.",
   "triggers.notOffered.highlight":
@@ -3982,6 +3984,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // covering what it was given for.
   "triggers.notOffered.highlight",
   "triggers.consent.stale",
+  "triggers.consent.otherFiles",
   // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
   // taking the steps out produces. Each is the clause that keeps a control from reading
   // as more, or less, final than it is.
