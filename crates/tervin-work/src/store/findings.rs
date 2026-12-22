@@ -62,35 +62,69 @@ fn row_of(row: &Row<'_>) -> Result<KeptFinding> {
     })
 }
 
+fn insert(conn: &Connection, f: &KeptFinding) -> Result<()> {
+    conn.execute(
+        "INSERT INTO findings (id, task_id, run_id, reviewer, head, finding, patch,
+            not_drawn, state, judged_by, judged_at, created_at, diff_mark)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            f.id,
+            f.task_id.as_str(),
+            f.run_id,
+            f.reviewer,
+            f.head,
+            serde_json::to_string(&f.finding)?,
+            f.patch,
+            f.not_drawn as i64,
+            wire(f.state)?,
+            f.judged_by,
+            f.judged_at.as_ref().map(rfc3339),
+            rfc3339(&f.created_at),
+            f.diff_mark,
+        ],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Keep a run's findings, all of them or none.
     pub fn save_findings(&self, findings: &[KeptFinding]) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         for f in findings {
-            tx.execute(
-                "INSERT INTO findings (id, task_id, run_id, reviewer, head, finding, patch,
-                    not_drawn, state, judged_by, judged_at, created_at, diff_mark)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    f.id,
-                    f.task_id.as_str(),
-                    f.run_id,
-                    f.reviewer,
-                    f.head,
-                    serde_json::to_string(&f.finding)?,
-                    f.patch,
-                    f.not_drawn as i64,
-                    wire(f.state)?,
-                    f.judged_by,
-                    f.judged_at.as_ref().map(rfc3339),
-                    rfc3339(&f.created_at),
-                    f.diff_mark,
-                ],
-            )?;
+            insert(&tx, f)?;
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Keep one finding of a source that says its own again: the same words on the same Task are
+    /// one row whatever a person made of it, so a dropped one stays dropped. `false` where
+    /// `reviewer` already has `most` on the Task that nobody dropped.
+    pub fn add_finding(&self, f: &KeptFinding, most: usize) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let said = serde_json::to_string(&f.finding)?;
+        let (same, held): (i64, i64) = tx.query_row(
+            "SELECT COALESCE(SUM(finding = ?3), 0), COALESCE(SUM(state <> ?4), 0)
+               FROM findings WHERE task_id = ?1 AND reviewer = ?2",
+            params![
+                f.task_id.as_str(),
+                f.reviewer,
+                said,
+                wire(FindingState::Dropped)?
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if same > 0 {
+            return Ok(true);
+        }
+        if held >= most as i64 {
+            return Ok(false);
+        }
+        insert(&tx, f)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// A Task's findings that nobody dropped, in the order they were kept.

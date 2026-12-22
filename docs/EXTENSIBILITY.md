@@ -70,7 +70,7 @@ already arrives from outside the binary along five routes:
   Tervin Rules allowed the command line, and only while external control is on. The bar is
   unchanged: it speaks over the same socket as any caller, its nonce makes it attributable
   as `sidecar “<name>”` rather than self-reported, and what it shows is a closed vocabulary
-  (`contribute`: a status, badges, rows, a flat form; `read-form`) that Tervin draws with its
+  (`contribute`: a status, badges, rows, a flat form, a finding on a Task; `read-form`) that Tervin draws with its
   own components under the name it gave the nonce. That vocabulary is not a stable surface
   (owner decision, 2026-12-10), so the first condition for calling this an extension point a
   third party can build on is unmet: a sidecar written today may need changing tomorrow.

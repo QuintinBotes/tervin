@@ -294,6 +294,18 @@ describe("outside reviewers", () => {
     expect(row.queryByRole("button", { name: "Fill a pane with the failing case" })).toBeNull();
   });
 
+  it("a_sidecars_finding_is_drawn_under_tervins_name_for_it_and_placed_by_its_own_hunk", async () => {
+    const off = held("fnd_o", { reviewer: "sidecar “lint”", run_id: "lint-1", patch: null, diff_mark: "" });
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1",
+      findings: [held("fnd_s", { reviewer: "sidecar “lint”", run_id: "lint-1", diff_mark: "" }), off] });
+    const view = await mounted();
+    await waitFor(() => expect(view.getAllByTestId("reviewer-finding")).toHaveLength(2));
+    expect(view.getByText("per sidecar “lint”, run lint-1")).toBeTruthy();
+    expect(view.queryByText(/read its own diff/)).toBeNull();
+    expect(view.queryByText("The diff has changed since this review.")).toBeNull();
+    expect(view.getAllByText(/was not in this Task's changes when the sidecar named it/)).toHaveLength(1);
+  });
+
   it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {
     vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
       held("fnd_a", { finding: { ...held("x").finding, failing_case: "cargo test -p a" } }),

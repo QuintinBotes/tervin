@@ -2307,7 +2307,9 @@ it runs the same checks are read again every two seconds against what it was sta
 stops it and says which. It runs in a process group of its own with a fresh 32-byte nonce in
 `TERVIN_SIDECAR_TOKEN`, keeps 64 KiB of what it prints, restarts on failure from 1 s doubling to
 60 s, stops after five failures in ten minutes, and seals one Run per run as `Actor::Sidecar`. A
-restart asks Rules with `preview` and holds nothing. Project close and quit end every group.
+restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
+it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
+lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link

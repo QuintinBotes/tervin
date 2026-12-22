@@ -454,7 +454,7 @@ pub async fn stop(run_id: &str) -> bool {
 }
 
 /// The hunk of `files` a finding's line is on, as git wrote it from its `@@` header.
-fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) -> Option<String> {
+pub(crate) fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) -> Option<String> {
     let path = finding.path.as_str();
     let file = files
         .iter()

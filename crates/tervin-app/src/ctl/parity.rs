@@ -229,7 +229,7 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("notify"),
     },
     Row {
-        person: "See a sidecar status, badge, row or form",
+        person: "See a sidecar status, badge, row, form or finding",
         actions: &[],
         agent: Agent::Verb("contribute <json> (sidecars only)"),
     },

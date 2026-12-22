@@ -940,7 +940,9 @@ program as itself, when it sends no nonce, and never as the sidecar. Conceded: a
 sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field
-reaches an HTML sink, and none can place an approve, allow or merge control. A form's answer goes
+reaches an HTML sink, and none can place an approve, allow or merge control. A finding is the one thing it
+says that is stored: a row on the Task it names, under Tervin's name for the sidecar, a candidate that
+decides nothing and carries no command. A form's answer goes
 only to the run that asked, and the sheet says not to type a password into it.
 
 ### The files Tervin writes for you
