@@ -181,6 +181,23 @@ Three things the adapter is deliberately careful about:
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
 
+## With circuit-breaker
+
+[circuit-breaker](https://github.com/QuintinBotes/circuit-breaker) keeps a debugging session whose
+phase says what an agent may do: in `OBSERVE` it reads and changes nothing. When a session is open in
+the project a Thread was started in, or where the call stands, Tervin asks circuit-breaker's `cb`
+before its own rules, for every agent that asks Tervin.
+
+- **A refusal by either one stands.** circuit-breaker's refusal reaches the agent in its own words, with
+  no question to you. What it permits still goes to Tervin Rules, which ask or refuse as they always do.
+- **No answer is a refusal, in Tervin's name.** `cb` not found, no answer in two seconds, or a session
+  file of another version refuses every call, reads included, and says which.
+- **`cb` has to be on your PATH.** The plugin does not put it there: link circuit-breaker's own `bin/cb`
+  into a directory that is. A wrapper script, or another program called `cb`, is not used.
+- **A Thread that does not ask Tervin is not held by this.** `codex exec` never asks, and Codex over
+  the app-server asks only about what its sandbox would block.
+- **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
+
 ## Muse Code
 
 **Not launchable yet, and Settings does not list it.** The adapter is built

@@ -1669,6 +1669,7 @@ impl AppState {
         // handle and every open pane — and nothing would ever say so.
         let for_ground = Arc::downgrade(&state);
         let (for_limit, for_pause) = (for_ground.clone(), for_ground.clone());
+        let for_start = for_ground.clone();
         let arbiter: Arc<dyn PermissionArbiter> = Arc::new(TervinArbiter {
             rules,
             recorder: Arc::clone(&state.recorder),
@@ -1692,6 +1693,12 @@ impl AppState {
                 },
             }),
             publish_guard: Arc::new(crate::publish_guard::Guard::locate),
+            breaker: Arc::new(crate::circuit_breaker::Breaker::find),
+            started_in: Arc::new(move |thread_id| {
+                let state = for_start.upgrade()?;
+                let threads = state.threads.read();
+                Some(threads.get(thread_id)?.placement.cwd().to_path_buf())
+            }),
         });
         let tasks = Arc::new(crate::gates::Completion {
             board: Arc::clone(&state.work),
@@ -4178,6 +4185,11 @@ struct TervinArbiter {
     /// publish-guard, looked for when an action publishes or commits (spec 026 FR-002), through
     /// a closure for `ground`'s reason: a test hands it a stand-in.
     publish_guard: Arc<dyn Fn() -> Option<crate::publish_guard::Guard> + Send + Sync>,
+    /// circuit-breaker's `cb`, looked for when a session is open where the Thread stands (spec
+    /// 022 FR-001), or why it cannot be asked.
+    breaker: Arc<dyn Fn() -> Result<crate::circuit_breaker::Breaker, String> + Send + Sync>,
+    /// The directory a Thread was started in, whose session holds it wherever it has `cd`ed to.
+    started_in: StartedIn,
 }
 
 /// Where an action is standing, asked for at the moment of the decision.
@@ -4187,6 +4199,9 @@ struct TervinArbiter {
 /// reader meeting `Arc<dyn Fn(Option<&ThreadId>, &str) -> …>` in a field list learns
 /// nothing from it that this name does not say.
 type GroundReader = Arc<dyn Fn(Option<&ThreadId>, &str) -> rules_engine::Ground + Send + Sync>;
+
+/// The directory a Thread was started in, where this window knows it.
+type StartedIn = Arc<dyn Fn(&ThreadId) -> Option<PathBuf> + Send + Sync>;
 
 /// Why a Thread's next action waits for a person, where a token limit says so.
 type LimitReader = Arc<dyn Fn(&ThreadId) -> Option<rules_engine::LimitReached> + Send + Sync>;
@@ -4255,6 +4270,44 @@ const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it
      stopped anything.";
 
 impl TervinArbiter {
+    /// circuit-breaker's refusal of the call `args` describe, or Tervin's where a session is open
+    /// and could not be asked. `left` is what remains of the caller's hold.
+    async fn ask_breaker(
+        &self,
+        thread_id: &ThreadId,
+        cwd: &str,
+        args: Vec<String>,
+        left: Option<Duration>,
+    ) -> Option<crate::publish_guard::Refusal> {
+        use crate::circuit_breaker::{consult, session_file, Answer, CHECK_BOUND, NAME};
+        let mut dirs = vec![PathBuf::from(cwd)];
+        dirs.extend((self.started_in)(thread_id));
+        // The ordinary case, and it costs a few `stat`s: no session, no process, no thread.
+        dirs.iter().find_map(|dir| session_file(dir))?;
+        // `run_bounded` may wait its limit twice, and both come out of the hold.
+        let most = left.map_or(2 * CHECK_BOUND, |left| left.min(2 * CHECK_BOUND));
+        let find = Arc::clone(&self.breaker);
+        let asked =
+            tokio::task::spawn_blocking(move || consult(&dirs, &args, most / 2, &|| find()));
+        let answer = match tokio::time::timeout(most, asked).await {
+            Ok(Ok(answer)) => answer?,
+            _ => Answer::Failed(
+                "a session is open here and Tervin could not ask it in the time this call can be \
+                 held, so this is refused. A person can close the session with `cb end`."
+                    .to_string(),
+            ),
+        };
+        let (why, authority) = match answer {
+            Answer::Permitted => return None,
+            Answer::Refused(why) => (why, NAME),
+            Answer::Failed(why) => (why, "tervin"),
+        };
+        Some(crate::publish_guard::Refusal {
+            reason: format!("{NAME}: {why}"),
+            authority: authority.to_string(),
+        })
+    }
+
     async fn decide_with(
         &self,
         request: ArbiterRequest<'_>,
@@ -4557,9 +4610,31 @@ impl TervinArbiter {
             };
             self.recorder.queue(move |rows| rows.audit(row));
         };
+        // Spec 022 FR-001: before a person is asked, so nobody approves what circuit-breaker
+        // refuses. Its permit approves nothing.
+        let stopped = if refused_by_role.is_none() {
+            let args = crate::circuit_breaker::check_args(
+                runtime_id,
+                kind,
+                tool_name,
+                command
+                    .or_else(|| input.get("command").and_then(serde_json::Value::as_str))
+                    .unwrap_or(&action),
+                file.filter(|file| !file.is_empty())
+                    .map(|file| Path::new(cwd).join(file))
+                    .as_deref(),
+            );
+            let left = wait.map(|w| w.saturating_sub(asked.elapsed()));
+            self.ask_breaker(thread_id, cwd, args, left).await
+        } else {
+            None
+        };
         // Spec 026 FR-002: publish-guard reads what a publish or a commit would carry before the
         // rules do, so its refusal opens no sheet. A clean scan approves nothing.
-        let scanned = if refused_by_role.is_none() && crate::publish_guard::scans(&action) {
+        let scanned = if refused_by_role.is_none()
+            && stopped.is_none()
+            && crate::publish_guard::scans(&action)
+        {
             let (name, shown) = match command {
                 Some(command) => (
                     "Bash".to_string(),
@@ -4588,6 +4663,7 @@ impl TervinArbiter {
         } else {
             None
         };
+        let scanned = stopped.or(scanned);
         let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
         let decision = match scanned {
             _ if refused_by_role.is_some() => Decision::Deny {
@@ -4637,6 +4713,9 @@ impl TervinArbiter {
                     row.actor = ROLE_TOOLS.to_string();
                     row.detail = Some(refused.detail.clone());
                 } else if refused_by.is_some() {
+                    if refused_by.as_deref() == Some(crate::circuit_breaker::NAME) {
+                        row.actor = crate::circuit_breaker::NAME.to_string();
+                    }
                     row.authority = refused_by;
                     row.detail = reason.lines().next().map(str::to_string);
                 }
@@ -5024,6 +5103,8 @@ mod tests {
                     repository: None,
                 }),
                 publish_guard: Arc::new(|| None),
+                breaker: Arc::new(|| Err("no `cb` in this test".to_string())),
+                started_in: Arc::new(|_| None),
             },
             dir,
         )
@@ -6330,6 +6411,253 @@ mod tests {
         assert!(!entries
             .iter()
             .any(|e| e.decision.as_deref() == Some("held")));
+    }
+
+    /// circuit-breaker's own `bin/cb`: `TERVIN_CB`, else the owner's checkout, else PATH.
+    fn real_cb() -> Option<PathBuf> {
+        let found = std::env::var_os("TERVIN_CB")
+            .map(PathBuf::from)
+            .or_else(|| {
+                let home = std::env::var_os("HOME")?;
+                Some(Path::new(&home).join("projects/circuit-breaker/bin/cb"))
+            })
+            .filter(|cb| cb.is_file())
+            .or_else(|| tervin_core::binaries::which("cb").map(PathBuf::from))
+            .filter(|cb| crate::circuit_breaker::Breaker::at(cb).is_ok());
+        if found.is_none() {
+            eprintln!("circuit-breaker's `cb` was not found, so this test did not run");
+        }
+        found
+    }
+
+    /// Run a program in `dir` as a person would, and require that it worked.
+    fn by_hand(dir: &Path, program: &Path, args: &[&str]) {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{program:?} {args:?}: {out:?}");
+    }
+
+    /// The arbiter over a real repository with a session open in OBSERVE, and its `cb`.
+    fn arbiter_in_observe() -> Option<(TervinArbiter, tempfile::TempDir, PathBuf)> {
+        let cb = real_cb()?;
+        let (mut arbiter, dir) = arbiter();
+        let repo = std::fs::canonicalize(dir.path()).unwrap().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+        let git = Path::new("git");
+        by_hand(&repo, git, &["init", "-q"]);
+        by_hand(&repo, git, &["add", "a.txt"]);
+        by_hand(
+            &repo,
+            git,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "commit",
+                "-qm",
+                "one",
+            ],
+        );
+        by_hand(&repo, &cb, &["init"]);
+        arbiter.breaker = Arc::new(move || crate::circuit_breaker::Breaker::at(&cb));
+        Some((arbiter, dir, repo))
+    }
+
+    /// One call from Claude Code, with a hold long enough for `cb` to start.
+    async fn claude_asks(
+        arbiter: &TervinArbiter,
+        cwd: &Path,
+        tool: &str,
+        input: serde_json::Value,
+    ) -> ArbiterDecision {
+        let (thread, cwd) = (ThreadId::new(), cwd.display().to_string());
+        arbiter
+            .decide(ArbiterRequest {
+                runtime_id: "claude-code",
+                cwd: &cwd,
+                wait: Some(Duration::from_secs(4)),
+                ..ask(&thread, tool, &input)
+            })
+            .await
+    }
+
+    fn denied_because(decision: ArbiterDecision) -> String {
+        match decision {
+            ArbiterDecision::Deny { reason, .. } => reason,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_in_observe_is_denied_by_circuit_breaker_before_any_sheet_opens() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        let input = serde_json::json!({ "file_path": repo.join("a.txt") });
+        let reason = denied_because(claude_asks(&arbiter, &repo, "Edit", input).await);
+        assert!(
+            reason.starts_with("circuit-breaker: Edit is a mutation"),
+            "{reason}"
+        );
+        assert_eq!(arbiter.rules.pending_count(), 0);
+
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let rows = arbiter.recorder.rows();
+        let audit = rows.store.recent_audit(10).unwrap();
+        let denied: Vec<_> = audit.iter().filter(|row| row.phase == "decided").collect();
+        assert_eq!(denied.len(), 1, "{audit:?}");
+        assert_eq!(denied[0].decision.as_deref(), Some("denied"));
+        assert_eq!(denied[0].actor, "circuit-breaker");
+        assert_eq!(denied[0].authority.as_deref(), Some("circuit-breaker"));
+        let runs = rows.store.recent_runs(10).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].run.outcome, block_engine::run::Outcome::Refused);
+        assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
+    }
+
+    #[tokio::test]
+    async fn a_command_in_observe_is_denied_whatever_its_first_characters_are() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        // The second is one `cb` 0.2.0 at `97f63ab` reads as an empty command and permits,
+        // handed over as it stands.
+        for line in ["cargo test", "--x; touch b"] {
+            let input = serde_json::json!({ "command": line });
+            let reason = denied_because(claude_asks(&arbiter, &repo, "Bash", input).await);
+            assert!(
+                reason.starts_with("circuit-breaker: OBSERVE forbids"),
+                "{reason}"
+            );
+        }
+        let input = serde_json::json!({ "command": "ls -la" });
+        let read = claude_asks(&arbiter, &repo, "Bash", input).await;
+        assert!(matches!(read, ArbiterDecision::Allow), "{read:?}");
+    }
+
+    #[tokio::test]
+    async fn a_call_circuit_breaker_permits_is_still_decided_by_the_rules() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        // PATCH, written into its own file: the route there needs its hooks, which record what
+        // ran, and what is under test is what Tervin does with a permit.
+        let file = repo.join(".claude/circuit-breaker/state.json");
+        let mut session: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        session["state"] = "PATCH".into();
+        std::fs::write(&file, session.to_string()).unwrap();
+        let rm = || serde_json::json!({ "command": "rm -rf ui-dist" });
+        let held = claude_asks(&arbiter, &repo, "Bash", rm()).await;
+        assert!(
+            matches!(held, ArbiterDecision::Unanswered { .. }),
+            "{held:?}"
+        );
+        assert_eq!(arbiter.rules.pending_count(), 1);
+
+        arbiter.rules.add_rule(rules_engine::PolicyRule::new(
+            "no rm",
+            rules_engine::Pattern::Program {
+                program: "rm".into(),
+            },
+            rules_engine::Effect::Deny,
+        ));
+        let reason = denied_because(claude_asks(&arbiter, &repo, "Bash", rm()).await);
+        assert!(!reason.contains("circuit-breaker"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn a_foreign_state_version_denies_naming_the_file() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        std::fs::write(
+            repo.join(".claude/circuit-breaker/state.json"),
+            r#"{"version":1}"#,
+        )
+        .unwrap();
+        let input = serde_json::json!({ "file_path": repo.join("a.txt") });
+        let reason = denied_because(claude_asks(&arbiter, &repo, "Read", input).await);
+        assert!(reason.starts_with("circuit-breaker: "), "{reason}");
+        assert!(reason.contains("state.json"), "{reason}");
+        assert!(reason.contains("version 1, this cb speaks 2"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_leaves_the_project_is_still_held_to_its_session() {
+        let Some((mut arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        let elsewhere = tempfile::tempdir().unwrap();
+        let input = || serde_json::json!({ "file_path": repo.join("a.txt") });
+        let home = repo.clone();
+        arbiter.started_in = Arc::new(move |_| Some(home.clone()));
+        let reason = denied_because(claude_asks(&arbiter, elsewhere.path(), "Edit", input()).await);
+        assert!(reason.starts_with("circuit-breaker: Edit"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn no_session_file_asks_nothing_and_changes_nothing() {
+        let (mut arbiter, dir) = arbiter();
+        arbiter.breaker = Arc::new(|| panic!("nothing is open, so `cb` is not looked for"));
+        let input = serde_json::json!({ "command": "ls -la" });
+        let read = claude_asks(&arbiter, dir.path(), "Bash", input).await;
+        assert!(matches!(read, ArbiterDecision::Allow), "{read:?}");
+    }
+
+    /// An open session, as far as Tervin looks: it checks that the file is there and no more.
+    fn session_in(dir: &Path) {
+        std::fs::create_dir_all(dir.join(".claude/circuit-breaker")).unwrap();
+        std::fs::write(dir.join(".claude/circuit-breaker/state.json"), "{}").unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_session_file_with_cb_unresolvable_denies_in_tervins_name() {
+        let (arbiter, dir) = arbiter();
+        session_in(dir.path());
+        let input = serde_json::json!({ "command": "ls -la" });
+        let reason = denied_because(claude_asks(&arbiter, dir.path(), "Bash", input).await);
+        assert!(reason.contains("no `cb` in this test"), "{reason}");
+        assert!(reason.contains("cb end"), "{reason}");
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let audit = arbiter.recorder.rows().store.recent_audit(10).unwrap();
+        let denied = audit.iter().find(|row| row.phase == "decided").unwrap();
+        // circuit-breaker decided nothing, so the row does not say it did.
+        assert_eq!(denied.actor, "tervin");
+        assert_eq!(denied.authority.as_deref(), Some("tervin"));
+    }
+
+    /// This holds Tervin's own bound, so what stands in for `cb` is a program that never
+    /// answers and not a claim about the tool.
+    #[tokio::test]
+    async fn a_cb_that_does_not_answer_within_the_bound_denies_and_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut arbiter, dir) = arbiter();
+        session_in(dir.path());
+        let tool = dir.path().join("tool");
+        std::fs::create_dir_all(tool.join("bin")).unwrap();
+        std::fs::write(tool.join("package.json"), r#"{"name":"circuit-breaker"}"#).unwrap();
+        let cb = tool.join("bin/cb");
+        std::fs::write(&cb, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&cb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        arbiter.breaker = Arc::new(move || crate::circuit_breaker::Breaker::at(&cb));
+        let started = std::time::Instant::now();
+        let input = serde_json::json!({ "command": "ls -la" });
+        let reason = denied_because(claude_asks(&arbiter, dir.path(), "Bash", input).await);
+        assert!(reason.contains("did not answer within"), "{reason}");
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]

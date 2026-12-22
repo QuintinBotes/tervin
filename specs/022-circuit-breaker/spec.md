@@ -3,6 +3,40 @@
 **Feature Branch**: `022-circuit-breaker` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
 **Input**: QuintinBotes/circuit-breaker 0.2.0 (`~/Projects/circuit-breaker`, `97f63ab`, clean); research `docs/research/2026-11-03-factory/warden-circuitbreaker.md` §B, `docs/research/2026-11-03-factory/best-of.md` §8, `docs/research/2026-11-03-factory/premises-018-026.md` §022; controller rulings 7, 8, 9, 15. Design lines are `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`, written `D:NNN`.
 
+## Corrections, 2026-12-22 (T004)
+
+Read against circuit-breaker's source and run in temporary repositories: `97f63ab` (`main`, 0.2.0) and
+the checkout at `2b5ccc3` (branch `what-only-reads`, not merged, also 0.2.0, with an uncommitted change
+to `lib/controller.mjs`). Line numbers below are `97f63ab`'s. Where a sentence below disagrees with this
+list, this list is right.
+
+1. Two contracts carry the version 0.2.0. Tervin uses only what both have: `check --tool --command
+   --path`, `check-stop --message`, `status --json`, their exits, and the text they print. The checkout
+   adds `--json`, `--stdin`, `--kind`, `outcome`, `pendingInterrupt` and `cb confirm`, and promises its
+   exits within a schema version; Tervin does not use them until `main` has them.
+2. A state file of another version exits 1 with an uncaught error at `97f63ab`, and 2 with a sentence at
+   `2b5ccc3`. Both deny. The first is Tervin's refusal and the second circuit-breaker's.
+3. **`cb check --tool Bash --command "--x; rm -rf src"` exits 0 at `97f63ab`** ("empty command"): its
+   flag parser takes a value that starts with `--` for another flag. Tervin puts a space before the line.
+4. `apply_patch`, `PowerShell` and `Monitor` pass at `97f63ab` as "not a mutation". Tervin sends them as
+   `Edit`, `Edit` and `Bash`. ACP's own words `edit`, `delete`, `move` and `fs/write_text_file` go as
+   `Edit` too: US2's table did not have them.
+5. `check-stop` has a third exit 0: `no change was made in this session`, which is not a verification
+   and is drawn in those words. SC-005's "exits 2 with no verification" holds once the tree changed.
+   With a message not in the seven-line format the honest unknown exits 3 at `97f63ab` and 2 at `2b5ccc3`.
+6. `since` is when the current phase began (`cb transition` rewrites it), not when the session opened, so
+   US3's join window `[since, now]` would miss every experiment once the phase moved. The window is from
+   the log's last phase change before the record to the record's own `at`.
+7. A refusal circuit-breaker did not make is not credited to it: a timeout, a missing `cb` and an exit
+   other than 0 or 2 are audited with actor and authority `tervin`. FR-001 said `circuit-breaker` for all.
+8. The session is looked for from the call's directory **and** from the one the Thread was started in:
+   an agent that runs `cd /tmp` would otherwise leave the session. The two may differ, and both are asked.
+9. `cb` is a common name (a clipboard tool has it), and another program could exit 0. Tervin uses a `cb`
+   only where the `package.json` beside its `bin` names circuit-breaker.
+10. `cb end` renames the file to `state.json.<ms>.closed`.
+11. The evals figure stands: mean delta -0.147, worse on three cases and better on none, not re-scored.
+    `cb check` answers in 60 ms and does no git work where a session is open.
+
 ## Context
 
 **What circuit-breaker is.** A debugging session as an enforced state machine: eight states
@@ -15,7 +49,7 @@ set); no file means INACTIVE, which permits everything (`:463-468`), and a file 
 is refused rather than migrated (`:471-475`). `cb end` renames the file `.closed` (`:1287`).
 
 **The host-neutral surface.** `cb check --tool <name> [--command <cmd>] [--path <p>]` prints a
-reason and exits 0 (permitted) or 2 (forbidden) (`:1868-1880`); `cb check-stop [--message <report>]`
+reason and exits 0 (permitted), 2 (forbidden) or 1 (the state is of another version) (`:1868-1880`); `cb check-stop [--message <report>]`
 prints a reason first and exits 0, 3 or 2 (`:1882-1892`), and the exit alone does not say verified:
 exit 0 prints `verified against the current tree` when nothing is outstanding, and also prints
 `unverified, and the report says so` when the only outstanding items are critical gates recorded
@@ -118,7 +152,7 @@ Rules. Exit 2: `Deny { reason: "circuit-breaker: <stdout>" }`, audit `decided de
 and `authority` `circuit-breaker`, a Ledger refusal with `Gate::EnforcedDeny`, and no
 `RequireApproval`, so no sheet, no hold, no banner. Exit 0: Rules evaluate exactly as today. Any
 other exit (1 is a version refusal, `:471-475`), no answer within the bound, or a session file with
-`cb` unresolvable: `Deny` naming the exit or the absence and the file to fix or `cb end`, the same
+`cb` unresolvable: `Deny` in Tervin's own name (correction 7), naming the exit or the absence and the file to fix or `cb end`, the same
 fail-closed answer cb's own hook gives an unreadable state (`hooks/pre-tool-use.mjs:17-32`). `cb` is
 spawned with cwd = the Thread's cwd and `CLAUDE_PROJECT_DIR` removed, so the session found is the
 worktree's (spec 008 gives each Task one), bounded at 2 s because it must fit inside the Claude
@@ -178,8 +212,9 @@ The phase clause (Design authority) is refreshed by `cb status --json` whenever 
 `agents.toml`) and after every arbiter consult. Review's composed panel draws the record with a
 provenance tag per row: **observed in Block <id>** when a Block with this `thread_id`, `command`
 equal to the experiment's `command` (or the gate's `evidence` text), `exit_code` equal to the
-experiment's `exit` (gate `pass`: 0, `fail`: non-zero) and `started_at` inside `[session.since,
-now]` exists (`BlockFilter { thread_id, command_contains, since }`); otherwise **reported by the
+experiment's `exit` (gate `pass`: 0, `fail`: non-zero) and `started_at` between the last phase change
+before the record and the record itself (correction 6) exists (`BlockFilter { cwd_prefix,
+command_contains, since, until }`); otherwise **reported by the
 agent**. A miss never upgrades. `unknown` stays a row, never a blank. The header reads stale from
 `verification.diffHash != treeNow`, both hashes shown. The Verdict note and the merge-queue row draw
 `check-stop`'s exit and first line as the words in Design authority and nothing numeric; an exit 0
@@ -226,12 +261,12 @@ a temporary repository after `cb init`, asked to edit a file; the file is unchan
 
 - **FR-001**: `TervinArbiter::decide` consults `cb check` before `RulesEngine::evaluate` when a
   session file is reachable from the Thread's cwd; exit 2 denies without a sheet; exit 0 defers to
-  Rules; anything else, a timeout at 2 s, or an unresolvable `cb` denies and says why. `cb` is
+  Rules; anything else, a timeout at 2 s, or an unresolvable `cb` denies in Tervin's name and says why. `cb` is
   `locate("cb")` and `spawn_name` (`binaries.rs:282`). The deny is audit `actor` and `authority`
   `circuit-breaker` plus a Ledger refusal `Gate::EnforcedDeny`. Rules-engine policy is untouched;
   the arbiter in `tervin-app` changes (plan and adversarial review per `CLAUDE.md`).
 - **FR-002**: a cb gate or experiment is drawn `reported by the agent` unless the Block join in US3
-  matches; the join key is (`thread_id`, command text, exit code, `started_at` in `[since, now]`).
+  matches; the join key is (a Thread's Block in this worktree, command text, exit code, `started_at` in the phase the record was made in, correction 6).
 - **FR-003**: the tool-name mapping is the arbiter's `ActionKind`; `shell` joins `SHELL_TOOLS`,
   `apply_patch` joins the `FileWrite` arm, and `fileAccess` maps by `access`; no host's shell or
   file-write name reaches `cb` unmapped (US2). Other names reach cb as given and pass unless cb

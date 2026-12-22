@@ -25,6 +25,7 @@
 pub mod agent_blocks;
 pub mod block_watch;
 pub mod checkpoints;
+pub mod circuit_breaker;
 pub mod cli;
 pub mod code_map;
 pub mod commands;

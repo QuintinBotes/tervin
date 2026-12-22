@@ -460,6 +460,20 @@ name. A clean scan, a missing config or a missing plugin leaves the decision
 to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
+`tervin-app/src/circuit_breaker.rs` (spec 022) asks circuit-breaker, a separate program that keeps a
+debugging session in `.claude/circuit-breaker/state.json`, whether the session's phase permits a call,
+before publish-guard and the rules. **A deny wins on both sides and neither side can loosen the other**:
+`cb check` exiting 2 refuses with no sheet, and exiting 0 approves nothing. Only that exit is
+circuit-breaker's refusal, and its audit row's actor and authority say so. Every other end (another exit,
+two seconds passing, `cb` not on PATH, a `cb` that is another program) is refused in Tervin's own name,
+because circuit-breaker decided nothing. With no session file at or above the call's directory, or the
+one the Thread was started in, no process starts. The second directory is there because an agent can
+`cd` out of the project, and must not leave its session behind. A host's own names for a shell or a file
+write are turned into `Bash` and `Edit` from the `ActionKind` the arbiter picked, because `cb` lets a
+name it has not heard of through. `cb` is asked when the call arrives, so a call held for a person is
+answered under the phase it was asked in. It holds only what reaches the arbiter: `codex exec` never
+asks. The session is read through `cb` and never parsed as its file.
+
 `tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
 `stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
 the child, never removes a partner's worktree or branch, and runs nothing until a person presses the
@@ -1121,6 +1135,11 @@ variable that names a program, and a line whose text names a way into a terminal
 gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not read, configuration files
 and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
 `c1a352a` still holds every line.
+
+An agent's file write under `.claude/circuit-breaker/` always waits for a person, once each time: no
+allow rule and no grant answers for it, because that file is the session the agent is held to (spec 022
+FR-007). A deny rule still refuses it. A command that writes there is circuit-breaker's to refuse, or
+the classifier's to rate.
 
 `rules-engine/src/reads.rs` answers one narrower question, for a Role's permission level: whether a
 command line only reads. It is a list of commands and nothing else, so a line it does not recognise
