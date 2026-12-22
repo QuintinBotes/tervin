@@ -10,11 +10,12 @@
 //! `specs/020-review-voice/review-gate.md` is the design this follows, and `reviews/` holds what
 //! each review of it said.
 //!
-//! ## Four verbs, and no others
+//! ## The verbs run here reach no network
 //!
 //! `--version`, `status`, `policy` (`show` and `approve <id>`) and `calibrate`. [`ALLOWED_VERBS`]
-//! is the list, and `every_argv_starts_with_an_allowed_verb` holds each builder to it. None of
-//! them reaches the network: they read and write review-voice's SQLite file.
+//! is the list, and `every_argv_starts_with_an_allowed_verb` holds each builder to it. They read
+//! and write review-voice's SQLite file. The one verb that sends anything, `review`, is
+//! [`crate::review_voice_run`]'s, behind its sheet.
 //!
 //! ## The child is given almost nothing
 //!
@@ -62,7 +63,7 @@ const CHILD_PATH: &str = "/var/empty";
 
 /// How long `node` may take to be found. The login shell's PATH is read at startup, so this is
 /// a string search; two seconds is the wait `providers.rs` gives the same lookup.
-const NODE_LOOKUP: Duration = Duration::from_secs(2);
+pub(crate) const NODE_LOOKUP: Duration = Duration::from_secs(2);
 
 /// `--version` is a print and an exit. Ten seconds is Node's start on a cold disk with room.
 pub const VERSION_BOUND: Duration = Duration::from_secs(10);
@@ -407,10 +408,23 @@ pub struct Output {
     /// Set when it could not be started, printed past [`STDOUT_LIMIT`], a pipe was cut, or the
     /// bundle file changed while it ran. Any of them means stdout is not to be read as an answer.
     pub problem: Option<String>,
+    /// What was seen of the process's end, for the Ledger row a review leaves.
+    #[serde(skip)]
+    pub ended: Ended,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Ended {
+    /// There was no process.
+    #[default]
+    NotStarted,
+    Observed,
+    /// It was still there after SIGKILL when Tervin stopped waiting.
+    Unobserved,
 }
 
 /// " (exit 2)", " (stopped after 30 s)", or the problem: what was observed of the ending.
-fn ending(out: &Output) -> String {
+pub(crate) fn ending(out: &Output) -> String {
     match (out.exit, out.stopped_after_secs, &out.problem) {
         (_, _, Some(problem)) => format!(" ({problem})"),
         (Some(code), Some(secs), None) => format!(" (stopped after {secs} s; exit {code})"),
@@ -540,6 +554,7 @@ pub(crate) fn run(mut command: Command, bound: Duration, stop: Option<&AtomicBoo
     kill_child(pid);
     let Some(observed) = status.or_else(|| reaped_by(pid, REAP_GRACE)) else {
         abandon(child);
+        out.ended = Ended::Unobserved;
         out.problem = Some(
             "it did not end after Tervin killed it, so what it did is not known; Tervin keeps \
              waiting for it in the background"
@@ -550,6 +565,7 @@ pub(crate) fn run(mut command: Command, bound: Duration, stop: Option<&AtomicBoo
     RUNNING.lock().pids.retain(|p| *p != pid);
     let _ = child.wait();
     out.exit = observed;
+    out.ended = Ended::Observed;
 
     let stdout = stdout.or_else(|| out_rx.recv_timeout(DRAIN_GRACE).ok());
     let stderr = err_rx.recv_timeout(DRAIN_GRACE).ok();
@@ -833,20 +849,20 @@ fn configured(state: &crate::state::AppState) -> crate::commands::Result<Configu
     })
 }
 
-struct Configured {
-    setting: Option<String>,
+pub(crate) struct Configured {
+    pub setting: Option<String>,
     store_env: Option<std::ffi::OsString>,
     home: Option<PathBuf>,
 }
 
 impl Configured {
-    fn data_dir(&self) -> Result<PathBuf, String> {
+    pub fn data_dir(&self) -> Result<PathBuf, String> {
         data_dir(self.store_env.as_deref(), self.home.as_deref())
     }
 }
 
 /// Run `f` for a press, off the interface's threads and bounded by [`PRESS_BOUND`].
-async fn press<T: Send + 'static>(
+pub(crate) async fn press<T: Send + 'static>(
     state: &std::sync::Arc<crate::state::AppState>,
     f: impl FnOnce(&Configured) -> T + Send + 'static,
 ) -> crate::commands::Result<T> {

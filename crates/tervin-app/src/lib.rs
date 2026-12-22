@@ -70,6 +70,7 @@ pub mod quick;
 pub mod recorder;
 pub mod review_git;
 pub mod review_voice;
+pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
 pub mod scf;
@@ -1268,6 +1269,8 @@ pub fn run() -> anyhow::Result<()> {
 
             // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
             scf::reconcile(&orbit_state.store);
+            // So does a review-voice review whose end was missed (spec 020).
+            review_voice_run::reconcile(&orbit_state.store);
 
             // Every project opened from now on is reconciled too (`open_project`).
             let _ = work::ORBIT_APP.set(handle.clone());
@@ -1592,6 +1595,9 @@ pub fn run() -> anyhow::Result<()> {
             work::comment_delete,
             review_voice::review_voice_status,
             review_voice::review_voice_policy,
+            review_voice_run::review_voice_prepare,
+            review_voice_run::review_voice_run,
+            review_voice_run::review_voice_stop,
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
@@ -1719,7 +1725,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
-            review_voice::stop_all();
+            // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
+            review_voice_run::stop_all(std::time::Duration::from_secs(8));
             // A partner run's Run is sealed when its process ends, so it is ended here.
             partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than

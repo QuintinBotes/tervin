@@ -18,7 +18,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use block_engine::run::{Actor, Gate, Outcome};
 use tervin_app::review_voice::{self, Bundle, PolicyRequest};
+use tervin_app::review_voice_run::{self, Prepared, Programs, Reviewed, REVIEW_BOUND};
 
 const DIFF_ANALYST: &str = r#"{"output":{"candidates":[{"candidate_id":"cand_001","path":"math.js","line":2,"category":"correctness","severity":"blocking","claim":"add subtracts its second argument instead of adding it.","failure_mode":"Every caller of add(a, b) gets a - b, so add(2, 3) returns -1.","evidence":["math.js:2 returns a - b where the base returned a + b."],"technical_confidence":0.95}]}}"#;
 const EVIDENCE_VERIFIER: &str = r#"{"output":{"verifications":[{"candidate_id":"cand_001","verified":true,"evidence_quality":"high","technical_confidence":0.95,"impact_traced":true}],"toolCalls":1,"filesRead":["math.js"]}}"#;
@@ -422,4 +424,290 @@ fn a_bundle_older_than_the_contract_is_refused_and_this_one_says_its_version() {
         refused.contains("review-voice 1.25.0 is older than 1.30.0"),
         "{refused}"
     );
+}
+
+// ------------------------------------------------------------------ US1: a review
+
+/// What the IPC command finds on the person's machine, with `claude` given and review-voice's
+/// canned agents served where `agents` names them.
+fn programs(voice: &Voice, claude: &Path, agents: bool) -> Programs {
+    let git = tervin_core::binaries::locate("git");
+    let mut env: Vec<(String, std::ffi::OsString)> = vec![
+        ("HOME".into(), voice.data.clone().into()),
+        ("TMPDIR".into(), std::env::temp_dir().into()),
+        ("PATH".into(), std::env::var_os("PATH").unwrap()),
+    ];
+    if agents {
+        env.push((
+            "REVIEW_VOICE_FAKE_AGENTS".into(),
+            voice.agents.clone().into(),
+        ));
+    }
+    Programs {
+        git: git.path().unwrap().to_path_buf(),
+        claude: claude.to_path_buf(),
+        env,
+    }
+}
+
+impl Voice {
+    fn sheet(&self, root: &Path, base: &str) -> Result<Prepared, String> {
+        let programs = programs(self, Path::new("/nonexistent/claude"), true);
+        review_voice_run::prepare(self.bundle.clone(), programs, self.store()?, root, base)
+    }
+
+    fn head(&self) -> String {
+        let out = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&self.repo)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    fn commit(&self, file: &str, text: &str) {
+        let path = self.repo.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        git(&self.repo, &["add", "."]);
+        git(&self.repo, &["commit", "-qm", file]);
+    }
+}
+
+fn run_to_end(prepared: Prepared, ledger: &block_engine::Store) -> Reviewed {
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    review_voice_run::review(prepared, ledger, None, &stop, REVIEW_BOUND).expect("it started")
+}
+
+#[test]
+fn a_review_is_of_the_commit_on_its_sheet_when_the_checkout_has_moved_on() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    let head = voice.head();
+    let _ = std::fs::remove_dir_all(voice.agents.join(".calls"));
+    let prepared = voice.sheet(&voice.repo, "main").unwrap();
+    assert_eq!(prepared.sheet.head, head);
+    assert!(
+        prepared.sheet.diff.contains("+  return a - b;"),
+        "{}",
+        prepared.sheet.diff
+    );
+    assert_eq!(prepared.sheet.reviewed, ["math.js"]);
+    // An agent commits, and edits, between the sheet and the press.
+    voice.commit("secret.js", "export const later = 1;\n");
+    std::fs::write(voice.repo.join("math.js"), "uncommitted").unwrap();
+
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let command = prepared.sheet.command.clone();
+    let done = run_to_end(prepared, &ledger);
+    let report = json(&done.output);
+    assert_eq!(report["head"], head.as_str(), "{report:#}");
+    assert_eq!(report["findings"][0]["findingId"], "rv_01", "{report:#}");
+    assert_eq!(report["reviewUrl"], serde_json::Value::Null);
+    assert_eq!(done.as_shown, Some(true), "the diff sent is the diff shown");
+    assert_eq!(done.ledger, None);
+
+    let rows = ledger.list_runs(None, None, 10, None).unwrap();
+    assert_eq!(rows.len(), 1);
+    let run = &rows[0].run;
+    assert_eq!((&run.actor, run.gate), (&Actor::Human, Gate::Ungated));
+    assert_eq!((run.outcome, run.exit_code), (Outcome::Ok, Some(0)));
+    assert_eq!(run.intent, command);
+    assert_eq!(run.branch.as_deref(), Some("feature"));
+    // Its marker went with it, so the next start adds no second row.
+    review_voice_run::reconcile(&ledger);
+    assert_eq!(ledger.list_runs(None, None, 10, None).unwrap().len(), 1);
+}
+
+#[test]
+fn building_a_sheet_runs_none_of_the_repositorys_programs_and_leaves_the_store_alone() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    let ran = voice.data.join("ran");
+    let helper = format!("touch '{}'; cat", ran.display());
+    voice.commit(".gitattributes", "*.js diff=mine filter=mine\n");
+    for key in [
+        "diff.mine.textconv",
+        "diff.external",
+        "filter.mine.smudge",
+        "core.fsmonitor",
+    ] {
+        git(&voice.repo, &["config", key, &helper]);
+    }
+    let store = std::fs::read(voice.data.join("review-voice.db")).unwrap();
+    let prepared = voice.sheet(&voice.repo, "main").unwrap();
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    assert_eq!(
+        std::fs::read(voice.data.join("review-voice.db")).unwrap(),
+        store
+    );
+    assert!(
+        !ran.exists(),
+        "building the sheet ran a program the repository names"
+    );
+    assert_eq!(run_to_end(prepared, &ledger).output.exit, Some(0));
+    assert!(
+        !ran.exists(),
+        "the review ran a program the repository names"
+    );
+}
+
+#[test]
+fn a_sheet_lists_the_rules_a_touched_folder_holds_and_the_files_left_out() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    git(&voice.repo, &["checkout", "-q", "main"]);
+    voice.commit("AGENTS.md", "# Top\n");
+    voice.commit("lib/AGENTS.md", "# Lib rules\n");
+    git(&voice.repo, &["checkout", "-qb", "more"]);
+    voice.commit("lib/a.js", "export const a = 1;\n");
+    voice.commit("package-lock.json", "{}\n");
+    let sheet = voice.sheet(&voice.repo, "main").unwrap().sheet;
+    let documents: Vec<(&str, &str)> = sheet
+        .conventions
+        .iter()
+        .map(|d| (d.path.as_str(), d.content.as_str()))
+        .collect();
+    assert!(
+        documents.contains(&("AGENTS.md", "# Top\n")),
+        "{documents:?}"
+    );
+    assert!(
+        documents.contains(&("lib/AGENTS.md", "# Lib rules\n")),
+        "{documents:?}"
+    );
+    assert_eq!(sheet.reviewed, ["lib/a.js"]);
+    assert_eq!(sheet.left_out, ["package-lock.json"]);
+}
+
+#[test]
+fn a_checkout_tervin_cannot_show_honestly_has_no_sheet_and_says_why() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    assert!(voice
+        .sheet(&voice.repo, "main")
+        .err()
+        .unwrap()
+        .contains("/review-voice:init"));
+    voice.review();
+    let why = |root: &Path, base: &str| voice.sheet(root, base).err().expect("no sheet");
+    let inside = voice.repo.join("lib");
+    std::fs::create_dir(&inside).unwrap();
+    assert!(why(&inside, "main").contains("above the open project"));
+    assert!(why(&voice.repo, "feature").contains("HEAD has no commit that feature does not"));
+    assert!(why(&voice.repo, "--upload-pack=x").contains("does not name a commit"));
+    assert!(why(&voice.repo, " ").contains("Name the branch"));
+    git(&voice.repo, &["config", "remote.origin.promisor", "true"]);
+    assert!(why(&voice.repo, "main").contains("partial clone"));
+}
+
+#[test]
+fn a_stopped_review_ends_its_agents_and_its_row_says_interrupted() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    // A stand-in for `claude` that records what it was given and then never answers.
+    let tools = tempfile::tempdir().unwrap();
+    let claude = tools.path().join("claude");
+    let seen = tools.path().join("seen");
+    std::fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.0.0 (Claude Code)' && exit 0\n\
+             /usr/bin/env > '{0}.new'; echo \"PID=$$\" >> '{0}.new'; /bin/mv '{0}.new' '{0}'\n\
+             exec /bin/sleep 300\n",
+            seen.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_var("ANTHROPIC_API_KEY", "leak-probe");
+    let prepared = review_voice_run::prepare(
+        voice.bundle.clone(),
+        programs(&voice, &claude, false),
+        voice.store().unwrap(),
+        &voice.repo,
+        "main",
+    )
+    .unwrap();
+    let ledger = std::sync::Arc::new(block_engine::Store::open_in_memory().unwrap());
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let running = {
+        let (ledger, stop) = (ledger.clone(), stop.clone());
+        std::thread::spawn(move || {
+            review_voice_run::review(prepared, &ledger, None, &stop, REVIEW_BOUND).unwrap()
+        })
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !seen.exists() {
+        assert!(std::time::Instant::now() < until, "no agent was started");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let done = running.join().unwrap();
+    assert!(done.output.stopped_after_secs.is_some(), "{done:?}");
+    let run = &ledger.list_runs(None, None, 10, None).unwrap()[0].run;
+    assert_eq!(run.outcome, Outcome::Interrupted);
+
+    let seen = std::fs::read_to_string(&seen).unwrap();
+    assert!(!seen.contains("ANTHROPIC_API_KEY"), "{seen}");
+    let pid: i32 = seen
+        .lines()
+        .find_map(|l| l.strip_prefix("PID="))
+        .unwrap()
+        .parse()
+        .unwrap();
+    // review-voice's own agents are in groups of their own; they end within its two seconds.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        assert!(
+            std::time::Instant::now() < until,
+            "the agent outlived the stop"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_review_whose_end_was_missed_is_unobserved_at_the_next_start() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    let _ = std::fs::remove_dir_all(voice.agents.join(".calls"));
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let prepared = voice.sheet(&voice.repo, "main").unwrap();
+    let key = format!("review_voice.running.{}", prepared.sheet.id);
+    // The marker as a running review leaves it, kept after the row is gone with its window.
+    let taken = std::sync::Mutex::new(None);
+    std::thread::scope(|scope| {
+        let review = scope.spawn(|| run_to_end(prepared, &ledger));
+        while !review.is_finished() {
+            if let Ok(Some(json)) = ledger.kv_get(&key) {
+                *taken.lock().unwrap() = Some(json);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+    let marker = taken
+        .into_inner()
+        .unwrap()
+        .expect("a running review has a marker");
+    let next = block_engine::Store::open_in_memory().unwrap();
+    next.kv_set(&key, &marker).unwrap();
+    review_voice_run::reconcile(&next);
+    review_voice_run::reconcile(&next);
+    let rows = next.list_runs(None, None, 10, None).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
+    assert_eq!(rows[0].run.exit_code, None);
 }

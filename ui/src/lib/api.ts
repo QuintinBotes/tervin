@@ -6818,6 +6818,27 @@ export interface VoiceStatus {
 export type VoicePolicyRequest = { kind: "calibrate" } | { kind: "approve"; policyId: string };
 /** `review_voice::BUNDLE_KEY`, written through `settingsSet`. */
 export const REVIEW_VOICE_BUNDLE_KEY = "review_voice.bundle";
+/** What one review sends, built by review-voice from local commits with nothing sent. */
+export interface VoiceSheet {
+  id: string; command: string; version: string;
+  claude: string; claudeConfigDir: string | null;
+  repository: string; base: string; mergeBase: string; head: string;
+  diff: string; reviewed: string[]; leftOut: string[];
+  conventions: { path: string; content: string; truncated: boolean }[];
+  store: string;
+}
+export interface VoiceReviewed {
+  output: VoiceOutput;
+  /** Whether the diff the run took is the sheet's; null when it left none to compare. */
+  asShown: boolean | null;
+  /** Set when the Ledger has no row for it. */
+  ledger: string | null;
+}
+export const reviewVoicePrepare = (root: string | null, base: string) =>
+  invoke<VoiceSheet>("review_voice_prepare", { root, base });
+/** Run the sheet `id` names, once. Answers when the review ends, which is minutes. */
+export const reviewVoiceRun = (id: string) => invoke<VoiceReviewed>("review_voice_run", { id });
+export const reviewVoiceStop = (root: string | null) => invoke<boolean>("review_voice_stop", { root });
 export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
 export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
   invoke<VoiceOutput>("review_voice_policy", { request });

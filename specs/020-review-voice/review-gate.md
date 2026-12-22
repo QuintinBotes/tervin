@@ -406,3 +406,18 @@ restored from `19098f64` with a change, and a test seen failing without it, for 
 | P2 6, scopes that read alike, a null provenance | Two rows that read alike offer no Approve and name their ids; a null provenance is a sentence |
 | P2 7, a stale Approve | `policy show` is read again just before the approve, and a version approved before is refused. review-voice still does not check it inside its transaction, so a terminal's command landing between the two processes is not caught |
 | Round 2 P2 4 and P2 7, still open then | A store replaced between the two reads, and a bundle replaced during a run, clear what was printed and say so |
+
+### E, the branch review, rebuilt (US1)
+
+Three commands: `review_voice_prepare(root, base)` answers a sheet and sends nothing,
+`review_voice_run(id)` runs that sheet once, `review_voice_stop(root)` stops it. Round 1's findings:
+
+| Round 1 | Answer |
+|---|---|
+| P1 7, a project below its git top level | Refused, with the top level named |
+| P1 8, the sheet can match two snapshots, and misses nested conventions | The review runs in a repository of Tervin's own with `HEAD` at one commit over the checkout's objects, so nothing can move it. The sheet's diff is review-voice's own `diff.patch` from there, and is compared with the run's after it ends. `conventions` is given `--files`, so a touched folder's own rules are listed |
+| P1 9, readable inputs not listed; another program or account | The sheet says what agents may read beyond the diff. `claude` is resolved to an absolute path the sheet names, the environment is cleared, and no API key or GitHub token is passed |
+| P1 10, a partial clone fetches; `textconv` runs | A partial clone is refused and `GIT_NO_LAZY_FETCH=1` is set. The snapshot has no configuration, so no `textconv`, external diff, filter or hook runs |
+| P2 3, the bound ends when Tervin quits | Quitting stops a review and waits for its Ledger row; if Tervin dies, a shell in the review's process group ends it. A row whose end was missed is `Unobserved` at the next start |
+| P2 12, ending copy | The process's ending and whether there is a report are said apart; a stopped or failed review is never drawn as a clean one |
+| P2 13, the outbound table | The twenty-third site, with its row and its numeral |

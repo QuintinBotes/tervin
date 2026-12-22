@@ -51,7 +51,7 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * `connect.rs` the fourth (spec 015's connectors), and `scf.rs` the fifth (spec 042's SCF reads
  * and follows, which hold the token's one use beside the code that sends it).
  */
-const REGISTRATION = /(?:commands|work|knowledge|connect|scf|review_voice|reviewers)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work|knowledge|connect|scf|review_voice|review_voice_run|reviewers)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

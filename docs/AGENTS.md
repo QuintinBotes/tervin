@@ -1420,7 +1420,15 @@ versions in its own words, Propose rules runs its `calibrate` once, and Approve 
 the active one. Approve is refused for a version that was approved before: going back to one is
 `/review-voice:policy`'s. Tervin never creates the store; `/review-voice:init` does.
 
-This is **Partial**: it is tested on the real program with temporary stores, and nobody has watched it in
+In Review, Review commits with Review Voice builds a sheet for the commits on the checkout against the branch you
+name. The sheet shows the exact diff, the convention documents and the command, and says what else
+review-voice's agents may read; nothing is sent until you press Run. A review goes to Claude through your
+own Claude Code and uses your allowance. It covers commits and not uncommitted work, and is always of the
+commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
+reasons, are drawn as review-voice printed them. Tervin posts nothing to GitHub. Stop, 45 minutes or
+quitting Tervin ends a review.
+
+This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in
 a running window.
 
 ## Driving Tervin from outside

@@ -49,10 +49,10 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 3: User Story 1 - Findings on the diff, as review-voice's (Priority: P1)
 
-- [ ] T007 [DEFERRED: review round 1, findings 3, 7, 8, 9, 10, 12, 13] Failing tests for `review_voice_run`. The branch review (`review --base`) was designed, reviewed and taken out: a subdirectory project whose git top level is a parent the project does not hold (P1 7); a consent text that can match two snapshots, misses nested convention files and cannot pin HEAD because 1.27.0 reads `base...HEAD` and samples HEAD separately (P1 8); readable inputs the sheet did not list and `REVIEW_VOICE_CLAUDE_BIN` / `ANTHROPIC_API_KEY` choosing another program or account (P1 9); a partial clone fetching while the sheet is built, `textconv` helpers (P1 10); a bound that ends when Tervin quits (P2 3); ending copy (P2 12); the outbound table's numerals (P2 13). Unblocks with: review-voice `review --head <sha>` or a review of a named commit, an existing-only offline preflight with the review's own file selection, and a supervisor that owns the bound past Tervin's exit (owner, in review-voice; then a new review round).
-- [ ] T008 [DEFERRED: with T007] `review_voice_run` in `review_voice.rs` and `commands.rs`, the consent sheet's record, the Ledger Run (a fifth moment in `ledger.rs`'s header). Also the "Review with Review Voice" on a Task with no pull request that the old T022 named, which is the same command's `--base` arm.
-- [ ] T009 [DEFERRED: with T007] `nothing_leaves_this_machine.rs` and `SECURITY.md` rows for the review's outbound site (`REVIEW_VOICE_SENDS`), with `NUMERAL` extended to Twelve (round 1, P2 13). Nothing built in this wave reaches the network, so no row is added.
-- [ ] T010 [DEFERRED: with T007] [UI: after 048 phase 5, open] The "Review voice" section in Review, its consent sheet and its rows.
+- [x] T007 **Built 2026-12-22** in `crates/tervin-app/tests/review_voice_store.rs`, on the real 1.30.0 bundle with its canned agents: `a_review_is_of_the_commit_on_its_sheet_when_the_checkout_has_moved_on`, `building_a_sheet_runs_none_of_the_repositorys_programs_and_leaves_the_store_alone`, `a_sheet_lists_the_rules_a_touched_folder_holds_and_the_files_left_out`, `a_checkout_tervin_cannot_show_honestly_has_no_sheet_and_says_why`, `a_stopped_review_ends_its_agents_and_its_row_says_interrupted`, `a_review_whose_end_was_missed_is_unobserved_at_the_next_start`, and `a_review_ends_when_tervin_dies_without_quitting` in the module. How round 1's findings are answered is in review-gate.md, "Round 4".
+- [x] T008 **Built 2026-12-22** as `review_voice_prepare`, `review_voice_run` and `review_voice_stop` in `review_voice_run.rs`. Consent is per press and bound to one frozen commit, not remembered per project, so no consent record is kept. The Ledger Run is the thirteenth moment, filed under the Task that holds the checkout when one does.
+- [x] T009 **Built 2026-12-22**: the twenty-third outbound site, on the construct `REVIEW_VOICE_CLAUDE_BIN`, with its row in `SECURITY.md`.
+- [x] T010 **Built 2026-12-22**: `useReviewVoice.ts` and `design/tervin/ReviewVoice.tsx`, tested by `review.voice.dom.test.tsx`. The findings are listed in the section, not placed on diff lines: Review draws the working tree's change and a review is of commits, so a line number may not be the one on screen.
 - [ ] T011 [BLOCKED: owner] Live, skipped by default (`TERVIN_LIVE_REVIEW_VOICE=1`): `the_real_bundle_reviews_a_pull_request_and_the_rows_equal_its_report`. Spends the owner's quota and reads GitHub.
 
 ---
@@ -107,7 +107,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 10: Documents
 
 - [x] T029 **Written 2026-12-22.** [P] `docs/AGENTS.md`: a Review Voice section. Written for the Settings group and removed with it: nothing is built for it to describe.
-- [ ] T030 [DEFERRED: with T007] `docs/PERFORMANCE.md`'s row for a review's wall time. No review is run from Tervin in this wave, and the row would be a number nobody measured.
+- [ ] T030 [BLOCKED: owner, with T002 and T011] `docs/PERFORMANCE.md`'s row for a review's wall time. Tervin runs a review now, but only a live one, on the owner's Claude allowance, has a wall time worth a row; the canned agents answer at once.
 - [x] T031 The review-voice changes this plan leans on, for the owner, in `review-gate.md` ("For the owner: changes in review-voice"): `review --head <sha>` or a review of a named commit; an existing-only, read-only store open; an explicit finding-to-score pairing in `explain --json`; `policy rollback --id <policyId>`; `calibrate`'s version allocation in one transaction; `status --json`; the `review --help` flag list that still calls `--pr` required.
 
 ---
@@ -119,7 +119,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 - [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (Q2) Which bundle runs. Default: the path in Settings until spec 004 lists a host's plugins; never the checkout.
 - [x] T035 (Q3) Will review-voice gain `review --base`? Answered by review-voice 1.27.0: yes, without `--staged`.
 - [x] T036 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (Q5) The group is composed, not drawn by 048's pack. Default: composed.
-- [ ] T040 [DEFERRED: with T007] (Q6) Which base a change set is reviewed against. Default for when the branch review returns: a Field filled with `main`.
+- [x] T040 (Q6) Which base a change set is reviewed against. **Built 2026-12-22 as the default says**: a Field filled with `main`.
 
 ---
 

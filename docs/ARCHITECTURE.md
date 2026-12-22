@@ -3117,6 +3117,15 @@ by pid, read with `waitid(WNOWAIT)` so a reaped pid is never signalled, and a ch
 is left to a thread that waits. And a press is bounded as a whole, its file lookups included, so a dead
 network mount costs a thread and not the press; what the command did is then said to be unknown.
 
+`tervin-app/src/review_voice_run.rs` is the one verb that sends anything. `review_voice_prepare` builds
+the sheet and `review_voice_run` runs that sheet once. review-voice reads `HEAD` more than once and an
+agent may be committing to the checkout, so it is run in a repository of Tervin's own that borrows the
+checkout's objects and has `HEAD` at the one commit; the diff on the sheet is `diff.patch` as
+review-voice itself wrote it there. That repository has no configuration, so no `textconv`, filter or
+hook runs, and a partial clone is refused because reading it would fetch. A review is stopped at 45
+minutes, by the person, or when Tervin quits, and a small shell in its process group ends it if Tervin
+dies without quitting. Each one is a Ledger Run.
+
 An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
 version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.
 

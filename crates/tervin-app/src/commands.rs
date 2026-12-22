@@ -11255,6 +11255,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
+    (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
     (
         crate::project_rules::APPROVAL_PREFIX,
         "rules_project_answer",

@@ -13,6 +13,7 @@ import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { ReviewVoiceSection } from "../../design/tervin/ReviewVoice";
 import { useWorkspace } from "../../lib/store";
 import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
@@ -22,6 +23,7 @@ import { t } from "../../lib/strings";
 import { UnknotReach } from "../../design/tervin/UnknotReach";
 import { useReviewMap } from "./useReviewMap";
 import { useReach } from "./useReach";
+import { useReviewVoice } from "./useReviewVoice";
 import { VerdictBar } from "./VerdictBar";
 
 /** The changes, or the git view the store names: the palette and a change set open one. */
@@ -41,6 +43,7 @@ function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
   const reach = useReach(review.root);
+  const voice = useReviewVoice(review.root);
   const map = useReviewMap(review.paths, overlap.paths);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
@@ -71,6 +74,7 @@ function Changes() {
           <VerdictBar verdict={review.verdict} status={map.status} />
           <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
+          <ReviewVoiceSection voice={voice} />
           <ConflictsSection conflicts={conflicts} />
           {review.leftovers && (
             <div
