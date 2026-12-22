@@ -5258,6 +5258,33 @@ function withHeldFirst(held: HeldThreadEvents | null, events: api.TervinEvent[])
   return [...(held?.events ?? []).filter((e) => !on.has(e.id)), ...events];
 }
 
+/**
+ * The reads of the pending list, in the order they were asked, and the requests an answer ended.
+ *
+ * Reads overlap: a permission event asks for one while an answer's own is out. `ended` holds the
+ * last read asked for before that id's answer, so only a read older than the answer is not
+ * believed about it, and the engine is believed about everything after.
+ */
+const approvalReads = { asked: 0, applied: 0, ended: new Map<string, number>() };
+
+/**
+ * The host's words that mean it no longer holds the request: each took it out of the engine's
+ * pending set, or found it gone. Any other word leaves it waiting.
+ */
+const ENDS_A_REQUEST = new Set(["approved", "denied", "re_evaluate", "undelivered", "unknown"]);
+
+/**
+ * The pending list without a request the host said is over (spec 037 US4.2).
+ *
+ * Applied with the answer and not left to the read that follows, because that read can fail,
+ * and the request then stayed on screen offering decisions about something already decided.
+ */
+function withoutEnded(s: WorkspaceState, requestId: string, result: string): Partial<WorkspaceState> {
+  if (!ENDS_A_REQUEST.has(result)) return {};
+  approvalReads.ended.set(requestId, approvalReads.asked);
+  return { pendingApprovals: s.pendingApprovals.filter((r) => r.id !== requestId) };
+}
+
 /** The held map without one id, for a bucket that has just been delivered. */
 function withoutHeld(
   map: Record<string, HeldThreadEvents>,
@@ -8535,8 +8562,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   refreshApprovals: async () => {
+    const read = ++approvalReads.asked;
     try {
-      set({ pendingApprovals: await api.rulesPending() });
+      const pending = await api.rulesPending();
+      // A slower read describes an earlier moment than the list already on screen.
+      if (read < approvalReads.applied) return;
+      approvalReads.applied = read;
+      set({ pendingApprovals: pending.filter((r) => !((approvalReads.ended.get(r.id) ?? 0) >= read)) });
     } catch (e) {
       // Said, not swallowed, and the list is left exactly where it was. This is the
       // read that tells the workspace an agent is stopped waiting on the user: a failure
@@ -8545,8 +8577,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // one copy of a repeated message, so a backend that is failing every event does
       // not turn the rail into a log.
       get().pushNotice(
-        `Tervin could not read its pending permission requests, so any that exist are ` +
-          `not on screen. Nothing was decided and no action was let through. ${describeError(e)}`,
+        // Nothing here about what was decided: this read also follows an answer.
+        `Tervin could not read its pending permission requests, so one that is waiting may ` +
+          `not be on screen, and one answered elsewhere may still be. ${describeError(e)}`,
       );
     }
   },
@@ -8590,6 +8623,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (answered.result === "undelivered") {
         get().pushNotice(t("approval.notConfirmed.undelivered"));
       }
+      if (answered.result === "unknown") get().pushNotice(t("approval.notConfirmed.unknown"));
+      if (answered.result === "re_evaluate") get().pushNotice(t("approval.notConfirmed.reEvaluate"));
       // Published before the refresh below, so a caller waiting on this request hears
       // the answer at the moment the host gives it rather than one round trip later.
       // `result` goes through as the host wrote it: a word this build does not know is
@@ -8602,10 +8637,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         origin: answered.origin ?? null,
         ...(answered.recorded === undefined ? {} : { recorded: answered.recorded }),
       };
-      set({ lastApprovalAnswer: answer });
-      // Asked for rather than inferred by dropping the answered request here: what is
-      // still pending is the rules engine's set, and an outcome can do more to it than
-      // remove one row — a scope wider than `once` also leaves a grant behind.
+      set((s) => ({ lastApprovalAnswer: answer, ...withoutEnded(s, requestId, answer.result) }));
+      // Asked for as well: what is still pending is the rules engine's set, and an outcome can
+      // do more to it than remove one row — a scope wider than `once` also leaves a grant behind.
       await get().refreshApprovals();
       // This request's own answer: another resolved meanwhile has replaced the store's.
       return answer;
@@ -8620,7 +8654,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   noteApprovalAnswered: async (requestId, result, command, origin = null) => {
     // Published before the refresh, exactly as `resolveApproval` does it, so a waiter
     // hears the answer at the moment it arrives rather than one round trip later.
-    set({ lastApprovalAnswer: { requestId, result, command, origin } });
+    set((s) => ({
+      lastApprovalAnswer: { requestId, result, command, origin },
+      ...withoutEnded(s, requestId, result),
+    }));
     await get().refreshApprovals();
   },
 

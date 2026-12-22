@@ -4630,9 +4630,9 @@ fn told_to_other_windows(result: &str) -> bool {
 /// Both rows are queued inside this function rather than by the caller, and that placement
 /// is the point: they are the whole of what makes a decision reviewable afterwards, and a
 /// caller that had to remember to write them is a caller that can forget. It returns once
-/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
-/// not been decided on yet, and an id the engine is not holding is a surface answering
-/// late, not a decision.
+/// they have been attempted. `Unknown` writes nothing on purpose — an id the engine is not
+/// holding is a surface answering late, not a decision. `ReEvaluate` writes the denial of the
+/// original and nothing about the edited text, which nobody has been asked about yet.
 ///
 /// Slice 18.4b added the one thing above the engine call, and its placement is the same
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
@@ -4882,13 +4882,53 @@ pub fn resolve_request(
             });
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
-            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            // The original ends denied, and on record before the edited text is handed to
+            // anyone: the step runner puts it to Tervin Rules as a line of its own, and nothing
+            // of this request answers for it (spec 037 US4.2).
+            let row = AuditRecord {
+                detail: Some(EDITED.to_string()),
+                call_id: call.clone(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            let recorded = state.recorder.start(move |rows| rows.record(row));
+            // The engine refuses an edit to a request an agent is held on, so none is expected
+            // here; if one ever is, it hears the denial rather than waiting on nothing.
+            state.holds.release(
+                &id,
+                crate::state::HeldAnswer::Denied {
+                    reason: EDITED.to_string(),
+                },
+            );
+            let unrecorded = match recorded.wait() {
+                Some(Ok(_)) => None,
+                Some(Err(why)) => Some(why),
+                None => Some("the write did not finish".to_string()),
+            };
             state.blocks.events.approval_answered(
                 request_id,
-                "edited",
+                if unrecorded.is_none() {
+                    "edited"
+                } else {
+                    "denied"
+                },
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
+            if let Some(why) = unrecorded {
+                return serde_json::json!({
+                    "result": "denied",
+                    "command": null,
+                    "origin": null,
+                    "recorded": false,
+                    "notice": crate::recorder::edit_not_recorded(&why),
+                });
+            }
             ("re_evaluate", Some(command.clone()), None)
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None, None),
@@ -4901,6 +4941,10 @@ pub fn resolve_request(
 
     serde_json::json!({ "result": kind, "command": command, "origin": origin })
 }
+
+/// What the audit says of a request the person answered with an edit. It claims no run and no
+/// re-evaluation, because neither has happened when it is written.
+const EDITED: &str = "Original request denied because the user edited the command.";
 
 /// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
 pub const DELIVERED: &str = "delivered";
@@ -4959,7 +5003,7 @@ pub const TOUCH_ID_CONFIRMED: &str = "Confirmed with Touch ID before it was put 
 /// The refusal writes no audit row, and that is not an omission. The audit table holds
 /// decisions, and nothing was decided here: the request is still pending, the action is
 /// still unrun, and the next press of Approve is the same decision arriving for the first
-/// time. `ReEvaluate` and `Unknown` write nothing for the same reason.
+/// time. `Unknown` writes nothing for the same reason.
 ///
 /// The setting is read on every call rather than cached at startup, for the reason
 /// [`HELP_PARSING_KEY`] is: it decides whether a security check runs, so turning it on has

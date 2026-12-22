@@ -282,7 +282,7 @@ describe("Answering a permission request", () => {
     fireEvent.change(box, { target: { value: "rm -rf build/artifacts" } });
 
     await act(async () => {
-      fireEvent.click(button(container, "Run edited command"));
+      fireEvent.click(button(container, "Run edited line if Tervin Rules allow it"));
     });
 
     expect(api.rulesResolve).toHaveBeenCalledWith("req-1", {
@@ -295,6 +295,92 @@ describe("Answering a permission request", () => {
     // And the sheet can be answered again: a failed decision that left every button
     // disabled would be a gate nobody can pass.
     expect(button(container, "Don't run it").disabled).toBe(false);
+  });
+
+  // Spec 037 US4.2. A step's request: the only kind an edit is taken for (#153).
+  const step = (id: string) => ({ ...pendingRequest(), id, thread_id: null });
+  const edit = async (container: HTMLElement) => {
+    fireEvent.change(container.querySelector("#approval-action")!, { target: { value: "ls build" } });
+    await act(async () => {
+      fireEvent.click(button(container, "Run edited line if Tervin Rules allow it"));
+    });
+  };
+
+  it("an_edited_request_leaves_the_window_though_the_list_cannot_be_read_again", async () => {
+    // Round 2, finding 1: the answered request stayed drawn, with a live hold and controls.
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "re_evaluate", command: "ls build" });
+    vi.mocked(api.rulesPending).mockRejectedValue({ message: "database is locked" });
+    useWorkspace.setState({ pendingApprovals: [step("req-1")] });
+    const { container } = render(<ApprovalSheet />);
+    await edit(container);
+
+    expect(container.querySelector('[data-testid="approval-sheet"]')).toBeNull();
+    const notices = JSON.stringify(useWorkspace.getState().notices);
+    expect(notices).toContain("The original request was denied.");
+    expect(notices).toContain("it must pass Tervin Rules first");
+    expect(notices).toContain("database is locked");
+    expect(notices).not.toContain("Nothing was decided");
+    expect(notices).not.toContain("no action was let through");
+  });
+
+  it("a_request_answered_elsewhere_can_be_passed_while_the_list_cannot_be_read", async () => {
+    // Round 3, finding 2: B was answered in another window, so every press said `unknown`.
+    vi.mocked(api.rulesPending).mockRejectedValue({ message: "database is locked" });
+    vi.mocked(api.rulesResolve)
+      .mockResolvedValueOnce({ result: "re_evaluate", command: "ls build" })
+      .mockResolvedValueOnce({ result: "unknown", command: null });
+    useWorkspace.setState({ pendingApprovals: [step("req-a"), step("req-b")] });
+    const { container } = render(<ApprovalSheet />);
+    await edit(container);
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req-b"]);
+    await act(async () => {
+      fireEvent.click(button(container, "Don't run it"));
+    });
+    expect(container.querySelector('[data-testid="approval-sheet"]')).toBeNull();
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("something else answered it");
+  });
+
+  it("a_list_asked_for_before_an_answer_does_not_bring_the_answered_request_back", async () => {
+    let old!: (list: api.ApprovalRequest[]) => void;
+    vi.mocked(api.rulesPending)
+      .mockReturnValueOnce(new Promise((done) => (old = done)))
+      .mockRejectedValueOnce({ message: "database is locked" });
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "re_evaluate", command: "ls build" });
+    useWorkspace.setState({ pendingApprovals: [step("req-1")] });
+    const { container } = render(<ApprovalSheet />);
+    const early = useWorkspace.getState().refreshApprovals();
+    await edit(container);
+    await act(async () => {
+      old([step("req-1"), step("req-2")]);
+      await early;
+    });
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req-2"]);
+  });
+
+  it("an_older_list_does_not_replace_a_newer_one", async () => {
+    let old!: (list: api.ApprovalRequest[]) => void;
+    vi.mocked(api.rulesPending)
+      .mockReturnValueOnce(new Promise((done) => (old = done)))
+      .mockResolvedValueOnce([step("req-2")]);
+    const early = useWorkspace.getState().refreshApprovals();
+    await useWorkspace.getState().refreshApprovals();
+    old([]);
+    await early;
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req-2"]);
+  });
+
+  it("what_the_host_said_of_one_request_is_never_drawn_on_the_next", async () => {
+    // Round 2, finding 2: the sheet moved on to B while A's answer was still coming back.
+    let answer!: (said: Awaited<ReturnType<typeof api.rulesResolve>>) => void;
+    vi.mocked(api.rulesResolve).mockReturnValue(new Promise((done) => (answer = done)));
+    vi.mocked(api.rulesPending).mockResolvedValue([step("req-b")]);
+    useWorkspace.setState({ pendingApprovals: [step("req-a"), step("req-b")] });
+    const { container, queryByTestId } = render(<ApprovalSheet />);
+    fireEvent.click(button(container, "Allow once"));
+    await act(async () => useWorkspace.setState({ pendingApprovals: [step("req-b")] }));
+    await act(async () => answer({ result: "unconfirmed", command: null }));
+    expect(queryByTestId("approval-sheet")).not.toBeNull();
+    expect(queryByTestId("approval-not-confirmed")).toBeNull();
   });
 
   it("an_agents_request_shows_an_invisible_character_in_the_path_it_names", () => {
@@ -338,7 +424,7 @@ describe("Answering a permission request", () => {
     )!;
     expect(box.readOnly).toBe(true);
     fireEvent.change(box, { target: { value: "ls build" } });
-    expect(queryByText("Run edited command")).toBeNull();
+    expect(queryByText("Run edited line if Tervin Rules allow it")).toBeNull();
     expect(button(container, "Allow once").disabled).toBe(false);
     expect(button(container, "Don't run it").disabled).toBe(false);
   });
@@ -435,8 +521,10 @@ describe("what the sheet says before a decision is taken", () => {
     // not by somebody hovering.
     const { container } = render(<ApprovalSheet />);
     expect(container.textContent).toContain(
-      "becomes one row in the Ledger with your name on it",
+      "goes to the audit log as your decision, and Settings lists any it could not write",
     );
+    // Not a Ledger row: a refusal of a held request writes none (037, review round 3 finding 3).
+    expect(container.textContent).not.toContain("Ledger");
     expect(container.textContent).toContain("the rule matched this path, not the program");
   });
 

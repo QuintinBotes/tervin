@@ -102,7 +102,7 @@ describe("your rules", () => {
   });
 
   it("a_built_in_git_rule_is_listed_as_what_it_matches_and_a_persons_own_as_its_pattern", async () => {
-    const pattern = { match: "regex", pattern: "git\\s+reset" };
+    const pattern: api.PolicyRule["pattern"] = { match: "regex", pattern: "git\\s+reset" };
     vi.mocked(api.rulesList).mockResolvedValue([
       { ...CLEAN, id: "built_in.force_push", name: "Git push" },
       { ...CLEAN, id: "built_in.hard_reset", name: "Hard reset", pattern },

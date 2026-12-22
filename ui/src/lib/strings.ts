@@ -899,7 +899,7 @@ export const STRINGS = {
    */
 
   "approval.notConfirmed.reEvaluate":
-    "The edited line was not run here. Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules.",
+    "The original request was denied. Only a running workflow, notebook or trigger can run the edit, and it must pass Tervin Rules first.",
   "approval.notConfirmed.unknown":
     "No longer pending: something else answered it. Nothing was decided here.",
   // "Press the same answer again", not "Press Approve again": there is no Approve on this
@@ -973,8 +973,8 @@ export const STRINGS = {
     "Nothing is decided. The request stays pending and moves to {where}. Tervin could not have stopped this action either way.",
   "approval.defer.label": "Answer in {where}",
   "approval.edit.why":
-    "Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
-  "approval.edit.label": "Run edited command",
+    "Denies the original line. Only a running workflow, notebook or trigger can run the edit, and it must pass Tervin Rules first. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
+  "approval.edit.label": "Run edited line if Tervin Rules allow it",
   "approval.allowOnce": "Allow once",
   // A read of a browser preview an agent asked for: nothing runs, the person hands it over once.
   "approval.attachOnce": "Attach once",

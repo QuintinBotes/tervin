@@ -61,7 +61,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 **Acceptance Scenarios**:
 
 1. **Given** the arbiter returns `Unanswered` for `fs/write_text_file` or `terminal/create`, **Then** the agent is told it was not answered, nothing is written or spawned, and the audit row says unanswered, not approved.
-2. **Given** "edit and run" on an agent's held request (`commands.rs:3029-3031`, the `ReEvaluate` arm of `resolve_request`), **Then** the held request is released as denied with "Original request denied because the user edited the command." rather than left waiting forever, the audit records `denied` for the original, and the approval sheet says, for that request and no other, that the original was denied and that the edited command was not run or sent to the agent; its button reads "Deny original request" rather than "Run edited command", and once answered the request offers no decision and claims no hold, even when the list could not be read again. Only a running workflow, notebook or trigger can run an edited line, and it must pass Tervin Rules first; nothing re-gates or runs an agent's. *Amended after review round 1 (plan.md part 1): the first wording, "edited and re-run by the user", claimed a run that does not happen. Amended after review round 2: the settled sentence is bound to the answered request, the answered request draws no live control, and the button names a denial.*
+2. **Given** "edit and run" on an agent's held request (`commands.rs:3029-3031`, the `ReEvaluate` arm of `resolve_request`), **Then** the held request is released as denied with "Original request denied because the user edited the command." rather than left waiting forever, the audit records `denied` for the original, and the approval sheet says, for that request and no other, that the original was denied and that the edited command was not run or sent to the agent; its button reads "Deny original request" rather than "Run edited command", and once answered the request offers no decision and claims no hold, even when the list could not be read again. Only a running workflow, notebook or trigger can run an edited line, and it must pass Tervin Rules first; nothing re-gates or runs an agent's. *Amended after review round 1 (plan.md part 1): the first wording, "edited and re-run by the user", claimed a run that does not happen. Amended after review round 2: the settled sentence is bound to the answered request, the answered request draws no live control, and the button names a denial.* *Changed 2026-12-22 (#138): an edit to a request a Thread made is refused and the request stays answerable (#153). For any other, the audit records `denied` with that sentence before the edited line is put to Tervin Rules as a new command; if the record cannot be written, the edit goes nowhere and the person is told.*
 
 ### User Story 5 - An approval covers what was looked at (Priority: P2)
 
@@ -146,10 +146,8 @@ introduced; each is today's behaviour, said so that no document implies otherwis
 - **A reverted or staged hunk is not bound to the hunk that was shown.** Selection stays positional
   (plan.md D2). Staging a hunk of a CRLF working copy can write LF into the index, and a mode change
   made after the diff was drawn travels with the hunk: issue #209.
-- **"Run edited command" on an agent's held request settles nothing**: the request leaves the
-  pending list with no audit row, the edit is neither run nor sent to the agent, and the hold is
-  never answered, so a hook with a deadline is let go as unanswered when it passes and an agent with
-  none (an ACP permission request, a Claude Code control-bridge request) keeps waiting (plan.md D9).
+- **An agent's request cannot be edited.** The engine refuses the edit and the request stays
+  answerable (#153). Editing any other request denies the original on record first (US4 AS2).
 - **The `audit` table and the Blocks store are not pruned** (plan.md D3, D4).
 - **A second opener of a database one version behind can fail**, by name and having changed nothing,
   when the first holds the lock past five seconds (plan.md D5).
@@ -199,7 +197,7 @@ lists every commit; this is the summary.
 | US2.1 to US2.3 | Landed (`5a8bd6d` and the answers to rounds 3 to 6); GO in round 7 (`d6a043a`). The spec save is a fourth save the rounds did not cover; it is T034, under review |
 | US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
 | US4.1 | Landed (`d9d6ec7`) |
-| US4.2 | Rounds 1 and 2 NO-GO (`b0b8d36`, `b9de217`); amended for round 3, documents only: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round3.txt` |
+| US4.2 | Landed 2026-12-22 (#138, after #153), redesigned from the three rounds: `specs/feat-boundary-037/plan.md` part 2 |
 | US5 | Round 1 NO-GO on all three parts (`b0b8d36`). Round 2 (`b9de217`): part A GO, landed (`16ff66f`); part B's three P3 applied as worded, landed (`6cba94a`, the narrowed US5.2); part C's promise removed. US5.3 and the anchored head deferred (plan.md D1, D2; issue #209) |
 | US6.1 | Landed (`b76503c`) |
 | US6.2, US6.3 | Round 2 NO-GO on two P3 (`b9de217`), applied as worded (the code 1001, one sentence); landed (`2cbef79`) |

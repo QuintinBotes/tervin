@@ -791,7 +791,7 @@ describe("running a sequence of steps in a pane", () => {
     );
     await settle();
 
-    // "Run edited command" is an approval of one command and a request to run another,
+    // An edit is a refusal of one command and a request to run another,
     // so the edited text has to come back through the gate rather than inherit the
     // answer — which is what raises the second question below.
     await answer("req_rm", { outcome: "edit_and_run", command: "rm -rf build/tmp" });

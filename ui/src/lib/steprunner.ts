@@ -131,7 +131,7 @@ export const PANE_CHECK_MS = 2000;
 /**
  * How many times one step may be edited at the approval sheet before the run gives up.
  *
- * "Run edited command" resolves the request and hands back different text, which has to
+ * An edit resolves the request and hands back different text, which has to
  * be gated again — and the new text can raise a new question, so this is a loop with a
  * person in it. Eight is well past the point where anyone is still editing rather than
  * arguing with the classifier, and it is here so that a run cannot raise pending
@@ -1003,7 +1003,7 @@ type GateResult =
 /**
  * Put one step to Tervin Rules, including any questions that raises.
  *
- * Loops because "Run edited command" is an answer that produces a different command,
+ * Loops because an edit is an answer that produces a different command,
  * and a different command has to be gated rather than inherited — `RulesEngine::resolve`
  * makes the same point about `EditAndRun` on its own side: approving `ls` and editing it
  * to `rm -rf /` must not carry the approval across.

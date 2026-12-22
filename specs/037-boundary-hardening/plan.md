@@ -234,7 +234,7 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US2 write paths | owner's review R1 | Same review; round 2 left two P1 open | T027, T028 | Landed; GO in round 7 |
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
-| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Rounds 1 to 3 NO-GO; deferred (D9) |
+| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Rounds 1 to 3 NO-GO (D9); landed 2026-12-22 by `specs/feat-boundary-037/plan.md` part 2 |
 | US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 2 GO (part A); landed (`16ff66f`) |
 | US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Anchor deferred (D1); round 2's three P3 applied as worded (T111); landed (`6cba94a`); the code review covers it |
 | US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | Deferred (D2); the Phase 6 promise removed after round 2; issue #209 |
@@ -1137,7 +1137,7 @@ after edit-and-run's round 3, is edit-and-run. The MCP server took nothing out.
   invocation's host answer across a refresh (`resolveApproval` returning its own answer, or the
   answer kept by request id before the refresh is awaited, and never read back from the shared
   slot), re-planned from round 3's five findings. Part 1 above is kept as round 3 read it, as that
-  re-plan's start. H9 stays open.
+  re-plan's start. *Settled 2026-12-22 (#138): `specs/feat-boundary-037/plan.md` part 2.*
 
 ## Project Structure
 

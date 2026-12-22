@@ -789,6 +789,13 @@ the audit row says the request went unanswered and the request stays in the pend
 retry is a new request: answering the old one with a grant for the task or the workspace is what
 lets the retry through without asking again.
 
+**An agent's request cannot be edited.** No runtime can be handed a different command, so the sheet
+draws the line read-only and the host refuses an edit, whichever route asked: the request stays
+waiting for an answer it does take. A line a workflow, a notebook or a trigger is about to run can
+be. Editing it **denies the original**, which is in the audit log as denied before the edited line is
+put to Tervin Rules as a line of its own: nothing you allowed about the first one answers for it. If
+that denial cannot be written, the edited line goes nowhere and Tervin says why.
+
 ### What "for this workspace" covers
 
 An approval **for this workspace** is a standing grant for one exact command line, from one
