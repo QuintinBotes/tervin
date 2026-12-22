@@ -117,7 +117,7 @@ export const STRINGS = {
   "board.view.specs": "Specs",
   "board.view.label": "What the Board shows",
   "board.handoff.tests": "Handoff ready: to {role}, because tests passed in Block {block} at {time}",
-  "board.handoff.ended": "Handoff ready: to {role}, because the Thread completed at {time}",
+  "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
   "board.handoff.launch": "Launch handoff",
   "launch.handoff.title": "Hand off this Task",
   "partner.review": "Partner review",

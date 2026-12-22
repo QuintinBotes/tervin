@@ -238,6 +238,9 @@ describe("a card's checks", () => {
     const reads = vi.mocked(api.taskList).mock.calls.length;
     await act(async () => heard.get("thread://launched")!());
     expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 1);
+    // What a handoff is proposed from is read from the record, so this comes once it is written.
+    await act(async () => heard.get("board://handoff")!());
+    expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 2);
   });
 
   it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
@@ -310,25 +313,12 @@ describe("the card", () => {
     ]);
     expect(screen.getAllByTestId("board-card-handoff").map((el) => el.firstChild?.textContent)).toEqual([
       "Handoff ready: to Reviewer, because tests passed in Block b12 at 10:42",
-      "Handoff ready: to Reviewer, because the Thread completed at 10:42",
+      "Handoff ready: to Reviewer, because its Thread's last turn ended at 10:42",
     ]);
     await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Launch handoff" })[0]!));
     // The modal reads its first preview 150ms after it opens.
     await waitFor(() => expect(preview).toHaveBeenCalledWith({ taskId: "a", purpose: "handoff" }));
     expect(screen.getByRole("dialog").textContent).toContain("Hand off this Task");
-  });
-
-  it("the_board_is_read_again_when_a_cards_agent_ends_its_turn", async () => {
-    const thread = (state: api.ThreadState) =>
-      act(async () => useWorkspace.setState({ threads: { thr_a: { id: "thr_a", title: "Coder", state } as never } }));
-    await open([card("a", "in_progress", { thread_id: "thr_a" })]);
-    await thread("editing");
-    const read = vi.mocked(api.taskList);
-    const before = read.mock.calls.length;
-    await thread("testing");
-    expect(read.mock.calls.length).toBe(before);
-    await thread("completed");
-    expect(read.mock.calls.length).toBe(before + 1);
   });
 
   it("says_how_many_of_its_specs_questions_are_open_and_nothing_when_none_are", async () => {

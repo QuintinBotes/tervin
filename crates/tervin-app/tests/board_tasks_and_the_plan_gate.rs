@@ -1635,7 +1635,7 @@ impl Handing {
         block.thread_id = Some(self.thread.clone());
         block.started_at = tervin_core::Timestamp::parse_rfc3339("2026-12-01T10:00:00Z").unwrap()
             + jiff::SignedDuration::from_secs(start);
-        block.duration_ms = Some(ran * 1000);
+        block.ended_at = Some(block.started_at + jiff::SignedDuration::from_secs(ran as i64));
         block.exit_code = Some(exit);
         block.status = block_engine::BlockStatus::from_exit_code(Some(exit));
         block.parsed.tests = tests.map(|(passed, failed)| block_engine::TestSummary {
@@ -1683,8 +1683,12 @@ fn a_handoff_is_proposed_while_the_threads_newest_finished_command_passed_its_te
     });
     assert!(h.proposed().is_some());
 
-    // The command that ended last decides, whichever began first.
-    h.block(-5, 60, 101, None);
+    // The command that ended last decides, however many began after it.
+    for at in 10..40 {
+        h.block(at, 1, 0, Some((3, 0)));
+    }
+    assert!(h.proposed().is_some());
+    h.block(-5, 65, 101, None);
     assert_eq!(
         h.proposed(),
         None,
@@ -1720,6 +1724,13 @@ fn a_rule_that_waits_for_the_thread_proposes_once_it_completed_and_not_after_a_n
         h.proposed().unwrap().because,
         work::HandoffBecause::ThreadCompleted { .. }
     ));
+    // However much was recorded between the two.
+    for _ in 0..60 {
+        h.event(RuntimeUnclassified {
+            source_type: "row".into(),
+        });
+    }
+    assert!(h.proposed().is_some());
     h.event(UserPrompted {
         text: "more".into(),
     });

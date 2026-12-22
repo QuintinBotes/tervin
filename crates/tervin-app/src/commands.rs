@@ -7060,7 +7060,7 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     // Through the snapshots, so a packet prepared from this Thread goes with it.
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
-        state.launches.forget_packets(Some(&id));
+        state.launches.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -7081,7 +7081,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let _verdict = lock.verdicts.lock().await;
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
-        state.launches.forget_packets(None);
+        state.launches.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -8109,6 +8109,7 @@ pub(crate) async fn register_launched_thread(
                             crate::agent_blocks::apply(&store, &watch, &app, update)
                         {
                             crate::checkpoints::after_block(&host, &app, &block, restores);
+                            tell_the_card(&host, &app, &thread);
                         }
                     })
                     .await;
@@ -8217,15 +8218,25 @@ pub(crate) async fn register_launched_thread(
                 let board = app_state.work.clone();
                 let planner = thread_id.clone();
                 let app = app.clone();
+                let host = app_state.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
                     // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
                     if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
                         tracing::warn!("could not open the plan gate: {}", e.message);
                     }
-                    store
+                    let kept = store
                         .append_event(&event, body.as_deref())
-                        .inspect_err(|_| tell_unstored(&app, &event))
+                        .inspect_err(|_| tell_unstored(&app, &event));
+                    if matches!(
+                        event.payload,
+                        tervin_core::EventPayload::ThreadCompleted { .. }
+                            | tervin_core::EventPayload::ThreadFailed { .. }
+                            | tervin_core::EventPayload::UserPrompted { .. }
+                    ) {
+                        tell_the_card(&host, &app, &planner);
+                    }
+                    kept
                 })
                 .await;
             }
@@ -9141,6 +9152,15 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
     })
 }
 
+/// Say that what a Task's card proposes from may have changed, once it is written: the card is read
+/// from the record, and `thread://event` goes out before there is one.
+fn tell_the_card(state: &AppState, app: &tauri::AppHandle, thread: &ThreadId) {
+    let on_a_task = (state.threads.read().get(thread)).is_some_and(|t| t.task_hold.is_some());
+    if on_a_task {
+        let _ = app.emit("board://handoff", ());
+    }
+}
+
 /// Tells the windows that an event they were sent is not in the store, so the copy each holds is
 /// the only one and must not be left out of memory as something that can be read back.
 pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
@@ -9342,8 +9362,8 @@ pub async fn send_task_handoff(
         CommandError::new(
             "handoff_not_sent",
             format!(
-                "An agent was started and holds this Task now, but nothing was sent to it: \
-                 {cause}. Give it its task from its own Thread, or stop it."
+                "A new Thread holds this Task now, but nothing was sent to its agent: {cause}. \
+                 Give it its task from that Thread, or stop it."
             ),
         )
     };
@@ -9384,7 +9404,7 @@ pub async fn send_task_handoff(
             if e.code == "handoff_possibly_sent" {
                 return CommandError::new(
                     &e.code,
-                    "An agent was started and holds this Task now, but the send failed partway, \
+                    "A new Thread holds this Task now, but the send to its agent failed partway, \
                      so Tervin cannot say whether it received the handoff. Read its Thread \
                      before you send anything more, or stop it.",
                 );
@@ -10067,10 +10087,12 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
         }
         // A held session keeps its record however quiet it has been: the window draws and
         // ends it from its row (#355).
-        state
+        let pruned = state
             .handoff_snapshots
             .prune(&state.store, days, &state.threads)
-            .map_err(CommandError::from)
+            .map_err(CommandError::from);
+        state.launches.forget_packets(&state.store);
+        pruned
     })
     .await
 }

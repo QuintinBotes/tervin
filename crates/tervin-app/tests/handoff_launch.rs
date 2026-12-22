@@ -186,6 +186,23 @@ impl Fixture {
         said
     }
 
+    /// Register a session of the test's own as `thread`, working in `cwd`.
+    fn register(&self, thread: &ThreadId, session: Arc<dyn AgentSession>, cwd: PathBuf) {
+        let identity = self.state.agents.read().get("test-acp").unwrap().identity();
+        let runtime = ThreadRuntime {
+            session,
+            profile_id: "acp".into(),
+            runtime_id: "test-acp".into(),
+            identity,
+            placement: commands::ThreadPlacement::Shared {
+                path: cwd,
+                reason: "fixture".into(),
+            },
+            task_hold: None,
+        };
+        self.state.threads.write().insert(thread.clone(), runtime);
+    }
+
     fn stored(&self, task: &Task) -> Task {
         self.state.work.task(&task.id).unwrap().unwrap()
     }
@@ -234,20 +251,7 @@ impl Fixture {
                 text: "Fix the parser, please.".into(),
             },
         );
-        self.state.threads.write().insert(
-            id.clone(),
-            ThreadRuntime {
-                session,
-                profile_id: "acp".into(),
-                runtime_id: "test-acp".into(),
-                identity: runtime.identity(),
-                placement: commands::ThreadPlacement::Shared {
-                    path: PathBuf::from("/tmp"),
-                    reason: "fixture".into(),
-                },
-                task_hold: Some(attempt.task_hold),
-            },
-        );
+        self.register(&id, session, PathBuf::from("/tmp"));
         let sent = attempt.handoff.map(|(packet, text)| {
             self.agents
                 .block_on(commands::send_task_handoff(
@@ -423,6 +427,14 @@ fn a_handoff_starts_the_receiver_on_the_makers_commit_with_the_packet_the_person
     );
 
     let sha = tervin_app::handoff_snapshots::sha256_hex(&prompts[1]);
+    // A Run outlives its Threads, so it holds no copy of the packet.
+    let said = f
+        .intents()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<String>();
+    assert!(said.contains("Fix the parser"), "{said}");
+    assert!(!said.contains("Worked on by"), "{said}");
     let intents = f.intents();
     let runs: Vec<_> = intents.iter().filter(|i| i["kind"] == "handoff").collect();
     assert_eq!(runs.len(), 1, "{intents:?}");
@@ -461,7 +473,10 @@ fn a_handoff_whose_agent_never_started_leaves_the_task_with_its_maker() {
     );
     let after = f.stored(&task);
     assert_eq!(after.thread_id, Some(maker));
-    assert_eq!((after.branch, after.port), (before.branch, before.port));
+    assert_eq!(
+        (after.branch, after.worktree, after.port),
+        (before.branch, before.worktree, before.port)
+    );
 }
 
 #[test]
@@ -480,7 +495,7 @@ fn a_handoff_built_from_a_forgotten_thread_is_not_launched() {
     let refused = f.launch(prepared).unwrap_err();
     assert_eq!(refused.code, "stale_preview", "{}", refused.message);
     assert_eq!(f.stored(&task).thread_id, Some(maker.clone()));
-    // A preview still held is dropped with the Thread its packet is of, and no other's is.
+    // A preview still held is dropped with the Thread its packet is of.
     let submit = LaunchDraft {
         task_id: task.id.to_string(),
         purpose: LaunchPurpose::Handoff,
@@ -488,8 +503,7 @@ fn a_handoff_built_from_a_forgotten_thread_is_not_launched() {
         ..Default::default()
     };
     f.state.launches.remember(held);
-    f.state.launches.forget_packets(Some(&ThreadId::new()));
-    f.state.launches.forget_packets(Some(&maker));
+    f.state.launches.forget_packets(&f.state.store);
     let gone = f.state.launches.take(&submit, &f.root()).err().unwrap();
     assert!(gone.message.contains("expired"), "{}", gone.message);
     // Nor is a new one previewed from a record that is gone.
@@ -514,4 +528,151 @@ fn a_reviewers_handoff_carries_what_it_was_handed() {
     let (third, last, _) = f.launch(next).unwrap();
     assert_eq!(last.thread_id, Some(third));
     assert!(f.received(3)[2].contains(reviewer.as_str()));
+}
+
+#[test]
+fn work_outside_the_branchs_last_commit_is_said_wherever_it_is() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let at = worktree(&task);
+
+    // In a submodule, where a status of the checkout never looks.
+    let library = tempfile::tempdir().unwrap();
+    git(library.path(), &["init", "-b", "main"]);
+    git(library.path(), &["config", "user.name", "Ada Owner"]);
+    git(library.path(), &["config", "user.email", "ada@localhost"]);
+    commit(library.path(), "lib", "first");
+    let from = library.path().display().to_string();
+    let add = [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        &from,
+        "library",
+    ];
+    git(&at, &add);
+    git(&at, &["commit", "-m", "with a library"]);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+    std::fs::write(at.join("library/lib"), "edited").unwrap();
+    let said = f.refused(&task);
+    assert!(said.contains("uncommitted changes in 1 file"), "{said}");
+    git(&at.join("library"), &["checkout", "--", "lib"]);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+
+    // In a checkout a person moved: Git will not move one with a submodule, so its directory is
+    // renamed and Git told where it went.
+    std::fs::write(at.join("notes"), "not committed").unwrap();
+    let moved = f
+        .repo
+        .path()
+        .canonicalize()
+        .unwrap()
+        .with_extension("moved");
+    std::fs::rename(&at, &moved).unwrap();
+    git(&f.root(), &["worktree", "repair", moved.to_str().unwrap()]);
+    let said = f.refused(&task);
+    assert!(said.contains(moved.to_str().unwrap()), "{said}");
+
+    // Gone from disk, there is nothing to leave behind.
+    std::fs::remove_dir_all(&moved).unwrap();
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+}
+
+/// A session whose stream has closed: it takes no prompt, and its process may not have ended.
+struct Closed {
+    exited: bool,
+    asked: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl AgentSession for Closed {
+    async fn send_input(
+        &self,
+        _: String,
+        _: Vec<agent_runtime::runtime::Attachment>,
+    ) -> agent_runtime::runtime::Result<agent_runtime::runtime::Sent> {
+        unreachable!()
+    }
+    async fn interrupt(&self) -> agent_runtime::runtime::Result<()> {
+        Ok(())
+    }
+    async fn set_permission_mode(&self, _: &str) -> agent_runtime::runtime::Result<()> {
+        Ok(())
+    }
+    fn session_metadata(&self) -> agent_runtime::runtime::SessionMetadata {
+        agent_runtime::runtime::SessionMetadata::default()
+    }
+    fn permissions(&self) -> agent_runtime::runtime::PermissionState {
+        unreachable!()
+    }
+    fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+        Vec::new()
+    }
+    fn capabilities(&self) -> tervin_core::Capabilities {
+        tervin_core::Capabilities::unknown(tervin_core::Tier::Structured)
+    }
+    fn is_running(&self) -> bool {
+        false
+    }
+    async fn shutdown(&self) -> agent_runtime::runtime::Result<()> {
+        self.shutdown_and_wait().await
+    }
+    async fn shutdown_and_wait(&self) -> agent_runtime::runtime::Result<()> {
+        self.asked.store(true, std::sync::atomic::Ordering::SeqCst);
+        if self.exited {
+            return Ok(());
+        }
+        Err(agent_runtime::runtime::RuntimeError::Io(
+            std::io::Error::other("the process is still there"),
+        ))
+    }
+}
+
+#[test]
+fn a_task_leaves_its_maker_only_once_every_process_in_the_checkout_is_confirmed_gone() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let closed = |exited| {
+        Arc::new(Closed {
+            exited,
+            asked: Default::default(),
+        })
+    };
+    let confirm = |prepared: &PreparedLaunch| {
+        f.agents
+            .block_on(tervin_app::work::confirm_maker_ended(&f.state, prepared))
+    };
+    let elsewhere = closed(false);
+    f.register(&ThreadId::new(), elsewhere.clone(), f.root());
+
+    f.register(&maker, closed(false), worktree(&task));
+    let prepared = f.handoff(&task);
+    let refused = confirm(&prepared).unwrap_err();
+    assert!(
+        refused.message.contains("still there"),
+        "{}",
+        refused.message
+    );
+    assert!(f.state.threads.read().contains_key(&maker));
+    f.register(&maker, closed(true), worktree(&task));
+    confirm(&prepared).unwrap();
+    assert!(!f.state.threads.read().contains_key(&maker));
+    let asked = elsewhere.asked.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(!asked, "a Thread of other work was stopped");
+
+    // The maker's session, continued under another id in the same checkout.
+    let runtime = f.state.agents.read().get("test-acp").unwrap();
+    let config = agent_runtime::runtime::LaunchConfig::new(ThreadId::new(), "/tmp".to_string());
+    let live = f.agents.block_on(runtime.launch(config)).unwrap();
+    f.register(&ThreadId::new(), live.session.into(), worktree(&task));
+    let said = f.refused(&task);
+    assert_eq!(
+        said,
+        "Another Thread is running in Coder's worktree. Stop it or wait for it to end."
+    );
 }

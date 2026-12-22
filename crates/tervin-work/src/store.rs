@@ -39,6 +39,7 @@ use crate::routines::{
 use crate::status::{can_transition, status_for, TaskStatus};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
+use tervin_core::work::Holder;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
     Verdict,
@@ -2629,18 +2630,26 @@ impl Store {
         self.claim(expected, criteria, approved_hash, None, thread, role)
     }
 
-    /// [`Self::claim_task_launch`] for a handoff (spec 012 US4): the Task's claim moves from
-    /// `from`, the Thread the preview named, to `thread`, and from no other.
+    /// [`Self::claim_task_launch`] for a handoff (spec 012 US4): the Task moves from `from`, the
+    /// Thread the preview named and no other, to `to`. Its checkout moves in the same write, so a
+    /// card put in Review while the agent starts is never the new Thread's over the old branch.
     pub fn claim_task_handoff(
         &self,
         expected: &Task,
         criteria: &[Criterion],
         approved_hash: Option<&str>,
         from: &ThreadId,
-        thread: &ThreadId,
+        to: &Holder,
         role: Option<&Role>,
     ) -> Result<()> {
-        self.claim(expected, criteria, approved_hash, Some(from), thread, role)
+        self.claim(
+            expected,
+            criteria,
+            approved_hash,
+            Some((from, to)),
+            &to.thread,
+            role,
+        )
     }
 
     fn claim(
@@ -2648,12 +2657,13 @@ impl Store {
         expected: &Task,
         criteria: &[Criterion],
         approved_hash: Option<&str>,
-        from: Option<&ThreadId>,
+        handed: Option<(&ThreadId, &Holder)>,
         thread: &ThreadId,
         role: Option<&Role>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        let from = handed.map(|(from, _)| from);
         check_launch(&tx, expected, criteria, approved_hash, from, role)?;
         arena::refuse_an_open_arena(&tx, &expected.id)?;
         tx.execute(
@@ -2664,6 +2674,9 @@ impl Store {
                 rfc3339(&tervin_core::now())
             ],
         )?;
+        if let Some((_, to)) = handed {
+            put_checkout(&tx, &expected.id, to)?;
+        }
         // They are about another Thread's work.
         forget_task_gates(&tx, &expected.id)?;
         tx.commit()?;
@@ -2672,14 +2685,14 @@ impl Store {
 
     /// Release a refused attempt's claim and its new allocation together. A port
     /// held before this attempt, or a replacement claim, belongs to another owner.
-    /// `back_to` is the Thread a refused handoff took the Task from, which holds it again.
+    /// `back_to` is who a refused handoff took the Task from, and holds it again.
     /// Never used after an agent started.
     pub fn release_task_launch(
         &self,
         id: &TaskId,
         thread: &ThreadId,
         allocated_port: Option<u16>,
-        back_to: Option<&ThreadId>,
+        back_to: Option<&Holder>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -2691,9 +2704,12 @@ impl Store {
                 id.as_str(),
                 thread.as_str(),
                 allocated_port,
-                back_to.map(ThreadId::as_str)
+                back_to.map(|held| held.thread.as_str())
             ],
         )?;
+        if let Some(held) = back_to {
+            put_checkout(&tx, id, held)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -5481,6 +5497,20 @@ fn refuse_waiting(conn: &Connection, id: &TaskId) -> Result<()> {
     }
 }
 
+/// Write the checkout `held` works in, where `held` is who has the Task.
+fn put_checkout(tx: &Connection, id: &TaskId, held: &Holder) -> Result<()> {
+    tx.execute(
+        "UPDATE tasks SET branch = ?3, worktree = ?4 WHERE id = ?1 AND thread_id = ?2",
+        params![
+            id.as_str(),
+            held.thread.as_str(),
+            held.branch,
+            held.worktree
+        ],
+    )?;
+    Ok(())
+}
+
 /// Whether the Task, its criteria, its Role and its Spec's approval are still what a preview
 /// showed, and may be launched. Read inside the transaction that claims the launch, for one
 /// agent and for an arena alike. `from` is the one Thread a handoff may take the Task from.
@@ -7305,7 +7335,17 @@ mod tests {
         task.thread_id = Some(maker.clone());
         store.create_task(&task, &MoveActor::Person).expect("filed");
         let holder = || store.task(&task.id).unwrap().unwrap().thread_id;
-        let claim = |from: &ThreadId| store.claim_task_handoff(&task, &[], None, from, &next, None);
+        let held = |thread: &ThreadId, at: &str| Holder {
+            thread: thread.clone(),
+            branch: Some(at.into()),
+            worktree: Some(format!("/w/{at}")),
+        };
+        let checkout = || {
+            let task = store.task(&task.id).unwrap().unwrap();
+            (task.branch.unwrap(), task.worktree.unwrap())
+        };
+        let to = held(&next, "next");
+        let claim = |from: &ThreadId| store.claim_task_handoff(&task, &[], None, from, &to, None);
 
         let error = claim(&ThreadId::new()).expect_err("another Thread's Task was taken");
         assert!(error.to_string().contains("Another Thread"), "{error}");
@@ -7313,12 +7353,20 @@ mod tests {
 
         claim(&maker).expect("the named Thread's Task is handed on");
         assert_eq!(holder(), Some(next.clone()));
+        // With the claim, so a Review opened before the agent has started reads its checkout.
+        assert_eq!(checkout(), ("next".into(), "/w/next".into()));
         claim(&maker).expect_err("one handoff was claimed twice");
 
         store
-            .release_task_launch(&task.id, &next, None, Some(&maker))
+            .release_task_launch(&task.id, &next, None, Some(&held(&maker, "made")))
             .expect("released");
         assert_eq!(holder(), Some(maker.clone()));
+        assert_eq!(checkout(), ("made".into(), "/w/made".into()));
+        // A release that comes again finds another holder and changes nothing.
+        store
+            .release_task_launch(&task.id, &next, None, Some(&held(&next, "wrong")))
+            .expect("nothing to release");
+        assert_eq!(checkout(), ("made".into(), "/w/made".into()));
 
         // Work already in review is a person's to answer, not an agent's to take.
         let mut reviewed = a_task("T-REVIEWED", TaskStatus::InReview);
@@ -7327,7 +7375,7 @@ mod tests {
             .create_task(&reviewed, &MoveActor::Person)
             .expect("filed");
         store
-            .claim_task_handoff(&reviewed, &[], None, &maker, &next, None)
+            .claim_task_handoff(&reviewed, &[], None, &maker, &held(&next, "next"), None)
             .expect_err("a Task in review was handed on");
     }
 

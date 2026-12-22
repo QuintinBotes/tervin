@@ -618,24 +618,11 @@ export function useBoard(): BoardView {
   // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read
   // again; Orbit moved a card by its own report; the merge queue finished one.
   useEffect(() => {
-    const listening = ["board://checks", "thread://launched", "board://orbit", api.MERGE_EVENT].map((name) =>
+    const listening = ["board://checks", "board://handoff", "thread://launched", "board://orbit", api.MERGE_EVENT].map((name) =>
       api.on(name, () => void read()),
     );
     return () => listening.forEach((stop) => void stop.then((done) => done()));
   }, [read]);
-
-  // A handoff is due once its Thread's turn ends, and withdrawn when another begins. Only a card
-  // in progress has one, so no other Thread costs a read.
-  const turns = cards
-    .flatMap(({ task }) => (task.status === "in_progress" && task.thread_id ? [task.thread_id] : []))
-    .map((id) => `${id}:${threads[id]?.state === "completed"}`)
-    .join();
-  const drawnTurns = useRef(turns);
-  useEffect(() => {
-    if (drawnTurns.current === turns) return;
-    drawnTurns.current = turns;
-    void read();
-  }, [turns, read]);
 
   /**
    * Whether the project is still the one this closure was built for.

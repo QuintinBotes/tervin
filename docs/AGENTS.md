@@ -1386,16 +1386,17 @@ A handoff taken from a Thread that is still working says so: *"It was still work
 A Role can carry a rule, "to Reviewer when tests pass" or "to Reviewer". Once what it waits for is
 recorded, the Task's card on the Board says so: "Handoff ready: to Reviewer, because tests passed
 in Block … at 10:42". It is history and never a claim about the work now: the Thread's newest
-*finished* command exited 0 with tests passed and none failed, or the Thread completed and was
-asked nothing since. A command still running is not recorded, so it withdraws nothing until it ends.
+*finished* command exited 0 with tests passed and none failed, or the Thread's last turn
+ended and it was asked nothing since. A command still running is not recorded, so it withdraws nothing until it ends.
 
 Nothing hands a Task on by itself. **Launch handoff** opens the launch dialog with the receiving
 Role, a branch of its own cut from the last commit on the Task's branch, and the whole prompt: the
 Task, and the packet of the Thread that worked on it. The launch is refused while that Thread can
-still take a prompt, and while its worktree holds uncommitted changes, which the next agent would
-start without. After it, the Task belongs to the new Thread; the earlier worktree and branch stay.
-If the agent starts and the prompt does not reach it, Tervin says so and the new Thread holds the
-Task.
+still take a prompt, and while its worktree holds uncommitted changes, in a submodule or not, which the next
+agent would start without. It is also refused until every process that worked there has gone. After it, the Task belongs to the new Thread; the earlier worktree and branch stay.
+If the prompt does not reach the new agent, Tervin says so and the new Thread holds the Task. The
+launch's Run keeps the sha256 of the prompt and no copy of the packet, so forgetting the earlier
+Thread leaves none in the ledger.
 
 ### Work that has moved more than once
 

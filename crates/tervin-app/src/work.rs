@@ -797,7 +797,7 @@ pub struct HandoffReady {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HandoffBecause {
-    /// The Thread's newest recorded Block exited 0 with tests passed and none failed. A command
+    /// The Thread's recorded Block that ended last exited 0 with tests passed and none failed. A command
     /// still running is not recorded, so it withdraws nothing until it ends.
     TestsPassed {
         block_id: tervin_core::BlockId,
@@ -807,14 +807,6 @@ pub enum HandoffBecause {
     /// The Thread reported it was done, and nothing was asked of it since.
     ThreadCompleted { at: tervin_core::Timestamp },
 }
-
-/// How many of a Thread's newest Blocks are read for the one that ended last: they are ordered by
-/// when they started, and only commands that ran at once can end in another order.
-const HANDOFF_BLOCKS: usize = 20;
-
-/// How many events from the newest `thread.completed` on are read for a later prompt. A prompt is
-/// among the first things a new turn records.
-const HANDOFF_EVENTS: usize = 50;
 
 /// Fill in [`TaskCard::handoff`]. A Thread whose record cannot be read proposes nothing and costs
 /// no card.
@@ -859,43 +851,25 @@ fn handoff_because(
     thread: &ThreadId,
     when: tervin_work::coordinator::When,
 ) -> std::result::Result<Option<HandoffBecause>, block_engine::StoreError> {
-    use tervin_core::EventPayload as E;
     match when {
         tervin_work::coordinator::When::TestsPass => {
-            let ended = |b: &block_engine::BlockSummary| {
-                let ran = i64::try_from(b.duration_ms.unwrap_or_default()).unwrap_or(i64::MAX);
-                b.started_at
-                    .checked_add(jiff::SignedDuration::from_millis(ran))
-                    .unwrap_or(b.started_at)
-            };
-            let newest = store
-                .query_blocks(&block_engine::BlockFilter {
-                    thread_id: Some(thread.clone()),
-                    limit: HANDOFF_BLOCKS,
-                    ..Default::default()
-                })?
-                .into_iter()
-                .max_by_key(|b| (ended(b), b.started_at));
-            Ok(newest.and_then(|b| {
-                let tests = b.tests.as_ref()?;
+            let last = store.last_ended_block(thread)?;
+            Ok(last.and_then(|b| {
+                let tests = b.parsed.tests.as_ref()?;
                 (b.exit_code == Some(0) && tests.passed > 0 && tests.failed == 0).then(|| {
                     HandoffBecause::TestsPassed {
                         passed: tests.passed,
-                        at: ended(&b),
+                        at: b.ended_at.unwrap_or(b.started_at),
                         block_id: b.id.clone(),
                     }
                 })
             }))
         }
         tervin_work::coordinator::When::ThreadEnds => {
-            let since =
-                store.thread_events_from_newest(thread, "thread.completed", HANDOFF_EVENTS)?;
-            let undone = |e: &tervin_core::TervinEvent| {
-                matches!(e.payload, E::UserPrompted { .. } | E::ThreadFailed { .. })
-            };
-            Ok(since
-                .first()
-                .filter(|_| !since.iter().any(undone))
+            let kinds = ["thread.completed", "user.prompted", "thread.failed"];
+            let last = store.newest_thread_event(thread, &kinds)?;
+            Ok(last
+                .filter(|e| matches!(e.payload, tervin_core::EventPayload::ThreadCompleted { .. }))
                 .map(|done| HandoffBecause::ThreadCompleted { at: done.ts }))
         }
     }
@@ -2361,7 +2335,10 @@ pub async fn task_list(
     let filter = filter.unwrap_or_default();
     blocking(move || {
         let mut cards = list_tasks(&board, &project, &filter)?;
-        propose_handoffs(&mut cards, &board, &store, &project)?;
+        // The proposal is extra: Roles this build cannot read cost the line and never the board.
+        if let Err(e) = propose_handoffs(&mut cards, &board, &store, &project) {
+            tracing::warn!("no handoff could be proposed: {}", e.message);
+        }
         Ok(cards)
     })
     .await
@@ -7259,8 +7236,9 @@ pub struct LaunchIsolation {
     /// Where Orbit's run records are, whose report a launch after a Send back carries (spec
     /// 028 T043). `None` reads none.
     pub orbit: Option<PathBuf>,
-    /// The Threads whose session can still take a prompt: a handoff waits for its maker's to end.
-    pub live: HashSet<ThreadId>,
+    /// The Threads whose session can still take a prompt, and where each works: a handoff waits
+    /// for its maker's to end, and for any other in the maker's checkout.
+    pub live: Vec<(ThreadId, PathBuf)>,
     /// The packet of the Thread that holds the Task, for a handoff.
     pub packet: Option<crate::commands::TaskPacket>,
 }
@@ -7335,7 +7313,7 @@ impl Default for LaunchIsolation {
             skills_home: None,
             routing: Default::default(),
             orbit: None,
-            live: HashSet::new(),
+            live: Vec::new(),
             packet: None,
         }
     }
@@ -7351,7 +7329,13 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
     docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
-    docker.live = live_review_threads(&state.threads);
+    docker.live = state
+        .threads
+        .read()
+        .iter()
+        .filter(|(_, runtime)| session_can_continue(runtime.session.as_ref()))
+        .map(|(id, runtime)| (id.clone(), runtime.placement.cwd().to_path_buf()))
+        .collect();
     docker
 }
 
@@ -7862,6 +7846,17 @@ impl PreparedLaunch {
         &self.task
     }
 
+    /// Who a handoff takes the Task from, as the preview read it.
+    fn handed_from(&self) -> Option<tervin_core::work::Holder> {
+        self.handoff
+            .as_ref()
+            .map(|packet| tervin_core::work::Holder {
+                thread: packet.from.clone(),
+                branch: self.task.branch.clone(),
+                worktree: self.task.worktree.clone(),
+            })
+    }
+
     /// The Role the Task was held under as the preview read it.
     fn maker_name(&self, board: &Board) -> Result<Option<String>> {
         let Some(id) = &self.task.role_id else {
@@ -7945,13 +7940,12 @@ impl Launches {
         }
         held.push(prepared);
     }
-    /// Drop the previews holding a packet of a forgotten Thread, or of any where all were.
-    pub fn forget_packets(&self, thread: Option<&ThreadId>) {
+    /// Drop the previews holding a packet of a Thread whose record is gone, however it went.
+    pub fn forget_packets(&self, store: &block_engine::Store) {
         self.0.lock().retain(|held| {
-            !held
-                .handoff
+            held.handoff
                 .as_ref()
-                .is_some_and(|packet| thread.is_none_or(|thread| thread == &packet.from))
+                .is_none_or(|packet| store.thread_exists(&packet.from).unwrap_or(false))
         });
     }
     /// The packet the newest preview of a handoff from `from` was drawn with.
@@ -8594,34 +8588,92 @@ fn handoff_refusal(
         return Some("Only a Task In progress is handed from one agent to the next.".into());
     }
     // A press never stops a live maker (spec 012 T039).
-    if now.live.contains(from) {
+    if now.live.iter().any(|(id, _)| id == from) {
         return Some(format!(
             "{whose} Thread is still running on this Task. Stop it or wait for it to end."
         ));
     }
+    // The maker's session can have been continued as another Thread, in the same checkout.
+    if now.live.iter().any(|(_, cwd)| works_in(cwd, task)) {
+        return Some(format!(
+            "Another Thread is running in {whose} worktree. Stop it or wait for it to end."
+        ));
+    }
     let branch = task.branch.as_deref().unwrap_or_default();
-    // Gone from disk, there is nothing in it to leave behind.
-    let path = task.worktree.as_deref().filter(|p| Path::new(p).exists())?;
-    let said = match task_checkout(git, repo, path, branch) {
-        Err(_) => format!(
-            "{whose} worktree at {path} is not on {branch} as Git lists it, so Tervin cannot say \
-             that branch holds its work."
-        ),
-        Ok(_) => match git.status(Path::new(path)) {
-            Err(e) => format!("{whose} worktree at {path} could not be read: {e}."),
-            Ok(status) if status.files.is_empty() => return None,
-            Ok(status) => {
-                let n = status.files.len();
-                let files = if n == 1 { "file" } else { "files" };
-                format!(
-                    "{whose} worktree has uncommitted changes in {n} {files}, and the next agent \
-                     starts from the last commit on {branch}, without them. Commit them in {path} \
-                     first, or discard them."
-                )
-            }
-        },
+    let recorded = task.worktree.as_deref().unwrap_or_default();
+    // Where the branch is checked out now: a worktree a person moved keeps its work.
+    let listed = match git.worktrees(repo) {
+        Ok(all) => all
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some(branch) && Path::new(&w.path).exists()),
+        Err(e) => return Some(format!("{whose} worktree could not be found: {e}.")),
     };
-    Some(said)
+    let Some(path) = listed.map(|w| w.path) else {
+        // Gone from disk, there is nothing in it to leave behind.
+        return Path::new(recorded).exists().then(|| {
+            format!(
+                "{whose} worktree at {recorded} is not on {branch} as Git lists it, so Tervin \
+                 cannot say that branch holds its work."
+            )
+        });
+    };
+    match uncommitted(git, Path::new(&path)) {
+        Err(e) => Some(format!(
+            "{whose} worktree at {path} could not be read: {e}."
+        )),
+        Ok(0) => None,
+        Ok(n) => {
+            let files = if n == 1 { "file" } else { "files" };
+            Some(format!(
+                "{whose} worktree has uncommitted changes in {n} {files}, and the next agent \
+                 starts from the last commit on {branch}, without them. Commit them in {path} \
+                 first, or discard them."
+            ))
+        }
+    }
+}
+
+/// How many files a checkout holds uncommitted, its submodules' own included.
+fn uncommitted(
+    git: &git_service::GitService,
+    path: &Path,
+) -> std::result::Result<usize, git_service::GitError> {
+    let mut files = git.status(path)?.files.len();
+    for submodule in git.submodules(path)? {
+        files += uncommitted(git, &submodule)?;
+    }
+    Ok(files)
+}
+
+/// Whether `cwd` is in the checkout `task` records.
+fn works_in(cwd: &Path, task: &Task) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    task.worktree
+        .as_deref()
+        .is_some_and(|worktree| real(cwd).starts_with(real(Path::new(worktree))))
+}
+
+/// Confirm that every ended session in a handoff's old checkout has let its process go, before the
+/// Task moves. A closed protocol stream can make an adapter unable to continue before its process
+/// exits, and that process could still write. A live one is left alone: the launch refuses.
+pub async fn confirm_maker_ended(state: &AppState, prepared: &PreparedLaunch) -> Result<()> {
+    let Some(packet) = &prepared.handoff else {
+        return Ok(());
+    };
+    let ended: Vec<ThreadId> = state
+        .threads
+        .read()
+        .iter()
+        .filter(|(id, runtime)| {
+            (*id == &packet.from || works_in(runtime.placement.cwd(), &prepared.task))
+                && !session_can_continue(runtime.session.as_ref())
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    for thread in ended {
+        stop_before_retirement(verdict_host(state), &thread).await?;
+    }
+    Ok(())
 }
 
 /// What the preview says a handoff is.
@@ -8873,6 +8925,8 @@ pub fn attempt_launch<T>(
                 "The Thread this handoff was built from was forgotten. Preview again.",
             ));
         }
+        crate::containers::quarantine(&docker.records, &prepared.task.id, true)
+            .map_err(|e| CommandError::new("launch_unmet", e.message))?;
     }
     // Asked of the file again: a preview can stand open while its spec.md is edited.
     if let Some(reason) = feature_questions_open(board, &prepared.task)? {
@@ -8915,7 +8969,16 @@ pub fn attempt_launch<T>(
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
     let intent = |prompt: &str, error: Option<&str>| {
-        let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
+        // A Run is sealed and outlives its Threads, so it keeps no copy of what was handed over:
+        // the maker's words go when the maker is forgotten. The digest is of the whole prompt.
+        let kept = match &prepared.handoff {
+            Some(packet) => prompt.replace(
+                &packet.text,
+                &format!("(The packet of Thread {}, not copied here.)", packet.from),
+            ),
+            None => prompt.to_string(),
+        };
+        let mut row = serde_json::json!({"kind":"task_launch", "prompt":kept, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
         if let Some(detail) = &view.isolation_detail {
             row["isolation_detail"] = serde_json::json!(detail);
         }
@@ -9007,7 +9070,12 @@ pub fn attempt_launch<T>(
         let thread = &prepared.thread_id;
         match &prepared.handoff {
             Some(packet) => {
-                board.claim_task_handoff(task, criteria, hash, &packet.from, thread, role)
+                let to = tervin_core::work::Holder {
+                    thread: thread.clone(),
+                    branch: Some(view.branch.clone()),
+                    worktree: Some(view.worktree.clone()),
+                };
+                board.claim_task_handoff(task, criteria, hash, &packet.from, &to, role)
             }
             None => board.claim_task_launch(task, criteria, hash, thread, role),
         }
@@ -9255,6 +9323,7 @@ pub fn attempt_launch<T>(
                     error_code: None,
                     cleaned_at: None,
                     client: None,
+                    handed_from: prepared.handed_from(),
                 },
             )
             .map_err(|e| CommandError::new("container_record", e))?;
@@ -9449,7 +9518,7 @@ pub fn attempt_launch<T>(
                     &prepared.task.id,
                     &prepared.thread_id,
                     allocated_port,
-                    prepared.handoff.as_ref().map(|packet| &packet.from),
+                    prepared.handed_from().as_ref(),
                 ) {
                     message.push_str(&format!(" Launch claim could not be released: {e}"));
                 }
@@ -9512,7 +9581,19 @@ pub async fn launch_preview(
     blocking(move || {
         let prepared = prepare_launch(&state, &state.project_root(), &draft)?;
         let view = prepared.view.clone();
+        let from = prepared.handoff.as_ref().map(|packet| packet.from.clone());
         state.launches.remember(prepared);
+        // Asked once it is kept: a Thread forgotten while this was composed is found gone here,
+        // and one forgotten later takes the kept preview with it.
+        if let Some(from) = from {
+            if !state.store.thread_exists(&from)? {
+                state.launches.forget_packets(&state.store);
+                return Err(CommandError::new(
+                    "stale_preview",
+                    "The Thread this handoff was built from was forgotten.",
+                ));
+            }
+        }
         Ok(view)
     })
     .await
@@ -10011,11 +10092,13 @@ pub async fn launch_prepared(
     })?;
     let current = runtime.launch_options();
     // A handoff is refused while its maker can still take a prompt, so no resume of the maker may
-    // run between that reading and the claim. A person's resume and stop take the same lock.
+    // run between that reading and the claim, and a maker forgotten before the send is never sent.
+    // A person's resume, stop and forget take the same lock.
     let ordered = match prepared.handoff {
         Some(_) => Some(state.verdicts.lock().await),
         None => None,
     };
+    confirm_maker_ended(&state, &prepared).await?;
     let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
@@ -10103,7 +10186,6 @@ pub async fn launch_prepared(
     if attempt.is_err() {
         state.placing.write().remove(&thread_id);
     }
-    drop(ordered);
     let attempt = attempt?;
     let mut problem = attempt.problem.clone();
     let role = attempt.role.clone();
@@ -10159,6 +10241,7 @@ pub async fn launch_prepared(
             (first, then) => first.or(then),
         };
     }
+    drop(ordered);
     if let Some(problem) = problem {
         let problem = match registration {
             Ok(_) => problem,

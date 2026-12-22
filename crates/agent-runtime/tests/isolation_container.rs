@@ -511,6 +511,7 @@ async fn arming_a_launch_guard_records_the_clients_identity_before_it_returns() 
         error_code: None,
         cleaned_at: None,
         client: None,
+        handed_from: None,
     };
     isolation::write_record(&record, &written).unwrap();
     let identity = |record: &Path| ContainerIdentity {
@@ -657,6 +658,7 @@ async fn container_acp_launch_of(
             error_code: None,
             cleaned_at: None,
             client: None,
+            handed_from: None,
         },
     )
     .unwrap();
@@ -807,6 +809,7 @@ async fn a_client_that_exits_mid_session_is_reported_as_the_docker_client_and_ne
             error_code: None,
             cleaned_at: None,
             client: None,
+            handed_from: None,
         },
     )
     .unwrap();
@@ -940,6 +943,7 @@ async fn two_codex_turns() -> (tempfile::TempDir, std::path::PathBuf, String) {
             error_code: None,
             cleaned_at: None,
             client: None,
+            handed_from: None,
         },
     )
     .unwrap();
@@ -1052,6 +1056,7 @@ async fn an_app_server_that_fails_to_initialise_and_cannot_be_confirmed_stopped_
             error_code: None,
             cleaned_at: None,
             client: None,
+            handed_from: None,
         },
     )
     .unwrap();
@@ -1138,6 +1143,7 @@ async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_contain
             error_code: None,
             cleaned_at: None,
             client: None,
+            handed_from: None,
         },
     )
     .unwrap();
