@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::AuditRecord;
 use parking_lot::Mutex;
-use rules_engine::{ActionContext, ActionKind, ApprovalRequest, Decision, RulesEngine};
+use rules_engine::{
+    ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision, RulesEngine,
+};
 use tauri::Emitter;
 use tervin_core::{RunId, ThreadId, Timestamp};
 use tervin_work::{GateResult, Isolation, ProjectGate, Store as Board, Task, TaskGate, TaskId};
@@ -96,15 +98,15 @@ pub fn run(host: &Host, id: &TaskId) -> Result<(), String> {
         }
         running.insert(id.clone(), false);
     }
-    claimed(host, id).map(drop)
+    claimed(host, id, None).map(drop)
 }
 
 /// Run the checks of a Task this caller has put in [`RUNNING`], and answer with why they do not
 /// pass, or `None` where every one did.
-fn claimed(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
+fn claimed(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String>, String> {
     let claim = Claim(id);
     let ended = loop {
-        let ended = once(host, id);
+        let ended = once(host, id, queued);
         // Read and let go under one lock, so a call that arrives now either is seen here or
         // finds nothing running and starts its own.
         let mut running = RUNNING.lock();
@@ -124,7 +126,9 @@ fn claimed(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
 /// A run of this caller's own on the work as it is now, and why it does not pass. One already
 /// going here began on what was there before, so it is let end first, and nothing it recorded is
 /// read.
-pub(crate) fn pass_now(host: &Host, id: &TaskId) -> Result<(), String> {
+///
+/// `queued` is the checkout a merge queue step holds for a Task whose work there is no Thread's.
+pub(crate) fn pass_now(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<(), String> {
     loop {
         if let Entry::Vacant(free) = RUNNING.lock().entry(id.clone()) {
             free.insert(false);
@@ -132,7 +136,7 @@ pub(crate) fn pass_now(host: &Host, id: &TaskId) -> Result<(), String> {
         }
         std::thread::sleep(LOOK);
     }
-    claimed(host, id)?.map_or(Ok(()), Err)
+    claimed(host, id, queued)?.map_or(Ok(()), Err)
 }
 
 /// Whether what the last run recorded still says every check passed: a check list that was
@@ -385,16 +389,31 @@ fn lock(board: &Board, id: &TaskId) -> Result<Option<Lock>, String> {
     }
 }
 
+/// What is checked, and the Thread whose work it is, or `None` where the merge queue holds it.
+#[derive(Clone, Copy)]
+struct Work<'a> {
+    worktree: &'a Path,
+    thread: Option<&'a ThreadId>,
+}
+
 /// One run, and why it did not pass, from what this run saw and nothing another recorded.
-fn once(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
+fn once(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String>, String> {
     let said = |e: tervin_work::WorkError| e.to_string();
     let Some(task) = host.board.task(id).map_err(said)? else {
         return Ok(None);
     };
-    let (Some(worktree), Some(thread)) = (&task.worktree, &task.thread_id) else {
-        return Err(format!("{} has no work to check yet.", task.key));
+    let work = match (queued, &task.worktree, &task.thread_id) {
+        (Some(worktree), _, _) => Work {
+            worktree,
+            thread: None,
+        },
+        (None, Some(worktree), Some(thread)) => Work {
+            worktree: Path::new(worktree),
+            thread: Some(thread),
+        },
+        _ => return Err(format!("{} has no work to check yet.", task.key)),
     };
-    if !still_on(host, id, thread) {
+    if !still_on(host, &task, work) {
         return Err(format!("{} has no work to check.", task.key));
     }
     let _held = lock(&host.board, id)?;
@@ -403,9 +422,7 @@ fn once(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
     host.board.begin_task_gates(id, &run).map_err(said)?;
     (host.changed)();
     for (position, gate) in gates.into_iter().enumerate() {
-        let Some((result, said_word, output)) =
-            check(host, &task, thread, Path::new(worktree), &gate)
-        else {
+        let Some((result, said_word, output)) = check(host, &task, work, &gate) else {
             return Ok(Some("Its work was given back while its checks ran".into()));
         };
         let outcome = TaskGate {
@@ -432,10 +449,15 @@ fn once(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// Whether a Task is still in progress or in review with the Thread whose work this is.
-fn still_on(host: &Host, id: &TaskId, thread: &ThreadId) -> bool {
+/// Whether a Task is still in progress or in review with the Thread whose work this is, or where
+/// it is no Thread's, still approved and in the merge queue: any other answer takes its row out.
+fn still_on(host: &Host, task: &Task, work: Work<'_>) -> bool {
+    let Some(thread) = work.thread else {
+        let queue = host.board.merge_queue(&task.project_root);
+        return matches!(queue, Ok(rows) if rows.iter().any(|row| row.task_id == task.id));
+    };
     let on = host.board.task_on_thread(thread);
-    matches!(on, Ok(Some(task)) if task.id == *id)
+    matches!(on, Ok(Some(on)) if on.id == task.id)
 }
 
 /// Run one check, and say what came of it, or `None` where its work has gone meanwhile and
@@ -443,8 +465,7 @@ fn still_on(host: &Host, id: &TaskId, thread: &ThreadId) -> bool {
 fn check(
     host: &Host,
     task: &Task,
-    thread: &ThreadId,
-    worktree: &Path,
+    work: Work<'_>,
     gate: &ProjectGate,
 ) -> Option<(GateResult, String, String)> {
     let unverified = |said: String| Some((GateResult::Unverified, said, String::new()));
@@ -456,23 +477,23 @@ fn check(
         );
     }
     let project = Path::new(&task.project_root);
-    let cwd = match working_directory(worktree, project) {
+    let cwd = match working_directory(work.worktree, project) {
         Ok(cwd) => cwd,
         Err(why) => return unverified(format!("Not run. {why}")),
     };
     let record = |started, outcome, exit_code, held| {
-        let run = run_of(task, gate, &cwd, started, outcome, exit_code, held);
+        let run = run_of(task, work, gate, &cwd, started, outcome, exit_code, held);
         if let Err(e) = host.recorder.rows().store.append_run(&run) {
             tracing::warn!("a check could not be recorded in the ledger: {e}");
         }
     };
-    if let Err((held, why)) = allowed(host, task, gate, &cwd, thread) {
+    if let Err((held, why)) = allowed(host, task, gate, &cwd, work) {
         record(tervin_core::now(), Outcome::Refused, None, held);
         if let Some(event) = crate::connect::gate_event(&held) {
             crate::connect::notify(
                 event,
                 crate::connect::Context {
-                    thread_id: Some(thread.as_str().to_string()),
+                    thread_id: work.thread.map(|thread| thread.as_str().to_string()),
                     command: Some(gate.command.clone()),
                     ..Default::default()
                 },
@@ -481,10 +502,10 @@ fn check(
         return unverified(format!("Not run. {why}"));
     }
     // Asking a person can take hours, and the answer was about the work as it was then.
-    if !still_on(host, &task.id, thread) {
+    if !still_on(host, task, work) {
         return None;
     }
-    if working_directory(worktree, project).as_ref() != Ok(&cwd) {
+    if working_directory(work.worktree, project).as_ref() != Ok(&cwd) {
         return unverified(format!(
             "Not run. {} changed while it waited.",
             cwd.display()
@@ -525,35 +546,35 @@ fn allowed(
     task: &Task,
     gate: &ProjectGate,
     cwd: &Path,
-    thread: &ThreadId,
+    work: Work<'_>,
 ) -> Result<(), (Gate, String)> {
+    let thread = work.thread;
     let cwd = cwd.display().to_string();
     let ctx = ActionContext {
         // So the request is drawn as this Thread's, and its line cannot be edited into one
         // that would be approved and not run.
-        thread_id: Some(thread.clone()),
+        thread_id: thread.cloned(),
         ..ActionContext::trigger(&format!("check {}", gate.name), cwd)
     }
     .standing_in(
-        task.worktree.clone(),
+        Some(work.worktree.display().to_string()),
         Some(task.project_root.clone()),
         std::env::var("HOME").ok().filter(|home| !home.is_empty()),
     );
     let decided = |verdict, why: String| AuditRecord {
         detail: Some(why),
-        ..audit_row(
-            Some(thread),
-            "tervin",
-            &gate.command,
-            "decided",
-            Some(verdict),
-        )
+        ..audit_row(thread, "tervin", &gate.command, "decided", Some(verdict))
     };
-    let requested = audit_row(Some(thread), &ctx.actor, &gate.command, "requested", None);
+    let requested = audit_row(thread, &ctx.actor, &gate.command, "requested", None);
     host.recorder.queue(move |rows| rows.audit(requested));
     let mut answer: Option<tokio::sync::oneshot::Receiver<HeldAnswer>> = None;
     // Before anything can answer it, or an answer could arrive to nobody.
     let held = |request: &mut ApprovalRequest| {
+        if thread.is_none() {
+            // Nothing else keeps its line from being edited into one that is approved and not run.
+            request.once_only = true;
+            request.available_scopes = vec![ApprovalScope::Once];
+        }
         answer = Some(host.holds.hold(request.id.clone(), None));
         let row = AuditRecord {
             risk: serde_json::to_string(&request.risk).ok(),
@@ -606,7 +627,7 @@ fn allowed(
                 }
                 // Nobody is asked about a Task that was sent back or rejected meanwhile. An
                 // answer that came first is in the receiver, and is read above.
-                if !still_on(host, &task.id, thread) && host.holds.stop_waiting(&request.id) {
+                if !still_on(host, task, work) && host.holds.stop_waiting(&request.id) {
                     host.rules.withdraw(&request.id);
                     crate::state::withdraw_banner(
                         &host.recorder,
@@ -662,8 +683,10 @@ fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String>
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "a Ledger row's own parts")]
 fn run_of(
     task: &Task,
+    work: Work<'_>,
     gate: &ProjectGate,
     cwd: &Path,
     started_at: Timestamp,
@@ -683,7 +706,7 @@ fn run_of(
         repo_root: git
             .repo_root(Path::new(&task.project_root))
             .map(|repo| repo.display().to_string()),
-        worktree: task.worktree.clone(),
+        worktree: Some(work.worktree.display().to_string()),
         // The branch that is there, since an agent may have left the one it was given.
         branch: git.status(cwd).ok().and_then(|status| status.branch),
         started_at,
@@ -691,7 +714,7 @@ fn run_of(
         exit_code,
         outcome,
         gate: held,
-        thread_id: task.thread_id.clone(),
+        thread_id: work.thread.cloned(),
         block_id: None,
         cost_json: None,
         task_id: Some(task.id.clone()),

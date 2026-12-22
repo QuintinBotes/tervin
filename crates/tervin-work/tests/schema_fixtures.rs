@@ -33,6 +33,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (19, "v19.sqlite3"),
     (20, "v20.sqlite3"),
     (21, "v21.sqlite3"),
+    (22, "v22.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -338,6 +339,15 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             },
             "{name}"
         );
+        // Step 22 adds who a handoff arena took its Task from, which nobody is in an older file.
+        if version >= 18 {
+            let from: Option<String> = Connection::open(&path)
+                .unwrap()
+                .query_row("SELECT from_thread FROM arenas", [], |row| row.get(0))
+                .unwrap();
+            let expected = (version >= 22).then_some("thread_fixture_maker");
+            assert_eq!(from.as_deref(), expected, "{name}");
+        }
         // Step 19 adds the routines' tables empty; v19 holds one routine that fired once.
         let routines = store.routines(PROJECT).unwrap();
         if version >= 19 {

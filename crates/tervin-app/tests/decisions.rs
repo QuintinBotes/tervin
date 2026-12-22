@@ -143,6 +143,138 @@ fn one_resolve_writes_one_decision_and_leaves_the_spec_file_byte_identical() {
     assert_eq!(cards[0].open_questions, 1);
 }
 
+/// What a Spec's Decided section holds: question, answer, Task and whether the file asks it.
+fn decided(detail: &work::SpecDetail) -> Vec<(&str, &str, Option<&str>, Option<bool>)> {
+    detail
+        .decided
+        .iter()
+        .map(|r| {
+            (
+                r.question.as_str(),
+                r.decision.answer.as_str(),
+                r.task_key.as_deref(),
+                r.asked,
+            )
+        })
+        .collect()
+}
+
+/// An answer Orbit recorded for a run of `task`, as `orbit::decide` keeps one.
+fn orbit_answer(f: &Fixture, task: &tervin_core::TaskId) {
+    f.board
+        .record_decision(&tervin_work::Decision {
+            id: tervin_work::mint_id("dec"),
+            project_root: f.key(),
+            source: DecisionSource::Orbit,
+            question_ref: "run-1#q-1".into(),
+            question: "Disk or RAM?".into(),
+            question_sha256: block_engine::run::spec_hash("Disk or RAM?"),
+            chosen_option: Some("B".into()),
+            answer: "B".into(),
+            spec_id: None,
+            task_id: Some(task.clone()),
+            unblocks: vec!["AC-2".into()],
+            foreign_id: Some("dec-answer-q-1".into()),
+            written_to_file_at: None,
+            actor: MoveActor::Person,
+            created_at: tervin_core::now(),
+        })
+        .expect("recorded");
+}
+
+#[test]
+fn a_spec_lists_every_decision_on_record_and_says_when_its_question_was_reworded() {
+    let f = Fixture::new();
+    let (id, _) = f.spec("glow-chrome", TWO);
+    let draft = work::TaskDraft {
+        spec_id: Some(id.to_string()),
+        title: "Make it glow".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let task = work::create_task(&f.board, &f.key(), &draft)
+        .expect("a Task")
+        .task;
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert!(decided(&detail).is_empty());
+    f.answer(&detail, 0, "Amber").expect("answered");
+    orbit_answer(&f, &task.id);
+    f.write("glow-chrome", &TWO.replace("Which colour?", "Which hue?"));
+
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert_eq!(
+        decided(&detail),
+        [
+            ("Which colour?", "Amber", None, Some(false)),
+            ("Disk or RAM?", "B", Some(task.key.as_str()), None),
+        ]
+    );
+    assert_eq!(
+        detail.summary.open_questions, 2,
+        "the new words are a new question"
+    );
+
+    // Archived, the Task keeps the answer; unreadable, the file has not stopped asking anything.
+    f.board
+        .archive_task(&task.id, tervin_core::now())
+        .expect("archived");
+    std::fs::write(f.root().join(".tervin/specs/glow-chrome.md"), [0xff, 0xfe]).unwrap();
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert!(detail.read_problem.is_some());
+    assert_eq!(
+        decided(&detail),
+        [
+            ("Which colour?", "Amber", None, None),
+            ("Disk or RAM?", "B", Some(task.key.as_str()), None),
+        ]
+    );
+}
+
+#[test]
+fn an_answer_written_into_a_feature_by_hand_stays_decided_when_its_marker_goes() {
+    let f = Fixture::new();
+    f.feature(SPEC_MD);
+    f.settle(&f.read_feature(), 0, "Passkeys")
+        .expect("answered");
+    let text = std::fs::read_to_string(f.spec_md()).unwrap();
+    let marker = "[NEEDS CLARIFICATION: which method?]";
+    // Nothing here says Tervin wrote it, since Tervin did not.
+    let text = format!(
+        "{}\n## Clarifications\n\n- Q: which method? → A: Passkeys\n",
+        text.replace(marker, "passkeys")
+    );
+    std::fs::write(f.spec_md(), text).unwrap();
+    let read = f.read_feature();
+    assert_eq!(decided(&read).len(), 1);
+    assert_eq!(decided(&read)[0].3, Some(false));
+}
+
+#[test]
+fn a_feature_lists_an_answer_as_decided_only_once_its_file_holds_it() {
+    let f = Fixture::new();
+    f.feature(SPEC_MD);
+    f.settle(&f.read_feature(), 0, "Passkeys")
+        .expect("answered");
+    let shown = f.read_feature();
+    assert!(decided(&shown).is_empty(), "it is open until Save");
+    f.save(&shown).expect("saved");
+    let read = f.read_feature();
+    assert_eq!(decided(&read).len(), 1);
+    assert_eq!(decided(&read)[0].1, "Passkeys");
+    assert_eq!(decided(&read)[0].3, Some(true));
+
+    // Its marker is settled and taken out of the requirement.
+    let text = std::fs::read_to_string(f.spec_md()).unwrap();
+    let marker = "[NEEDS CLARIFICATION: which method?]";
+    assert!(text.contains(marker));
+    std::fs::write(f.spec_md(), text.replace(marker, "passkeys")).unwrap();
+    assert_eq!(decided(&f.read_feature())[0].3, Some(false));
+    std::fs::write(f.spec_md(), [0xff, 0xfe]).unwrap();
+    assert_eq!(decided(&f.read_feature())[0].3, None, "nobody could look");
+}
+
 #[test]
 fn the_three_open_counts_are_one_number() {
     let f = Fixture::new();

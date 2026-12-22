@@ -189,6 +189,16 @@ impl Store {
         Ok(())
     }
 
+    /// Take `task`'s approval out of the queue without a verdict: what it was of is not what is
+    /// approved now.
+    pub fn withdraw_merge(&self, task: &TaskId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        forget(&tx, task)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Give the first of a project's queue to `step`, as it stood before. The caller holds the
     /// repository's merge lock, so a row still marked `merging` belongs to a step that ended
     /// with its process, and is taken over.

@@ -752,3 +752,19 @@ export function resolvedNotice(
 /** A question answered here whose file does not hold the answer: still open, and Save's to write. */
 export const unsavedAnswer = (question: api.SpecQuestion): boolean =>
   question.decision !== null && question.resolution === null;
+
+/** Whether a question has left the list for the Decided section: a spec-kit one does once saved. */
+export const isDecided = (question: api.SpecQuestion): boolean =>
+  question.decision !== null && (question.source !== "speckit-marker" || question.decision.written_to_file);
+
+/** What a decided row says under its question (spec 032). */
+export function decidedLine({ source, decision, task_key, asked }: api.DecidedRow): string {
+  const at = new Date(decision.decided_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return [
+    `Decided here at ${at}: ${decision.answer}`,
+    source === "orbit" && decision.foreign_id ? `recorded by orbit as ${decision.foreign_id}` : null,
+    task_key ? `on ${task_key}` : null,
+    decision.unblocks.length > 0 ? `unblocks ${decision.unblocks.join(", ")}` : null,
+    asked === false ? "the file no longer asks it" : null,
+  ].filter(Boolean).join(" · ");
+}

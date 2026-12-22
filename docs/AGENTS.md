@@ -584,6 +584,11 @@ same for all. Each lane is a separate agent using its own quota, in a worktree o
 Lanes are worktrees only, so a Task or a project set to
 launch in a container is refused one.
 
+**Launch handoff** can go to several agents too: choose two or more lanes in its window. The Task is
+taken from the Thread that holds it, which has to have ended with its work committed, and every lane
+starts from that Thread's last commit with the same packet. If no lane starts, that Thread holds the
+Task again. A Task has one arena, so after that it is handed to one agent.
+
 The card shows a row per lane. When the agents are done, move the Task to Review. Review shows each
 lane's changed files, how many are not committed, the last test run seen in its Thread, and what it
 committed. Pick one lane; the pick is yours and is made once. Approve and Send back are then about

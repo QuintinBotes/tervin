@@ -390,6 +390,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     ...(cut ? [] : github.fact ?? []),
     ...(cut ? [
       t("orbit.cut", { branch: cut.branch, candidate: short(cut.candidate), target: cut.into }),
+      ...(cut.delivered ? [t("orbit.cut.delivered", { branch: cut.delivered })] : []),
       ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
     ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [incompleteLaunch

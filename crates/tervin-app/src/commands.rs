@@ -7108,6 +7108,7 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
         state.launches.forget_packets(&state.store);
+        state.arenas.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -7129,6 +7130,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
         state.launches.forget_packets(&state.store);
+        state.arenas.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -9449,7 +9451,7 @@ pub async fn send_task_handoff(
         CommandError::new(
             "handoff_not_sent",
             format!(
-                "A new Thread holds this Task now, but nothing was sent to its agent: {cause}. \
+                "A new Thread is started for this Task, but nothing was sent to its agent: {cause}. \
                  Give it its task from that Thread, or stop it."
             ),
         )
@@ -9484,6 +9486,11 @@ pub async fn send_task_handoff(
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
     }
+    // Again after the checkpoint, which takes time: retention and another Tervin forget a Thread
+    // without the lock this is sent under.
+    if taken.forgotten() || !state.store.thread_exists(&packet.from)? {
+        return Err(unsent("the Thread it was built from was forgotten"));
+    }
     let delivered = deliver_handoff(&state.store, taken, &session, to_thread, identity, text)
         .await
         .map_err(|e| {
@@ -9491,7 +9498,7 @@ pub async fn send_task_handoff(
             if e.code == "handoff_possibly_sent" {
                 return CommandError::new(
                     &e.code,
-                    "A new Thread holds this Task now, but the send to its agent failed partway, \
+                    "A new Thread is started for this Task, but the send to its agent failed partway, \
                      so Tervin cannot say whether it received the handoff. Read its Thread \
                      before you send anything more, or stop it.",
                 );
@@ -10191,6 +10198,7 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
             .prune(&state.store, days, &state.threads)
             .map_err(CommandError::from);
         state.launches.forget_packets(&state.store);
+        state.arenas.forget_packets(&state.store);
         pruned
     })
     .await

@@ -6557,6 +6557,19 @@ export interface SpecDetail {
   requirement_rows: Requirement[];
   /** One row per requirement with an id, each hop drawn only where a link exists. */
   trace: TraceRow[];
+  /** Every answer on record that this Spec's questions and its Tasks' runs were given, oldest first. */
+  decided: DecidedRow[];
+}
+
+/** One answer on record, by the question as it was asked (spec 032). */
+export interface DecidedRow {
+  question: string;
+  source: DecisionSource;
+  decision: DecisionView;
+  /** The Task whose run asked it. */
+  task_key: string | null;
+  /** Whether the file still asks it, or null for one never in a file, or where the file could not be read. */
+  asked: boolean | null;
 }
 
 /** One requirement line, with the id an `R1:` prefix gave it. */
@@ -6998,6 +7011,8 @@ export interface OrbitCut {
   base: string;
   branch: string;
   into: string;
+  /** The branch Orbit left the same files on. It is Orbit's and is kept. */
+  delivered: string | null;
 }
 
 export interface OrbitReportView {
@@ -7058,6 +7073,8 @@ export interface MergeQueueRow {
   voice: string | null;
   /** The letter of the arena lane the person picked. */
   lane: string | null;
+  /** Orbit's candidate, which an approval given again checks again. */
+  candidate: boolean;
 }
 
 export interface MergeQueue {
@@ -8566,6 +8583,8 @@ export interface ArenaDraft {
   roleId?: string;
   baseBranch?: string;
   previewId?: string;
+  /** Take the Task from the Thread that holds it, whose packet every lane is sent. */
+  handoff?: boolean;
 }
 
 /** Mirrors `ArenaPreview` in `crates/tervin-app/src/work/arena.rs`. */

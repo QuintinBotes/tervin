@@ -166,6 +166,9 @@ pub struct SpeckitSpec {
     pub stories: Vec<Story>,
     pub requirements: Vec<Requirement>,
     pub questions: Vec<Question>,
+    /// Every `## Clarifications` bullet, its question normalised, and its answer. One outlives the
+    /// marker it settled.
+    pub clarified: Vec<(String, String)>,
     /// Every line not classified above, verbatim.
     pub raw: Vec<String>,
 }
@@ -174,6 +177,14 @@ impl SpeckitSpec {
     /// The `SC-###` lines, which are a spec-kit Spec's criteria (spec decision 3's default).
     pub fn criteria(&self) -> impl Iterator<Item = &Requirement> {
         self.requirements.iter().filter(|r| r.id.starts_with("SC-"))
+    }
+
+    /// Whether a bullet under Clarifications answers `question` with `answer`.
+    pub fn clarifies(&self, question: &str, answer: &str) -> bool {
+        let question = normalise(question);
+        self.clarified
+            .iter()
+            .any(|(asked, said)| asked.contains(&question) && said == answer)
     }
 
     pub fn story(&self, number: u32) -> Option<&Story> {
@@ -404,6 +415,7 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
             }
         })
         .collect();
+    spec.clarified = answers;
     spec
 }
 
