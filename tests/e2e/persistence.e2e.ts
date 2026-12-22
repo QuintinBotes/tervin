@@ -518,11 +518,21 @@ describe("A restart of a pane an agent was seen in", () => {
     await relaunchApp();
     await waitForWorkspace();
     await openTerminalSurface();
+    const only = await keepOnlyOnePane();
+    // A key typed before the pane has its shell goes nowhere, so ask until the shell answers.
+    const ready = `ready-${RUN}`;
+    await browser.waitUntil(
+      async () => {
+        await runInNamedPane(only, `echo ${ready}`);
+        return (await blocksMatching(ready)).length > 0;
+      },
+      { timeout: 30_000, interval: 1_000, timeoutMsg: "the relaunched pane's shell ran nothing" },
+    );
 
     const late = `late-${RUN}`;
     // Printed long after the command that asked for it, so no directory, title or layout
     // change is anywhere near: only the thirty-second checkpoint can have saved it.
-    await runInNamedPane(await keepOnlyOnePane(), `(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
+    await runInNamedPane(only, `(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
     const { pane: killed } = await onlySavedPane("output that came with no layout change", (_p, body) =>
       body.includes(flatten(late)),
     );
