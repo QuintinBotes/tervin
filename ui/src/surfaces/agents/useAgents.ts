@@ -265,8 +265,14 @@ const DRAWN_GROUP: Record<DeckGroup, "waiting" | "running" | "finished"> = {
   idle: "finished",
 };
 
-/** The last segment of a directory, which is what a row calls its repository. */
-function repoOf(cwd: string | null | undefined): string | null {
+/**
+ * What a row calls its repository: the project its events name, or the directory's last
+ * segment. The project first, because an agent in its own copy of the repo works in a
+ * directory named for its Thread, and 36 characters of id say nothing about the repository.
+ */
+function repoOf(view: ThreadView, cwd: string | null | undefined): string | null {
+  const project = view.events.find((e) => e.project)?.project;
+  if (project) return project;
   if (!cwd) return null;
   return cwd.replace(/\/+$/, "").split("/").pop() || cwd;
 }
@@ -685,7 +691,7 @@ export function useAgents() {
             .filter(Boolean)
             .join(" · ") || null,
         glyph: outside && group === "working" ? "observed" : agentGlyph(view, s.pendingApprovals),
-        sub: [outside ? t("agents.outside") : runtimeName(view), repoOf(cwd)]
+        sub: [outside ? t("agents.outside") : runtimeName(view), repoOf(view, cwd)]
           .filter(Boolean)
           .join(" · "),
         outside,
@@ -745,7 +751,7 @@ export function useAgents() {
       return {
         id: request.id,
         blast: request.blast,
-        sub: asker ? [runtimeName(asker), repoOf(asker.info?.metadata?.cwd ?? request.cwd)].filter(Boolean).join(" · ") : null,
+        sub: asker ? [runtimeName(asker), repoOf(asker, asker.info?.metadata?.cwd ?? request.cwd)].filter(Boolean).join(" · ") : null,
         task: asker?.title ?? null,
         flagged: t("agents.flagged", { reason: asClause(request.reason) }),
         openInTerminal:
@@ -898,7 +904,7 @@ export function useAgents() {
       return {
         id: view.id,
         who: profile?.name ?? view.runtimeId,
-        sub: [runtimeName(view), repoOf(view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
+        sub: [runtimeName(view), repoOf(view, view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
         kind:
           view.state === "awaiting_input"
             ? "question"

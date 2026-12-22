@@ -313,7 +313,13 @@ impl Observed {
             .transcript_path
             .as_ref()
             .map(TranscriptReader::from_end);
-        let thread = existing.unwrap_or_else(|| session.thread(activity));
+        let mut thread = existing.unwrap_or_else(|| session.thread(activity));
+        // The pane on record is from the run that stored it, and the window finds the pane to
+        // name this agent in by this id. Only for a Thread that began in a pane: on one Tervin
+        // launched, no pane is how a resume tells that its restrictions must be on record.
+        if thread.pane_id.is_some() {
+            thread.pane_id = Some(pane_id.clone());
+        }
         (session, thread)
     }
 
@@ -531,6 +537,37 @@ mod tests {
             obs.thread.map(|t| t.id),
             Some(original.id.clone()),
             "a restart started a second Thread for the same conversation"
+        );
+    }
+
+    #[test]
+    fn a_session_resumed_after_a_restart_names_the_pane_it_is_in_now() {
+        let store = store();
+        let first = PaneAgents::new()
+            .observe(&activity(AgentEvent::SessionStart, "s1"), &pane(), &store)
+            .thread
+            .unwrap();
+        store.upsert_thread(&first).unwrap();
+        let mut launched = first.clone();
+        launched.id = ThreadId::new();
+        launched.resume_id = Some("s2".into());
+        launched.pane_id = None;
+        store.upsert_thread(&launched).unwrap();
+
+        let restarted = PaneAgents::new();
+        let now = PaneId::from_external("pane_2");
+        let adopted = |session: &str| {
+            restarted
+                .observe(&activity(AgentEvent::SessionStart, session), &now, &store)
+                .thread
+                .unwrap()
+                .pane_id
+        };
+        assert_eq!(adopted("s1"), Some(now.clone()));
+        assert_eq!(
+            adopted("s2"),
+            None,
+            "a Thread Tervin launched was marked as one that began in a pane"
         );
     }
 

@@ -64,6 +64,9 @@ export function RunsView({
       {!runs.reading && !runs.problem && runs.rows.length > 0 && (
         <>
           <p className={MUTED} data-testid="runs-count">{runs.count}</p>
+          {/* Above the list and not beside it: an empty column took half the width, and the
+              list's outcome, gate and times were cut off to make room for it. */}
+          {runs.selectedId === null && <p className={MUTED}>Select a Run to read its trace.</p>}
           <div className="flex min-w-0 flex-wrap items-start gap-4">
             <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-2">
               <div className="overflow-x-auto rounded-xl border bg-card">
@@ -109,8 +112,7 @@ export function RunsView({
               </div>
               {runs.hasOlder && <Button variant="outline" className="self-start" onClick={runs.older}>Older runs</Button>}
             </div>
-            <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-2">
-              {runs.selectedId === null && <p className={MUTED}>Select a Run to read its trace.</p>}
+            <div className={cn("flex min-w-0 flex-[1_1_420px] flex-col gap-2", runs.selectedId === null && "hidden")}>
               {runs.traceReading && <p className={MUTED} role="status">Reading the selected trace...</p>}
               {traceProblem}
               {runs.trace && (

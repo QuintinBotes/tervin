@@ -191,7 +191,8 @@ export function runsOfLine(
         text: chars,
         // Inverse is resolved here rather than in CSS: the pair is what the renderer swaps
         // and a span cannot say "whatever the two are, the other way round".
-        fg: inverse ? bg : fg,
+        // Each default is named: left out, a jest badge was the card's ink on the card's ink.
+        fg: inverse ? (bg ?? "var(--terminal-card)") : fg,
         bg: inverse ? (fg ?? "var(--terminal-foreground)") : bg,
         bold: cell.isBold() !== 0,
         dim: cell.isDim() !== 0,

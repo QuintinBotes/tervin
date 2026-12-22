@@ -219,6 +219,27 @@ describe("the graph", () => {
     ).toEqual(["Coder: Implement auth", "Reviewer: Review auth", "Tester: Auth tests"]);
   });
 
+  it("a_trace_columns_words_are_cut_to_the_column_and_the_node_keeps_the_whole_name", () => {
+    const caption = "Migrate orders.status to enum";
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "t1", tag: "CC", caption, state: "done", thread: "t1", kind: "agent" },
+          { id: "t1:a", tag: "src/checkout/retry.ts", caption: "succeeded, 0.0s", state: "done", thread: "t1", kind: "tool", at: 1 },
+        ]}
+        edges={[]}
+        clusters={[]}
+        onNodeClick={() => {}}
+      />,
+    );
+    const drawn = (slot: string) =>
+      [...container.querySelectorAll(`[data-slot="${slot}"]`)].map((el) => el.textContent);
+    expect(drawn("graph-caption")).toEqual(["Migrate orders.s…", "succeeded, 0.0s"]);
+    expect(drawn("graph-node-tag")).toEqual(["CC", "retry.ts"]);
+    expect(container.querySelector('[data-slot="graph-node"]')!.getAttribute("aria-label")).toBe(caption);
+  });
+
   it("the_canvas_counts_threads_and_handoffs_and_not_tool_calls", () => {
     // Trace draws a node per tool call and a `calls` edge to it (spec 010 T024). Neither is a
     // Thread or a handoff, and the canvas's name says how many of those there are.

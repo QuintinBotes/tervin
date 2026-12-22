@@ -67,6 +67,7 @@ import {
   disposeAll,
   extendCard,
   openCard,
+  retintCards,
 } from "./blockcards";
 import type { CardMeta } from "./blockcards";
 
@@ -315,6 +316,71 @@ describe("opening a Block's card", () => {
     expect(openCard(term, "block-1", marker, meta("vim"))).toBe(false);
     expect(cardsOn(term)).toEqual([]);
     term.dispose();
+  });
+
+  it("the_cards_ground_leaves_a_full_screen_programs_rows_and_comes_back_after_it", async () => {
+    // A cell colour is looked up by line number in whichever buffer is drawn, so a running
+    // card's ground was painted behind the first rows of vim and less. Seen in the real
+    // window on 2026-12-22.
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}work\r\n`);
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("work"));
+    await write(term, "one\r\ntwo\r\n");
+    await frames();
+    const before = cardsOn(term)[0]!.tints.length;
+    expect(before).toBeGreaterThan(1);
+
+    await write(term, "\x1b[?1049h\x1b[Hprogram");
+    await frames();
+    expect(cardsOn(term)[0]!.tints).toHaveLength(0);
+
+    await write(term, "\x1b[?1049l");
+    await frames();
+    expect(cardsOn(term)[0]!.tints).toHaveLength(before);
+    term.dispose();
+  });
+
+  it("a_running_card_is_filled_whole_after_its_lines_rewrap", async () => {
+    const { term } = terminal();
+    const sub = term.onResize(() => retintCards(term));
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}work\r\n${"x".repeat(60)}\r\n`);
+    openCard(term, "block-1", term.registerMarker(-2)!, meta("work"));
+    await frames();
+    term.resize(40, 24);
+    await write(term, "more\r\n");
+    await frames();
+    const card = cardsOn(term)[0]!;
+    // The prompt, two rows of x, one of more, and the cursor's own.
+    expect(card.rows).toBe(5);
+    // One tint per row: a wrapped line's second row is one no marker was ever put on.
+    expect(card.tints).toHaveLength(5);
+    // And back: a line that unwraps takes its row with it.
+    term.resize(80, 24);
+    await frames();
+    expect(cardsOn(term)[0]!.rows).toBe(4);
+    expect(cardsOn(term)[0]!.tints).toHaveLength(4);
+    sub.dispose();
+    term.dispose();
+  });
+
+  it("a_running_cards_ground_follows_a_theme_switch", async () => {
+    // The old ground under the new ink: seen in the real window on 2026-12-22, a
+    // command running across a switch to Light could not be read.
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}work\r\none\r\n`);
+    openCard(term, "block-1", term.registerMarker(-2)!, meta("work"));
+    extendCard("block-1", 3);
+    const root = document.documentElement.style;
+    const was = root.getPropertyValue("--terminal-card");
+    try {
+      // As the built stylesheet spells it: a card with no ground was what Light had.
+      root.setProperty("--terminal-card", "#fff");
+      retintCards(term);
+      expect(cardsOn(term)[0]!.tints.map((t) => t.backgroundColor)).toEqual(["#ffffff", "#ffffff", "#ffffff"]);
+    } finally {
+      root.setProperty("--terminal-card", was);
+      term.dispose();
+    }
   });
 
   it("declines_to_tint_when_no_theme_has_written_a_card_colour", async () => {

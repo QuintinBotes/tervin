@@ -53,6 +53,19 @@ describe("contributions", () => {
     expect(within(theirs).getByRole("button", { name: "Answer indexer's question: Which branch?" })).toBeTruthy();
   });
 
+  // A bare `border` outside the scoped reset is drawn in full ink, louder than any control beside it.
+  it("every_button_a_form_brings_is_the_stock_one", () => {
+    const { container } = render(
+      <>
+        <ContributionsPanel groups={[group({ forms: [FORM] })]} />
+        <FormSheet sidecar="indexer" form={FORM} onDone={() => {}} />
+      </>,
+    );
+    const buttons = [...container.querySelectorAll("button")];
+    expect(buttons).toHaveLength(3);
+    for (const b of buttons) expect(b.getAttribute("data-slot")).toBe("button");
+  });
+
   it("a_status_with_a_count_draws_the_count_and_no_bar", () => {
     const { container } = render(<ContributionsPanel groups={[group()]} />);
     expect(container.textContent).toContain("indexer: indexing, 412 files");

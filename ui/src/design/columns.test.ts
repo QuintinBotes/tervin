@@ -1357,7 +1357,7 @@ function sidebarGeometry() {
   const head = classesOf(SIDEBAR, /rail \? "flex-col pt-\d+" : "(h-\d+ px-[\d.]+)"/, "the head");
   const railHead = classesOf(SIDEBAR, /rail \? "(flex-col pt-\d+)" : "h-\d+ px-[\d.]+"/, "the rail's head");
   const railMark = Number(classesOf(SIDEBAR, /\{rail \? \([\s\S]*?<Mark size=\{(\d+)\} \/>/, "the rail's mark"));
-  const menus = [...SIDEBAR.matchAll(/<SidebarMenu className="([^"]+)">/g)].map(([, c]) => c!);
+  const menus = [...SIDEBAR.matchAll(/<SidebarMenu className=\{cn\("([^"]+)", rail && RAIL_MENU\)\}>/g)].map(([, c]) => c!);
   // Two menus, the places and the foot, and both space their rows the same way. A third,
   // or one with a gap of its own, is a stack this sum has not been told about.
   expect(menus, "the sidebar's two menus no longer share one row gap").toEqual([menus[0], menus[0]]);

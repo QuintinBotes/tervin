@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { describeError, useWorkspace } from "../lib/store";
 
 /** Human labels for the file kinds. */
 const KIND_LABEL: Record<api.InstructionKind, string> = {
@@ -103,7 +103,7 @@ export function ProjectInstructions() {
     api
       .projectInstructions()
       .then((d) => live && setData(d))
-      .catch((e) => live && setError(String(e)));
+      .catch((e) => live && setError(describeError(e)));
     return () => {
       live = false;
     };

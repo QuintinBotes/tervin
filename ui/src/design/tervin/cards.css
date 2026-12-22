@@ -93,6 +93,17 @@
     border-radius: 8px;
   }
 
+  /* The card's ground past the grid's own cells: the row tints stop at the last column, and
+     the box ends 16px further, over the scrollbar's lane. */
+  .block-card-box::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: solid var(--terminal-card);
+    border-width: 0 15px 2px 2px;
+    border-radius: 7px;
+  }
+
   .block-card-accent {
     display: none;
   }
@@ -162,6 +173,12 @@
   }
 
   /* Bottom-aligned while the cards are fewer than the column is tall. */
+  /* `display: flex` above beats the attribute `anchorToBottom` writes, and the padding then
+     showed a 10px strip of the last card over the first row of a full-screen program. */
+  .history-column[hidden] {
+    display: none;
+  }
+
   .history-column > :first-child {
     margin-top: auto;
   }

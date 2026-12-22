@@ -137,12 +137,34 @@ const TOOL_WIDTH = 78;
 const TOOL_HEIGHT = 38;
 const TOOL_CORNER = 8;
 
+/**
+ * What fits, in characters of a 12px face: a tool's rectangle holds 10 of the mono tag, and a
+ * Trace column (118) holds 17 of the caption. Uncut, ten Threads wrote over one another. The
+ * whole text is the node's name and in the inspector.
+ */
+const TOOL_CHARS = 10;
+const LANE_CHARS = 17;
+
+function fitted(text: string, chars: number): string {
+  return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
+}
+
+/** A tool's tag is a command or a file, and a file is told by its name rather than its folder. */
+function tagOf(node: LaidNode): string {
+  return node.kind === "tool" ? fitted(node.tag.split("/").at(-1) || node.tag, TOOL_CHARS) : node.tag;
+}
+
 /** The role glyph's side, inside the circle above the tag: one 12px line, as the tag is. */
 const GLYPH_SIZE = 12;
 
 /** How far down from a node's centre its body reaches, which is where its words start. */
 function extent(node: LaidNode): number {
   return node.kind === "tool" ? TOOL_HEIGHT / 2 : node.r;
+}
+
+/** The role's line, only where a role is drawn: the words move up over a gap Trace has no room for. */
+function roleLine(node: LaidNode): number {
+  return node.role ? 16 : 0;
 }
 
 /**
@@ -497,7 +519,7 @@ export function Graph({
                   y={node.y + 4}
                   textAnchor="middle"
                 >
-                  {node.tag}
+                  {tagOf(node)}
                 </text>
                 {node.overlay && (
                   // Beside the circle, as words: a count of Threads is not a state of the package.
@@ -528,17 +550,17 @@ export function Graph({
                   data-slot="graph-caption"
                   className="fill-muted-foreground text-xs"
                   x={node.x}
-                  y={node.y + extent(node) + 34}
+                  y={node.y + extent(node) + 18 + roleLine(node)}
                   textAnchor="middle"
                 >
-                  {node.caption}
+                  {view === "trace" ? fitted(node.caption, LANE_CHARS) : node.caption}
                 </text>
                 {(node.state === "running" || node.state === "waiting") && (
                   <text
                     data-slot="graph-node-state"
                     className="fill-foreground text-xs font-medium"
                     x={node.x}
-                    y={node.y + extent(node) + 50}
+                    y={node.y + extent(node) + 34 + roleLine(node)}
                     textAnchor="middle"
                   >
                     {STATE_WORD[node.state]}
@@ -551,7 +573,7 @@ export function Graph({
                     data-slot="graph-node-meter"
                     className="fill-muted-foreground font-mono text-xs"
                     x={node.x}
-                    y={node.y + extent(node) + 66}
+                    y={node.y + extent(node) + 50 + roleLine(node)}
                     textAnchor="middle"
                   >
                     {node.meter}
