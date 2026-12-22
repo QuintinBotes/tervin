@@ -2451,6 +2451,8 @@ export const STRINGS = {
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
   "settings.section.boardRules":
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
+  "settings.section.routines":
+    "At a time on the days you choose, launch the Tasks that are ready for an agent.",
   "settings.section.checks":
     "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.reviewers":
@@ -2518,6 +2520,21 @@ export const STRINGS = {
   "settings.label.boardRules": "Board rules",
   "settings.boardRules.hint":
     "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
+  "settings.label.routines": "Routines",
+  // What turning one on allows, said before the switch.
+  "settings.routines.hint":
+    "While Tervin is open, a routine that is on launches this project's Tasks that are ready for an agent, at most 10 a fire, nobody pressing. Each can use paid tokens. What needs your approval waits for you.",
+  "routines.unread": "Tervin could not read this project's routines, so none are listed. {problem}",
+  "routines.unreadable": "{name} never fires: its schedule could not be read. {why}",
+  "routines.line": "{name}: at {at} on {days}, launch Tasks that are ready for an agent with {agent}.",
+  "routines.name": "Name",
+  "routines.at": "Time, 24 hours",
+  "routines.days": "Days",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Change",
+  "routines.change.off": "A change is saved switched off. Turn it on again from its row.",
+  "routines.change.named": "Change {name}",
   "roles.level.ask": "asks before changes",
   "roles.level.plan": "plan only",
   "settings.label.checks": "Checks",
@@ -3409,6 +3426,17 @@ export const STRINGS = {
     "{n, plural, one {# Task on this board has} other {# Tasks on this board have}} a move that could not be read.",
   "usage.cycles.unscoped":
     "{n, plural, one {# Task records no project and is not counted: it cannot} other {# Tasks record no project and are not counted: they cannot}} be placed in a project.",
+  "usage.routines": "What routines did",
+  "usage.routines.about":
+    "By the date a routine fired or missed. Of what it launched, how many are held for you or have failed is read now, and a request is not kept over a restart.",
+  "usage.routines.none": "No routine has fired in this window.",
+  "usage.routines.some": "{n, plural, one {# routine} other {# routines}} fired or missed a date in this window.",
+  "usage.routines.count":
+    "{fired} fired, {missed} missed; {launched} launched, of them {held} held for you and {failed} failed; {refused} refused, {notStarted} failed to start",
+  "usage.routines.unfinished":
+    "{n, plural, one {# fire has} other {# fires have}} no recorded end and {n, plural, one {is} other {are}} not counted as fired.",
+  "usage.routines.unread":
+    "{n, plural, one {# launched Thread} other {# launched Threads}} could not be read, so whether {n, plural, one {it is} other {they are}} held or failed is not known.",
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":

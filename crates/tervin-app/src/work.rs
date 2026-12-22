@@ -2840,6 +2840,7 @@ pub const REFUSED_WINDOW: &str = "The start of the window must be an RFC 3339 in
 pub const VERDICTS_UNREAD: &str = "The board's verdicts could not be read.";
 pub const GATES_UNREAD: &str = "The board's gates could not be read.";
 pub const CYCLES_UNREAD: &str = "The board's Task moves could not be read.";
+pub const ROUTINES_UNREAD: &str = "The routines' fires could not be read.";
 pub const VERDICT_LIST_UNREAD: &str = "The board's verdicts could not be read.";
 
 /// One figure of [`InsightsSeries`], or the fixed sentence for why it is missing.
@@ -2857,15 +2858,18 @@ pub enum Member<T> {
 /// Verdict outcomes, how long board gates waited and how long Tasks took, for the open project
 /// over one window.
 ///
-/// Three members read by three statements, each answered or failed in place: a board write landing
-/// between them can be in one and not the other, which is acceptable because neither figure is
-/// derived from the other. Built from counts alone; no text read from a row is in it.
+/// Four members, each read by itself and answered or failed in place: a board write landing
+/// between them can be in one and not the other, which is acceptable because no figure is
+/// derived from another. Built from counts alone; the only text read from a row is the name a
+/// person gave a routine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InsightsSeries {
     pub verdicts: Member<VerdictCounts>,
     pub gate_waits: Member<GateWaits>,
     /// First start to first finish of the Tasks first done in the window (T006).
     pub cycle_times: Member<CycleTimes>,
+    /// What each routine that fired or missed in the window came to (spec 030 US4).
+    pub routine_outcomes: Member<Vec<crate::routines::RoutineOutcomes>>,
 }
 
 /// Verdict outcomes and how long board gates waited, for this project from `since` to now.
@@ -2880,14 +2884,19 @@ pub async fn insights_series(
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     let now = tervin_core::now();
-    blocking(move || read_insights(&board, &project, &since, now))
-        .await
-        // A join error formats the panic's own message, and nothing from here may carry text
-        // this module did not write (review round 2).
-        .map_err(|error| match error.code.as_str() {
-            "panic" => CommandError::new("panic", "The board's figures could not be read."),
-            _ => error,
+    let state = state.inner().clone();
+    blocking(move || {
+        read_insights(&board, &project, &since, now, |thread| {
+            crate::routines::thread_now(&state, thread)
         })
+    })
+    .await
+    // A join error formats the panic's own message, and nothing from here may carry text
+    // this module did not write (review round 2).
+    .map_err(|error| match error.code.as_str() {
+        "panic" => CommandError::new("panic", "The board's figures could not be read."),
+        _ => error,
+    })
 }
 
 /// The body of `insights_series`, with `now` handed in so a test can stand on a boundary.
@@ -2900,6 +2909,7 @@ pub fn read_insights(
     project: &str,
     since: &str,
     now: Timestamp,
+    thread_now: impl Fn(&str) -> crate::routines::ThreadNow,
 ) -> Result<InsightsSeries> {
     let since = Timestamp::parse_rfc3339(since)
         .ok()
@@ -2917,6 +2927,11 @@ pub fn read_insights(
         cycle_times: board
             .cycle_times(project, since, now)
             .map_or(Member::Failed(CYCLES_UNREAD), Member::Ok),
+        routine_outcomes: board
+            .fires_between(project, since, now)
+            .map_or(Member::Failed(ROUTINES_UNREAD), |fires| {
+                Member::Ok(crate::routines::outcomes(&fires, thread_now))
+            }),
     })
 }
 
@@ -7438,8 +7453,12 @@ pub struct PreparedLaunch {
     /// Each saved extra mount's source as written, in the Plan's order after the worktree's,
     /// so the submit can resolve it again and refuse one that moved.
     mount_sources: Vec<PathBuf>,
-    /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020).
+    /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020)
+    /// or a routine fired (spec 030).
     launched_by: block_engine::run::Actor,
+    /// The routine this launch is a fire of, as it was read when it fired. The launch is
+    /// refused where it no longer stands.
+    routine: Option<tervin_work::Routine>,
     /// The project and the `.tervin/` digest a repository's routing rules were consented
     /// under, when the route rests on them (spec 002, B2).
     routing_consented: Option<(PathBuf, String)>,
@@ -7465,6 +7484,79 @@ impl PreparedLaunch {
         self.orbit_packet = None;
         self
     }
+
+    /// The same launch, made by a routine with nobody pressing (spec 030).
+    #[must_use]
+    pub fn launched_by_routine(mut self, routine: &tervin_work::Routine) -> Self {
+        self.launched_by = block_engine::run::Actor::Trigger {
+            name: routine.name.clone(),
+        };
+        self.routine = Some(routine.clone());
+        // As for a tool's: nobody was shown it.
+        self.orbit_packet = None;
+        self
+    }
+
+    /// The Task as the preparation read it, which is the row the launch claims.
+    pub fn task(&self) -> &Task {
+        &self.task
+    }
+
+    /// Who the card's move into In progress is recorded as.
+    fn mover(&self) -> MoveActor {
+        match (&self.routine, &self.launched_by) {
+            (Some(routine), _) => MoveActor::Automation {
+                rule_id: routine.id.clone(),
+            },
+            (None, block_engine::run::Actor::External { tool }) => {
+                MoveActor::External { tool: tool.clone() }
+            }
+            _ => MoveActor::Person,
+        }
+    }
+
+    /// The adapter [`launch_prepared`] will launch, once [`prepare_launch`] attached one.
+    pub fn runtime(&self) -> Option<&dyn agent_runtime::runtime::AgentRuntime> {
+        self.runtime.as_deref()
+    }
+}
+
+/// Whether a routine's launch may still go ahead: the routine is on and is the one that was
+/// read, and its Task is still in Ready for agent. Asked with [`routing_still_consented`] just
+/// before the agent starts, because the fetch and the checkout before it take long enough for a
+/// person to turn the switch off or take the card out. A person's own launch asks neither.
+pub fn routine_still_stands(board: &Board, prepared: &PreparedLaunch) -> Result<()> {
+    let Some(routine) = &prepared.routine else {
+        return Ok(());
+    };
+    if !board.routine_stands(routine)? {
+        return Err(CommandError::new(
+            "routine_off",
+            "The routine was turned off or changed while it was firing. Nothing was started.",
+        ));
+    }
+    let status = board.task(&prepared.task.id)?.map(|task| task.status);
+    if status != Some(TaskStatus::ReadyForAgent) {
+        return Err(CommandError::new(
+            "routine_task",
+            "It was taken out of Ready for agent while it was being launched. Nothing was started.",
+        ));
+    }
+    Ok(())
+}
+
+/// [`routine_still_stands`], and the project it is of is still the open one: nobody pressed
+/// here, so nobody chose to have it start behind the project they moved to.
+pub fn routine_may_start(state: &AppState, prepared: &PreparedLaunch) -> Result<()> {
+    if prepared.routine.is_some()
+        && prepared.task.project_root != project_key(&state.project_root())
+    {
+        return Err(CommandError::new(
+            "stale_preview",
+            "Another project was opened while this was being launched. Nothing was started.",
+        ));
+    }
+    routine_still_stands(&state.work, prepared)
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -8038,7 +8130,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None })
 }
 
 /// The prompt's Port line before the launch has allocated one.
@@ -8314,6 +8406,10 @@ pub fn attempt_launch<T>(
         }
         if let Some(seat) = &prepared.lane {
             row["arena"] = serde_json::json!({"lane": seat.letter, "of": seat.of});
+        }
+        // Nobody pressed, so the row says whose routine it was.
+        if let Some(routine) = &prepared.routine {
+            row["routine"] = serde_json::json!({"id": routine.id, "owner": routine.owner_name, "owner_email": routine.owner_email});
         }
         row.to_string()
     };
@@ -8662,6 +8758,7 @@ pub fn attempt_launch<T>(
         // The answer first and the bytes second, so a file replaced between the two reads
         // differs from the digest rather than passing under an answer read before it.
         routing_still_consented(ledger, prepared)?;
+        routine_still_stands(board, prepared)?;
         let launched = start(config)?;
         Ok((worktree, port, launched))
     })();
@@ -8686,6 +8783,7 @@ pub fn attempt_launch<T>(
                     &path,
                     role_id,
                     tier,
+                    &prepared.mover(),
                 )
             };
             let task = match finished {
@@ -9325,7 +9423,7 @@ pub async fn task_launch(
 }
 
 /// Launch what [`prepare_launch`] composed: the one launch path, for the person's submit and for
-/// `tervin ctl launch-task` alike, the Run naming [`PreparedLaunch::launched_by`].
+/// `tervin ctl launch-task` and a routine's fire alike, the Run naming [`PreparedLaunch::launched_by`].
 pub async fn launch_prepared(
     state: Arc<AppState>,
     app: tauri::AppHandle,
@@ -9411,6 +9509,7 @@ pub async fn launch_prepared(
                 // Again at the last moment: the hold and the checkpoint above take time, and
                 // a repository's route is only ever a proposal the person consented to.
                 routing_still_consented(&host.store, &prepared)?;
+                routine_may_start(&host, &prepared)?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))

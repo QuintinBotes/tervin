@@ -132,6 +132,7 @@ describe("the section model", () => {
         "reviewVoice",
         "reviewers",
         "roles",
+        "routines",
         "shell",
         "sidecars",
         "terminals",

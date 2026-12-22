@@ -269,6 +269,20 @@ to say. `ToolKind` is in `tervin-core` rather than beside it, because each adapt
 `agent-runtime` keeps the table of its own tool names per kind, and `agent-runtime` cannot
 see this crate.
 
+`routines.rs` is spec 030's routines: at a local time on the days a person chose, launch the Tasks
+that are ready for an agent. The module holds the pure parts, what a schedule may say and which
+moments are due or missed, from an instant handed in. `tervin-app/src/routines.rs` looks at the
+schedules every half minute while Tervin is open and launches through `work::prepare_launch` and
+`work::launch_prepared`, the pair the Launch dialog and `tervin ctl launch-task` use, as
+`Actor::Trigger`. **A fire gets no more than a press would**: it names no Role and no tier, so each
+Task keeps its own, and it refuses what nobody is there to judge: a runtime that does not declare
+`native_permission_bridge` `Supported`, a program with no absolute path (the launch changes
+directory first), a Task whose tier is a container, and a Task no person made ready. It answers no
+request, and a source scan in the module holds that. The switch is read in the claim, before each
+Task and again just before the agent starts (`work::routine_may_start`, with the open project and
+the Task's status), and a save that turns one on may change nothing else about it. Nothing that parses `.tervin/` knows a routine exists,
+so a clone brings none.
+
 `board_rules.rs` is spec 012's board rules, and the rows are 012's own `board_rules` table:
 when a Task moves into one status, move it to another. A rule has one effect, a move, and only
 between `backlog`, `ready`, `ready_for_agent` and `blocked` (a rule may also wait on `cancelled`):
@@ -689,7 +703,9 @@ host name, user and port each time. They are read by `Store::remote_run` and wri
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
-`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
+`routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
+is flushed to the disk before any launch and every board connection flushes its checkpoints. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -896,7 +912,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 18 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 19 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |

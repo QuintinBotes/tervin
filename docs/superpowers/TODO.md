@@ -839,8 +839,11 @@ and on specs 012, 015, 016 and 011; each task's own line is in
       until a confirmation an agent cannot give is built (T051, its own later change). done.
 - [x] Routines (US2's schedule half) and their Insights counts (US4) left 030 at the review cap:
       round 3 was NO-GO on a relative executable path and on checkpoints after the claim losing
-      the full flush. Nothing of them is in the tree; plan.md D8 holds both findings. recorded,
-      2026-11-19.
+      the full flush. plan.md D8 holds both findings. recorded, 2026-11-19.
+- [x] Schedule routines (US2) and their counts in Usage (US4), on `feat-routines-030`: both
+      findings are closed, as `specs/feat-routines-030/plan.md` says. done, 2026-12-22.
+- [ ] Left out of routines: event routines (D3), fire now (D4), delete (D5), "nobody was present"
+      (D6) and a guard across routines (D7). open.
 
 What is not claimed:
 

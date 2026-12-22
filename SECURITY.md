@@ -181,7 +181,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. No scrollback, file or environment. Tervin keeps the URL and the variable's name; the token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
 | `tervin-app/src/preview_guard.rs` | This machine only: the address you opened a browser preview on, and any you named with `--also`. It is the proxy that preview's page is given, and it refuses every other address. | What the page sends to the dev server it came from. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
-| `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
+| `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
@@ -1015,8 +1015,8 @@ lie in the one record that exists to be read later. A trigger's own output goes 
 scanner that matched it, so a per-trigger guard and a cooldown stop a trigger firing on what it
 caused; what is held back is the command, never the fact that output matched.
 
-**`start a Thread` is the only path in Tervin that sends text to a provider without a person
-pressing anything**, and it is built around the rule that nothing is sent that the user did not
+**`start a Thread` and a routine (below) are the only paths in Tervin that send text to a provider
+without a person pressing anything**, and this one is built around the rule that nothing is sent that the user did not
 attach. Writing the trigger is the attaching, and only for the trigger that says so:
 `attach_output` is per action, and a trigger asking to start a Thread without it starts nothing
 and says which trigger and why.
@@ -1042,6 +1042,36 @@ before it is scanned.
 through the real scanner on a 100 KB line and on a line that matches, and asserts both answers
 inside two seconds. That guarantee belongs to the engine and not to Tervin, which is why the one
 place in the product using a *different* engine is in [Known gaps](#known-gaps).
+
+### Routines, which launch Tasks at a time
+
+A routine launches the open project's Tasks that are ready for an agent, at a local time on the days
+a person chose, with nobody pressing. It is held to no more than that person's own press would get:
+
+- **Only a person's save in Settings makes one or turns it on**, and the host refuses a save that
+  turns one on and changes anything else about it, so an old form cannot turn one back on. No
+  reader of `.tervin/` knows of routines, so a clone cannot bring or enable one. A process that can
+  already write Tervin's own board file can write one, as it can write everything else there.
+- **It launches through the launch a press makes**, with the Task's own Role and tier and the
+  profile as Settings holds it, and what that launch refuses it refuses. It has that launch's
+  limits too: an ACP agent that does not take the profile's permission mode runs under its own,
+  with a note on the Thread, and nothing selects an ACP agent's model. The same fetch goes to the
+  repository's remotes, also for a Task the launch then refuses. A Task whose
+  tier is a container is left for a person rather than run on the host, and so is a Task an agent
+  or an outside tool made ready.
+- **Only an agent whose permission requests bind it**, which is ACP's agents and not Claude Code:
+  each waits for Tervin's answer. Your rules can give that answer, to allow as well as to refuse,
+  as on any Thread; what they leave to a person waits for one. It is read again on the launch about to be made, with the program's
+  path, which must be absolute because the launch changes into the repository's checkout first.
+  That is a claim about requests an agent makes. An agent that acts without asking is not stopped,
+  by a routine's launch or by a person's.
+- **The routine itself answers no request, records no verdict and merges nothing.**
+- **The switch is read before each Task and again as the last thing before the agent starts**, after
+  the fetch and the checkout, with that the project is still the open one and the Task still ready.
+  An agent whose start has begun when the switch is turned off runs; stop it from its Thread.
+  Turning one off, and taking a date before anything is launched, are flushed to the disk.
+- A fire starts at most ten agents. There is no limit across routines, and nothing caps what they
+  spend.
 
 ### An agent in a container
 

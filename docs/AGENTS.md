@@ -300,13 +300,38 @@ Both routes exist only for a session Tervin can see in a pane of this window. A 
 Tervin started has no pane at all — its agent is a child of the app, not of a shell —
 so there is nothing to cross to and nothing is offered.
 
+## A routine launches ready Tasks at a time you chose
+
+Settings, Advanced, Routines. A routine is a name, a time, some days and an agent. While it is on
+and Tervin is open, it launches this project's Tasks that are **Ready for agent** at that time,
+newest first, at most ten a fire. A Task you file by hand starts out ready for an agent, so a
+routine that is on will take it. A new routine is saved switched off, and so is a change to one.
+
+- **It is your press, made without you.** Each Task launches as the Launch dialog would open on
+  it, with its own Role and the agent as Settings has it, in a new worktree. Every launch can use paid
+  tokens. The Ledger files it under the routine, with the git name of whoever saved it.
+  Orbit's report on work you sent back is left out of its prompt, since nobody reads that first.
+- **It answers nothing.** Your rules decide what its agent asks to do, as on any Thread, and what
+  they leave to you waits for you. The routine gives no approval and no verdict and merges nothing.
+  Only an agent that waits for that answer can be chosen: the ACP agents today. Settings says why
+  each other one cannot. That says nothing about an action an agent takes without asking.
+- **Some Tasks are left for you**: one that launches in a container, and one an outside tool made
+  ready. The routine's row says which was refused first and why.
+- **A date fires at most once, within two minutes of its time.** If Tervin was closed, asleep or
+  on another project then, nothing is launched later: the row says the date was missed, and that no
+  fire was recorded, because Tervin did not see why. At most a week of missed dates is recorded.
+- **Turning it off stops it**, also in the middle of a fire, and so does opening another project.
+  An agent already started or starting keeps running. There is no delete and no way to fire one now.
+
+A routine is made in Settings and nowhere else. Nothing in `.tervin/` can carry one or turn one on.
+
 ## A trigger is a way a Thread starts
 
 A trigger is a regular expression matched against a pane's output — one line at a time,
 escape sequences already removed — and a list of things a match asks for. Most of them
 stay inside the window: a line on the notice rail, a note written onto the Block. One
-does not. **Start a Thread** is the only path in Tervin that sends text to a provider
-without a person pressing anything, so it is built to be asked for rather than arrived
+does not. **Start a Thread** and a routine are the only paths in Tervin that send text to a provider
+without a person pressing anything, so each is built to be asked for rather than arrived
 at.
 
 **The asking is `attach_output`, and it travels with the action.** A `start_thread` that

@@ -49,6 +49,7 @@ import { BoardRulesSection } from "./boardrules";
 import { ChecksSection } from "./checks";
 import { ReviewersSection } from "./reviewers";
 import { ReviewVoiceSection } from "./reviewvoice";
+import { RoutinesSection } from "./routines";
 import { IntegrationsPanel } from "./integrations";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
@@ -95,6 +96,8 @@ function GroupBody({ id }: { id: string }) {
       return <RolesSection key={projectRoot} />;
     case "boardRules":
       return <BoardRulesSection key={projectRoot} />;
+    case "routines":
+      return <RoutinesSection key={projectRoot} />;
     case "checks":
       return <ChecksSection key={projectRoot} />;
     case "reviewers":

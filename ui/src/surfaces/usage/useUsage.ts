@@ -196,7 +196,7 @@ export type BoardFigure = { sentence: string; rows: { label: string; count: stri
  * so no share of zero is drawn. Every exclusion the host counted is a sentence, so a count
  * never looks like the whole of what is stored.
  */
-export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure; cycles: BoardFigure } {
+export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure; cycles: BoardFigure; routines: BoardFigure } {
   const said = (n: number, key: Parameters<typeof t>[0]) => (n > 0 ? [t(key, { n })] : []);
   const verdicts = (counts: api.VerdictCounts): BoardFigure => {
     const n = counts.approve + counts.send_back + counts.reject;
@@ -236,10 +236,22 @@ export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigur
       ...said(c.unscoped, "usage.cycles.unscoped"),
     ],
   });
+  const routines = (all: api.RoutineOutcomes[]): BoardFigure => ({
+    sentence: all.length === 0 ? t("usage.routines.none") : t("usage.routines.some", { n: all.length }),
+    rows: all.map(({ name, fired, missed, launched, held, failed, refused, not_started }) => ({
+      label: name,
+      count: t("usage.routines.count", { fired, missed, launched, held, failed, refused, notStarted: not_started }),
+    })),
+    notes: [
+      ...said(all.reduce((n, one) => n + one.unfinished, 0), "usage.routines.unfinished"),
+      ...said(all.reduce((n, one) => n + one.unread, 0), "usage.routines.unread"),
+    ],
+  });
   return {
     verdicts: "ok" in series.verdicts ? verdicts(series.verdicts.ok) : { failed: series.verdicts.failed },
     waits: "ok" in series.gate_waits ? waits(series.gate_waits.ok) : { failed: series.gate_waits.failed },
     cycles: "ok" in series.cycle_times ? cycles(series.cycle_times.ok) : { failed: series.cycle_times.failed },
+    routines: "ok" in series.routine_outcomes ? routines(series.routine_outcomes.ok) : { failed: series.routine_outcomes.failed },
   };
 }
 

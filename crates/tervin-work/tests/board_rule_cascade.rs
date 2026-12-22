@@ -343,6 +343,7 @@ fn a_launch_and_a_creation_fire_no_rule_and_a_same_status_move_fires_none() {
             "/wt/t-1",
             None,
             Isolation::Worktree,
+            &MoveActor::Person,
         )
         .expect("a launch");
     assert_eq!(launched.status, TaskStatus::InProgress);
