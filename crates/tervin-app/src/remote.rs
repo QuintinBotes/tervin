@@ -286,6 +286,28 @@ static HEARD: std::sync::LazyLock<
     parking_lot::Mutex<std::collections::HashMap<tervin_core::TaskId, Report>>,
 > = std::sync::LazyLock::new(Default::default);
 
+/// Keep `report` as what the host said of `run`, unless the Task has been launched again since
+/// `run` was read: the report is then another run's, and is dropped.
+fn hear(board: &Board, task: &tervin_core::TaskId, run: &RemoteRun, report: Report) -> Result<()> {
+    // Held over the read, so a launch clears either this report or nothing.
+    let mut heard = HEARD.lock();
+    let current = board.remote_run(task)?;
+    if current
+        .is_none_or(|now| (now.alias, now.session) != (run.alias.clone(), run.session.clone()))
+    {
+        return Err(CommandError::new(
+            "run_replaced",
+            format!(
+                "This Task was launched again while Tervin was reaching its earlier run on {}, \
+                 so what was heard of that run is not kept.",
+                run.alias
+            ),
+        ));
+    }
+    heard.insert(task.clone(), report);
+    Ok(())
+}
+
 /// The card's remote lines for `task`, or `None` for a Task on this machine.
 pub fn card(
     board: &Board,
@@ -666,15 +688,17 @@ pub fn reconnect(
             .flatten()
             .collect::<Vec<_>>()
             .join("; ");
-            HEARD.lock().insert(
-                task.clone(),
+            hear(
+                board,
+                task,
+                &run,
                 Report {
                     heard: Heard::Missing,
                     sentence: sentence.clone(),
                     connection: None,
                     resume: None,
                 },
-            );
+            )?;
             return Ok(Reconnected {
                 heard: Heard::Missing,
                 report: sentence,
@@ -740,18 +764,19 @@ pub fn reconnect(
         },
     );
     let now = tervin_core::now();
+    let report = Report {
+        heard,
+        sentence: sentence.clone(),
+        connection: Some(attached.connection_id.clone()),
+        resume: None,
+    };
+    if let Err(e) = hear(board, task, &run, report) {
+        let _ = cc.detach(&attached.connection_id);
+        return Err(e);
+    }
     if heard == Heard::Live {
         board.set_task_last_seen(task, now)?;
     }
-    HEARD.lock().insert(
-        task.clone(),
-        Report {
-            heard,
-            sentence: sentence.clone(),
-            connection: Some(attached.connection_id.clone()),
-            resume: None,
-        },
-    );
     if heard == Heard::Ended {
         // The run is over by tmux's record, so the Task moves as a finished run does.
         let current = board
@@ -871,12 +896,22 @@ pub fn effort_words(runtime_id: &str, effort: &str) -> std::result::Result<Vec<S
     }
 }
 
-/// Why a Task held to this Role's permission level, or to a token limit, may not run on a host.
-pub fn unheld(strict: bool, limited: bool) -> Option<&'static str> {
-    if strict {
+/// Why a Task held to this Role's permission level or tool set, or to a token limit, may not
+/// run on a host.
+pub fn unheld(role: Option<&tervin_work::Role>, limited: bool) -> Option<&'static str> {
+    if role.is_some_and(|role| role.permission != tervin_core::PermissionLevel::AsRules) {
         Some(
             "This Role asks or only plans, and Tervin has no gate on a host to hold the agent to \
              it there. Launch it on this machine, or choose another Role.",
+        )
+    } else if role.is_some_and(|role| {
+        tervin_core::ToolKind::ALL
+            .iter()
+            .any(|kind| !role.tools.contains(kind))
+    }) {
+        Some(
+            "This Role lacks some tools, and Tervin has no gate on a host to keep the agent from \
+             them there. Launch it on this machine, or choose another Role.",
         )
     } else if limited {
         Some(
@@ -1333,7 +1368,7 @@ pub fn launch(
     let limited = board
         .token_use(&prepared.task.id)?
         .is_some_and(|tokens| tokens.limit.is_some());
-    if let Some(why) = unheld(false, limited) {
+    if let Some(why) = unheld(prepared.role.as_ref(), limited) {
         return Err(CommandError::new("launch_unmet", why));
     }
     board.claim_task_launch(
@@ -1358,8 +1393,6 @@ pub fn launch(
         }
         return Err(CommandError::new(&error.code, message));
     }
-    // What was heard was about the Task's earlier run, which this one replaces on the card.
-    HEARD.lock().remove(&prepared.task.id);
     run.outcome = Outcome::Ok;
     let mut problems = Vec::new();
     if let Err(e) = ledger.append_run(&run) {
@@ -1384,6 +1417,17 @@ pub fn launch(
     };
     if let Err(e) = board.set_task_remote(&prepared.task.id, &recorded) {
         problems.push(format!("the host fields could not be recorded: {e}"));
+    }
+    // What was heard was about the Task's earlier run, which this one replaces on the card.
+    // After the fields, which [`hear`] compares: a report still on its way is dropped there.
+    HEARD.lock().remove(&prepared.task.id);
+    // The board refuses a limit from here on, so this reads any set while the host answered.
+    match board.token_use(&prepared.task.id) {
+        Ok(Some(tokens)) if tokens.limit.is_some() => problems.push(
+            "a token limit was set while it started, and nothing on a host enforces one".into(),
+        ),
+        Ok(_) => {}
+        Err(e) => problems.push(format!("its token limit could not be read: {e}")),
     }
     let launched = Launched {
         runtime_id: prepared.profile.runtime_id.clone(),

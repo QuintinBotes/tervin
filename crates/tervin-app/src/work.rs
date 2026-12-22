@@ -2440,8 +2440,11 @@ pub async fn task_move(
 
 /// Take a card off the board, keeping everything it recorded.
 #[tauri::command]
-pub async fn task_archive(state: State<'_, Arc<AppState>>, task_id: String) -> Result<TaskCard> {
-    archive_with_cleanup(verdict_host(&state), &TaskId::from_external(task_id)).await
+pub async fn task_archive(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> Result<Answered<TaskCard>> {
+    archive_answer(verdict_host(&state), &TaskId::from_external(task_id)).await
 }
 
 /// Remove a card and everything that hangs off it.
@@ -2744,7 +2747,7 @@ pub async fn task_verdict(
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
-) -> Result<VerdictAnswer> {
+) -> Result<Answered<Task>> {
     let approved = verdict == Verdict::Approve;
     let decided = decide_verdict(
         verdict_host(&state),
@@ -2777,7 +2780,7 @@ pub async fn gate_answer(
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
-) -> Result<VerdictAnswer> {
+) -> Result<Answered<Task>> {
     let approved = outcome.verdict() == Some(Verdict::Approve);
     let decided = decide_gate(
         verdict_host(&state),
@@ -2794,35 +2797,59 @@ pub async fn gate_answer(
     Ok(verdict_answer(&state.work, decided, approved).await)
 }
 
-/// A Task a verdict was given on, and what to say about its run on a host.
+/// An answer that lets go of a Task, and what to say about its run on a host.
 #[derive(Debug, Serialize)]
-pub struct VerdictAnswer {
+pub struct Answered<T> {
     #[serde(flatten)]
-    pub task: Task,
+    pub answer: T,
     /// That the host's run was not stopped, and how to stop it ([`crate::remote::not_stopped`]).
     pub host_run: Option<String>,
 }
 
 /// `decided` with what Send back or Reject leaves running on a host.
-pub async fn verdict_answer(board: &Arc<Board>, decided: Task, approved: bool) -> VerdictAnswer {
+pub async fn verdict_answer(board: &Arc<Board>, decided: Task, approved: bool) -> Answered<Task> {
     // Fetching asks for a run that ended, so an Approve has none to name.
     let host_run = if approved {
         None
     } else {
-        let (board, id) = (Arc::clone(board), decided.id.clone());
-        // The verdict is recorded, so a read that fails is said beside it and is not its failure.
-        blocking(move || crate::remote::not_stopped(&board, &id))
-            .await
-            .unwrap_or_else(|e| {
-                Some(format!(
-                    "Tervin could not read whether a run on a host was left: {}",
-                    e.message
-                ))
-            })
+        left_on_host(board, &decided.id).await
     };
-    VerdictAnswer {
-        task: decided,
+    Answered {
+        answer: decided,
         host_run,
+    }
+}
+
+/// [`crate::remote::not_stopped`] for an answer already recorded, so a read that fails is said
+/// beside it and is not its failure.
+async fn left_on_host(board: &Arc<Board>, id: &TaskId) -> Option<String> {
+    let (board, id) = (Arc::clone(board), id.clone());
+    blocking(move || crate::remote::not_stopped(&board, &id))
+        .await
+        .unwrap_or_else(|e| {
+            Some(format!(
+                "Tervin could not read whether a run on a host was left: {}",
+                e.message
+            ))
+        })
+}
+
+/// [`archive_with_cleanup`], with what it leaves running on a host.
+pub async fn archive_answer(host: VerdictHost<'_>, id: &TaskId) -> Result<Answered<TaskCard>> {
+    let board = host.board.clone();
+    match archive_with_cleanup(host, id).await {
+        Ok(answer) => Ok(Answered {
+            answer,
+            host_run: left_on_host(&board, id).await,
+        }),
+        // Archived all the same, with a checkout kept.
+        Err(mut e) if e.code == "archive_cleanup" => {
+            if let Some(left) = left_on_host(&board, id).await {
+                e.message = format!("{} {left}", e.message);
+            }
+            Err(e)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -8681,7 +8708,7 @@ pub fn preview_launch(
                     "{SLICE_HOST} Tervin runs none on a host, so nothing would hold the agent to \
                      this Task's slice there. Launch it on this machine."
                 ));
-            } else if let Some(why) = crate::remote::unheld(strict, limited) {
+            } else if let Some(why) = crate::remote::unheld(launched, limited) {
                 unmet = Some(why.into());
             } else if let Err(why) = &effort_words {
                 unmet = Some(why.clone());
@@ -8706,6 +8733,16 @@ pub fn preview_launch(
         }
         None => None,
     };
+    let mut tools = tool_line(launched, &profile);
+    if let Some(role) = launched.filter(|_| host.is_some() && !tools.lacks.is_empty()) {
+        // The refusal says why; the line for this machine names gates that are not there.
+        let lacks: Vec<_> = tools.lacks.iter().map(|kind| kind.word()).collect();
+        tools.line = format!(
+            "Not in the {} role: {}. Nothing on a host holds the agent to that.",
+            role.name,
+            lacks.join(", ")
+        );
+    }
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
     let env = profile.resolved_env();
@@ -8765,7 +8802,7 @@ pub fn preview_launch(
         }, isolation_detail, isolation_note: decided.line,
         worktree: host.as_ref().map_or(worktree, |on| on.worktree.clone()), host,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
+        tools, pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff })
 }

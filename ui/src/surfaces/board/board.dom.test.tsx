@@ -1003,6 +1003,17 @@ describe("where the keyboard goes when a card is removed", () => {
     expect(document.activeElement).toBe(trigger(view, "b"));
   });
 
+  it("says_when_an_archive_left_a_run_on_a_host_going", async () => {
+    const left = "The run on box was not stopped.";
+    vi.spyOn(api, "taskArchive").mockResolvedValue({ ...card("a", "backlog"), host_run: left });
+    const view = await open([card("a", "backlog")]);
+    openMenu(view, "a");
+    await act(async () => {
+      pick(view, "Archive");
+    });
+    expect(useWorkspace.getState().notices.at(-1)).toContain(left);
+  });
+
   it("lands_on_the_card_before_it_when_the_one_that_went_was_last", async () => {
     vi.spyOn(api, "taskArchive").mockResolvedValue(card("b", "backlog"));
     vi.spyOn(api, "taskList")

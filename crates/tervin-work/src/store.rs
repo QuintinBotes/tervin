@@ -2993,10 +2993,27 @@ impl Store {
             .optional()?)
     }
 
-    /// Set a Task's token limit, or take it off.
+    /// Set a Task's token limit, or take it off. Refused for a Task whose run is on a host,
+    /// where nothing would hold the agent to it.
     pub fn set_token_limit(&self, id: &TaskId, limit: Option<u64>) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        if limit.is_some() {
+            let alias: Option<String> = tx
+                .query_row(
+                    "SELECT host_alias FROM tasks WHERE id = ?1",
+                    [id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(alias) = alias {
+                return Err(WorkError::Invalid(format!(
+                    "This Task's run is on {alias}, and nothing there enforces a token limit, so \
+                     none was set. A limit can be set once the Task is launched on this machine."
+                )));
+            }
+        }
         let changed = tx.execute(
             "UPDATE tasks SET token_limit = ?2 WHERE id = ?1",
             params![id.as_str(), limit.map(stored_count)],

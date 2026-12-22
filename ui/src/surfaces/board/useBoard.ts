@@ -797,20 +797,20 @@ export function useBoard(): BoardView {
    */
   const removeThen = async (
     id: string,
-    write: () => Promise<unknown>,
+    write: () => Promise<string | null | undefined>,
     said: string,
   ): Promise<void> => {
     if (!stillThisProject()) return;
     const landing = neighbourOf(id);
-    let more: unknown;
+    let hostRun: string | null | undefined;
     try {
-      more = await write();
+      hostRun = await write();
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
     }
-    // A delete answers with a sentence where a run on a host was left going.
-    pushNotice(typeof more === "string" ? `${said} ${more}` : said);
+    // Each write answers with a sentence where a run on a host was left going.
+    pushNotice([said, hostRun].filter(Boolean).join(" "));
     await read();
     // Asked again after the await rather than trusted from before it, and silently: the
     // removal succeeded against the project that was open when it started, so there is no
@@ -893,7 +893,7 @@ export function useBoard(): BoardView {
         onSelect: () => {
           void removeThen(
             task.id,
-            () => api.taskArchive(task.id),
+            async () => (await api.taskArchive(task.id)).host_run,
             `${task.key} is archived. Everything it recorded is kept.`,
           );
         },

@@ -1031,3 +1031,36 @@ async fn a_send_back_or_reject_of_a_run_on_a_host_answers_that_it_was_not_stoppe
         );
     }
 }
+
+#[tokio::test]
+async fn an_archive_of_a_run_on_a_host_answers_that_it_was_not_stopped() {
+    let Some(f) = Fixture::new() else { return };
+    // The second keeps a checkout with work in it, which an archive answers with an error.
+    for (name, dirty) in [("one", false), ("two", true)] {
+        let task = f.task(name, name, "NEW");
+        on_a_host(&f, &task);
+        f.decide(&task, Verdict::Reject, Some("No")).await.unwrap();
+        if dirty {
+            std::fs::write(f.worktree(&task).join("unsaved"), "x").unwrap();
+        }
+        let said = match work::archive_answer(f.host(), &task.id).await {
+            Ok(answer) => {
+                assert!(!dirty);
+                let said = serde_json::to_value(&answer).unwrap();
+                assert_eq!(said["task"]["id"], task.id.as_str());
+                said["host_run"].as_str().unwrap_or_default().to_string()
+            }
+            Err(e) => {
+                assert!(dirty, "{}", e.message);
+                e.message
+            }
+        };
+        let now = f.board.task(&task.id).unwrap().unwrap();
+        assert!(now.archived_at.is_some());
+        assert!(
+            said.contains("The run on build-box was not stopped")
+                && said.contains("tmux kill-session -t '=run'"),
+            "{said}"
+        );
+    }
+}

@@ -2085,6 +2085,20 @@ fn a_launch_that_needs_a_gate_the_host_does_not_have_is_refused_in_words() {
         role_id: Some("role_held".into()),
         ..host.draft(&board)
     };
+    // A Role that lacks some tools, whose line names no gate of this machine's.
+    use tervin_core::ToolKind;
+    let reader = tervin_work::Role {
+        tools: [ToolKind::Read].into_iter().collect(),
+        ..role(PermissionLevel::AsRules)
+    };
+    board.board.save_role(&reader).unwrap();
+    let prepared = host.preview_draft(&board, &draft).unwrap();
+    refused(&board, &prepared, "This Role lacks some tools");
+    let line = &prepared.view.tools.line;
+    assert!(
+        !line.contains("disallowed-tools") && !line.contains("hook"),
+        "{line}"
+    );
     for level in [PermissionLevel::Ask, PermissionLevel::Plan] {
         board.board.save_role(&role(level)).unwrap();
         let prepared = host.preview_draft(&board, &draft).unwrap();
@@ -2098,6 +2112,8 @@ fn a_launch_that_needs_a_gate_the_host_does_not_have_is_refused_in_words() {
     let shown = host.preview_draft(&board, &draft).unwrap();
     assert_eq!(shown.view.launch_unmet, None);
     board.board.save_role(&role(PermissionLevel::Ask)).unwrap();
+    assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn()).is_err());
+    board.board.save_role(&reader).unwrap();
     assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn()).is_err());
 
     // A limit set after the preview, then one the preview reads.
@@ -2211,4 +2227,66 @@ fn an_answer_that_leaves_a_run_going_on_its_host_says_so_and_how_to_stop_it() {
     host.git_in(&host.repo, &["branch", "-D", &branch]);
     let ended = ended_run(&host, "claude-code");
     assert_eq!(delete(&ended), None, "an ended run has nothing to stop");
+}
+
+#[test]
+fn a_token_limit_is_refused_for_a_task_whose_run_is_on_a_host() {
+    let host = host_or_return!(Options::default());
+    let (board, _run) = launched(&host);
+    let refused = board
+        .board
+        .set_token_limit(&board.task, Some(1_000))
+        .expect_err("a limit nothing enforces was accepted")
+        .to_string();
+    assert!(
+        refused.contains(ALIAS) && refused.contains("nothing there enforces"),
+        "{refused}"
+    );
+    let limit = || board.board.token_use(&board.task).unwrap().unwrap().limit;
+    assert_eq!(limit(), None);
+    // Taking one off claims nothing.
+    board.board.set_token_limit(&board.task, None).unwrap();
+}
+
+#[test]
+fn a_report_of_an_earlier_run_that_arrives_after_a_relaunch_is_dropped() {
+    use std::os::unix::fs::PermissionsExt;
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    // The host's tmux, held at the door until the Task has been launched again.
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    let tmux = work.join("bin/tmux");
+    std::fs::write(
+        &tmux,
+        format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec '{}' \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.tmux.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tmux, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let next = tervin_work::RemoteRun {
+        session: "tervin-next".into(),
+        ..run
+    };
+    let late = std::thread::scope(|scope| {
+        let late =
+            scope.spawn(|| reconnect(&host, &board, &TmuxCc::new(), &Events::default()).err());
+        wait_for("the reconnect to reach tmux", || reached.exists());
+        board.board.set_task_remote(&board.task, &next).unwrap();
+        std::fs::write(&go, "").unwrap();
+        late.join().unwrap()
+    });
+    assert_eq!(
+        card_of(&board).heard,
+        None,
+        "the earlier run's report was kept"
+    );
+    assert_eq!(board.board.remote_run(&board.task).unwrap(), Some(next));
+    let said = late.expect("the late report was answered as the new run's");
+    assert!(said.contains("launched again"), "{said}");
 }

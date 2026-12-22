@@ -8102,8 +8102,9 @@ export const taskTokenLimit = (taskId: string, limit: number | null) =>
 export const taskMove = (taskId: string, status: TaskStatus, note?: string) =>
   invoke<TaskCard>("task_move", { taskId, status, note });
 
-/** Take a card off the board, keeping everything it recorded. */
-export const taskArchive = (taskId: string) => invoke<TaskCard>("task_archive", { taskId });
+/** Take a card off the board, keeping everything it recorded. `host_run` as in {@link VerdictAnswer}. */
+export const taskArchive = (taskId: string) =>
+  invoke<TaskCard & { host_run?: string | null }>("task_archive", { taskId });
 
 /**
  * Remove a card and everything that hangs off it.
