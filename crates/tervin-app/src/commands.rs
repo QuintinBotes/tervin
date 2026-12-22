@@ -8289,15 +8289,14 @@ pub(crate) async fn register_launched_thread(
                     let ended = crate::lane_findings::check_ended(&board, &planner, &event.payload);
                     if let Some(ended) = ended {
                         let _ = app.emit("check://ended", &ended);
-                        // One answer is all it was asked for, and its checkout can go with the
-                        // Task's verdict while an idle process still stands in it.
-                        let session = host
-                            .threads
-                            .read()
-                            .get(&planner)
-                            .map(|runtime| runtime.session.clone());
-                        if let Some(session) = session {
-                            tauri::async_runtime::spawn(async move { session.shutdown().await });
+                        // One answer is all it was asked for: its process, its hook socket and its
+                        // registration go, as a Stop takes them.
+                        host.rules.clear_task_grants(&planner);
+                        let ran = host.threads.write().remove(&planner);
+                        if let Some(ran) = ran {
+                            tauri::async_runtime::spawn(async move {
+                                ran.session.shutdown_and_wait().await
+                            });
                         }
                     }
                     kept

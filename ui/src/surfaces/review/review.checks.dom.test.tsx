@@ -21,6 +21,8 @@ const FILE = {
 } as unknown as api.FileDiff;
 const EMPTY = "No finding from a check is kept on this change set. Run one above.";
 
+const HOST: api.CheckSheet = { profile_id: "claude", profile: "Claude", identity: "id-1", lead: "/ponytail:ponytail-review\n\n" };
+
 let ended: (e: api.CheckEnded) => void;
 beforeEach(() => {
   vi.spyOn(api, "onCheckEnded").mockImplementation(async (handler) => { ended = handler; return () => {}; });
@@ -35,7 +37,7 @@ function Harness({ files = [FILE], task = "tsk_1", onPartner = null }: {
 const press = async (name: string) => { fireEvent.click(screen.getByRole("button", { name })); await act(async () => {}); };
 
 it("run_ponytail_sends_only_what_the_sheet_showed_and_only_after_run", async () => {
-  vi.spyOn(api, "checkSheet").mockResolvedValue({ profile_id: "claude", profile: "Claude", lead: "/ponytail:ponytail-review\n\n" });
+  vi.spyOn(api, "checkSheet").mockResolvedValue(HOST);
   const run = vi.spyOn(api, "checkRun").mockResolvedValue("thr_1");
   const partner = vi.fn();
   const view = render(<Harness onPartner={partner} />);
@@ -49,10 +51,10 @@ it("run_ponytail_sends_only_what_the_sheet_showed_and_only_after_run", async () 
   // The diff moving under an open sheet does not change what Run sends.
   view.rerender(<Harness files={[FILE, FILE]} onPartner={partner} />);
   await press("Run");
-  expect(run).toHaveBeenCalledWith("claude", TREE, payload, { task_id: "tsk_1", diff_mark: markOf(payload) });
+  expect(run).toHaveBeenCalledWith(HOST, TREE, payload, { task_id: "tsk_1", diff_mark: markOf(payload) });
   expect(screen.getByRole("status").textContent).toContain("running as a Thread");
   expect(screen.queryByRole("button", { name: "Run Ponytail" })).toBeNull();
-  act(() => ended({ worktree: TREE, said: "Ponytail's last message is not the findings shape: x", text: "Looks fine." }));
+  act(() => ended({ task_id: "tsk_1", said: "Ponytail's last message is not the findings shape: x", text: "Looks fine." }));
   expect(screen.getByRole("status").textContent).toContain("not the findings shape");
   expect(screen.getByTestId("check-text").textContent).toBe("Looks fine.");
   expect(screen.getByRole("button", { name: "Run Ponytail" })).toBeTruthy();
@@ -71,4 +73,15 @@ it("a_claude_without_ponytail_is_said_in_words_and_dims_no_control", async () =>
 it("a_change_set_no_task_holds_has_no_checks_section", () => {
   const { container } = render(<Harness task={null} onPartner={() => {}} />);
   expect(container.innerHTML).toBe("");
+});
+
+it("a_check_that_started_without_its_record_is_said_to_be_running_and_offers_no_second_run", async () => {
+  vi.spyOn(api, "checkSheet").mockResolvedValue(HOST);
+  vi.spyOn(api, "checkRun").mockRejectedValue({ code: "launch_persistence", message: "Agent started, and its record could not be saved." });
+  render(<Harness />);
+  await press("Run Ponytail");
+  await press("Run");
+  expect(screen.getByRole("status").textContent).toContain("Agent started");
+  expect(screen.getByRole("status").textContent).not.toContain("did not start");
+  expect(screen.queryByRole("button", { name: "Run Ponytail" })).toBeNull();
 });

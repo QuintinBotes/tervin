@@ -147,7 +147,9 @@ export function useFindings({ here, tree, filesOf, propose }: {
     if (tree === null) return;
     load(tree);
     // Without the event the findings are still read on the next visit.
-    const listening = [api.onPartnerChanged(() => load(tree)), api.onCheckEnded(() => load(tree))]
+    // A read already out is of the list before this, so it is read again when it answers.
+    const again = () => { changes.current += 1; load(tree); };
+    const listening = [api.onPartnerChanged(again), api.onCheckEnded(again)]
       .map((event) => event.catch(() => () => {}));
     return () => { for (const event of listening) void event.then((stop) => stop()); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` reads refs and setters; it is made anew each render

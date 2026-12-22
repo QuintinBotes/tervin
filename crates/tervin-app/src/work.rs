@@ -3736,7 +3736,15 @@ async fn stop_task_thread(
             })?;
         remove_verdict_thread(host, task, session);
     }
-    Ok(())
+    // A check reads the same checkout under a Thread the Task does not name.
+    crate::lane_findings::stop_checks(host.threads, &task.id)
+        .await
+        .map_err(|e| {
+            CommandError::new(
+                "verdict_stop",
+                format!("The Task's check could not be confirmed stopped, so no verdict was recorded: {e}"),
+            )
+        })
 }
 
 /// What an Approve finds on GitHub, as of the last read of it.
@@ -7067,7 +7075,7 @@ fn plan_refusal(
 }
 
 /// Why a slice Task launches only on Claude Code (spec 021 US4).
-const SLICE_HOST: &str = "Unknot's slice confinement runs in Claude Code hooks only.";
+pub(crate) const SLICE_HOST: &str = "Unknot's slice confinement runs in Claude Code hooks only.";
 
 fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
     match &options.observed_termination {
@@ -8134,10 +8142,9 @@ pub fn preview_launch(
             let env = p.resolved_env();
             let located =
                 (!conversational).then(|| tervin_core::binaries::locate_for(&p.binary, &env));
-            let lifecycle_unmet = options
-                .get(&p.runtime_id)
-                .and_then(lifecycle_refusal)
-                .or_else(|| (slice && !claude(&p.runtime_id)).then(|| SLICE_HOST.to_string()));
+            let lifecycle_unmet = (slice && !claude(&p.runtime_id))
+                .then(|| SLICE_HOST.to_string())
+                .or_else(|| options.get(&p.runtime_id).and_then(lifecycle_refusal));
             let note = lifecycle_unmet.clone().or_else(|| {
                 located
                     .as_ref()

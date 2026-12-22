@@ -19,12 +19,14 @@ T027 (`Shared` placement and the `/unknot:apply` prompt) is not here: it waits o
 
 - `check_sheet` answers the Claude Code profile and the fixed text sent before the change set, or
   why no check can run: no such profile, or Claude does not list Ponytail enabled.
-- `check_run` takes the text the window's sheet showed and the Task it was drawn under. It refuses
-  where that Task no longer holds the checkout, then starts a Thread through `start_thread_agent`,
-  placed `Shared` in that checkout.
+- `check_run` takes the text the window's sheet showed and the Task it was drawn under. Under the
+  verdict lock it refuses where a check of that Task is running, the profile is not the one shown,
+  the Task is in the merge queue, or git does not say the path is its checkout on its branch. It
+  then starts a Thread through `start_thread_agent`, placed `Shared` in that checkout. A verdict
+  that releases the Task stops it first.
 - Read-only means Claude Code's own `--disallowed-tools` with every edit, shell and subagent name,
   the list a Grill already passes. An MCP server's tools are not on it and go to Tervin Rules;
-  the sheet says so. The flag is host-only: `ThreadStartRequest.read_only` is `serde(skip)`.
+  only while its hook is in place, and the sheet says so. The flag is host-only: `ThreadStartRequest.read_only` is `serde(skip)`.
 - No launch record is kept, so the Thread is not resumed with its tools.
 - When the Thread ends, its last message goes through `tervin_work::findings::read_findings`, and
   each finding is kept a candidate under `ponytail`. Any other message is shown whole, with the

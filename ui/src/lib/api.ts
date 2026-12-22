@@ -7122,12 +7122,12 @@ export const findingJudge = (worktree: string, id: string, judgement: "verified"
   invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
 
 /** What Run Ponytail sends before the change set, and the profile it runs under (spec 026 US3). */
-export interface CheckSheet { profile_id: string; profile: string; lead: string }
+export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
 /** `text` is its last message, where that was not the findings shape. */
-export interface CheckEnded { worktree: string; said: string; text: string | null }
+export interface CheckEnded { task_id: string; said: string; text: string | null }
 export const checkSheet = () => invoke<CheckSheet>("check_sheet");
-export const checkRun = (profileId: string, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
-  invoke<string>("check_run", { profileId, worktree, input, keepOn });
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn });
 export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
   listen<CheckEnded>("check://ended", (event) => handler(event.payload));
 

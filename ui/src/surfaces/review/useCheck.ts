@@ -22,18 +22,19 @@ export function useCheck({ tree, task, files, checked }: {
   checked: boolean;
 }) {
   const [open, setOpen] = useState<Sheet | null>(null);
+  /** By Task: a checkout path can be another Task's next. */
   const [said, setSaid] = useState<Record<string, Said>>({});
   const [asking, setAsking] = useState(false);
   const say = (key: string, line: string, running = false, text: string | null = null) =>
     setSaid((all) => ({ ...all, [key]: { running, line, text } }));
 
   useEffect(() => {
-    const listening = api.onCheckEnded((ended) => say(ended.worktree, ended.said, false, ended.text)).catch(() => () => {});
+    const listening = api.onCheckEnded((ended) => say(ended.task_id, ended.said, false, ended.text)).catch(() => () => {});
     return () => void listening.then((stop) => stop());
   }, []);
 
   if (!tree || !task) return null;
-  const now = said[tree];
+  const now = said[task];
   const sheet = open?.tree === tree && open.task === task ? open : null;
 
   async function ask(tree: string, task: string) {
@@ -44,7 +45,7 @@ export function useCheck({ tree, task, files, checked }: {
       const host = await api.checkSheet();
       setOpen({ ...frozen, host });
     } catch (e) {
-      say(tree, describeError(e));
+      say(task, describeError(e));
     } finally {
       setAsking(false);
     }
@@ -53,9 +54,12 @@ export function useCheck({ tree, task, files, checked }: {
   function run(sent: Sheet) {
     setOpen(null);
     // Said before the launch answers, since the check can end first.
-    say(sent.tree, t("checks.running"), true);
-    api.checkRun(sent.host.profile_id, sent.tree, sent.payload, { task_id: sent.task, diff_mark: markOf(sent.payload) })
-      .catch((e: unknown) => say(sent.tree, t("checks.notStarted", { reason: describeError(e) })));
+    say(sent.task, t("checks.running"), true);
+    api.checkRun(sent.host, sent.tree, sent.payload, { task_id: sent.task, diff_mark: markOf(sent.payload) }).catch((e: unknown) => {
+      // The agent started and only its record was not saved: it is running, and its end will be said.
+      if ((e as { code?: string } | null)?.code === "launch_persistence") return say(sent.task, describeError(e), true);
+      say(sent.task, t("checks.notStarted", { reason: describeError(e) }));
+    });
   }
 
   return {

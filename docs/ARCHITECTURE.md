@@ -450,10 +450,12 @@ nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is
 
 The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
 the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
-set the sheet showed and nothing else. `check_sheet` answers why it cannot run and `check_run`
-starts it; the Thread carries no launch record, so it is not resumed with its tools. When it ends,
-its last message goes through `tervin_work::findings` and each finding is kept a candidate under
-`ponytail`; anything else is said as `check://ended`, and the session is shut down.
+set the sheet showed. `check_sheet` answers why it cannot run and `check_run` starts it, one per
+Task, under the verdict lock, only where git says the path is still the Task's checkout on its
+branch and the profile is the one that was shown. A verdict that releases the Task stops it. The
+Thread carries no launch record, so it is not resumed with its tools. When it ends, its last
+message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`,
+`check://ended` says what became of it, and its session and registration go.
 
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot

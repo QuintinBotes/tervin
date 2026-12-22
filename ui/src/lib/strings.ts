@@ -126,9 +126,9 @@ export const STRINGS = {
   "checks.running": "Ponytail is running as a Thread in this checkout. Its findings arrive here when it ends.",
   "checks.notStarted": "The check did not start: {reason}",
   "checks.empty": "No finding from a check is kept on this change set. Run one above.",
-  "checks.sends": "Starts Claude Code under {profile} and sends it exactly this, {count} changed files included. It is a paid agent run.",
+  "checks.sends": "Starts Claude Code under {profile}, with that profile's own arguments and account, and sends it this message. Changed files in it: {count}. It is a paid agent run.",
   "checks.held":
-    "In {cwd}, started without Claude Code's tools to edit, run a command or start another agent. It can read files there, and a call to an MCP server goes to Tervin Rules.",
+    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says. Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
   "checks.files": "Files sent",
   "checks.send": "Run",
   "checks.cancel": "Cancel",
