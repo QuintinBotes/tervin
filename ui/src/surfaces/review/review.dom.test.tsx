@@ -64,6 +64,7 @@ beforeEach(() => {
   apply = vi.spyOn(api, "gitApplyHunks").mockResolvedValue(undefined);
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.spyOn(api, "circuitBreakerSession").mockResolvedValue({ kind: "none" });
   vi.spyOn(api, "gateList").mockResolvedValue([]);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
   useWorkspace.setState({ reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
@@ -354,7 +355,7 @@ describe("test results", () => {
     useWorkspace.setState({
       threads: {
         thr_c0ffee: {
-          id: "thr_c0ffee", profileId: "p1", runtimeId: "claude-code", title: "Rename",
+          id: "thr_c0ffee", profileId: "p1", runtimeId: "claude-code", title: "Rename", events: [],
           placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: "/repo", branch: "tervin/c0ffee11" } },
         },
       } as never,

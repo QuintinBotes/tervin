@@ -4972,6 +4972,7 @@ dependencies = [
  "session-manager",
  "sha2 0.11.1",
  "shell-integration",
+ "shell-words",
  "tao",
  "tauri",
  "tauri-build",

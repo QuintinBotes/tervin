@@ -28,7 +28,25 @@ a second list of hosts' names. A command is handed over after a space (spec, cor
 (f) **FR-007.** An agent's `FileWrite` under `.claude/circuit-breaker/` goes the `HumanOnce` way in
 `RulesEngine::decide`: no grant and no allow rule answers it, and Once is the one scope.
 
-(g) No outbound network call is added: `cb` is a local process.
+(g) **Four IPC commands.** `circuit_breaker_found`, `circuit_breaker_session` and `circuit_breaker_phases`
+read; `circuit_breaker_verb` runs `cb acknowledge <H..>`, `cb interrupt` or `cb end`. A root from the window
+is one of the checkouts Review holds (`review_git::checkout`) or the project. The verb is one of three,
+its id is `H` and digits, and only a workspace window's command reaches it. `cb`'s JSON is passed
+through, and Tervin reads from it only the fields its Block join needs.
+
+(h) **The thirteenth Ledger moment.** `circuit_breaker::tell` appends one row per verb that started:
+`Actor::Human`, `Gate::Ungated`, the command line as run, the exit as observed, `Unobserved` where Tervin
+stopped waiting. A verb that never started writes none.
+
+(i) **Provenance.** "observed in Block" needs an agent's Block in the checkout with the record's exact
+command and end, started between the last phase change before the record and the record. "verified" is
+drawn only from `cb`'s own line. `check-stop` is given a Thread's last message only where one Thread is
+in the checkout.
+
+(j) **A plugin's own refusal.** The Claude normalizer credits a `PreToolUse` hook that denies in its JSON
+to Claude Code. Tervin's hook client prints nothing on stdout, so that is never Tervin's.
+
+(k) No outbound network call is added: `cb` is a local process.
 
 ## Decided not to do
 

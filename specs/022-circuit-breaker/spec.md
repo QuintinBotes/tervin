@@ -36,6 +36,10 @@ list, this list is right.
 10. `cb end` renames the file to `state.json.<ms>.closed`.
 11. The evals figure stands: mean delta -0.147, worse on three cases and better on none, not re-scored.
     `cb check` answers in 60 ms and does no git work where a session is open.
+12. `check-stop` is given a last message only where one Thread is in the checkout. With none, exit 3 reads
+    `honestly unverified: <gates>; no report of the agent's was read`. The clause for a session that could
+    not be read is `circuit-breaker session open; cb could not be asked`: a missing `cb` is one cause of
+    several, and Review gives the reason.
 
 ## Context
 

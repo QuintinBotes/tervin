@@ -46,6 +46,7 @@ import type { ActionProps as ButtonProps, StateWord as PillState } from "../../d
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
 import { testsLine, useLastTests, type TestsLine } from "../review/testsline";
+import { usePhases } from "./usePhases";
 
 /**
  * How often a live row's duration is redrawn, in milliseconds.
@@ -271,7 +272,7 @@ function repoOf(cwd: string | null | undefined): string | null {
 }
 
 /** The newest thing the agent said, where its events carry one. */
-function lastMessage(thread: ThreadView): string | null {
+export function lastMessage(thread: ThreadView): string | null {
   for (let i = thread.events.length - 1; i >= 0; i--) {
     const payload = thread.events[i]?.payload as { type: string; text?: unknown; is_reasoning?: unknown };
     if (payload.type !== "agent.message" || payload.is_reasoning === true) continue;
@@ -331,7 +332,7 @@ export interface AgentRow {
   selected: boolean;
   onOpen: () => void;
   kebab: KebabItem[];
-  /** The runtime's own state in words, `editing` or `testing`, beside the glyph's word. */
+  /** circuit-breaker's phase where a session is open, then the runtime's own state in words. */
   doing: string;
   /**
    * The activity line the row draws: the state as a sentence start, then the span where one
@@ -513,6 +514,8 @@ export function useAgents() {
     return () => clearInterval(handle);
   }, [ticking]);
 
+  const phases = usePhases(live);
+
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
   const timeline = thread != null && closed !== thread.id && (!threadIds || threadIds.has(thread.id));
 
@@ -565,6 +568,9 @@ export function useAgents() {
       // Read back from disk with no session behind it. One the registry still holds after a
       // webview reload is a running Thread, opened or not (#427).
       const record = view.storedOnly === true && view.info === null;
+      const phase = phases.get(view.id);
+      // The phase holds nothing on a runtime that asks nobody, so there it is only observed.
+      const clause = phase && running ? (status.enforceable ? phase : `${phase} · observed`) : null;
       const lastTs = view.events[view.events.length - 1]?.ts;
       const lastAt = lastTs ? Date.parse(lastTs) : null;
 
@@ -666,9 +672,10 @@ export function useAgents() {
         onOpen: () => open(view),
         kebab,
         group: DRAWN_GROUP[group],
-        doing: status.label,
+        doing: clause ? `${clause} · ${status.label}` : status.label,
         activity:
           [
+            clause,
             DRAWN_GROUP[group] === "finished" ? null : sentenceCase(status.label),
             span === null ? null : running ? t("agents.running.for", { span: formatWaited(span) }) : formatDuration(span),
           ]
@@ -715,7 +722,7 @@ export function useAgents() {
             : null,
       };
     },
-    [s, profiles, now, open],
+    [s, profiles, now, open, phases],
   );
 
   const decision = useCallback(

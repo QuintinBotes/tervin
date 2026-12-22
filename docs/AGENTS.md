@@ -196,6 +196,9 @@ before its own rules, for every agent that asks Tervin.
   into a directory that is. A wrapper script, or another program called `cb`, is not used.
 - **A Thread that does not ask Tervin is not held by this.** `codex exec` never asks, and Codex over
   the app-server asks only about what its sandbox would block.
+- **What you can see and do.** A running Agent's row starts with the phase, with `observed` where the
+  agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
+  `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code

@@ -41,6 +41,35 @@ function clockTime(stamp: string): string {
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 }
 
+/** The `cb` Tervin asks for a phase (spec 022 FR-008), read again with every look at the machine. */
+function BreakerRow() {
+  const [found, setFound] = useState<api.BreakerFound | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.circuitBreakerFound().then(
+      (answer) => { if (live) setFound(answer); },
+      (error: unknown) => { if (live) setFound({ path: null, version: null, problem: describeError(error) }); },
+    );
+    return () => { live = false; };
+  }, []);
+  if (!found) return null;
+  const word = found.path ? t("settings.discovered.found") : t("settings.breaker.none");
+  return (
+    <div className={LIST} data-testid="settings-breaker">
+      <div className="px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Mark on={found.path !== null} yes={word} no={word} title={found.path ?? found.problem ?? word} />
+          <span className={`${CLIP} flex-none`} style={{ width: NAME_COLUMN }}>circuit-breaker (cb)</span>
+          <span className={`${NOTE} tabular-nums`}>{found.version ?? ""}</span>
+        </div>
+        {[found.path, found.problem, t("settings.breaker.link"), t("settings.breaker.evals")].map((note) => note && (
+          <div key={note} className={`${NOTE} mt-0.5 pl-6`}>{note}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function AgentsSection() {
   const s = useWorkspace();
   const agents = s.agents;
@@ -276,6 +305,7 @@ export function AgentsSection() {
             ))}
           </div>
         )}
+        {discovery !== null && <BreakerRow key={discovery.discovered[0]?.checked_at} />}
       </Group>
       {/* What a runtime sent that no adapter could read is counted in Bridge, not here.
           It is a fact about the wire rather than about which agent to run, and 21.8 asked

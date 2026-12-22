@@ -8,8 +8,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use block_engine::run::{Actor, Gate, Outcome};
+use block_engine::{Block, BlockStatus, Store};
 use rules_engine::ActionKind;
-use tervin_app::circuit_breaker::{check_args, Answer, Breaker};
+use tervin_app::circuit_breaker::{
+    check_args, found, phases, read, tell, Answer, Breaker, Reading, Session, Verb,
+};
+use tervin_core::{PaneId, SessionId, ThreadId};
 
 /// Past any answer on a loaded machine; the arbiter's own bound is tested in `state.rs`.
 const PLENTY: Duration = Duration::from_secs(20);
@@ -169,4 +174,264 @@ fn cb_is_asked_about_the_directory_and_never_through_claude_project_dir() {
     let breaker = Breaker::at(&cb).unwrap();
     let answer = breaker.check(&held, &edit(&held), PLENTY);
     assert!(matches!(answer, Answer::Refused(_)), "{answer:?}");
+}
+
+fn store() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+    (dir, store)
+}
+
+fn never() -> Result<Breaker, String> {
+    panic!("`cb` was looked for where nothing asks for it")
+}
+
+fn open(reading: Reading) -> Session {
+    match reading {
+        Reading::Open(session) => *session,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_session_is_read_as_cb_prints_it_and_no_session_starts_nothing() {
+    let (_at, store) = store();
+    let (_plain, plain) = repository();
+    assert!(matches!(read(&plain, None, &store, &never), Reading::None));
+
+    let Some((_dir, root, cb)) = session() else {
+        return;
+    };
+    let find = || Breaker::at(&cb);
+    let session = open(read(&root, None, &store, &find));
+    let (_, said) = by_hand(&root, &cb, &["status", "--json"]);
+    let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(session.status, said);
+    assert_eq!(session.version.as_deref(), Some("0.2.0"));
+
+    let missing = || Err("`cb` is not installed".to_string());
+    match read(&root, None, &store, &missing) {
+        Reading::Unread { reason } => assert_eq!(reason, "`cb` is not installed"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn check_stop_is_the_exit_and_the_words_and_takes_the_last_message_where_there_is_one() {
+    let (Some((_dir, root, cb)), (_at, store)) = (session(), store()) else {
+        return;
+    };
+    let find = || Breaker::at(&cb);
+    let stop = |message| {
+        open(read(&root, message, &store, &find))
+            .check_stop
+            .unwrap()
+    };
+    std::fs::write(root.join("a.txt"), "b\n").unwrap();
+    let unsupported = stop(None);
+    assert_eq!(unsupported.exit, 2);
+    assert_eq!(unsupported.line, "verification is incomplete");
+    assert!(unsupported.missing[0].starts_with("no verification"));
+
+    by_hand(&root, &cb, &["transition", "verify"]);
+    for gate in ["unit", "reproduction"] {
+        by_hand(
+            &root,
+            &cb,
+            &["gate", gate, "--result", "unknown", "--evidence", "none"],
+        );
+    }
+    assert_eq!(stop(None).exit, 3);
+    let honest = stop(Some(HONEST));
+    assert_eq!(
+        (honest.exit, honest.line.as_str()),
+        (0, "unverified, and the report says so")
+    );
+}
+
+/// What an agent's `command` left behind in `root`, `ago` seconds before now.
+fn ran(store: &Store, root: &Path, command: &str, exit: i32, ago: i64, thread: bool) -> String {
+    let mut block = Block::new(
+        PaneId::new(),
+        SessionId::new(),
+        command,
+        root.display().to_string(),
+        "local",
+    );
+    block.thread_id = thread.then(ThreadId::new);
+    block.started_at = tervin_core::now() - jiff::SignedDuration::from_secs(ago);
+    block.exit_code = Some(exit);
+    block.status = if exit == 0 {
+        BlockStatus::Succeeded
+    } else {
+        BlockStatus::Failed
+    };
+    store.upsert_block(&block).unwrap();
+    block.id.to_string()
+}
+
+/// The session file with an experiment and a gate as `cb` at `97f63ab` writes them, 10 seconds
+/// ago, in a phase that began 60 seconds ago. Written here because reaching them through a newer
+/// `cb` needs its hooks; `cb status` still has to accept the file.
+fn with_records(root: &Path) {
+    let file = root.join(".claude/circuit-breaker/state.json");
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let ago = |s: i64| serde_json::json!(tervin_core::now() - jiff::SignedDuration::from_secs(s));
+    state["state"] = "VERIFY".into();
+    // The phase the session is in now began after both: `since` bounds neither.
+    state["since"] = ago(1);
+    state["log"] = serde_json::json!([
+        { "at": ago(60), "event": "transition", "from": "OBSERVE", "to": "EXPERIMENT" }
+    ]);
+    state["experiments"] = serde_json::json!([
+        { "id": "E1", "hypothesis": "H1", "command": "cargo bench", "exit": 1,
+          "artifact": null, "classification": "supports", "at": ago(10), "diffHash": "x" }
+    ]);
+    state["verification"] = serde_json::json!({
+        "at": ago(20), "diffHash": "elsewhere", "scratch": [],
+        "gates": { "unit": { "result": "pass", "evidence": "cargo test -p a", "at": ago(10) } }
+    });
+    std::fs::write(&file, state.to_string()).unwrap();
+}
+
+#[test]
+fn a_record_is_the_agents_word_unless_a_block_with_its_command_and_exit_sits_in_its_phase() {
+    let Some((_dir, root, cb)) = session() else {
+        return;
+    };
+    with_records(&root);
+    let find = || Breaker::at(&cb);
+    let (_at, store) = store();
+    let (_other, elsewhere) = repository();
+    // Each of these is one thing away from the record.
+    ran(&store, &root, "cargo test -p a", 1, 30, true);
+    ran(&store, &root, "cargo test -p ab", 0, 30, true);
+    ran(&store, &root, "cargo test -p a", 0, 90, true);
+    ran(&store, &root, "cargo test -p a", 0, 5, true);
+    ran(&store, &root, "cargo test -p a", 0, 30, false);
+    ran(&store, &elsewhere, "cargo test -p a", 0, 30, true);
+    ran(&store, &root, "cargo bench", 0, 30, true);
+    let session = open(read(&root, None, &store, &find));
+    assert!(session.gates_seen.is_empty(), "{:?}", session.gates_seen);
+    assert!(session.experiments_seen.is_empty());
+
+    let gate = ran(&store, &root, "cargo test -p a", 0, 30, true);
+    let experiment = ran(&store, &root, "cargo bench", 1, 30, true);
+    let session = open(read(&root, None, &store, &find));
+    assert_eq!(session.gates_seen.get("unit"), Some(&gate));
+    assert_eq!(session.experiments_seen.get("E1"), Some(&experiment));
+}
+
+#[test]
+fn a_phase_is_what_the_file_holds_and_cb_is_started_only_when_it_moves() {
+    let Some((_dir, root, cb)) = session() else {
+        return;
+    };
+    let (_plain, plain) = repository();
+    let threads = [
+        ("t1".to_string(), root.clone()),
+        ("t2".to_string(), plain.clone()),
+    ];
+    let looked = std::cell::Cell::new(0);
+    let find = || {
+        looked.set(looked.get() + 1);
+        Breaker::at(&cb)
+    };
+    let first = phases(&threads, &find);
+    assert_eq!(first.len(), 1, "no session, no clause: {first:?}");
+    assert_eq!(first[0].thread_id, "t1");
+    assert_eq!(first[0].state.as_deref(), Some("OBSERVE"));
+    assert!(first[0].since.is_some());
+    assert_eq!(phases(&threads, &find), first);
+    assert_eq!(looked.get(), 1);
+
+    assert_eq!(by_hand(&root, &cb, &["transition", "verify"]).0, 0);
+    assert_eq!(phases(&threads, &find)[0].state.as_deref(), Some("VERIFY"));
+
+    std::fs::write(root.join(".claude/circuit-breaker/state.json"), "{}").unwrap();
+    let missing = || Err("`cb` is not installed".to_string());
+    let unread = &phases(&threads, &missing)[0];
+    assert_eq!(unread.state, None);
+    assert_eq!(unread.problem.as_deref(), Some("`cb` is not installed"));
+}
+
+#[test]
+fn a_press_on_end_runs_cb_end_in_the_checkout_and_leaves_one_row_that_is_the_persons() {
+    let Some((_dir, root, cb)) = session() else {
+        return;
+    };
+    let (_at, store) = store();
+    let find = || Breaker::at(&cb);
+    // A refusal of `cb`'s own is a run too, and says how it ended.
+    let acknowledge = Verb::parse("acknowledge", Some("H1")).unwrap();
+    let why = tell(&root, &acknowledge, &store, &find).unwrap_err();
+    assert!(why.contains("no hypothesis H1"), "{why}");
+
+    let end = Verb::parse("end", None).unwrap();
+    let said = tell(&root, &end, &store, &find).unwrap();
+    assert!(said.contains("session closed"), "{said}");
+    assert!(!root.join(".claude/circuit-breaker/state.json").exists());
+
+    let runs = store.recent_runs(10).unwrap();
+    assert_eq!(runs.len(), 2);
+    let ended = runs
+        .iter()
+        .map(|sealed| &sealed.run)
+        .find(|run| run.outcome == Outcome::Ok)
+        .unwrap();
+    assert_eq!(ended.actor, Actor::Human);
+    assert_eq!(ended.gate, Gate::Ungated);
+    assert_eq!(ended.intent, format!("{} end", cb.display()));
+    assert_eq!(ended.cwd, root.display().to_string());
+    assert_eq!(ended.exit_code, Some(0));
+
+    // Closed already: nothing starts and nothing is recorded.
+    assert!(tell(&root, &end, &store, &never).is_err());
+    assert_eq!(store.recent_runs(10).unwrap().len(), 2);
+}
+
+#[test]
+fn settings_names_the_cb_that_would_be_asked_or_says_why_there_is_none() {
+    let other = std::env::current_exe().unwrap();
+    let none = found(&|| Breaker::at(&other));
+    assert_eq!((none.path, none.version), (None, None));
+    assert!(none.problem.unwrap().contains("is not circuit-breaker's"));
+
+    let Some(cb) = cb() else {
+        return;
+    };
+    let one = found(&|| Breaker::at(&cb));
+    assert_eq!(one.path, Some(cb));
+    assert_eq!(one.version.as_deref(), Some("0.2.0"));
+    assert_eq!(one.problem, None);
+}
+
+#[test]
+fn a_verb_outside_the_three_is_refused_before_anything_starts() {
+    for (verb, hypothesis) in [
+        ("init", None),
+        ("transition", Some("H1")),
+        ("confirm", Some("H1")),
+        ("acknowledge", None),
+        ("acknowledge", Some("--json")),
+        ("acknowledge", Some("H1 end")),
+        ("end", Some("H1")),
+    ] {
+        assert!(
+            Verb::parse(verb, hypothesis).is_err(),
+            "{verb} {hypothesis:?}"
+        );
+    }
+}
+
+/// `tervin ctl` and `tervin mcp` are how an agent reaches Tervin, so neither may name the verbs
+/// `cb` refuses to an agent (FR-006).
+#[test]
+fn the_person_only_verbs_are_absent_from_ctl_and_the_mcp_server() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for file in ["ctl.rs", "mcp_server.rs", "cli.rs", "peer.rs"] {
+        let text = std::fs::read_to_string(src.join(file)).unwrap();
+        assert!(!text.contains("circuit_breaker"), "{file}");
+    }
 }

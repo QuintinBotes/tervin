@@ -2794,6 +2794,96 @@ pub async fn proofmesh_reach(
     .await
 }
 
+/// The directory of one checkout Review holds; `None` is the open project's own.
+fn breaker_root(app: &AppState, root: Option<&str>) -> Result<PathBuf> {
+    if root.is_none() {
+        return Ok(app.project_root());
+    }
+    let seen = crate::review_git::Seen::of(app);
+    Ok(crate::review_git::checkout(&app.git, &app.work, &app.project_root(), &seen, root)?.path)
+}
+
+/// Which `cb` Tervin asks, or why it has none to ask (spec 022 FR-008).
+#[tauri::command]
+pub async fn circuit_breaker_found() -> Result<crate::circuit_breaker::Found> {
+    blocking(|| {
+        Ok(crate::circuit_breaker::found(
+            &crate::circuit_breaker::Breaker::find,
+        ))
+    })
+    .await
+}
+
+/// circuit-breaker's session in one checkout, as its `cb` reads it (spec 022 US3). `message` is
+/// what the Thread there said last, which `cb check-stop` reads for whether it is honest.
+#[tauri::command]
+pub async fn circuit_breaker_session(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    message: Option<String>,
+) -> Result<crate::circuit_breaker::Reading> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let dir = breaker_root(&app, root.as_deref())?;
+        let find = crate::circuit_breaker::Breaker::find;
+        Ok(crate::circuit_breaker::read(
+            &dir,
+            message.as_deref(),
+            &app.store,
+            &find,
+        ))
+    })
+    .await
+}
+
+/// The phase of every running Thread that works under a circuit-breaker session. Starts `cb` only
+/// where a session file changed since it was last asked.
+#[tauri::command]
+pub async fn circuit_breaker_phases(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::circuit_breaker::Phase>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let threads: Vec<_> = app
+            .thread_locations()
+            .into_iter()
+            .filter(|at| at.running)
+            .map(|at| (at.thread_id, at.dir))
+            .collect();
+        let find = crate::circuit_breaker::Breaker::find;
+        Ok(crate::circuit_breaker::phases(&threads, &find))
+    })
+    .await
+}
+
+/// What only a person may tell the session: acknowledge, interrupt or end, from a press in Review
+/// and from nowhere else (spec 022 FR-006). No `tervin ctl` verb or MCP tool calls it.
+#[tauri::command]
+pub async fn circuit_breaker_verb(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    verb: String,
+    hypothesis: Option<String>,
+) -> Result<String> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_the_main_window",
+            "circuit-breaker is told this from Review in a Tervin workspace window.",
+        ));
+    }
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let verb = crate::circuit_breaker::Verb::parse(&verb, hypothesis.as_deref())?;
+        let dir = breaker_root(&app, root.as_deref())?;
+        let find = crate::circuit_breaker::Breaker::find;
+        Ok(crate::circuit_breaker::tell(
+            &dir, &verb, &app.store, &find,
+        )?)
+    })
+    .await
+}
+
 /// How stale Proofmesh's snapshot of the open project is, and its watch's row (#343). Starts
 /// nothing: `proofmesh status` reads the snapshot and the working tree.
 #[tauri::command]

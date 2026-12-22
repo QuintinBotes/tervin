@@ -2677,6 +2677,62 @@ export interface ProofmeshReach {
 export const proofmeshReach = (root: string | null) =>
   invoke<ProofmeshReach>("proofmesh_reach", { root });
 
+/** Which `cb` Tervin would ask, or why it has none. Mirrors `circuit_breaker::Found`. */
+export interface BreakerFound {
+  path: string | null;
+  version: string | null;
+  problem: string | null;
+}
+
+export const circuitBreakerFound = () => invoke<BreakerFound>("circuit_breaker_found");
+
+/**
+ * circuit-breaker's session in one checkout (spec 022). Mirrors `circuit_breaker::Reading`.
+ * `status` is `cb status --json` as `cb` printed it, so every field in it is `cb`'s.
+ */
+export type BreakerReading =
+  | { kind: "none" }
+  | { kind: "unread"; reason: string }
+  | {
+    kind: "open";
+    version: string | null;
+    status: BreakerStatus;
+    check_stop: { exit: number; line: string; missing: string[] } | null;
+    check_stop_problem: string | null;
+    /** The Block Tervin saw run what a record names; a record not here is the agent's word. */
+    experiments_seen: Record<string, string>;
+    gates_seen: Record<string, string>;
+  };
+
+export interface BreakerStatus {
+  state: string;
+  since?: string;
+  treeNow?: string | null;
+  hypotheses?: { id: string; claim: string; blames?: string; cites?: string | null; undocumented?: string | null;
+    status?: string; verdict?: { verdict: string } | null; acknowledged?: unknown }[];
+  experiments?: { id: string; hypothesis?: string | null; command: string; exit: number; classification?: string }[];
+  verification?: { diffHash?: string | null;
+    gates?: Record<string, { result: string; evidence?: string | null; by?: string }> } | null;
+}
+
+/** `root` null is the project; `message` is what the Thread there said last. */
+export const circuitBreakerSession = (root: string | null, message: string | null) =>
+  invoke<BreakerReading>("circuit_breaker_session", { root, message });
+
+/** Mirrors `circuit_breaker::Phase`; a null `state` is a session that could not be read. */
+export interface BreakerPhase {
+  thread_id: string;
+  state: string | null;
+  since: string | null;
+  problem: string | null;
+}
+
+export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
+
+/** What only a person may tell the session. Answers with what `cb` said. */
+export const circuitBreakerVerb = (root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
+  invoke<string>("circuit_breaker_verb", { root, verb, hypothesis });
+
 /**
  * Which map an Unknot answer was read from, and by which Unknot (spec 021). Mirrors
  * `unknot::UnknotMap`. Every Unknot row draws "per unknot <version> at <mapped_commit>", and a

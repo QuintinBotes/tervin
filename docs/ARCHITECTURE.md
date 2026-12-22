@@ -474,6 +474,15 @@ name it has not heard of through. `cb` is asked when the call arrives, so a call
 answered under the phase it was asked in. It holds only what reaches the arbiter: `codex exec` never
 asks. The session is read through `cb` and never parsed as its file.
 
+The same module reads the session for the window: `read` for Review's Circuit breaker section and `phases`
+for the clause on a running Agent's row, which starts `cb` only where the session file's size or time
+moved. What the session records is its agent's word. A gate or an experiment says "observed in Block"
+only where an agent's Block in that checkout has the same command and the same end and started in the
+phase the record was made in; anything less stays "reported by the agent". `tell` is the one route to
+`cb acknowledge`, `cb interrupt` and `cb end`, which `cb` refuses to an agent: its command answers a
+press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
+verb and no MCP tool.
+
 `tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
 `stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
 the child, never removes a partner's worktree or branch, and runs nothing until a person presses the

@@ -9,12 +9,19 @@
 //! The session is read through `cb` and never parsed here, so the version `cb` speaks is checked
 //! in one place, by `cb`.
 
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
+use block_engine::run::{Actor, Gate, Outcome, Run};
+use block_engine::{BlockFilter, Store};
 use rules_engine::ActionKind;
+use serde::Serialize;
+use serde_json::Value;
 use tervin_core::binaries::{self, RunFailure};
+use tervin_core::Timestamp;
 
 /// The audit row's `actor` and `authority` for a refusal that is circuit-breaker's.
 pub const NAME: &str = "circuit-breaker";
@@ -26,6 +33,13 @@ pub const CHECK_BOUND: Duration = Duration::from_secs(2);
 
 /// Far past any reason `cb` prints; more is not an answer.
 const CHECK_OUTPUT: u64 = 64 * 1024;
+
+/// How long a reading of the session, or a person's verb, may take. Both run git over the
+/// checkout, and a verb may wait five seconds for `cb`'s own lock.
+const READ_BOUND: Duration = Duration::from_secs(15);
+
+/// A session file holds up to 500 log entries, each with the last lines a command printed.
+const READ_OUTPUT: u64 = 8 * 1024 * 1024;
 
 /// The session file, from the directory that holds it.
 const SESSION: &str = ".claude/circuit-breaker/state.json";
@@ -47,6 +61,12 @@ pub enum Answer {
     Refused(String),
     /// Nothing was decided, and why. The caller refuses in Tervin's name.
     Failed(String),
+}
+
+/// Why `cb` gave no exit, and whether it had started.
+struct Unrun {
+    started: bool,
+    why: String,
 }
 
 impl Breaker {
@@ -92,7 +112,8 @@ impl Breaker {
         args: &[String],
         limit: Duration,
         most: u64,
-    ) -> Result<(i32, String, String), String> {
+    ) -> Result<(i32, String, String), Unrun> {
+        let ended = |why| Unrun { started: true, why };
         let mut command = std::process::Command::new(&self.program);
         command
             .args(args)
@@ -116,16 +137,19 @@ impl Breaker {
                         String::from_utf8_lossy(&out).trim().to_string(),
                         said.trim().to_string(),
                     )),
-                    None => Err("`cb` was killed before it answered.".to_string()),
+                    None => Err(ended("`cb` was killed before it answered.".to_string())),
                 }
             }
-            Err(RunFailure::NotStarted(why)) => Err(format!("`cb` could not be started: {why}.")),
-            Err(RunFailure::TimedOut) => Err(format!(
+            Err(RunFailure::NotStarted(why)) => Err(Unrun {
+                started: false,
+                why: format!("`cb` could not be started: {why}."),
+            }),
+            Err(RunFailure::TimedOut) => Err(ended(format!(
                 "`cb` did not answer within {} ms.",
                 limit.as_millis()
-            )),
+            ))),
             Err(RunFailure::Overflow { .. }) => {
-                Err("`cb` printed more than Tervin reads.".to_string())
+                Err(ended("`cb` printed more than Tervin reads.".to_string()))
             }
         }
     }
@@ -143,8 +167,411 @@ impl Breaker {
                     ": "
                 }
             )),
-            Err(why) => Answer::Failed(why),
+            Err(unrun) => Answer::Failed(unrun.why),
         }
+    }
+
+    /// `cb status --json` as it printed it.
+    fn status(&self, dir: &Path) -> Result<Value, String> {
+        let args = ["status".to_string(), "--json".to_string()];
+        match self.run(dir, &args, READ_BOUND, READ_OUTPUT) {
+            Ok((0, said, _)) => serde_json::from_str(&said)
+                .map_err(|_| "`cb status` printed something that is not its JSON.".to_string()),
+            Ok((code, _, complaint)) => Err(format!("`cb status` exited {code}: {complaint}")),
+            Err(unrun) => Err(unrun.why),
+        }
+    }
+
+    /// `cb check-stop`, about `message` where the Thread's last one is known.
+    fn check_stop(&self, dir: &Path, message: Option<&str>) -> Result<CheckStop, String> {
+        let mut args = vec!["check-stop".to_string()];
+        if let Some(message) = message {
+            // The space for `check_args`' reason.
+            args.extend(["--message".to_string(), format!(" {message}")]);
+        }
+        let (exit, said, complaint) = self
+            .run(dir, &args, READ_BOUND, CHECK_OUTPUT)
+            .map_err(|unrun| unrun.why)?;
+        if !matches!(exit, 0 | 2 | 3) || said.is_empty() {
+            return Err(format!("`cb check-stop` exited {exit}: {complaint}"));
+        }
+        let mut lines = said.lines();
+        Ok(CheckStop {
+            exit,
+            line: lines
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches(':')
+                .to_string(),
+            missing: lines
+                .filter_map(|line| line.trim().strip_prefix("- "))
+                .map(str::to_string)
+                .collect(),
+        })
+    }
+
+    /// This `cb`'s version, from the manifest [`Self::at`] knew it by.
+    fn version(&self) -> Option<String> {
+        let real = std::fs::canonicalize(&self.program).ok()?;
+        let manifest = std::fs::read(real.parent()?.parent()?.join("package.json")).ok()?;
+        let manifest: Value = serde_json::from_slice(&manifest).ok()?;
+        manifest["version"].as_str().map(str::to_string)
+    }
+}
+
+/// The `cb` the arbiter would ask, for Settings: one answer, so the row cannot find what a
+/// refusal says is missing.
+#[derive(Debug, Serialize)]
+pub struct Found {
+    pub path: Option<PathBuf>,
+    pub version: Option<String>,
+    /// Why there is none to use. Not installed and could not be checked are different sentences.
+    pub problem: Option<String>,
+}
+
+pub fn found(find: &dyn Fn() -> Result<Breaker, String>) -> Found {
+    match find() {
+        Ok(breaker) => Found {
+            version: breaker.version(),
+            path: Some(breaker.program),
+            problem: None,
+        },
+        Err(why) => Found {
+            path: None,
+            version: None,
+            problem: Some(why),
+        },
+    }
+}
+
+/// Whether the session's work may be called finished, in `cb`'s words. The exit alone does not
+/// say verified: 0 is also an honest unknown the report states, and a session that changed
+/// nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckStop {
+    pub exit: i32,
+    pub line: String,
+    pub missing: Vec<String>,
+}
+
+/// One checkout's session, as `cb` reads it.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Reading {
+    None,
+    /// A session file is there and it could not be read.
+    Unread {
+        reason: String,
+    },
+    Open(Box<Session>),
+}
+
+#[derive(Debug, Serialize)]
+pub struct Session {
+    pub version: Option<String>,
+    /// `cb status --json`, passed through: its version is `cb`'s to check and not Tervin's.
+    pub status: Value,
+    pub check_stop: Option<CheckStop>,
+    /// Why there is no `check_stop`.
+    pub check_stop_problem: Option<String>,
+    /// The Block Tervin saw run what a record names, by the experiment's id or the gate's. A
+    /// record that is not here is the agent's word.
+    pub experiments_seen: BTreeMap<String, String>,
+    pub gates_seen: BTreeMap<String, String>,
+}
+
+/// Read the session `root` is in. `message` is the Thread's last one, where it said one.
+pub fn read(
+    root: &Path,
+    message: Option<&str>,
+    store: &Store,
+    find: &dyn Fn() -> Result<Breaker, String>,
+) -> Reading {
+    if session_file(root).is_none() {
+        return Reading::None;
+    }
+    let read = find().and_then(|breaker| breaker.status(root).map(|status| (breaker, status)));
+    let (breaker, status) = match read {
+        Ok(read) => read,
+        Err(reason) => return Reading::Unread { reason },
+    };
+    if status["state"] == "INACTIVE" {
+        return Reading::None;
+    }
+    let (check_stop, check_stop_problem) = match breaker.check_stop(root, message) {
+        Ok(read) => (Some(read), None),
+        Err(why) => (None, Some(why)),
+    };
+    let (experiments_seen, gates_seen) = seen(&status, root, store);
+    Reading::Open(Box::new(Session {
+        version: breaker.version(),
+        status,
+        check_stop,
+        check_stop_problem,
+        experiments_seen,
+        gates_seen,
+    }))
+}
+
+/// The Blocks behind what the session records: an agent's, in this checkout, of the same command
+/// with the same end, inside the phase the record was made in. `since` cannot bound it, as every
+/// change of phase rewrites it, so the log's last change before the record does; a record with
+/// none before it is not matched. A miss is never upgraded.
+fn seen(
+    status: &Value,
+    root: &Path,
+    store: &Store,
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let log = status["log"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let at = |entry: &Value| Timestamp::parse_rfc3339(entry["at"].as_str()?).ok();
+    let block = |command: &str, ended: &dyn Fn(i32) -> bool, recorded: Option<Timestamp>| {
+        let recorded = recorded?;
+        let began = log
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e["event"].as_str(),
+                    Some("transition" | "resume" | "interrupt")
+                )
+            })
+            .filter_map(at)
+            .filter(|began| *began <= recorded)
+            .max()?;
+        let command = command.trim();
+        if command.is_empty() {
+            return None;
+        }
+        let blocks = store
+            .query_blocks(&BlockFilter {
+                cwd_prefix: Some(root.display().to_string()),
+                command_contains: Some(command.to_string()),
+                since: Some(began),
+                until: Some(recorded),
+                ..Default::default()
+            })
+            .ok()?;
+        blocks
+            .into_iter()
+            .find(|b| {
+                b.thread_id.is_some()
+                    && b.command.trim() == command
+                    && Path::new(&b.cwd).starts_with(root)
+                    && b.exit_code.is_some_and(ended)
+            })
+            .map(|b| b.id.to_string())
+    };
+    let mut experiments = BTreeMap::new();
+    for entry in status["experiments"].as_array().into_iter().flatten() {
+        let (Some(id), Some(command), Some(exit)) = (
+            entry["id"].as_str(),
+            entry["command"].as_str(),
+            entry["exit"].as_i64(),
+        ) else {
+            continue;
+        };
+        if let Some(found) = block(command, &|code| i64::from(code) == exit, at(entry)) {
+            experiments.insert(id.to_string(), found);
+        }
+    }
+    let mut gates = BTreeMap::new();
+    for (id, gate) in status["verification"]["gates"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
+        // A newer `cb` names the run it rests on, and an older one has the command as evidence.
+        let run = gate["run"].as_str().and_then(|run| {
+            log.iter()
+                .find(|e| e["event"] == "observation" && e["run"] == run)?["command"]
+                .as_str()
+        });
+        let passed = match gate["result"].as_str() {
+            Some("pass") => true,
+            Some("fail") => false,
+            _ => continue,
+        };
+        let Some(command) = run.or_else(|| gate["evidence"].as_str()) else {
+            continue;
+        };
+        if let Some(found) = block(command, &|code| (code == 0) == passed, at(gate)) {
+            gates.insert(id.clone(), found);
+        }
+    }
+    (experiments, gates)
+}
+
+/// The phase of the session a Thread works in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Phase {
+    pub thread_id: String,
+    /// `cb`'s word for the phase, or `None` where a session is open and could not be read.
+    pub state: Option<String>,
+    pub since: Option<String>,
+    pub problem: Option<String>,
+}
+
+type Read = (SystemTime, u64, Option<(String, Option<String>)>);
+
+/// The last reading of each session file, kept while its size and time do not move, so asking
+/// every two seconds starts `cb` only when the session changed.
+static READ: Mutex<Option<HashMap<PathBuf, Read>>> = Mutex::new(None);
+
+/// The phase of every Thread in `threads` that has a session where it works. A Thread with none is
+/// not in the answer, and `cb` is not started for it.
+pub fn phases(
+    threads: &[(String, PathBuf)],
+    find: &dyn Fn() -> Result<Breaker, String>,
+) -> Vec<Phase> {
+    let kept = READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .unwrap_or_default();
+    let mut now: HashMap<PathBuf, Read> = HashMap::new();
+    let mut failed: HashMap<PathBuf, String> = HashMap::new();
+    let mut out = Vec::new();
+    for (thread_id, dir) in threads {
+        let Some(file) = session_file(dir) else {
+            continue;
+        };
+        // By directory and not by file: a linked worktree inside a checkout finds that checkout's
+        // file, and `cb` may say the session is not the worktree's.
+        let key = dir.clone();
+        let meta = std::fs::metadata(&file).ok();
+        let stamp = meta.and_then(|m| Some((m.modified().ok()?, m.len())));
+        if !now.contains_key(&key) && !failed.contains_key(&key) {
+            let same = kept
+                .get(&key)
+                .filter(|(at, len, _)| Some((*at, *len)) == stamp)
+                .cloned();
+            let read = match (same, stamp) {
+                (Some(same), _) => Ok(same),
+                (None, None) => Err("its session file could not be read.".to_string()),
+                (None, Some((at, len))) => find().and_then(|b| b.status(dir)).map(|status| {
+                    let word = |key: &str| status[key].as_str().map(str::to_string);
+                    let state = word("state").filter(|state| state != "INACTIVE");
+                    (at, len, state.map(|state| (state, word("since"))))
+                }),
+            };
+            match read {
+                Ok(read) => now.insert(key.clone(), read).map(|_| ()),
+                Err(why) => failed.insert(key.clone(), why).map(|_| ()),
+            };
+        }
+        let phase = |state, since, problem| Phase {
+            thread_id: thread_id.clone(),
+            state,
+            since,
+            problem,
+        };
+        if let Some(why) = failed.get(&key) {
+            out.push(phase(None, None, Some(why.clone())));
+        } else if let Some((_, _, Some((state, since)))) = now.get(&key) {
+            out.push(phase(Some(state.clone()), since.clone(), None));
+        }
+    }
+    *READ.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    out
+}
+
+/// What only a person may tell the session, and `cb` refuses to the agent in every spelling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verb {
+    Acknowledge(String),
+    Interrupt,
+    End,
+}
+
+impl Verb {
+    /// One of the three, or a refusal before anything starts.
+    pub fn parse(verb: &str, hypothesis: Option<&str>) -> Result<Self, String> {
+        match (verb, hypothesis) {
+            ("interrupt", None) => Ok(Self::Interrupt),
+            ("end", None) => Ok(Self::End),
+            ("acknowledge", Some(id))
+                if id
+                    .strip_prefix('H')
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) =>
+            {
+                Ok(Self::Acknowledge(id.to_string()))
+            }
+            _ => Err(
+                "Tervin tells circuit-breaker three things: acknowledge one hypothesis, \
+                      interrupt, and end."
+                    .to_string(),
+            ),
+        }
+    }
+
+    fn args(&self) -> Vec<String> {
+        match self {
+            Self::Acknowledge(id) => vec!["acknowledge".into(), id.clone()],
+            Self::Interrupt => vec!["interrupt".into()],
+            Self::End => vec!["end".into()],
+        }
+    }
+}
+
+/// Run a person's verb in `root`, with one Ledger row for it once `cb` started. The click is the
+/// consent, so the row is `ungated`. Answers with what `cb` said.
+pub fn tell(
+    root: &Path,
+    verb: &Verb,
+    store: &Store,
+    find: &dyn Fn() -> Result<Breaker, String>,
+) -> Result<String, String> {
+    // Without this, `cb end` where nothing is open answers that it closed something.
+    if session_file(root).is_none() {
+        return Err("No circuit-breaker session is open here.".to_string());
+    }
+    let breaker = find()?;
+    let args = verb.args();
+    let started_at = tervin_core::now();
+    let ran = breaker.run(root, &args, READ_BOUND, CHECK_OUTPUT);
+    if let Err(Unrun {
+        started: false,
+        why,
+    }) = &ran
+    {
+        return Err(why.clone());
+    }
+    let exit = ran.as_ref().ok().map(|(code, ..)| *code);
+    let line = std::iter::once(breaker.program.display().to_string()).chain(args);
+    let run = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: Actor::Human,
+        intent: shell_words::join(line),
+        cwd: root.display().to_string(),
+        repo_root: Some(crate::work::project_key(root)),
+        worktree: None,
+        branch: None,
+        started_at,
+        ended_at: tervin_core::now(),
+        exit_code: exit,
+        outcome: match exit {
+            Some(0) => Outcome::Ok,
+            Some(_) => Outcome::Failed,
+            None => Outcome::Unobserved,
+        },
+        gate: Gate::Ungated,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    };
+    let unrecorded = match store.append_run(&run) {
+        Ok(_) => String::new(),
+        Err(e) => format!(" The Ledger row for it could not be written: {e}"),
+    };
+    match ran {
+        Ok((0, said, _)) if unrecorded.is_empty() => Ok(said),
+        Ok((0, said, _)) => Err(format!("{said}.{unrecorded}")),
+        Ok((code, _, complaint)) => Err(format!("`cb` exited {code}: {complaint}{unrecorded}")),
+        Err(unrun) => Err(format!("{}{unrecorded}", unrun.why)),
     }
 }
 

@@ -2570,6 +2570,11 @@ export const STRINGS = {
     "Tervin removes it from any agent's mode list, says so in that session, and refuses it under every spelling: bypass-permissions, bypass_all.",
   "settings.discoveredRuntimes.hint":
     "Every agent Tervin recognises, whether or not it has a deep adapter.",
+  "settings.breaker.none": "None to use",
+  "settings.breaker.link":
+    "Tervin asks `cb` only where a circuit-breaker session is open, and then its refusal stands whatever your rules allow. The plugin puts `cb` on no PATH: link circuit-breaker's own bin/cb into a directory on it, or every action under an open session is refused.",
+  "settings.breaker.evals":
+    "Its own evals scored the plugin arm worse on three of five cases and better on none (mean delta -0.147), not re-scored since.",
   "settings.foundAgents.hint":
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
@@ -3778,6 +3783,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.profile.unreadable",
   "settings.discovered.foundNotReady",
   "settings.discovered.unproven",
+  "settings.breaker.link",
+  "settings.breaker.evals",
   "settings.acp.unconfirmed",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped

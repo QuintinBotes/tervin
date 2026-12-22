@@ -213,9 +213,11 @@ function OrbitPanel({ orbit }: { orbit: NonNullable<ReturnType<typeof useVerdict
   );
 }
 
-export function VerdictBar({ verdict, status }: {
+export function VerdictBar({ verdict, status, breaker = null }: {
   verdict: ReturnType<typeof useVerdict>;
   status: api.UnknotStatus | null;
+  /** What circuit-breaker's session says of this Task's work, or null: none is open there. */
+  breaker?: string | null;
 }) {
   const slice = api.unknotSliceOf(verdict.chosen?.task.body ?? "")?.slice;
   const noteId = useId();
@@ -244,6 +246,7 @@ export function VerdictBar({ verdict, status }: {
       {verdict.chosen && <>
         {verdict.sub && <p className="text-xs" data-testid="verdict-sub">{verdict.sub}</p>}
         {verdict.orbit && <OrbitPanel orbit={verdict.orbit} />}
+        {breaker && <p className="text-xs" data-testid="verdict-breaker">{breaker}</p>}
         {verdict.facts.map((fact) => <p key={fact} className="text-xs text-muted-foreground">{fact}</p>)}
         <div className="flex max-w-xl flex-col gap-1">
           <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>
