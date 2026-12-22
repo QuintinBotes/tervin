@@ -228,7 +228,10 @@ impl Store {
                 uri,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             )
-            .and_then(|conn| conn.pragma_query_value(None, "user_version", |row| row.get(0)))
+            .and_then(|conn| {
+                conn.pragma_update(None, "writable_schema", true)?; // see `schema_stamp`, #854
+                conn.pragma_query_value(None, "user_version", |row| row.get(0))
+            })
             .map_err(std::io::Error::other)
         };
         match tervin_core::schema_stamp::stamped_version(path, header)? {
@@ -7917,6 +7920,56 @@ mod migration_tests {
         tx.rollback().unwrap();
     }
 
+    /// #854 with two real processes: this test binary runs itself again as the one that closes.
+    ///
+    /// The last connection to close folds the WAL into the file, page 1 first, so for a moment
+    /// the header counts pages the file does not have yet.
+    #[test]
+    fn a_file_another_process_is_closing_is_not_called_damaged() {
+        if let Some(file) = std::env::var_os(CLOSING_PROCESS_FILE) {
+            for _ in 0..60 {
+                let conn = Connection::open(&file).unwrap();
+                conn.execute_batch(
+                    "PRAGMA wal_autocheckpoint = 0;
+                     CREATE TABLE IF NOT EXISTS grown (x);
+                     INSERT INTO grown VALUES (zeroblob(2000000));",
+                )
+                .unwrap();
+            }
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        drop(Store::open(&path).unwrap());
+        let mut closing = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::migration_tests::a_file_another_process_is_closing_is_not_called_damaged",
+            ])
+            .env(CLOSING_PROCESS_FILE, &path)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("the closing process");
+        let (mut asked, mut refused) = (0, Vec::new());
+        let status = loop {
+            asked += 1;
+            if let Err(e) = Store::refuse_if_newer(&path) {
+                refused.push(e.to_string());
+            }
+            if let Some(status) = closing.try_wait().unwrap() {
+                break status;
+            }
+        };
+        assert!(status.success(), "the closing process failed");
+        assert!(
+            refused.is_empty(),
+            "{} of {asked} asks were refused: {}",
+            refused.len(),
+            refused[0]
+        );
+    }
+
     #[test]
     fn reopening_an_up_to_date_database_is_a_no_op() {
         let dir = tempfile::tempdir().unwrap();
@@ -8748,6 +8801,9 @@ mod migration_tests {
             assert_eq!(stamped_version(&path), SCHEMA_VERSION, "round {round}");
         }
     }
+
+    /// Names the database to the process that closes it over and over (#854).
+    const CLOSING_PROCESS_FILE: &str = "TERVIN_BLOCK_ENGINE_CLOSING_PROCESS_FILE";
 
     /// Set in the second process of the test below: the file it brings forward.
     const SECOND_PROCESS_FILE: &str = "TERVIN_BLOCK_ENGINE_SECOND_PROCESS_FILE";

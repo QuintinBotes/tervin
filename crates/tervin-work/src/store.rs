@@ -1096,7 +1096,10 @@ impl Store {
                 uri,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             )
-            .and_then(|conn| conn.pragma_query_value(None, "user_version", |row| row.get(0)))
+            .and_then(|conn| {
+                conn.pragma_update(None, "writable_schema", true)?; // see `schema_stamp`, #854
+                conn.pragma_query_value(None, "user_version", |row| row.get(0))
+            })
             .map_err(std::io::Error::other)
         };
         match tervin_core::schema_stamp::stamped_version(path, header)? {
@@ -8033,6 +8036,29 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("a user_version");
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    /// What a board looks like while its last connection closes: page 1 already counts pages the
+    /// file has not grown to (#854). Held still here; `block-engine` does it with two processes.
+    #[test]
+    fn a_newer_board_still_growing_to_its_page_count_is_refused_as_newer_and_left_as_it_is() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a board"));
+        Connection::open(&path)
+            .expect("the board")
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("stamp it from the future");
+        let whole = std::fs::read(&path).expect("read it");
+        std::fs::write(&path, &whole[..whole.len() / 2]).expect("cut it short");
+
+        match Store::open(&path) {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, SCHEMA_VERSION + 1),
+            Err(other) => panic!("called something other than newer: {other}"),
+            Ok(_) => panic!("a newer board was opened"),
+        }
+        let left = std::fs::read(&path).expect("read it back");
+        assert!(left == whole[..whole.len() / 2], "the board was written to");
     }
 
     #[test]
