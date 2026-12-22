@@ -109,6 +109,8 @@ function useEarlierEvents(thread: ThreadView | null | undefined): { events: api.
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const [asked, setAsked] = useState<{
     threadId: string;
+    /** Where the gap was at the press, which the held events may since have moved past. */
+    marker: string | null;
     events: api.TervinEvent[];
     before: string | null;
     unreadable: number;
@@ -117,13 +119,19 @@ function useEarlierEvents(thread: ThreadView | null | undefined): { events: api.
   const held = thread?.events;
   const marker = thread?.eventsBefore ?? null;
   const open =
-    asked && asked.threadId === thread?.id && asked.events.some((e) => e.id === marker) ? asked : null;
+    asked &&
+    asked.threadId === thread?.id &&
+    (asked.marker === marker || asked.events.some((e) => e.id === marker))
+      ? asked
+      : null;
 
   const { events, more } = useMemo(() => {
     const all = held ?? [];
     if (!open) return { events: all, more: 0 };
     const inAsked = new Set(open.events.map((e) => e.id));
-    const from = all.findIndex((e) => inAsked.has(e.id));
+    const shared = all.findIndex((e) => inAsked.has(e.id));
+    // None shared: nothing newer than the gap could be read, so all that is held is older.
+    const from = shared < 0 ? all.length : shared;
     const inHeld = new Set(all.map((e) => e.id));
     return {
       events: [...all.slice(0, from), ...open.events, ...all.slice(from).filter((e) => !inAsked.has(e.id))],
@@ -131,22 +139,37 @@ function useEarlierEvents(thread: ThreadView | null | undefined): { events: api.
     };
   }, [held, open]);
 
-  const missing = Math.max(0, (thread?.eventsOmitted ?? 0) - more);
+  // A row that did not decode is in the host's count of what is not here, and has been met.
+  const missing = Math.max(0, (thread?.eventsOmitted ?? 0) - more - (open?.unreadable ?? 0));
   const unreadable = (thread?.eventsUnreadable ?? 0) + (open?.unreadable ?? 0);
   const before = open ? open.before : marker;
   if (!thread || (marker === null && unreadable === 0)) return { events, line: null };
 
   const ask = async () => {
-    const tail = open?.events ?? thread.events.slice(thread.events.findIndex((e) => e.id === marker));
+    const at = thread.events.findIndex((e) => e.id === marker);
+    let next = {
+      threadId: thread.id,
+      marker,
+      events: open?.events ?? (at < 0 ? [] : thread.events.slice(at)),
+      before,
+      unreadable: open?.unreadable ?? 0,
+    };
     setAsking(true);
     try {
-      const page = await api.threadEvents(thread.id, EARLIER_EVENTS, [], before);
-      setAsked({
-        threadId: thread.id,
-        events: [...page.events, ...tail],
-        before: page.before,
-        unreadable: (open?.unreadable ?? 0) + page.unreadable,
-      });
+      const known = new Set([...thread.events, ...next.events].map((e) => e.id));
+      // On past a page whose every event is held already: a long run of tool calls is, and a
+      // press that showed nothing would look like one that did nothing.
+      for (let found = false; !found && next.before !== null; ) {
+        const page = await api.threadEvents(thread.id, EARLIER_EVENTS, [], next.before);
+        found = page.unreadable > 0 || page.events.some((e) => !known.has(e.id));
+        next = {
+          ...next,
+          events: [...page.events, ...next.events],
+          before: page.before,
+          unreadable: next.unreadable + page.unreadable,
+        };
+      }
+      setAsked(next);
     } catch (error) {
       pushNotice(describeError(error));
     } finally {
@@ -542,6 +565,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     let measured = false;
     let hasText = false;
     for (const e of thread?.events ?? []) {
+      // What ended the stretch may be among the events left out just before this one.
+      if (e.id === thread?.eventsBefore) live = null;
       if (e.payload.type === "reasoning.progress") {
         live = e.payload;
         measured = true;

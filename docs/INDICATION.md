@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 102 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 103 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 101 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-102 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 102 are below: 101 controls and, as in §1's `.catch` count, one comment
+103 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 103 are below: 102 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -351,6 +351,7 @@ settles it, and nobody has done that hover.
 | `ThreadPanel` · mode picker | busy, or there is no running process to set a mode on | "no running process to set it on" beside the control, and a `title` naming which of the two and where the next Thread's mode is set instead | fixed here |
 | `ThreadPanel` · the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains " · second profile under this id", which is `thread.profile.shadowedTag` verbatim, plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu, which is `shell/DefaultAgentChip.tsx` since the v3 cluster and which the census does now reach: grep 3 and `indication.dom.test.tsx` walk `ui/src/shell` beside `ui/src/components`, because a scan scoped to where the components used to live goes quiet at exactly the moment they move | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` · Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
+| `ThreadPanel` · Show earlier events | the read is out | the label changes to "Reading earlier events"; a read that fails is a notice and the button comes back | present |
 | `ThreadPanel` · End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` · Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
 | `PlanSurface` · Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |

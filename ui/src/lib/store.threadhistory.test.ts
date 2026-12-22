@@ -274,6 +274,55 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
     expect(useWorkspace.getState().threads.t1!.events.map((e) => e.id)).toEqual(["e2", "e3"]);
   });
 
+  /** Read `page` into a row that has `heard` these live, and say what the row then holds. */
+  async function readBeside(heard: api.TervinEvent[], page: api.ThreadPage) {
+    vi.spyOn(api, "threadEvents").mockResolvedValue(page);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: heard,
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    return useWorkspace.getState().threads.t1!.events.map((e) => e.id);
+  }
+  const at = (n: number, type = "agent.message", extra: Partial<api.TervinEvent> = {}) =>
+    ({ id: `e${n}`, thread_id: "t1", ts: `2026-12-22T09:00:0${n}Z`, payload: { type }, links: [], ...extra }) as unknown as api.TervinEvent;
+
+  it("a_live_event_older_than_everything_read_does_not_come_back_as_the_newest", async () => {
+    expect(await readBeside([at(1)], storedPage([at(2), at(3)], { omitted: 1, before: "e2" }))).toEqual(["e2", "e3"]);
+    // One newer than everything read has not been stored yet, and is the newest.
+    expect(await readBeside([at(4)], storedPage([at(2), at(3)]))).toEqual(["e2", "e3", "e4"]);
+  });
+
+  it("a_heartbeat_the_read_folded_away_does_not_come_back_after_what_ended_it", async () => {
+    const [h1, h2, h3] = [1, 2, 3].map((n) => at(n, "reasoning.progress"));
+    expect(await readBeside([h2!, h3!, at(4)], storedPage([h1!, h3!, at(4)]))).toEqual(["e1", "e3", "e4"]);
+  });
+
+  it("a_live_event_that_could_not_be_stored_goes_back_where_it_was_heard", async () => {
+    const lost = at(2, "agent.message", { unstored: true });
+    expect(await readBeside([at(1), lost, at(3)], storedPage([at(1), at(3)]))).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("another_observation_keeps_what_is_said_to_be_missing", () => {
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "scf", title: "t", state: "executing", events: [at(1)],
+          capabilities: null, permissions: null, paneId: null, info: null,
+          eventsOmitted: 998, eventsBefore: "e1", eventsUnreadable: 2, eventsCut: false },
+      },
+    });
+    useWorkspace.getState().observeThread({
+      id: "t1", agent: { runtime_id: "scf", display_name: "SCF", tier: "observed" }, state: "completed",
+      task_title: "t", project: null, cwd: null, pane_id: null, resume_id: null,
+    } as unknown as api.ObservedThread);
+    expect(useWorkspace.getState().threads.t1!).toMatchObject({
+      state: "completed", eventsOmitted: 998, eventsBefore: "e1", eventsUnreadable: 2, eventsCut: false,
+    });
+  });
+
   it("a_failed_read_beside_live_events_says_so_and_the_next_open_asks_again", async () => {
     const live = { id: "e1", thread_id: "t1", payload: { type: "agent.message" }, links: [] } as unknown as api.TervinEvent;
     const read = vi.spyOn(api, "threadEvents").mockRejectedValue(new Error("the database is locked"));

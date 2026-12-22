@@ -6,7 +6,6 @@
  * the list of what is not drawn. The IPC boundary is stubbed at Tauri's own `invoke`, so every
  * command the surface sends is recorded.
  */
-import { storedPage } from "../../storedpage.harness";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { map } from "../../design/unknot.testkit";
@@ -16,7 +15,6 @@ import { UsageSurface } from "./UsageSurface";
 
 let sent: string[];
 let ledger: () => Promise<unknown>;
-let stored: () => api.ThreadPage;
 let board: (since: string) => Promise<unknown>;
 
 const ANSWER: api.InsightsSeries = {
@@ -28,12 +26,10 @@ const ANSWER: api.InsightsSeries = {
 beforeEach(() => {
   sent = [];
   ledger = () => Promise.resolve([run("observed"), run("observed"), run("enforced_deny")]);
-  stored = () => storedPage([]);
   board = () => Promise.resolve(ANSWER);
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: { limit?: number; since?: string }) => {
       sent.push(command);
-      if (command === "thread_events") return Promise.resolve(stored());
       if (command === "unknot_architecture") return Promise.resolve({ map, hubs: [], cycles: [], edge_type: "IMPORTS" });
       if (command === "insights_series") return board(args.since!);
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
@@ -179,21 +175,6 @@ describe("Usage", () => {
     expect(screen.getByTestId("usage-board").textContent).toContain("Reading the board…");
     await act(async () => replies[2]!(ANSWER));
     expect(screen.getByTestId("usage-board").textContent).toContain("16 of 25");
-  });
-
-  it("a_stored_thread_whose_oldest_events_were_not_loaded_says_so", async () => {
-    // Through the store's own loader, which takes the host's word for what it left out.
-    const report = reporting("s", { input_tokens: 100 }).events[0]!;
-    const drawn = async (cut: boolean) => {
-      stored = () => storedPage([report], { omitted: 3, cut });
-      useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
-      await act(() => useWorkspace.getState().openStoredThread("s"));
-      render(<UsageSurface />);
-      return screen.getByTestId("usage-agent").textContent ?? "";
-    };
-    expect(await drawn(true)).toContain("its earliest reports may not be counted");
-    cleanup();
-    expect(await drawn(false)).not.toContain("may not be counted");
   });
 
   it("with_no_agent_reporting_it_says_so_and_offers_to_start_one", async () => {

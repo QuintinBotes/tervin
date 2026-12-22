@@ -121,7 +121,9 @@ export function ApprovalSheet() {
   const edited = editedFor !== null && editedFor.id === request?.id ? editedFor.text : null;
   const setEdited = (text: string | null) =>
     setEditedFor(text === null || !request ? null : { id: request.id, text });
-  const [busy, setBusy] = useState(false);
+  /** The request whose answer is out: the next one is on screen before it is back. */
+  const [busyFor, setBusyFor] = useState<string | null>(null);
+  const busy = busyFor !== null && busyFor === request?.id;
   /**
    * What the last press said, when what it said was that nothing was decided, and of which
    * request: the answer can come back after the sheet has moved on to the next one.
@@ -211,7 +213,7 @@ export function ApprovalSheet() {
   // typed.
   const asked = request;
   async function resolve(outcome: Record<string, unknown> | "always deny") {
-    setBusy(true);
+    setBusyFor(requestId);
     setSaid(null);
     const answered = await (outcome === "always deny"
       ? s.alwaysDeny(asked)
@@ -221,11 +223,12 @@ export function ApprovalSheet() {
     // carrying a word — the sheet is the one surface that has to react to that word rather
     // than report it, because the person is standing in front of the button they just pressed.
     const refused = answered ? (NOT_CONFIRMED[answered.result] ?? null) : null;
-    setSaid(refused === null ? null : { id: requestId, text: refused });
+    if (refused !== null) setSaid({ id: requestId, text: refused });
     // The edit survives a decision that was not taken. It is still the text the user
     // typed, and the request it belongs to is still on screen asking about it.
-    if (answered && !refused) setEdited(null);
-    setBusy(false);
+    // Only this request's: the next one's may be half typed by now.
+    if (answered && !refused) setEditedFor((now) => (now?.id === requestId ? null : now));
+    setBusyFor((now) => (now === requestId ? null : now));
   }
 
   return (

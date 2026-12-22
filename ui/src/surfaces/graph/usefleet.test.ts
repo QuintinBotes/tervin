@@ -451,8 +451,8 @@ describe("what the graph reads besides the Threads", () => {
     expect(useWorkspace.getState().threads.thr_old!.events).toEqual([started, live]);
   });
 
-  it("a_thread_whose_oldest_events_were_too_many_to_load_says_so", async () => {
-    // Only the host's `cut` says so. What it leaves out short of that is nothing the track draws.
+  it("a_thread_whose_tool_calls_were_too_many_to_load_says_so", async () => {
+    // Only the host's `cut` says so. What it leaves out short of that is nothing the graph draws.
     useWorkspace.setState({
       threads: {
         thr_old: thread({ id: "thr_old", title: "the long one", state: "completed", events: [], storedOnly: true }),
@@ -465,7 +465,7 @@ describe("what the graph reads besides the Threads", () => {
     const { result } = renderHook(useFleet);
     await waitFor(() => expect(useWorkspace.getState().threads.thr_short!.events).toHaveLength(1));
     expect(result.current.ends).toEqual([
-      "the long one: only its newest events were loaded; the oldest are not on this track",
+      "the long one: only its newest tool calls were loaded; the oldest are not on this graph",
     ]);
   });
 

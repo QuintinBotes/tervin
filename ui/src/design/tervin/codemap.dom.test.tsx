@@ -690,12 +690,12 @@ describe("the agents on the map (T012)", () => {
     );
   });
 
-  it("a_thread_whose_oldest_events_were_not_loaded_says_they_are_not_on_the_map", async () => {
+  it("a_thread_whose_oldest_reads_were_not_loaded_says_they_are_not_on_the_map", async () => {
     hold(thread({ id: "thr_long", title: "a long session", eventsCut: true, events: readOf(`${RULES}/policy.rs`) }));
     const view = await drawn();
     expect(overlayOn(view.container, "rules-engine")).toBe("1 Thread");
     expect(inspector().textContent).toContain(
-      "a long session: only its newest events were loaded, so what it did earliest is not on this map.",
+      "a long session: only its newest reads were loaded, so what it read earliest is not on this map.",
     );
   });
 

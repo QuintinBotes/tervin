@@ -340,6 +340,23 @@ describe("Answering a permission request", () => {
     expect(JSON.stringify(useWorkspace.getState().notices)).toContain("something else answered it");
   });
 
+  it("finishing_one_request_leaves_the_edit_typed_into_the_next_one", async () => {
+    let listed!: (list: api.ApprovalRequest[]) => void;
+    vi.mocked(api.rulesPending).mockReturnValue(new Promise((done) => (listed = done)));
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "denied", command: null });
+    useWorkspace.setState({ pendingApprovals: [step("req-a"), step("req-b")] });
+    const { container } = render(<ApprovalSheet />);
+    await act(async () => {
+      fireEvent.click(button(container, "Don't run it"));
+    });
+    // B is on screen while A's list read is still out, and nobody has answered B.
+    const box = container.querySelector<HTMLTextAreaElement>("#approval-action")!;
+    expect(button(container, "Don't run it").disabled).toBe(false);
+    fireEvent.change(box, { target: { value: "ls b" } });
+    await act(async () => listed([step("req-b")]));
+    expect(box.value).toBe("ls b");
+  });
+
   it("a_list_asked_for_before_an_answer_does_not_bring_the_answered_request_back", async () => {
     let old!: (list: api.ApprovalRequest[]) => void;
     vi.mocked(api.rulesPending)

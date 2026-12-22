@@ -27,10 +27,8 @@ export interface AgentRow {
   runtime: string;
   /** Every `cost.updated` among the Thread's events, money-only and token-only alike. */
   reports: string;
-  /** When the newest of them arrived, by the runtime's own clock; the last loaded at the cap. */
+  /** When the newest of them arrived, by the runtime's own clock. */
   newest: string;
-  /** Said when the Thread's timeline was read back only as far as the loader's cap. */
-  partial: string | null;
   /** The newest report that carried tokens, its fields summed, or the sentence for none. */
   tokens: string;
   /** When that report arrived, or null where no report carried tokens. */
@@ -109,7 +107,6 @@ export function agentRows(threads: ThreadView[]): AgentRow[] {
       runtime: runtimeName(thread),
       reports: t("usage.reports", { n: reports.length }),
       newest: t("usage.reports.newest", { at: reportedAt(newest.ts) }),
-      partial: thread.eventsCut ? t("usage.partial") : null,
       tokens: tokens ? tokens.reading.tokens!.toLocaleString() : t("usage.cell.noTokens"),
       tokensAt: tokens ? reportedAt(tokens.ts) : null,
       breakdown: tokens && tokens.reading.breakdown.length > 0 ? tokens.reading.breakdown.join("\n") : null,

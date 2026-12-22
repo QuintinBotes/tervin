@@ -138,8 +138,8 @@ introduced; each is today's behaviour, said so that no document implies otherwis
 
 - **A Thread's events are capped by kind, not by count.** The newest 5,000 are held whole. Past them
   only what nothing but the timeline draws is left out, so a run of nothing but tool calls still
-  grows in memory. A recorded Thread with more than 15,000 older events of the kinds that are kept
-  opens without the oldest of them; Graph and Usage say so, and the Thread panel counts them.
+  grows in memory. A recorded Thread with more than 15,000 older tool calls and file reads opens
+  without the oldest of those; Graph and the Code map say so, and the Thread panel counts them.
 - **Verification does not detect rows removed from the end of the ledger.** A ledger cut at its tail
   verifies as a shorter, intact one, and every place that describes verification says so (US5 AS2;
   plan.md D1).

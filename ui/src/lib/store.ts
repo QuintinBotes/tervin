@@ -3229,9 +3229,9 @@ export interface ThreadView {
    */
   storedOnly?: boolean;
   /**
-   * Set by a read of the stored events: true where even the kinds the views derive from were
-   * too many to hold, so the oldest are missing and a reader drawing this Thread's beginning,
-   * or counting over it, has to say so. The newest are always here.
+   * Set by a read of the stored events: true where its tool calls and file reads were too many
+   * to hold, so a view drawing them has to say the oldest are missing. Every other kind a view
+   * derives from is here whatever its age.
    */
   eventsCut?: boolean;
   /** How many earlier events are not in `events`, heartbeats aside. Absent is none. */
@@ -4410,6 +4410,8 @@ interface WorkspaceActions {
 
   upsertThread: (thread: ThreadView) => void;
   appendThreadEvent: (event: api.TervinEvent) => void;
+  /** The host could not store this event, so it stays in memory whatever its age. */
+  noteEventUnstored: (threadId: string, eventId: string) => void;
   /**
    * Register a Thread for an agent running in a pane.
    *
@@ -5399,9 +5401,8 @@ export const STORED_THREAD_EVENTS = 5000;
  *
  * A list of what may go rather than of what stays, so a kind nobody has thought about is held.
  * Requests, plans, tool calls, prompts, cost reports and state changes are not on it, because
- * the waiting count, Graph, Specs and Usage derive from the whole list. What is on it only the
- * timeline draws, and the timeline can ask for it back; the one other reader is the Agents
- * table's last message, which is then the newest among the events held.
+ * the waiting count, Graph, Specs and Usage derive from the whole list. What is on it the
+ * timeline draws and can ask for again; {@link withinCap} says which few of them stay.
  *
  * shortcut: a run of nothing but tool calls still grows, as it did; bound those when Graph can
  * draw a run it does not hold whole.
@@ -5417,38 +5418,75 @@ const MAY_OMIT: ReadonlySet<string> = new Set([
   "runtime.unclassified",
 ]);
 
-/** `events` with the older ones that may go left out, how many went, and where they stop. */
-function withinCap(events: api.TervinEvent[]): { events: api.TervinEvent[]; omitted: number; before: string | null } {
-  const older = events.length - STORED_THREAD_EVENTS;
-  if (older <= 0) return { events, omitted: 0, before: null };
-  let before: string | null = null;
+/** The newest thing the agent said, which is what a card says it is waiting on you about. */
+const isSaid = (event: api.TervinEvent) =>
+  event.payload.type === "agent.message" && event.payload.is_reasoning !== true;
+
+/**
+ * `events` with the older ones that may go left out, how many went, and the first event after
+ * the newest of them, counting what `gap` already named.
+ *
+ * Heartbeats are not counted towards the cap, as `Store::thread_page` does not count them. The
+ * events a view reads stay whatever their kind: the first, which is when the Thread began; the
+ * newest thing the agent said; one just before a `file.read`, which tells a read that happened
+ * from one that was only asked for; and one the host could not store, which nothing could bring
+ * back.
+ */
+function withinCap(
+  events: api.TervinEvent[],
+  gap: string | null = null,
+): { events: api.TervinEvent[]; omitted: number; before: string | null } {
+  if (events.length <= STORED_THREAD_EVENTS) return { events, omitted: 0, before: gap };
+  let newest = events.length;
+  for (let held = 0; newest > 0 && held < STORED_THREAD_EVENTS; ) {
+    newest -= 1;
+    if (heartbeatKey(events[newest]!) === null) held += 1;
+  }
+  const said = events.map(isSaid).lastIndexOf(true);
+  let last = -1;
   const kept = events.filter((event, i) => {
-    if (i >= older || !MAY_OMIT.has(event.payload.type)) return true;
-    const next = events[i + 1]!;
-    // The code map reads the event before a `file.read` to tell a read that happened from one
-    // that was only asked for, so that neighbour stays.
-    if (next.payload.type === "file.read") return true;
-    // Never a heartbeat, which the next one folds away: whoever asks for what is older has to
-    // find this one still held.
-    before = (events.slice(i + 1).find((e) => heartbeatKey(e) === null) ?? next).id;
+    if (i === 0 || i >= newest || i === said || event.unstored || !MAY_OMIT.has(event.payload.type)) return true;
+    if (events[i + 1]?.payload.type === "file.read") return true;
+    last = i;
     return false;
   });
-  return { events: kept, omitted: events.length - kept.length, before };
+  if (last < 0) return { events, omitted: 0, before: gap };
+  // Never a heartbeat, which the next one folds away: whoever asks for what is older has to find
+  // this one still held. And never one older than a gap already there, whose newer half would
+  // then not be asked for.
+  const after = events.findIndex((e, i) => i > last && heartbeatKey(e) === null);
+  const known = gap === null ? -1 : events.findIndex((e) => e.id === gap);
+  return { events: kept, omitted: events.length - kept.length, before: events[Math.max(after, known)]!.id };
 }
 
-/** A Thread's event fields from a stored page and what this window heard beside it. */
+/**
+ * A Thread's event fields from a stored page and what this window heard beside it.
+ *
+ * What was heard goes after the page only if it is newer than it. An event the page does not have
+ * is otherwise one it left out, and would come back as the newest thing that happened. The heard
+ * ones the page does have say where it ends; with none of those, the clock does. One the host
+ * could not store is in no page, and goes back where it was heard.
+ */
 function fromPage(page: api.ThreadPage, heard: api.TervinEvent[]) {
   const read = new Set(page.events.map((e) => e.id));
-  const newestRead = heard.map((e) => read.has(e.id)).lastIndexOf(true);
-  // Heard events go after the read unless it has them. One the read left out for its age is
-  // older than one it has, and would otherwise come back at the end.
-  const later = heard.filter((e, i) => !read.has(e.id) && !(i < newestRead && MAY_OMIT.has(e.payload.type)));
-  const held = withinCap([...page.events, ...later]);
+  const end = page.events[page.events.length - 1]?.ts ?? "";
+  let edge = heard.map((e) => read.has(e.id)).lastIndexOf(true) + 1;
+  if (edge === 0) edge = heard.findIndex((e) => !(Date.parse(e.ts) < Date.parse(end)));
+  if (edge < 0) edge = page.events.length === 0 ? 0 : heard.length;
+  const later = heard.slice(edge);
+  const events = [...page.events, ...later];
+  heard.slice(0, edge).forEach((event, i) => {
+    if (!event.unstored || read.has(event.id)) return;
+    const next = heard.slice(i + 1).find((e) => read.has(e.id));
+    const at = next ? events.findIndex((e) => e.id === next.id) : events.length - later.length;
+    events.splice(at, 0, event);
+  });
+  const held = withinCap(events, page.before);
   return {
     events: held.events,
     eventsCut: page.cut,
     eventsOmitted: page.omitted + held.omitted,
-    eventsBefore: held.before ?? page.before,
+    eventsBefore: held.before,
     eventsUnreadable: page.unreadable,
   };
 }
@@ -8626,7 +8664,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // A slower read describes an earlier moment than the list already on screen.
       if (read < approvalReads.applied) return;
       approvalReads.applied = read;
-      set({ pendingApprovals: pending.filter((r) => !((approvalReads.ended.get(r.id) ?? 0) >= read)) });
+      // A read asked for before this one is dropped above, so an older answer needs no guard.
+      for (const [id, at] of approvalReads.ended) if (at < read) approvalReads.ended.delete(id);
+      set({ pendingApprovals: pending.filter((r) => !approvalReads.ended.has(r.id)) });
     } catch (e) {
       // Said, not swallowed, and the list is left exactly where it was. This is the
       // read that tells the workspace an agent is stopped waiting on the user: a failure
@@ -8853,6 +8893,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // Held first, for `upsertThread`'s reason: the bucket holds this Thread's
             // earliest events, so they belong in front of whatever the record already had.
             events: withHeldFirst(held, existing?.events ?? []),
+            // With what is not in them, which an observation knows nothing about.
+            eventsCut: existing?.eventsCut,
+            eventsOmitted: existing?.eventsOmitted,
+            eventsBefore: existing?.eventsBefore,
+            eventsUnreadable: existing?.eventsUnreadable,
             // Null on purpose: there is no session to ask, and inventing them would
             // put controls on screen that cannot work.
             capabilities: null,
@@ -8921,7 +8966,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           ? withCostPoint(s.costPoints, event.thread_id, existing.events, event)
           : null;
 
-      const held = withinCap(withEvent(existing.events, event));
+      const held = withinCap(withEvent(existing.events, event), existing.eventsBefore ?? null);
       return {
         notices,
         ...(cost ?? {}),
@@ -8939,6 +8984,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       };
     });
   },
+
+  noteEventUnstored: (threadId, eventId) =>
+    set((s) => {
+      const mark = (events: api.TervinEvent[]) =>
+        events.map((e) => (e.id === eventId ? { ...e, unstored: true as const } : e));
+      const thread = s.threads[threadId];
+      const held = s.heldThreadEvents[threadId];
+      return {
+        ...(thread && { threads: { ...s.threads, [threadId]: { ...thread, events: mark(thread.events) } } }),
+        ...(held && {
+          heldThreadEvents: { ...s.heldThreadEvents, [threadId]: { ...held, events: mark(held.events) } },
+        }),
+      };
+    }),
 
   setThreadState: (threadId, state) => {
     // Held rather than dropped, for the events' reason and one of its own. `thread://state`

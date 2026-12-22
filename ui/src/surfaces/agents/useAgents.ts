@@ -802,9 +802,9 @@ export function useAgents() {
               : { disabled: false as const }),
           onClick: () => {
             void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }).then((resolved) => {
-              const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();
+              const { projectSwitches } = useWorkspace.getState();
               if (!resolved || !stoppable || projectSwitches !== s.projectSwitches) return;
-              if (lastApprovalAnswer?.requestId === request.id && lastApprovalAnswer.result === "approved") {
+              if (resolved.result === "approved") {
                 pushVerbToast("approved", "Approved.", request.thread_id);
               }
             });

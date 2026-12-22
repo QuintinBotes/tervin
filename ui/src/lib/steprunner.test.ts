@@ -452,6 +452,51 @@ describe("running a sequence of steps in a pane", () => {
     );
   });
 
+  it("an_answer_given_elsewhere_while_the_list_is_being_read_still_reaches_the_step", async () => {
+    // Another window denies the request before this one's own read of the list is back, and
+    // then a second request is answered: the first answer is no longer the store's last one.
+    verdicts.set("git push", askAbout("git push", "req_push"));
+    vi.mocked(api.rulesPending).mockReturnValueOnce(new Promise(() => {}));
+    const handle = startStepRun(
+      { name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] },
+      ports(),
+    );
+    await settle();
+    void useWorkspace.getState().noteApprovalAnswered("req_push", "denied", null);
+    void useWorkspace.getState().noteApprovalAnswered("req_other", "approved", null);
+    await settle();
+    expect(useWorkspace.getState().stepRun!.phase).toBe("finished");
+    expect(await handle.outcome).toMatchObject({ kind: "denied" });
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("an_answer_that_lost_to_another_window_does_not_end_the_run_before_the_one_that_won", async () => {
+    verdicts.set("git push", askAbout("git push", "req_push"));
+    startStepRun({ name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] }, ports());
+    await settle();
+    // This window's press found the request gone; the edit that took it is still being recorded.
+    void useWorkspace.getState().noteApprovalAnswered("req_push", "unknown", null);
+    await settle();
+    void useWorkspace.getState().noteApprovalAnswered("req_push", "re_evaluate", "git fetch");
+    await settle();
+    // Judged as a command of its own, and run because Rules allow it.
+    expect(vi.mocked(api.rulesEvaluate).mock.calls.map((call) => call[0])).toEqual(["git push", "git fetch"]);
+    expect(writes).toEqual(["git fetch\r"]);
+  });
+
+  it("an_answer_nobody_can_explain_ends_the_run_with_nothing_run", async () => {
+    verdicts.set("git push", askAbout("git push", "req_push"));
+    const handle = startStepRun(
+      { name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] },
+      ports(),
+    );
+    await settle();
+    void useWorkspace.getState().noteApprovalAnswered("req_push", "unknown", null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await handle.outcome).toMatchObject({ kind: "not_decided" });
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
   it("a_blank_step_is_refused_rather_than_running_what_is_typed_at_the_prompt", async () => {
     // A notebook cell of three spaces: spaces and a Return run the draft at a bash prompt.
     const handle = startStepRun(

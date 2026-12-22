@@ -141,7 +141,7 @@ describe("this window's agents", () => {
     ]) {
       expect(seen(snapshot)).toMatchObject({ cost: "no cost reported", costAt: null, usd: null });
     }
-    // The newest report is always loaded, so leaving out the oldest events changes no estimate.
+    // Every report is loaded, so leaving out old tool calls changes no estimate.
     expect(seen(total, { eventsCut: true }).cost).toBe("$17.75 estimated at prices as of 2026-12-10");
   });
 
@@ -160,19 +160,6 @@ describe("this window's agents", () => {
   it("a_thread_read_back_from_disk_is_counted_from_the_events_its_timeline_loaded", () => {
     const rows = agentRows([thread("t1", [costEvent({ output_tokens: 7 })], { storedOnly: true })]);
     expect(rows[0]).toMatchObject({ tokens: "7", reports: "1 report" });
-  });
-
-  it("a_thread_whose_oldest_events_were_not_loaded_says_its_count_may_be_short", () => {
-    const events = [costEvent({ input_tokens: 100 }, "2026-11-16T10:00:00Z")];
-    const [capped] = agentRows([thread("t1", events, { eventsCut: true })]);
-    expect(capped!.partial).toBe(
-      "Only this Thread's newest events were loaded, so its earliest reports may not be counted.",
-    );
-    expect(capped!.newest).toBe(`the newest ${at("2026-11-16T10:00:00Z")}`);
-
-    const [whole] = agentRows([thread("t1", events)]);
-    expect(whole!.partial).toBeNull();
-    expect(whole!.newest).toBe(`the newest ${at("2026-11-16T10:00:00Z")}`);
   });
 
   it("a_report_time_that_does_not_parse_says_so_and_nothing_is_a_rate", () => {

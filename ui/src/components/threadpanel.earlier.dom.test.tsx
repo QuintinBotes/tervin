@@ -121,4 +121,42 @@ describe("a Thread longer than what is held", () => {
     expect(rows()).toEqual(["e5"]);
     expect(screen.getByRole("button", { name: "Show earlier events" })).toHaveProperty("disabled", false);
   });
+
+  it("a_row_that_could_not_be_read_is_not_also_counted_as_not_shown", async () => {
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([event("e3")], { unreadable: 1, before: "e3" }));
+    show([event("e5")], { eventsOmitted: 4, eventsBefore: "e5" });
+    await press();
+    expect(line()).toContain("2 earlier events are not shown. 1 stored event could not be read.");
+  });
+
+  it("one_press_goes_on_past_events_that_are_held_already", async () => {
+    const read = vi
+      .spyOn(api, "threadEvents")
+      .mockResolvedValueOnce(storedPage([event("e2", "tool.requested"), event("e3", "tool.requested")], { before: "e2" }))
+      .mockResolvedValueOnce(storedPage([event("e1")]));
+    show([event("e2", "tool.requested"), event("e3", "tool.requested"), event("e4")], {
+      eventsOmitted: 1,
+      eventsBefore: "e4",
+    });
+    await press();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(rows()).toEqual(["e1", "e2", "e3", "e4"]);
+  });
+
+  it("older_events_are_reached_past_newest_ones_nobody_can_read", async () => {
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([event("e1"), event("e2")]));
+    show([event("e1")], { eventsOmitted: 1, eventsBefore: "e_unreadable", eventsUnreadable: 2 });
+    await press();
+    expect(read).toHaveBeenLastCalledWith("thr_long", 500, [], "e_unreadable");
+    expect(rows()).toEqual(["e1", "e2"]);
+  });
+
+  it("the_reasoning_meter_does_not_come_back_when_what_ended_it_is_left_out", () => {
+    const beat = { ...event("beat", "reasoning.progress"), payload: { type: "reasoning.progress", estimated_tokens: 40 } };
+    show([beat, event("e9", "command.output")]);
+    expect(screen.queryByTestId("thread-reasoning-meter")).not.toBeNull();
+    cleanup();
+    show([beat, event("e9", "command.output")], { eventsOmitted: 1, eventsBefore: "e9" });
+    expect(screen.queryByTestId("thread-reasoning-meter")).toBeNull();
+  });
 });

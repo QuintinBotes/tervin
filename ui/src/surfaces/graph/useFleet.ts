@@ -482,7 +482,7 @@ export function useFleet(fixedView?: FleetView) {
     events,
     /** The moment under the playhead, or null on the present: the Code view's overlay cuts at it too. */
     cut,
-    /** The right edge's marks: each Thread whose oldest events were too many to load, by name. */
+    /** The right edge's marks: each Thread whose oldest tool calls were too many to load, by name. */
     ends: rows.filter((thread) => thread.eventsCut).map((thread) => t("graph.track.cut", { title: thread.title })),
     ticks,
     readout,

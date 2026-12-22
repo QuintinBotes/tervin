@@ -3212,7 +3212,7 @@ export const STRINGS = {
   "graph.code.overlay.unplaced":
     "{title} has no recorded placement, so a file in a checkout of its own is not placed on this map.",
   "graph.code.overlay.notIncluded": "{title} is not included: this window does not hold its events.",
-  "graph.code.overlay.cut": "{title}: only its newest events were loaded, so what it did earliest is not on this map.",
+  "graph.code.overlay.cut": "{title}: only its newest reads were loaded, so what it read earliest is not on this map.",
   "graph.view.label": "Graph view",
   "graph.view.trace": "Trace",
   "graph.view.trace.tip": "One column per Thread, in the order things happened in it",
@@ -3254,7 +3254,7 @@ export const STRINGS = {
   "graph.inspector.cost": "Cost",
   "graph.inspector.cost.usd": "${usd}",
   "graph.caption.progress": "in progress",
-  "graph.track.cut": "{title}: only its newest events were loaded; the oldest are not on this track",
+  "graph.track.cut": "{title}: only its newest tool calls were loaded; the oldest are not on this graph",
   "graph.meter": "{tokens} tok last turn, {ago} ago",
   "graph.meter.undated": "{tokens} tok last turn",
   "graph.meter.none": "no tokens reported",
@@ -3321,8 +3321,6 @@ export const STRINGS = {
   "usage.cell.estimated": "{usd} estimated at prices as of {date}",
   "usage.reports": "{n, plural, one {# report} other {# reports}}",
   "usage.reports.newest": "the newest {at}",
-  "usage.partial":
-    "Only this Thread's newest events were loaded, so its earliest reports may not be counted.",
   "usage.at": "at {time}",
   "usage.at.untimed": "at a time that did not parse",
   "usage.cost.none": "No agent in this window has reported a cost.",

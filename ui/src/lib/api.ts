@@ -1217,6 +1217,8 @@ export interface TervinEvent {
   raw: { kind: string; pointer: string; byte_len: number; redacted: boolean } | null;
   links: Record<string, unknown>[];
   payload: { type: string } & Record<string, unknown>;
+  /** Set by the window when the host could not store it, so this copy is the only one. */
+  unstored?: true;
 }
 
 export interface ThreadInfo {
@@ -4161,7 +4163,7 @@ export interface ThreadPage {
   events: TervinEvent[];
   /** Older stored events that are not here, heartbeats aside. */
   omitted: number;
-  /** Whether some of those are kinds a view derives from, because there were too many. */
+  /** Whether some of those are tool calls or file reads, because there were too many. */
   cut: boolean;
   /** Stored rows this build could not decode. */
   unreadable: number;

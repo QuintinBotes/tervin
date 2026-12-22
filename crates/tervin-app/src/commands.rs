@@ -1479,6 +1479,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             Err(e) => {
                                 tracing::warn!("could not persist observed event: {e}");
                                 let _ = app.emit("thread://event", event);
+                                tell_unstored(&app, event);
                             }
                             Ok(()) => {
                                 let _ = app.emit("thread://event", event);
@@ -7914,8 +7915,13 @@ pub(crate) async fn register_launched_thread(
                     .with_thread(thread_id.clone());
                     let _ = app.emit("thread://event", &said);
                     let store = store.clone();
-                    let _ =
-                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                    let app = app.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store
+                            .append_event(&said, None)
+                            .inspect_err(|_| tell_unstored(&app, &said))
+                    })
+                    .await;
                 }
 
                 // Save what the runtime actually said alongside the event. Without
@@ -7927,13 +7933,16 @@ pub(crate) async fn register_launched_thread(
                 let event = event.clone();
                 let board = app_state.work.clone();
                 let planner = thread_id.clone();
+                let app = app.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
                     // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
                     if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
                         tracing::warn!("could not open the plan gate: {}", e.message);
                     }
-                    store.append_event(&event, body.as_deref())
+                    store
+                        .append_event(&event, body.as_deref())
+                        .inspect_err(|_| tell_unstored(&app, &event))
                 })
                 .await;
             }
@@ -8730,6 +8739,15 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
         diagnostics: t.session.diagnostics(),
         placement: t.placement.clone(),
     })
+}
+
+/// Tells the windows that an event they were sent is not in the store, so the copy each holds is
+/// the only one and must not be left out of memory as something that can be read back.
+pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
+    let _ = app.emit(
+        "thread://unstored",
+        serde_json::json!({ "threadId": event.thread_id, "eventId": event.id }),
+    );
 }
 
 /// A Thread's newest events, or with `before` the ones just older than that event (spec 037

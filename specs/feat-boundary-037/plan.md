@@ -52,8 +52,10 @@ a gap.
 - Store: `thread_page(thread, limit, may_omit)` in one transaction, which is one snapshot (C9): the
   newest `limit` rows, every older row of a kind not in `may_omit`, and a row a `file.read` follows
   (the Code view reads that adjacency). Of heartbeats, the first and newest per key, as a live Thread
-  keeps. At most 15,000 older rows, and then the first `thread.started` and `user.prompted` beside
-  them, with `cut` set. It counts what is not there and what did not decode.
+  keeps, and they do not count towards `limit`. Also held whatever their age: the oldest event stored
+  and the newest thing the agent said. At most 15,000 older tool calls and file reads, with `cut` set
+  when there were more; every other kind a view derives from is read whole. It counts what is not
+  there and what did not decode.
   `thread_page_before(thread, event id, limit)` is a contiguous page.
 - IPC: `thread_events` keeps its name and two arguments, gains `may_omit` and `before`, and answers a
   page rather than a list. Changed while building from a second command: two reads of one record under
@@ -61,8 +63,10 @@ a gap.
 - Window: `openStoredThread` and `loadThreadEvents` read it. `appendThreadEvent` applies the same
   rule. The Thread panel says how many earlier events are not shown and offers "Show earlier events",
   a page at a time, into the panel only: a page never goes through the live reducer (C3).
-- `eventsCut` now means the older rows were too many, and never that the newest are missing, so
-  Usage, Graph and the Code map say that instead.
+- An event the host could not store is told to the windows (`thread://unstored`), which then hold it
+  whatever its age, since nothing could bring it back.
+- `eventsCut` now means older tool calls and reads were too many, and never that the newest events are
+  missing. Graph and the Code map say so; Usage has nothing left to say, since every report is read.
 - No schema step.
 
 ## Left out

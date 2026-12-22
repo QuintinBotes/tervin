@@ -755,6 +755,9 @@ export default function App() {
           void store().refreshApprovals();
         }
       }, threadFeedLost),
+      api.on<{ threadId: string | null; eventId: string }>("thread://unstored", (p) => {
+        if (p.threadId) store().noteEventUnstored(p.threadId, p.eventId);
+      }),
       // A permission answered from the macOS notification banner or the menu-bar Deck,
       // which are the decisions this window does not take itself. The answer goes to
       // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
