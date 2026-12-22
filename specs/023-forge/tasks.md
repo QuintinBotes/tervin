@@ -85,7 +85,7 @@ US2 comes before US1 because the rows are built from what this grammar reads.
   - Done 2026-12-17: the four tests in `tests/traceability.rs` and the three in `board_tasks_and_the_plan_gate.rs`, watched failing (the plan-gate three against a build that filed no criteria).
 - [x] T020 [REVIEW] [US3] Implement `CriterionDraft.spec_criterion` and its validation in `task_criteria_set`, and `ProposedTask.criteria: Vec<CriterionDraft>` written by `approve_plan_gate` in the transaction that files the card (`crates/tervin-app/src/work.rs`), with `specCriterion` and `criteria` in `ui/src/lib/api.ts`. The existing `taskCriteriaSet` and `planGateApprove` callers carry the fields, so no new caller is needed. Coordinate with spec 012 T006, which adds `roleId` to the same struct: whichever lands second extends the first's review. T019 passes.
   - Done 2026-12-17: `CriterionDraft.spec_criterion`, `ProposedTask.criteria`, `checked_spec_criteria` (reads the Spec's file; refuses "This Spec writes no C9" and a link on a Task with no Spec) used by `task_criteria_set`, `task_create`'s criteria and `approve_plan_gate`, which files them in the card's transaction; `specCriterion` and `criteria` in `api.ts`.
-- [ ] T021 [US3] [BLOCKED: spec 001 T009] 001's `tasks.md` import writes the `SC-###` a task line names into `spec_criterion`. No 001 task names it today; it is an ask of 001.
+- [x] T021 [US3] Built 2026-12-22: `SpeckitLine.criteria`, on new Tasks only, and only an id the feature's `spec.md` writes; `an_import_links_each_new_task_to_the_criteria_its_line_names_and_they_can_be_ticked` (`crates/tervin-app/tests/speckit.rs`). 001's `tasks.md` import writes the `SC-###` a task line names into `spec_criterion`.
 
 ---
 
