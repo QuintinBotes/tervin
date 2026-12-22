@@ -419,10 +419,16 @@ where
     for lane in lanes {
         let (letter, thread) = (lane.view_letter().to_string(), lane.thread_id.clone());
         let _serial = serial.lock().await;
-        let mut said = launch(lane).await.err().map(|e| e.message);
+        let failed = launch(lane).await.err();
+        // Its process may still work in the lane, so the lane stays claimed and the Task is not
+        // given back beside it.
+        let unseen = failed
+            .as_ref()
+            .is_some_and(|e| e.code == super::PROCESS_UNCONFIRMED);
+        let mut said = failed.map(|e| e.message);
         // An agent this window holds did start, whatever failed after it.
         let started = said.is_none() || held(&thread);
-        if let (false, Some(why)) = (started, &mut said) {
+        if let (false, false, Some(why)) = (started, unseen, &mut said) {
             let (board, note) = (board.clone(), why.clone());
             let recorded = blocking(move || Ok(board.fail_arena_lane(&thread, &note)?)).await;
             if let Err(e) = recorded {

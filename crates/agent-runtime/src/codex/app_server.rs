@@ -763,7 +763,9 @@ pub async fn open(
         let why = crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| e.to_string());
         return Ok(Opened::Unavailable(why));
     }
-    shared.notify("initialized", json!({})).await?;
+    if let Err(e) = shared.notify("initialized", json!({})).await {
+        return Err(failed_before_hand_over(&session, guard.take(), e).await);
+    }
 
     // --- thread: from here a failure is the launch's -------------------------------
     let mut params = json!({
@@ -807,10 +809,7 @@ pub async fn open(
                     .pointer("/thread/cwd")
                     .and_then(Value::as_str)
                     .map(String::from),
-                Err(e) => {
-                    let _ = session.shutdown_and_wait().await;
-                    return Err(e);
-                }
+                Err(e) => return Err(failed_before_hand_over(&session, guard.take(), e).await),
             };
             match recorded {
                 Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
@@ -819,10 +818,10 @@ pub async fn open(
                     "thread/fork"
                 }
                 None => {
-                    let _ = session.shutdown_and_wait().await;
-                    return Err(RuntimeError::Protocol(format!(
+                    let unsaid = RuntimeError::Protocol(format!(
                         "codex app-server read thread {thread_id} and did not say which directory it ran in, so Tervin cannot tell a resume from a fork"
-                    )));
+                    ));
+                    return Err(failed_before_hand_over(&session, guard.take(), unsaid).await);
                 }
             }
         }
@@ -889,7 +888,10 @@ async fn stopped_before_hand_over(
                 cause => Ok(cause),
             }
         }
-        None => session.shutdown_and_wait().await.map(|()| cause),
+        None => match session.shutdown_and_wait().await {
+            Ok(()) => Ok(cause),
+            unseen => Err(cause.once_ended(unseen)),
+        },
     }
 }
 

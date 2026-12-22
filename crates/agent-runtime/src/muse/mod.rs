@@ -550,10 +550,7 @@ impl MuseRuntime {
                 session: Box::new(session),
                 events: events_rx,
             }),
-            Err(e) => {
-                let _ = session.shutdown_and_wait().await;
-                Err(e)
-            }
+            Err(e) => Err(e.once_ended(session.shutdown_and_wait().await)),
         }
     }
 }

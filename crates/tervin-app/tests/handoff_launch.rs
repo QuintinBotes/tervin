@@ -677,6 +677,114 @@ fn a_task_leaves_its_maker_only_once_every_process_in_the_checkout_is_confirmed_
     );
 }
 
+/// A runtime's answer to a launch that failed and whose process it did not see end.
+fn unseen() -> CommandError {
+    launch_error(agent_runtime::runtime::RuntimeError::ProcessUnconfirmed {
+        cause: "the agent did not answer".into(),
+        why: "its supervisor ended".into(),
+    })
+}
+
+#[test]
+fn a_launch_whose_process_cannot_be_seen_to_end_keeps_the_task() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let prepared = f.handoff(&task);
+    let (receiver, at) = (prepared.thread_id.clone(), prepared.view.worktree.clone());
+    let branch = prepared.view.branch.clone();
+    let refused = f.launch_with(prepared, |_| Err(unseen())).unwrap_err();
+    assert_eq!(refused.code, work::PROCESS_UNCONFIRMED);
+    for said in ["could not be confirmed ended", &at, "send it back"] {
+        assert!(refused.message.contains(said), "{}", refused.message);
+    }
+    // It may still be writing there, so the Task is not its maker's and nothing is taken away.
+    let after = f.stored(&task);
+    assert_eq!(after.thread_id.as_ref(), Some(&receiver));
+    assert_eq!(after.worktree.as_ref(), Some(&at));
+    assert!(Path::new(&at).is_dir(), "its worktree was removed");
+    git(&f.root(), &["rev-parse", "--verify", &branch]);
+
+    // The way out the sentence names.
+    let project = project_key(&f.root());
+    work::move_task(
+        &f.state.work,
+        &project,
+        &task.id,
+        TaskStatus::InReview,
+        None,
+    )
+    .unwrap();
+    let host = work::VerdictHost {
+        board: f.state.work.clone(),
+        git: f.state.git.clone(),
+        root: f.root(),
+        threads: &f.state.threads,
+        worktrees: &f.state.worktrees,
+        serial: &f.state.verdicts,
+        containers: &f.state.containers,
+        orbit: f.root().join("orbit"),
+    };
+    let back = tervin_core::Verdict::SendBack;
+    f.agents
+        .block_on(work::give_verdict(
+            host,
+            &task.id,
+            None,
+            back,
+            Some("It ended."),
+        ))
+        .unwrap();
+    let freed = f.stored(&task);
+    let next = ThreadId::new();
+    f.state
+        .work
+        .claim_task_launch(&freed, &[], None, &next, None)
+        .expect("the Task takes a launch again");
+}
+
+#[test]
+fn a_lane_whose_process_cannot_be_seen_to_end_keeps_the_task_from_its_maker() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (_held, lanes) = f.reserve(f.arena(&task));
+    let first = lanes[0].thread_id.clone();
+    let refused = f
+        .agents
+        .block_on(arena::launch_lanes(
+            &f.state.work,
+            &f.state.verdicts,
+            lanes,
+            |_| false,
+            |lane| {
+                let mut failed = unseen();
+                if lane.thread_id != first {
+                    failed.code = "launch".into();
+                }
+                async { Err(failed) }
+            },
+        ))
+        .unwrap_err();
+    assert!(
+        refused.message.contains("could not be confirmed ended"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(f.stored(&task).thread_id, None, "given back to its maker");
+    let arena = f.state.work.arena(&task.id).unwrap().unwrap();
+    assert_eq!(arena.closed_at, None);
+    assert_eq!(
+        arena.lanes.iter().map(|l| l.outcome).collect::<Vec<_>>(),
+        [
+            tervin_work::LaneOutcome::Claimed,
+            tervin_work::LaneOutcome::Failed
+        ]
+    );
+}
+
 /// Two lanes of the one agent here, taking `task` from its maker.
 fn arena_draft(task: &Task) -> arena::ArenaDraft {
     arena::ArenaDraft {

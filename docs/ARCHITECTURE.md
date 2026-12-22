@@ -1564,6 +1564,11 @@ refused, the process held no capabilities and the exit status was the script's o
 `agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
 without one.
 
+**A launch that failed answers once its process is gone.** Every adapter waits for its child to be
+reaped before it returns the failure, because the caller then gives the Task, the lane or the worktree
+to someone else (#844). An end it could not see is `RuntimeError::ProcessUnconfirmed`, and what the
+launch was given stays held, with a sentence saying so and how a person lets it go.
+
 A container outlives a killed docker client, so a launch's container has an owner and a record.
 Each adapter's reaper publishes `reaped` only once the client was reaped and the container was
 confirmed removed on its pinned socket, and until the session is handed over the client's stop
@@ -1645,7 +1650,8 @@ lane fails to start, the write that closes the arena puts the three back. A Terv
 between leaves lanes that are claimed and have no port. A port is written before an agent is started,
 so those never were: `arena::settle_abandoned` fails them at the next start or preview, and only where
 the Task's lock is free, which the reserving process holds until its last lane is answered. A lane
-with a port and no answer may have an agent, so nothing is given back and a person decides. All lanes
+with a port and no answer may have an agent, so nothing is given back and a person decides; a lane whose
+failed process was not seen to end is left the same way. All lanes
 are sent the packet one read of the maker made, each by `send_task_handoff`, with a receipt and a Run
 of its own and one digest. A Task has one arena, so one given back is handed to a single agent next.
 While the arena is open the maker's checkout is not retired, since it may be given back, and a lane

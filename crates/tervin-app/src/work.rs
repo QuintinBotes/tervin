@@ -8951,6 +8951,10 @@ fn launch_decisions(board: &Board, task: &Task) -> Result<Vec<(String, String)>>
         .collect())
 }
 
+/// The code of a launch that failed and whose process was not seen to end: it may still write, so
+/// nothing it was given is given to another (#844).
+pub const PROCESS_UNCONFIRMED: &str = "process_unconfirmed";
+
 /// A runtime's launch failure as the command reports it. A container that could not be
 /// confirmed removed has its own code, because what may be released differs (008, A1 part 2).
 pub fn launch_error(error: agent_runtime::runtime::RuntimeError) -> CommandError {
@@ -8959,6 +8963,7 @@ pub fn launch_error(error: agent_runtime::runtime::RuntimeError) -> CommandError
         agent_runtime::runtime::RuntimeError::ContainerUnconfirmed { .. } => {
             "container_unconfirmed"
         }
+        agent_runtime::runtime::RuntimeError::ProcessUnconfirmed { .. } => PROCESS_UNCONFIRMED,
         _ => "launch",
     };
     CommandError::new(code, error)
@@ -9663,11 +9668,21 @@ pub fn attempt_launch<T>(
                     ));
                 }
             }
+            // Nothing watches for this one to end, so the sentence says how the claim is let go.
+            let unseen = code == PROCESS_UNCONFIRMED;
+            if unseen {
+                message.push_str(&format!(
+                    ". It may still be working in {}, so that worktree, its branch and the Task's \
+                     launch claim are kept. Once you have seen that it ended, move the Task to In \
+                     progress and then to Review, and send it back or reject it.",
+                    view.worktree
+                ));
+            }
             run.intent = intent(&submitted_prompt, Some(&message));
             if let Err(e) = ledger.append_run(&run) {
                 message.push_str(&format!(" Launch ledger row could not be written: {e}"));
             }
-            if unconfirmed {
+            if unconfirmed || unseen {
                 return Err(CommandError::new(&code, message));
             }
             // An adapter's ordinary error comes only after it saw the container gone, so the

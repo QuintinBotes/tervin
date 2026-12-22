@@ -7633,16 +7633,27 @@ pub async fn start_thread_agent(
                 .resume(id, config)
                 .await
                 .map(|launched| (launched, None))
-                .map_err(|e| CommandError::new("launch", e)),
+                .map_err(crate::work::launch_error),
             (None, _) => runtime
                 .launch(config)
                 .await
                 .map(|launched| (launched, None))
-                .map_err(|e| CommandError::new("launch", e)),
+                .map_err(crate::work::launch_error),
         },
     };
     let (launched, unchecked) = match launched {
         Ok(launched) => launched,
+        Err(mut e) if e.code == crate::work::PROCESS_UNCONFIRMED => {
+            // Still held to its Role and Task, and its worktree kept: it may yet act in both.
+            state.starting.write().remove(&thread_id);
+            state.placing.write().remove(&thread_id);
+            if let Some(worktree) = placement.worktree() {
+                let kept = worktree.path.display();
+                e.message
+                    .push_str(&format!(". Its worktree {kept} is kept."));
+            }
+            return Err(e);
+        }
         Err(e) => {
             state.starting.write().remove(&thread_id);
             state.release_hold(&thread_id);
@@ -7823,7 +7834,7 @@ async fn continue_session(
     let launched = runtime
         .resume(resume_id, config)
         .await
-        .map_err(|e| CommandError::new("launch", e))?;
+        .map_err(crate::work::launch_error)?;
     let ready = async {
         let unchecked = resumed_as_launched(&continued.thread, launched.session.as_ref())
             .await
@@ -7851,11 +7862,17 @@ async fn continue_session(
     .await;
     match ready {
         Ok(unchecked) => Ok((launched, unchecked)),
-        Err(e) => {
-            // Waited for, because the caller then lets go of its hold and its worktree.
-            let _ = launched.session.shutdown_and_wait().await;
-            Err(e)
-        }
+        // Waited for, because the caller then lets go of its hold and its worktree.
+        Err(e) => Err(match launched.session.shutdown_and_wait().await {
+            Ok(()) => e,
+            Err(why) => CommandError::new(
+                crate::work::PROCESS_UNCONFIRMED,
+                format!(
+                    "{} Its process could not be confirmed ended: {why}",
+                    e.message
+                ),
+            ),
+        }),
     }
 }
 

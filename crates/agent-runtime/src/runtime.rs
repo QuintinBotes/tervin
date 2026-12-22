@@ -62,6 +62,11 @@ pub enum RuntimeError {
         cause: String,
         removal: String,
     },
+    /// A launch failed for `cause`, and the process it started was not observed ending, for `why`.
+    /// Every other launch failure comes after that process is gone, or before there was one, so
+    /// what the launch held may be given to another (#844).
+    #[error("{cause}. Its process could not be confirmed ended: {why}")]
+    ProcessUnconfirmed { cause: String, why: String },
 }
 
 /// How far a failed send got.
@@ -97,6 +102,17 @@ impl RuntimeError {
         Self::Dispatch {
             reached: Reached::PossiblySent,
             cause: Box::new(cause),
+        }
+    }
+
+    /// This launch failure once `ended` says what became of the process it started.
+    pub(crate) fn once_ended(self, ended: Result<()>) -> Self {
+        match ended {
+            Ok(()) => self,
+            Err(why) => Self::ProcessUnconfirmed {
+                cause: self.to_string(),
+                why: why.to_string(),
+            },
         }
     }
 
