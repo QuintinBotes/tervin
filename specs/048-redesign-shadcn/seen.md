@@ -1614,3 +1614,8 @@ and Acknowledge, Interrupt and End as `sm` outline Buttons, End asking in place;
 under the Role line; the phase as the first clause of a running Agent's activity line; and the
 `circuit-breaker (cb)` row under Discovered runtimes in Settings. Not seen in the real window (022
 T033); jsdom holds them.
+
+**Spec 017, composed (T026):** 048's pack draws no checkpoint. The `cp_` chip on a finished command's
+card (a bordered mono button before Copy output) and History's Checkpoints panel under a selected Run
+(a card like Replay's, one row per command: chip, `after <command>`, time, and the facts on a line
+below) are composed. Not seen in the real window (017 T029); jsdom holds them.

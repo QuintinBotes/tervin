@@ -91,9 +91,8 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
   async function resolve(outcome: Record<string, unknown> | "always deny") {
     setBusy(true);
     setNotConfirmed(null);
-    await (outcome === "always deny" ? alwaysDeny(request) : resolveApproval(request.id, outcome));
-    const answer = useWorkspace.getState().lastApprovalAnswer;
-    setNotConfirmed(answer?.requestId === request.id ? (NOT_CONFIRMED[answer.result] ?? null) : null);
+    const answer = await (outcome === "always deny" ? alwaysDeny(request) : resolveApproval(request.id, outcome));
+    setNotConfirmed(answer ? (NOT_CONFIRMED[answer.result] ?? null) : null);
     setBusy(false);
   }
 

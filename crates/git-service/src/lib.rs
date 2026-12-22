@@ -47,7 +47,7 @@ pub mod identity;
 pub mod model;
 pub mod rewrite;
 
-pub use checkpoint::Checkpoint;
+pub use checkpoint::{BlockCheckpoint, Checkpoint, STORE_BYTES};
 pub use conflict::{Choice, ConflictBlock, ConflictedFile, Conflicts, Operation, Resolution};
 pub use diff::parse_unified_diff;
 pub use history::{Blame, BlameGroup, GraphCommit};

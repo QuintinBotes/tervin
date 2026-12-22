@@ -886,13 +886,13 @@ describe("what a settings row may say beside its control", () => {
 const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
   {
     file: "components/ApprovalSheet.tsx",
-    find: /Tervin cannot undo it, and it becomes one sealed row in the Ledger either\s+way\./,
+    find: /Tervin cannot undo it\. Your answer goes to the audit log/,
     why: "The fourth of the sheet's four facts — what is true afterwards. It is the one fact on the sheet that is about the decision rather than about the request, and a sheet that asked without it would be asking about a reversible thing.",
   },
   {
     file: "components/ApprovalSheet.tsx",
-    find: /Whatever you choose becomes one row in the Ledger with your name on it\./,
-    why: "The footer's first half: what a decision here is. Not a dialog that goes away — a row somebody reads afterwards with a name on it.",
+    find: /Whatever you choose goes to the audit log as your decision, and Settings lists any it\s+could not write\./,
+    why: "The footer's first half: what a decision here is. Not a dialog that goes away — a row somebody can read afterwards. Not a Ledger row: refusing a held request writes none, and an audit write can fail.",
   },
   {
     file: "components/ApprovalSheet.tsx",

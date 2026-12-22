@@ -110,6 +110,7 @@ impl Workspace {
                     path: std::env::temp_dir(),
                     reason: "fixture".into(),
                 },
+                task_hold: None,
             },
         );
         (thread, session)
