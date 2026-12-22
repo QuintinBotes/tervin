@@ -131,6 +131,11 @@ there is no Rerun and no Insert, and Copy output reads the Block's stored text.
 `design/tervin/commandcard.dom.test.tsx` holds it, and `exit-timing.test.ts` holds the two exit
 durations.
 
+**`Lanes.tsx`: an arena's lanes, one row each (spec 031).** The Board's card and Review draw the
+same rows: the letter, who runs it, its state as a glyph and a word, its cost and port, and what
+became of it. A lane this window holds no Thread for draws no state. Review adds what git reports
+of each lane, its committed diff and the pick.
+
 **`DiffView.tsx`: one file's diff, unified, as git produced it.** Each line keeps git's old and new
 numbers, and a changed line carries its sign in a column of its own as well as its tint, so added
 and removed never differ by colour alone. The container is the terminal's surface. Lines do not

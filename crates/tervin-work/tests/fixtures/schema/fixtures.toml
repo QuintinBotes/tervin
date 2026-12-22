@@ -113,3 +113,9 @@ version = 17
 file = "v17.sqlite3"
 commit = "feat-review-043b"
 reason = "v16.sqlite3 opened by feat-review-043b's own Store (the first tree stamping 17: the line_comments step), then one comment on line 2 of src/lib.rs saved on the first Task through Store::save_line_comment; checkpointed, WAL as v16."
+
+[[fixture]]
+version = 18
+file = "v18.sqlite3"
+commit = "feat-arena-031"
+reason = "v17.sqlite3 opened by feat-arena-031's own Store (the first tree stamping 18: the arena step), then one open arena of two lanes on the first Task written by SQL, because Store::reserve_arena needs an approved Spec and the fixture's is not; checkpointed, WAL as v17."

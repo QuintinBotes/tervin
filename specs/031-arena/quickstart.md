@@ -12,7 +12,7 @@ and [contracts/surfaces.md](contracts/surfaces.md); tables in [data-model.md](da
 ## 1. Three lanes from one base (US1, SC-001)
 
 ```sh
-cargo test -p tervin-app --test arena_launch --no-fail-fast
+cargo test -p tervin-app --test arena --no-fail-fast
 ```
 
 Expect: three worktrees on `task/<key>-a|b|c` at one `base_sha`; three sealed Runs with the Task id
@@ -28,12 +28,12 @@ pnpm exec vitest run --maxWorkers=4 ui/src/lib/arena.test.ts ui/src/surfaces/boa
 ```
 
 Expect: "$0.41", "tokens only, 3,902 tok", "not reported"; "not observed running in this window"
-for an unseen lane; card pill "running" then "waiting on you"; "Ports 49152, 49153, 49154".
+for an unseen lane; "1 of 3 lanes still working", then "No lane is still working. Pick one in Review".
 
 ## 3. Pick and verdict (US3, SC-002, SC-004)
 
 ```sh
-cargo test -p tervin-app --test arena_verdict --no-fail-fast
+cargo test -p tervin-app --test arena --no-fail-fast
 cargo test -p tervin-app --test task_verdict --no-fail-fast   # unchanged single-Task verdicts
 ```
 
@@ -48,8 +48,8 @@ Check SC-004 by diff: `git diff <base> -- crates/tervin-app/src/work.rs` shows n
 ## 4. Trace and graph (US4)
 
 ```sh
-cargo test -p tervin-app --test run_trace --no-fail-fast
-pnpm exec vitest run --maxWorkers=4 ui/src/surfaces/terminal/usefleet.test.ts
+cargo test -p tervin-app --test arena --no-fail-fast
+pnpm exec vitest run --maxWorkers=4 ui/src/surfaces/graph/usefleet.test.ts
 ```
 
 Expect: a lane Run's Markdown contains "Arena lane B of 3."; the fleet cluster assertion runs once
@@ -70,6 +70,6 @@ are named in the commits that bind each pair.
 
 ## Manual check in the real window
 
-`pnpm app`, open a Task in Ready for agent, card menu, Start arena run, Candidates 3, pick three
+`pnpm app`, open a Task in Ready for agent, card menu, Start arena run, Lanes 3, pick three
 profiles, read the one prompt, Launch. The card shows three lane rows. This is a manual check and
 is reported as such, never as a verification.
