@@ -745,6 +745,8 @@ export const STRINGS = {
   "ledger.unsealable":
     "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "What the audit log says of this refusal. The seal does not cover it.",
   "ledger.row.does":
     "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",
@@ -3192,6 +3194,7 @@ export const STRINGS = {
   "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
   "mergeQueue.approved":
     "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",

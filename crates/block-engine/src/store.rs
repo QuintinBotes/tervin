@@ -2097,6 +2097,24 @@ impl Store {
         Ok(out)
     }
 
+    /// What a Thread's agent said last: not its reasoning, and not a subagent's words.
+    pub fn newest_report(&self, thread: &ThreadId) -> Result<Option<String>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT json_extract(payload, '$.text') FROM events
+                  WHERE thread_id = ?1 AND kind = 'agent.message' AND json_valid(payload)
+                    AND COALESCE(json_extract(payload, '$.is_reasoning'), 0) = 0
+                    AND json_extract(payload, '$.parent_tool_use_id') IS NULL
+                  ORDER BY rowid DESC LIMIT 1",
+                params![thread.as_str()],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .filter(|text| !text.trim().is_empty()))
+    }
+
     /// A Thread's newest event of any of `kinds`; `None` where it has none, or cannot be read.
     pub fn newest_thread_event(
         &self,
@@ -2965,6 +2983,24 @@ impl Store {
             });
         }
         Ok(crate::run::verify_with_end(&rows, end.as_ref()))
+    }
+
+    /// Who refused, and why, for each of these audit rows that is a denial and says both.
+    pub fn denials(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, authority, detail FROM audit
+              WHERE id IN (SELECT value FROM json_each(?1))
+                AND decision = 'denied' AND typeof(authority) = 'text' AND typeof(detail) = 'text'",
+        )?;
+        let rows = stmt.query_map(params![serde_json::json!(ids).to_string()], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
     }
 
     /// Recent audit records, newest first.

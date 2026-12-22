@@ -546,6 +546,13 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
 
+A refusal's Run is named after the audit row that says who refused and why: `refused-<audit id>`, set by
+the recorder, which writes the two in order. The id is inside the seal, so what joins them is too; the
+reason is the audit log's and is not. `ledger::recent` reads the two together, and History's Decisions
+draws the reason under the action, in circuit-breaker's words where the refusal was its own
+(`a_cb_refusals_run_names_the_audit_row_that_says_who_refused`). A Run whose audit row was not written,
+an unanswered request and a person's denial draw no reason.
+
 `tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's
 own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
 it, unchanged, writes no stack variable of its own for the child, never removes a partner's
@@ -1660,6 +1667,18 @@ section, and what a person makes of it is what Merge next merges, up to the numb
 rebase was replaying; more than that is work nobody approved. A process that ends between the rebase
 and the note of it asks for the approval again. An approval of a stopped, up to date branch merges it
 without the checks: that is a person's own answer, and Review says so beside it.
+
+**A circuit-breaker session in the Task's worktree is asked first** (spec 022 T031). `cb check-stop` is
+read of the branch as the step found it, before the rebase: after one, every verification in the
+session would be of another tree. It is read without `AppState::verdicts`, and the approval is asked
+again after it (`a_commit_made_while_circuit_breaker_was_asked_is_not_merged`). Only its exit 2,
+`unsupported`, stops the step, before the rebase and the squash
+(`an_unsupported_session_stops_the_queue_and_nothing_is_merged`); all a stopped step has done to the
+branch is put back the commits an interrupted one had squashed. An honest unknown, or a session that
+could not be read, is said on the row and in the sentence a merge ends with, and is never drawn as
+verified. No answer of `cb` skips a check. A step that rebased and then stopped, or a conflict a person
+settled, leaves a new tree, whose session `cb` can call unverified until it is verified again or ended;
+an approval that merges without the queue, above, does not ask `cb` at all.
 
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 

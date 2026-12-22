@@ -202,6 +202,11 @@ before its own rules, for every agent that asks Tervin.
   agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
   `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
   with nothing uncommitted has no diff to choose, so its session is offered there by name.
+- **The merge queue asks it too.** Before a queued Task is rebased, `cb check-stop` is read in its
+  worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
+  and stops nothing, and the project's own checks still run.
+- **circuit-breaker's refusal says it was its own.** The row in History, Decisions has its words under
+  the action, from the audit log. A row whose reason was not recorded has none.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code

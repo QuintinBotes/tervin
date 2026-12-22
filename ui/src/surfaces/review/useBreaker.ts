@@ -7,26 +7,8 @@ import { phaseWords } from "../agents/usePhases";
 import { useHostRead } from "./useHostRead";
 import { usePresses } from "./usePresses";
 
-/** `reported`: whether `cb` was given the agent's last message. */
-type Open = Extract<api.BreakerReading, { kind: "open" }> & { reported: boolean; at: string };
-
 /** circuit-breaker's eight gates, in its order: one it holds no result for is a row too. */
 const GATES = ["reproduction", "equivalence", "unit", "integration", "ui", "performance", "memory", "review"];
-
-/**
- * What `cb check-stop` says, from its exit and its line together: exit 0 is also an unknown the
- * report states, and a session that changed nothing, and neither is a verification.
- */
-export function stopWords({ check_stop: stop, check_stop_problem, status, reported }: Omit<Open, "at">): string {
-  if (!stop) return `not read: ${check_stop_problem ?? "`cb check-stop` gave no answer"}`;
-  const unknown = Object.entries(status.verification?.gates ?? {})
-    .filter(([, gate]) => gate.result === "unknown").map(([id]) => id).join(", ");
-  const honest = `honestly unverified${unknown && `: ${unknown}`}`;
-  if (stop.exit === 2) return `unsupported: ${stop.missing[0] ?? stop.line}`;
-  if (stop.exit === 3) return `${honest}; ${reported ? "the report does not say so yet" : "no report of the agent's was read"}`;
-  if (stop.line === "unverified, and the report says so") return `${honest}, and the report says so`;
-  return stop.line;
-}
 
 /**
  * circuit-breaker's session in the checkout on screen, and what a Verdict on it reads of it.
@@ -52,7 +34,7 @@ export function useBreakerSession(shown: string, loadedAt: number) {
     // Of two agents in one checkout, which one's report the session is about is not known.
     const message = inside.length === 1 ? lastMessage(inside[0]!) : null;
     return api.circuitBreakerSession(project, root || null, message)
-      .then((reading) => ({ ...reading, reported: message !== null, at: new Date().toISOString() }));
+      .then((reading) => ({ ...reading, at: new Date().toISOString() }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, root, loadedAt]));
   const open = read.value?.kind === "open" ? read.value : null;
@@ -69,7 +51,7 @@ export function useBreakerSession(shown: string, loadedAt: number) {
       text: `The session in ${root}, which has nothing uncommitted to review.`,
       back: { label: "Back to the checkout on screen", onPress: () => setChosen(null) },
     },
-    note: root !== shown ? null : open && `circuit-breaker, ${open.status.state}: ${stopWords(open)}.`,
+    note: root !== shown ? null : open && `circuit-breaker, ${open.status.state}: ${open.words}.`,
   };
 }
 
@@ -87,7 +69,6 @@ export function useBreaker(read: ReturnType<typeof useBreakerSession>) {
   const open = reading?.kind === "open" ? reading : null;
   const status = open?.status;
   const measured = status?.verification?.diffHash;
-  const words = open ? stopWords(open) : null;
   const tag = (seen: string | undefined, by?: string) =>
     seen ? `observed in Block ${seen}`
       : by === "person" ? "recorded by circuit-breaker as a person's" : "reported by the agent";
@@ -107,7 +88,7 @@ export function useBreaker(read: ReturnType<typeof useBreakerSession>) {
         + ` Read at ${formatClock(open!.at)}.`,
     stale: measured && status?.treeNow && measured !== status.treeNow
       ? `Stale: verification at ${measured}, tree at ${status.treeNow}.` : null,
-    stop: words && `cb check-stop: ${words}.`,
+    stop: open && `cb check-stop: ${open.words}.`,
     hypotheses: (status?.hypotheses ?? []).map((h) => ({
       key: h.id,
       text: [

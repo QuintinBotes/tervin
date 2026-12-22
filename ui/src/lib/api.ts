@@ -2206,8 +2206,13 @@ export type LedgerVerification =
       detail: string;
     };
 
+/** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
+export interface LedgerRow extends SealedRun {
+  refusal?: { by: string; detail: string };
+}
+
 export const ledgerRecent = (limit?: number) =>
-  invoke<SealedRun[]>("ledger_recent", { limit });
+  invoke<LedgerRow[]>("ledger_recent", { limit });
 
 /**
  * Walk the whole ledger and check its seals.
@@ -2738,8 +2743,8 @@ export type BreakerReading =
     kind: "open";
     version: string | null;
     status: BreakerStatus;
-    check_stop: { exit: number; line: string; missing: string[] } | null;
-    check_stop_problem: string | null;
+    /** What `cb check-stop` answered, in the clause the merge queue draws too. */
+    words: string;
     /** The Block Tervin saw run what a record names; a record not here is the agent's word. */
     experiments_seen: Record<string, string>;
     gates_seen: Record<string, string>;
@@ -7047,6 +7052,8 @@ export interface MergeQueueRow {
   target: string;
   /** The project's checks this step ran, up to the first that did not pass. */
   checks: TaskGate[];
+  /** What circuit-breaker's session said of the branch in this step, where it did not stop it. */
+  breaker: string | null;
 }
 
 export interface MergeQueue {

@@ -4299,8 +4299,15 @@ type LimitReader = Arc<dyn Fn(&ThreadId) -> Option<rules_engine::LimitReached> +
 /// database that will not accept a row must not also stop the gate from refusing the
 /// action. Logged at `warn` rather than `debug` for the reason the Block recorder is — a
 /// ledger that quietly stopped recording is the one failure this feature cannot tolerate.
+///
+/// `audit` is the id of the row that says who refused and why, where one was written.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "`ledger::record_refusal`'s, and whether the text is a command"
+)]
 fn record_refusal(
     store: &Store,
+    audit: Option<&str>,
     thread_id: &ThreadId,
     runtime_id: &str,
     action: &str,
@@ -4310,6 +4317,7 @@ fn record_refusal(
 ) {
     if let Err(e) = crate::ledger::record_refusal(
         store,
+        crate::ledger::refused_id(audit),
         thread_id,
         runtime_id,
         action,
@@ -4590,9 +4598,10 @@ impl TervinArbiter {
             let ground = ground.clone();
             self.recorder.queue(move |rows| {
                 let action = row.action.clone();
-                rows.audit(row);
+                let audit = rows.record(row).ok();
                 record_refusal(
                     &rows.store,
+                    audit.as_deref(),
                     &thread_id,
                     &runtime_id,
                     &action,
@@ -4604,10 +4613,14 @@ impl TervinArbiter {
         };
         // Passing a refusal on does not prove the runtime stopped the call (#651), and an
         // unanswered hold is told to the runtime as one (#660).
+        // The denial's audit row, set by the job that writes it, which the recorder runs before the
+        // one that writes the refusal.
+        let denied = Arc::new(std::sync::OnceLock::<String>::new());
         let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>,
                                      gate: Gate| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
             let (ground, action, call) = (ground.clone(), action.clone(), call.clone());
+            let denied = Arc::clone(&denied);
             // Counted from now, so a quit waits for the row this report decides.
             let promised = self.recorder.promise();
             tokio::spawn(async move {
@@ -4624,6 +4637,7 @@ impl TervinArbiter {
                     match delivery {
                         Delivery::Stopped => record_refusal(
                             &rows.store,
+                            denied.get().map(String::as_str),
                             &thread_id,
                             &runtime_id,
                             &action,
@@ -4806,7 +4820,12 @@ impl TervinArbiter {
                 }
                 match delivered {
                     Some(delivered) => {
-                        self.recorder.queue(move |rows| rows.audit(row));
+                        let denied = Arc::clone(&denied);
+                        self.recorder.queue(move |rows| {
+                            if let Ok(id) = rows.record(row) {
+                                let _ = denied.set(id);
+                            }
+                        });
                         refuse_once_delivered(delivered, Gate::EnforcedDeny);
                     }
                     None => refuse(row, Gate::EnforcedDeny),
@@ -4955,6 +4974,7 @@ impl TervinArbiter {
                                 let gate = Gate::EnforcedUnanswered;
                                 record_refusal(
                                     &rows.store,
+                                    None,
                                     &thread,
                                     &runtime,
                                     &action,
@@ -6607,6 +6627,58 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].run.outcome, block_engine::run::Outcome::Refused);
         assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
+    }
+
+    /// Both ways a refusal is recorded: at once, and once its adapter says it was passed on.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cb_refusals_run_names_the_audit_row_that_says_who_refused() {
+        let Some((arbiter, _dir, repo)) = arbiter_in_observe() else {
+            return;
+        };
+        let input = |command: &str| serde_json::json!({ "command": command });
+        denied_because(claude_asks(&arbiter, &repo, "Bash", input("touch one")).await);
+        // Two at once, whose deliveries are reported in the other order.
+        let (thread, cwd) = (ThreadId::new(), repo.display().to_string());
+        let mut heard = Vec::new();
+        for command in ["cb end", "touch three"] {
+            let (report, delivered) = tokio::sync::oneshot::channel();
+            let input = input(command);
+            let asked = ArbiterRequest {
+                runtime_id: "claude-code",
+                cwd: &cwd,
+                wait: Some(Duration::from_secs(4)),
+                ..ask(&thread, "Bash", &input)
+            };
+            denied_because(arbiter.decide_reporting(asked, delivered).await);
+            heard.push(report);
+        }
+        for report in heard.into_iter().rev() {
+            report.send(Delivery::Stopped).unwrap();
+        }
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+
+        let store = &arbiter.recorder.rows().store;
+        let audit = store.recent_audit(20).unwrap();
+        let rows = crate::ledger::recent(store, 10).unwrap();
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            let refusal = row.refusal.expect("the refusal says who and why");
+            assert_eq!(refusal.by, "circuit-breaker");
+            let of = audit
+                .iter()
+                .find(|had| row.run.run.id.as_str().contains(&had.id))
+                .expect("its id is an audit row's");
+            assert_eq!(of.action, row.run.run.intent);
+            assert_eq!(of.detail.as_deref(), Some(refusal.detail.as_str()));
+            assert_eq!(
+                refusal.detail.contains("OBSERVE"),
+                !of.action.contains("cb end")
+            );
+        }
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            block_engine::run::Verification::Intact { checked: 3, .. }
+        ));
     }
 
     #[tokio::test]

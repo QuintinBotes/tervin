@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { BreakerSection } from "../../design/tervin/ReviewGit";
-import { stopWords, useBreaker, useBreakerSession } from "./useBreaker";
+import { useBreaker, useBreakerSession } from "./useBreaker";
 
 function Section({ session }: { session: ReturnType<typeof useBreakerSession> }) {
   return <BreakerSection breaker={useBreaker(session)} />;
@@ -35,8 +35,8 @@ const OPEN: Extract<api.BreakerReading, { kind: "open" }> = {
       reproduction: { result: "unknown", evidence: "never reproduced" },
     } },
   },
-  check_stop: { exit: 3, line: "the report must say the work is unverified", missing: ["say so"] },
-  check_stop_problem: null, experiments_seen: {}, gates_seen: { unit: "b17" },
+  words: "honestly unverified: reproduction; no report of the agent's was read",
+  experiments_seen: {}, gates_seen: { unit: "b17" },
 };
 
 const show = async (reading: api.BreakerReading, root = "/wt/thr_1") => {
@@ -77,17 +77,6 @@ it("a_verification_whose_diff_hash_is_not_tree_now_reads_stale", async () => {
   await show({ ...OPEN, status: { ...OPEN.status, treeNow: "bbbb" } });
   expect(screen.getByText("Stale: verification at aaaa, tree at bbbb.")).toBeTruthy();
   expect(rows()).toContain("unit: pass; cargo test -p rules-engineobserved in Block b17");
-});
-
-it("check_stop_draws_words_and_an_exit_zero_that_says_unverified_is_never_drawn_verified", () => {
-  const words = (exit: number, line: string, missing: string[] = []) =>
-    stopWords({ ...OPEN, reported: true, check_stop: { exit, line, missing } });
-  expect(words(0, "verified against the current tree")).toBe("verified against the current tree");
-  expect(words(0, "unverified, and the report says so")).toBe("honestly unverified: reproduction, and the report says so");
-  expect(words(0, "no change was made in this session")).toBe("no change was made in this session");
-  expect(words(3, "the report must say so", ["x"])).toBe("honestly unverified: reproduction; the report does not say so yet");
-  expect(words(2, "verification is incomplete", ["unit (unit tests) is fail"])).toBe("unsupported: unit (unit tests) is fail");
-  expect(stopWords({ ...OPEN, reported: true, check_stop: null, check_stop_problem: "it timed out" })).toBe("not read: it timed out");
 });
 
 it("the_verdict_line_names_the_phase_and_the_reading", async () => {
