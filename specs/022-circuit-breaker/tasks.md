@@ -92,7 +92,7 @@ Before US1 because US1's consult is built from this argv.
 - [x] T028 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The Review "Circuit breaker" panel is composed from `Rows` with no design behind it. Default: composed, and listed in 048's `seen.md`.
 - [x] T029 [REVIEW] **Built 2026-12-22** as its own command, `circuit_breaker_found`, over the lookup the arbiter uses, so Settings cannot find a `cb` a refusal says is missing. Test `settings_names_the_cb_that_would_be_asked_or_says_why_there_is_none`.
 - [x] T030 **Built 2026-12-22**: the `circuit-breaker (cb)` row under Discovered runtimes, with how to link it and the evals sentence. Tests in `settings.agentprofiles.dom.test.tsx`.
-- [ ] T031 [BLOCKED: spec 013's merge queue (its T003 and T014 to T022) is not built] The merge queue's `cb check-stop` row: the words from T022's note, and only `unsupported` sets the queue `stopped`. 013 has a plan and no queue in the tree.
+- [x] T031 **Built 2026-12-22** on `feat-remainders-f-protected`: asked of the approved tree before the rebase, `an_unsupported_session_stops_the_queue_and_nothing_is_merged`. The words moved from `useBreaker.ts` to `circuit_breaker.rs`, so Review and the queue draw one copy. The merge queue's `cb check-stop` row: the words from T022's note, and only `unsupported` sets the queue `stopped`.
 
 ---
 

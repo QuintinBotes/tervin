@@ -23,6 +23,7 @@ use super::{
     project_key, session_can_continue, task_checkout, task_row, unknot_stands, verdict_host,
     GateReview, VerdictHost, VerdictMerge,
 };
+use crate::circuit_breaker::{self, Breaker, Reading};
 use crate::commands::{blocking, CommandError, Result};
 use crate::gates::{self, Held, Lock};
 use crate::orbit;
@@ -31,8 +32,9 @@ use block_engine::run::{Actor, Gate, Outcome, Run};
 use git_service::{GitService, RebaseStep, RebaseVerb, SquashMessage};
 use serde::Serialize;
 use sha2::Digest;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use tauri::{Emitter, State};
 use tervin_core::{RunId, TaskId, Timestamp};
 use tervin_work::{
@@ -42,6 +44,15 @@ use tervin_work::{
 
 /// Sent when a step begins, moves on or ends, with what came of it in `said`.
 const EVENT: &str = "board://merge";
+
+/// circuit-breaker's `cb`, or why there is none to ask.
+pub type FindBreaker = Arc<dyn Fn() -> std::result::Result<Breaker, String> + Send + Sync>;
+
+/// What circuit-breaker said of the branch a step is merging, where it did not stop it.
+/// shortcut: kept in this process, so a restart or another Tervin does not show it; keep it on the
+/// queue's row when somebody needs it after the step.
+static BREAKER_SAID: LazyLock<parking_lot::Mutex<HashMap<TaskId, String>>> =
+    LazyLock::new(Default::default);
 
 fn board_error(e: WorkError) -> CommandError {
     CommandError::new("merge_queue", e)
@@ -260,7 +271,11 @@ impl Ready {
 ///
 /// A row that stopped is tried again from the start, which is what pressing Merge next after
 /// settling a conflict means.
-pub async fn step(host: &VerdictHost<'_>, checks: gates::Host) -> Result<Option<Ended>> {
+pub async fn step(
+    host: &VerdictHost<'_>,
+    checks: gates::Host,
+    find: FindBreaker,
+) -> Result<Option<Ended>> {
     let (git, board, root) = (host.git.clone(), host.board.clone(), host.root.clone());
     let id = mint_id("merge");
     let of = id.clone();
@@ -293,24 +308,32 @@ pub async fn step(host: &VerdictHost<'_>, checks: gates::Host) -> Result<Option<
     let Some((_held, repo, row, task, alone)) = begun else {
         return Ok(None);
     };
+    // An earlier step's answer was about the tree as it was then.
+    BREAKER_SAID.lock().remove(&row.task_id);
     (checks.changed)();
     let ledger = checks.recorder.clone();
     let (key, done) = match task {
         Ok(task) => {
             let done = match &alone {
-                Ok(_) => merge(host, checks, &id, &repo, &row, &task, started).await,
+                Ok(_) => merge(host, checks, find, &id, &repo, &row, &task, started).await,
                 Err(e) => Err(stop(&e.message)),
             };
             (task.key, done)
         }
         Err(e) => (row.task_id.to_string(), Err(stop(e.message))),
     };
-    let (merged, said) = match &done {
+    let (merged, mut said) = match &done {
         Ok(None) => (true, format!("{key} is merged into {}.", row.target)),
         Ok(Some(left)) => (true, format!("{key} is merged into {}. {left}", row.target)),
         Err(e) if e.landed => (true, format!("{key}: {}", e.why)),
         Err(e) => (false, format!("{key} is not merged. {}", e.why)),
     };
+    if merged {
+        // Its row is gone, so this is the last place that can say it.
+        if let Some(words) = BREAKER_SAID.lock().remove(&row.task_id) {
+            said = format!("{said} circuit-breaker, asked before the rebase: {words}.");
+        }
+    }
     let Err(stopped) = done else {
         return Ok(Some(Ended { key, merged, said }));
     };
@@ -405,10 +428,54 @@ fn refuse_resumed(host: &VerdictHost<'_>, task: &Task) -> Stepped<()> {
     }
 }
 
+/// Ask circuit-breaker whether the session in the Task's worktree may be called finished (spec 022
+/// T031). Only its `unsupported` stops the step. An unknown it holds, and a session nobody could
+/// read, are said on the row and are never a pass; with no session nothing is started.
+fn unsupported(
+    store: &block_engine::Store,
+    find: &dyn Fn() -> std::result::Result<Breaker, String>,
+    task: &Task,
+    worktree: &Path,
+) -> Stepped<()> {
+    // The Thread's last words, which `cb` reads for whether they are honest. After a line of its
+    // reasoning the report is not known, and `cb` is asked without one.
+    let last = task
+        .thread_id
+        .as_ref()
+        .and_then(|thread| store.newest_thread_event(thread, &["agent.message"]).ok()?)
+        .and_then(|event| match event.payload {
+            tervin_core::EventPayload::AgentMessage {
+                text,
+                is_reasoning: false,
+                ..
+            } => Some(text.trim().to_string()).filter(|text| !text.is_empty()),
+            _ => None,
+        });
+    let words = match circuit_breaker::read(worktree, last.as_deref(), store, find) {
+        Reading::None => return Ok(()),
+        Reading::Unread { reason } => format!("not read: {}", reason.trim_end_matches('.')),
+        Reading::Open(session) if session.check_stop.as_ref().is_some_and(|s| s.exit == 2) => {
+            return Err(format!(
+                "circuit-breaker's session in its worktree says {}. Settle it with its agent, or end the session in Review, then press Merge next.",
+                session.words
+            )
+            .into());
+        }
+        Reading::Open(session) => session.words,
+    };
+    BREAKER_SAID.lock().insert(task.id.clone(), words);
+    Ok(())
+}
+
 /// Rebase, check and land one row. The answer is what is left to say about a merge that landed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a step's own, handed on by `step`"
+)]
 async fn merge(
     host: &VerdictHost<'_>,
     checks: gates::Host,
+    find: FindBreaker,
     step: &str,
     repo: &Path,
     row: &QueuedMerge,
@@ -434,13 +501,21 @@ async fn merge(
                 .map_err(|e| stop(e.message))?;
             let _serial = host.serial.lock().await;
             let (git, board, orbit) = (host.git.clone(), host.board.clone(), host.orbit.clone());
+            let recorder = checks.recorder.clone();
             let (step, repo, row, task) = (
                 step.to_string(),
                 repo.to_path_buf(),
                 row.clone(),
                 task.clone(),
             );
-            off_thread(move || prepare(&git, &board, &orbit, &step, &repo, &row, &task)).await?
+            let ready = off_thread(move || {
+                let allowed =
+                    |at: &Path| unsupported(&recorder.rows().store, &|| find(), &task, at);
+                prepare(&git, &board, &orbit, &step, &repo, &row, &task, &allowed)
+            })
+            .await?;
+            (checks.changed)();
+            ready
         }
     };
     let ready = Arc::new(ready);
@@ -621,6 +696,13 @@ fn approved_at(
 }
 
 /// Put the row's branch on the target's newest commit as one commit, in the Task's own worktree.
+///
+/// `allowed` is asked of the tree that was approved, before git is written: circuit-breaker measures
+/// its session against that tree, and a rebase would make every verification in it stale.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "`merge`'s, taken off the async thread"
+)]
 fn prepare(
     git: &GitService,
     board: &Board,
@@ -629,6 +711,7 @@ fn prepare(
     repo: &Path,
     row: &QueuedMerge,
     task: &Task,
+    allowed: &dyn Fn(&Path) -> Stepped<()>,
 ) -> Stepped<Ready> {
     stands(git, board, orbit_dir, step, row, task)?;
     let again = |e: CommandError| stop(e.message);
@@ -666,6 +749,7 @@ fn prepare(
         worktree,
         "Commit or remove them, then approve it again",
     )?;
+    allowed(worktree)?;
     let spec = match &task.spec_id {
         Some(id) => board.spec(id).map_err(stop)?.map(|spec| spec.slug),
         None => None,
@@ -891,6 +975,8 @@ pub struct QueueRow {
     pub target: String,
     /// The project's checks this step ran on it, up to the first that did not pass.
     pub checks: Vec<TaskGate>,
+    /// What circuit-breaker's session said of the branch in this step, where it did not stop it.
+    pub breaker: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -952,6 +1038,7 @@ pub fn list_queue(board: &Board, git: &GitService, root: &Path) -> Result<QueueV
                     .collect(),
             };
             Ok(QueueRow {
+                breaker: BREAKER_SAID.lock().get(&row.task_id).cloned(),
                 task_id: row.task_id,
                 key: task.key,
                 title: task.title,
@@ -1032,7 +1119,7 @@ fn start(state: &Arc<AppState>, app: &tauri::AppHandle, root: PathBuf) {
             root,
             ..verdict_host(&state)
         };
-        match step(&host, checks).await {
+        match step(&host, checks, Arc::new(Breaker::find)).await {
             Ok(ended) => emit(ended.map(|ended| ended.said)),
             Err(e) => emit(Some(e.message)),
         }

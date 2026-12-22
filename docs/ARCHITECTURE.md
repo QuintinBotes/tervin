@@ -1633,6 +1633,14 @@ rebase was replaying; more than that is work nobody approved. A process that end
 and the note of it asks for the approval again. An approval of a stopped, up to date branch merges it
 without the checks: that is a person's own answer, and Review says so beside it.
 
+**A circuit-breaker session in the Task's worktree is asked first** (spec 022 T031). `cb check-stop` is
+read of the tree that was approved, before the rebase: after one, every verification in the session
+would be of another tree. Only its exit 2, `unsupported`, stops the step, before git is written
+(`an_unsupported_session_stops_the_queue_and_nothing_is_merged`). An honest unknown, or a session that
+could not be read, is said on the row and in the sentence a merge ends with, and is never drawn as
+verified. No answer of `cb` skips a check. The branch a person settled a conflict on is a new tree, so
+its session has to be verified again or ended.
+
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
 ### A Task's port is a recorded number, and archive keeps it

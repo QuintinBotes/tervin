@@ -565,7 +565,7 @@ it("circuit_breakers_word_on_the_checkout_is_not_drawn_over_a_candidate_it_never
   vi.mocked(api.circuitBreakerSession).mockResolvedValue({
     kind: "open", version: "0.2.0",
     status: { state: "VERIFY", treeNow: "aaaa", hypotheses: [], experiments: [], verification: null },
-    check_stop: null, check_stop_problem: null, experiments_seen: {}, gates_seen: {},
+    words: "not read: `cb` was killed before it answered", experiments_seen: {}, gates_seen: {},
   });
   const plain = render(<ReviewSurface />);
   await choose(plain);

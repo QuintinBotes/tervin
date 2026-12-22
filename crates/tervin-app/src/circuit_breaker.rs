@@ -247,7 +247,7 @@ pub fn found(find: &dyn Fn() -> Result<Breaker, String>) -> Found {
 /// Whether the session's work may be called finished, in `cb`'s words. The exit alone does not
 /// say verified: 0 is also an honest unknown the report states, and a session that changed
 /// nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckStop {
     pub exit: i32,
     pub line: String,
@@ -271,9 +271,10 @@ pub struct Session {
     pub version: Option<String>,
     /// `cb status --json`, passed through: its version is `cb`'s to check and not Tervin's.
     pub status: Value,
+    /// What `cb check-stop` answered, in the one clause Review and the merge queue both draw.
+    pub words: String,
+    #[serde(skip)]
     pub check_stop: Option<CheckStop>,
-    /// Why there is no `check_stop`.
-    pub check_stop_problem: Option<String>,
     /// The Block Tervin saw run what a record names, by the experiment's id or the gate's. A
     /// record that is not here is the agent's word.
     pub experiments_seen: BTreeMap<String, String>,
@@ -298,19 +299,47 @@ pub fn read(
     if status["state"] == "INACTIVE" {
         return Reading::None;
     }
-    let (check_stop, check_stop_problem) = match breaker.check_stop(root, message) {
-        Ok(read) => (Some(read), None),
-        Err(why) => (None, Some(why)),
-    };
+    let check_stop = breaker.check_stop(root, message);
     let (experiments_seen, gates_seen) = seen(&status, root, store);
     Reading::Open(Box::new(Session {
         version: breaker.version(),
+        words: stop_words(&check_stop, &status, message.is_some()),
         status,
-        check_stop,
-        check_stop_problem,
+        check_stop: check_stop.ok(),
         experiments_seen,
         gates_seen,
     }))
+}
+
+/// What `cb check-stop` says, from its exit and its line together: exit 0 is also an unknown the
+/// report states, and a session that changed nothing, and neither is a verification. `reported` is
+/// whether `cb` was given the agent's last message.
+fn stop_words(stop: &Result<CheckStop, String>, status: &Value, reported: bool) -> String {
+    let stop = match stop {
+        Ok(stop) => stop,
+        Err(why) => return format!("not read: {}", why.trim_end_matches('.')),
+    };
+    let unknown: Vec<&str> = status["verification"]["gates"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, gate)| gate["result"] == "unknown")
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let mut honest = "honestly unverified".to_string();
+    if !unknown.is_empty() {
+        honest = format!("{honest}: {}", unknown.join(", "));
+    }
+    match (stop.exit, stop.line.as_str()) {
+        (2, line) => format!(
+            "unsupported: {}",
+            stop.missing.first().map_or(line, String::as_str)
+        ),
+        (3, _) if reported => format!("{honest}; the report does not say so yet"),
+        (3, _) => format!("{honest}; no report of the agent's was read"),
+        (_, "unverified, and the report says so") => format!("{honest}, and the report says so"),
+        (_, line) => line.to_string(),
+    }
 }
 
 /// The Blocks behind what the session records: an agent's, in this checkout, of the same command
@@ -766,5 +795,46 @@ mod tests {
         std::fs::write(&cb, "#!/bin/sh\nexit 0\n").unwrap();
         let why = Breaker::at(&cb).unwrap_err();
         assert!(why.contains("is not circuit-breaker's"), "{why}");
+    }
+
+    #[test]
+    fn check_stops_words_never_say_verified_of_an_exit_zero_that_says_unverified() {
+        let status = serde_json::json!({ "verification": { "gates": {
+            "unit": { "result": "pass" }, "reproduction": { "result": "unknown" },
+        } } });
+        let words = |exit, line: &str, missing: &[&str], reported| {
+            let stop = CheckStop {
+                exit,
+                line: line.into(),
+                missing: missing.iter().map(|m| m.to_string()).collect(),
+            };
+            stop_words(&Ok(stop), &status, reported)
+        };
+        for line in [
+            "verified against the current tree",
+            "no change was made in this session",
+        ] {
+            assert_eq!(words(0, line, &[], true), line);
+        }
+        assert_eq!(
+            words(0, "unverified, and the report says so", &[], true),
+            "honestly unverified: reproduction, and the report says so"
+        );
+        assert_eq!(
+            words(3, "the report must say so", &["x"], true),
+            "honestly unverified: reproduction; the report does not say so yet"
+        );
+        assert_eq!(
+            words(3, "the report must say so", &["x"], false),
+            "honestly unverified: reproduction; no report of the agent's was read"
+        );
+        assert_eq!(
+            words(2, "verification is incomplete", &["unit is fail"], true),
+            "unsupported: unit is fail"
+        );
+        assert_eq!(
+            stop_words(&Err("it timed out.".into()), &status, true),
+            "not read: it timed out"
+        );
     }
 }

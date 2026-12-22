@@ -57,6 +57,11 @@ fn commit(root: &Path, file: &str, text: &str, message: &str) {
     git(root, &["commit", "-m", message]);
 }
 
+/// No session is open where this is used, so `cb` is never looked for.
+fn no_cb() -> merge_queue::FindBreaker {
+    Arc::new(|| panic!("no session is open"))
+}
+
 const BASE: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
 
 impl Fixture {
@@ -253,7 +258,7 @@ impl Fixture {
     }
 
     async fn next(&self) -> merge_queue::Ended {
-        merge_queue::step(&self.host(), self.checks())
+        merge_queue::step(&self.host(), self.checks(), no_cb())
             .await
             .unwrap()
             .expect("something is queued")
@@ -364,12 +369,14 @@ async fn a_second_step_is_refused_while_one_is_merging() {
         marker.display()
     ));
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         while f.queue().rows[0].state != MergeState::Merging || !gates::is_running(&second.id) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        let refused = merge_queue::step(&f.host(), f.checks()).await.unwrap_err();
+        let refused = merge_queue::step(&f.host(), f.checks(), no_cb())
+            .await
+            .unwrap_err();
         assert!(refused.message.contains("already running"), "{refused:?}");
         let refused = f.decide(&second, Verdict::Approve, None).await.unwrap_err();
         assert!(refused.message.contains("being merged now"), "{refused:?}");
@@ -392,7 +399,7 @@ async fn a_send_back_given_while_the_checks_run_is_never_merged_over() {
         marker.display()
     ));
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         while !gates::is_running(&second.id) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -632,7 +639,7 @@ async fn a_check_that_passed_on_work_no_commit_holds_merges_nothing() {
     let second = f.waiting().await;
     f.check_that_waits("", "grep -q fixed source");
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         f.started().await;
         std::fs::write(f.worktree(&second).join("source"), "fixed\n").unwrap();
@@ -656,7 +663,7 @@ async fn a_target_that_moved_during_the_checks_is_not_merged_into() {
     f.waiting().await;
     f.check_that_waits("", "true");
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         f.started().await;
         commit(&f.root(), "other", "x\n", "from a terminal");
@@ -688,7 +695,7 @@ async fn a_run_that_began_on_the_branch_as_it_was_does_not_pass_it_as_it_is() {
     let earlier = std::thread::spawn(move || gates::run(&checks, &id));
     f.started().await;
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         while f.queue().rows[0].state != MergeState::Merging {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -711,7 +718,7 @@ async fn a_pull_request_opened_during_the_checks_takes_the_approval_out_of_the_q
     let second = f.waiting().await;
     f.check_that_waits("", "true");
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         f.started().await;
         f.pull_request(&second);
@@ -788,12 +795,14 @@ async fn two_worktrees_of_one_repository_opened_as_projects_merge_one_at_a_time(
         .unwrap();
     f.check_that_waits("", "true");
     let host = f.host();
-    let step = merge_queue::step(&host, f.checks());
+    let step = merge_queue::step(&host, f.checks(), no_cb());
     let meanwhile = async {
         f.started().await;
         let mut other = f.host();
         other.root = linked.canonicalize().unwrap();
-        let refused = merge_queue::step(&other, f.checks()).await.unwrap_err();
+        let refused = merge_queue::step(&other, f.checks(), no_cb())
+            .await
+            .unwrap_err();
         assert!(refused.message.contains("already running"), "{refused:?}");
         f.go();
     };
@@ -817,7 +826,7 @@ async fn a_send_back_withdraws_the_check_a_person_was_asked_about_and_ends_the_s
         ..f.checks()
     };
     let host = f.host();
-    let step = merge_queue::step(&host, checks);
+    let step = merge_queue::step(&host, checks, no_cb());
     let meanwhile = async {
         while rules.pending_count() == 0 {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -961,4 +970,119 @@ impl agent_runtime::AgentSession for Resumed {
     fn is_running(&self) -> bool {
         true
     }
+}
+
+/// A session open in `task`'s worktree, and a `cb` that answers it with `exit` and `said`. What is
+/// under test is what the queue does with each exit; `circuit_breaker_contract.rs` holds the real
+/// tool to them.
+#[cfg(unix)]
+fn session(f: &Fixture, task: &Task, exit: i32, said: &str) -> merge_queue::FindBreaker {
+    use std::os::unix::fs::PermissionsExt;
+    let exclude = f.root().join(".git/info/exclude");
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(exclude, ".claude/\n").unwrap();
+    let open = f.worktree(task).join(".claude/circuit-breaker");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::write(open.join("state.json"), "{}").unwrap();
+    let tool = f.dir.path().join("tool");
+    std::fs::create_dir_all(tool.join("bin")).unwrap();
+    std::fs::write(tool.join("package.json"), r#"{"name":"circuit-breaker"}"#).unwrap();
+    let cb = tool.join("bin/cb");
+    let status =
+        r#"{"state":"VERIFY","verification":{"gates":{"reproduction":{"result":"unknown"}}}}"#;
+    std::fs::write(
+        &cb,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = status ]; then echo '{status}'; exit 0; fi\n\
+             git log -1 --format=%s > '{}'; echo '{said}'; exit {exit}\n",
+            f.dir.path().join("asked-of").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Arc::new(move || tervin_app::circuit_breaker::Breaker::at(&cb))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unsupported_session_stops_the_queue_and_nothing_is_merged() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let tip = f.git.head_commit(&f.worktree(&task));
+    let find = session(
+        &f,
+        &task,
+        2,
+        "verification is incomplete:\n  - unit is fail",
+    );
+    let ended = merge_queue::step(&f.host(), f.checks(), find)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!ended.merged, "{}", ended.said);
+    assert_eq!(f.subjects(), 2, "main holds the first Task and no more");
+    assert_eq!(f.git.head_commit(&f.worktree(&task)), tip);
+    let row = &f.queue().rows[0];
+    assert_eq!(row.state, MergeState::Stopped);
+    let why = row.reason.as_deref().unwrap();
+    assert!(
+        why.contains("circuit-breaker") && why.contains("unsupported: unit is fail"),
+        "{why}"
+    );
+    assert_eq!(row.breaker, None, "said once, as the reason");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_honest_unknown_is_shown_and_neither_stops_the_queue_nor_skips_a_check() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    f.check_with("sh -c 'exit 1'");
+    let find = session(&f, &task, 0, "unverified, and the report says so");
+    let ended = merge_queue::step(&f.host(), f.checks(), find.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!ended.merged, "the project's own check still stops it");
+    let row = &f.queue().rows[0];
+    assert_eq!(
+        row.breaker.as_deref(),
+        Some("honestly unverified: reproduction, and the report says so")
+    );
+
+    f.check_with("sh -c 'exit 0'");
+    let ended = merge_queue::step(&f.host(), f.checks(), find)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(ended.merged, "{}", ended.said);
+    assert!(
+        ended
+            .said
+            .contains("before the rebase: honestly unverified"),
+        "{}",
+        ended.said
+    );
+    // The commit a person approved, and not the squash.
+    let asked = std::fs::read_to_string(f.dir.path().join("asked-of")).unwrap();
+    assert_eq!(asked.trim(), "Second");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_session_that_could_not_be_read_is_said_and_does_not_stop_the_queue() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    session(&f, &task, 0, "");
+    let find: merge_queue::FindBreaker = Arc::new(|| Err("`cb` was not found.".into()));
+    let ended = merge_queue::step(&f.host(), f.checks(), find)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(ended.merged, "{}", ended.said);
+    assert!(
+        ended.said.ends_with("not read: `cb` was not found."),
+        "{}",
+        ended.said
+    );
 }
