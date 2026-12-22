@@ -4622,8 +4622,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         markPaneRunning(paneId);
         return true;
       } catch (e) {
-        void api.uiLog("info", `pane ${paneId} could not be reattached: ${String(e)}`);
-        reportNotTakenBack(String(e));
+        void api.uiLog("info", `pane ${paneId} could not be reattached: ${describeError(e)}`);
+        reportNotTakenBack(describeError(e));
         handles.history.resume(null);
         return false;
       } finally {
@@ -4793,7 +4793,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // wait for something that is not coming.
         earlyCwds = null;
         setPaneConnecting(paneId, false);
-        term.writeln(`\x1b[31mCould not start a shell: ${String(e)}\x1b[0m`);
+        term.writeln(`\x1b[31mCould not start a shell: ${describeError(e)}\x1b[0m`);
+        // The strip lies over the row that was just written, so the strip says it too.
+        if (!handles.disposed && useWorkspace.getState().panes[paneId]?.supervisorLost) {
+          handles.supervisorLost = describeError(e);
+          markPaneSupervisorLost(paneId, handles.supervisorLost);
+        }
       });
     };
 
@@ -4862,7 +4867,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           void api.ptyResize(paneId, term.cols, term.rows);
         })
         .catch((e) => {
-          term.writeln(`\x1b[31mCould not open this tmux pane: ${String(e)}\x1b[0m`);
+          term.writeln(`\x1b[31mCould not open this tmux pane: ${describeError(e)}\x1b[0m`);
         });
     };
 
@@ -6104,7 +6109,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // so a supervisor holding six panes raises this once — the reason is identical
         // across them, because it is the connection that ended rather than any pane.
         pushNotice(
-          `Lost the connection to the pane supervisor: ${payload.reason} Each pane it was ` +
+          `Lost the connection to the pane supervisor: ${asSentence(payload.reason)} Each pane it was ` +
             `holding says so and offers to look for its session again; nothing was reported ` +
             `as exited, because nothing was observed exiting.`,
         );
@@ -7615,6 +7620,9 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
   );
 }
 
+/** A reason the host wrote as a clause, closed so the sentence after it does not run on from it. */
+const asSentence = (reason: string) => (/[.!?]$/.test(reason) ? reason : `${reason}.`);
+
 function SupervisorLostStrip({
   reason,
   connecting,
@@ -7660,7 +7668,7 @@ function SupervisorLostStrip({
           {connecting
             ? "Whatever was running here is not resumed, and may still be running where " +
               "this window cannot see it."
-            : `${reason} Nothing above is updating. The session may still be running where ` +
+            : `${asSentence(reason)} Nothing above is updating. The session may still be running where ` +
               "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
               "supervisor for it" +
               (hostCommand === null
