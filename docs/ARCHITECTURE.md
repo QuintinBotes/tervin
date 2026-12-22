@@ -3175,7 +3175,7 @@ interactive login shell whose rc files can reach the network. No answer is `Unpr
 check", never "not installed". The window places an agent's paths from what it already holds rather
 than asking git for worktrees, and a graph file's HEAD is the one the window last observed. Its
 output is read through `binaries::run_bounded`, which stops reading one byte past the bound and
-kills the child, because cargo prints a member's `[package.metadata]` whole and a check after
+kills the child with whatever it started that is still in its process group, because cargo prints a member's `[package.metadata]` whole and a check after
 collecting bounds nothing. `only_the_cargo_arm_starts_a_process_and_nothing_here_writes` holds the
 module's text to one process and no write; it reads one file, so it is a tripwire rather than a proof
 that no helper starts anything.
