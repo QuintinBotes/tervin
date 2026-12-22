@@ -24,6 +24,7 @@ pub const MAX_FILE_RULES: usize = 64;
 /// Who the audit names for a change the file made.
 const ACTOR: &str = "project";
 const FILE: &str = ".tervin/policy.yaml";
+const NOT_TEXT: &str = "the project's path is not UTF-8 text, so its rules are not read";
 
 /// One process's reads and answers in order, so a read taken before an answer can never put
 /// its older set in force after the answer's.
@@ -187,6 +188,16 @@ fn read_now(root: &Path, within: &str) -> Option<Result<Reading, String>> {
     })
 }
 
+/// The rules in `root`'s file, or why it is refused, for a listing: nothing is put in force and
+/// nothing is recorded, which is [`reload`]'s. `None` is no file.
+pub fn listed(root: &Path) -> Option<Result<Vec<PolicyRule>, String>> {
+    let (root, within) = place(root);
+    match within {
+        Some(within) => read_now(&root, &within).map(|read| read.map(|(_, _, rules)| rules)),
+        None => block_engine::workspace_dir::policy(&root).map(|_| Err(NOT_TEXT.into())),
+    }
+}
+
 /// Read `root`'s file and put what it may put in force, replacing what it had before.
 ///
 /// An approval kept for other bytes is deleted first, with its audit row in one transaction.
@@ -204,7 +215,7 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
         .join("policy.yaml");
     let Some(within) = within else {
         return ProjectPolicy::Unusable {
-            reason: "the project's path is not UTF-8 text, so its rules are not read".into(),
+            reason: NOT_TEXT.into(),
             root,
             path,
             problem: None,

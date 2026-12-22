@@ -903,9 +903,20 @@ export interface AgentsOverview {
    * (#434). Absent is "not known", never "none".
    */
   agent_programs?: string[];
+  /** Mirrors `commands::RoutingInUse`. Absent is "not known", never "no rules". */
+  routing?: RoutingInUse;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
+}
+
+/** The routing rules in force, and why the file on disk cannot be them, as one answer. */
+export interface RoutingInUse {
+  rules: number;
+  /** How many of {@link rules} the file switches off. */
+  off: number;
+  default_runtime: string | null;
+  problem: string | null;
 }
 
 /**
@@ -4851,6 +4862,13 @@ export interface WorkspaceProblem {
   sentence: string;
 }
 
+/** Mirrors `commands::WorkspacePolicy`: a file with a `problem` counts no rules. */
+export interface WorkspacePolicy {
+  rules: number;
+  allows: number;
+  problem: string | null;
+}
+
 /**
  * What the user has said about this project's `.tervin/`.
  *
@@ -4869,6 +4887,8 @@ export interface WorkspaceDirectory {
   present: boolean;
   entries: WorkspaceEntry[];
   problems: WorkspaceProblem[];
+  /** `policy.yaml`, which {@link consent} does not cover, or null when there is none. */
+  policy: WorkspacePolicy | null;
   /** True when discovery stopped at one of its caps, so the lists are partial. */
   truncated: boolean;
   command_count: number;

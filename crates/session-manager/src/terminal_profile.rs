@@ -318,6 +318,16 @@ impl TerminalProfileConfig {
     /// asserted without writing over the developer's own configuration — the same
     /// reason `agent_runtime::ProfileConfig::save_to` takes one.
     pub fn save_to(&self, path: &Path) -> std::io::Result<PathBuf> {
+        // The file is rebuilt whole from what is loaded, so one that was refused would lose the
+        // hand edit it was refused for. Asked of the link itself, as `load` does.
+        if path.symlink_metadata().is_ok() {
+            Self::read(path).map_err(|why| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("Nothing was saved, so your edit is still in the file. Fix it and try again. {why}"),
+                )
+            })?;
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -396,6 +406,25 @@ mod tests {
             font_family: Some("Berkeley Mono".to_string()),
             font_size: Some(14),
         }
+    }
+
+    #[test]
+    fn a_save_never_replaces_a_file_that_cannot_be_read() {
+        let scratch = scratch();
+        let dir = scratch.path();
+        let path = dir.join("terminals.toml");
+        let loaded = TerminalProfileConfig::bootstrap();
+        loaded
+            .save_to(&path)
+            .expect("the first save makes the file");
+        loaded.save_to(&path).expect("a readable file is replaced");
+
+        let edit = "default_profile = \"mine\"\n[[profile]\nid = \"mine\"\n";
+        std::fs::write(&path, edit).unwrap();
+        let refused = loaded.save_to(&path).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was saved"), "{refused}");
+        assert!(refused.contains("could not be parsed"), "{refused}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), edit);
     }
 
     #[test]
