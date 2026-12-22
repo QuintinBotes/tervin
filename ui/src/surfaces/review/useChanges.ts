@@ -39,7 +39,7 @@ export interface ApplyReport {
   failures: string[];
 }
 
-function lineCounts(files: api.FileDiff[]): string {
+export function lineCounts(files: api.FileDiff[]): string {
   const added = files.reduce((n, file) => n + file.added_lines, 0);
   const removed = files.reduce((n, file) => n + file.removed_lines, 0);
   return `+${added} −${removed}`;
@@ -391,7 +391,7 @@ export function useChanges() {
   } : null;
 
   // Send back carries only the comments of the tray on screen, and says how many beside it.
-  const trayShown = !empty && name !== null && tree !== undefined;
+  const trayShown = !verdict.candidate && !empty && name !== null && tree !== undefined;
   const sendBack = (worktree: string | null, taskId: string) =>
     trayShown && worktree === selectedKey ? comments.sendBack(worktree, taskId) : null;
   useEffect(() => { carry.current = sendBack; });
@@ -423,7 +423,7 @@ export function useChanges() {
       const set = nameOf(key);
       const whole = trees[key]!.whole;
       return {
-        key, title: set.title, selected: key === selectedKey,
+        key, title: set.title, selected: key === selectedKey && !verdict.candidate,
         meta: [set.agent, t("review.files", { n: whole.length }), lineCounts(whole)].filter(Boolean).join(" · "),
         // A verdict is about one Task's tree; choosing another tree lets go of that Task.
         onSelect: () => { verdict.clearSelection(); select(key); },

@@ -32,7 +32,7 @@ it("the_orbit_commands_name_the_task_and_only_launch_carries_the_sheet", async (
 });
 
 it("both_ways_to_approve_keep_the_override_separate_from_the_note", async () => {
-  const orbitOverride = "The check is flaky on CI only";
+  const orbitOverride = { reason: "The check is flaky on CI only", tree_hash: "a".repeat(40) };
   await api.taskVerdict("t", "approve", "ready", undefined, orbitOverride);
   await api.gateAnswer("g", "approve", "ready", undefined, orbitOverride);
   expect(invoke).toHaveBeenCalledWith("task_verdict", {

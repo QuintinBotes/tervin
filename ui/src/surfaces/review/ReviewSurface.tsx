@@ -11,7 +11,7 @@ import { Button } from "../../components/ui/button";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
-import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
+import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { BreakerSection, ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
 import { useWorkspace } from "../../lib/store";
 import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
@@ -75,8 +75,9 @@ function Changes() {
       top={
         <>
           <VerdictBar verdict={review.verdict} status={map.status}
-            // Only of the chosen Task's own checkout, which choosing it puts on screen.
-            breaker={(review.verdict.chosen?.task.worktree ?? "") === review.root ? breaker.note : null} />
+            // Only of the chosen Task's own checkout, which choosing it puts on screen, and not of
+            // Orbit's candidate, which is a commit that session never saw.
+            breaker={!review.verdict.candidate && (review.verdict.chosen?.task.worktree ?? "") === review.root ? breaker.note : null} />
           <Breaker key={breaker.here} session={breaker} />
           <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
@@ -118,7 +119,9 @@ function Changes() {
       {map.problem && (review.paths.length > 0 || overlap.paths.length > 0 || review.verdict.chosen) && (
         <p className="m-0 text-xs text-muted-foreground">{map.problem}</p>
       )}
-      {review.empty ? (
+      {review.verdict.candidate ? (
+        <CandidateDetail key={review.verdict.candidate.key} candidate={review.verdict.candidate} />
+      ) : review.empty ? (
         <div data-testid="review-empty"><Empty {...review.empty} /></div>
       ) : (
         review.detail && (
