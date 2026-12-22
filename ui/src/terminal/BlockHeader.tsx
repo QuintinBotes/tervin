@@ -186,7 +186,7 @@ export const BlockHeader = memo(function BlockHeader({
         <span className="block-card-role">{role.label}</span>
       )}
 
-      <span className="block-card-command truncate" title={command}>
+      <span className="block-card-command min-w-0 truncate" title={command}>
         {command}
       </span>
 
@@ -227,7 +227,7 @@ export const BlockHeader = memo(function BlockHeader({
       {/* After the state and set off by a middle dot, with a space before the unit:
           `✓ exit 0 · 0.1 s`, the design's order (`design/screens/Main.html`). */}
       {durationMs !== null && (
-        <span className="block-card-duration tabular">
+        <span className="block-card-duration tabular-nums">
           <span aria-hidden="true">· </span>
           {formatDuration(durationMs).replace(/^([\d.]+)([a-z]+)$/, "$1 $2")}
         </span>

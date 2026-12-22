@@ -1,0 +1,678 @@
+//! A Task handed from one Thread to the next (spec 012 US4, SC-001), over a real Git repository, a
+//! real board and Ledger, and a real ACP agent on a real pipe.
+//!
+//! What is not here: `launch_prepared`, which needs a window's application. `Fixture::launch`
+//! stands where it does, around the same `attempt_launch`, and hands the prompt to the same
+//! `send_task_handoff`.
+
+mod throwaway_home;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use agent_runtime::profile::AgentProfile;
+use agent_runtime::runtime::AgentSession;
+use tervin_app::commands::{self, CommandError, HandoffSent};
+use tervin_app::state::{AppState, ThreadRuntime};
+use tervin_app::work::{
+    attempt_launch, create_task, launch_error, launch_isolation, prepare_launch, project_key,
+    LaunchDraft, LaunchPurpose, PreparedLaunch, TaskDraft,
+};
+use tervin_core::thread::Thread;
+use tervin_core::{EventPayload, RoleId, TervinEvent, ThreadId, ToolKind};
+use tervin_work::{Task, TaskStatus};
+
+/// `HOME` is process-wide and names the databases, so one test has it at a time.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An ACP agent that writes each prompt it is sent to `argv[1]`, one JSON line each.
+const AGENT: &str = r#"
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    method = msg.get("method")
+    result = {}
+    if method == "initialize":
+        result = {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}
+    elif method == "session/new":
+        result = {"sessionId": "s1"}
+    elif method == "session/prompt":
+        with open(sys.argv[1], "a") as f:
+            f.write(json.dumps(msg["params"]["prompt"]) + "\n")
+        result = {"stopReason": "end_turn"}
+    if "id" in msg:
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+"#;
+
+struct Fixture {
+    _home: throwaway_home::ThrowawayHome,
+    repo: tempfile::TempDir,
+    state: Arc<AppState>,
+    agents: tokio::runtime::Runtime,
+    received: PathBuf,
+}
+
+type Launched = (ThreadId, Task, Option<HandoffSent>);
+
+impl Fixture {
+    /// `None` on a machine without Git or Python, which is said by the test returning.
+    fn new() -> Option<Self> {
+        if !git_service::GitService::new().is_available() {
+            return None;
+        }
+        let python = tervin_core::binaries::locate("python3")
+            .path()?
+            .display()
+            .to_string();
+        let home = throwaway_home::ThrowawayHome::new();
+        std::env::set_var("HOME", home.path());
+        let state = AppState::new().expect("the state");
+        let script = home.path().join("agent.py");
+        std::fs::write(&script, AGENT).unwrap();
+        let received = home.path().join("received.jsonl");
+        state.agents.write().add_acp_agent(
+            agent_runtime::acp::AcpAgentSpec {
+                runtime_id: "test-acp".into(),
+                display_name: "Test ACP agent".into(),
+                binary: python.clone(),
+                args: vec![script.display().to_string(), received.display().to_string()],
+                note: String::new(),
+                install_hint: String::new(),
+            },
+            state.arbiter(),
+        );
+        let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+            "id": "acp", "name": "ACP agent", "runtime_id": "test-acp",
+            "binary": python, "model": "m1",
+        }))
+        .unwrap();
+        state.profiles.write().profiles = vec![profile];
+        let f = Self {
+            _home: home,
+            repo: tempfile::tempdir().unwrap(),
+            state,
+            agents: tokio::runtime::Runtime::new().unwrap(),
+            received,
+        };
+        *f.state.project_root.lock() = f.root();
+        let root = f.root();
+        git(&root, &["init", "-b", "main"]);
+        git(&root, &["config", "user.name", "Ada Owner"]);
+        git(&root, &["config", "user.email", "ada@localhost"]);
+        git(&root, &["config", "commit.gpgsign", "false"]);
+        commit(&root, "file", "first");
+        Some(f)
+    }
+
+    fn root(&self) -> PathBuf {
+        self.repo.path().canonicalize().unwrap()
+    }
+
+    fn role(&self, name: &str, tools: &[ToolKind], rules: &[&str]) -> RoleId {
+        let now = tervin_core::now();
+        let role = tervin_work::Role {
+            id: RoleId::new(),
+            project_root: project_key(&self.root()),
+            name: name.into(),
+            colour: "#3CC9A7".into(),
+            glyph: None,
+            default_mode: tervin_work::ExecutionMode::SingleAgent,
+            instructions: format!("You are the {name}."),
+            handoff_rules: rules.iter().map(|r| r.to_string()).collect(),
+            subagent_policy: String::new(),
+            tools: tools.iter().copied().collect(),
+            permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.state.work.save_role(&role).unwrap();
+        role.id
+    }
+
+    /// A Task a Coder was launched on, whose rule hands it to the Reviewer, and who committed.
+    fn made(&self) -> Launched {
+        self.role("Reviewer", &[ToolKind::Read, ToolKind::Shell], &[]);
+        let coder = self.role("Coder", &ToolKind::ALL, &["to Reviewer when tests pass"]);
+        let task = create_task(
+            &self.state.work,
+            &project_key(&self.root()),
+            &TaskDraft {
+                spec_id: None,
+                title: "Fix the parser".into(),
+                body: String::new(),
+                role_id: Some(coder.to_string()),
+                execution_mode: None,
+                isolation: None,
+            },
+        )
+        .unwrap()
+        .task;
+        let made = self
+            .launch(self.preview(&task, LaunchPurpose::Work).unwrap())
+            .unwrap();
+        commit(&worktree(&made.1), "parser", "fixed");
+        made
+    }
+
+    fn preview(&self, task: &Task, purpose: LaunchPurpose) -> Result<PreparedLaunch, CommandError> {
+        let draft = LaunchDraft {
+            task_id: task.id.to_string(),
+            purpose,
+            ..Default::default()
+        };
+        prepare_launch(&self.state, &self.root(), &draft)
+    }
+
+    fn handoff(&self, task: &Task) -> PreparedLaunch {
+        self.preview(task, LaunchPurpose::Handoff).unwrap()
+    }
+
+    /// Why the launch of a handoff is refused, which the preview says and the press repeats.
+    fn refused(&self, task: &Task) -> String {
+        let prepared = self.handoff(task);
+        let said = prepared.view.launch_unmet.clone().expect("not refused");
+        let before = self.stored(task);
+        assert_eq!(self.launch(prepared).unwrap_err().message, said);
+        assert_eq!(
+            self.stored(task),
+            before,
+            "a refused handoff moved the Task"
+        );
+        said
+    }
+
+    /// Register a session of the test's own as `thread`, working in `cwd`.
+    fn register(&self, thread: &ThreadId, session: Arc<dyn AgentSession>, cwd: PathBuf) {
+        let identity = self.state.agents.read().get("test-acp").unwrap().identity();
+        let runtime = ThreadRuntime {
+            session,
+            profile_id: "acp".into(),
+            runtime_id: "test-acp".into(),
+            identity,
+            placement: commands::ThreadPlacement::Shared {
+                path: cwd,
+                reason: "fixture".into(),
+            },
+            task_hold: None,
+        };
+        self.state.threads.write().insert(thread.clone(), runtime);
+    }
+
+    fn stored(&self, task: &Task) -> Task {
+        self.state.work.task(&task.id).unwrap().unwrap()
+    }
+
+    /// `launch_prepared` without its window: start the agent, register its Thread, and send a
+    /// handoff's prompt.
+    fn launch(&self, prepared: PreparedLaunch) -> Result<Launched, CommandError> {
+        let runtime = self.state.agents.read().get("test-acp").unwrap();
+        self.launch_with(prepared, |config| {
+            self.agents
+                .block_on(runtime.launch(config))
+                .map_err(launch_error)
+        })
+    }
+
+    fn launch_with(
+        &self,
+        prepared: PreparedLaunch,
+        start: impl FnOnce(
+            agent_runtime::runtime::LaunchConfig,
+        ) -> Result<agent_runtime::runtime::LaunchedSession, CommandError>,
+    ) -> Result<Launched, CommandError> {
+        let runtime = self.state.agents.read().get("test-acp").unwrap();
+        let id = prepared.thread_id.clone();
+        let handing = prepared.view.purpose_note.is_some();
+        let attempt = attempt_launch(
+            &self.state.work,
+            &self.state.store,
+            &self.state.git,
+            &prepared,
+            &runtime.launch_options(),
+            &launch_isolation(&self.state, &self.root()),
+            |config| {
+                assert_eq!(config.prompt.is_none(), handing);
+                start(config)
+            },
+        )?;
+        assert_eq!(attempt.problem, None);
+        let session: Arc<dyn AgentSession> = attempt.launched.session.into();
+        let mut thread = Thread::new(runtime.identity(), "/tmp", "Fix the parser");
+        thread.id = id.clone();
+        self.state.store.upsert_thread(&thread).unwrap();
+        self.record(
+            &id,
+            EventPayload::UserPrompted {
+                text: "Fix the parser, please.".into(),
+            },
+        );
+        self.register(&id, session, PathBuf::from("/tmp"));
+        let sent = attempt.handoff.map(|(packet, text)| {
+            self.agents
+                .block_on(commands::send_task_handoff(
+                    &self.state,
+                    &packet,
+                    text,
+                    &id,
+                    |receipt| {
+                        assert!(matches!(
+                            receipt.payload,
+                            EventPayload::HandoffReceived { .. }
+                        ))
+                    },
+                ))
+                .unwrap()
+        });
+        Ok((id, attempt.task, sent))
+    }
+
+    fn record(&self, thread: &ThreadId, payload: EventPayload) {
+        let event = TervinEvent::new(tervin_core::thread::AgentIdentity::tervin(), "row", payload)
+            .with_thread(thread.clone());
+        self.state.store.append_event(&event, None).unwrap();
+    }
+
+    fn stop(&self, thread: &ThreadId) {
+        let held = self.state.threads.write().remove(thread).unwrap();
+        self.agents
+            .block_on(held.session.shutdown_and_wait())
+            .unwrap();
+    }
+
+    /// The text of every prompt an agent here was sent, once there are `n`.
+    fn received(&self, n: usize) -> Vec<String> {
+        for _ in 0..400 {
+            let text = std::fs::read_to_string(&self.received).unwrap_or_default();
+            if text.ends_with('\n') && text.lines().count() >= n {
+                return text
+                    .lines()
+                    .map(|line| {
+                        let blocks: serde_json::Value = serde_json::from_str(line).unwrap();
+                        assert_eq!(blocks.as_array().unwrap().len(), 1, "{blocks}");
+                        blocks[0]["text"].as_str().unwrap().to_string()
+                    })
+                    .collect();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("{n} prompts never arrived");
+    }
+
+    fn intents(&self) -> Vec<serde_json::Value> {
+        let runs = self.state.store.recent_runs(50).unwrap();
+        runs.iter()
+            .map(|r| serde_json::from_str(&r.run.intent).unwrap_or_default())
+            .collect()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let held: Vec<_> = self.state.threads.write().drain().collect();
+        for (_, thread) in held {
+            let _ = self.agents.block_on(thread.session.shutdown());
+        }
+    }
+}
+
+fn git(at: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(at)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn commit(at: &Path, file: &str, text: &str) {
+    std::fs::write(at.join(file), text).unwrap();
+    git(at, &["add", file]);
+    git(at, &["commit", "-m", text]);
+}
+
+fn worktree(task: &Task) -> PathBuf {
+    PathBuf::from(task.worktree.as_deref().unwrap())
+}
+
+/// The port is the one line a launch fills in after the preview.
+fn but_the_port(prompt: &str) -> String {
+    let kept = prompt.lines().filter(|l| !l.starts_with("Port:"));
+    kept.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_handoff_starts_the_receiver_on_the_makers_commit_with_the_packet_the_person_read() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+
+    // The owner's decision (012 T039): a press never stops a live maker.
+    assert_eq!(
+        f.refused(&task),
+        "Coder's Thread is still running on this Task. Stop it or wait for it to end."
+    );
+    f.stop(&maker);
+
+    // The receiver starts from the maker's last commit, so work outside it is said, not lost.
+    std::fs::write(worktree(&task).join("notes"), "not committed").unwrap();
+    let said = f.refused(&task);
+    assert!(said.contains("uncommitted changes in 1 file"), "{said}");
+    commit(&worktree(&task), "notes", "committed");
+
+    let tip = git(&worktree(&task), &["rev-parse", "HEAD"]);
+    let prepared = f.handoff(&task);
+    let view = &prepared.view;
+    assert_eq!(view.launch_unmet, None);
+    assert_eq!(
+        view.branch,
+        format!("task/{}-reviewer", task.key.to_lowercase())
+    );
+    assert_eq!(view.base_sha, tip);
+    assert!(
+        view.prompt.contains("Fix the parser, please."),
+        "{}",
+        view.prompt
+    );
+    assert!(view.prompt.contains(maker.as_str()), "{}", view.prompt);
+    let shown = view.prompt.clone();
+    // Read again, as every change to the form does, the packet is the one already on screen,
+    // although its own text says when it was built and that was a second or more ago.
+    f.state.launches.remember(prepared);
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    let prepared = f.handoff(&task);
+    assert_eq!(prepared.view.prompt, shown);
+    // Unless the Thread's record says something else by then.
+    assert!(shown.contains("still working"), "{shown}");
+    f.record(
+        &maker,
+        EventPayload::ThreadCompleted {
+            result: None,
+            duration_ms: None,
+            cost: None,
+        },
+    );
+    let moved = f.handoff(&task).view.prompt;
+    assert!(!moved.contains("still working"), "{moved}");
+
+    let (receiver, handed, sent) = f.launch(prepared).unwrap();
+    assert!(sent.unwrap().handed_over);
+    let prompts = f.received(2);
+    assert_eq!(prompts.len(), 2, "the receiver was prompted more than once");
+    assert_eq!(but_the_port(&prompts[1]), but_the_port(&shown));
+
+    assert_eq!(handed.thread_id.as_ref(), Some(&receiver));
+    assert_eq!(handed.status, TaskStatus::InProgress);
+    assert_eq!(
+        handed.branch,
+        Some(format!("task/{}-reviewer", task.key.to_lowercase()))
+    );
+    assert_eq!(git(&worktree(&handed), &["rev-parse", "HEAD"]), tip);
+    let role = f
+        .state
+        .work
+        .role(&project_key(&f.root()), handed.role_id.as_ref().unwrap())
+        .unwrap();
+    assert_eq!(role.unwrap().name, "Reviewer");
+    assert!(
+        worktree(&task).is_dir(),
+        "the maker's worktree was taken away"
+    );
+
+    let sha = tervin_app::handoff_snapshots::sha256_hex(&prompts[1]);
+    // A Run outlives its Threads, so it holds no copy of the packet.
+    let said = f
+        .intents()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<String>();
+    assert!(said.contains("Fix the parser"), "{said}");
+    assert!(!said.contains("Worked on by"), "{said}");
+    let intents = f.intents();
+    let runs: Vec<_> = intents.iter().filter(|i| i["kind"] == "handoff").collect();
+    assert_eq!(runs.len(), 1, "{intents:?}");
+    assert_eq!(runs[0]["from_thread"], maker.as_str());
+    assert_eq!(runs[0]["to_thread"], receiver.as_str());
+    assert_eq!(runs[0]["bundle_sha256"], sha);
+    let launch = intents.iter().find(|i| i["purpose"] == "handoff").unwrap();
+    assert_eq!(launch["bundle_sha256"], sha);
+
+    let events = f.state.store.thread_events(&receiver, 50).unwrap();
+    let receipts = events
+        .iter()
+        .filter(|e| matches!(&e.payload, EventPayload::HandoffReceived { from_thread: Some(from), .. } if from == &maker));
+    assert_eq!(receipts.count(), 1);
+}
+
+#[test]
+fn a_handoff_whose_agent_never_started_leaves_the_task_with_its_maker() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let before = f.stored(&task);
+    let refused = f
+        .launch_with(f.handoff(&task), |_| {
+            Err(CommandError {
+                code: "launch".into(),
+                message: "the agent could not start".into(),
+            })
+        })
+        .unwrap_err();
+    assert!(
+        refused.message.contains("could not start"),
+        "{}",
+        refused.message
+    );
+    let after = f.stored(&task);
+    assert_eq!(after.thread_id, Some(maker));
+    assert_eq!(
+        (after.branch, after.worktree, after.port),
+        (before.branch, before.worktree, before.port)
+    );
+}
+
+#[test]
+fn a_handoff_built_from_a_forgotten_thread_is_not_launched() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (prepared, held) = (f.handoff(&task), f.handoff(&task));
+    let forgotten = f
+        .state
+        .handoff_snapshots
+        .forget_thread(&f.state.store, &maker)
+        .unwrap();
+    assert!(forgotten > 0);
+    let refused = f.launch(prepared).unwrap_err();
+    assert_eq!(refused.code, "stale_preview", "{}", refused.message);
+    assert_eq!(f.stored(&task).thread_id, Some(maker.clone()));
+    // A preview still held is dropped with the Thread its packet is of.
+    let submit = LaunchDraft {
+        task_id: task.id.to_string(),
+        purpose: LaunchPurpose::Handoff,
+        preview_id: Some(held.view.preview_id.clone()),
+        ..Default::default()
+    };
+    f.state.launches.remember(held);
+    f.state.launches.forget_packets(&f.state.store);
+    let gone = f.state.launches.take(&submit, &f.root()).err().unwrap();
+    assert!(gone.message.contains("expired"), "{}", gone.message);
+    // Nor is a new one previewed from a record that is gone.
+    assert!(f.preview(&task, LaunchPurpose::Handoff).is_err());
+}
+
+#[test]
+fn a_reviewers_handoff_carries_what_it_was_handed() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (reviewer, handed, _) = f.launch(f.handoff(&task)).unwrap();
+    f.stop(&reviewer);
+    // The Reviewer names no rule, so the person picks who is next; here, no Role.
+    let next = f.handoff(&handed);
+    assert_eq!(next.view.launch_unmet, None);
+    assert_eq!(
+        next.view.branch,
+        format!("task/{}-handoff", task.key.to_lowercase())
+    );
+    let (third, last, _) = f.launch(next).unwrap();
+    assert_eq!(last.thread_id, Some(third));
+    assert!(f.received(3)[2].contains(reviewer.as_str()));
+}
+
+#[test]
+fn work_outside_the_branchs_last_commit_is_said_wherever_it_is() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let at = worktree(&task);
+
+    // In a submodule, where a status of the checkout never looks.
+    let library = tempfile::tempdir().unwrap();
+    git(library.path(), &["init", "-b", "main"]);
+    git(library.path(), &["config", "user.name", "Ada Owner"]);
+    git(library.path(), &["config", "user.email", "ada@localhost"]);
+    commit(library.path(), "lib", "first");
+    let from = library.path().display().to_string();
+    let add = [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        &from,
+        "library",
+    ];
+    git(&at, &add);
+    git(&at, &["commit", "-m", "with a library"]);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+    std::fs::write(at.join("library/lib"), "edited").unwrap();
+    let said = f.refused(&task);
+    assert!(said.contains("uncommitted changes in 1 file"), "{said}");
+    git(&at.join("library"), &["checkout", "--", "lib"]);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+
+    // In a checkout a person moved: Git will not move one with a submodule, so its directory is
+    // renamed and Git told where it went.
+    std::fs::write(at.join("notes"), "not committed").unwrap();
+    let moved = f
+        .repo
+        .path()
+        .canonicalize()
+        .unwrap()
+        .with_extension("moved");
+    std::fs::rename(&at, &moved).unwrap();
+    git(&f.root(), &["worktree", "repair", moved.to_str().unwrap()]);
+    let said = f.refused(&task);
+    assert!(said.contains(moved.to_str().unwrap()), "{said}");
+
+    // Gone from disk, there is nothing to leave behind.
+    std::fs::remove_dir_all(&moved).unwrap();
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+}
+
+/// A session whose stream has closed: it takes no prompt, and its process may not have ended.
+struct Closed {
+    exited: bool,
+    asked: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl AgentSession for Closed {
+    async fn send_input(
+        &self,
+        _: String,
+        _: Vec<agent_runtime::runtime::Attachment>,
+    ) -> agent_runtime::runtime::Result<agent_runtime::runtime::Sent> {
+        unreachable!()
+    }
+    async fn interrupt(&self) -> agent_runtime::runtime::Result<()> {
+        Ok(())
+    }
+    async fn set_permission_mode(&self, _: &str) -> agent_runtime::runtime::Result<()> {
+        Ok(())
+    }
+    fn session_metadata(&self) -> agent_runtime::runtime::SessionMetadata {
+        agent_runtime::runtime::SessionMetadata::default()
+    }
+    fn permissions(&self) -> agent_runtime::runtime::PermissionState {
+        unreachable!()
+    }
+    fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+        Vec::new()
+    }
+    fn capabilities(&self) -> tervin_core::Capabilities {
+        tervin_core::Capabilities::unknown(tervin_core::Tier::Structured)
+    }
+    fn is_running(&self) -> bool {
+        false
+    }
+    async fn shutdown(&self) -> agent_runtime::runtime::Result<()> {
+        self.shutdown_and_wait().await
+    }
+    async fn shutdown_and_wait(&self) -> agent_runtime::runtime::Result<()> {
+        self.asked.store(true, std::sync::atomic::Ordering::SeqCst);
+        if self.exited {
+            return Ok(());
+        }
+        Err(agent_runtime::runtime::RuntimeError::Io(
+            std::io::Error::other("the process is still there"),
+        ))
+    }
+}
+
+#[test]
+fn a_task_leaves_its_maker_only_once_every_process_in_the_checkout_is_confirmed_gone() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let closed = |exited| {
+        Arc::new(Closed {
+            exited,
+            asked: Default::default(),
+        })
+    };
+    let confirm = |prepared: &PreparedLaunch| {
+        f.agents
+            .block_on(tervin_app::work::confirm_maker_ended(&f.state, prepared))
+    };
+    let elsewhere = closed(false);
+    f.register(&ThreadId::new(), elsewhere.clone(), f.root());
+
+    f.register(&maker, closed(false), worktree(&task));
+    let prepared = f.handoff(&task);
+    let refused = confirm(&prepared).unwrap_err();
+    assert!(
+        refused.message.contains("still there"),
+        "{}",
+        refused.message
+    );
+    assert!(f.state.threads.read().contains_key(&maker));
+    f.register(&maker, closed(true), worktree(&task));
+    confirm(&prepared).unwrap();
+    assert!(!f.state.threads.read().contains_key(&maker));
+    let asked = elsewhere.asked.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(!asked, "a Thread of other work was stopped");
+
+    // The maker's session, continued under another id in the same checkout.
+    let runtime = f.state.agents.read().get("test-acp").unwrap();
+    let config = agent_runtime::runtime::LaunchConfig::new(ThreadId::new(), "/tmp".to_string());
+    let live = f.agents.block_on(runtime.launch(config)).unwrap();
+    f.register(&ThreadId::new(), live.session.into(), worktree(&task));
+    let said = f.refused(&task);
+    assert_eq!(
+        said,
+        "Another Thread is running in Coder's worktree. Stop it or wait for it to end."
+    );
+}

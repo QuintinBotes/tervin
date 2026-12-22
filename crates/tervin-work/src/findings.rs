@@ -45,7 +45,7 @@ pub enum Side {
 }
 
 /// One finding, as the reviewer stated it, with the cuts Tervin made named.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewFinding {
     pub id: Option<String>,
     pub path: String,
@@ -59,7 +59,7 @@ pub struct ReviewFinding {
     pub failing_case: Option<String>,
     pub evidence: Option<String>,
     /// The fields cut to their cap, by name, so a cut text is never drawn as the whole of it.
-    pub cut: Vec<&'static str>,
+    pub cut: Vec<String>,
 }
 
 /// The reviewer as it names itself. The row is filed under the configured name, not this.
@@ -175,7 +175,7 @@ fn finding(item: &Value) -> Result<ReviewFinding, String> {
     let mut capped = |name: &'static str, value: Option<String>, max: usize| {
         value.map(|value| {
             if value.chars().count() > max {
-                cut.push(name);
+                cut.push(name.to_string());
                 value.chars().take(max).collect()
             } else {
                 value

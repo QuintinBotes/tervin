@@ -12,9 +12,11 @@
 //! legacy half is 2025-06-18, which this server spoke before. `specs/033-protocol-currency/
 //! research.md` R13 records the reading.
 //!
-//! Not here: no real MCP client was run against this. Claude Code and Codex speak the
-//! legacy handshake, and no modern client was installed on the machine these were
-//! written on, so the modern half is proven against the specification's own examples.
+//! No real MCP client has been run against this. Claude Code and Codex speak the legacy
+//! handshake, and the two tests at the end that start them are skipped without
+//! `TERVIN_LIVE_CLAUDE=1` or `TERVIN_LIVE_CODEX=1`. No modern client was installed on the
+//! machine these were written on, so the modern half is proven against the specification's
+//! own examples.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -468,15 +470,15 @@ fn a_proposal_over_real_stdio_is_not_in_the_notes_file_until_approved() {
     assert!(call("tervin_memory_list", json!({})).contains("One worker."));
 }
 
-#[test]
-fn a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text() {
-    let home = home();
-    let workspace = store(home.path());
+/// A project under `home` holding one file of `text`, indexed, with the notes switch on and
+/// the passages switch still off.
+fn indexed(home: &Path, text: &str) -> PathBuf {
+    let workspace = store(home);
     workspace.kv_set(SERVE_KEY, "on").unwrap();
-    let project = home.path().canonicalize().unwrap().join("proj");
+    let project = home.canonicalize().unwrap().join("proj");
     std::fs::create_dir(&project).unwrap();
-    std::fs::write(project.join("a.md"), "SECRET walrus\n").unwrap();
-    let db = data_dir(home.path()).join("knowledge.sqlite3");
+    std::fs::write(project.join("a.md"), text).unwrap();
+    let db = data_dir(home).join("knowledge.sqlite3");
     let indexing = tervin_app::knowledge::Indexing::default();
     tervin_app::knowledge::save_switch(
         &workspace,
@@ -494,6 +496,14 @@ fn a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text() {
         &project,
     )
     .unwrap();
+    project
+}
+
+#[test]
+fn a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text() {
+    let home = home();
+    let workspace = store(home.path());
+    let project = indexed(home.path(), "SECRET walrus\n");
     let search = || {
         let replies = converse_in(
             home.path(),
@@ -846,4 +856,195 @@ fn an_answer_refused_by_the_knowledge_switch_can_be_given_again_once_it_is_on() 
     let on = proposing.answer("One worker.", &state, "accept");
     assert_eq!(on["result"]["isError"], json!(false), "{on}");
     assert_eq!(proposing.notes().len(), 1);
+}
+
+// ------------------------------------------------------------------ real clients, gated
+
+/// How long one short model turn with one tool call may take, and still finite.
+const LIVE_TURN: std::time::Duration = std::time::Duration::from_secs(240);
+
+/// What the client is asked. It names the tool and the word to look for, and not the text the
+/// answer has to hold, so that text can reach the client only out of the index.
+const ASK: &str = "Call the tervin_knowledge_search tool once with the query \"walrus\", and use \
+                   no other tool. Then reply with the single word: done.";
+
+/// A client's stdout as JSON lines, with the client killed when its time is up.
+fn run_client(command: &mut Command) -> Vec<Value> {
+    use std::io::Read;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("could not start the client");
+    let mut stdout = child.stdout.take().unwrap();
+    let read = std::thread::spawn(move || {
+        let mut said = String::new();
+        let _ = stdout.read_to_string(&mut said);
+        said
+    });
+    let until = std::time::Instant::now() + LIVE_TURN;
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the client did not finish its turn within {LIVE_TURN:?}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let said = read.join().unwrap();
+    eprintln!("--- client ---\n{said}\n--- end ---");
+    said.lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+/// A home that serves passages of one indexed file, its project, and a word only that file
+/// holds.
+fn serving() -> (tempfile::TempDir, PathBuf, String) {
+    let home = home();
+    let word = format!("tusk{}", std::process::id());
+    let project = indexed(home.path(), &format!("The walrus answers to {word}.\n"));
+    store(home.path())
+        .kv_set(tervin_app::mcp_server::PASSAGES_KEY, "on")
+        .unwrap();
+    (home, project, word)
+}
+
+/// The first line a client prints for `--version`, for the record.
+fn version(binary: &str) -> String {
+    let out = Command::new(binary).arg("--version").output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// A real Claude Code reading `tervin mcp` out of a project's `.mcp.json` (spec 014 T022).
+///
+/// The server gets the throwaway home and the client keeps the person's, which is what signs
+/// it in. The file is named on the command line too, because `-p` cannot ask whether a
+/// project's servers are trusted. Not run when it was written: whoever runs it writes the
+/// `RECORD` line below this comment.
+///
+/// One turn: `TERVIN_LIVE_CLAUDE=1 cargo test -p tervin-app --test mcp_wire -- --nocapture
+/// a_real_claude_session_with_tervin_mcp_in_mcp_json_gets_passages`.
+#[test]
+fn a_real_claude_session_with_tervin_mcp_in_mcp_json_gets_passages() {
+    if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+        return;
+    }
+    let Some(claude) = tervin_core::binaries::which("claude") else {
+        eprintln!("skipped: claude is not on this PATH");
+        return;
+    };
+    let (home, project, word) = serving();
+    let config = project.join(".mcp.json");
+    let server = json!({
+        "command": env!("CARGO_BIN_EXE_tervin"),
+        "args": ["mcp"],
+        "env": {"HOME": home.path(), "XDG_DATA_HOME": home.path().join(".local/share")},
+    });
+    std::fs::write(
+        &config,
+        json!({"mcpServers": {"tervin": server}}).to_string(),
+    )
+    .unwrap();
+
+    const TOOL: &str = "mcp__tervin__tervin_knowledge_search";
+    let said = run_client(
+        Command::new(&claude)
+            .args(["-p", ASK, "--output-format", "stream-json", "--verbose"])
+            .args(["--model", "haiku", "--allowedTools", TOOL])
+            .args(["--setting-sources", "project", "--strict-mcp-config"])
+            .arg("--mcp-config")
+            .arg(&config)
+            .current_dir(&project),
+    );
+    let blocks: Vec<&Value> = said
+        .iter()
+        .filter_map(|line| line["message"]["content"].as_array())
+        .flatten()
+        .collect();
+    let asked: Vec<&Value> = blocks
+        .iter()
+        .filter(|b| b["type"] == "tool_use" && b["name"] == TOOL)
+        .map(|b| &b["id"])
+        .collect();
+    let answered = blocks.iter().any(|b| {
+        b["type"] == "tool_result"
+            && asked.contains(&&b["tool_use_id"])
+            && b["content"].to_string().contains(&word)
+    });
+    eprintln!(
+        "RECORD claude {:?} asked={} got_the_passage={answered}",
+        version(&claude),
+        asked.len()
+    );
+    assert!(!asked.is_empty(), "Claude Code never called the tool");
+    assert!(answered, "the passage never reached Claude Code");
+}
+
+/// The Codex half, through the project's own `.codex/config.toml` (spec 014 T022).
+///
+/// Codex reads a project's file only where the person has trusted the project, so the trust
+/// is given for this one invocation and nothing is written to theirs. Not run when it was
+/// written: whoever runs it writes the `RECORD` line below this comment.
+///
+/// One turn: `TERVIN_LIVE_CODEX=1 cargo test -p tervin-app --test mcp_wire -- --nocapture
+/// a_real_codex_session_with_tervin_mcp_in_config_toml_gets_passages`.
+#[test]
+fn a_real_codex_session_with_tervin_mcp_in_config_toml_gets_passages() {
+    if std::env::var("TERVIN_LIVE_CODEX").is_err() {
+        return;
+    }
+    let Some(codex) = tervin_core::binaries::which("codex") else {
+        eprintln!("skipped: codex is not on this PATH");
+        return;
+    };
+    let (home, project, word) = serving();
+    std::fs::create_dir(project.join(".codex")).unwrap();
+    // JSON strings are TOML basic strings, so a path with a quote in it stays one value.
+    let quoted = |path: &Path| json!(path).to_string();
+    std::fs::write(
+        project.join(".codex/config.toml"),
+        format!(
+            "[mcp_servers.tervin]\ncommand = {}\nargs = [\"mcp\"]\n\
+             default_tools_approval_mode = \"approve\"\n\
+             env = {{ HOME = {}, XDG_DATA_HOME = {} }}\n",
+            quoted(Path::new(env!("CARGO_BIN_EXE_tervin"))),
+            quoted(home.path()),
+            quoted(&home.path().join(".local/share")),
+        ),
+    )
+    .unwrap();
+
+    let said = run_client(
+        Command::new(&codex)
+            .args(["exec", "--json", "--skip-git-repo-check", "--ephemeral"])
+            .args(["--sandbox", "read-only", "--model", "gpt-6-luna"])
+            .arg("-c")
+            // A table and not a dotted key: `-c` splits its key on dots, quoted or not, and a
+            // temporary directory's name can hold one.
+            .arg(format!(
+                "projects={{{}={{trust_level=\"trusted\"}}}}",
+                quoted(&project)
+            ))
+            .arg(ASK)
+            .current_dir(&project),
+    );
+    let calls: Vec<&Value> = said
+        .iter()
+        .filter(|line| line["type"] == "item.completed")
+        .map(|line| &line["item"])
+        .filter(|item| item["type"] == "mcp_tool_call" && item["tool"] == "tervin_knowledge_search")
+        .collect();
+    let answered = calls
+        .iter()
+        .any(|call| call["result"].to_string().contains(&word));
+    eprintln!(
+        "RECORD codex {:?} asked={} got_the_passage={answered}",
+        version(&codex),
+        calls.len()
+    );
+    assert!(!calls.is_empty(), "Codex never called the tool");
+    assert!(answered, "the passage never reached Codex");
 }

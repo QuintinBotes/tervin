@@ -1110,8 +1110,9 @@ Each row cites the vendor page it was read from, on 2026-11-19 (`agent_runtime::
 `specs/038-agent-skills/research.md`). A host with no row, Muse and the generic agents among them,
 is said to be one Tervin has not confirmed, and no skill is claimed for it. Found in a directory a
 host reads is not loaded: the `skills` capability is Partial for that reason. A Thread's Skills
-line, read on a press, marks a skill Claude Code's own session report named as reported by the
-host, by name only, since the report names no folder.
+line, read on a press, marks a skill the host itself named as reported by the host, by name only:
+Claude Code in its session report, and Codex when asked for the skills it finds for the Thread's
+directory, plugin and bundled ones included. A skill turned off in Codex is not marked.
 
 **A Role names skills** (Settings → Advanced → Roles), from your own directories only. At launch
 each name is written into the prompt, as one `Skills:` line, only when one of your own skills of
@@ -1381,6 +1382,23 @@ prompt that merely looks like a packet, or repeats one, is not marked.
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
 
+### A Task handed from one Role to the next
+
+A Role can carry a rule, "to Reviewer when tests pass" or "to Reviewer". Once what it waits for is
+recorded, the Task's card on the Board says so: "Handoff ready: to Reviewer, because tests passed
+in Block … at 10:42". It is history and never a claim about the work now: the Thread's newest
+*finished* command exited 0 with tests passed and none failed, or the Thread's last turn
+ended and it was asked nothing since. A command still running is not recorded, so it withdraws nothing until it ends.
+
+Nothing hands a Task on by itself. **Launch handoff** opens the launch dialog with the receiving
+Role, a branch of its own cut from the last commit on the Task's branch, and the whole prompt: the
+Task, and the packet of the Thread that worked on it. The launch is refused while that Thread can
+still take a prompt, and while its worktree holds uncommitted changes, in a submodule or not, which the next
+agent would start without. It is also refused until every process that worked there has gone. After it, the Task belongs to the new Thread; the earlier worktree and branch stay.
+If the prompt does not reach the new agent, Tervin says so and the new Thread holds the Task. The
+launch's Run keeps the sha256 of the prompt and no copy of the packet, so forgetting the earlier
+Thread leaves none in the ledger.
+
 ### Work that has moved more than once
 
 One handoff is the easy case. The one that matters is the second: Claude Code hands to an
@@ -1489,7 +1507,9 @@ over a real ACP pipe, and nobody has watched it in a running window yet.
 A reviewer you name in `reviewers.toml` gets the change set only when you press Run on its sheet,
 which lists every file, the arguments and what else the program is handed. What it prints is read
 as findings, each the reviewer's claim and a candidate until you verify it; only a verified one is
-offered to the comment tray, and from there only Send or Send back sends it. This is **Partial**: it is tested
+offered to the comment tray, and from there only Send or Send back sends it. Findings are kept on the
+Task holding the change set until you drop them; where no Task holds it they last for the visit, and
+the run says so. This is **Partial**: it is tested
 with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
 been run in a running window yet.
 

@@ -114,6 +114,8 @@ interface Open {
   out: IMarker | null;
   /** The row after its last: the cursor's at `133;D`, or where the next command began without one. */
   end: IMarker | null;
+  /** Rows were already written below the cursor at `133;C`, so rows below it at `D` may not be its own. */
+  below: boolean;
 }
 
 interface Segment {
@@ -310,6 +312,22 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
 
   const cursorLine = () => term.buffer.active.baseY + term.buffer.active.cursorY;
 
+  /**
+   * Past the last row the clear would drop. That is the cursor's row, unless a program that
+   * redraws in place left the cursor above rows it wrote (`docker compose` does): xterm's
+   * `clear` keeps only the cursor's row, so those rows need a card too. With the cursor on the
+   * buffer's first row `clear` drops nothing.
+   */
+  const contentEnd = () => {
+    const buffer = term.buffer.active;
+    const line = cursorLine();
+    if (line === 0) return 0;
+    for (let y = buffer.baseY + term.rows - 1; y > line; y--) {
+      if (buffer.getLine(y)?.translateToString(true)) return y + 1;
+    }
+    return line;
+  };
+
   const publish = (next: readonly HistoryCard[]) => {
     const entry = byPane.get(paneId);
     if (!entry) return;
@@ -466,9 +484,10 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     const started = generation;
     reading = (async () => {
       for (;;) {
-        const to = cursorLine();
+        const at = cursorLine();
+        const to = contentEnd();
         const anchor = term.registerMarker(0);
-        const moved = () => anchor !== undefined && (anchor.isDisposed || anchor.line !== to);
+        const moved = () => anchor !== undefined && (anchor.isDisposed || anchor.line !== at);
         const segs = segments(to);
         const read = new Map<string, CardRow[]>();
         for (const s of segs) {
@@ -533,7 +552,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
         pendingPrompt ??= term.registerMarker(0) ?? null;
         return false;
       }
-      return release(line);
+      return release(contentEnd());
     },
     commandStart(ordinal) {
       if (suspended || term.buffer.active.type !== "normal") return;
@@ -541,13 +560,14 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       // A `C` with a command still open ends that one here, as the builder's `start_command`
       // does. A release leaves nothing open, so a prompt cannot sit between the two.
       for (const b of open) b.end ??= term.registerMarker(0) ?? null;
-      open.push({ ordinal, from: pendingPrompt, out, end: null });
+      open.push({ ordinal, from: pendingPrompt, out, end: null, below: contentEnd() > cursorLine() });
       pendingPrompt = null;
     },
     commandEnd() {
       // A last line with no newline leaves the cursor on its own row, which is the command's.
       const past = term.buffer.active.cursorX > 0 ? 1 : 0;
-      for (const b of open) b.end ??= term.registerMarker(past) ?? null;
+      const written = contentEnd() - cursorLine();
+      for (const b of open) b.end ??= term.registerMarker(b.below ? past : Math.max(past, written)) ?? null;
     },
     bind(ordinal, block) {
       const entry = byPane.get(paneId);

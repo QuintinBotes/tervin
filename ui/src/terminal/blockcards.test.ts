@@ -289,10 +289,6 @@ describe("opening a Block's card", () => {
       "block-card-accent",
     ]);
 
-    // The grid's width, in cells, published for the box to reach the right edge with. A
-    // decoration is one cell wide here; the card is the pane wide, and the only figure
-    // that survives a font-size change is a multiple of xterm's own measured cell.
-    expect(element.style.getPropertyValue("--block-card-cols")).toBe(String(term.cols));
     // Live while it runs, and only then. The bloom is drawn off this and off nothing
     // else, because a glow on an idle card is the one thing docs/DESIGN.md refuses
     // outright.
@@ -615,7 +611,7 @@ describe("when each of a Block's rows reached this window", () => {
       throw new Error(`${file} was not found from ${process.cwd()}`);
     };
     const pane = read("components/TerminalPane.tsx");
-    const css = read("design/tervin/app.css");
+    const css = read("design/tervin/cards.css");
 
     expect(pane).toContain('"14px 16px 16px calc(16px + 3px)"');
     for (const source of [pane, css, read("terminal/blockcards.ts")]) {
@@ -623,11 +619,11 @@ describe("when each of a Block's rows reached this window", () => {
       expect(source).not.toContain("--block-card-stamp");
     }
     const rule = (selector: string): string => {
-      const found = new RegExp(`\\n${selector.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css);
-      if (!found) throw new Error(`tervin/app.css has no rule for ${selector}`);
+      const found = new RegExp(`\\n  ${selector.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css);
+      if (!found) throw new Error(`tervin/cards.css has no rule for ${selector}`);
       return found[1]!.replace(/\/\*[\s\S]*?\*\//g, "");
     };
-    // The bar itself is hidden by `cards.css`; its three pixels stay, as the card box's
+    // The bar itself is hidden; its three pixels stay, as the card box's
     // leading edge, so the box starts where the bar did.
     expect(rule(".block-card-box")).toMatch(/\bleft: -3px;/);
     // And the figure is anchored to the grid's last column, not to a column of its own.

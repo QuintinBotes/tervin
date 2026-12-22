@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Terminal } from "@xterm/xterm";
 import type { BlockSummary } from "../lib/api";
 import { attachHistory, historyCards, listenForMarks, type HistoryCard, type PaneHistory } from "./history";
-import { command, numbered, prompt, session } from "./fixtures/osc133";
+import { command, numbered, OSC, prompt, session } from "./fixtures/osc133";
 import type { CardRow } from "./wellc";
 
 const SESSION = new Uint8Array(
@@ -301,6 +301,31 @@ describe("spec 049: every transition keeps the history true", () => {
     await write(term, session([{ cmd: "seq 100", out: numbered(100) }]));
     expect(cards()[0]?.trimmed).toBe(true);
     expect(lines(cards()[0]).at(-1)).toBe("100");
+  });
+
+  it("rows_a_command_left_below_the_cursor_are_on_its_card", async () => {
+    // `docker compose` ends like this: the rows are drawn, then the cursor goes back up.
+    const { term, cards } = pane();
+    await write(term, `${prompt()}up\r\n${OSC("C")}one\r\nTWO\r\n\x1b[2A${OSC("D;0")}${prompt()}`);
+    expect(cards()).toHaveLength(1);
+    expect(lines(cards()[0])).toEqual(["one", "TWO"]);
+
+    // The same past one slice, which reads the rows over several turns.
+    const big = pane(5_000);
+    await write(big.term, `${prompt()}up\r\n${OSC("C")}${numbered(900).join("\r\n")}\r\n\x1b[3A${OSC("D;0")}${prompt()}`);
+    expect(lines(big.cards()[0])).toEqual(numbered(900));
+  });
+
+  it("rows_that_were_below_the_cursor_before_a_command_are_not_called_its_output", async () => {
+    // The first command homes the cursor over its own rows, where `clear` drops nothing.
+    const { term, cards } = pane();
+    await write(term, `${prompt()}home\r\n${OSC("C")}one\r\ntwo\r\nthree\r\nfour\x1b[H${OSC("D;0")}${prompt()}`);
+    await write(term, `true\x1b[K\r\n${OSC("C")}${OSC("D;0")}${prompt()}`);
+    const [, second, rest] = cards();
+    expect(second?.ordinal).toBe(1);
+    expect(lines(second)).toEqual([]);
+    expect(rest?.source).toBe("unpaired");
+    expect(lines(rest)).toEqual(["one", "two", "three", "four"]);
   });
 
   it("a_restored_pane_draws_its_history_once", async () => {

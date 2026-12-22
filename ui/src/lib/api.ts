@@ -1507,6 +1507,8 @@ export interface PaneNestedEvent {
 
 export interface SpawnRequest {
   cwd?: string | null;
+  /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
+  fallback_cwd?: string | null;
   cols: number;
   rows: number;
   program?: string | null;
@@ -1530,6 +1532,8 @@ export interface SpawnResponse {
    * own. `pane://integration` is what settles the second.
    */
   integration_note: string | null;
+  /** The shell was started in `fallback_cwd`, because `cwd` was not there. */
+  fell_back?: boolean;
 }
 
 /**
@@ -7086,11 +7090,32 @@ export interface ReviewerRun {
   stderr_tail: string;
   /** Present only for a run that completed with exit 0 and was handed the whole input. */
   read: FindingsRead | null;
+  /** Its findings as the Task holding the change set keeps them, or why findings it read were not kept. */
+  kept: KeptFinding[];
+  not_kept: string | null;
+}
+/** A reviewer's finding kept on a Task, a candidate until the person judges it. */
+export interface KeptFinding {
+  id: string; task_id: string; run_id: string; reviewer: string; head: string | null; finding: ReviewFinding;
+  /** The hunk it is on in the diff that was sent; null where its line was in none, or the hunk was over 64 KiB. */
+  patch: string | null;
+  /** `markOf` the whole diff that was sent. */
+  diff_mark: string;
+  not_drawn: number;
+  state: "candidate" | "verified" | "dropped";
+  judged_by: string | null; judged_at: string | null; created_at: string;
 }
 export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
-export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string) =>
-  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
+export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string,
+  /** The Task the change set was drawn under, which keeps the findings if it still holds it; null keeps none. */
+  keepOn: { task_id: string; diff_mark: string } | null) =>
+  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input, keepOn });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
+/** The findings kept on the Task holding a checkout, less the dropped ones; null where no one Task holds it. */
+export const findingList = (worktree: string) =>
+  invoke<{ task_id: string; findings: KeptFinding[] } | null>("finding_list", { worktree });
+export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
+  invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
 
 // ---------------------------------------------------------- review-voice (spec 020)
 
@@ -7695,6 +7720,16 @@ export interface TaskCard {
   spec_slug?: string | null;
   /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */
   arena?: Arena | null;
+  /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
+  handoff?: HandoffReady | null;
+}
+
+/** A handoff a person may launch, and what was recorded that makes it due. */
+export interface HandoffReady {
+  to_role: string;
+  because:
+    | { kind: "tests_passed"; block_id: string; passed: number; at: string }
+    | { kind: "thread_completed"; at: string };
 }
 
 /** Mirrors `tervin_work::Arena`: the agents one Task was given to at once, and the one pick. */
@@ -8321,8 +8356,11 @@ export interface LaunchDraft {
   previewId?: string;
   /** The person turned on Proofmesh's row (#339). Off unless they did. */
   proofmesh?: boolean;
-  /** What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread. */
-  purpose?: "work" | "grill";
+  /**
+   * What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread; a
+   * handoff moves the Task from the Thread that holds it to a new one (spec 012 US4).
+   */
+  purpose?: "work" | "grill" | "handoff";
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */

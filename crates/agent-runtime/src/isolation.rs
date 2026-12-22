@@ -1400,6 +1400,9 @@ pub struct ContainerRecord {
     /// Last, because TOML writes a table after every plain value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientIdentity>,
+    /// Who held the Task before a handoff's launch, given it back when that launch is retired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed_from: Option<tervin_core::work::Holder>,
 }
 
 impl ContainerRecord {
@@ -1415,7 +1418,7 @@ impl ContainerRecord {
     }
 }
 
-/// The largest record read. The two paths are each at most `PATH_MAX` (1024 bytes) and
+/// The largest record read. The three paths are each at most `PATH_MAX` (1024 bytes) and
 /// at most 2 KiB as TOML, where a `"` or `\` is escaped to two bytes; the socket (at most
 /// 104, `sun_path`), the ids, the name, the daemon `ID`, the port, the outcome and the
 /// times stay under 1 KiB. 8 KiB holds that with room, and anything larger is not ours.
@@ -2774,6 +2777,7 @@ mod tests {
             error_code: None,
             cleaned_at: None,
             client: None,
+            handed_from: None,
         }
     }
 

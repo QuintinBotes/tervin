@@ -79,6 +79,7 @@ import {
   CommandItem,
   CommandList,
 } from "./ui/command";
+import { makeTaskFromPane } from "../lib/blocktask";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
@@ -691,11 +692,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // built, so the directory is the focused pane's as it is now.
     const freshPane = () => {
       const now = useWorkspace.getState();
+      const profile = defaultPaneFields(now);
       return {
         id: crypto.randomUUID(),
         title: "Shell",
-        ...defaultPaneFields(now),
+        ...profile,
         cwd: newPaneCwd(now),
+        fallbackCwd: profile.cwd ? undefined : now.environment?.project_root,
         threadId: null,
         exited: false,
         exitCode: null,
@@ -933,6 +936,15 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         label: t("palette.broadcast.add"),
         category: "Workspace",
         run: () => s.addToBroadcast(addable),
+      });
+    }
+    // Spec 012 US5. No hint naming the Block: which one was last is read at the press.
+    if (addable !== null) {
+      out.push({
+        id: "task.fromBlock",
+        label: t("palette.makeTask"),
+        category: "Workspace",
+        run: () => void makeTaskFromPane(addable),
       });
     }
     // Labelled for what it does next, like Broadcast above it, and it runs the store's

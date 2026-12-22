@@ -439,6 +439,7 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
                 <span className="text-xs text-muted-foreground">{f.state}</span>
                 {f.verify && <Button variant="outline" size="xs" onClick={f.verify}>Verify</Button>}
                 {f.propose && <Button variant="outline" size="xs" onClick={f.propose}>Comment with it</Button>}
+                <Button variant="ghost" size="xs" onClick={f.drop}>Drop</Button>
               </div>
             </div>
           ))}

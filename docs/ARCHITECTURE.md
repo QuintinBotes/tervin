@@ -316,8 +316,8 @@ anything else is one raw row with the reason, never a finding guessed out of it,
 finding anywhere in the output makes the whole output raw rather than drawing the ones before it.
 The reviewer's `severity` is its own word and is never mapped onto another scale, and `state`,
 `verified_by` and `at` are never read from a reviewer at all, because they are Tervin's record of
-what a person or a check did. Nothing stores a finding yet: the `findings` table spec 043 plans is
-a board schema step that has not been taken, so the module has no store and no command.
+what a person or a check did. The module has no store and no command: `store/findings.rs` keeps what
+it read, and `reviewers.rs` in `tervin-app` holds the commands.
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
@@ -436,9 +436,12 @@ runs only an entry whose argv equals what the file says, with the change set the
 its standard input, in the project or a Thread's checkout, with an empty environment but `HOME` and
 launchd's `PATH`. It keeps 1 MiB of output plus a one-byte probe and the last 4 KiB of errors, has no
 timeout, and reads findings through `tervin_work::findings` only from a run that exited 0 and was
-handed the whole input. Stop answers `true` only when it is what ended the run. Nothing is stored:
-runs and findings are the window's for the visit, and a finding is a candidate until the person
-verifies it. Tervin's own process opens no connection here; the reviewer may.
+handed the whole input. Stop answers `true` only when it is what ended the run. The
+findings are kept in the board's `findings` table on the one unfinished Task Review drew the change
+set under, where it still holds it as the reviewer starts,
+each a candidate until the person verifies or drops it; where no Task holds it they are the window's
+for the visit, and the answer says so. The run is not stored. `finding_list` and `finding_judge`
+reach only that Task's rows. Tervin's own process opens no connection here; the reviewer may.
 
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
@@ -712,7 +715,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -922,7 +925,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 20 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 21 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -3923,13 +3926,12 @@ reveal and the inspector toggle to the right end of the Terminal's tab band.
 
 **What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
 `ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a
-surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads only the folders
-and files `ui/src/design/redrawn.ts` lists, because a utility emitted for a word in a file that
-still writes an old class name would restyle that element. The two themes are
-`ui/src/design/theme.css`, the only redrawn file that writes a colour, and `applyTheme` in
-`store.ts` puts `dark` and `terminal-dark` on the root. `ui/src/design/tervin/app.css` styles the
-class names `App.tsx`, `TerminalPane.tsx` and `ui/src/terminal/` still write, in a cascade layer
-between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
+surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads the folders
+and files `ui/src/design/redrawn.ts` lists, which is all of `ui/src`: a class only an unread file
+uses is never emitted, and nothing says so. The two themes are `ui/src/design/theme.css`, the only
+file that writes a colour of the interface's, and `applyTheme` in `store.ts` puts `dark` and
+`terminal-dark` on the root. `ui/src/design/tervin/app.css` holds the page's element rules, in a
+cascade layer between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
 `docs/DESIGN.md` the tokens and the rules.
 
 **A surface is fetched when it is opened, and two are not.** The switch is

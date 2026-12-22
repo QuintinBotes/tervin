@@ -74,7 +74,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 ## Phase 7: Gates
 
 - [x] T025 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files. Done 2026-12-18 for the crates this spec touches (`agent-runtime`, `tervin-app`; the workspace is the coordinator's gate): fmt clean, clippy `-D warnings` clean, no NUL byte.
-- [ ] T026 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T004, `ipc.registered.test.ts` for T006 and T012, `nothing_leaves_this_machine.rs` and its `SECURITY.md` table for T006).
+- [x] T026 **RUN 2026-12-22 by the coordinating session on the merged tree `8fbcc72f` (merge `6ca1ec31`): cargo 5888 passed, 0 failed, 3 ignored; vitest 6828 passed; lint, typecheck, clippy and fmt clean; the NUL-byte sweep over the whole tree names only `ui/src/lib/markdown.test.ts`.** `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T004, `ipc.registered.test.ts` for T006 and T012, `nothing_leaves_this_machine.rs` and its `SECURITY.md` table for T006).
 - [ ] T027 Real window, after 048 phase 4, against a SCF server the owner runs: read the board, open a run by id, follow it, cut the network and watch the lost line and the resume. Write what was and was not seen.
 
 ---

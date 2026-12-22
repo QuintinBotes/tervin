@@ -1489,14 +1489,9 @@ function refreshAccent(card: Card): void {
 /**
  * Publish onto the element everything the stylesheet keys the card's paint off.
  *
- * Three things and none of them a colour: the status the bar and the border are drawn
- * from, whether the Block is live, and how many columns wide the grid is.
- *
- * **The column count is here because a decoration one cell wide has to draw a card the
- * width of the pane.** The element's own width is xterm's measured cell, so the box
- * reaches the right edge as `calc(100% * cols)` and stays relative to that measurement
- * through a font-size change, which a pixel figure written from here would not. Re-set on
- * every render, which is also the refresh a resize produces.
+ * Two things and neither a colour: the status the bar and the border are drawn from, and
+ * whether the Block is live. The width is the stylesheet's (`.block-card-accent-slot`), off the
+ * grid's own box.
  *
  * `data-live` rather than reading the status in the glow's own selector: a bloom is
  * permitted on something live and on nothing else, and the attribute is what says which
@@ -1505,7 +1500,6 @@ function refreshAccent(card: Card): void {
 function paintCardState(card: Card, element: HTMLElement): void {
   element.dataset.status = card.status;
   element.toggleAttribute("data-live", card.status === "running");
-  element.style.setProperty("--block-card-cols", String(card.term.cols));
 }
 
 /** Publish the Block's status onto the element the stylesheet keys its colours off. */

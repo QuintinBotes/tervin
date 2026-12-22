@@ -362,6 +362,17 @@ impl Reach {
     }
 }
 
+/// Which Thread holds a Task and the checkout it works in: what a handoff takes from it, and gives
+/// back when the next agent never started (spec 012 US4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holder {
+    pub thread: crate::ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

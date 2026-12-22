@@ -133,10 +133,11 @@ its own `tasks.md`:
   stream (T017, T022, T024 live); a hook that timed out under `onFailure: "block"` credited to
   Claude Code (T061, `UserPromptSubmit` only); `init.plugins` read (T042, T043); the hook list drawn
   from the fired set, with the count neutral (T019, T023).
-- [ ] 029, what is left: T021, T025, T026 wait on spec 001; T027 to T030 on owner questions Q1 and Q7;
-  T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
-  `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
-  follow-up spec's, which is not numbered yet.
+- [ ] 029, what is left at 2026-12-22: T027 to T030 on owner questions Q1 and Q7, and Q5 (what to
+  say about plugins), the owner's too. T021, T025, T026 and T059 are built. A `PermissionRequest`
+  veto (T018) has nothing left to gain since #201 and is the coordinator's to close; US3, US5, US6,
+  review-gate D7, the Ledger row (T044 to T046, owner question Q2) and T062 are the follow-up
+  spec's, which is not numbered yet.
 - [x] 001, wave 4 (`wave-4-001-factory`, 2026-11-19): the spec-kit reader,
   `block-engine/src/speckit.rs` (T004, T005, T008), handed text and scanned by
   `no_route_here_writes_or_runs_anything`, with a test that parses every `specs/NNN-*/` in this tree
@@ -199,8 +200,8 @@ its own `tasks.md`:
   and never ended and the lines a person types, **Ask of next** is proposed and the person's to
   rewrite, a blank one refused; a handoff that reached an agent is a Run (the ledger's ninth
   moment) naming both Threads and the sha256 of the bytes sent, whose trace draws a `handoff` row.
-  The packet, its receipt and that Run are 028's; proposing or launching a handoff from a Spec is
-  still 012's (D21). `handoff.sent` and the packet digest stay superseded by the receipt.
+  The packet, its receipt and that Run are 028's; a Task's card proposes a handoff and a person
+  launches it (012 T025 to T029, 2026-12-22). `handoff.sent` and the packet digest stay superseded by the receipt.
 - [ ] 006, after three review rounds (`wave-4-006-rules-editing`, 2026-11-19), all NO-GO. Shipped:
   `ApprovalOutcome::AddRule` deleted (round 3 held it), the classifier's allow reason no longer
   calling a Moderate line "low risk", and the ctl refusal no longer recommending an allow rule. **No
@@ -623,9 +624,9 @@ items are at the end of the note.
 
 ## Phase 6: the coordinator and dispatch (spec 7, 9)
 
-- [-] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. moved to spec 012 T009, T010, T013 and T014 (BLOCKED: spec 048's redraws of the Specs view, the launch modal and the Roles editor; the redesign session), T017 to T022 and T024 (DEFERRED: plan.md D1 and D17 to D20, the approvals and IPC reviews' three-round cap; T024 also BLOCKED on spec 003 T012), T023 (BLOCKED: spec 027 T036 and T038, the 027 session), T025, T026 and T029 (DEFERRED: D21 at the cap), T027 and T028 (BLOCKED: spec 028 T033, the 028 session), T036 (DEFERRED: D11, fan-out) and T044 (BLOCKED: spec 048 phase 4). Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Not built: proposing or launching a handoff (D21, 028), enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
-- [-] Board automation rules with loop guard. moved to spec 012 T050 (DEFERRED: numbering the board schema step is a SQLite schema change, which needs a plan and an adversarial review, and the number goes to whichever board step of specs 001, 032 and 002 merges first; the coordinating session unblocks it) and T044 (BLOCKED: spec 048 phase 4). Built by spec 012 (T031 to T033): the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules over `board_rule_list` and `board_rule_save`, tested against real board files. Still open: the table has no numbered schema step, so a board file an earlier build stamped 5 (the owner's existing one) reads as having no rules and refuses a save until the step is numbered; not observed in a real window (012 T044).
-- [-] Dispatch sources: failing test, trigger, selection, issue. moved to spec 012 T030 for a failing test, a trigger and a selection (BLOCKED: spec 001 US6, the New task sheet; the 001 session) and spec 013 T033 for an issue, built 2026-12-22 as Launchpad's Make a Task.
+- [-] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. moved to spec 012 T009, T010, T013 and T014 (BLOCKED: spec 048's redraws of the Specs view, the launch modal and the Roles editor; the redesign session), T017 to T022 and T024 (DEFERRED: plan.md D1 and D17 to D20, the approvals and IPC reviews' three-round cap; T024 also BLOCKED on spec 003 T012), T023 (BLOCKED: spec 027 T036 and T038, the 027 session), T025, T026 and T029 (DEFERRED: D21 at the cap), T027 and T028 (BLOCKED: spec 028 T033, the 028 session), T036 (DEFERRED: D11, fan-out) and T044 (BLOCKED: spec 048 phase 4). Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Built 2026-12-22: a handoff proposed on the card and launched by a person (T025 to T029). Not built: enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
+- [x] Board automation rules with loop guard. done, spec 012 T031 to T033 and T050: the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules. A board file from before the table gains it when it is opened (`a_board_file_stamped_5_before_board_rules_gains_them_when_it_is_opened`). Not observed in a real window (012 T044).
+- [x] Dispatch sources: failing test, trigger, issue. done 2026-12-22: a pane's last Block and a trigger notice each open the New task sheet filled in (spec 012 T030, `ui/src/lib/blocktask.ts`), and an issue does from Launchpad (spec 013 T033). A text selection was left out by the owner's answer (012 T041). Not observed in a real window.
 - [x] Port isolation with `PORT` and `TERVIN_PORT`. done 2026-09-16 and 2026-09-18, in phase 3, before the factory plan's specs (`29bc9da7`, and the launch in `f4634e86`); reconciled 2026-11-19: `crates/tervin-app/src/ports.rs` records a Task's number from 49152 to 65535 in the board, `LaunchConfig::with_port` in `crates/agent-runtime/src/runtime.rs` sets both names over the profile's, and `work.rs`'s launch passes it (`allocate_for_launch`). Held by `an_allocated_port_overrides_both_profile_names_in_the_child` (a real child process) and `crates/tervin-app/tests/task_launch.rs`. Tervin opens no socket and does not check whether anything else holds the number, which `ports.rs` says.
 - [x] Shared-resource warnings. done 2026-11-19, spec 012 T034 and T035 (`ui/src/surfaces/board/useBoard.ts`'s `sharedOn`): the card's port on its own line, and a box saying which files another live Task's Thread also recorded changing, which port another Task is also recorded on, and which port another live Task's Block mentioned listening on, never "in use". The other Thread is named by its runtime until spec 005 T008 gives it a Role. Tested in jsdom against stubbed `review_attribution` and `blocks_query`; not observed in a real window (012 T044).
 
@@ -917,3 +918,21 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       and `--version` were read, to check the argv form), and anything in the window. open.
 - [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
       shadowed profile row that never takes effect. done, 2026-11-19.
+
+## Specs 010 and 048: what is not built, and what nobody has seen (2026-12-22)
+
+- [ ] 010: the Graph surface and its preview under a screen reader. Nobody has listened. open.
+- [ ] 010: frame time on a real fleet. `tests/e2e/fleet-scale.e2e.ts` draws a synthetic one, fifty finished
+      Threads and their tool calls, and has not been run (T050 needs an idle machine). open.
+- [ ] 010: a graph with handoff edges at scale. The synthetic fleet has none. open.
+- [ ] 048: a running command is drawn in the grid and becomes a card when it ends (049 Q6). open.
+- [ ] 048: an agent started outside Tervin has no row of its own on Agents. open.
+- [ ] 048: an MCP server that failed is said in Settings and not in the problem row. open.
+- [ ] 048: a pane whose directory is outside the project says no branch; the pane header's tooltip says why.
+      Decided, not a gap to fill without a host change.
+- [ ] 048: the window is created on the dark ground (`tauri.conf.json`), so a light theme may flash dark at
+      launch. Nobody has looked. open.
+- [ ] 048: the redrawn menu-bar mark has not been seen in a real menu bar. open.
+- [ ] 048: the dialogs and strips of T102 have been rendered in the `pnpm screens` harness only: the close
+      question and the lost-supervisor strip. The paste, open-path, scrollback, alternate-screen and
+      clipboard ones have been rendered nowhere. open.

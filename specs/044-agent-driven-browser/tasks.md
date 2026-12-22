@@ -88,8 +88,8 @@ agent; spec 034 FR-005 for driving to leave `Partial`.
 
 ## Phase 9: Gates
 
-- [ ] T026 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
-- [ ] T027 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T005 and T008, `ipc.registered.test.ts` for T008, the man and completion tests for T013).
+- [x] T026 **RUN 2026-12-22 by the coordinating session on the merged tree `8fbcc72f` (merge `6ca1ec31`): cargo 5888 passed, 0 failed, 3 ignored; vitest 6828 passed; lint, typecheck, clippy and fmt clean; the NUL-byte sweep over the whole tree names only `ui/src/lib/markdown.test.ts`.** `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+- [x] T027 **RUN 2026-12-22 by the coordinating session on the merged tree `8fbcc72f` (merge `6ca1ec31`): cargo 5888 passed, 0 failed, 3 ignored; vitest 6828 passed; lint, typecheck, clippy and fmt clean; the NUL-byte sweep over the whole tree names only `ui/src/lib/markdown.test.ts`.** `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T005 and T008, `ipc.registered.test.ts` for T008, the man and completion tests for T013).
 - [ ] T028 Real window, after 048 phase 4 and spec 040: open a preview on a dev server, grant it to Claude Code running in a pane, watch it click, wait and read the console; deny a click by rule and see it not land; try a password field; press Stop in the preview and in the main window. Write what was and was not seen; only this moves FR-013's row.
 
 ---

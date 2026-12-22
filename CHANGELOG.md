@@ -12,6 +12,19 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Make a Task from a command that failed
+
+- The command palette's **Make a Task from this pane's last Block**, and **Make a Task** on a
+  trigger's notice, open the New task sheet filled in: the command, its exit code, what its tests
+  counted and the errors it printed. Nothing is saved until you add it, and nothing is launched.
+
+### Hand a Task to the next Role from its card
+
+- When a Role has a handoff rule, such as "to Reviewer when tests pass", its Task's card says when
+  the handoff is due and why. **Launch handoff** shows the whole prompt first, then starts the next
+  agent on its own branch, cut from the last commit. Nothing hands a Task on by itself.
+- It is refused while the earlier agent can still take a prompt, or has uncommitted changes.
+
 ### Routines launch ready Tasks at a time you chose
 
 - **Settings, Advanced, Routines**: a name, a time, some days and an agent. While one is on and

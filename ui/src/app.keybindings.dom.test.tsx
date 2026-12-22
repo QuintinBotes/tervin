@@ -954,6 +954,8 @@ describe("the bar that names the bindings in force", () => {
     // the shadowed binding at the front of the global table, where the bar's own
     // truncation cannot be what hid it.
     withBindings({ "pane.new": "mod+a" });
+    // Wide enough beside the sidebar for the split's row, which is past the pane's own.
+    setWindowWidth(1900);
     withHintBar();
     const { container } = await mountApp();
     focusPane(container);
@@ -996,6 +998,22 @@ describe("the bar that names the bindings in force", () => {
     // rather than on the bar having drawn nothing at all.
     expect(named).not.toContain("search.next");
     expect(named).toContain("search.open");
+  });
+
+  it("the_bar_counts_the_room_beside_the_sidebar_and_never_clips_its_own_hide", async () => {
+    setWindowWidth(1400);
+    withHintBar();
+    const { container } = await mountApp();
+    act(() => useWorkspace.setState({ railExpanded: true }));
+    const beside = keyHints(container).length;
+    act(() => useWorkspace.setState({ railExpanded: false }));
+    expect(beside).toBeLessThan(keyHints(container).length);
+
+    // The hints are the part that clips, so a set wider than the estimate cannot take the
+    // way out of the bar with it.
+    const clipped = container.querySelector('[data-testid^="key-hint-"]')!.parentElement!;
+    expect(clipped.className).toContain("overflow-hidden");
+    expect(clipped.contains(container.querySelector('[data-testid="key-hints-hide"]'))).toBe(false);
   });
 
   it("hiding_the_bar_is_a_setting_rather_than_a_session", async () => {

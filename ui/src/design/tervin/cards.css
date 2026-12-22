@@ -1,18 +1,37 @@
 /*
- * The command cards, restyled to the design (spec 048 phase 3, Option A).
+ * The command cards, drawn to the design (spec 048 phase 3, Option A).
  *
- * The cards are still xterm decorations, so they are drawn by the class names
- * `terminal/blockcards.ts` and `terminal/BlockHeader.tsx` write rather than by utilities:
- * Tailwind reads only the redrawn folders. In `components`, which outranks the `app` layer
- * (`tervin/app.css`), so these rules win over it. There is no accent bar or state pill: the state is a glyph and a word, and the border is neutral.
+ * The cards are xterm decorations, so they are drawn by the class names
+ * `terminal/blockcards.ts` and `terminal/BlockHeader.tsx` write rather than by utilities. There
+ * is no accent bar or state pill: the state is a glyph and a word, and the border is neutral.
  */
 @layer components {
+  /* `.xterm-screen` is the containing block, so this is the grid's own width. xterm writes a
+     width rounded to a whole pixel per registration: right for one cell, up to half a pixel
+     for each column out when a card is drawn from it, and stale after a resize. */
+  .block-card-header-slot,
+  .block-card-accent-slot {
+    pointer-events: none;
+    width: 100% !important;
+  }
+
+  /* Into the pane's own padding on both sides, as the box below it. */
   .block-card-header {
-    --block-card-edge: var(--terminal-border);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 100%;
+    margin-left: -3px;
+    width: calc(100% + 3px + 16px);
+    padding: 0 12px;
+    overflow: hidden;
     background: var(--terminal-card);
     border: 1px solid var(--terminal-border);
     border-radius: 8px 8px 0 0;
+    font-family: var(--pane-font, monospace);
     font-size: 12px;
+    font-variant-ligatures: var(--mono-ligatures, none);
+    white-space: nowrap;
     color: var(--terminal-foreground);
   }
 
@@ -29,35 +48,48 @@
     color: var(--terminal-muted);
   }
 
+  .block-card-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  .block-card-role {
+    flex: none;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
   .block-card-command {
-    font-size: 12px;
-    color: var(--terminal-foreground);
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .block-card-note,
   .block-card-duration {
-    font-size: 12px;
+    flex: none;
     color: var(--terminal-muted);
   }
 
   .block-card-state {
+    display: inline-flex;
+    align-items: center;
+    align-self: stretch;
     flex: none;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    font-size: 12px;
-    font-weight: 400;
-    text-transform: none;
-    letter-spacing: normal;
+    gap: 5px;
+    line-height: 1;
     color: var(--terminal-muted);
   }
 
-  .xterm .block-card-header .block-card-state {
-    font-weight: 400;
-  }
-
   .block-card-box {
-    border-color: var(--terminal-border);
+    position: absolute;
+    top: 3px;
+    bottom: -2px;
+    left: -3px;
+    width: calc(100% + 3px + 16px);
+    border: 1px solid var(--terminal-border);
     border-radius: 8px;
   }
 
@@ -68,6 +100,34 @@
   .block-card-accent-slot[data-live] .block-card-box {
     border-color: var(--live-border);
     box-shadow: var(--live-glow);
+  }
+
+  .block-card-time {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    z-index: 1;
+    padding-left: 10px;
+    display: flex;
+    align-items: center;
+    font-family: var(--pane-font, monospace);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--terminal-muted);
+    opacity: 0;
+  }
+
+  .block-card-time:hover {
+    opacity: 1;
+  }
+
+  .block-card-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -3px;
   }
 }
 
@@ -97,6 +157,7 @@
     overflow-anchor: none;
     scrollbar-width: none;
     line-height: 1.55;
+    font-variant-ligatures: var(--mono-ligatures, none);
     color: var(--terminal-foreground);
   }
 

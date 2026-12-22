@@ -1143,7 +1143,7 @@ control drawn over a live terminal row could take a click without eating the dra
 and the answer was yes. The card has no control at all now, so the question has no subject
 and the stronger property holds by construction: `pointer-events: none` on the header slot
 with nothing turning it back on. That was asserted over the old stylesheet as text rather
-than in a window; the rule is `.block-card-header-slot` in `ui/src/design/tervin/app.css`
+than in a window; the rule is `.block-card-header-slot` in `ui/src/design/tervin/cards.css`
 now, and **no e2e run has been taken
 against the header since the control went.**
 

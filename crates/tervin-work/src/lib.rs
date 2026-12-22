@@ -61,12 +61,12 @@ pub mod traceability;
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
     mint_id, note_text, Arena, ArenaLane, Criterion, CycleTimes, DeadlineKind, Decision,
-    DecisionSource, Delivery, GateAnswer, GateRequest, GateResult, GateWaits, Integration,
-    IntegrationTest, LaneOutcome, LineComment, MemoryNote, MergeState, MoveActor, NoteAuthor,
-    NoteDecision, NoteState, ProjectGate, PullRequestState, QueuedMerge, Role, RouteRating,
-    RouteRecord, RouteSource, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest,
-    TaskTransition, VerdictCounts, VerdictEntry, VerdictList, VerdictRecord, MAX_NOTE_BYTES,
-    MOST_PROPOSED, VERDICT_LIST_CAP,
+    DecisionSource, Delivery, FindingState, GateAnswer, GateRequest, GateResult, GateWaits,
+    Integration, IntegrationTest, KeptFinding, LaneOutcome, LineComment, MemoryNote, MergeState,
+    MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, PullRequestState, QueuedMerge,
+    Role, RouteRating, RouteRecord, RouteSource, Spec, SpecQuestion, Task, TaskGate, TaskIssue,
+    TaskPullRequest, TaskTransition, VerdictCounts, VerdictEntry, VerdictList, VerdictRecord,
+    MAX_NOTE_BYTES, MOST_PROPOSED, VERDICT_LIST_CAP,
 };
 pub use routines::{
     Day, FireOutcome, FireTaskOutcome, Routine, RoutineDraft, RoutineFire, RoutineFireTask,

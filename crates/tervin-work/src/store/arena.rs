@@ -220,7 +220,7 @@ impl Store {
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        check_launch(&tx, expected, criteria, approved_hash, role)?;
+        check_launch(&tx, expected, criteria, approved_hash, None, role)?;
         // `check_launch` compared the row with `expected`, so these are the stored columns.
         if expected.branch.is_some()
             || expected.worktree.is_some()
