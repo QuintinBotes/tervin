@@ -10,6 +10,7 @@ import { BlameRows, GitPage, GraphRows } from "../../design/tervin/ReviewHistory
 import { CheckpointRows, RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
 import { useWorkspace } from "../../lib/store";
 import { useBlame, useGraph } from "./useGitHistory";
+import { t } from "../../lib/strings";
 import { useCheckpoints, useRebase, useStashes } from "./useRewrite";
 
 function View({ title, onRefresh, children }: { title: string; onRefresh: () => void; children: ReactNode }) {

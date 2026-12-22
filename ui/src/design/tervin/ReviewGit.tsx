@@ -17,7 +17,7 @@ import type { useReach } from "@/surfaces/review/useReach";
 import type { Press } from "@/surfaces/review/usePresses";
 
 /** A titled band above the change sets, scrolling inside itself so it never hides them. */
-function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+export function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
   return (
     <section
       aria-label={title}
@@ -30,7 +30,7 @@ function Section({ title, className, children }: { title: string; className?: st
   );
 }
 
-function Problem({ children }: { children: ReactNode }) {
+export function Problem({ children }: { children: ReactNode }) {
   return <p role="alert" className="m-0 text-destructive">{children}</p>;
 }
 

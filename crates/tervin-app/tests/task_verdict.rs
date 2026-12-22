@@ -1641,6 +1641,7 @@ fn a_gate_review_names_the_runtime_last_recorded_and_the_current_role() {
         &names,
     );
     let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
+    assert!(row.gate_observed, "its one Run was seen and not gated");
     assert_eq!(row.runtime_name.as_deref(), Some("Codex"));
     assert_eq!(row.runtime_source, Some(work::RuntimeSource::Run));
     assert_eq!(row.role_name, None, "no Role is held, and none is guessed");

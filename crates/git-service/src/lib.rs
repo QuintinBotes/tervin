@@ -1444,6 +1444,33 @@ impl GitService {
         })
     }
 
+    /// Whether the first commit `root`'s branch took after `onto` holds exactly the content of
+    /// `tip`: what a squash of a branch rebased onto `onto` leaves, and nothing else that was
+    /// committed there would.
+    pub fn squash_landed(&self, root: &Path, onto: &str, tip: &str) -> Result<bool> {
+        let range = format!("{onto}..HEAD");
+        let since = self.run(
+            root,
+            &[
+                "rev-list",
+                "--first-parent",
+                "--reverse",
+                "--end-of-options",
+                &range,
+                "--",
+            ],
+        )?;
+        let Some(first) = since.lines().next() else {
+            return Ok(false);
+        };
+        Ok(self
+            .resolve_commit(root, &format!("{first}^"))
+            .ok()
+            .as_deref()
+            == Some(onto)
+            && self.resolve_tree(root, first)? == self.resolve_tree(root, tip)?)
+    }
+
     /// Remove a worktree and delete its directory.
     ///
     /// `force` is a parameter and is never defaulted true. Without it git refuses
@@ -3669,6 +3696,34 @@ mod tests {
             !body.contains("://") && !body.to_lowercase().contains("trace"),
             "no resolving trace verb exists: {body:?}"
         );
+    }
+
+    #[test]
+    fn a_squash_is_recognised_as_landed_and_another_commit_there_is_not() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let onto = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["checkout", "feature"]);
+        repo.git(&["rebase", &onto]);
+        let tip = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["checkout", "-B", "target", &onto]);
+        let landed = || svc().squash_landed(repo.path(), &onto, &tip).unwrap();
+        assert!(!landed(), "nothing was committed");
+
+        std::fs::write(repo.path().join("unrelated"), "x\n").unwrap();
+        repo.git(&["add", "unrelated"]);
+        repo.git(&["commit", "-m", "someone else's"]);
+        assert!(!landed(), "another commit is there");
+
+        repo.git(&["reset", "--hard", &onto]);
+        svc()
+            .merge_squash(repo.path(), &tip, &squash_message())
+            .unwrap();
+        assert!(landed());
+        repo.git(&["commit", "--allow-empty", "-m", "and more after it"]);
+        assert!(landed(), "work after it does not hide it");
     }
 
     #[test]

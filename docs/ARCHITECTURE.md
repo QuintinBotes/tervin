@@ -665,7 +665,7 @@ host name, user and port each time. They are read by `Store::remote_run` and wri
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
-`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -872,7 +872,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 18 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 20 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1503,6 +1503,30 @@ and can stop it, or closes the arena before the next lane starts. Any verdict st
 window holds first, and refuses when a stop cannot be confirmed.
 
 `crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+
+### An approval waits as a row, and is not a verdict until it lands
+
+`tervin-app/src/work/merge_queue.rs` merges approved Tasks one at a time (spec 013 US2). Approve and
+merge squashes at once where nothing is ahead of the Task and its branch already holds the target's
+newest commit. Any other approval is a row of `merge_queue`, with the commit and the target branch
+it was given for. **No verdict is recorded and the Pr gate stays open until the squash lands**, so
+nothing that moves a card can finish a queued Task, and a Send back or a Reject takes the row out in
+that verdict's own transaction.
+
+A step takes the first row, rebases its branch onto the target in the Task's own worktree, runs the
+project's checks there (`gates.rs`, under Rules as any run of them), and squashes only if the target
+is still at the commit the checks passed on and the row is still that step's. The checks run without
+`AppState::verdicts`, so a person can answer meanwhile. One file lock per repository, let go by the
+system when a process ends, keeps two steps, or a step and an Approve, from merging at once.
+
+A step writes the tip and the target's commit before it squashes. A process that ended between git's
+commit and the board's leaves a row the next step reads against git (`GitService::squash_landed`):
+where the target's next commit holds that tip's exact tree, the approval is recorded and nothing is
+squashed twice. A conflict is left in the worktree for Review's Conflicts section, and what a person
+makes of it is what Merge next merges. An approval of a stopped, up to date branch merges it without
+the checks: that is a person's own answer, and Review says so beside it.
+
+`crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
 ### A Task's port is a recorded number, and archive keeps it
 

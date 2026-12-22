@@ -119,3 +119,9 @@ version = 18
 file = "v18.sqlite3"
 commit = "feat-arena-031"
 reason = "v17.sqlite3 opened by feat-arena-031's own Store (the first tree stamping 18: the arena step), then one open arena of two lanes on the first Task written by SQL, because Store::reserve_arena needs an approved Spec and the fixture's is not; checkpointed, WAL as v17."
+
+[[fixture]]
+version = 20
+file = "v20.sqlite3"
+commit = "feat-review-013b"
+reason = "v18.sqlite3 opened by feat-review-013b's own Store (the first tree stamping 20: the merge_queue step; 19 was another branch's), then the first Task's approval written stopped by SQL, because Store::queue_merge needs a Task in Review and the fixture's is not; checkpointed, WAL as v18."

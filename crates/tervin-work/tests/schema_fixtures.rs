@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tervin_core::{GateKind, RoleId, SpecId, TaskId, Verdict};
 use tervin_work::{
-    DecisionSource, GateAnswer, GateResult, MoveActor, NoteState, PermissionLevel, ProjectGate,
-    PullRequestState, Store, TaskFilter, TaskIssue, TaskPullRequest, TaskStatus, TokenUse,
+    DecisionSource, GateAnswer, GateResult, MergeState, MoveActor, NoteState, PermissionLevel,
+    ProjectGate, PullRequestState, Store, TaskFilter, TaskIssue, TaskPullRequest, TaskStatus,
+    TokenUse,
 };
 
 const FIXTURES: &[(i64, &str)] = &[
@@ -29,6 +30,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (16, "v16.sqlite3"),
     (17, "v17.sqlite3"),
     (18, "v18.sqlite3"),
+    (20, "v20.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -329,6 +331,20 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
                 .collect::<Vec<_>>(),
             if version >= 18 {
                 vec![("a", Some(49200)), ("b", Some(49201))]
+            } else {
+                vec![]
+            },
+            "{name}"
+        );
+        // Step 20 adds the merge queue empty; v20 holds the first Task's approval, stopped.
+        let queue = store.merge_queue(PROJECT).unwrap();
+        assert_eq!(
+            queue
+                .iter()
+                .map(|row| (row.task_id.as_str(), row.state, row.target.as_str()))
+                .collect::<Vec<_>>(),
+            if version >= 20 {
+                vec![(first.as_str(), MergeState::Stopped, "main")]
             } else {
                 vec![]
             },

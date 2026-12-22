@@ -111,6 +111,19 @@ pub fn run(host: &Host, id: &TaskId) -> Result<(), String> {
     ended
 }
 
+/// [`run`] on the work as it is now, and why it does not pass: a run already going here began
+/// on what was there before, so it is let end first.
+pub(crate) fn pass_now(host: &Host, task: &Task) -> Result<(), String> {
+    while is_running(&task.id) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    run(host, &task.id)?;
+    match first_unpassed(&host.board, task).map_err(|e| e.to_string())? {
+        None => Ok(()),
+        Some((_, what)) => Err(what),
+    }
+}
+
 /// Gives a Task's checks back if the run panics.
 struct Claim<'a>(&'a TaskId);
 
@@ -131,16 +144,26 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
             );
         }
     };
+    let host = host(state, {
+        let emit = emit.clone();
+        move || emit(None)
+    });
+    std::thread::spawn(move || {
+        if let Err(problem) = run(&host, &id) {
+            emit(Some(&problem));
+        }
+    });
+}
+
+/// What a run in this window reads and writes, telling a person of a check that needs them.
+pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -> Host {
     let store = state.store.clone();
-    let host = Host {
+    Host {
         board: state.work.clone(),
         recorder: state.recorder.clone(),
         rules: state.rules.clone(),
         holds: state.holds.clone(),
-        changed: Box::new({
-            let emit = emit.clone();
-            move || emit(None)
-        }),
+        changed: Box::new(changed),
         asked: Box::new({
             let (rules, holds) = (state.rules.clone(), state.holds.clone());
             move |request| {
@@ -164,12 +187,7 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
                 );
             }
         }),
-    };
-    std::thread::spawn(move || {
-        if let Err(problem) = run(&host, &id) {
-            emit(Some(&problem));
-        }
-    });
+    }
 }
 
 /// A Thread finished: check the Task it was working on, where there is one and its project
@@ -255,6 +273,22 @@ fn unpassed(board: &Board, thread: &ThreadId) -> Result<Option<String>, tervin_w
     let Some(task) = board.task_on_thread(thread)? else {
         return Ok(None);
     };
+    Ok(first_unpassed(board, &task)?.map(|(gate, what)| {
+        format!(
+            "{what}, so the task cannot be marked complete yet. You can run `{}` to see what it \
+             finds, but only Tervin's own run counts: it runs the checks when this turn \
+             completes, so leave the task open.",
+            gate.command
+        )
+    }))
+}
+
+/// The first of a project's checks that has not passed on a Task's last run, and what is known
+/// of it.
+fn first_unpassed(
+    board: &Board,
+    task: &Task,
+) -> Result<Option<(ProjectGate, String)>, tervin_work::WorkError> {
     // The list first: changing it forgets the results in the same write, so results read after
     // it are never older than it.
     let gates = board.project_gates(&task.project_root)?;
@@ -280,18 +314,13 @@ fn unpassed(board: &Board, thread: &ThreadId) -> Result<Option<String>, tervin_w
                 "Tervin has no result for this Task's check \"{name}\" on the work as it is now"
             ),
         };
-        Some(format!(
-            "{what}, so the task cannot be marked complete yet. You can run `{}` to see what it \
-             finds, but only Tervin's own run counts: it runs the checks when this turn \
-             completes, so leave the task open.",
-            gate.command
-        ))
+        Some((gate, what))
     }))
 }
 
 /// Let go in so many words: closing the file would leave it held by any process that is
 /// being started at that moment and has not yet closed its copy.
-struct Lock(std::fs::File);
+pub(crate) struct Lock(std::fs::File);
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -299,30 +328,39 @@ impl Drop for Lock {
     }
 }
 
-/// The lock that keeps two Tervin processes from checking one Task at once. The system lets
-/// it go when the process ends, however it ends.
-fn lock(board: &Board, id: &TaskId) -> Result<Option<Lock>, String> {
+/// Who holds a lock beside the board file.
+pub(crate) enum Held {
+    /// This caller, until it lets go. A board in memory is one process's, and has no file.
+    Here(Option<Lock>),
+    Elsewhere,
+}
+
+/// Take the lock called `name` beside the board file, which keeps two Tervin processes off one
+/// thing at once. The system lets it go when the process ends, however it ends.
+pub(crate) fn hold(board: &Board, name: &str) -> std::io::Result<Held> {
     let Some(path) = board.path() else {
-        return Ok(None);
+        return Ok(Held::Here(None));
     };
     let dir = path.with_extension("checks");
-    let open = || {
-        std::fs::create_dir_all(&dir)?;
-        std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join(id.as_str()))
-    };
-    let file = open().map_err(|e| format!("The checks could not be started: {e}"))?;
+    std::fs::create_dir_all(&dir)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(name))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(Lock(file))),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            Err("Another Tervin is running this Task's checks.".to_string())
-        }
-        Err(std::fs::TryLockError::Error(e)) => {
-            Err(format!("The checks could not be started: {e}"))
-        }
+        Ok(()) => Ok(Held::Here(Some(Lock(file)))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Held::Elsewhere),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// One Task's checks, for this process alone.
+fn lock(board: &Board, id: &TaskId) -> Result<Option<Lock>, String> {
+    match hold(board, id.as_str()) {
+        Ok(Held::Here(lock)) => Ok(lock),
+        Ok(Held::Elsewhere) => Err("Another Tervin is running this Task's checks.".to_string()),
+        Err(e) => Err(format!("The checks could not be started: {e}")),
     }
 }
 

@@ -13,10 +13,12 @@ import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { MergeQueueSection } from "../../design/tervin/MergeQueue";
 import { useWorkspace } from "../../lib/store";
 import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
+import { useMergeQueue } from "./useMergeQueue";
 import { useOverlap } from "./useOverlap";
 import { t } from "../../lib/strings";
 import { UnknotReach } from "../../design/tervin/UnknotReach";
@@ -45,6 +47,7 @@ function Changes() {
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
 
+  const queue = useMergeQueue(review.verdict.rows, overlap.shared);
   function importers(path: string) {
     if (map.problem) return null;
     const row = map.results.get(path);
@@ -61,7 +64,7 @@ function Changes() {
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); map.again(); }}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); queue.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>
@@ -73,6 +76,7 @@ function Changes() {
           <ReachSection reach={reach} />
           <ConflictsSection conflicts={conflicts} />
           {review.leftovers && (
+          <MergeQueueSection queue={queue} />
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
               data-testid="review-leftovers"

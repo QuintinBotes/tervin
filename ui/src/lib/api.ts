@@ -6542,6 +6542,10 @@ export interface GateReview {
   /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
   tests: TestSummary | null;
   tests_command: string | null;
+  /** The Ledger holds an action of this Task or its Thread that Tervin saw and could not stop. */
+  gate_observed?: boolean;
+  /** Where its approval is in the merge queue, once it has one. */
+  queued?: MergeState | null;
   /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
   arena?: ArenaReview | null;
 }
@@ -6798,6 +6802,36 @@ export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: s
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
   unknotOverride?: string, orbitCut?: OrbitCut) =>
   invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
+
+export type MergeState = "queued" | "merging" | "stopped";
+
+/** An approved Task that waits for its merge (spec 013 US2). */
+export interface MergeQueueRow {
+  task_id: string;
+  key: string;
+  title: string;
+  state: MergeState;
+  /** Why it stopped. */
+  reason: string | null;
+  /** The branch it was approved into. */
+  target: string;
+  /** The project's checks this step ran, up to the first that did not pass. */
+  checks: TaskGate[];
+}
+
+export interface MergeQueue {
+  rows: MergeQueueRow[];
+  /** How many checks this project has. */
+  checks: number;
+}
+
+export const mergeQueueList = () => invoke<MergeQueue>("merge_queue_list");
+
+/** Merge the first of the queue. `board://merge` says how it goes. */
+export const mergeQueueNext = () => invoke<void>("merge_queue_next");
+
+/** A merge queue step began, moved on, or ended with `said`. */
+export const MERGE_EVENT = "board://merge";
 
 /** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
 export interface LineComment {
