@@ -2661,7 +2661,7 @@ impl Store {
             .map_err(Into::into)
     }
 
-    /// Whether anything a Task's launch or its Thread did is recorded as seen and not stoppable
+    /// Whether anything an agent did for a Task or on its Thread is recorded as seen and not stoppable
     /// ([`crate::run::Gate::Observed`]).
     pub fn ran_ungateable(
         &self,
@@ -2670,7 +2670,7 @@ impl Store {
     ) -> Result<bool> {
         Ok(self.conn.lock().query_row(
             "SELECT EXISTS(SELECT 1 FROM runs
-              WHERE gate = ?1 AND (task_id = ?2 OR thread_id = ?3))",
+              WHERE gate = ?1 AND actor_kind = 'agent' AND (task_id = ?2 OR thread_id = ?3))",
             params![
                 crate::run::Gate::Observed.as_str(),
                 task.as_str(),

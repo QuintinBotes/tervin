@@ -1603,31 +1603,38 @@ fn a_gate_review_names_the_runtime_last_recorded_and_the_current_role() {
     };
     let task = f.task(true);
     let store = block_engine::Store::open_in_memory().unwrap();
+    // A person's own command, seen and not stoppable, is not the agent's.
+    let seen = |actor| Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor,
+        intent: "launch".into(),
+        cwd: "/fixture".into(),
+        repo_root: None,
+        worktree: None,
+        branch: None,
+        started_at: tervin_core::now(),
+        ended_at: tervin_core::now(),
+        exit_code: None,
+        outcome: Outcome::Ok,
+        gate: Gate::Observed,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        task_id: Some(task.id.clone()),
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    };
+    store.append_run(&seen(Actor::Human)).unwrap();
+    let mine = store
+        .ran_ungateable(&task.id, task.thread_id.as_ref())
+        .unwrap();
+    assert!(!mine);
     store
-        .append_run(&Run {
-            id: tervin_core::RunId::new(),
-            parent_id: None,
-            actor: Actor::Agent {
-                runtime_id: "codex".into(),
-            },
-            intent: "launch".into(),
-            cwd: "/fixture".into(),
-            repo_root: None,
-            worktree: None,
-            branch: None,
-            started_at: tervin_core::now(),
-            ended_at: tervin_core::now(),
-            exit_code: None,
-            outcome: Outcome::Ok,
-            gate: Gate::Observed,
-            thread_id: None,
-            block_id: None,
-            cost_json: None,
-            task_id: Some(task.id.clone()),
-            spec_hash: None,
-            role_id: None,
-            role_name: None,
-        })
+        .append_run(&seen(Actor::Agent {
+            runtime_id: "codex".into(),
+        }))
         .unwrap();
     let names = HashMap::from([("codex".to_string(), "Codex".to_string())]);
     let mut rows =
