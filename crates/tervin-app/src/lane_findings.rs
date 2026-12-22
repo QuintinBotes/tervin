@@ -535,6 +535,10 @@ pub async fn check_sheet(
 
 /// Run a check over the change set the sheet showed, on the person's press.
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a field of the press the window sends"
+)]
 pub async fn check_run(
     state: tauri::State<'_, Arc<AppState>>,
     app: tauri::AppHandle,
