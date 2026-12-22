@@ -214,7 +214,9 @@ describe("what an empty Review says", () => {
 
     const said = view.getByTestId("review-empty").textContent ?? "";
     expect(said).toContain("No uncommitted changes in your project directory.");
-    expect(said).toContain("No agent's own copy of the repo has any either.");
+    expect(said).toContain("No copy of the repo listed here has any either.");
+    // A Task's branch is not a Thread's, so its copy is never in the list this reads.
+    expect(said).toContain("A Task's copy is not in this list");
     expect(said).toContain("Tervin never commits on your behalf.");
     // The word the reader never sees. It is git's name for the mechanism and it is in the
     // code, in `api.KeptWorktree` and in the one command the leftovers line tells you to

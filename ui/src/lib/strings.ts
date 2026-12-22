@@ -1853,7 +1853,7 @@ export const STRINGS = {
   "review.empty.worktree":
     "No uncommitted changes in {branch}. Work that agent has committed to the branch is not shown here.",
   "review.empty.project":
-    "No agent's own copy of the repo has any either. Each copy with changes is listed here as a change set of its own. Tervin never commits on your behalf.",
+    "No copy of the repo listed here has any either. A Task's copy is not in this list: it is shown once the Task is in review and chosen above. Tervin never commits on your behalf.",
 
   // Accept stages a file's changes, or one hunk's, and Reject discards them from the working
   // tree. A hunk is named by its digest, never its index (#156).
