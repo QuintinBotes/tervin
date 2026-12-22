@@ -14,13 +14,15 @@
  * too large to read in one, pauses the parser (an OSC handler may return a promise) and reads
  * it in slices before it clears. Nothing about it is cheaper by clearing first.
  *
- * A card's body is the rows read at the release: the snapshot. The redraw from the Block's
- * stored bytes waits for the paged output command (spec 049 T011 to T013, under review), so a
- * Block the grid had already trimmed the head of says so rather than drawing it whole.
+ * A card's body is the rows read at the release, the snapshot, until the Block's record says it
+ * finished. Then the last page of its stored bytes is parsed (`outputparse.ts`) and takes the
+ * snapshot's place, and the pages above it are read as the reader scrolls to them. The snapshot
+ * stays wherever the store would draw less than the screen did: see `settles`.
  */
 
 import type { IMarker, Terminal } from "@xterm/xterm";
-import type { BlockSummary } from "../lib/api";
+import { blockOutputPage, type BlockSummary } from "../lib/api";
+import { drawsAnywhere, parseOutput } from "./outputparse";
 import { logicalLines, type CardRow } from "./wellc";
 
 /** Where rows no Block owns came from, which is what their card says about them. */
@@ -45,7 +47,17 @@ export interface HistoryCard {
   lines: CardRow[];
   /** The grid had trimmed this Block's first rows before the release. */
   trimmed: boolean;
+  /** Where `lines` came from, once the store has been asked. Null: the screen, and it has not. */
+  stored: StoredBody | null;
 }
+
+export type StoredBody =
+  /** Drawn from the store: `lines` begins at byte `start`, with `above` lines over it. */
+  | { kind: "pages"; start: number; above: number; last: { lines: CardRow[]; start: number; above: number } }
+  /** The store has it, and only the pane it ran in could draw it, so the screen's rows stay. */
+  | { kind: "screen" }
+  /** A read failed, so the rows the card had stay, with `above` lines over them it cannot show. */
+  | { kind: "failed"; detail: string; above: number };
 
 /**
  * The most cards one pane holds before the oldest go to History.
@@ -64,6 +76,29 @@ export const MAX_PANE_CARDS = 2_000;
  * reattach replay holds the parser for a few frames at a time rather than for a second.
  */
 export const SLICE_ROWS = 500;
+
+/**
+ * The most output a card reads without being asked to, in bytes.
+ *
+ * Finding a page's first line and colour reads everything above it, and that happens here at
+ * the end of every command. 8 MiB is an eighth of what a Block may spill; past it the fold
+ * names the size and the read waits for a press.
+ */
+export const LINE_COUNT_BYTES = 8 * 1024 * 1024;
+
+/** Whether this card's output is too large to read, and so to count, before it is opened. */
+export const uncounted = (card: HistoryCard): boolean =>
+  card.stored === null && settles(card) && card.block!.output_total > LINE_COUNT_BYTES;
+
+/**
+ * Whether the store can draw this card's output as well as the screen did.
+ *
+ * Not before the record says how the command ended, since the write comes first and then the
+ * event. Not when it was cut at the capture ceiling: the screen has the last lines and the
+ * store does not.
+ */
+const settles = (card: HistoryCard): boolean =>
+  card.block !== null && card.block.status !== "running" && card.block.output_total > 0 && !card.block.output_truncated;
 
 /** Records that arrived before their command was released, keyed by ordinal. */
 const MAX_PENDING_RECORDS = 500;
@@ -103,6 +138,10 @@ export interface PaneHistory {
   markSource(source: UnattributedSource): void;
   /** ⌘K, after the grid is cleared: the cards leave the pane, with any release still reading. The Blocks stay in History. */
   removeCards(): void;
+  /** Read the page above the ones a card has, or its last page if it has none. */
+  readPage(key: string): Promise<void>;
+  /** Let go of every page of a card but its last. */
+  releasePages(key: string): void;
   cards(): readonly HistoryCard[];
   dispose(): void;
 }
@@ -136,6 +175,14 @@ export function historyCards(paneId: string): readonly HistoryCard[] {
   return byPane.get(paneId)?.snapshot ?? EMPTY;
 }
 
+/** The history behind a pane, for the column's own controls. */
+export function paneHistory(paneId: string): PaneHistory | undefined {
+  return byPane.get(paneId);
+}
+
+/** Lines of a card's output above the ones it holds. */
+export const linesAbove = (card: HistoryCard): number => (card.stored && card.stored.kind !== "screen" ? card.stored.above : 0);
+
 /**
  * The lines a card draws: its output, or, for a command no record reached, the screen's own
  * prompt rows as well, since they are all that says what ran.
@@ -143,7 +190,10 @@ export function historyCards(paneId: string): readonly HistoryCard[] {
 export const bodyOf = (card: HistoryCard): CardRow[] =>
   card.block || card.source ? card.lines : [...card.prompt, ...card.lines];
 
-/** The find bar's current match in a card, per pane: the card opens its fold to show it. */
+/**
+ * The find bar's current match in a card, per pane: the card opens its fold to show it. `line`
+ * counts from the output's own first line, so it holds while pages are read above it.
+ */
 const finds = new Map<string, { key: string; line: number }>();
 
 export function currentFind(paneId: string): { key: string; line: number } | null {
@@ -263,6 +313,61 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     }
     entry.snapshot = cards;
     notify();
+    for (const card of cards) {
+      if (card.stored === null && settles(card) && !uncounted(card)) void readPage(card.key);
+    }
+  };
+
+  /** Page reads under way, by card: a card has one at a time. */
+  const reads = new Map<string, Promise<void>>();
+
+  const change = (key: string, next: (card: HistoryCard) => HistoryCard) => {
+    const cards = byPane.get(paneId)?.snapshot ?? EMPTY;
+    const at = cards.findIndex((c) => c.key === key);
+    // ⌘K, the card ceiling or a closed pane took the card while its page was read.
+    if (at < 0) return;
+    const changed = cards.slice();
+    changed[at] = next(cards[at]!);
+    publish(changed);
+  };
+
+  const readPage = (key: string): Promise<void> => {
+    const running = reads.get(key);
+    if (running) return running;
+    const card = byPane.get(paneId)?.snapshot.find((c) => c.key === key);
+    const from = card?.stored;
+    if (!card || !settles(card) || (from && from.kind !== "pages") || from?.start === 0) return Promise.resolve();
+    const read = (async () => {
+      try {
+        const page = await blockOutputPage(card.block!.id, from?.start ?? null);
+        if (!from && !drawsAnywhere(page.bytes)) return () => change(key, (c) => ({ ...c, stored: { kind: "screen" } }));
+        const rows = await parseOutput(page.bytes, term.cols, term.options.theme);
+        const { start, linesAbove: above } = page;
+        if (!from) {
+          const last = { lines: rows, start, above };
+          return () => change(key, (c) => ({ ...c, lines: rows, trimmed: false, stored: { kind: "pages", start, above, last } }));
+        }
+        // A line longer than a page is in two of them, and is one line here.
+        const cut = page.bytes.length > 0 && page.bytes[page.bytes.length - 1] !== 10;
+        return () =>
+          change(key, (c) => {
+            if (c.stored?.kind !== "pages") return c;
+            const [first = [], ...rest] = c.lines;
+            const lines = cut
+              ? [...rows.slice(0, -1), [...(rows[rows.length - 1] ?? []), ...first], ...rest]
+              : [...rows, ...c.lines];
+            return { ...c, lines, stored: { ...c.stored, start, above } };
+          });
+      } catch (e) {
+        const detail = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
+        return () => change(key, (c) => ({ ...c, stored: { kind: "failed", detail, above: linesAbove(c) } }));
+      }
+    })().then((apply) => {
+      reads.delete(key);
+      apply();
+    });
+    reads.set(key, read);
+    return read;
   };
 
   const forget = () => {
@@ -309,6 +414,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
           prompt: [],
           lines: read(s.from, s.to),
           trimmed: false,
+          stored: null,
         };
       }
       const block = records.get(s.ordinal) ?? null;
@@ -321,6 +427,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
         prompt: read(s.from, s.out),
         lines: read(s.out, s.to),
         trimmed: s.trimmed,
+        stored: null,
       };
     });
 
@@ -478,6 +585,13 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       if (!entry || entry.snapshot.length === 0) return;
       entry.clearedAfter = null;
       publish(EMPTY);
+    },
+    readPage,
+    releasePages(key) {
+      const stored = byPane.get(paneId)?.snapshot.find((c) => c.key === key)?.stored;
+      if (stored?.kind !== "pages" || stored.start === stored.last.start) return;
+      const { lines, start, above } = stored.last;
+      change(key, (c) => ({ ...c, lines, stored: { kind: "pages", start, above, last: stored.last } }));
     },
     cards() {
       return byPane.get(paneId)?.snapshot ?? EMPTY;

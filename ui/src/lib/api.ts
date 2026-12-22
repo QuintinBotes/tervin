@@ -1760,6 +1760,27 @@ export const blockGet = (blockId: string) => invoke<Block | null>("block_get", {
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
+/** A page of a Block's stored output, its escape sequences on (`block_output_page`). */
+export interface OutputPage {
+  /** The byte the page starts at, which is the next call's `before`; 0 at the beginning. */
+  start: number;
+  /** Lines of output above the page. */
+  linesAbove: number;
+  bytes: Uint8Array;
+}
+
+/** The page ending at byte `before`, or the last one. Raw bytes: two `u64`s, then the page. */
+export async function blockOutputPage(blockId: string, before: number | null): Promise<OutputPage> {
+  const answer = await invoke<ArrayBuffer | number[]>("block_output_page", { blockId, before });
+  const wire = answer instanceof ArrayBuffer ? new Uint8Array(answer) : Uint8Array.from(answer);
+  const head = new DataView(wire.buffer, 0, 16);
+  return {
+    start: Number(head.getBigUint64(0, true)),
+    linesAbove: Number(head.getBigUint64(8, true)),
+    bytes: wire.subarray(16),
+  };
+}
+
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
 

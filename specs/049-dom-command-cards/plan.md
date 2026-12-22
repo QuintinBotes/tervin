@@ -155,3 +155,28 @@ docs/ARCHITECTURE.md, docs/DESIGN.md, docs/PERFORMANCE.md, docs/COMPONENTS.md, d
 | Two bodies per card for a moment (snapshot, then stored) | `term.clear()` is all or nothing, and the stored bytes arrive after the next prompt | Waiting for the store before clearing leaves the previous command in the grid until the one after it finishes, because the clear cannot keep one Block and drop another |
 | Raw-bytes page command | Colours need the bytes; `block_output` strips them and `block_get` is JSON | Reading the snapshot only loses everything the grid trimmed and cannot rebuild after relaunch |
 | A grid box shorter than the terminal | Cards must be visible above a prompt without resizing the PTY | Resizing the terminal per release sends every program a `SIGWINCH` |
+
+## The page command as built (2026-12-22, T010 to T017)
+
+Written before the code, for the one Codex review of the built diff.
+
+- **One command, not two.** `block_output_page(block_id, before)` returns
+  `tauri::ipc::Response` raw bytes: the page's byte offset (`u64`, little-endian), the number of
+  lines above it (`u64`), then the SGR prefix and the bytes. `before` is the offset of the page
+  below, or absent for the end of the output. `block_output_lines` is not built: the fold shows
+  the *last* lines, so a page is asked for from the end, and counting to the page's first line is
+  the same read as finding the SGR state there.
+- **Bounds are the host's**, not arguments: `PAGE_LINES` lines or `PAGE_BYTES` bytes, whichever is
+  less. A line longer than a page is cut where no escape sequence or character is open.
+- **The prefix is written by the host from numbers it parsed**, never copied out of the output, so
+  it can hold `ESC [ digits ; : m` and nothing else.
+- **A page is an error, never a guess**, when the spill file is missing or holds less than the
+  Block says it wrote without having hit the capture ceiling.
+- **No schema change, no shell-hook change.** A page can read any Block in this store, which
+  `block_output` can already.
+- **When the window asks.** A finished card whose output is at most `LINE_COUNT_BYTES` asks for its
+  last page as soon as its record says it finished; a larger one asks only when it is opened, and
+  until then its fold names a size. The rows read from the screen stay in the card until the page
+  has been drawn, and stay for good when the read fails, when the output was cut at the ceiling
+  (the screen has the end and the store does not), or when the output moves the cursor up or
+  clears the screen, which only the pane it was drawn in can place.

@@ -1377,6 +1377,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::blocks_query,
             commands::block_get,
             commands::block_output,
+            commands::block_output_page,
             commands::block_set_bookmark,
             commands::block_set_tags,
             commands::block_set_note,

@@ -5,7 +5,7 @@
  * it, with rows shaped as `terminal/wellc.ts` reads them off a grid.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CardRow } from "@/terminal/wellc";
 import { CommandCard, FOLD_ROWS } from "./CommandCard";
@@ -103,5 +103,25 @@ describe("CommandCard", () => {
     fireEvent.click(toggle);
     // Scrolled by exactly the distance the control moved, so it stays where the reader was.
     expect(scroller.scrollTop).toBe(1300);
+  });
+
+  it("lines_loaded_above_do_not_move_the_ones_being_read", () => {
+    const drawn = (lines: CardRow[], above: number) => (
+      <div data-testid="scroller" style={{ overflowY: "auto" }}>
+        <CommandCard command="seq" status="succeeded" exitCode={0} durationMs={1} lines={lines} above={above} onEarlier={() => {}} />
+      </div>
+    );
+    const { container, rerender } = render(drawn(numbered(60).slice(40), 40));
+    fireEvent.click(container.querySelector<HTMLButtonElement>("button[aria-expanded]")!);
+    const scroller = screen.getByTestId("scroller");
+    scroller.scrollTop = 30;
+    // jsdom lays nothing out, so the layout is stated: 20 px a line, from the top of the body.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: [...(this.parentElement?.children ?? [])].indexOf(this) * 20 } as DOMRect;
+    });
+    rerender(drawn(numbered(60).slice(10), 10));
+    rect.mockRestore();
+    // Thirty lines arrived above the ones on screen.
+    expect(scroller.scrollTop).toBe(30 + 30 * 20);
   });
 });

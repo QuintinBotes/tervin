@@ -82,53 +82,241 @@ impl AnsiStrip {
     /// sequence into the next call.
     pub fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) {
         for &b in input {
-            self.state = match self.state {
-                AnsiState::Text => {
-                    if b == 0x1B {
-                        AnsiState::Escape
-                    } else {
-                        out.push(b);
-                        AnsiState::Text
-                    }
-                }
-                AnsiState::Escape => match b {
-                    b'[' => AnsiState::Csi,
-                    b']' | b'P' | b'_' | b'^' | b'X' => AnsiState::Str,
-                    b'(' | b')' | b'*' | b'+' => AnsiState::SkipOne,
-                    // Two-byte escapes such as `ESC =` or `ESC 7`: this byte is the
-                    // second one, so the sequence is already over.
-                    _ => AnsiState::Text,
-                },
-                AnsiState::Csi => {
-                    if (0x40..=0x7E).contains(&b) {
-                        AnsiState::Text
-                    } else {
-                        AnsiState::Csi
-                    }
-                }
-                AnsiState::Str => match b {
-                    0x07 => AnsiState::Text,
-                    0x1B => AnsiState::StrEsc,
-                    _ => AnsiState::Str,
-                },
-                // The same three arms as `Str`, because an `ESC` that is not followed
-                // by `\` was part of the payload and the string continues from it —
-                // including the case where it is followed by another `ESC`, which may
-                // itself be the start of the real terminator.
-                AnsiState::StrEsc => match b {
-                    b'\\' | 0x07 => AnsiState::Text,
-                    0x1B => AnsiState::StrEsc,
-                    _ => AnsiState::Str,
-                },
-                AnsiState::SkipOne => AnsiState::Text,
-            };
+            if self.step(b) {
+                out.push(b);
+            }
         }
+    }
+
+    /// Advance over one byte; true when it is one the user sees.
+    fn step(&mut self, b: u8) -> bool {
+        let mut shown = false;
+        self.state = match self.state {
+            AnsiState::Text => {
+                if b == 0x1B {
+                    AnsiState::Escape
+                } else {
+                    shown = true;
+                    AnsiState::Text
+                }
+            }
+            AnsiState::Escape => match b {
+                b'[' => AnsiState::Csi,
+                b']' | b'P' | b'_' | b'^' | b'X' => AnsiState::Str,
+                b'(' | b')' | b'*' | b'+' => AnsiState::SkipOne,
+                // Two-byte escapes such as `ESC =` or `ESC 7`: this byte is the
+                // second one, so the sequence is already over.
+                _ => AnsiState::Text,
+            },
+            AnsiState::Csi => {
+                if (0x40..=0x7E).contains(&b) {
+                    AnsiState::Text
+                } else {
+                    AnsiState::Csi
+                }
+            }
+            AnsiState::Str => match b {
+                0x07 => AnsiState::Text,
+                0x1B => AnsiState::StrEsc,
+                _ => AnsiState::Str,
+            },
+            // The same three arms as `Str`, because an `ESC` that is not followed
+            // by `\` was part of the payload and the string continues from it —
+            // including the case where it is followed by another `ESC`, which may
+            // itself be the start of the real terminator.
+            AnsiState::StrEsc => match b {
+                b'\\' | 0x07 => AnsiState::Text,
+                0x1B => AnsiState::StrEsc,
+                _ => AnsiState::Str,
+            },
+            AnsiState::SkipOne => AnsiState::Text,
+        };
+        shown
     }
 
     /// True when the machine is part-way through a sequence and waiting for more
     /// bytes. Nothing is emitted for a sequence that never completes.
     pub fn mid_sequence(&self) -> bool {
         self.state != AnsiState::Text
+    }
+}
+
+/// The graphic state (`CSI … m`) in effect after the bytes it was fed, for a page of output
+/// that starts part-way through (spec 049, FR-004).
+///
+/// Held as parsed numbers and written back by [`SgrState::sequence`], never as the output's own
+/// bytes, so what goes in front of a page can style it and can do nothing else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SgrState {
+    /// One bit per attribute code 1 to 9, and bit 0 for double underline (21).
+    attrs: u16,
+    fg: Colour,
+    bg: Colour,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Colour {
+    #[default]
+    Default,
+    /// The code itself: 30 to 37, 90 to 97, and the background's 40 to 47 and 100 to 107.
+    Named(u8),
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+impl Colour {
+    fn write(self, base: u8, out: &mut String) {
+        match self {
+            Colour::Default => {}
+            Colour::Named(code) => out.push_str(&format!(";{code}")),
+            Colour::Indexed(n) => out.push_str(&format!(";{base};5;{n}")),
+            Colour::Rgb(r, g, b) => out.push_str(&format!(";{base};2;{r};{g};{b}")),
+        }
+    }
+}
+
+impl SgrState {
+    /// The sequence that puts a fresh terminal in this state; empty for the default state.
+    pub fn sequence(&self) -> Vec<u8> {
+        if *self == Self::default() {
+            return Vec::new();
+        }
+        let mut out = String::from("\x1b[0");
+        for code in 1..=9u16 {
+            if self.attrs & (1 << code) != 0 {
+                out.push_str(&format!(";{code}"));
+            }
+        }
+        if self.attrs & 1 != 0 {
+            out.push_str(";21");
+        }
+        self.fg.write(38, &mut out);
+        self.bg.write(48, &mut out);
+        out.push('m');
+        out.into_bytes()
+    }
+
+    /// Apply the parameters of one `CSI … m`. Anything else, a private marker or an
+    /// intermediate byte included, is not a graphic rendition and changes nothing.
+    fn apply(&mut self, params: &[u8]) {
+        if !params
+            .iter()
+            .all(|b| b.is_ascii_digit() || matches!(b, b';' | b':'))
+        {
+            return;
+        }
+        // Each `;` field with its `:` sub-parameters; an empty one is `None`.
+        let fields: Vec<Vec<Option<u32>>> = params
+            .split(|&b| b == b';')
+            .map(|field| {
+                field
+                    .split(|&b| b == b':')
+                    .map(|n| std::str::from_utf8(n).ok()?.parse().ok())
+                    .collect()
+            })
+            .collect();
+        let mut i = 0;
+        while i < fields.len() {
+            let field = &fields[i];
+            i += 1;
+            let code = field[0].unwrap_or(0);
+            match code {
+                0 => *self = Self::default(),
+                // `4:0` is no underline; the other styles are drawn as one.
+                4 if field.get(1) == Some(&Some(0)) => self.attrs &= !(1 | 1 << 4),
+                1..=9 => self.attrs |= 1 << code,
+                21 => self.attrs |= 1,
+                22 => self.attrs &= !(1 << 1 | 1 << 2),
+                24 => self.attrs &= !(1 | 1 << 4),
+                25 => self.attrs &= !(1 << 5 | 1 << 6),
+                23 | 27 | 28 | 29 => self.attrs &= !(1 << (code - 20)),
+                30..=37 | 90..=97 => self.fg = Colour::Named(code as u8),
+                39 => self.fg = Colour::Default,
+                40..=47 | 100..=107 => self.bg = Colour::Named(code as u8),
+                49 => self.bg = Colour::Default,
+                38 | 48 | 58 => {
+                    // `38:2:<space>:r:g:b` and `38:5:n` in one field, or `38;2;r;g;b` and
+                    // `38;5;n` across the fields after it.
+                    let args: Vec<u32> = if field.len() > 1 {
+                        let mut subs: Vec<u32> =
+                            field[1..].iter().map(|n| n.unwrap_or(0)).collect();
+                        if subs[0] == 2 && subs.len() > 4 {
+                            subs.remove(1);
+                        }
+                        subs
+                    } else {
+                        let kind = fields.get(i).and_then(|f| f[0]).unwrap_or(0);
+                        let take = match kind {
+                            2 => 4,
+                            5 => 2,
+                            _ => 1,
+                        };
+                        let rest = fields[i..].iter().take(take);
+                        let args = rest.map(|f| f[0].unwrap_or(0)).collect();
+                        i += take;
+                        args
+                    };
+                    let byte = |at: usize| args.get(at).map(|&n| n.min(255) as u8);
+                    let colour = match (args.first(), byte(1), byte(2), byte(3)) {
+                        (Some(5), Some(n), ..) => Colour::Indexed(n),
+                        (Some(2), Some(r), Some(g), Some(b)) => Colour::Rgb(r, g, b),
+                        _ => continue,
+                    };
+                    match code {
+                        38 => self.fg = colour,
+                        48 => self.bg = colour,
+                        // An underline's own colour, which a card does not carry.
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The longest run of SGR parameters read. The widest real one, every attribute and two
+/// truecolours, is under 60 bytes; past this it is not a rendition anybody wrote.
+const MAX_SGR_PARAMS: usize = 256;
+
+/// Reads output for its lines and its graphic state, on the one escape machine this crate has.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct OutputScan {
+    strip: AnsiStrip,
+    params: Vec<u8>,
+    pub(crate) sgr: SgrState,
+    /// Newlines seen outside escape sequences: the lines above the next byte.
+    pub(crate) lines: u64,
+}
+
+impl OutputScan {
+    /// Advance over one byte; true when it ended a line.
+    pub(crate) fn step(&mut self, b: u8) -> bool {
+        let was = self.strip.state;
+        let shown = self.strip.step(b);
+        match (was, self.strip.state) {
+            (AnsiState::Escape, AnsiState::Csi) => self.params.clear(),
+            (AnsiState::Csi, AnsiState::Csi) if self.params.len() <= MAX_SGR_PARAMS => {
+                self.params.push(b)
+            }
+            (AnsiState::Csi, AnsiState::Text)
+                if b == b'm' && self.params.len() <= MAX_SGR_PARAMS =>
+            {
+                let params = std::mem::take(&mut self.params);
+                self.sgr.apply(&params);
+            }
+            // `ESC c`, a full reset, puts the state back too.
+            (AnsiState::Escape, AnsiState::Text) if b == b'c' => self.sgr = SgrState::default(),
+            _ => {}
+        }
+        let ended = shown && b == b'\n';
+        self.lines += u64::from(ended);
+        ended
+    }
+
+    /// Whether output can be cut before `next`: no sequence and no character is open.
+    pub(crate) fn can_cut_before(&self, next: u8) -> bool {
+        !self.strip.mid_sequence() && next & 0xC0 != 0x80
     }
 }
 
@@ -726,5 +914,51 @@ mod tests {
         big.push_str("日本語");
         let p = extract(&big, "/tmp");
         assert_eq!(p.error_count, 0);
+    }
+
+    fn state_after(bytes: &str) -> String {
+        let mut scan = OutputScan::default();
+        for b in bytes.bytes() {
+            scan.step(b);
+        }
+        String::from_utf8(scan.sgr.sequence()).unwrap()
+    }
+
+    #[test]
+    fn the_graphic_state_is_what_is_in_effect_and_not_what_was_written() {
+        assert_eq!(state_after("plain"), "");
+        assert_eq!(state_after("\x1b[32mgreen"), "\x1b[0;32m");
+        assert_eq!(state_after("\x1b[1;31mx\x1b[0m"), "");
+        assert_eq!(state_after("\x1b[1;4;31mx\x1b[22;39m"), "\x1b[0;4m");
+        assert_eq!(state_after("\x1b[38;5;208;1mx"), "\x1b[0;1;38;5;208m");
+        assert_eq!(
+            state_after("\x1b[38;2;1;2;3;48;5;9mx"),
+            "\x1b[0;38;2;1;2;3;48;5;9m"
+        );
+        // The colon form, with and without its colour-space field.
+        assert_eq!(state_after("\x1b[38:2::1:2:3m"), "\x1b[0;38;2;1;2;3m");
+        assert_eq!(state_after("\x1b[38:2:1:2:3m"), "\x1b[0;38;2;1;2;3m");
+        assert_eq!(state_after("\x1b[4:3mx\x1b[4:0m"), "");
+        // An underline's colour takes its arguments with it rather than reading them as codes.
+        assert_eq!(state_after("\x1b[58;5;1;3m"), "\x1b[0;3m");
+        assert_eq!(state_after("\x1b[31mx\x1bc"), "");
+        // `CSI > 4 ; 2 m` sets a keyboard mode and `CSI ? 4 m` asks for one: neither is SGR.
+        assert_eq!(state_after("\x1b[>4;2m\x1b[?4m"), "");
+    }
+
+    #[test]
+    fn the_sgr_prefix_never_carries_cursor_movement_or_osc() {
+        let hostile =
+            "\x1b[2J\x1b[H\x1b]0;title\x07\x1b]52;c;aGk=\x1b\\\x1b[31;999;1m\x1b[5A\x1b[?1049h\
+                       \x1b[99999999999999999999m\x1b[38;5;70000m\x1bP1$r\x1b\\\x1b[4";
+        let prefix = state_after(hostile);
+        let inner = prefix
+            .strip_prefix("\x1b[")
+            .and_then(|p| p.strip_suffix('m'))
+            .unwrap();
+        assert!(
+            inner.bytes().all(|b| b.is_ascii_digit() || b == b';'),
+            "{prefix:?}"
+        );
     }
 }

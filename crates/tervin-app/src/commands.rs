@@ -2171,6 +2171,45 @@ pub async fn block_output(state: State<'_, Arc<AppState>>, block_id: String) -> 
     .await
 }
 
+/// The most lines one page of stored output holds: as many as a pane's saved history does
+/// (`serialisePane`), so a card holding one page restores as much as one read off the screen.
+const PAGE_LINES: usize = 2_000;
+
+/// The most bytes one page holds, for output whose lines are long: 2,000 lines of 500 bytes.
+const PAGE_BYTES: usize = 1024 * 1024;
+
+/// A page of a Block's stored output with its escape sequences on, for a card to draw (spec 049).
+///
+/// The page that ends at byte `before`, or the last one. Raw bytes, never JSON: the byte the
+/// page starts at and the count of lines above it, each a little-endian `u64`, then the page.
+/// What it can read is what [`block_output`] can, and its bounds are not the caller's to set.
+#[tauri::command]
+pub async fn block_output_page(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+    before: Option<u64>,
+) -> Result<tauri::ipc::Response> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || {
+        store
+            .read_output_page(&id, before, PAGE_LINES, PAGE_BYTES)
+            .map(page_response)
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
+/// [`block_output_page`]'s answer on the wire.
+fn page_response(page: block_engine::OutputPage) -> tauri::ipc::Response {
+    let mut wire = Vec::with_capacity(16 + page.prefix.len() + page.bytes.len());
+    wire.extend_from_slice(&page.start.to_le_bytes());
+    wire.extend_from_slice(&page.lines_above.to_le_bytes());
+    wire.extend_from_slice(&page.prefix);
+    wire.extend_from_slice(&page.bytes);
+    tauri::ipc::Response::new(wire)
+}
+
 #[tauri::command]
 pub async fn block_set_bookmark(
     state: State<'_, Arc<AppState>>,
@@ -16819,6 +16858,24 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_crosses_ipc_as_raw_bytes() {
+        use tauri::ipc::IpcResponse;
+        let page = block_engine::OutputPage {
+            start: 258,
+            lines_above: 7,
+            prefix: b"\x1b[0;31m".to_vec(),
+            // Not UTF-8, which a string on the way would have replaced.
+            bytes: vec![b'a', 0xff, b'\n'],
+        };
+        let InvokeResponseBody::Raw(wire) = page_response(page).body().unwrap() else {
+            panic!("a page of terminal bytes went out as JSON");
+        };
+        assert_eq!(wire[..8], 258u64.to_le_bytes());
+        assert_eq!(wire[8..16], 7u64.to_le_bytes());
+        assert_eq!(&wire[16..], b"\x1b[0;31ma\xff\n");
+    }
 
     #[test]
     fn only_a_browser_act_or_read_request_is_held_to_its_approval_row() {

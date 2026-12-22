@@ -186,7 +186,18 @@ import {
   subscribeHistory,
   type PaneHistory,
 } from "../terminal/history";
-import { cardMatches, commandsMatched, firstStop, nextStop, type FindStop } from "../terminal/historyfind";
+import {
+  cardMatches,
+  commandsMatched,
+  firstStop,
+  forgetTexts,
+  loadTexts,
+  nextStop,
+  reveal,
+  searchedInPart,
+  type CardMatch,
+  type FindStop,
+} from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
 import { cardsAsAnsi } from "../terminal/historyansi";
@@ -1320,6 +1331,7 @@ export function clearSearch(paneId: string): void {
   // `?.` on the addon too: a pane that was never searched has no decorations to clear.
   handlesByPane.get(paneId)?.search?.clearDecorations();
   findStops.delete(paneId);
+  forgetTexts();
   setCurrentFind(paneId, null);
 }
 
@@ -1333,6 +1345,37 @@ export interface FindResult {
   commands: number;
   /** The grid has a match: the running command or the prompt. */
   onScreen: boolean;
+  /** Finished commands with output this did not look at. */
+  inPart: number;
+}
+
+const findResult = (paneId: string, matches: CardMatch[], onScreen: boolean): FindResult => ({
+  found: matches.length > 0 || onScreen,
+  commands: commandsMatched(matches),
+  onScreen,
+  inPart: historyCards(paneId).filter(searchedInPart).length,
+});
+
+/** Move the find bar's place in a pane, and draw it. */
+function standAt(paneId: string, query: string, stop: FindStop | null, grid: boolean): void {
+  // A card's match is drawn by the card; the grid's by the addon, cleared while a card holds it.
+  if (stop?.kind === "card") handlesByPane.get(paneId)?.search?.clearDecorations();
+  findStops.set(paneId, { query, stop, grid });
+  setCurrentFind(paneId, stop?.kind === "card" ? { key: stop.key, line: stop.line } : null);
+  if (stop?.kind === "card") void reveal(paneId, stop);
+}
+
+/**
+ * The same find once the text of long commands has been read, or null when there was none to
+ * read. It counts again and does not move, unless there was nowhere to stand before.
+ */
+export async function findInStored(paneId: string, query: string, options: SearchOptions): Promise<FindResult | null> {
+  if (!(await loadTexts(paneId))) return null;
+  const held = findStops.get(paneId);
+  if (held?.query !== query) return null;
+  const matches = cardMatches(historyCards(paneId), query, options);
+  if (!held.stop) standAt(paneId, query, firstStop(matches, held.grid), held.grid);
+  return findResult(paneId, matches, held.grid);
 }
 
 /**
@@ -1359,11 +1402,8 @@ export function findInPane(
     stop = nextStop(matches, held.stop, forward, grid);
     if (stop?.kind === "grid") grid = searchInPane(paneId, query, forward, options);
   }
-  // A card's match is drawn by the card; the grid's by the addon, cleared while a card holds it.
-  if (stop?.kind === "card") handlesByPane.get(paneId)?.search?.clearDecorations();
-  findStops.set(paneId, { query, stop, grid });
-  setCurrentFind(paneId, stop?.kind === "card" ? { key: stop.key, line: stop.line } : null);
-  return { found: matches.length > 0 || grid, commands: commandsMatched(matches), onScreen: grid };
+  standAt(paneId, query, stop, grid);
+  return findResult(paneId, matches, grid);
 }
 
 /**
@@ -7175,6 +7215,9 @@ function ScrollbackStrip({
   onSubmit: () => void;
   onCancel: () => void;
 }) {
+  // The mode walks the grid, and a finished command is a card above it (spec 049, Q3).
+  const keymap = useKeymap();
+  const finished = [keymap.keysFor("block.prev"), keymap.keysFor("block.next")].filter(Boolean).join(" ");
   return (
     <div
       className="row well-strip well-mark"
@@ -7264,7 +7307,7 @@ function ScrollbackStrip({
         // is the three declarations that were written out here.
         <span className="grow meta truncate">
           hjkl move · w b words · gg G ends · / search · n next · v V select · y copy ·
-          Esc leave
+          Esc leave{finished && ` · ${finished} finished commands`}
         </span>
       )}
     </div>

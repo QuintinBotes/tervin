@@ -29,9 +29,12 @@ import {
   currentFind,
   evictedCards,
   historyCards,
+  linesAbove,
   noteAgentBlocks,
+  paneHistory,
   pendingBlocks,
   subscribeHistory,
+  uncounted,
   type HistoryCard,
 } from "./history";
 import { nestedIn, outsideAny } from "./nesting";
@@ -192,6 +195,13 @@ export function HistoryColumn({
         const notes: string[] = [];
         if (card.trimmed) notes.push(t("card.trimmed"));
         if (card.ordinal !== null && !block) notes.push(t("card.unrecorded"));
+        if (card.stored?.kind === "failed") {
+          const { above, detail } = card.stored;
+          notes.push(above > 0 ? t("card.stored.aboveFailed", { n: above, detail }) : t("card.stored.failed", { detail }));
+        }
+        // What the host wrote as the command ended: what a full-screen program drew and no
+        // Block kept, or output it could not save.
+        if (block?.note) notes.push(block.note);
         if (block?.output_truncated) notes.push(t("block.truncated.shell"));
         const inside = block ? nestedIn(block, agents, bound) : [];
         const drawn = (
@@ -203,6 +213,11 @@ export function HistoryColumn({
             exitCode={block?.exit_code ?? null}
             durationMs={block?.duration_ms ?? null}
             lines={bodyOf(card)}
+            above={linesAbove(card)}
+            // Always megabytes: a card is uncounted from 8 MiB up (`LINE_COUNT_BYTES`).
+            size={uncounted(card) ? `${(block!.output_total / (1024 * 1024)).toFixed(1)} MB` : null}
+            onEarlier={card.stored?.kind === "pages" || uncounted(card) ? () => void paneHistory(paneId)?.readPage(card.key) : undefined}
+            onFold={() => paneHistory(paneId)?.releasePages(card.key)}
             match={found?.key === card.key ? found.line : null}
             linkify={linkify}
             notes={notes}

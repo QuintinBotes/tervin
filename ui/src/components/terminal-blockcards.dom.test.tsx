@@ -28,6 +28,7 @@ import {
   currentLine,
   paneCards,
   paneObservability,
+  selectAllInPane,
   serialisePane,
 } from "./TerminalPane";
 import { disposeAll } from "../terminal/blockcards";
@@ -1553,6 +1554,18 @@ describe("spec 049: the release in a mounted pane", () => {
     expect(replay!.lines.map(text).join("\n")).toContain("from-the-daemon");
     expect(replay!.lines.map(text).join("\n")).toContain("reattached");
     expect(live!.lines.map(text)).toEqual(["live"]);
+  });
+
+  it("starting_a_selection_in_the_grid_clears_the_cards", async () => {
+    holdReleases(false);
+    await mounted();
+    output(fastCommand("seq 2", "one\r\ntwo") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(document.querySelectorAll("[data-line]").length).toBeGreaterThan(0));
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(document.querySelector("[data-line]")!);
+    expect(selection.isCollapsed).toBe(false);
+    act(() => selectAllInPane(PANE));
+    expect(selection.rangeCount).toBe(0);
   });
 
   it("a_release_never_resizes_the_pty", async () => {

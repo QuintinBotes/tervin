@@ -13,9 +13,12 @@ use crate::model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
     MAX_ANNOTATION,
 };
+use crate::parse::{OutputScan, SgrState};
 use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
 use jiff::SignedDuration;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
+use std::collections::VecDeque;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
 
@@ -1073,6 +1076,63 @@ impl Store {
         match &block.output.spill_path {
             Some(path) if path.exists() => Ok(std::fs::read(path)?),
             _ => Ok(block.output.inline),
+        }
+    }
+
+    /// The page of a Block's stored output that ends at byte `before`, or at its end: at most
+    /// `lines` lines and at most `bytes` bytes, whichever is less (spec 049, FR-004).
+    ///
+    /// Asked for from the end because a card shows its last lines first. The offset a page
+    /// starts at is the next call's `before`, and it stays good: output is written once, when
+    /// the command ends. A line longer than `bytes` is cut, never inside an escape sequence or
+    /// a character, and the two halves carry the same line number.
+    ///
+    /// Reads from the first byte whatever page is asked for, since the graphic state a page
+    /// starts in is known no other way. That is one pass over at most
+    /// [`crate::model::DEFAULT_MAX_SPILL`] in a fixed buffer.
+    ///
+    /// A spill file that is gone, or that holds less than the command wrote, is an error and
+    /// not a shorter answer: [`Store::read_full_output`]'s fallback to the inline head would
+    /// put the first lines of the output where the last ones belong.
+    pub fn read_output_page(
+        &self,
+        id: &BlockId,
+        before: Option<u64>,
+        lines: usize,
+        bytes: usize,
+    ) -> Result<OutputPage> {
+        let output = self
+            .get_block(id)?
+            .ok_or_else(|| StoreError::NotFound(id.clone()))?
+            .output;
+        match &output.spill_path {
+            Some(path) => {
+                let unreadable = |e: std::io::Error| {
+                    StoreError::Invalid(format!(
+                        "The stored output of block {id} is not readable: {e}"
+                    ))
+                };
+                let file = std::fs::File::open(path).map_err(unreadable)?;
+                let held = file.metadata().map_err(unreadable)?.len();
+                refuse_a_part(id, held, &output)?;
+                let mut page = page_of(file, held, before, lines, bytes)?;
+                if before.is_none_or(|b| b >= held) {
+                    let blank = crate::builder::blanked_tail(&page.bytes);
+                    page.bytes.truncate(page.bytes.len() - blank);
+                }
+                Ok(page)
+            }
+            None => {
+                let held = output.inline.len() as u64;
+                refuse_a_part(id, held, &output)?;
+                page_of(
+                    std::io::Cursor::new(&output.inline),
+                    held,
+                    before,
+                    lines,
+                    bytes,
+                )
+            }
         }
     }
 
@@ -3606,6 +3666,87 @@ fn fts_query(input: &str) -> String {
     terms.join(" AND ")
 }
 
+/// Part of a Block's stored output, as [`Store::read_output_page`] cuts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputPage {
+    /// The byte this page starts at. Zero is the beginning of the output.
+    pub start: u64,
+    /// Whole lines of output above this page.
+    pub lines_above: u64,
+    /// The graphic state at `start`, as one SGR sequence or nothing.
+    pub prefix: Vec<u8>,
+    /// The output's own bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// Refuse output of which the store holds only a part, unless the Block itself says it was cut.
+fn refuse_a_part(id: &BlockId, held: u64, output: &BlockOutput) -> Result<()> {
+    if held < output.total_bytes && !output.truncated {
+        return Err(StoreError::Invalid(format!(
+            "The store holds {held} of the {} bytes block {id} printed.",
+            output.total_bytes
+        )));
+    }
+    Ok(())
+}
+
+/// The page of `source`, `held` bytes long, that ends at `before`.
+fn page_of(
+    mut source: impl Read + Seek,
+    held: u64,
+    before: Option<u64>,
+    lines: usize,
+    bytes: usize,
+) -> Result<OutputPage> {
+    let end = before.unwrap_or(held).min(held);
+    let floor = end.saturating_sub(bytes as u64);
+    // The last `lines` line starts, and the first place a line longer than a page can be cut.
+    let mut starts: VecDeque<(u64, u64, SgrState)> = VecDeque::with_capacity(lines + 1);
+    let mut cut = None;
+    let mut scan = OutputScan::default();
+    let mut at_line_start = true;
+    let mut at = 0u64;
+    let mut buffer = vec![0u8; 64 * 1024];
+    while at < end {
+        let want = buffer.len().min((end - at) as usize);
+        let got = source.read(&mut buffer[..want])?;
+        if got == 0 {
+            break;
+        }
+        for &b in &buffer[..got] {
+            if at_line_start {
+                if starts.len() == lines.max(1) {
+                    starts.pop_front();
+                }
+                starts.push_back((at, scan.lines, scan.sgr));
+            }
+            if cut.is_none() && at >= floor && scan.can_cut_before(b) {
+                cut = Some((at, scan.lines, scan.sgr));
+            }
+            at_line_start = scan.step(b);
+            at += 1;
+        }
+    }
+    // A window with nowhere to cut is the inside of one long sequence, an inline image say,
+    // which draws nothing: the page is empty and the next one ends where this one would start.
+    let place = starts
+        .into_iter()
+        .find(|(offset, ..)| *offset >= floor)
+        .or(cut);
+    let (start, lines_above, sgr) = place.unwrap_or((floor, scan.lines, scan.sgr));
+    let mut page = Vec::new();
+    if place.is_some() {
+        source.seek(SeekFrom::Start(start))?;
+        source.take(at - start).read_to_end(&mut page)?;
+    }
+    Ok(OutputPage {
+        start,
+        lines_above,
+        prefix: sgr.sequence(),
+        bytes: page,
+    })
+}
+
 fn row_to_block(row: &Row<'_>) -> rusqlite::Result<Block> {
     let parsed: String = row.get("parsed")?;
     let tags: String = row.get("tags")?;
@@ -5913,6 +6054,186 @@ mod search_tests {
                 text: text.to_string(),
             },
         )
+    }
+
+    /// A Block whose output went past the inline head, with the real file it spilled to.
+    fn spilled(dir: &tempfile::TempDir, output: &[u8]) -> Block {
+        let mut b = block("make", "");
+        let path = dir.path().join(format!("{}.raw", b.id));
+        std::fs::write(&path, output).unwrap();
+        b.output.inline = output[..output.len().min(crate::model::MAX_INLINE_OUTPUT)].to_vec();
+        b.output.total_bytes = output.len() as u64;
+        b.output.spill_path = Some(path);
+        b
+    }
+
+    fn page_text(page: &OutputPage) -> String {
+        String::from_utf8(page.bytes.clone()).unwrap()
+    }
+
+    #[test]
+    fn a_page_of_inline_output_is_the_bytes_between_its_line_breaks() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block("seq 5", "1\r\n2\r\n3\r\n4\r\n5");
+        store.upsert_block(&b).unwrap();
+        let last = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        assert_eq!((page_text(&last).as_str(), last.lines_above), ("4\r\n5", 3));
+        let middle = store
+            .read_output_page(&b.id, Some(last.start), 2, 1024)
+            .unwrap();
+        assert_eq!(
+            (page_text(&middle).as_str(), middle.lines_above),
+            ("2\r\n3\r\n", 1)
+        );
+        let first = store
+            .read_output_page(&b.id, Some(middle.start), 2, 1024)
+            .unwrap();
+        assert_eq!(
+            (page_text(&first).as_str(), first.lines_above, first.start),
+            ("1\r\n", 0, 0)
+        );
+        // Past either end there is nothing, and asking is not an error.
+        assert_eq!(
+            store
+                .read_output_page(&b.id, Some(0), 2, 1024)
+                .unwrap()
+                .bytes,
+            b""
+        );
+        assert_eq!(
+            store
+                .read_output_page(&b.id, Some(u64::MAX), 2, 1024)
+                .unwrap(),
+            last
+        );
+    }
+
+    #[test]
+    fn a_page_past_the_inline_head_is_read_from_the_spill() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let output: String = (1..=60_000).map(|n| format!("line {n}\r\n")).collect();
+        assert!(output.len() > crate::model::MAX_INLINE_OUTPUT);
+        // zsh's end-of-line mark, blanked again, which is not output (#188).
+        let b = spilled(&dir, format!("{output}%   \r \r").as_bytes());
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        // The blanked mark is a line of the file, so two lines is one of the output's.
+        assert_eq!(
+            (page_text(&page).as_str(), page.lines_above),
+            ("line 60000\r\n", 59_999)
+        );
+        // Every page, joined, is the output byte for byte.
+        let mut whole = page.bytes.clone();
+        let mut start = page.start;
+        while start > 0 {
+            let above = store
+                .read_output_page(&b.id, Some(start), 7_000, 1 << 20)
+                .unwrap();
+            assert!(above.start < start);
+            start = above.start;
+            whole.splice(0..0, above.bytes);
+        }
+        assert_eq!(String::from_utf8(whole).unwrap(), output);
+    }
+
+    #[test]
+    fn a_page_that_starts_inside_a_colour_carries_that_colour() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block("ls", "\x1b[1;32mone\r\ntwo\r\n\x1b[0mthree\r\n");
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        assert_eq!(page_text(&page), "two\r\n\x1b[0mthree\r\n");
+        assert_eq!(page.prefix, b"\x1b[0;1;32m");
+        let last = store.read_output_page(&b.id, None, 1, 1024).unwrap();
+        assert_eq!(
+            (page_text(&last).as_str(), last.prefix.len()),
+            ("\x1b[0mthree\r\n", 9)
+        );
+    }
+
+    #[test]
+    fn a_line_longer_than_a_page_is_cut_outside_characters_and_sequences() {
+        let store = Store::open_in_memory().unwrap();
+        let line = "\x1b[38;2;10;200;90m\u{6f22}\u{5b57}".repeat(40);
+        let b = block("cat", &format!("first\r\n{line}"));
+        store.upsert_block(&b).unwrap();
+        let mut before = None;
+        let mut whole = String::new();
+        loop {
+            let page = store.read_output_page(&b.id, before, 100, 50).unwrap();
+            // Valid UTF-8 on its own, and never the tail of an escape sequence.
+            let text = page_text(&page);
+            assert!(
+                !text.starts_with(|c: char| c.is_ascii_digit() || c == ';' || c == '['),
+                "{text:?}"
+            );
+            assert_eq!(page.lines_above, u64::from(page.start > 0));
+            whole.insert_str(0, &text);
+            if page.start == 0 {
+                break;
+            }
+            before = Some(page.start);
+        }
+        assert_eq!(whole, format!("first\r\n{line}"));
+    }
+
+    #[test]
+    fn a_page_inside_one_long_sequence_is_empty_and_the_next_one_goes_on() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block(
+            "imgcat",
+            &format!("before\r\n\x1b]1337;File=:{}\x07", "A".repeat(500)),
+        );
+        store.upsert_block(&b).unwrap();
+        let last = store.read_output_page(&b.id, None, 10, 100).unwrap();
+        assert_eq!(last.bytes, b"");
+        let mut before = last.start;
+        let mut whole = Vec::new();
+        while before > 0 {
+            let page = store
+                .read_output_page(&b.id, Some(before), 10, 100)
+                .unwrap();
+            assert!(page.start < before, "each page gets nearer the beginning");
+            before = page.start;
+            whole.splice(0..0, page.bytes);
+        }
+        assert!(String::from_utf8(whole).unwrap().starts_with("before\r\n"));
+    }
+
+    #[test]
+    fn a_missing_spill_file_is_an_error_naming_the_block_not_an_empty_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let b = spilled(&dir, &b"x\n".repeat(200_000));
+        store.upsert_block(&b).unwrap();
+        std::fs::remove_file(b.output.spill_path.as_ref().unwrap()).unwrap();
+        let error = store
+            .read_output_page(&b.id, None, 10, 1024)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(b.id.as_str()), "{error}");
+    }
+
+    #[test]
+    fn output_the_store_holds_a_part_of_is_refused_unless_the_block_says_it_was_cut() {
+        let store = Store::open_in_memory().unwrap();
+        // The spill could not be written, so only the head was kept: its last lines are not
+        // the output's last lines.
+        let mut b = block("make", "head\n");
+        b.output.total_bytes = 900_000;
+        store.upsert_block(&b).unwrap();
+        let error = store
+            .read_output_page(&b.id, None, 10, 1024)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(b.id.as_str()) && error.contains("900000"),
+            "{error}"
+        );
+        b.output.truncated = true;
+        store.upsert_block(&b).unwrap();
+        assert!(store.read_output_page(&b.id, None, 10, 1024).is_ok());
     }
 
     fn find_blocks(store: &Store, text: &str) -> usize {
