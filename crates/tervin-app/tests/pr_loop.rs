@@ -1113,6 +1113,32 @@ fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
     );
 }
 
+/// Orbit's last verify of the Task's candidate failed on `tree`.
+fn orbit_failed(f: &Fixture, root: &Path, tree: Option<&str>) {
+    tervin_app::orbit::record_verified(
+        &f.dir.path().join("orbit"),
+        root,
+        &f.task.id,
+        tervin_app::orbit::VerifyView {
+            verdict: tervin_app::orbit::VerifyVerdict::Fail,
+            sentence: format!(
+                "Orbit verify: FAIL on {}, as reported by orbit",
+                tree.unwrap_or("an unknown tree")
+            ),
+            tree_hash: tree.map(Into::into),
+            reasons: vec!["unit failed".into()],
+        },
+    )
+    .unwrap();
+}
+
+fn over(tree: Option<&str>) -> tervin_app::orbit::Override {
+    tervin_app::orbit::Override {
+        reason: "Flaky check, rerun green".into(),
+        tree_hash: tree.map(Into::into),
+    }
+}
+
 #[tokio::test]
 async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
     let Some(f) = Fixture::new() else { return };
@@ -1121,33 +1147,21 @@ async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
     f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
     // Orbit's verify ran after the Approve and failed the candidate. Its record names the
     // project as it was opened, here through a link, not in the Task's canonical form.
-    let dir = f.dir.path().join("orbit");
     let alias = f.dir.path().join("alias");
     std::os::unix::fs::symlink(&f.task_now().project_root, &alias).unwrap();
-    tervin_app::orbit::record_verified(
-        &dir,
-        &alias,
-        &f.task.id,
-        tervin_app::orbit::VerifyView {
-            verdict: tervin_app::orbit::VerifyVerdict::Fail,
-            sentence: "Orbit's checks failed".into(),
-            tree_hash: None,
-            reasons: vec!["unit failed".into()],
-        },
-    )
-    .unwrap();
+    orbit_failed(&f, &alias, None);
     let refused = f.merge().await.unwrap_err();
     assert_eq!(refused.code, "orbit_verify_refuses");
     assert!(f.ran(["pr", "merge"]).is_empty());
     let merged = f
         .merge_shown(MergeShown {
-            orbit_override: Some("Flaky check, rerun green".into()),
+            orbit_override: Some(over(None)),
             ..f.shown()
         })
         .await
         .unwrap();
     assert!(merged.merged);
-    let kept = std::fs::read_dir(&dir)
+    let kept = std::fs::read_dir(f.dir.path().join("orbit"))
         .unwrap()
         .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
         .collect::<String>();
@@ -1155,6 +1169,43 @@ async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
         kept.contains("Override reason: Flaky check, rerun green"),
         "{kept}"
     );
+}
+
+#[tokio::test]
+async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_again_for_another() {
+    for (then, merges) in [
+        (Some("a".repeat(40)), true),
+        (Some("b".repeat(40)), false),
+        // A verify that named no tree is matched to nothing.
+        (None, false),
+    ] {
+        let Some(f) = Fixture::new() else { return };
+        f.open();
+        f.status().await;
+        let root = std::path::PathBuf::from(f.task_now().project_root);
+        let given = then.as_ref().map(|_| "a".repeat(40));
+        orbit_failed(&f, &root, given.as_deref());
+        work::decide_verdict(
+            f.host(),
+            &f.task.id,
+            None,
+            Verdict::Approve,
+            None,
+            Some(&f.head),
+            Some(&over(given.as_deref())),
+            None,
+        )
+        .await
+        .unwrap();
+        orbit_failed(&f, &root, then.as_deref());
+        let merged = f.merge().await;
+        if merges {
+            assert!(merged.unwrap().merged);
+        } else {
+            assert_eq!(merged.unwrap_err().code, "orbit_verify_refuses");
+            assert!(f.ran(["pr", "merge"]).is_empty());
+        }
+    }
 }
 
 // ------------------------------------------------- spec 021 T038: a slice's merge and Unknot

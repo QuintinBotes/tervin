@@ -50,7 +50,11 @@ function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
 
   const verify = run?.verify;
   const needsReason = verify?.verdict === "fail" || verify?.verdict === "incomplete";
-  return run && { report, problem, verify, reason, setReason, needsReason };
+  // Undefined where none is needed and null while one is needed and unwritten.
+  const override = !verify || !needsReason ? undefined
+    : reason.trim() ? { reason: reason.trim(), tree_hash: verify.tree_hash } : null;
+  const given = !!verify?.tree_hash && run?.overridden_tree === verify.tree_hash;
+  return run && { report, problem, verify, reason, setReason, needsReason, override, given };
 }
 
 /**
@@ -158,7 +162,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
   }
   const github = usePullRequest({
     task: chosen?.task ?? null, here, sameProject, busy,
-    orbitOverride: orbit?.needsReason ? orbit.reason.trim() || null : undefined,
+    // The host takes the reason given at Approve for the same tree.
+    orbitOverride: orbit?.override ?? (orbit?.given ? undefined : orbit?.override),
     onMerged: (id, line) => {
       pushNotice(line);
       if (selection.current === id) {
@@ -185,7 +190,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
   function disabled(verdict: api.Verdict): Disabled {
     if (verdict === "approve" && verifyingThis) return { disabled: true, disabledReason: t("orbit.verifying") };
-    if (verdict === "approve" && orbit?.needsReason && !orbit.reason.trim()) {
+    if (verdict === "approve" && orbit?.override === null) {
       return { disabled: true, disabledReason: t("orbit.override.required") };
     }
     if (verdict === "approve" && orbit?.report?.cut_problem) {
@@ -217,9 +222,9 @@ export function useVerdict(chooseRoot: (path: string) => void,
       const written = overUnknot ? undefined
         : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
       const head = cut?.candidate ?? github.head;
-      const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];
+      const approval: [head?: string, orbitOverride?: api.OrbitOverride, unknotOverride?: string] = [];
       if (verdict === "approve") {
-        const orbitReason = orbit?.needsReason ? orbit.reason.trim() : undefined;
+        const orbitReason = orbit?.override ?? undefined;
         if (overUnknot) approval.push(head ?? undefined, orbitReason, note.trim());
         else if (orbitReason !== undefined) approval.push(head, orbitReason);
         else if (head) approval.push(head);
@@ -236,6 +241,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
         writing.current = false;
         setBusy(false);
         void github.read();
+        // The Approve can have answered Orbit's verify for the merge that follows.
+        if (approval[1]) void api.orbitRuns().then((found) => { if (sameProject()) setRuns(found); }, () => {});
         return;
       }
       const ending = verdict === "approve"

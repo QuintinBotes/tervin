@@ -423,7 +423,10 @@ observed. `orbit_doctor` reads the version and checks. `orbit_preview` shows the
 command and what the project's `.orbit/config.yaml` lets Orbit run and send. `orbit_launch`
 checks the command and the file's SHA-256 again. Only a person's press through Tervin Rules
 starts `orbit_init`, `orbit_launch`, `orbit_resume` or `orbit_verify`. A FAIL or INCOMPLETE from
-Verify needs a reason on Approve, recorded in the verdict note.
+Verify needs a reason on Approve, recorded in the verdict note. The reason is sent with the tree of
+the verify it was written over, and the host refuses it for any other. Merge takes the reason the
+Approve recorded while Orbit's last verify names the same tree, and asks again for another; a
+verify that named no tree is matched to nothing.
 
 `orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
 directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria

@@ -301,17 +301,23 @@ it("create_is_offered_only_once_the_draft_is_read_and_sends_what_was_drawn", asy
   await within(group).findByText("Opened https://github.com/owner/repo/pull/7.");
 });
 
-it("a_merge_over_a_later_orbit_fail_waits_for_a_reason_and_sends_it", async () => {
-  vi.spyOn(api, "orbitRuns").mockResolvedValue([{
-    task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "SUCCEEDED",
-    pill: "waiting_on_you", open_questions: [], cost_usd: null, problem: null, live: false, resume_offered: false,
-    verify: { verdict: "fail", sentence: "Orbit verify: FAIL on abc123, as reported by orbit", tree_hash: "abc123", reasons: [] },
-  }]);
+const failedRun = (tree: string, overridden: string | null): api.OrbitRunView => ({
+  task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "SUCCEEDED",
+  pill: "waiting_on_you", open_questions: [], cost_usd: null, problem: null, live: false, resume_offered: false,
+  verify: { verdict: "fail", sentence: `Orbit verify: FAIL on ${tree}, as reported by orbit`, tree_hash: tree, reasons: [] },
+  overridden_tree: overridden,
+});
+function orbitReported() {
   vi.spyOn(api, "orbitReport").mockResolvedValue({
     run_id: "orb-20261217-044000-a1b2c3", sub: "Orbit run", note: "", matched: [], own: 0, range: null, cut: null, cut_problem: null, problem: null,
   });
   vi.mocked(api.prStatus).mockResolvedValue(status(pull({ merge: { kind: "offered", command: "gh pr merge" } })));
   vi.mocked(api.prMerge).mockResolvedValue({ merged: true, problem: null });
+}
+
+it("a_merge_over_a_later_orbit_fail_waits_for_a_reason_and_sends_it_with_the_tree_shown", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([failedRun("abc123", "another")]);
+  orbitReported();
   const { view, group } = await choose();
   const reason = await view.findByLabelText("Reason to approve over Orbit's verify");
   const merge = button(group, "Merge pull request");
@@ -320,5 +326,29 @@ it("a_merge_over_a_later_orbit_fail_waits_for_a_reason_and_sends_it", async () =
   fireEvent.change(reason, { target: { value: " Flaky on CI only " } });
   fireEvent.click(merge);
   await waitFor(() => expect(api.prMerge).toHaveBeenCalledExactlyOnceWith("task_a",
-    { repo: "owner/repo", number: 7, head: HEAD, base: "main", orbit_override: "Flaky on CI only" }));
+    { repo: "owner/repo", number: 7, head: HEAD, base: "main",
+      orbit_override: { reason: "Flaky on CI only", tree_hash: "abc123" } }));
+});
+
+it("a_merge_does_not_ask_again_for_the_reason_its_approve_gave_for_the_same_tree", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([failedRun("abc123", "abc123")]);
+  orbitReported();
+  const { view, group } = await choose();
+  await view.findByLabelText("Reason to approve over Orbit's verify");
+  fireEvent.click(button(group, "Merge pull request"));
+  await waitFor(() => expect(api.prMerge).toHaveBeenCalledExactlyOnceWith("task_a",
+    { repo: "owner/repo", number: 7, head: HEAD, base: "main", orbit_override: undefined }));
+});
+
+it("an_approve_that_gave_a_reason_reads_the_runs_again_so_the_merge_does_not_ask", async () => {
+  const runs = vi.spyOn(api, "orbitRuns").mockResolvedValue([failedRun("abc123", null)]);
+  orbitReported();
+  const { view, group } = await choose();
+  fireEvent.change(await view.findByLabelText("Reason to approve over Orbit's verify"), { target: { value: "Flaky" } });
+  await waitFor(() => expect((view.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false));
+  runs.mockResolvedValue([failedRun("abc123", "abc123")]);
+  fireEvent.click(view.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(runs).toHaveBeenCalledTimes(2));
+  fireEvent.change(view.getByLabelText("Reason to approve over Orbit's verify"), { target: { value: "" } });
+  await waitFor(() => expect((button(group, "Merge pull request") as HTMLButtonElement).disabled).toBe(false));
 });

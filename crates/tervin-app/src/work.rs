@@ -1822,7 +1822,9 @@ pub async fn merge_pull_request(
     blocking(move || {
         let task = task_row(&board, &project, &of)?;
         let root = Path::new(&task.project_root);
-        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_deref())? {
+        let approved = orbit::approve_note(&board, &of)?;
+        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_ref(), approved.as_deref())?
+        {
             orbit::note_override(&dir, root, &of, &line)?;
         }
         Ok(())
@@ -2388,7 +2390,7 @@ pub async fn task_verdict(
     verdict: Verdict,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
 ) -> Result<Task> {
     decide_verdict(
@@ -2398,7 +2400,7 @@ pub async fn task_verdict(
         verdict,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
     )
     .await
@@ -2411,7 +2413,7 @@ pub async fn gate_answer(
     outcome: GateAnswer,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
 ) -> Result<Task> {
     decide_gate(
@@ -2420,7 +2422,7 @@ pub async fn gate_answer(
         outcome,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
     )
     .await
@@ -2941,7 +2943,7 @@ async fn decide_gate(
     outcome: GateAnswer,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
     let board = host.board.clone();
@@ -3097,7 +3099,7 @@ pub async fn decide_verdict(
     verdict: Verdict,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
@@ -3105,7 +3107,7 @@ pub async fn decide_verdict(
     let project = project_key(&host.root);
     let task_id = id.clone();
     let requested_gate = gate_id.map(str::to_owned);
-    let reason = orbit_override.map(str::to_owned);
+    let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
     let (checkout, shown) = (host.git.clone(), head.map(str::to_owned));
     let (task, override_line, cut) = blocking(move || {
@@ -3130,7 +3132,7 @@ pub async fn decide_verdict(
             return Ok((task, None, None));
         }
         let root = Path::new(&task.project_root);
-        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
+        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
         let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
         if cut.as_ref().is_some_and(|c| shown.as_ref() != Some(&c.candidate)) {
             return Err(CommandError::new(

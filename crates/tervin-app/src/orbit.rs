@@ -476,7 +476,7 @@ use std::time::Duration;
 
 use block_engine::run::{Actor, Gate, Run};
 use parking_lot::Mutex;
-use tervin_core::{binaries, paths, RunId, TaskId, Timestamp};
+use tervin_core::{binaries, paths, RunId, TaskId, Timestamp, Verdict};
 use tervin_work::{MoveActor, Task, TaskStatus};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
@@ -1072,6 +1072,9 @@ pub struct RunView {
     pub live: bool,
     pub resume_offered: bool,
     pub verify: Option<VerifyView>,
+    /// The tree a reason was already given for at the Task's last Approve, which a merge of
+    /// that tree does not ask for again.
+    pub overridden_tree: Option<String>,
 }
 
 // Once a child ends its permanent record is the ledger's. Only the latest child
@@ -1247,7 +1250,16 @@ impl Record {
         // state said. A detached run is Orbit's service's to run.
         let detached = self.child.line.contains(" --detach");
         let stopped = !live && !detached && state != "BLOCKED";
+        let overridden_tree = self
+            .verify
+            .as_ref()
+            .and_then(|v| v.tree_hash.clone())
+            .filter(|tree| {
+                let given = approve_note(&host.board, &self.task_id);
+                given.is_ok_and(|note| answers(note.as_deref(), tree))
+            });
         RunView {
+            overridden_tree,
             pill: if (self.paused || stopped) && !settled(state) {
                 Pill::Paused
             } else {
@@ -2872,11 +2884,47 @@ fn same_root(record: &Path, root: &Path) -> bool {
     record == root || project_key(record) == project_key(root)
 }
 
+/// A person's reason to go on over a failing `orbit verify`, and the tree of the verify they
+/// were shown when they wrote it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Override {
+    pub reason: String,
+    pub tree_hash: Option<String>,
+}
+
+const REASON: &str = "Override reason: ";
+
+/// The note of the Task's newest verdict, where that is an Approve.
+pub fn approve_note(board: &tervin_work::Store, task: &TaskId) -> CommandResult<Option<String>> {
+    Ok(board
+        .verdicts(task)?
+        .pop()
+        .filter(|v| v.verdict == Verdict::Approve)
+        .and_then(|v| v.note))
+}
+
+/// Whether an Approve's note holds a reason given over a verify of this tree, in the line
+/// `approval` composes. Only a full object id names a tree: Orbit's word is not otherwise
+/// something two verifies can be matched on.
+fn answers(note: Option<&str>, tree: &str) -> bool {
+    let over = format!(" on {tree}, as reported by orbit. {REASON}");
+    git_service::is_object_id(tree)
+        && note.is_some_and(|note| {
+            note.lines()
+                .any(|line| line.starts_with("Orbit verify: ") && line.contains(&over))
+        })
+}
+
+/// What Orbit's last verify asks of an Approve or a merge: `None` where it asks nothing, the
+/// line to record where a reason answers it, and otherwise a refusal. A reason answers the
+/// tree it was written over and no other. `at_approve` is the note of the Approve a merge
+/// follows, whose reason stands while the tree is the same.
 pub fn approval(
     dir: &Path,
     root: &Path,
     task: &TaskId,
-    reason: Option<&str>,
+    over: Option<&Override>,
+    at_approve: Option<&str>,
 ) -> CommandResult<Option<String>> {
     // The newest run is the candidate Approve is about; an older run's verdict was
     // about a candidate this one replaced.
@@ -2893,18 +2941,33 @@ pub fn approval(
     ) {
         return Ok(None);
     }
-    if let Some(reason) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+    let given = over.filter(|o| !o.reason.trim().is_empty());
+    if let Some(over) = given.filter(|o| o.tree_hash == verify.tree_hash) {
         return Ok(Some(format!(
-            "{}. Override reason: {reason}",
-            verify.sentence
+            "{}. {REASON}{}",
+            verify.sentence,
+            over.reason.trim()
         )));
+    }
+    if verify
+        .tree_hash
+        .as_deref()
+        .is_some_and(|tree| answers(at_approve, tree))
+    {
+        return Ok(None);
     }
     Err(CommandError::new(
         "orbit_verify_refuses",
         format!(
-            "{}.\n{}\nApprove needs a reason to override this Orbit verdict.",
+            "{}.\n{}\n{}",
             verify.sentence,
-            verify.reasons.join("\n")
+            verify.reasons.join("\n"),
+            if given.is_some() {
+                "The reason given was for another Orbit verify. Refresh Review, read this one \
+                 and give a reason for it."
+            } else {
+                "Going on needs a reason to override this Orbit verdict."
+            }
         ),
     ))
 }

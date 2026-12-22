@@ -23,6 +23,16 @@ use tervin_work::{Criterion, MoveActor, TaskStatus};
 
 const RUN: &str = "orb-20261217-044000-a1b2c3";
 
+/// The tree `verify-fail.json` names.
+const TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+fn over(reason: &str, tree: &str) -> orbit::Override {
+    orbit::Override {
+        reason: reason.into(),
+        tree_hash: Some(tree.into()),
+    }
+}
+
 fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .current_dir(root)
@@ -301,7 +311,7 @@ impl Fixture {
         verdict: Verdict,
         note: Option<&str>,
         head: Option<&str>,
-        over: Option<&str>,
+        over: Option<&orbit::Override>,
     ) -> Result<tervin_work::Task, tervin_app::commands::CommandError> {
         let threads = parking_lot::RwLock::new(HashMap::new());
         let worktrees = parking_lot::RwLock::new(HashMap::new());
@@ -1325,7 +1335,7 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
     f.launch().await;
     // Nothing verified yet: nothing to refuse on.
     assert_eq!(
-        orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap(),
+        orbit::approval(&f.host.dir, &f.host.root, &f.task, None, None).unwrap(),
         None
     );
     for (code, verdict) in [(14, "FAIL"), (15, "INCOMPLETE")] {
@@ -1335,7 +1345,7 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
             code,
         );
         orbit::verify(&f.host, &f.task).await.unwrap();
-        let refused = orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap_err();
+        let refused = orbit::approval(&f.host.dir, &f.host.root, &f.task, None, None).unwrap_err();
         assert_eq!(refused.code, "orbit_verify_refuses");
         assert!(refused.message.contains(verdict), "{}", refused.message);
         assert!(
@@ -1344,12 +1354,20 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
             refused.message
         );
         // A blank reason is no reason.
-        assert!(orbit::approval(&f.host.dir, &f.host.root, &f.task, Some("  ")).is_err());
+        assert!(orbit::approval(
+            &f.host.dir,
+            &f.host.root,
+            &f.task,
+            Some(&over("  ", TREE)),
+            None
+        )
+        .is_err());
         let noted = orbit::approval(
             &f.host.dir,
             &f.host.root,
             &f.task,
-            Some("the check is flaky on CI only"),
+            Some(&over("the check is flaky on CI only", TREE)),
+            None,
         )
         .unwrap()
         .unwrap();
@@ -1364,7 +1382,7 @@ async fn an_orbit_verify_fail_or_incomplete_refuses_approve_until_an_override_na
     );
     orbit::verify(&f.host, &f.task).await.unwrap();
     assert_eq!(
-        orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap(),
+        orbit::approval(&f.host.dir, &f.host.root, &f.task, None, None).unwrap(),
         None
     );
 }
@@ -1419,7 +1437,8 @@ async fn task_verdicts_three_endings_are_unchanged() {
             assert_eq!(refused.code, "orbit_verify_refuses");
             assert_eq!(f.status(), TaskStatus::InReview);
         }
-        let reason = (verdict == Verdict::Approve).then_some("The check is flaky on CI only");
+        let reason = over("The check is flaky on CI only", TREE);
+        let reason = (verdict == Verdict::Approve).then_some(&reason);
         let decided =
             work::decide_verdict(host(), &f.task, None, verdict, note, head, reason, None).await;
         assert_eq!(decided.unwrap().status, ends);
@@ -1637,11 +1656,11 @@ async fn a_verify_without_a_verdict_keeps_the_last_fail_and_another_projects_run
     // Exit 5: Orbit could not reach a verdict this time.
     f.answer("verify", "", 5);
     orbit::verify(&f.host, &f.task).await.unwrap();
-    let refused = orbit::approval(&f.host.dir, &f.host.root, &f.task, None).unwrap_err();
+    let refused = orbit::approval(&f.host.dir, &f.host.root, &f.task, None, None).unwrap_err();
     assert_eq!(refused.code, "orbit_verify_refuses");
     // The same Task id under another project's root reads nothing of this one.
     assert_eq!(
-        orbit::approval(&f.host.dir, Path::new("/elsewhere"), &f.task, None).unwrap(),
+        orbit::approval(&f.host.dir, Path::new("/elsewhere"), &f.task, None, None).unwrap(),
         None
     );
 }
@@ -2391,4 +2410,52 @@ async fn a_checkout_with_changes_is_refused_before_a_branch_is_cut() {
         std::fs::read_to_string(f.root().join("source")).unwrap(),
         "unsaved work\n"
     );
+}
+
+// --------------------------------------------- the tree an override reason answers (018)
+
+#[tokio::test]
+async fn a_reason_written_over_one_tree_does_not_approve_another() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    let (_, candidate) = f.reported_candidate().await;
+    f.answer("verify", &fixture("verify-fail.json"), 14);
+    orbit::verify(&f.host, &f.task).await.unwrap();
+    // Orbit verified again, on another tree, while the person was writing.
+    let other = "b".repeat(40);
+    let newer = fixture("verify-fail.json").replace(TREE, &other);
+    f.answer("verify", &newer, 14);
+    orbit::verify(&f.host, &f.task).await.unwrap();
+    let refused = f
+        .decide(
+            Verdict::Approve,
+            None,
+            Some(&candidate),
+            Some(&over("Flaky", TREE)),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_verify_refuses");
+    assert!(
+        refused.message.contains("for another Orbit verify"),
+        "{}",
+        refused.message
+    );
+    assert!(f.host.board.verdicts(&f.task).unwrap().is_empty());
+    f.decide(
+        Verdict::Approve,
+        None,
+        Some(&candidate),
+        Some(&over("Flaky", &other)),
+    )
+    .await
+    .unwrap();
+    let note = f.host.board.verdicts(&f.task).unwrap()[0].note.clone();
+    assert_eq!(
+        note.unwrap(),
+        format!("Orbit verify: FAIL on {other}, as reported by orbit. Override reason: Flaky")
+    );
+    // What Review reads so as not to ask at a merge for what was given here.
+    let run = orbit::runs(&f.host).unwrap().remove(0);
+    assert_eq!(run.overridden_tree, Some(other));
 }

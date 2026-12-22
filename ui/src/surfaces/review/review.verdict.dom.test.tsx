@@ -330,7 +330,7 @@ it.each([["recorded", null], ["refused", new Error("The Thread could not be conf
 const orbitRun = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
   task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "SUCCEEDED",
   pill: "waiting_on_you", open_questions: [], cost_usd: 0.42, problem: null, live: false,
-  resume_offered: false, verify: null, ...over,
+  resume_offered: false, verify: null, overridden_tree: null, ...over,
 });
 const orbitReport = (): api.OrbitReportView => ({
   run_id: "orb-20261217-044000-a1b2c3",
@@ -388,7 +388,8 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
   fireEvent.change(view.getByLabelText("Reason to approve over Orbit's verify"), { target: { value: " The check is flaky on CI only " } });
   expect(approve.disabled).toBe(false);
   fireEvent.click(approve);
-  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined, "The check is flaky on CI only"));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined,
+    { reason: "The check is flaky on CI only", tree_hash: "abc123" }));
 });
 
 const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1" };
