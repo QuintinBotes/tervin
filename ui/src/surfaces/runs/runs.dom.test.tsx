@@ -479,7 +479,7 @@ describe("Checkpoints", () => {
         row("a", { clean: true, unchanged: true, tests: { runner: "cargo", passed: 74, failed: 1, skipped: 0 } }),
         row("b", { changed: "2 files changed, 3 insertions(+), 1 deletion(-)" }),
         row("c", { unchanged: true }),
-        row("d", {}),
+        row("d", { duration_ms: null }),
       ],
     };
     const view = await show();
@@ -487,10 +487,10 @@ describe("Checkpoints", () => {
     const rows = await view.findAllByTestId("run-checkpoint");
     const at = new Date("2026-09-18T09:00:01Z").toLocaleTimeString();
     expect(rows.map((r) => r.textContent)).toEqual([
-      `cp_aaaaaaaafter make a${at}74 passed, 1 failed. Worktree clean at this point.`,
+      `cp_aaaaaaaafter make a${at}74 passed, 1 failed. The same files as the commit checked out.`,
       `cp_bbbbbbbafter make b${at}2 files changed, 3 insertions, 1 deletion since the checkpoint before.`,
       `cp_cccccccafter make c${at}Unchanged since the checkpoint before.`,
-      `cp_dddddddafter make d${at}`,
+      `cp_dddddddafter make d`,
     ]);
     fireEvent.click(within(view.getByTestId("run-checkpoints")).getByRole("button", { name: "Open in Review" }));
     expect(useWorkspace.getState()).toMatchObject({ surface: "review", reviewView: "checkpoints", reviewAt: { root: "/wt/thr", path: null } });
@@ -502,16 +502,22 @@ describe("Checkpoints", () => {
     await select(view);
     const panel = view.getByTestId("run-checkpoints");
     await within(panel).findByText("No checkpoints yet. One is taken after each command that finishes in this Thread's copy of the repo.");
-    const heard = { command: "make b", thread_id: "thread-alpha", root: "/wt/thr" };
+    const heard = { command: "make b", thread_id: "thread-alpha", ran_by: "thread-alpha", root: "/wt/thr" };
     checkpoints = { root: "/wt/thr", rows: [row("a", {})] };
     act(() => {
       useWorkspace.getState().noteCheckpoint({ ...heard, block_id: "b", sha: null, refusal: "No checkpoint was taken after this command: no room." });
-      useWorkspace.getState().noteCheckpoint({ ...heard, block_id: "x", thread_id: "thread-other", sha: null, refusal: "not this one" });
+      useWorkspace.getState().noteCheckpoint({ ...heard, block_id: "x", ran_by: null, sha: null, refusal: "not this one" });
     });
     await within(panel).findByText("cp_aaaaaaa");
     const rows = within(panel).getAllByTestId("run-checkpoint");
     expect(rows).toHaveLength(2);
     expect(rows[1]!.textContent).toBe("after make bNo checkpoint was taken after this command: no room.");
+    // As many as before, one of them new: what a full window's list looks like.
+    checkpoints = { root: "/wt/thr", rows: [row("a", {}), row("c", {})] };
+    act(() => useWorkspace.setState({
+      blockCheckpoints: { c: { ...heard, block_id: "c", sha: "c".repeat(40), refusal: null } },
+    }));
+    await within(panel).findByText("cp_ccccccc");
   });
 
   it("a_thread_with_no_copy_of_its_own_says_so_and_offers_no_way_to_restore", async () => {

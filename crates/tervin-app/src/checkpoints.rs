@@ -7,8 +7,9 @@
 //! removed the checkout, and a kept checkout keeps its checkpoints. What a checkpoint holds
 //! and what a restore may write are `git_service::checkpoint`'s.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use block_engine::{Block, BlockFilter, Store, TestSummary};
@@ -28,6 +29,9 @@ pub const LISTED: usize = 200;
 
 /// How many of a Thread's commands History lists with their checkpoints: a page of Runs.
 const COMMANDS: usize = 50;
+
+/// How many Blocks are read at a time while looking for those.
+const PAGE: usize = 200;
 
 /// Where `thread`'s checkpoints are kept under `root`, or none for an id that could leave it.
 pub fn store_in(root: &Path, thread: &str) -> Option<PathBuf> {
@@ -50,6 +54,44 @@ pub fn held(thread: &str) -> Arc<Gate<()>> {
     HELD.lock().entry(thread.to_string()).or_default().clone()
 }
 
+/// The Threads whose worktree Tervin removed. That, and never a directory that is not there just
+/// now (one moved, or on a disk that is away), is what deletes a store or stops one being made.
+static RETIRED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// `take`, unless `thread`'s worktree was removed. One removed while it ran has its store
+/// deleted again, because `take` may have made it after the removal's own [`forget`].
+fn unless_retired<T>(root: &Path, thread: &str, take: impl FnOnce() -> T) -> Option<T> {
+    let retired = || RETIRED.lock().contains(thread);
+    if retired() {
+        return None;
+    }
+    let taken = take();
+    if retired() {
+        forget(root, thread);
+        return None;
+    }
+    Some(taken)
+}
+
+/// How many restores began or ended writing, in any Thread.
+static RESTORES: AtomicU64 = AtomicU64::new(0);
+
+/// Each Thread's newest of them.
+static RESTORED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+
+/// Read where a command's end is heard, and kept with it: a restore counted after this one wrote
+/// over the files that command left.
+pub fn restores() -> u64 {
+    RESTORES.load(Ordering::SeqCst)
+}
+
+/// Count a restore in `thread`'s worktree, under its gate, before its first write and after its last.
+pub fn restoring(thread: &str) {
+    let mut all = RESTORED.lock();
+    let now = RESTORES.fetch_add(1, Ordering::SeqCst) + 1;
+    all.insert(thread.to_string(), now);
+}
+
 /// The worktree's files as they are, before `prompt` goes to the agent working in it. A
 /// refusal comes back as the sentence the person reads beside the prompt, which still goes:
 /// a checkpoint that could not be taken is not a reason to keep the person's words back.
@@ -63,9 +105,11 @@ pub fn before_prompt(
     let label = first_line(prompt);
     let taken = match store_in(root, thread) {
         None => Err(format!("{thread} cannot name a checkpoint store.")),
-        Some(store) => git
-            .checkpoint(&store, worktree, &format!("Before {label}"), STORE_BYTES)
-            .map_err(|e| e.to_string()),
+        Some(store) => unless_retired(root, thread, || {
+            git.checkpoint(&store, worktree, &format!("Before {label}"), STORE_BYTES)
+                .map_err(|e| e.to_string())
+        })
+        .unwrap_or_else(|| Err("its copy of the repo was removed.".into())),
     };
     taken
         .err()
@@ -95,8 +139,10 @@ pub fn refused(sentence: &str) {
 pub struct Announced {
     pub block_id: String,
     pub command: String,
-    /// The Thread whose worktree it is, which is not always the one that ran the command.
+    /// The Thread whose worktree it is.
     pub thread_id: String,
+    /// The Thread that ran the command, or none for the person's own.
+    pub ran_by: Option<String>,
     /// The worktree, as Review names it.
     pub root: String,
     pub sha: Option<String>,
@@ -107,6 +153,9 @@ pub struct Announced {
 struct Waiting {
     block_id: String,
     command: String,
+    ran_by: Option<String>,
+    /// [`restores`] when it finished.
+    finished: u64,
 }
 
 /// Commands that finished in each Thread's worktree and have no checkpoint yet.
@@ -126,8 +175,9 @@ fn copy_holding(
 }
 
 /// Take a checkpoint of the worktree `block` finished in, if it is one Tervin cut for a Thread,
-/// and announce it. Returns once that is queued: nothing waits for it.
-pub fn after_block(state: &Arc<AppState>, app: &tauri::AppHandle, block: &Block) {
+/// and announce it. `finished` is [`restores`] as the command ended. Returns once that is queued:
+/// nothing waits for it.
+pub fn after_block(state: &Arc<AppState>, app: &tauri::AppHandle, block: &Block, finished: u64) {
     // A command on another machine has a directory there, whatever its path reads like here.
     if block.host != "local" {
         return;
@@ -142,6 +192,8 @@ pub fn after_block(state: &Arc<AppState>, app: &tauri::AppHandle, block: &Block)
     let waiting = Waiting {
         block_id: block.id.to_string(),
         command: block.command.clone(),
+        ran_by: block.thread_id.as_ref().map(ToString::to_string),
+        finished,
     };
     {
         let mut all = WAITING.lock();
@@ -155,64 +207,72 @@ pub fn after_block(state: &Arc<AppState>, app: &tauri::AppHandle, block: &Block)
     let (git, app) = (state.git.clone(), app.clone());
     std::thread::spawn(move || {
         let root = tervin_core::paths::data_dir();
-        for said in take_waiting(&git, &root, &copy.path, thread.as_str()) {
-            let _ = app.emit("block://checkpoint", said);
+        let said = take_waiting(&git, &root, &copy.path, thread.as_str());
+        // Under the lock `forget` announces under, so no chip is drawn after its store is gone.
+        let retired = RETIRED.lock();
+        if !retired.contains(thread.as_str()) {
+            for said in said {
+                let _ = app.emit("block://checkpoint", said);
+            }
         }
     });
 }
 
-/// One checkpoint for every command of `thread`'s waiting once its gate is free. None are when
-/// a restore ran first: the files are no longer the ones they left.
+/// One checkpoint for every command of `thread`'s waiting once its gate is free. One that ended
+/// before a restore wrote gets none and is told so: the files are no longer the ones it left.
 fn take_waiting(git: &GitService, root: &Path, worktree: &Path, thread: &str) -> Vec<Announced> {
     let gate = held(thread);
     let _held = gate.blocking_lock();
     let waiting = drain(thread);
-    let Some(last) = waiting.last() else {
-        return Vec::new();
-    };
-    // Its Thread ended and the checkout went with it, checkpoints and all.
-    if !worktree.is_dir() {
-        return Vec::new();
-    }
-    let ids: Vec<String> = waiting.iter().map(|w| w.block_id.clone()).collect();
-    let label = first_line(&last.command);
-    let taken = match store_in(root, thread) {
-        None => Err(format!("{thread} cannot name a checkpoint store.")),
-        Some(store) => git
-            .checkpoint_after(&store, worktree, &label, &ids, STORE_BYTES)
-            .map_err(|e| e.to_string()),
-    };
-    // Removed while it was being read: what was just written is of a checkout that is gone,
-    // and may be after the removal's own `forget`.
-    if !worktree.is_dir() {
-        forget(root, thread);
-        return Vec::new();
-    }
-    let (sha, refusal) = match taken {
-        Ok(taken) => (taken.first().map(|t| t.sha.clone()), None),
-        Err(e) => {
-            let said = format!("No checkpoint was taken after this command: {e}");
-            tracing::warn!("{said}");
-            (None, Some(said))
+    let restored = RESTORED.lock().get(thread).copied().unwrap_or(0);
+    let standing: Vec<&Waiting> = waiting.iter().filter(|w| w.finished >= restored).collect();
+    let taken = match (standing.last(), store_in(root, thread)) {
+        (None, _) => Ok(None),
+        (_, None) => Err(format!("{thread} cannot name a checkpoint store.")),
+        (Some(last), Some(store)) => {
+            let ids: Vec<String> = standing.iter().map(|w| w.block_id.clone()).collect();
+            let label = first_line(&last.command);
+            let taken = unless_retired(root, thread, || {
+                git.checkpoint_after(&store, worktree, &label, &ids, STORE_BYTES)
+            });
+            // Its Thread ended and the checkout went with it, checkpoints and all.
+            let Some(taken) = taken else {
+                return Vec::new();
+            };
+            taken
+                .map(|taken| taken.first().map(|t| t.sha.clone()))
+                .map_err(|e| e.to_string())
         }
     };
+    if let Err(e) = &taken {
+        tracing::warn!("no checkpoint was taken after a command of {thread}: {e}");
+    }
+    let refused = |why: &str| Some(format!("No checkpoint was taken after this command: {why}"));
     waiting
         .into_iter()
-        .map(|w| Announced {
-            block_id: w.block_id,
-            command: w.command,
-            thread_id: thread.to_string(),
-            root: worktree.display().to_string(),
-            sha: sha.clone(),
-            refusal: refusal.clone(),
+        .map(|w| {
+            let (sha, refusal) = if w.finished < restored {
+                (
+                    None,
+                    refused("the files here were put back to a checkpoint first."),
+                )
+            } else {
+                match &taken {
+                    Ok(sha) => (sha.clone(), None),
+                    Err(e) => (None, refused(e)),
+                }
+            };
+            Announced {
+                block_id: w.block_id,
+                command: w.command,
+                thread_id: thread.to_string(),
+                ran_by: w.ran_by,
+                root: worktree.display().to_string(),
+                sha,
+                refusal,
+            }
         })
         .collect()
-}
-
-/// Forget the commands of `thread` still waiting for a checkpoint. A restore does this under
-/// the gate, because the files they left are gone once it has written its own.
-pub fn drop_waiting(thread: &str) {
-    drain(thread);
 }
 
 fn drain(thread: &str) -> Vec<Waiting> {
@@ -240,7 +300,7 @@ pub struct CheckpointRow {
 pub struct ThreadCheckpoints {
     /// The Thread's worktree while Tervin holds it, which is where Review can restore one.
     pub root: Option<String>,
-    /// Oldest first, of the newest [`COMMANDS`] the Thread ran.
+    /// Oldest first, of the newest [`COMMANDS`] the Thread ran that have one.
     pub rows: Vec<CheckpointRow>,
 }
 
@@ -260,15 +320,30 @@ pub fn of_thread(
             .map(|c| (c.block_id.clone(), c))
             .collect();
         if !taken.is_empty() {
-            let changes = git.checkpoint_changes(&store, LISTED)?;
-            let ran = blocks.query_blocks(&BlockFilter {
-                thread_id: Some(thread.clone()),
-                limit: COMMANDS,
-                ..Default::default()
-            })?;
-            rows.extend(ran.into_iter().rev().filter_map(|block| {
-                let c = taken.remove(block.id.as_str())?;
-                Some(CheckpointRow {
+            let mut ran = Vec::new();
+            // A page at a time: a Thread's newest commands may be ones with no checkpoint.
+            for page in 0.. {
+                let blocks = blocks.query_blocks(&BlockFilter {
+                    thread_id: Some(thread.clone()),
+                    limit: PAGE,
+                    offset: page * PAGE,
+                    ..Default::default()
+                })?;
+                let last = blocks.len() < PAGE;
+                ran.extend(
+                    blocks
+                        .into_iter()
+                        .filter_map(|b| Some((taken.remove(b.id.as_str())?, b))),
+                );
+                if last || ran.len() >= COMMANDS || taken.is_empty() {
+                    break;
+                }
+            }
+            ran.truncate(COMMANDS);
+            let shas: Vec<&str> = ran.iter().map(|(c, _)| c.sha.as_str()).collect();
+            let changes = git.checkpoint_changes(&store, &shas)?;
+            rows.extend(ran.into_iter().rev().map(|(c, block)| {
+                CheckpointRow {
                     block_id: c.block_id,
                     command: block.command,
                     started_at: block.started_at,
@@ -280,7 +355,7 @@ pub fn of_thread(
                     sha: c.sha,
                     clean: c.clean,
                     unchanged: c.unchanged,
-                })
+                }
             }));
         }
     }
@@ -309,8 +384,10 @@ pub async fn before_prompt_in_data(
 }
 
 /// Delete `thread`'s checkpoints, once its worktree is gone, and tell every window, so no card
-/// goes on naming one.
+/// goes on naming one. Only for a worktree Tervin removed: this is every copy of what it held.
 pub fn forget(root: &Path, thread: &str) {
+    let mut retired = RETIRED.lock();
+    retired.insert(thread.to_string());
     let Some(store) = store_in(root, thread) else {
         return;
     };
@@ -405,13 +482,15 @@ mod tests {
                 .map(|(id, command)| Waiting {
                     block_id: id.to_string(),
                     command: command.to_string(),
+                    ran_by: None,
+                    finished: restores(),
                 })
                 .collect(),
         );
     }
 
     #[test]
-    fn commands_that_finish_together_share_a_checkpoint_and_a_restore_leaves_none_waiting() {
+    fn commands_that_finish_together_share_a_checkpoint_and_one_a_restore_wrote_over_is_told_so() {
         let Some(tree) = repo() else { return };
         let data = tempfile::tempdir().unwrap();
         let git = GitService::new();
@@ -434,15 +513,53 @@ mod tests {
         let sha = Some(listed[0].sha.as_str());
         assert_eq!(named, [("blk_1", sha, None), ("blk_2", sha, None)]);
 
-        std::fs::write(tree.path().join("a.txt"), "restored over\n").unwrap();
+        // Ended before a restore wrote, whenever it was queued: not given the restored files.
         wait_for("thr_wait", &[("blk_3", "make c")]);
-        drop_waiting("thr_wait");
-        assert_eq!(take_waiting(&git, data.path(), tree.path(), "thr_wait"), []);
+        restoring("thr_wait");
+        std::fs::write(tree.path().join("a.txt"), "restored over\n").unwrap();
+        let said = take_waiting(&git, data.path(), tree.path(), "thr_wait").remove(0);
+        assert_eq!(said.sha, None);
+        let why = said.refusal.unwrap();
+        assert!(why.contains("put back to a checkpoint first"), "{why}");
         assert_eq!(git.checkpoints(&store, LISTED).unwrap().len(), 1);
+        // One that ended after it, or beside a restore in another copy, has its own.
+        wait_for("thr_wait", &[("blk_4", "make d")]);
+        restoring("thr_elsewhere");
+        let said = take_waiting(&git, data.path(), tree.path(), "thr_wait").remove(0);
+        assert!(said.sha.is_some(), "{said:?}");
     }
 
     #[test]
-    fn a_command_with_no_checkpoint_says_why_and_a_removed_worktree_leaves_no_store() {
+    fn only_a_removal_deletes_a_store_and_nothing_makes_it_again() {
+        let Some(tree) = repo() else { return };
+        let data = tempfile::tempdir().unwrap();
+        let git = GitService::new();
+        before_prompt(&git, data.path(), tree.path(), "thr_away", "go");
+        let store = store_in(data.path(), "thr_away").unwrap();
+        // Moved by the person, or on a disk that is away.
+        let moved = tree.path().join("moved");
+        wait_for("thr_away", &[("blk_1", "ls")]);
+        let said = take_waiting(&git, data.path(), &moved, "thr_away").remove(0);
+        assert!(said.refusal.is_some());
+        assert_eq!(git.checkpoints(&store, LISTED).unwrap().len(), 1);
+
+        forget(data.path(), "thr_away");
+        wait_for("thr_away", &[("blk_2", "ls")]);
+        assert_eq!(take_waiting(&git, data.path(), tree.path(), "thr_away"), []);
+        let said = before_prompt(&git, data.path(), tree.path(), "thr_away", "go").unwrap();
+        assert!(said.contains("was removed"), "{said}");
+        assert!(!store.exists());
+        // Removed while one is being taken.
+        let raced = store_in(data.path(), "thr_raced").unwrap();
+        let taken = unless_retired(data.path(), "thr_raced", || {
+            forget(data.path(), "thr_raced");
+            git.checkpoint(&raced, tree.path(), "x", STORE_BYTES)
+        });
+        assert!(taken.is_none() && !raced.exists());
+    }
+
+    #[test]
+    fn a_command_with_no_checkpoint_says_why_and_leaves_no_store() {
         let data = tempfile::tempdir().unwrap();
         let git = GitService::new();
         let not_a_repo = tempfile::tempdir().unwrap();
@@ -454,11 +571,7 @@ mod tests {
             why.starts_with("No checkpoint was taken after this command: "),
             "{why}"
         );
-
-        wait_for("thr_gone", &[("blk_1", "ls")]);
-        let gone = not_a_repo.path().join("gone");
-        assert_eq!(take_waiting(&git, data.path(), &gone, "thr_gone"), []);
-        assert!(!store_in(data.path(), "thr_gone").unwrap().exists());
+        assert!(!store_in(data.path(), "thr_none").unwrap().exists());
     }
 
     #[test]
@@ -522,7 +635,10 @@ mod tests {
         // In the same copy, and not this Thread's; and one with no checkpoint.
         let other = ran("echo", &ThreadId::from_external("thr_other"));
         take(&other, "echo");
-        ran("never", &thread);
+        // More of those than a page, all newer.
+        for _ in 0..=PAGE {
+            ran("never", &thread);
+        }
 
         let list = of_thread(&git, &blocks, data.path(), &thread, None).unwrap();
 

@@ -8,14 +8,15 @@ import { useHostRead } from "../review/useHostRead";
 function facts(row: CheckpointRow): string {
   const tests = row.tests
     && [`${row.tests.passed} passed`, row.tests.failed > 0 && `${row.tests.failed} failed`].filter(Boolean).join(", ");
-  const files = row.clean ? "Worktree clean at this point"
+  const files = row.clean ? "The same files as the commit checked out"
     : row.unchanged ? "Unchanged since the checkpoint before"
     : row.changed && `${row.changed.replace(/\([+-]\)/g, "")} since the checkpoint before`;
   return [tests, files].filter(Boolean).map((clause) => `${clause}.`).join(" ");
 }
 
+/** When the command ended, and nothing where its runtime gave no duration to tell it by. */
 function ended(row: CheckpointRow): string {
-  return new Date(Date.parse(row.started_at) + (row.duration_ms ?? 0)).toLocaleTimeString();
+  return row.duration_ms === null ? "" : new Date(Date.parse(row.started_at) + row.duration_ms).toLocaleTimeString();
 }
 
 /** The checkpoints taken after one Thread's commands (spec 017 US2), oldest first. */
@@ -25,15 +26,16 @@ export function useRunCheckpoints(thread: string | null) {
   // What this window heard since: a new checkpoint is a new row to read, and one that could not
   // be taken is on no disk, so it is drawn from the event alone.
   const all = useWorkspace((s) => s.blockCheckpoints);
-  const heard = Object.values(all).filter((c) => c.thread_id === thread);
-  const count = heard.length;
-  const seen = useRef({ thread, count });
+  const heard = Object.values(all).filter((c) => c.ran_by === thread);
+  // The newest and not only how many: the window forgets its oldest, so a count can stand still.
+  const newest = `${heard.length} ${heard.at(-1)?.block_id}`;
+  const seen = useRef({ thread, newest });
   const { again } = read;
   useEffect(() => {
     const was = seen.current;
-    seen.current = { thread, count };
-    if (was.thread === thread && was.count !== count) again();
-  }, [thread, count, again]);
+    seen.current = { thread, newest };
+    if (was.thread === thread && was.newest !== newest) again();
+  }, [thread, newest, again]);
 
   if (!thread) return null;
   const root = read.value?.root ?? null;

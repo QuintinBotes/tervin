@@ -1362,6 +1362,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
             BlockEvent::Finished(block) => {
                 // Before the write, so `ctl wait-block` hears the end without waiting on disk.
                 state.blocks.finished(&block);
+                let restores = crate::checkpoints::restores();
                 // Writing is blocking; keep it off the PTY pump thread's caller.
                 let store = state.store.clone();
                 let host = state.clone();
@@ -1425,7 +1426,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     }
                     let _ = app.emit("block://finished", BlockSummary::from(&to_emit));
                     if to_emit.ended_at.is_some() && to_emit.status != BlockStatus::Unknown {
-                        crate::checkpoints::after_block(&host, &app, &to_emit);
+                        crate::checkpoints::after_block(&host, &app, &to_emit, restores);
                     }
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
@@ -1499,6 +1500,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         // rather than `command.started` — the bridge ignores what it does
                         // not recognise, which keeps this a single code path.
                         if let Some(thread_id) = &event.thread_id {
+                            let restores = crate::checkpoints::restores();
                             let update = state.agent_blocks.observe(thread_id, event);
                             if update.started.is_some()
                                 || update.finished.is_some()
@@ -1511,7 +1513,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                     update,
                                 );
                                 if let Some(block) = finished {
-                                    crate::checkpoints::after_block(&state, &app, &block);
+                                    crate::checkpoints::after_block(&state, &app, &block, restores);
                                 }
                             }
                         }
@@ -7996,6 +7998,7 @@ pub(crate) async fn register_launched_thread(
                     let recorder = Arc::clone(&app_state.recorder);
                     let thread = thread_id.clone();
                     let mut update = update;
+                    let restores = crate::checkpoints::restores();
                     off_the_loop("recording an agent's command as a Block", move || {
                         // The call's decision was queued before the host heard it, so it is
                         // written before its Run reads it (#303). One the audit does not hold
@@ -8015,7 +8018,7 @@ pub(crate) async fn register_launched_thread(
                         if let Some(block) =
                             crate::agent_blocks::apply(&store, &watch, &app, update)
                         {
-                            crate::checkpoints::after_block(&host, &app, &block);
+                            crate::checkpoints::after_block(&host, &app, &block, restores);
                         }
                     })
                     .await;

@@ -876,8 +876,9 @@ describe("Pane layouts in the real window (spec 051)", () => {
     claim((block.thread_id ?? null) === null, `the person's Block was counted as Thread ${block.thread_id}`);
     claim(title.includes(`T034 ${RUN}`), `the tab is called "${title}", not after the Task`);
 
-    // Spec 017 T022: a command that finished in the agent's copy of the repo leaves a
-    // checkpoint, its card names it, and Review lists it by the command.
+    // Spec 017 T022: a command that finished in the agent's copy of the repo has a
+    // checkpoint, its card names it, and Review lists that one. By its id and not the command:
+    // this one changed no file, so it is the checkpoint before it, listed by that one's name.
     const chip = await $(`article[aria-label^="${line}"] [data-testid="card-checkpoint"]`);
     await chip.waitForDisplayed({ timeout: 30_000, timeoutMsg: "the command's card never named a checkpoint" });
     const named = await chip.getText();
@@ -885,17 +886,16 @@ describe("Pane layouts in the real window (spec 051)", () => {
     await chip.click();
     const listed = () =>
       browser.execute(
-        (command: string) =>
+        (sha: string) =>
           [...document.querySelectorAll('[data-testid="checkpoint-row"]')]
             .map((row) => row.textContent ?? "")
-            .find((text) => text.includes(command)) ?? null,
-        line,
+            .find((text) => text.includes(sha)) ?? null,
+        named.slice(3),
       );
     await browser.waitUntil(async () => (await listed()) !== null, {
       timeout: 20_000,
-      timeoutMsg: "Review lists no checkpoint taken after the command",
+      timeoutMsg: "Review lists no checkpoint the card's chip names",
     });
-    claim((await listed())!.includes(named.slice(3)), `Review's row does not name ${named}`);
     await pressHandled("surface.terminal");
   });
 

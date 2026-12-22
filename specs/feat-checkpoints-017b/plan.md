@@ -19,7 +19,7 @@ Builds on specs/feat-checkpoints (a checkpoint before each prompt, a list and a 
 5. **Byte cap.** An automatic checkpoint is refused, before anything is written, when the store
    would pass 2 GiB. The checkpoint a restore takes first is exempt: refusing it would refuse the restore.
 6. **Submodules.** A tracked submodule's own files are in the checkpoint, read by its own contained
-   `ls-files`. A restore leaves a submodule alone when the chosen checkpoint holds nothing of it. A
+   `ls-files`. A restore leaves a submodule alone when the chosen checkpoint did not look at it. A
    repository only cloned inside, untracked, is left alone as before.
 7. **Two leftovers of the last review.** `git init` gets the deadline; a lock a killed `git` left in
    the store is removed once no living child can hold it.

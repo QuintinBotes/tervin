@@ -190,7 +190,7 @@ describe("spec 049: the column follows the newest card", () => {
 
 describe("spec 017: a command's checkpoint", () => {
   const taken = (id: string, sha: string | null) => ({
-    block_id: id, command: "make", thread_id: "thr_wt", root: "/wt/thr_wt", sha,
+    block_id: id, command: "make", thread_id: "thr_wt", ran_by: null, root: "/wt/thr_wt", sha,
     refusal: sha === null ? "No checkpoint was taken after this command: no room." : null,
   });
 

@@ -1772,11 +1772,14 @@ the project's own directory, and while an agent process runs for the Thread or s
 mid-turn: Claude takes a prompt mid-answer and reports no turn, so a running process is the
 test. A per-Thread gate is held from a prompt's checkpoint until the prompt is with the agent, and
 by a restore from that test until its last write. The restore first takes a checkpoint of the
-worktree as it is, leaves a submodule alone when the chosen checkpoint holds nothing of it,
-refuses when a path it would write is an ignored file (one no checkpoint
-holds), then `git read-tree -m -u` moves the files from that checkpoint to the chosen one: git
-writes only inside the worktree and never through a link, refuses before writing when a file
-changed after that checkpoint, and leaves commits alone. So the person's own uncommitted work
+worktree as it is, leaves a submodule alone when the chosen checkpoint did not look at it (a
+checkpoint's message names the ones it holds, because an empty one leaves no file to show it),
+refuses when a file no checkpoint holds, or a repository of its own, is where it would write, then
+`git checkout --no-overwrite-ignore` on the store's own `HEAD` moves the files from that checkpoint to
+the chosen one. Not `read-tree -m -u`, which overwrites an ignored file saved since that question was
+asked. git writes only inside the worktree and never through a link, refuses before writing when a file
+changed after that checkpoint, and leaves commits alone; it exits 0 having failed to write a file, so
+what is there afterwards is read back. So the person's own uncommitted work
 there is the checkpoint the restore answers with, also when it fails partway, and restoring it is
 the undo. A checkpoint that could not be taken is said beside the prompt, which still goes, or as a
 notice (`checkpoint://refused`) where the prompt came from a Task's launch, a handoff or a Send
@@ -1786,9 +1789,11 @@ back. The store goes with the worktree, in `remove_thread_worktree`, which tells
 **After a command** that finishes in such a worktree, an agent's or a person's in a pane opened
 there, `checkpoints::after_block` queues one more, after `block://finished` and on its own thread.
 One worker per Thread waits for the gate and takes one checkpoint for every command that finished
-meanwhile; a restore empties the queue under the gate, because the files those commands left are
-gone once it has written. What names the command's checkpoint is a ref in the same store,
-`refs/tervin/blocks/<new|same>/<clean|dirty>/<block>`, so no database holds it. `clean` is written only when
+meanwhile. A command keeps the count of restores (`checkpoints::restores`) from the moment it ended, so
+one that ended before a restore wrote is told it has no checkpoint, whenever it was queued. A store is
+deleted, and none is made, only for a Thread whose worktree Tervin removed: a directory that is missing
+may be one that was moved. What names the command's checkpoint is a ref in the same store,
+`refs/tervin/blocks/<new|same>/<clean|dirty>/<block>`, written in one transaction with the checkpoint, so no database holds it. `clean` is written only when
 the checkpoint's tree is `HEAD`'s own id; anything else says nothing. The window hears
 `block://checkpoint` and draws a chip on the command's card, and History's Runs lists a Thread's
 through `checkpoint_blocks`. **It is the worktree just after the command, never what the command
@@ -1796,7 +1801,7 @@ changed**: an edit made in the same moment is in it, and every sentence is worde
 is drawn while a command runs, because nothing exists to name yet and the checkpoint can still be refused.
 
 **A store stops growing at 2 GiB** (`git_service::STORE_BYTES`). The size of what a checkpoint would add is
-counted before anything is written, and one that would pass it is refused with the largest file's name.
+counted before any file is stored, and one that would pass it is refused with the largest file's name.
 The checkpoint a restore takes first is exempt: refusing that one would refuse the restore, or lose the files.
 
 ### Review's git sections, and which checkouts they touch (spec 013)

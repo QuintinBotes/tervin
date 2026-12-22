@@ -3181,8 +3181,10 @@ export const checkpointRestore = (root: string, sha: string) => invoke<string>("
 export interface BlockCheckpoint {
   block_id: string;
   command: string;
-  /** The Thread whose copy of the repo it is, which is not always the one that ran the command. */
+  /** The Thread whose copy of the repo it is. */
   thread_id: string;
+  /** The Thread that ran the command, or null for the person's own. */
+  ran_by: string | null;
   /** That copy, as Review names it. */
   root: string;
   /** Null when none could be taken, and then `refusal` says why. */

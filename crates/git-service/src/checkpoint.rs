@@ -14,10 +14,10 @@
 //! something else on the way in or out, and runs [`contained`], so no hook either.
 //!
 //! **A restore loses nothing.** It first takes a checkpoint of the worktree as it is, then
-//! moves the files from that checkpoint to the chosen one with `git read-tree -m -u`, which
-//! writes only inside the worktree, never through a link, refuses before writing anything
-//! when a file changed since that checkpoint or an ignored file is in the way, and leaves
-//! ignored files alone. What was there before is the checkpoint the restore answers with.
+//! moves the files from that checkpoint to the chosen one with `git checkout
+//! --no-overwrite-ignore`, on the store's own `HEAD`, which writes only inside the worktree,
+//! never through a link, refuses before writing anything when a file changed since that
+//! checkpoint or a file no checkpoint holds is in the way, and leaves every other alone. What was there before is the checkpoint the restore answers with.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -69,6 +69,10 @@ const STALE_LOCK: Duration = Duration::from_secs(5 * 60);
 /// these, though the files are the same: the person looks for it by the prompt.
 const AFTER: &str = "After ";
 
+/// In a checkpoint's message, one line per submodule whose files it holds, in hex because a path
+/// is bytes. An empty submodule leaves no file to tell it from one that was never looked at.
+const COVERS: &str = "Covers: ";
+
 /// The refs that say which commands a checkpoint was taken after.
 const BLOCKS: &str = "refs/tervin/blocks/";
 
@@ -87,13 +91,22 @@ pub struct BlockCheckpoint {
 struct Captured {
     sha: String,
     tree: String,
+    /// The submodules whose files it holds, an empty one's none included.
+    submodules: Vec<Vec<u8>>,
     unchanged: bool,
+}
+
+/// What a checkpoint of a worktree holds.
+#[derive(Default)]
+struct Members {
+    files: Vec<Vec<u8>>,
+    submodules: Vec<Vec<u8>>,
 }
 
 impl GitService {
     /// Record `worktree`'s files in `store` under `label`, creating the store the first time.
     /// The answer is the checkpoint, which is the newest one again when nothing changed since.
-    /// Refused, with nothing written, when the store would hold more than `room` bytes.
+    /// Refused, with no file stored, when the store would hold more than `room` bytes.
     pub fn checkpoint(
         &self,
         store: &Path,
@@ -102,7 +115,9 @@ impl GitService {
         room: u64,
     ) -> Result<String> {
         Ok(self
-            .capture(store, worktree, label, Some(room), &|_| true)?
+            .capture(store, worktree, label, Some(room), &|_| true, &|_| {
+                String::new()
+            })?
             .sha)
     }
 
@@ -125,27 +140,34 @@ impl GitService {
             return Err(GitError::Refused(format!("{id} cannot name a checkpoint.")));
         }
         let label = format!("{AFTER}{command}");
-        let taken = self.capture(store, worktree, &label, Some(room), &|_| true)?;
         // Equal ids are equal files. Unequal ones prove nothing (a filter, a submodule), and
         // then nothing is said.
-        let head = self
-            .run_exact(
+        let is_head = |tree: &str| {
+            self.run_bytes_within(
                 worktree,
                 &["rev-parse", "--verify", "--quiet", "HEAD^{tree}"],
+                &[worktree],
+                LIMIT,
             )
-            .and_then(text);
-        let clean = head.is_ok_and(|tree| tree == taken.tree);
-        let at = format!(
-            "{BLOCKS}{}/{}",
-            if taken.unchanged { "same" } else { "new" },
-            if clean { "clean" } else { "dirty" }
-        );
-        let updates: String = blocks
-            .iter()
-            .map(|id| format!("update {at}/{id} {}\n", taken.sha))
-            .collect();
-        let args = ["update-ref", "--no-deref", "--stdin"];
-        shadow(self, store, None, &args, Some(updates.as_bytes()), &[])?;
+            .and_then(text)
+            .is_ok_and(|head| head == tree)
+        };
+        let clean = std::cell::Cell::new(false);
+        // With the checkpoint in one transaction, so there is never one no command is named by.
+        let refs = |taken: &Captured| {
+            clean.set(is_head(&taken.tree));
+            let at = format!(
+                "{BLOCKS}{}/{}",
+                if taken.unchanged { "same" } else { "new" },
+                if clean.get() { "clean" } else { "dirty" }
+            );
+            blocks
+                .iter()
+                .map(|id| format!("update {at}/{id} {}\n", taken.sha))
+                .collect()
+        };
+        let taken = self.capture(store, worktree, &label, Some(room), &|_| true, &refs)?;
+        let clean = clean.get();
         Ok(blocks
             .iter()
             .map(|id| BlockCheckpoint {
@@ -185,29 +207,25 @@ impl GitService {
             .collect())
     }
 
-    /// What each of the newest `limit` checkpoints changed from the one before it, in git's own
-    /// words ("2 files changed, 3 insertions(+)"). The first has nothing before it and is absent.
+    /// What each of the checkpoints `shas` changed from the one before it, in git's own words ("2 files changed, 3 insertions(+)"). The first has nothing before it and is absent.
     pub fn checkpoint_changes(
         &self,
         store: &Path,
-        limit: usize,
+        shas: &[&str],
     ) -> Result<HashMap<String, String>> {
-        if !held(store)? || newest(self, store)?.is_none() {
+        if shas.is_empty() || !held(store)? {
             return Ok(HashMap::new());
         }
-        let count = limit.to_string();
-        let args = [
+        let mut args = vec![
             "log",
-            "--first-parent",
+            "--no-walk",
             "--no-show-signature",
             "--no-renames",
             "--shortstat",
             "--format=%x00%H %P",
-            "-n",
-            &count,
-            CHAIN,
-            "--",
         ];
+        args.extend(shas);
+        args.push("--");
         let raw = text(shadow(self, store, None, &args, None, &[])?)?;
         Ok(raw
             .split('\0')
@@ -223,7 +241,7 @@ impl GitService {
 
     /// The files a checkpoint of `worktree` holds: what git tracks there or lists as untracked,
     /// ignored ones excepted, and the same of each submodule `wants` says yes to.
-    fn members(&self, worktree: &Path, wants: &dyn Fn(&[u8]) -> bool) -> Result<Vec<Vec<u8>>> {
+    fn members(&self, worktree: &Path, wants: &dyn Fn(&[u8]) -> bool) -> Result<Members> {
         let listed = self.run_bytes_within(
             worktree,
             &[
@@ -238,7 +256,8 @@ impl GitService {
             LIMIT,
         )?;
         let mut links = HashMap::new();
-        let mut members = Vec::new();
+        let mut gitlinks: Option<HashSet<Vec<u8>>> = None;
+        let mut members = Members::default();
         for path in records(&listed) {
             // A repository only cloned inside: its files are its own git's, and are left alone.
             // And a tracked file whose directory is now a link is gone from here: what is
@@ -248,7 +267,14 @@ impl GitService {
                 continue;
             }
             if !is_dir(worktree, path) {
-                members.push(path.to_vec());
+                members.files.push(path.to_vec());
+                continue;
+            }
+            // Only where the project says so: a tracked file replaced by a clone is not one.
+            if gitlinks.is_none() {
+                gitlinks = Some(self.gitlinks(worktree)?);
+            }
+            if !gitlinks.as_ref().is_some_and(|all| all.contains(path)) {
                 continue;
             }
             // A submodule. Without a `.git` of its own, git there would answer for the project.
@@ -258,7 +284,12 @@ impl GitService {
             }
             let inside = |p: &[u8]| [path, b"/", p].concat();
             match self.members(&sub, &|p| wants(&inside(p))) {
-                Ok(files) => members.extend(files.iter().map(|p| inside(p))),
+                Ok(found) => {
+                    members.files.extend(found.files.iter().map(|p| inside(p)));
+                    let nested = found.submodules.iter().map(|p| inside(p));
+                    members.submodules.extend(nested);
+                    members.submodules.push(path.to_vec());
+                }
                 // Its own repository is gone, so nothing can say which files are ignored.
                 Err(GitError::NotARepository(_)) => {}
                 Err(e) => return Err(e),
@@ -267,6 +298,17 @@ impl GitService {
         Ok(members)
     }
 
+    /// The submodules the project's own index names in `worktree`.
+    fn gitlinks(&self, worktree: &Path) -> Result<HashSet<Vec<u8>>> {
+        let staged =
+            self.run_bytes_within(worktree, &["ls-files", "-z", "--stage"], &[worktree], LIMIT)?;
+        Ok(records(&staged)
+            .filter(|entry| entry.starts_with(b"160000 "))
+            .filter_map(|entry| Some(entry.splitn(2, |b| *b == b'\t').nth(1)?.to_vec()))
+            .collect())
+    }
+
+    /// `refs` answers with more lines for the `update-ref` that moves the chain.
     fn capture(
         &self,
         store: &Path,
@@ -274,9 +316,17 @@ impl GitService {
         label: &str,
         room: Option<u64>,
         submodule: &dyn Fn(&[u8]) -> bool,
+        refs: &dyn Fn(&Captured) -> String,
     ) -> Result<Captured> {
+        // Read first, so a directory that is no repository leaves no store behind.
+        let Members {
+            files: members,
+            mut submodules,
+        } = self.members(worktree, submodule)?;
+        submodules.sort();
+        let covers: Vec<String> = submodules.iter().map(|p| covers(p)).collect();
+        let covers = covers.join("\n");
         open_store(store)?;
-        let members = self.members(worktree, submodule)?;
         let wanted: Vec<&[u8]> = members.iter().map(Vec::as_slice).collect();
         let keep: HashSet<&[u8]> = wanted.iter().copied().collect();
         let had = shadow(self, store, Some(worktree), &["ls-files", "-z"], None, &[])?;
@@ -300,36 +350,48 @@ impl GitService {
             &[],
         )?)?;
 
+        let update = |taken: Captured, chain: String| -> Result<Captured> {
+            let lines = chain + &refs(&taken);
+            if !lines.is_empty() {
+                let args = ["update-ref", "--no-deref", "--stdin"];
+                shadow(self, store, None, &args, Some(lines.as_bytes()), &[])?;
+            }
+            Ok(taken)
+        };
         let newest = newest(self, store)?;
-        if let Some((sha, newest_tree, named)) = &newest {
-            if *newest_tree == tree && (label.starts_with(AFTER) || !named.starts_with(AFTER)) {
-                return Ok(Captured {
-                    sha: sha.clone(),
+        if let Some(newest) = &newest {
+            if newest.tree == tree
+                && newest.covers == covers
+                && (label.starts_with(AFTER) || !newest.label.starts_with(AFTER))
+            {
+                let taken = Captured {
+                    sha: newest.sha.clone(),
                     tree,
+                    submodules,
                     unchanged: true,
-                });
+                };
+                return update(taken, String::new());
             }
         }
-        let parent = newest.as_ref().map(|(sha, ..)| sha.as_str());
+        let parent = newest.as_ref().map(|newest| newest.sha.as_str());
         let mut args = vec!["commit-tree", "--no-gpg-sign", &tree, "-m", label];
+        if !covers.is_empty() {
+            args.extend(["-m", &covers]);
+        }
         if let Some(parent) = parent {
             args.extend(["-p", parent]);
         }
         let commit = text(shadow(self, store, None, &args, None, &AUTHOR)?)?;
         // Moved only from the value just read, and never through a symbolic ref.
-        let update = [
-            "update-ref",
-            "--no-deref",
-            CHAIN,
-            &commit,
-            parent.unwrap_or(""),
-        ];
-        shadow(self, store, None, &update, None, &[])?;
-        Ok(Captured {
+        let was = parent.map_or_else(|| "0".repeat(commit.len()), str::to_string);
+        let chain = format!("update {CHAIN} {commit} {was}\n");
+        let taken = Captured {
             sha: commit,
             tree,
+            submodules,
             unchanged: false,
-        })
+        };
+        update(taken, chain)
     }
 
     /// The newest `limit` checkpoints in `store`, newest first. None where there is no store.
@@ -369,8 +431,15 @@ impl GitService {
     }
 
     /// Put `worktree`'s files back as checkpoint `sha` holds them. The answer is the
-    /// checkpoint taken of them first, which a restore of it puts back.
-    pub fn restore_checkpoint(&self, store: &Path, worktree: &Path, sha: &str) -> Result<String> {
+    /// checkpoint taken of them first, which a restore of it puts back. `writing` is called once
+    /// nothing is left to refuse it but `git`, just before the first file is written.
+    pub fn restore_checkpoint(
+        &self,
+        store: &Path,
+        worktree: &Path,
+        sha: &str,
+        writing: &dyn Fn(),
+    ) -> Result<String> {
         let id = matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit());
         let ours = id && held(store)? && newest(self, store)?.is_some() && {
             let chain = text(shadow(
@@ -389,19 +458,29 @@ impl GitService {
             )));
         }
         let short = sha.get(..8).unwrap_or(sha);
-        // A submodule this checkpoint holds nothing of (it was added since, or the checkpoint is
+        // A submodule this checkpoint did not look at (it was added since, or the checkpoint is
         // older than Tervin capturing them) is left out of both sides, so its files stay.
         let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", sha];
         let target = shadow(self, store, None, &args, None, &[])?;
+        let args = [
+            "log",
+            "--no-walk",
+            "--no-show-signature",
+            "--format=%b",
+            sha,
+        ];
+        let covered = text(shadow(self, store, None, &args, None, &[])?)?;
         let holds = |sub: &[u8]| {
-            records(&target).any(|p| {
-                p.strip_prefix(sub)
-                    .is_some_and(|rest| rest.starts_with(b"/"))
-            })
+            covered.lines().any(|line| line == covers(sub))
+                || records(&target).any(|p| {
+                    p.strip_prefix(sub)
+                        .is_some_and(|rest| rest.starts_with(b"/"))
+                })
         };
         // No limit on its size: refusing it would refuse the restore the person asked for.
         let label = format!("Before restoring {short}");
-        let before = self.capture(store, worktree, &label, None, &holds)?.sha;
+        let taken = self.capture(store, worktree, &label, None, &holds, &|_| String::new())?;
+        let before = taken.sha;
         if before == sha {
             return Ok(before);
         }
@@ -411,21 +490,44 @@ impl GitService {
                  restoring it puts them back."
             ))
         };
-        if let Some(path) = in_the_way(self, store, worktree, &before, sha).map_err(kept)? {
+        let blocked = in_the_way(self, store, worktree, &before, sha, &taken.submodules);
+        if let Some(path) = blocked.map_err(kept)? {
             return Err(GitError::Refused(format!(
-                "Nothing was restored: {path} is in the way, and git ignores it, so no checkpoint \
-                 holds it. Move it, then restore again."
+                "Nothing was restored: {path} is in the way, and no checkpoint holds it. Move it, \
+                 then restore again."
             )));
         }
-        let args = ["read-tree", "-m", "-u", &before, sha];
+        let args = ["update-ref", "--no-deref", "HEAD", &before];
+        shadow(self, store, None, &args, None, &[]).map_err(kept)?;
+        writing();
+        // `checkout` and not `read-tree`, which overwrites an ignored file: one saved since the
+        // question above was asked is in no checkpoint either.
+        let args = [
+            "checkout",
+            "--quiet",
+            "--no-overwrite-ignore",
+            "--detach",
+            sha,
+            "--",
+        ];
         shadow(self, store, Some(worktree), &args, None, &[]).map_err(kept)?;
+        // It exits 0 having failed to write a file, so what is there now is asked.
+        let args = ["ls-files", "-z", "--modified"];
+        let missed = shadow(self, store, Some(worktree), &args, None, &[]).map_err(kept)?;
+        if let Some(path) = records(&missed).next() {
+            return Err(kept(GitError::Refused(format!(
+                "Not every file was put back: {} could not be written.",
+                String::from_utf8_lossy(path)
+            ))));
+        }
         Ok(before)
     }
 }
 
 /// Refuse a checkpoint that would leave `store` holding more than `room` bytes. The files are
 /// counted at their size on disk and the store at its own, which is compressed, so this
-/// refuses early rather than late.
+/// refuses early rather than late. A checkpoint of no new content is never refused; the ref it
+/// adds is a few bytes per command.
 fn within(
     service: &GitService,
     store: &Path,
@@ -448,7 +550,7 @@ fn within(
         .map(|p| (size(p), p))
         .collect();
     let adding: u64 = new.iter().map(|(bytes, _)| bytes).sum();
-    let Some((_, largest)) = new.iter().max().filter(|_| adding > 0) else {
+    let Some((_, largest)) = new.iter().max() else {
         return Ok(());
     };
     let counted = text(shadow(
@@ -480,8 +582,8 @@ fn within(
     )))
 }
 
-/// A path `sha` would write that is on disk and in no checkpoint: an ignored file, which
-/// `read-tree` would overwrite, or an ignored file or link where it needs a directory.
+/// What is on disk where `sha` would write and in no checkpoint: an ignored file or link, a
+/// directory holding one, or a repository of its own that is none of `submodules`.
 /// Everything else on disk in the way is in `before`, so the restore can be undone.
 fn in_the_way(
     service: &GitService,
@@ -489,6 +591,7 @@ fn in_the_way(
     worktree: &Path,
     before: &str,
     sha: &str,
+    submodules: &[Vec<u8>],
 ) -> Result<Option<String>> {
     let names = |rev: &str| -> Result<Vec<u8>> {
         let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", rev];
@@ -514,12 +617,35 @@ fn in_the_way(
             let Ok(found) = std::fs::symlink_metadata(worktree.join(part)) else {
                 continue;
             };
-            let needed_as_directory = depth > 0;
-            if !(needed_as_directory && found.is_dir())
-                && !had.contains(part.as_os_str().as_bytes())
-            {
-                return Ok(Some(part.display().to_string()));
+            let name = part.as_os_str().as_bytes();
+            let blocked = if !found.is_dir() {
+                (!had.contains(name)).then(|| part.to_path_buf())
+            } else if depth == 0 {
+                unheld(worktree, part, &had)?
+            } else {
+                let own = std::fs::symlink_metadata(worktree.join(part).join(".git")).is_ok();
+                (own && !submodules.iter().any(|s| s == name)).then(|| part.to_path_buf())
+            };
+            if let Some(blocked) = blocked {
+                return Ok(Some(blocked.display().to_string()));
             }
+        }
+    }
+    Ok(None)
+}
+
+/// A file under the directory `dir` that is not in `had`, where there is one.
+fn unheld(worktree: &Path, dir: &Path, had: &HashSet<&[u8]>) -> Result<Option<std::path::PathBuf>> {
+    for entry in std::fs::read_dir(worktree.join(dir))? {
+        let entry = entry?;
+        let path = dir.join(entry.file_name());
+        let found = if entry.file_type()?.is_dir() {
+            unheld(worktree, &path, had)?
+        } else {
+            (!had.contains(path.as_os_str().as_bytes())).then_some(path)
+        };
+        if found.is_some() {
+            return Ok(found);
         }
     }
     Ok(None)
@@ -550,13 +676,12 @@ fn held(store: &Path) -> Result<bool> {
             return Err(refused(format!("{} holds {planted}", store.display())));
         }
     }
-    let out = git(store)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    let mut list = git(store);
+    list.env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .args(["config", "--no-includes", "--name-only", "--list", "--file"])
-        .arg(store.join("config"))
-        .output()
-        .map_err(|e| crate::spawn_failed(store, e))?;
+        .arg(store.join("config"));
+    let out = output_within(store, list, None, LIMIT)?;
     let keys = String::from_utf8_lossy(&out.stdout);
     match keys.lines().find(|key| !STORE_KEYS.contains(key)) {
         Some(key) => Err(refused(format!(
@@ -642,19 +767,37 @@ fn shadow(
     service.answer(cwd, args, contained, input, LIMIT)
 }
 
-/// The newest checkpoint, its tree and its name.
-fn newest(service: &GitService, store: &Path) -> Result<Option<(String, String, String)>> {
+struct Newest {
+    sha: String,
+    tree: String,
+    label: String,
+    covers: String,
+}
+
+fn newest(service: &GitService, store: &Path) -> Result<Option<Newest>> {
     let args = [
         "for-each-ref",
-        "--format=%(objectname) %(tree) %(contents:subject)",
+        "--format=%(objectname) %(tree) %(contents:subject)%0a%(contents:body)",
         CHAIN,
     ];
     let raw = text(shadow(service, store, None, &args, None, &[])?)?;
-    let mut fields = raw.splitn(3, ' ').map(str::to_string);
+    let (first, covers) = raw.split_once('\n').unwrap_or((&raw, ""));
+    let mut fields = first.splitn(3, ' ').map(str::to_string);
     Ok(match (fields.next(), fields.next(), fields.next()) {
-        (Some(sha), Some(tree), named) => Some((sha, tree, named.unwrap_or_default())),
+        (Some(sha), Some(tree), label) => Some(Newest {
+            sha,
+            tree,
+            label: label.unwrap_or_default(),
+            covers: covers.trim().to_string(),
+        }),
         _ => None,
     })
+}
+
+/// The line of a checkpoint's message that says it holds the files of `submodule`.
+fn covers(submodule: &[u8]) -> String {
+    let hex: String = submodule.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{COVERS}{hex}")
 }
 
 fn records(raw: &[u8]) -> impl Iterator<Item = &[u8]> {
@@ -834,7 +977,7 @@ mod tests {
         let before = project(&repo, &tree);
 
         let undo = svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(read(&tree, "a.txt").as_deref(), Some("base\n"));
@@ -852,7 +995,7 @@ mod tests {
 
         // The restore's own checkpoint holds the agent's work, and restoring it is the undo.
         svc()
-            .restore_checkpoint(&store(&data), &tree, &undo)
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
             .unwrap();
         assert_eq!(read(&tree, "a.txt").as_deref(), Some("agent\n"));
         assert_eq!(read(&tree, "agent.txt").as_deref(), Some("agent's file\n"));
@@ -875,7 +1018,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), tree.join("d")).unwrap();
 
         svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(
@@ -902,7 +1045,7 @@ mod tests {
         let head = repo.read_git(&["rev-parse", "HEAD"]);
 
         let err = svc()
-            .restore_checkpoint(&store(&data), &tree, &head)
+            .restore_checkpoint(&store(&data), &tree, &head, &|| {})
             .unwrap_err();
 
         assert!(matches!(err, GitError::Refused(_)), "got {err:?}");
@@ -949,7 +1092,7 @@ mod tests {
         std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
 
         svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(std::fs::read(tree.join("a.txt")).unwrap(), b"one\ntwo\n");
@@ -974,7 +1117,7 @@ mod tests {
         std::fs::write(tree.join("local.txt"), "mine\n").unwrap();
 
         let err = svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap_err();
 
         assert!(err.to_string().contains("local.txt is in the way"), "{err}");
@@ -1042,7 +1185,7 @@ mod tests {
         };
         mode(0o555);
 
-        let err = svc().restore_checkpoint(&store(&data), &tree, &start);
+        let err = svc().restore_checkpoint(&store(&data), &tree, &start, &|| {});
         mode(0o755);
         let err = err.unwrap_err().to_string();
 
@@ -1052,7 +1195,7 @@ mod tests {
             "{err}"
         );
         svc()
-            .restore_checkpoint(&store(&data), &tree, &undo)
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
             .unwrap();
         assert_eq!(read(&tree, "a.txt").as_deref(), Some("agent\n"));
         assert_eq!(read(&tree, "locked/z.txt").as_deref(), Some("agent z\n"));
@@ -1076,7 +1219,7 @@ mod tests {
         assert_eq!(mode & 0o777, 0o700);
         for sha in ["x", &start[..8], "HEAD", &format!("{start}^{{tree}}")] {
             let err = svc()
-                .restore_checkpoint(&store(&data), &tree, sha)
+                .restore_checkpoint(&store(&data), &tree, sha, &|| {})
                 .unwrap_err();
             assert!(matches!(err, GitError::Refused(_)), "{sha}: {err:?}");
         }
@@ -1105,7 +1248,7 @@ mod tests {
         std::fs::write(tree.join("xdgprobe.txt"), "agent\n").unwrap();
 
         svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(
@@ -1155,7 +1298,7 @@ mod tests {
         let head = std::fs::read(tree.join("lib/.git")).unwrap();
 
         let undo = svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(read(&tree, "lib/lib.c").as_deref(), Some("uncommitted\n"));
@@ -1163,7 +1306,7 @@ mod tests {
         assert_eq!(read(&tree, "lib/x.o").as_deref(), Some("ignored there\n"));
         assert_eq!(std::fs::read(tree.join("lib/.git")).unwrap(), head);
         svc()
-            .restore_checkpoint(&store(&data), &tree, &undo)
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
             .unwrap();
         assert_eq!(read(&tree, "lib/lib.c").as_deref(), Some("agent\n"));
         assert_eq!(read(&tree, "lib/mine.c"), None);
@@ -1185,7 +1328,7 @@ mod tests {
         std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
 
         svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(read(&tree, "a.txt").as_deref(), Some("base\n"));
@@ -1216,12 +1359,12 @@ mod tests {
         assert_eq!(svc().checkpoints(&store(&data), 10).unwrap().len(), 1);
         // The untracked file no checkpoint could be taken of is kept by the restore's own.
         let undo = svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
         assert_eq!(read(&tree, "a.txt").as_deref(), Some("base\n"));
         assert_eq!(read(&tree, "big.bin"), None);
         svc()
-            .restore_checkpoint(&store(&data), &tree, &undo)
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
             .unwrap();
         assert_eq!(
             std::fs::read(tree.join("big.bin")).unwrap(),
@@ -1267,7 +1410,9 @@ mod tests {
         wrote.extend(both.clone());
         wrote.extend([same, committed]);
         assert_eq!(read, wrote);
-        let changes = svc().checkpoint_changes(&store(&data), 10).unwrap();
+        let changes = svc()
+            .checkpoint_changes(&store(&data), &[&first.sha, &both[0].sha])
+            .unwrap();
         assert_eq!(changes.get(&first.sha), None, "nothing came before it");
         assert_eq!(
             changes.get(&both[0].sha).map(String::as_str),
@@ -1286,7 +1431,7 @@ mod tests {
         assert_eq!(labels, ["Before “go”", "After “x”", "After “x”"]);
         // Restoring a command's checkpoint is restoring any other.
         svc()
-            .restore_checkpoint(&store(&data), &tree, &first.sha)
+            .restore_checkpoint(&store(&data), &tree, &first.sha, &|| {})
             .unwrap();
         assert_eq!(self::read(&tree, "a.txt").as_deref(), Some("base\n"));
 
@@ -1318,8 +1463,8 @@ mod tests {
             .checkpoint(&store(&data), &tree, "linked", STORE_BYTES)
             .unwrap();
         assert!(files(&store(&data), &linked).contains(&"d".to_string()));
-        svc()
-            .restore_checkpoint(&store(&data), &tree, &start)
+        let undo = svc()
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
             .unwrap();
 
         assert_eq!(read(&tree, "d/f.txt").as_deref(), Some("inside\n"));
@@ -1327,6 +1472,149 @@ mod tests {
             std::fs::read_to_string(outside.path().join("f.txt")).unwrap(),
             "elsewhere\n"
         );
+        // And back: the directory goes for the link, but not with a file nothing holds.
+        std::fs::write(tree.join("d/noise.log"), "ignored\n").unwrap();
+        let err = svc()
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("d/noise.log is in the way"),
+            "{err}"
+        );
+        std::fs::remove_file(tree.join("d/noise.log")).unwrap();
+        svc()
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
+            .unwrap();
+        assert!(std::fs::symlink_metadata(tree.join("d"))
+            .unwrap()
+            .is_symlink());
+    }
+
+    #[test]
+    fn a_file_saved_while_a_restore_is_starting_is_not_overwritten() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, _dir, tree, data) = fixture();
+        std::fs::write(tree.join(".gitignore"), "*.log\nlocal.txt\n").unwrap();
+        std::fs::write(tree.join("local.txt"), "old\n").unwrap();
+        git_in(&tree, &["add", "-f", "local.txt"]);
+        let start = svc()
+            .checkpoint(&store(&data), &tree, "start", STORE_BYTES)
+            .unwrap();
+        git_in(&tree, &["rm", "-q", "-f", "--cached", "local.txt"]);
+        std::fs::remove_file(tree.join("local.txt")).unwrap();
+
+        // After the question what is in the way was asked, and before anything is written.
+        let save = || std::fs::write(tree.join("local.txt"), "mine\n").unwrap();
+        svc()
+            .restore_checkpoint(&store(&data), &tree, &start, &save)
+            .unwrap_err();
+
+        assert_eq!(read(&tree, "local.txt").as_deref(), Some("mine\n"));
+    }
+
+    #[test]
+    fn an_empty_submodule_is_put_back_empty() {
+        if !have_git() {
+            return;
+        }
+        let (_library, _repo, _dir, tree, data) = with_submodule();
+        let start = svc()
+            .checkpoint(&store(&data), &tree, "start", STORE_BYTES)
+            .unwrap();
+        std::fs::remove_file(tree.join("lib/lib.c")).unwrap();
+        std::fs::remove_file(tree.join("lib/.gitignore")).unwrap();
+
+        let undo = svc()
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
+            .unwrap();
+        assert_eq!(read(&tree, "lib/lib.c").as_deref(), Some("one\n"));
+        svc()
+            .restore_checkpoint(&store(&data), &tree, &undo, &|| {})
+            .unwrap();
+
+        assert_eq!(read(&tree, "lib/lib.c"), None);
+        assert!(tree.join("lib/.git").exists());
+    }
+
+    #[test]
+    fn a_clone_where_a_tracked_file_was_is_neither_read_nor_written() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, _dir, tree, data) = fixture();
+        let clone = |at: &str| {
+            std::fs::create_dir(tree.join(at)).unwrap();
+            git_in(&tree.join(at), &["init", "-q"]);
+            std::fs::write(tree.join(at).join("theirs.txt"), "theirs\n").unwrap();
+        };
+        std::fs::create_dir(tree.join("vendor")).unwrap();
+        std::fs::write(tree.join("vendor/old.txt"), "old\n").unwrap();
+        let start = svc()
+            .checkpoint(&store(&data), &tree, "start", STORE_BYTES)
+            .unwrap();
+        // The project's index still names this one, as a file.
+        std::fs::remove_file(tree.join("old.txt")).unwrap();
+        clone("old.txt");
+        let taken = svc()
+            .checkpoint(&store(&data), &tree, "cloned", STORE_BYTES)
+            .unwrap();
+        assert!(!files(&store(&data), &taken)
+            .iter()
+            .any(|f| f.starts_with("old.txt")));
+        std::fs::remove_dir_all(tree.join("old.txt")).unwrap();
+        std::fs::remove_dir_all(tree.join("vendor")).unwrap();
+        clone("vendor");
+
+        let err = svc()
+            .restore_checkpoint(&store(&data), &tree, &start, &|| {})
+            .unwrap_err();
+
+        assert!(err.to_string().contains("vendor is in the way"), "{err}");
+        assert_eq!(read(&tree, "vendor/old.txt"), None);
+        assert_eq!(
+            read(&tree, "vendor/theirs.txt").as_deref(),
+            Some("theirs\n")
+        );
+    }
+
+    #[test]
+    fn a_checkpoint_its_command_cannot_be_recorded_with_is_not_kept() {
+        if !have_git() {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt as _;
+        let (_repo, _dir, tree, data) = fixture();
+        let after = |id: &str| {
+            svc().checkpoint_after(&store(&data), &tree, "x", &[id.to_string()], STORE_BYTES)
+        };
+        after("blk_1").unwrap();
+        std::fs::write(tree.join("a.txt"), "changed\n").unwrap();
+        let names = store(&data).join("refs/tervin/blocks/new");
+        let mode =
+            |m| std::fs::set_permissions(&names, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let refused = after("blk_2");
+        mode(0o755);
+
+        refused.unwrap_err();
+        assert_eq!(svc().checkpoints(&store(&data), 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_full_store_takes_no_more_files_however_small() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, _dir, tree, data) = fixture();
+        svc()
+            .checkpoint(&store(&data), &tree, "start", STORE_BYTES)
+            .unwrap();
+        std::fs::write(tree.join("empty"), "").unwrap();
+        svc()
+            .checkpoint(&store(&data), &tree, "more", 0)
+            .unwrap_err();
     }
 
     #[test]
