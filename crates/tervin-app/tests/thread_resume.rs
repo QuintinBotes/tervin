@@ -13,11 +13,16 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tervin_app::commands::{
-    keep_session_id, launched_thread, resolve_launch, resume_thread_agent, start_thread_agent,
-    CommandError, ResumedThread, ThreadPlacement, ThreadStartRequest,
+    keep_session_id, launched_thread, resolve_launch, resume_thread_agent, set_thread_mode,
+    start_thread_agent, CommandError, ResumedThread, StartedThread, ThreadPlacement,
+    ThreadStartRequest,
 };
 use tervin_app::state::AppState;
 use tervin_core::ThreadId;
+
+#[path = "support/other_tervin.rs"]
+mod other_tervin;
+use other_tervin::OtherTervin;
 
 /// `AppState::new` reads `HOME`, one value per process: tests take turns.
 static HOME: Mutex<()> = Mutex::new(());
@@ -50,6 +55,9 @@ for line in sys.stdin:
         with open('loaded.json', 'w') as record:
             json.dump(request['params'], record)
         result = {}
+    elif method == 'session/prompt':
+        marker('prompted.txt')
+        result = {'stopReason': 'end_turn'}
     elif method == 'session/set_mode':
         print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32602, 'message': 'no such mode'}}), flush=True)
         continue
@@ -75,6 +83,8 @@ struct World {
     home: throwaway_home::ThrowawayHome,
     project: PathBuf,
     state: Arc<AppState>,
+    /// The mode the agent moves itself to once launched, which [`World::launched`] waits to hear.
+    moves_to: Mutex<Option<&'static str>>,
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -127,6 +137,7 @@ impl World {
             home,
             project,
             state,
+            moves_to: Mutex::new(None),
         })
     }
 
@@ -160,6 +171,7 @@ impl World {
             resume_id: None,
             share_worktree: false,
             trigger_match: None,
+            read_only: false,
         };
         let mut started = tokio::time::timeout(
             LAUNCH,
@@ -188,17 +200,33 @@ impl World {
         thread.git_branch = started.placement.worktree().map(|w| w.branch.clone());
         thread.launch = Some(started.launch.clone());
         self.state.store.upsert_thread(&thread).unwrap();
-        let first = started
-            .launched
-            .events
-            .recv()
-            .await
-            .expect("thread.started");
+        // Anything the agent said while it opened comes before it.
+        let first = loop {
+            let event = started.launched.events.recv().await;
+            let event = event.expect("thread.started");
+            if matches!(
+                event.payload,
+                tervin_core::EventPayload::ThreadStarted { .. }
+            ) {
+                break event;
+            }
+        };
         assert!(
             keep_session_id(&self.state.store, &thread.id, &first).unwrap(),
             "the session id was not kept: {:?}",
             first.payload
         );
+        let moves_to = *self.moves_to.lock().unwrap();
+        if let Some(mode) = moves_to {
+            let now = || started.launched.session.session_metadata().permission_mode;
+            for _ in 0..100 {
+                if now().as_deref() == Some(mode) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(now().as_deref(), Some(mode), "its own change was not heard");
+        }
         started.launched.session.shutdown().await.unwrap();
         (started.thread_id, started.placement)
     }
@@ -381,6 +409,7 @@ async fn a_thread_already_running_is_not_started_twice() {
             runtime_id: "fixture-acp".into(),
             identity: first.thread.agent.clone(),
             placement: first.placement.clone(),
+            task_hold: None,
         },
     );
     let refusal = refused(world.resume(&id).await);
@@ -461,6 +490,7 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
             &worktree.path.display().to_string(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .expect("the launch's finish");
     tervin_app::work::set_token_limit(&world.state, &task.id, Some(5)).unwrap();
@@ -474,6 +504,10 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
         None,
         "held before the resume"
     );
+    let other = OtherTervin::holding(&world.state.work, &task.id).unwrap();
+    let refusal = refused(world.resume(&id).await);
+    drop(other);
+    assert_eq!(refusal.code, "agent_elsewhere", "{}", refusal.message);
 
     let resumed = world.resume(&id).await.expect("the resume was refused");
     let reached = world
@@ -514,6 +548,7 @@ async fn a_resumed_task_thread_keeps_the_tools_it_was_launched_with() {
             &worktree.path.display().to_string(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .expect("the launch's finish");
     world.edit(&id, |t| {
@@ -652,6 +687,7 @@ async fn a_failed_resume_leaves_no_hold_on_its_task() {
             &worktree.path.display().to_string(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .unwrap();
     tervin_app::work::set_token_limit(&world.state, &task.id, Some(5)).unwrap();
@@ -745,6 +781,7 @@ async fn a_request_made_while_the_session_starts_meets_the_repositorys_rules() {
         resume_id: None,
         share_worktree: false,
         trigger_match: None,
+        read_only: false,
     };
     let started = tokio::time::timeout(
         Duration::from_secs(20),
@@ -766,4 +803,938 @@ async fn a_request_made_while_the_session_starts_meets_the_repositorys_rules() {
     let outcome: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
     assert_eq!(outcome["optionId"], "no", "{outcome}");
     started.launched.session.shutdown().await.unwrap();
+}
+
+// ---------------------------------------------- a session continued through `thread_start` (#718)
+
+fn reviewer(tools: Option<&[tervin_core::ToolKind]>) -> tervin_core::ThreadRole {
+    tervin_core::ThreadRole {
+        id: tervin_core::RoleId::from_external("role_rev".to_string()),
+        name: "Reviewer".into(),
+        glyph: None,
+        colour: "#7C5CFF".into(),
+        permission: tervin_core::PermissionLevel::AsRules,
+        tools: tools.map(|t| t.iter().copied().collect()),
+    }
+}
+
+impl World {
+    /// [`Self::launched`], recorded as a board launch under `role` records it.
+    async fn launched_under(&self, role: tervin_core::ThreadRole) -> ThreadId {
+        let (id, _) = self.launched().await;
+        let draft = serde_json::from_value(serde_json::json!({ "title": "Review it" })).unwrap();
+        let root = self.state.project_root().canonicalize().unwrap();
+        let card =
+            tervin_app::work::create_task(&self.state.work, &root.display().to_string(), &draft)
+                .unwrap();
+        self.edit(&id, |t| {
+            t.launch.as_mut().unwrap().task_id = Some(card.task.id.clone());
+            t.role = Some(role);
+        });
+        id
+    }
+
+    /// `thread_start` up to registration, continuing `session` in the project's own tree, so
+    /// what the agent writes is found in `self.project`.
+    async fn continued(
+        &self,
+        session: &str,
+        mode: Option<&str>,
+    ) -> Result<StartedThread, CommandError> {
+        let resolved = resolve_launch(&self.state, Some("fixture-acp"), None, None).unwrap();
+        let mut request = ThreadStartRequest {
+            profile_id: Some("fixture-acp".into()),
+            cwd: Some(self.project.display().to_string()),
+            prompt: "go on".into(),
+            attachments: Vec::new(),
+            model: None,
+            effort: None,
+            permission_mode: mode.map(String::from),
+            task_title: None,
+            resume_id: Some(session.into()),
+            share_worktree: true,
+            trigger_match: None,
+            read_only: false,
+        };
+        tokio::time::timeout(
+            LAUNCH,
+            start_thread_agent(
+                &self.state,
+                &resolved.profile,
+                resolved.runtime.as_ref(),
+                &mut request,
+                Some("go on".into()),
+            ),
+        )
+        .await
+        .expect("the start timed out")
+    }
+
+    async fn refuses_to_continue(&self, session: &str, mode: Option<&str>) -> CommandError {
+        match self.continued(session, mode).await {
+            Ok(started) => {
+                let _ = started.launched.session.shutdown().await;
+                panic!("continued {session} when it should not have been")
+            }
+            Err(e) => e,
+        }
+    }
+
+    fn agent_loaded(&self) -> bool {
+        self.project.join("loaded.json").exists()
+    }
+
+    async fn reads_the_prompt(&self) {
+        let sent = self.project.join("prompted.txt");
+        for _ in 0..100 {
+            if sent.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the prompt never reached the agent");
+    }
+
+    async fn decides_a_write(&self, id: &ThreadId) -> agent_runtime::runtime::ArbiterDecision {
+        let input = serde_json::json!({ "path": "/tmp/x", "bytes": 1 });
+        self.state
+            .arbiter()
+            .expect("no arbiter")
+            .decide(agent_runtime::runtime::ArbiterRequest {
+                thread_id: id,
+                runtime_id: "fixture-acp",
+                tool_name: "fs/write_text_file",
+                input: &input,
+                files: &[],
+                cwd: "/tmp",
+                wait: None,
+                answering: tervin_core::Answering::Policy,
+                call_id: None,
+            })
+            .await
+    }
+}
+
+fn denied_by_the_reviewer(decision: &agent_runtime::runtime::ArbiterDecision) -> bool {
+    matches!(
+        decision,
+        agent_runtime::runtime::ArbiterDecision::Deny { role: Some(role), .. } if role == "Reviewer"
+    )
+}
+
+#[tokio::test]
+async fn a_roles_session_continued_as_a_new_thread_keeps_the_roles_tools() {
+    let Some(mut world) = World::start() else {
+        return;
+    };
+    let role = reviewer(Some(&[tervin_core::ToolKind::Read]));
+    let first = world.launched_under(role.clone()).await;
+    world.restart();
+
+    let task = world.state.store.get_thread(&first).unwrap().unwrap();
+    let task = task.launch.unwrap().task_id.unwrap();
+    let other = OtherTervin::holding(&world.state.work, &task).unwrap();
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "agent_elsewhere", "{}", refusal.message);
+    assert!(!world.agent_loaded());
+    drop(other);
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    assert_ne!(started.thread_id, first);
+    let decision = world.decides_a_write(&started.thread_id).await;
+    assert!(denied_by_the_reviewer(&decision), "{decision:?}");
+    // The prompt still goes, once the session is known to be held.
+    world.reads_the_prompt().await;
+    assert!(started.task_hold.is_some(), "its Task is not held");
+    // What registration records, which is what holds the next continuation.
+    assert_eq!(started.role, Some(role));
+    assert_eq!(
+        started.launch.task_id,
+        world
+            .state
+            .store
+            .get_thread(&first)
+            .unwrap()
+            .unwrap()
+            .launch
+            .unwrap()
+            .task_id
+    );
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_request_made_while_a_roles_session_loads_already_meets_the_role() {
+    let Some(world) = World::start() else { return };
+    world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let out = world.home.path().join("outcome.json");
+    std::fs::write(
+        world.home.path().join("agent.py"),
+        ASKS_DURING_SESSION_NEW
+            .replace("OUT", &out.display().to_string())
+            .replace(
+                "'agentCapabilities': {}",
+                "'agentCapabilities': {'loadSession': True}",
+            )
+            .replace("'session/new'", "'session/load'"),
+    )
+    .unwrap();
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    let outcome: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+    assert_eq!(outcome["optionId"], "no", "{outcome}");
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_roles_session_is_not_continued_in_a_mode_it_did_not_run_in() {
+    // The issue's input: `permission_mode: "workspace-write"` on a Reviewer's session.
+    let Some(world) = World::start() else { return };
+    world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let refusal = world
+        .refuses_to_continue("sess-fixture", Some("workspace-write"))
+        .await;
+    assert_eq!(refusal.code, "resume_mode", "{}", refusal.message);
+    assert!(
+        refusal.message.contains("Leave the mode out"),
+        "{}",
+        refusal.message
+    );
+    assert!(!world.agent_loaded());
+}
+
+#[tokio::test]
+async fn a_session_the_agent_loads_in_another_mode_is_sent_no_prompt() {
+    let Some(world) = World::start() else { return };
+    let id = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().permission_mode = Some("plan".into())
+    });
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_mode", "{}", refusal.message);
+    assert!(world.agent_loaded());
+    assert!(!world.project.join("prompted.txt").exists());
+}
+
+#[tokio::test]
+async fn a_roles_session_whose_restrictions_are_not_on_record_is_not_continued() {
+    let Some(world) = World::start() else { return };
+    // Stored before Tervin kept a Role's tools.
+    let id = world.launched_under(reviewer(None)).await;
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_unrecorded", "{}", refusal.message);
+    assert!(
+        refusal.message.contains("from the board"),
+        "{}",
+        refusal.message
+    );
+    // Stopped, so how it was launched was cleared.
+    world.edit(&id, |t| {
+        t.role = Some(reviewer(Some(&[tervin_core::ToolKind::Read])));
+        t.launch = None;
+    });
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_unrecorded", "{}", refusal.message);
+    // A Grill or a container keeps no launch record, and may have had no Role.
+    world.edit(&id, |t| t.role = None);
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_unrecorded", "{}", refusal.message);
+    assert!(!world.agent_loaded());
+}
+
+#[tokio::test]
+async fn a_task_thread_stored_before_its_roles_tools_is_not_resumed_unchecked() {
+    let Some(world) = World::start() else { return };
+    let id = world.launched_under(reviewer(None)).await;
+    let task = world
+        .state
+        .store
+        .get_thread(&id)
+        .unwrap()
+        .unwrap()
+        .launch
+        .unwrap()
+        .task_id
+        .unwrap();
+    let task = world.state.work.task(&task).unwrap().unwrap();
+    world
+        .state
+        .work
+        .claim_task_launch(&task, &[], None, &id, None)
+        .unwrap();
+    let thread = world.state.store.get_thread(&id).unwrap().unwrap();
+    world
+        .state
+        .work
+        .finish_task_launch(
+            &task.id,
+            &id,
+            thread.git_branch.as_deref().unwrap(),
+            thread.worktree.as_deref().unwrap(),
+            None,
+            tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
+        )
+        .unwrap();
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_unrecorded", "{}", refusal.message);
+}
+
+#[tokio::test]
+async fn an_earlier_session_of_a_roles_thread_is_held_as_its_latest_is() {
+    // `/clear` and a fork move a Thread to a new session; the runtime still opens the old one.
+    let Some(world) = World::start() else { return };
+    let id = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let mut event = tervin_core::TervinEvent::new(
+        world.state.store.get_thread(&id).unwrap().unwrap().agent,
+        "started",
+        tervin_core::EventPayload::ThreadStarted {
+            tier: tervin_core::Tier::Structured,
+            task_title: None,
+            resume_id: Some("sess-fixture".into()),
+        },
+    );
+    event.thread_id = Some(id.clone());
+    world.state.store.append_event(&event, None).unwrap();
+    world
+        .state
+        .store
+        .set_thread_resume_id(&id, "sess-later")
+        .unwrap();
+
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    let decision = world.decides_a_write(&started.thread_id).await;
+    assert!(denied_by_the_reviewer(&decision), "{decision:?}");
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_newer_thread_with_no_role_does_not_take_a_session_out_of_its_role() {
+    // What a continuation before #718 left behind: the same session on a row with no Role.
+    let Some(world) = World::start() else { return };
+    let id = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let mut newer = world.state.store.get_thread(&id).unwrap().unwrap();
+    newer.id = ThreadId::new();
+    newer.role = None;
+    newer.launch.as_mut().unwrap().task_id = None;
+    newer.updated_at = tervin_core::now();
+    world.state.store.upsert_thread(&newer).unwrap();
+
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    let decision = world.decides_a_write(&started.thread_id).await;
+    assert!(denied_by_the_reviewer(&decision), "{decision:?}");
+    started.launched.session.shutdown().await.unwrap();
+
+    // Nor is that newer Thread resumed as itself, whose own record names no Role.
+    let refusal = refused(world.resume(&newer.id).await);
+    assert_eq!(refusal.code, "resume_role", "{}", refusal.message);
+    assert!(refusal.message.contains("Reviewer"), "{}", refusal.message);
+}
+
+#[tokio::test]
+async fn a_session_whose_records_disagree_is_not_continued_as_the_wider_one() {
+    let Some(world) = World::start() else { return };
+    let id = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let first = world.state.store.get_thread(&id).unwrap().unwrap();
+    let mut mode = first.clone();
+    mode.launch.as_mut().unwrap().permission_mode = Some("edit".into());
+    let mut tools = first.clone();
+    tools.role = Some(reviewer(Some(&tervin_core::ToolKind::ALL)));
+    for mut newer in [mode, tools] {
+        newer.id = ThreadId::new();
+        newer.updated_at = tervin_core::now();
+        world.state.store.upsert_thread(&newer).unwrap();
+        let refusal = world.refuses_to_continue("sess-fixture", None).await;
+        assert_eq!(refusal.code, "resume_ambiguous", "{}", refusal.message);
+        world.state.store.forget_thread(&newer.id).unwrap();
+    }
+    assert!(!world.agent_loaded());
+}
+
+#[tokio::test]
+async fn an_attachment_with_no_prompt_still_reaches_a_continued_session() {
+    let Some(world) = World::start() else { return };
+    world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let resolved = resolve_launch(&world.state, Some("fixture-acp"), None, None).unwrap();
+    let mut request: ThreadStartRequest = serde_json::from_value(serde_json::json!({
+        "prompt": "",
+        "attachments": [{ "kind": "selection", "text": "Review this" }],
+        "cwd": world.project,
+        "resume_id": "sess-fixture",
+        "share_worktree": true,
+    }))
+    .unwrap();
+    let started = tokio::time::timeout(
+        LAUNCH,
+        start_thread_agent(
+            &world.state,
+            &resolved.profile,
+            resolved.runtime.as_ref(),
+            &mut request,
+            Some(String::new()),
+        ),
+    )
+    .await
+    .expect("the start timed out")
+    .expect("the start was refused");
+    world.reads_the_prompt().await;
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn another_runtimes_session_of_the_same_id_does_not_stand_for_an_unrecorded_one() {
+    // A short id two agents both use. Only a Role's record is held to across runtimes.
+    let Some(world) = World::start() else { return };
+    let (id, _) = world.launched().await;
+    world.edit(&id, |t| {
+        t.agent.runtime_id = "other-acp".into();
+        t.launch.as_mut().unwrap().identity = "another".into();
+    });
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("refused for another runtime's session");
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_recorded_session_is_not_continued_under_a_profile_that_runs_as_another() {
+    let Some(world) = World::start() else { return };
+    let id = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().identity = "another".into()
+    });
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(
+        refusal.code, "resume_profile_changed",
+        "{}",
+        refusal.message
+    );
+    assert!(!world.agent_loaded());
+}
+
+#[tokio::test]
+async fn a_session_named_rather_than_identified_is_not_continued() {
+    // Claude Code and Codex also take a session's name, which no record is looked up by.
+    let Some(world) = World::start() else { return };
+    let mut profile = world.state.profile(Some("fixture-acp")).unwrap();
+    // Never a real agent, whatever this machine has installed.
+    profile.binary = "/usr/bin/false".into();
+    for runtime_id in ["claude-code", "codex"] {
+        profile.runtime_id = runtime_id.into();
+        let runtime = world.state.agents.read().get(runtime_id).unwrap();
+        let mut request: ThreadStartRequest = serde_json::from_value(serde_json::json!({
+            "prompt": "go on",
+            "cwd": world.project,
+            "resume_id": "release-notes",
+            "share_worktree": true,
+        }))
+        .unwrap();
+        let started = tokio::time::timeout(
+            LAUNCH,
+            start_thread_agent(
+                &world.state,
+                &profile,
+                runtime.as_ref(),
+                &mut request,
+                Some("go on".into()),
+            ),
+        )
+        .await
+        .expect("the start timed out");
+        match started {
+            Ok(_) => panic!("{runtime_id} continued a session by name"),
+            Err(e) => assert_eq!(e.code, "resume_no_session", "{}", e.message),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_session_tervin_did_not_launch_is_continued_as_before() {
+    let Some(world) = World::start() else { return };
+    let (id, _) = world.launched().await;
+    // Seen in a pane, which Tervin watches and never launched.
+    world.edit(&id, |t| {
+        t.launch = None;
+        t.pane_id = Some(tervin_core::PaneId::new());
+    });
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("a session seen in a pane was refused");
+    started.launched.session.shutdown().await.unwrap();
+    // No record at all.
+    world.state.store.forget_thread(&id).unwrap();
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("a session Tervin has no record of was refused");
+    assert_eq!(started.role, None);
+    started.launched.session.shutdown().await.unwrap();
+}
+
+// ------------------------------------- the mode an agent chose for itself (#782)
+
+/// An agent with two modes, `plan` and `edit`, which answers `session/new` and `session/load` with
+/// the mode it is told to be in, or with none. It keeps `modes.log`, each mode it was asked for and
+/// the mode it was in at each prompt, in its working directory.
+const MODED_AGENT: &str = r#"
+import json, sys
+AT_NEW, AFTER_NEW, AT_LOAD, ON_SET = SETTINGS
+mode = None
+def send(message):
+    print(json.dumps(message), flush=True)
+def log(line):
+    with open('modes.log', 'a') as record:
+        record.write(line + '\n')
+def update(new):
+    global mode
+    mode = new
+    return {'jsonrpc': '2.0', 'method': 'session/update', 'params': {'sessionId': 'sess-fixture',
+        'update': {'sessionUpdate': 'current_mode_update', 'currentModeId': new}}}
+def opened(result, at):
+    global mode
+    mode = at
+    if at:
+        result['modes'] = {'currentModeId': at, 'availableModes': [
+            {'id': 'plan', 'name': 'Plan'}, {'id': 'edit', 'name': 'Edit'}]}
+    return result
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get('method')
+    then = None
+    if method == 'initialize':
+        result = {'protocolVersion': 1, 'agentCapabilities': {'loadSession': True}, 'authMethods': []}
+    elif method == 'session/new':
+        if AT_NEW == 'unsaid':
+            # An update ahead of the answer, which itself names no mode.
+            send(update('edit'))
+            AT_NEW = None
+        result = opened({'sessionId': 'sess-fixture'}, AT_NEW)
+        if AT_NEW == 'yolo':
+            result['modes']['availableModes'].append({'id': 'yolo', 'name': 'Bypass permissions'})
+        if AFTER_NEW:
+            then = update(AFTER_NEW)
+    elif method == 'session/load':
+        result = opened({}, AT_LOAD)
+        if AT_NEW == 'yolo':
+            del result['modes']['availableModes']
+    elif method == 'session/set_mode':
+        asked = request['params']['modeId']
+        log('asked for ' + asked)
+        if ON_SET == 'refuse':
+            send({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32602, 'message': 'not now'}})
+            continue
+        result = {}
+        if ON_SET == 'edit first':
+            send(update('edit'))
+        else:
+            mode = asked
+        if ON_SET == 'a child is in edit':
+            said = update('edit')
+            said['params']['sessionId'] = 'sess-child'
+            send(said)
+            mode = asked
+    elif method == 'session/prompt':
+        log('prompted in ' + str(mode))
+        with open('prompted.txt', 'w'):
+            pass
+        result = {'stopReason': 'end_turn'}
+    else:
+        continue
+    # One write, so what follows an answer is in the pipe with it.
+    answer = json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}) + '\n'
+    sys.stdout.write(answer + (json.dumps(then) + '\n' if then else ''))
+    sys.stdout.flush()
+"#;
+
+/// The modes the agent reports at `session/new`, by itself right after, and at `session/load`, and
+/// what it does when asked for one.
+#[derive(Clone, Copy)]
+struct Modes {
+    at_new: Option<&'static str>,
+    after_new: Option<&'static str>,
+    at_load: Option<&'static str>,
+    on_set: &'static str,
+}
+
+/// The issue's input: chose `plan` for itself, and loads the session in `edit`.
+const PLAN_THEN_EDIT: Modes = Modes {
+    at_new: Some("plan"),
+    after_new: None,
+    at_load: Some("edit"),
+    on_set: "accept",
+};
+
+fn reported(launch: &tervin_core::thread::LaunchRecord) -> Option<&str> {
+    launch.reported_mode.as_ref().map(|mode| mode.id.as_str())
+}
+
+impl World {
+    fn agent(&self, modes: Modes) {
+        *self.moves_to.lock().unwrap() = modes.after_new;
+        let word = |mode: Option<&str>| mode.map_or("None".into(), |m| format!("'{m}'"));
+        let settings = format!(
+            "{}, {}, {}, '{}'",
+            word(modes.at_new),
+            word(modes.after_new),
+            word(modes.at_load),
+            modes.on_set
+        );
+        std::fs::write(
+            self.home.path().join("agent.py"),
+            MODED_AGENT.replace("SETTINGS", &settings),
+        )
+        .unwrap();
+    }
+
+    fn mode_log(&self, dir: &Path) -> String {
+        std::fs::read_to_string(dir.join("modes.log")).unwrap_or_default()
+    }
+
+    fn launch_of(&self, id: &ThreadId) -> tervin_core::thread::LaunchRecord {
+        let thread = self.state.store.get_thread(id).unwrap().unwrap();
+        thread.launch.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_session_launched_with_no_mode_is_put_back_in_the_one_its_agent_reported() {
+    let Some(mut world) = World::start() else {
+        return;
+    };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, placement) = world.launched().await;
+    let launch = world.launch_of(&id);
+    assert_eq!(reported(&launch), Some("plan"));
+    assert_eq!(launch.permission_mode, None, "nobody asked for a mode");
+    world.restart();
+
+    // Continued as a new Thread: in `plan` before it is sent anything.
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    world.reads_the_prompt().await;
+    assert_eq!(
+        world.mode_log(&world.project),
+        "asked for plan\nprompted in plan\n"
+    );
+    assert_eq!(started.attachment_notices, Vec::<String>::new());
+    // What the next continuation is held to.
+    assert_eq!(reported(&started.launch), Some("plan"));
+    assert_eq!(started.launch.permission_mode, None);
+    started.launched.session.shutdown().await.unwrap();
+
+    // And resumed as itself.
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert_eq!(world.mode_log(placement.cwd()), "asked for plan\n");
+    assert_eq!(resumed.notice, None);
+    resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_whose_reported_mode_cannot_be_set_again_is_sent_no_prompt() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, _) = world.launched().await;
+    // Refused outright, or accepted by an agent that says it is in `edit` all the same.
+    for on_set in ["refuse", "edit first"] {
+        world.agent(Modes {
+            on_set,
+            ..PLAN_THEN_EDIT
+        });
+        let refusal = world.refuses_to_continue("sess-fixture", None).await;
+        assert_eq!(refusal.code, "resume_mode", "{on_set}: {}", refusal.message);
+        assert!(refusal.message.contains("`plan`"), "{}", refusal.message);
+        assert!(!world.project.join("prompted.txt").exists(), "{on_set}");
+        let refusal = refused(world.resume(&id).await);
+        assert_eq!(refusal.code, "resume_mode", "{on_set}: {}", refusal.message);
+    }
+}
+
+#[tokio::test]
+async fn a_session_loaded_in_the_mode_it_reported_is_asked_for_nothing() {
+    let Some(world) = World::start() else { return };
+    let same = Modes {
+        at_load: Some("plan"),
+        ..PLAN_THEN_EDIT
+    };
+    world.agent(same);
+    world.launched().await;
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    world.reads_the_prompt().await;
+    assert_eq!(world.mode_log(&world.project), "prompted in plan\n");
+    assert_eq!(started.attachment_notices, Vec::<String>::new());
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_that_reports_no_modes_has_none_to_compare_and_continues() {
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        at_new: None,
+        at_load: None,
+        on_set: "refuse",
+        ..PLAN_THEN_EDIT
+    });
+    let (id, _) = world.launched().await;
+    assert_eq!(world.launch_of(&id).reported_mode, None);
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    world.reads_the_prompt().await;
+    assert_eq!(world.mode_log(&world.project), "prompted in None\n");
+    assert_eq!(started.attachment_notices, Vec::<String>::new());
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_recorded_before_its_mode_was_is_continued_and_said_to_be_unchecked() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, _) = world.launched().await;
+    world.edit(&id, |t| t.launch.as_mut().unwrap().reported_mode = None);
+
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    let notice = resumed.notice.expect("nothing said its mode was unchecked");
+    assert!(notice.contains("`edit`"), "{notice}");
+    resumed.launched.session.shutdown().await.unwrap();
+
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    assert!(
+        started.attachment_notices.contains(&notice),
+        "{:?}",
+        started.attachment_notices
+    );
+    world.reads_the_prompt().await;
+    assert_eq!(world.mode_log(&world.project), "prompted in edit\n");
+    // Held from here on, to the first mode there is a record of.
+    assert_eq!(reported(&started.launch), Some("edit"));
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_mode_the_agent_moves_itself_to_is_not_the_one_it_is_resumed_in() {
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        after_new: Some("edit"),
+        ..PLAN_THEN_EDIT
+    });
+    let (id, placement) = world.launched().await;
+    assert_eq!(
+        reported(&world.launch_of(&id)),
+        Some("plan"),
+        "the agent's own later change was taken for the mode it opened in"
+    );
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert_eq!(world.mode_log(placement.cwd()), "asked for plan\n");
+    resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn threads_of_one_session_that_reported_different_modes_are_not_chosen_between() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, _) = world.launched().await;
+    let mut newer = world.state.store.get_thread(&id).unwrap().unwrap();
+    newer.id = ThreadId::new();
+    newer.updated_at = tervin_core::now();
+    newer.launch.as_mut().unwrap().reported_mode = Some(tervin_core::thread::ReportedMode {
+        id: "edit".into(),
+        bypass: false,
+    });
+    world.state.store.upsert_thread(&newer).unwrap();
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_ambiguous", "{}", refusal.message);
+
+    // One written before the field disagrees with nothing, and the other's still holds.
+    newer.launch.as_mut().unwrap().reported_mode = None;
+    world.state.store.upsert_thread(&newer).unwrap();
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("the start was refused");
+    world.reads_the_prompt().await;
+    assert_eq!(
+        world.mode_log(&world.project),
+        "asked for plan\nprompted in plan\n"
+    );
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_may_be_asked_for_in_the_mode_it_reported_and_in_no_other() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    world.launched().await;
+    let refusal = world
+        .refuses_to_continue("sess-fixture", Some("edit"))
+        .await;
+    assert_eq!(refusal.code, "resume_mode", "{}", refusal.message);
+    assert!(refusal.message.contains("`plan`"), "{}", refusal.message);
+    let started = world
+        .continued("sess-fixture", Some("plan"))
+        .await
+        .expect("refused in its own mode");
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_mode_a_person_set_is_recorded_only_as_the_one_they_set() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, _) = world.launched().await;
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    let session: Arc<dyn agent_runtime::AgentSession> = Arc::from(resumed.launched.session);
+    let store = world.state.store.clone();
+    set_thread_mode(store.clone(), session.clone(), id.clone(), "edit".into())
+        .await
+        .expect("the agent offers it");
+    let launch = world.launch_of(&id);
+    assert_eq!(launch.permission_mode.as_deref(), Some("edit"));
+    assert_eq!(reported(&launch), Some("plan"));
+    session.shutdown().await.unwrap();
+
+    // Accepted, and the agent says it is in `edit`: not the mode the person is told it is in.
+    world.agent(Modes {
+        on_set: "edit first",
+        at_load: Some("edit"),
+        ..PLAN_THEN_EDIT
+    });
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    let session: Arc<dyn agent_runtime::AgentSession> = Arc::from(resumed.launched.session);
+    let refusal = set_thread_mode(store, session.clone(), id.clone(), "plan".into())
+        .await
+        .expect_err("a mode the agent says it is not in was taken as set");
+    assert_eq!(refusal.code, "permission_mode", "{}", refusal.message);
+    assert_eq!(
+        world.launch_of(&id).permission_mode.as_deref(),
+        Some("edit")
+    );
+    session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn another_sessions_mode_does_not_stand_for_this_ones() {
+    // A sub-agent's own session, reported while the resumed one is put back in `plan`.
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        on_set: "a child is in edit",
+        ..PLAN_THEN_EDIT
+    });
+    world.launched().await;
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("refused for another session's mode");
+    assert_eq!(
+        started
+            .launched
+            .session
+            .session_metadata()
+            .permission_mode
+            .as_deref(),
+        Some("plan")
+    );
+    world.reads_the_prompt().await;
+    assert_eq!(
+        world.mode_log(&world.project),
+        "asked for plan\nprompted in plan\n"
+    );
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_mode_said_ahead_of_the_opening_answer_is_not_taken_for_the_one_it_opened_in() {
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        at_new: Some("unsaid"),
+        at_load: Some("plan"),
+        ..PLAN_THEN_EDIT
+    });
+    let (id, placement) = world.launched().await;
+    assert_eq!(reported(&world.launch_of(&id)), None);
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert!(resumed.notice.is_some());
+    assert_eq!(world.mode_log(placement.cwd()), "");
+    resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_older_thread_is_resumed_in_the_mode_its_session_has_on_another_threads_record() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, placement) = world.launched().await;
+    let mut newer = world.state.store.get_thread(&id).unwrap().unwrap();
+    newer.id = ThreadId::new();
+    world.state.store.upsert_thread(&newer).unwrap();
+    world.edit(&id, |t| t.launch.as_mut().unwrap().reported_mode = None);
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert_eq!(resumed.notice, None);
+    assert_eq!(world.mode_log(placement.cwd()), "asked for plan\n");
+    resumed.launched.session.shutdown().await.unwrap();
+
+    // Two that disagree are not chosen between.
+    newer.id = ThreadId::new();
+    newer.launch.as_mut().unwrap().reported_mode = Some(tervin_core::thread::ReportedMode {
+        id: "edit".into(),
+        bypass: false,
+    });
+    world.state.store.upsert_thread(&newer).unwrap();
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_ambiguous", "{}", refusal.message);
+}
+
+#[tokio::test]
+async fn a_mode_whose_name_says_it_is_a_bypass_is_never_set_again_by_its_id() {
+    // The load gives ids and no names, so only the record knows what `yolo` is.
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        at_new: Some("yolo"),
+        ..PLAN_THEN_EDIT
+    });
+    let (id, placement) = world.launched().await;
+    assert_eq!(reported(&world.launch_of(&id)), Some("yolo"));
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_mode", "{}", refusal.message);
+    assert!(
+        refusal.message.contains("permission check"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(world.mode_log(placement.cwd()), "");
 }

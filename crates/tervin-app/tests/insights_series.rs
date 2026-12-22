@@ -16,13 +16,17 @@
 
 use jiff::SignedDuration;
 use serde_json::json;
+use tervin_app::routines::{RoutineOutcomes, ThreadNow};
 use tervin_app::work::{
-    self, InsightsSeries, Member, GATES_UNREAD, REFUSED_WINDOW, VERDICTS_UNREAD,
+    self, InsightsSeries, Member, CYCLES_UNREAD, GATES_UNREAD, REFUSED_WINDOW, ROUTINES_UNREAD,
+    VERDICTS_UNREAD, VERDICT_LIST_UNREAD,
 };
 use tervin_core::Timestamp;
 use tervin_work::{
-    mint_id, DeadlineKind, ExecutionMode, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
-    MoveActor, Store as Board, Task, TaskId, TaskStatus, Verdict, VerdictCounts, VerdictRecord,
+    mint_id, CycleTimes, Day, DeadlineKind, ExecutionMode, FireOutcome, FireTaskOutcome,
+    GateAnswer, GateKind, GateRequest, GateWaits, Isolation, MoveActor, RoutineDraft,
+    RoutineFireTask, Store as Board, Task, TaskId, TaskStatus, Verdict, VerdictCounts,
+    VerdictRecord,
 };
 
 const PROJECT: &str = "/work/tervin";
@@ -116,7 +120,8 @@ fn at(rfc3339: &str) -> Timestamp {
 }
 
 fn read(fixture: &Fixture, since: &str, now: Timestamp) -> InsightsSeries {
-    work::read_insights(&fixture.board, PROJECT, since, now).expect("answered")
+    work::read_insights(&fixture.board, PROJECT, since, now, |_| ThreadNow::Other)
+        .expect("answered")
 }
 
 fn verdicts(answer: &InsightsSeries) -> VerdictCounts {
@@ -135,7 +140,7 @@ fn gate_waits(answer: &InsightsSeries) -> GateWaits {
 
 /// What a refusal says, which must be the one fixed sentence and its code.
 fn refused(fixture: &Fixture, since: &str, now: Timestamp) -> (String, String) {
-    let error = work::read_insights(&fixture.board, PROJECT, since, now)
+    let error = work::read_insights(&fixture.board, PROJECT, since, now, |_| ThreadNow::Other)
         .expect_err("a window this command refuses");
     (error.code, error.message)
 }
@@ -336,4 +341,189 @@ fn the_mcp_server_offers_no_such_tool() {
     );
     assert_eq!(answer.result["isError"], json!(true));
     assert!(answer.recorded.is_none());
+}
+
+/// A move at a time the test chooses, on the board's own file.
+fn moved(fixture: &Fixture, task: &Task, to: &str, at: &str) {
+    fixture.sql(&format!(
+        "INSERT INTO task_transitions (id, task_id, from_status, to_status, actor_kind, actor_name, at)
+         VALUES ('{}', '{}', NULL, '{to}', 'person', '', '{at}');",
+        mint_id("tr"),
+        task.id.as_str()
+    ));
+}
+
+#[test]
+fn how_long_tasks_took_comes_through_the_commands_own_path_and_fails_alone() {
+    // Spec 011 T006: first start to first finish, windowed by the finish.
+    let now = at("2026-11-16T12:00:00Z");
+    let since = "2026-10-20T00:00:00Z";
+    let fixture = Fixture::new();
+    let task = fixture.task(PROJECT, "T-1", "Port allocation");
+    moved(&fixture, &task, "in_progress", "2026-11-10T09:00:00Z");
+    moved(&fixture, &task, "in_progress", "2026-11-10T10:00:00Z");
+    moved(&fixture, &task, "done", "2026-11-10T11:30:00Z");
+    fixture.verdict(&task, Verdict::Approve, at("2026-11-10T11:00:00Z"), "why");
+    let answer = read(&fixture, since, now);
+    assert_eq!(
+        answer.cycle_times,
+        Member::Ok(CycleTimes {
+            done: 1,
+            median_ms: Some(9_000_000),
+            ..CycleTimes::default()
+        })
+    );
+    let wire = serde_json::to_value(&answer).expect("serialised");
+    assert_eq!(wire["cycle_times"]["ok"]["median_ms"], json!(9_000_000));
+
+    fixture.sql("DROP TABLE task_transitions;");
+    let answer = read(&fixture, since, now);
+    assert_eq!(answer.cycle_times, Member::Failed(CYCLES_UNREAD));
+    assert_eq!(verdicts(&answer).approve, 1);
+}
+
+#[test]
+fn the_verdict_list_is_the_open_projects_and_a_failed_read_says_one_fixed_sentence() {
+    // Spec 011 T005: History's list of verdicts. It is the record a person searches, so a
+    // verdict's note and its Task's title are in it; a failure carries none of them.
+    let fixture = Fixture::new();
+    let mine = fixture.task(PROJECT, "T-1", "Port allocation");
+    let theirs = fixture.task("/elsewhere", "T-2", SENTINEL);
+    fixture.verdict(
+        &mine,
+        Verdict::SendBack,
+        at("2026-11-10T09:00:00Z"),
+        "tests fail",
+    );
+    fixture.verdict(
+        &theirs,
+        Verdict::Approve,
+        at("2026-11-10T10:00:00Z"),
+        SENTINEL,
+    );
+    let list = work::read_verdicts(&fixture.board, PROJECT).expect("read");
+    let wire = serde_json::to_value(&list).expect("serialised");
+    assert_eq!(wire["total"], json!(1));
+    assert_eq!(wire["verdicts"][0]["task_key"], json!("T-1"));
+    assert_eq!(wire["verdicts"][0]["task_title"], json!("Port allocation"));
+    assert_eq!(wire["verdicts"][0]["verdict"], json!("send_back"));
+    assert_eq!(wire["verdicts"][0]["note"], json!("tests fail"));
+    assert_eq!(wire["verdicts"][0]["actor"], json!({ "kind": "person" }));
+    assert!(!wire.to_string().contains(SENTINEL), "{wire}");
+
+    fixture.sql("DROP TABLE verdicts;");
+    let error = work::read_verdicts(&fixture.board, PROJECT).expect_err("no table");
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("board_unreadable", VERDICT_LIST_UNREAD)
+    );
+}
+
+#[test]
+fn the_mcp_server_offers_no_verdict_list() {
+    let names = tervin_app::mcp_server::tools().to_string();
+    assert!(!names.contains("verdict_recent"), "{names}");
+}
+
+#[test]
+fn routine_outcomes_counts_fired_launched_held_refused_failed_missed() {
+    let fixture = Fixture::new();
+    let board = &fixture.board;
+    let draft = RoutineDraft {
+        id: None,
+        name: "Nightly".into(),
+        at: "02:00".into(),
+        days: vec![Day::Tue],
+        profile_id: "p".into(),
+        enabled: false,
+    };
+    let saved = at("2026-11-01T00:00:00Z");
+    let on = |project: &str| {
+        let made = board.save_routine(project, &draft, (None, None), saved);
+        let on = RoutineDraft {
+            id: Some(made.expect("a routine").id),
+            enabled: true,
+            ..draft.clone()
+        };
+        board
+            .save_routine(project, &on, (None, None), saved)
+            .expect("turned on")
+    };
+    let routine = on(PROJECT);
+    // Another project's, and one before the window: neither is counted.
+    let elsewhere = on("/work/other");
+    let claim = |routine, key: &str, when: &str| {
+        board
+            .claim_fire(routine, key, at(when))
+            .expect("claimed")
+            .expect("free")
+    };
+    claim(&elsewhere, "2026-11-10", "2026-11-10T02:00:00Z");
+    claim(&routine, "2026-11-03", "2026-11-03T02:00:00Z");
+
+    let fire = claim(&routine, "2026-11-10", "2026-11-10T02:00:00Z");
+    for (thread, outcome) in [
+        (Some("fine"), FireTaskOutcome::Launched),
+        (Some("asking"), FireTaskOutcome::Launched),
+        (Some("broke"), FireTaskOutcome::Launched),
+        (Some("gone"), FireTaskOutcome::Launched),
+        (None, FireTaskOutcome::Refused),
+        (Some("never"), FireTaskOutcome::Failed),
+    ] {
+        board
+            .record_fire_task(
+                &fire,
+                &RoutineFireTask {
+                    task_id: TaskId::new(),
+                    outcome,
+                    reason: None,
+                    thread_id: thread.map(str::to_string),
+                },
+            )
+            .expect("recorded");
+    }
+    let ended = at("2026-11-10T02:01:00Z");
+    board
+        .end_fire(&fire, FireOutcome::Fired, None, 0, ended)
+        .expect("ended");
+    let refused = claim(&routine, "2026-11-11", "2026-11-11T02:00:00Z");
+    board
+        .end_fire(&refused, FireOutcome::Refused, Some("no agent"), 0, ended)
+        .expect("ended");
+    board
+        .record_missed(&routine, "2026-11-12", "", at("2026-11-12T09:00:00Z"))
+        .expect("missed");
+
+    // Tervin went away in the middle of this one.
+    claim(&routine, "2026-11-13", "2026-11-13T02:00:00Z");
+
+    let now = at("2026-11-16T12:00:00Z");
+    let thread_now = |thread: &str| match thread {
+        "asking" => ThreadNow::Held,
+        "broke" => ThreadNow::Failed,
+        "gone" => ThreadNow::Unread,
+        _ => ThreadNow::Other,
+    };
+    let read = || work::read_insights(board, PROJECT, "2026-11-09T00:00:00Z", now, thread_now);
+    assert_eq!(
+        read().expect("answered").routine_outcomes,
+        Member::Ok(vec![RoutineOutcomes {
+            routine_id: routine.id.clone(),
+            name: "Nightly".into(),
+            fired: 1,
+            missed: 1,
+            unfinished: 1,
+            launched: 4,
+            held: 1,
+            failed: 1,
+            unread: 1,
+            refused: 2,
+            not_started: 1,
+        }])
+    );
+    fixture.sql("DROP TABLE routine_fire_tasks; DROP TABLE routine_fires;");
+    assert_eq!(
+        read().expect("answered").routine_outcomes,
+        Member::Failed(ROUTINES_UNREAD)
+    );
 }

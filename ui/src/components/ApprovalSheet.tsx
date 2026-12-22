@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 // here would be the only one in the components directory.
 import {
   type ApprovalRequest,
+  attachesARead,
   ctlStatus,
   externalName,
   leavesTheWorktree,
@@ -60,20 +61,17 @@ function Asker({ actor }: { actor: string }) {
  * request is still waiting. The sheet stays on screen because it is still pending, so
  * without a sentence here the button would look as though it had simply done nothing.
  *
- * **Every non-decision word the host can send belongs here, not only the two Touch ID
- * ones.** A word with no entry reads as a decision that landed: `refused` is null, the
- * edit is cleared, and the sheet closes with the request still pending. `re_evaluate` is
- * an edit taken out of the pending set with no audit row; it reaches only a request with no
- * Thread (a workflow or notebook step's, a trigger's, or a standalone `rules_evaluate`'s),
- * because the host refuses an edit to an agent's request (#153) and this sheet draws an
- * agent's line read-only, so no agent is left waiting on an edit.
+ * **Every word that leaves the request waiting belongs here, not only the two Touch ID
+ * ones.** A word with no entry reads as a decision that landed, and the edit is cleared. A
+ * word that ends the request (an edit, an answer given elsewhere, one the agent did not hear)
+ * does not: the store takes the request off the window with the answer, so there is no sheet
+ * left to say it on, and says it in the notice rail instead.
  *
- * Four words rather than one, because each needs something different from the reader. A
+ * Three words rather than one, because each needs something different from the reader. A
  * cancelled prompt is finished with — press the same answer again. A Mac that cannot ask
  * at all needs something changed before any high-risk approval will go through, and the
- * row in Settings is where what it reported is written down. An edit was not run and
- * nothing was decided about the original either. An id the engine is not holding was
- * answered somewhere else.
+ * row in Settings is where what it reported is written down. An answer the request does not
+ * take leaves the others to choose from.
  *
  * "The same answer", because there is no Approve on this sheet: the three controls that
  * grant read Allow once, Allow for this task and Allow for this workspace, and on an
@@ -85,13 +83,9 @@ function Asker({ actor }: { actor: string }) {
  * need here is what happened to their decision. `commands.rs` logs the rest.
  */
 export const NOT_CONFIRMED: Record<string, string> = {
-  re_evaluate: t("approval.notConfirmed.reEvaluate"),
-  unknown: t("approval.notConfirmed.unknown"),
   unconfirmed: t("approval.notConfirmed.unconfirmed"),
   unavailable: t("approval.notConfirmed.unavailable"),
   once_only: t("approval.notConfirmed.onceOnly"),
-  // Decided and recorded, and too late for the agent, which is what the person needs to hear.
-  undelivered: t("approval.notConfirmed.undelivered"),
 };
 
 /**
@@ -122,14 +116,20 @@ export function ApprovalSheet() {
   const request = sheetRequest(s) ?? undefined;
   // An edit belongs to the request it was typed on. Held by id, so a request answered
   // somewhere else (the banner, the menu) cannot leave its edit on the one behind it,
-  // where it would offer "Run edited command" for a command nobody edited.
+  // where it would offer to run an edit of a command nobody edited.
   const [editedFor, setEditedFor] = useState<{ id: string; text: string } | null>(null);
   const edited = editedFor !== null && editedFor.id === request?.id ? editedFor.text : null;
   const setEdited = (text: string | null) =>
     setEditedFor(text === null || !request ? null : { id: request.id, text });
-  const [busy, setBusy] = useState(false);
-  /** What the last press said, when what it said was that nothing was decided. */
-  const [notConfirmed, setNotConfirmed] = useState<string | null>(null);
+  /** The request whose answer is out: the next one is on screen before it is back. */
+  const [busyFor, setBusyFor] = useState<string | null>(null);
+  const busy = busyFor !== null && busyFor === request?.id;
+  /**
+   * What the last press said, when what it said was that nothing was decided, and of which
+   * request: the answer can come back after the sheet has moved on to the next one.
+   */
+  const [said, setSaid] = useState<{ id: string; text: string } | null>(null);
+  const notConfirmed = said !== null && said.id === request?.id ? said.text : null;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   /**
    * Whether external control was read as on, so `tervin ctl answer` can refuse this too.
@@ -149,10 +149,6 @@ export function ApprovalSheet() {
   // the textarea while the user is still typing an edit.
   useEffect(() => {
     if (request?.id != null) dialogRef.current?.focus();
-    // Cleared with the request rather than left behind: a sentence about a fingerprint
-    // that was not confirmed belongs to the decision it was asked for, and carrying it
-    // onto the next request would be reporting a refusal that never happened.
-    setNotConfirmed(null);
   }, [request?.id]);
 
   // Read per request rather than once: the switch can be turned on while a request waits.
@@ -202,6 +198,7 @@ export function ApprovalSheet() {
    */
   const moveTo = deferralTarget(s, request);
   const command = edited ?? request.action;
+  const attach = attachesARead(request);
   /** A once-only request's line, and every agent's: the host refuses an edit to either. */
   const lineIsFixed = request.once_only === true || request.thread_id != null;
   // Bound outside the closure: a hoisted function body does not keep the
@@ -216,24 +213,22 @@ export function ApprovalSheet() {
   // typed.
   const asked = request;
   async function resolve(outcome: Record<string, unknown> | "always deny") {
-    setBusy(true);
-    setNotConfirmed(null);
+    setBusyFor(requestId);
+    setSaid(null);
     const answered = await (outcome === "always deny"
       ? s.alwaysDeny(asked)
       : s.resolveApproval(requestId, outcome));
-    // Read out of the store rather than out of `answered`, which only says whether the
-    // call itself completed. A decision the host declined to put through is a *successful*
-    // call carrying a word — the sheet is the one surface that has to react to that word
-    // rather than report it, because the person is standing in front of the button they
-    // just pressed.
-    const answer = useWorkspace.getState().lastApprovalAnswer;
-    const refused =
-      answer?.requestId === requestId ? (NOT_CONFIRMED[answer.result] ?? null) : null;
-    setNotConfirmed(refused);
+    // This press's own answer and not the store's last one, which another request's can have
+    // replaced meanwhile. A decision the host declined to put through is a *successful* call
+    // carrying a word — the sheet is the one surface that has to react to that word rather
+    // than report it, because the person is standing in front of the button they just pressed.
+    const refused = answered ? (NOT_CONFIRMED[answered.result] ?? null) : null;
+    if (refused !== null) setSaid({ id: requestId, text: refused });
     // The edit survives a decision that was not taken. It is still the text the user
     // typed, and the request it belongs to is still on screen asking about it.
-    if (answered && !refused) setEdited(null);
-    setBusy(false);
+    // Only this request's: the next one's may be half typed by now.
+    if (answered && !refused) setEditedFor((now) => (now?.id === requestId ? null : now));
+    setBusyFor((now) => (now === requestId ? null : now));
   }
 
   return (
@@ -408,8 +403,8 @@ export function ApprovalSheet() {
             <div className="contents">
               <dt className="text-muted-foreground">Afterwards</dt>
               <dd>
-                Tervin cannot undo it, and it becomes one sealed row in the Ledger either
-                way.
+                Tervin cannot undo it. Your answer goes to the audit log, in Settings under
+                Rules.
               </dd>
             </div>
           </dl>
@@ -590,7 +585,11 @@ export function ApprovalSheet() {
             disabled={busy}
             onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
           >
-            {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
+            {attach
+              ? t("approval.refuseAttach")
+              : request.interceptable
+                ? t("approval.dontRun")
+                : t("approval.recordRefusal")}
           </Button>
           {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. And
               not over an edit, because the rule is for the line that was asked about. */}
@@ -680,7 +679,11 @@ export function ApprovalSheet() {
                 disabled={busy}
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
               >
-                {request.interceptable ? t("approval.allowOnce") : t("approval.acknowledge")}
+                {attach
+                  ? t("approval.attachOnce")
+                  : request.interceptable
+                    ? t("approval.allowOnce")
+                    : t("approval.acknowledge")}
               </Button>
               {request.available_scopes.some((sc) => sc.scope === "task") && (
                 <Button
@@ -733,8 +736,8 @@ export function ApprovalSheet() {
           sentence is answering.
         */}
         <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">
-          Whatever you choose becomes one row in the Ledger with your name on it. Allowing
-          this never allows <code className="font-mono">rm -rf /</code>: the rule matched this
+          Whatever you choose goes to the audit log as your decision, and Settings lists any it
+          could not write. Allowing this never allows <code className="font-mono">rm -rf /</code>: the rule matched this
           path, not the program.
         </p>
       </div>

@@ -326,7 +326,7 @@ describe("what a reported status is not", () => {
       expect(labels.length, state).toBe(2);
       for (const label of labels) {
         expect(label.getAttribute("data-program-status")).toBe(state);
-        expect([...label.classList].filter((c) => c !== "dim" && c !== "truncate")).toEqual([]);
+        expect([...label.classList].filter((c) => c !== "text-muted-foreground")).toEqual([]);
         expect(label.getAttribute("style") ?? "").not.toMatch(/animation|shadow|gradient/);
       }
     }

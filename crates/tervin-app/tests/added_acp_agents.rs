@@ -294,6 +294,7 @@ impl World {
             resume_id: None,
             share_worktree: false,
             trigger_match: None,
+            read_only: false,
         };
         // No prompt, as a handoff starts one: the fixture answers nothing past the handshake.
         let started = tokio::time::timeout(
@@ -524,6 +525,7 @@ async fn a_running_thread_is_named_as_the_agent_it_started_as_once_another_takes
             runtime_id: id.clone(),
             identity: runtime.identity(),
             placement: started.placement,
+            task_hold: None,
         },
     );
     assert_eq!(world.add("HELPER", &[]).expect("Add refused HELPER"), id);

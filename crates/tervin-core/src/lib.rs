@@ -30,6 +30,7 @@ pub mod ids;
 pub mod paths;
 pub mod platform;
 pub mod risk;
+pub mod schema_stamp;
 pub mod task;
 pub mod thread;
 mod time;

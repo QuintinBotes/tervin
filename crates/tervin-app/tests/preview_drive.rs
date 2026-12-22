@@ -809,3 +809,90 @@ fn a_capture_past_its_deadline_writes_no_picture() {
         "a picture was written after Tervin gave up"
     );
 }
+
+/// Spec 034 US3: what the person attaches is read from a preview nobody drives, and a
+/// screenshot comes back as bytes, with no file written for it.
+#[test]
+fn a_read_the_person_attaches_reaches_a_preview_nobody_drives_and_writes_no_file() {
+    use base64::Engine as _;
+    let _one = alone();
+    let pages = Pages::serve();
+    let previews = previews();
+    let row = opened(&previews, &pages, Stdio::null());
+    // Asked for is not yet shown: until the page replaces the empty document the window opens
+    // with, a read is about that one, and the next is about another.
+    wait_for("the page to be shown", 30, || {
+        matches!(
+            previews.read(row.id, Message::Snapshot).map(|read| read.reply),
+            Ok(Reply::PageText { untrusted_page_text, .. }) if untrusted_page_text.contains("Press")
+        )
+    });
+    let pictures = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| {
+                        e.file_name()
+                            .to_string_lossy()
+                            .starts_with("tervin-capture-")
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let before = pictures(&std::env::temp_dir());
+    let shot = previews
+        .read(row.id, Message::Screenshot)
+        .expect("the preview answered");
+    match shot.reply {
+        Reply::Png {
+            observer,
+            png_base64,
+        } => {
+            assert_eq!(observer, Observer::Page);
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(png_base64)
+                .unwrap();
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        pictures(&std::env::temp_dir()),
+        before,
+        "a picture was written"
+    );
+    match previews.read(row.id, Message::Snapshot).unwrap().reply {
+        Reply::PageText {
+            observer,
+            untrusted_page_text,
+            ..
+        } => {
+            assert_eq!(observer, Observer::Page);
+            assert!(
+                untrusted_page_text.contains("Press"),
+                "{untrusted_page_text}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let now = previews.read(row.id, Message::Document).unwrap();
+    assert_eq!(now.document, shot.document);
+    match now.reply {
+        Reply::Shown { address } => assert_eq!(address, pages.at("/")),
+        other => panic!("{other:?}"),
+    }
+    // Only a read goes outside a session; a press does not.
+    assert!(previews
+        .read(
+            row.id,
+            Message::Click {
+                target: "#b".into()
+            }
+        )
+        .is_err());
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!pages.was_asked("/clicked"));
+    close(&row);
+}

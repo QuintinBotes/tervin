@@ -365,7 +365,7 @@ export function useFleet(fixedView?: FleetView) {
                 : picked.id === pickedThread.id
                   ? pickedThread.title
                   : picked.caption,
-          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs, approvals, now),
+          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs, approvals, now, cut),
         }
       : null;
   // In the Threads view a node is a Thread, and choosing it also makes it the window's active
@@ -482,7 +482,7 @@ export function useFleet(fixedView?: FleetView) {
     events,
     /** The moment under the playhead, or null on the present: the Code view's overlay cuts at it too. */
     cut,
-    /** The right edge's marks: each Thread whose loaded events reached the cap, by name. */
+    /** The right edge's marks: each Thread whose oldest tool calls were too many to load, by name. */
     ends: rows.filter((thread) => thread.eventsCut).map((thread) => t("graph.track.cut", { title: thread.title })),
     ticks,
     readout,

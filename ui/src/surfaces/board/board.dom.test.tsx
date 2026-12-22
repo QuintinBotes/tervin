@@ -30,6 +30,7 @@ import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
 import { ToastHost } from "../../shell/ToastHost";
 import { BoardSurface } from "./BoardSurface";
+import { arena, lane } from "./lanes.testkit";
 
 /** One card, with everything the board reads and nothing it does not. */
 function card(id: string, status: api.TaskStatus, over: Partial<api.Task> = {}): api.TaskCard {
@@ -237,6 +238,9 @@ describe("a card's checks", () => {
     const reads = vi.mocked(api.taskList).mock.calls.length;
     await act(async () => heard.get("thread://launched")!());
     expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 1);
+    // What a handoff is proposed from is read from the record, so this comes once it is written.
+    await act(async () => heard.get("board://handoff")!());
+    expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 2);
   });
 
   it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
@@ -293,6 +297,36 @@ describe("the card", () => {
     done.waits_on = said;
     await open([waiting, done]);
     expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
+  it("a_proposed_handoff_is_a_line_with_its_reason_and_a_launch_action", async () => {
+    const ready = (id: string, because: api.HandoffReady["because"]) => ({
+      ...card(id, "in_progress", { thread_id: `thr_${id}` }),
+      handoff: { to_role: "Reviewer", because },
+    });
+    const at = new Date(2026, 8, 1, 10, 42).toISOString();
+    const preview = vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
+    await open([
+      ready("a", { kind: "tests_passed", block_id: "b12", passed: 3, at }),
+      ready("b", { kind: "thread_completed", at }),
+      card("c", "in_progress", { thread_id: "thr_c" }),
+    ]);
+    expect(screen.getAllByTestId("board-card-handoff").map((el) => el.firstChild?.textContent)).toEqual([
+      "Handoff ready: to Reviewer, because tests passed in Block b12 at 10:42",
+      "Handoff ready: to Reviewer, because its Thread's last turn ended at 10:42",
+    ]);
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Launch handoff" })[0]!));
+    // The modal reads its first preview 150ms after it opens.
+    await waitFor(() => expect(preview).toHaveBeenCalledWith({ taskId: "a", purpose: "handoff" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Hand off this Task");
+  });
+
+  it("says_how_many_of_its_specs_questions_are_open_and_nothing_when_none_are", async () => {
+    const asking = { ...card("a", "backlog"), open_questions: 2, spec_slug: "glow-chrome" };
+    await open([asking, card("b", "backlog")]);
+    expect(screen.getAllByTestId("board-card-questions").map((el) => el.textContent)).toEqual([
+      "2 open questions on glow-chrome",
+    ]);
   });
 
   it("an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move", async () => {
@@ -1222,7 +1256,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], writes: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null,
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1251,7 +1285,7 @@ it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => 
     isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
     mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null,
     pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1306,7 +1340,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],writes:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null, purpose_note: null,
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
     tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
   });
@@ -1566,7 +1600,7 @@ describe("a Task run with Orbit (spec 018)", () => {
   const run = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
     task_id: "a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "RUNNING",
     pill: "running", open_questions: [], cost_usd: null, problem: null, live: true,
-    resume_offered: false, verify: null, ...over,
+    resume_offered: false, verify: null, overridden_tree: null, ...over,
   });
 
   it("run_with_orbit_is_in_the_card_menu_and_opening_the_menu_asks_orbit_nothing", async () => {
@@ -1740,5 +1774,111 @@ describe("a partner run (spec 026 US6)", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
     expect(menu("c").textContent).toContain("Hand to a partner");
+  });
+});
+
+describe("the Grill (spec 018 US1)", () => {
+  it("the_grill_row_is_in_the_card_menu_and_off_with_its_reason_when_the_task_has_no_spec", async () => {
+    const preview = vi.spyOn(api, "launchPreview");
+    const view = await open([card("a", "backlog", { spec_id: null }), card("b", "backlog")]);
+    openMenu(view, "a");
+    const row = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
+      .find((item) => item.textContent === "Grill this Task")!;
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(row.getAttribute("aria-describedby")!)!;
+    expect(reason.textContent).toBe("Grill needs a Spec to hang its questions on");
+    fireEvent.click(row);
+    expect(preview).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    openMenu(view, "b");
+    const onB = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
+      .find((item) => item.textContent === "Grill this Task")!;
+    expect(onB.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("a_grill_opens_the_launch_modal_with_its_prompt_before_anything_is_sent", async () => {
+    const launch = vi.spyOn(api, "taskLaunch");
+    const read = vi.spyOn(api, "launchPreview").mockResolvedValue({
+      preview_id: "preview-g", task_id: "a", task_title: "Task a", task_key: "TERV-a",
+      profiles: [], roles: [], profile_id: "profile-a", model: "model-a", effort: null, role_id: null,
+      isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
+      base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
+      mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
+      prompt: "Grill this Task before it is launched.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.", proofmesh: { available: false, note: "Proofmesh is not offered.", adds: null }, skills: [], route: null,
+      purpose_note: "Grill: observed, and read-only by prompt only.",
+      pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+      tools: { kinds: [], lacks: [], line: "No Role: nothing is checked against a tool set." },
+    });
+    const view = await open([card("a", "backlog")]);
+    choose(view, "a", "Grill this Task");
+    const dialog = screen.getByRole("dialog", { name: "Grill this Task" });
+    await waitFor(() => expect(read).toHaveBeenCalledWith({ taskId: "a", purpose: "grill" }));
+    await waitFor(() => expect(dialog.textContent).toContain("Grill this Task before it is launched."));
+    expect(dialog.textContent).toContain("Grill: observed, and read-only by prompt only.");
+    expect(launch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Launch agent" }));
+    await waitFor(() => expect(launch).toHaveBeenCalledWith({ taskId: "a", purpose: "grill", previewId: "preview-g" }));
+  });
+});
+
+describe("an arena on the card (spec 031)", () => {
+  const thread = (id: string, state: api.ThreadState) => ({
+    id, profileId: "p", runtimeId: "claude-code", title: id, state, events: [], capabilities: null,
+    permissions: null, info: null, paneId: null,
+  });
+
+  it("draws_a_row_for_every_lane_and_says_when_no_lane_is_still_working", async () => {
+    useWorkspace.setState({ threads: { thr_a: thread("thr_a", "executing"), thr_b: thread("thr_b", "completed") } });
+    const failed = lane("c", { outcome: "failed", note: "The agent program was not found" });
+    await open([{ ...card("a", "in_progress"), arena: arena({ lanes: [lane("a"), lane("b"), failed] }) }]);
+    const row = screen.getByTestId("board-card-arena");
+    expect(within(row).getAllByRole("listitem")).toHaveLength(3);
+    expect(row.textContent).toContain("1 of 3 lanes still working");
+    expect(within(row).getByTestId("lane-c").textContent).toContain("The agent program was not found");
+    act(() => useWorkspace.setState({ threads: { thr_a: thread("thr_a", "completed"), thr_b: thread("thr_b", "completed") } }));
+    expect(row.textContent).toContain("No lane is still working. Pick one in Review");
+  });
+
+  it("a_lane_this_window_holds_no_thread_for_is_never_called_finished", async () => {
+    await open([{ ...card("a", "in_progress"), arena: arena() }]);
+    const said = screen.getByTestId("board-card-arena").textContent!;
+    expect(said).toContain("3 lanes, not all observed in this window");
+    expect(said).not.toContain("Pick one");
+  });
+
+  it("a_lane_read_back_from_disk_was_not_seen_to_stop", async () => {
+    // What a restart leaves: the row that was executing, filed as idle and marked cut off.
+    const cut = (id: string) => ({ ...thread(id, "idle"), storedOnly: true, interruptedByRestart: { wasDoing: "executing", cwd: "/w" } });
+    useWorkspace.setState({ threads: { thr_a: cut("thr_a"), thr_b: cut("thr_b") } });
+    await open([{ ...card("a", "in_progress"), arena: arena({ lanes: [lane("a"), lane("b")] }) }]);
+    const said = screen.getByTestId("board-card-arena").textContent!;
+    expect(said).toContain("2 lanes, not all observed in this window");
+    expect(said).not.toContain("No lane is still working");
+  });
+
+  it("an_interrupted_arena_goes_back_to_in_progress_without_a_second_launch", async () => {
+    const move = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress"));
+    const preview = vi.spyOn(api, "launchPreview");
+    await open([{ ...card("a", "ready_for_agent"), arena: arena() }]);
+    fireEvent.click(within(screen.getByTestId("board-card-a")).getByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to In progress" }));
+    await waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith("a", "in_progress"));
+    expect(preview).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("start_arena_run_is_offered_only_on_a_task_never_launched", async () => {
+    await open([card("a", "backlog"), card("b", "backlog", { branch: "tervin/b" }),
+      { ...card("c", "backlog"), arena: arena({ closed_at: "2026-12-22T10:00:00Z" }) }]);
+    const offered = (id: string) => {
+      fireEvent.click(within(screen.getByTestId(`board-card-${id}`)).getByRole("button", { name: /actions/i }));
+      const found = screen.queryByRole("menuitem", { name: "Start arena run" }) !== null;
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      return found;
+    };
+    expect(offered("a")).toBe(true);
+    expect(offered("b")).toBe(false);
+    expect(offered("c")).toBe(false);
   });
 });

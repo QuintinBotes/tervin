@@ -44,7 +44,9 @@ The index's fields as read; never stored as an installed agent.
 | `distributions` | `Vec<Distribution>` | One per key of the index's `distribution` object, which may hold several (the 2026-11-15 `claude-acp` has `binary` and `npx`): `Npx(Package {package, args, env})`, `Uvx(Package)`, `Binary(map<platform, {archive, cmd, args, env, sha256: Option}>)` (`sha256` is absent on some entries), or `Other {kind, raw}` for a kind this build does not know (kept, drawn as "Tervin does not know this distribution kind"). |
 
 Landed as `RegistryIndex { version, entries, unreadable }` (`unreadable`: members of `agents` that were not
-objects, kept as they came). `RegistryRead { url, read_at, version, entries }` belongs with the fetch, T058.
+objects, kept as they came). `RegistryRead { url, read_at, platform, version, entries, unreadable }`
+(`unreadable` as a count) is the fetch's, T058. A `npx` or `uvx` entry with an argument or a variable that is not text,
+no package, or a package beginning with `-` is `Other`: what was left of it would not be what was published.
 `env` maps are shown in the picker and never copied into a profile.
 
 ## New fields on existing types

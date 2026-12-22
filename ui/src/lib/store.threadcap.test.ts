@@ -4,13 +4,13 @@
  * What grew was the heartbeats: `reasoning.progress` restates a running token count several
  * times a second and `subagent.progress` does the same for one `Task` call. Every reader folds
  * a heartbeat key to its first or its newest event, so those two are what is kept and the rest
- * are dropped as they are superseded. Everything else is kept, in order, because Fleet, Usage
- * and Specs derive from the whole list.
+ * are dropped as they are superseded. Of the rest, the newest 5,000 are held whole, and past them
+ * only kinds that nothing but the timeline draws are left out, counted, and can be asked for.
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as api from "./api";
-import { useWorkspace } from "./store";
+import { STORED_THREAD_EVENTS, threadsNeedingUser, useWorkspace } from "./store";
 
 const THREAD = "thr_long";
 
@@ -133,5 +133,90 @@ describe("a live Thread's events while it runs", () => {
       .getState()
       .threads[THREAD]!.events.filter((e) => e.payload.tool_use_id === "task_0_a" && e.payload.type === "subagent.progress");
     expect(progress.map((e) => e.payload.tool_uses)).toEqual([0, 39]);
+  });
+
+  it("a_thread_keeps_only_the_newest_events_in_memory_and_counts_what_it_dropped", () => {
+    const fed = Array.from({ length: STORED_THREAD_EVENTS + 40 }, (_, i) =>
+      event({ type: "command.output", chunk: String(i) }),
+    );
+    for (const e of fed) useWorkspace.getState().appendThreadEvent(e);
+
+    const thread = useWorkspace.getState().threads[THREAD]!;
+    // With the first, which is when the Thread began.
+    expect(thread.events).toEqual([fed[0], ...fed.slice(40)]);
+    expect(thread.eventsOmitted).toBe(39);
+    // What to ask the store for: whatever came before the oldest one held.
+    expect(thread.eventsBefore).toBe(fed[40]!.id);
+    expect(thread.eventsCut).toBeUndefined();
+  });
+
+  it("the_cap_never_drops_an_event_a_waiting_state_depends_on", () => {
+    const asked = event({ type: "permission.requested", request_id: "req_1", interceptable: true });
+    const plan = event({ type: "plan.proposed", steps: [] });
+    const spent = event({ type: "cost.updated", snapshot: { input_tokens: 5 } });
+    const said = event({ type: "agent.message", text: "reading" });
+    const read = event({ type: "file.read", path: "/repo/a.ts" });
+    // A kind this window has never heard of is held too: it is not on the list of what may go.
+    const unknown = event({ type: "something.new" });
+    const early = [asked, plan, spent, said, read, unknown];
+    for (const e of early) useWorkspace.getState().appendThreadEvent(e);
+    useWorkspace.getState().setThreadState(THREAD, "waiting_for_permission");
+    for (let i = 0; i < STORED_THREAD_EVENTS; i++) {
+      useWorkspace.getState().appendThreadEvent(event({ type: "command.output", chunk: String(i) }));
+    }
+
+    const state = useWorkspace.getState();
+    // The message before the read stays with it: the code map reads the two together.
+    expect(state.threads[THREAD]!.events.slice(0, early.length)).toEqual(early);
+    expect(threadsNeedingUser(state).map((t) => t.id)).toEqual([THREAD]);
+  });
+
+  it("the_cursor_is_never_a_heartbeat_the_next_one_folds_away", () => {
+    useWorkspace.getState().appendThreadEvent(event({ type: "user.prompted", text: "go" }));
+    const first = event({ type: "command.output", chunk: "first" });
+    const beat = () => event({ type: "reasoning.progress", estimated_tokens: 1, delta: 1 });
+    for (const e of [first, beat(), beat()]) useWorkspace.getState().appendThreadEvent(e);
+    for (let i = 0; i < STORED_THREAD_EVENTS; i++) {
+      useWorkspace.getState().appendThreadEvent(event({ type: "tool.requested", tool_use_id: String(i) }));
+    }
+    useWorkspace.getState().appendThreadEvent(beat());
+    const thread = useWorkspace.getState().threads[THREAD]!;
+    expect(thread.eventsOmitted).toBe(1);
+    expect(thread.events.map((e) => e.id)).toContain(thread.eventsBefore);
+  });
+
+  it("heartbeats_do_not_count_towards_the_cap", () => {
+    // The host counts the newest 5,000 without them, and two counts of one cap would disagree.
+    for (let i = 0; i < STORED_THREAD_EVENTS; i++) {
+      useWorkspace.getState().appendThreadEvent(event({ type: "command.output", chunk: String(i) }));
+    }
+    for (let i = 0; i < 2; i++) {
+      useWorkspace.getState().appendThreadEvent(event({ type: "reasoning.progress", estimated_tokens: i, delta: 1 }));
+    }
+    const thread = useWorkspace.getState().threads[THREAD]!;
+    expect(thread.events).toHaveLength(STORED_THREAD_EVENTS + 2);
+    expect(thread.eventsOmitted).toBeUndefined();
+  });
+
+  it("when_it_began_what_was_last_said_and_what_could_not_be_stored_stay_whatever_their_age", () => {
+    const said = (text: string, is_reasoning = false) => event({ type: "agent.message", text, is_reasoning });
+    const lost = event({ type: "diagnostic.detected", message: "the disk is full" });
+    const [first, second, last, thought] = [said("first"), said("second"), said("last"), said("hm", true)];
+    for (const e of [first, lost, second, last, thought]) useWorkspace.getState().appendThreadEvent(e);
+    useWorkspace.getState().noteEventUnstored(THREAD, lost.id);
+    for (let i = 0; i < STORED_THREAD_EVENTS; i++) {
+      useWorkspace.getState().appendThreadEvent(event({ type: "command.output", chunk: String(i) }));
+    }
+    const held = useWorkspace.getState().threads[THREAD]!;
+    expect(held.events.slice(0, 3).map((e) => e.id)).toEqual([first.id, lost.id, last.id]);
+    expect(held.eventsOmitted).toBe(2);
+
+    // A newer message lets the older one go, and the cursor does not move back to before the
+    // events that had gone already.
+    useWorkspace.getState().appendThreadEvent(said("newest"));
+    const now = useWorkspace.getState().threads[THREAD]!;
+    expect(now.events.map((e) => e.id)).not.toContain(last.id);
+    expect(now.eventsOmitted).toBe(4);
+    expect(now.eventsBefore).toBe(now.events[2]!.id);
   });
 });

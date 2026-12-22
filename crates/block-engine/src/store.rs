@@ -13,14 +13,14 @@ use crate::model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
     MAX_ANNOTATION,
 };
-use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
+use crate::parse::{OutputScan, SgrState};
+use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder, PREVIEW_CHARS};
 use jiff::SignedDuration;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
+use std::collections::VecDeque;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
-
-/// Characters of output text kept on a summary row for preview.
-const PREVIEW_CHARS: usize = 2000;
 
 /// The schema this build writes, and the highest one it will open.
 ///
@@ -174,6 +174,9 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        // Before SQLite opens the file at all, because reading it through SQLite takes a
+        // read mark in its `-shm`, or recovers and folds in a WAL nobody holds.
+        Self::refuse_if_newer(path)?;
         let mut conn = Connection::open(path)?;
         // Before `configure`, not after: switching the journal mode rewrites the
         // database header, and a file this build has decided it must not write to is
@@ -213,7 +216,28 @@ impl Store {
     /// creates empty and so cannot reach this. The branch exists anyway, because a
     /// guard that one caller skips is not a guard.
     fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
-        let found = Self::schema_version(conn)?;
+        Self::refuse_a_stamp(Self::schema_version(conn)?, path)
+    }
+
+    /// Refuse the file at `path` if a newer build wrote it, asked so that every byte, its
+    /// WAL's and `-shm`'s included, stays as it was (spec 046, US4). Nothing at `path` is
+    /// nothing to refuse.
+    pub fn refuse_if_newer(path: &Path) -> Result<()> {
+        let header = |uri: &str| {
+            Connection::open_with_flags(
+                uri,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+            )
+            .and_then(|conn| conn.pragma_query_value(None, "user_version", |row| row.get(0)))
+            .map_err(std::io::Error::other)
+        };
+        match tervin_core::schema_stamp::stamped_version(path, header)? {
+            Some(found) => Self::refuse_a_stamp(found, Some(path)),
+            None => Ok(()),
+        }
+    }
+
+    fn refuse_a_stamp(found: i64, path: Option<&Path>) -> Result<()> {
         if found <= SCHEMA_VERSION {
             return Ok(());
         }
@@ -223,7 +247,8 @@ impl Store {
                  records schema version {found}, and this build reads version \
                  {SCHEMA_VERSION}. Opening it would risk destroying history this build \
                  cannot see, so nothing was written to it. Update Tervin to the version \
-                 that wrote it, or move {} aside to start a new database.",
+                 that wrote it, or quit Tervin and move {} aside, with its -wal and -shm files \
+                 if they are there, to start a new database.",
                 path.display()
             ),
             None => format!(
@@ -336,6 +361,23 @@ impl Store {
         Self::refuse_a_future_schema(&tx, path)?;
         let stamped = Self::schema_version(&tx)?;
         let from = Self::version_to_upgrade_from(&tx)?;
+        // One copy of the file as it was, WAL included, before a step changes it (spec 046,
+        // FR-009). Read through a second connection, because SQLite refuses a backup from
+        // one holding a write transaction; the lock this one holds keeps every other writer
+        // out, so the copy is the file the steps run on. A fresh file has nothing to keep.
+        if let Some(path) = path.filter(|_| from < SCHEMA_VERSION) {
+            tervin_core::schema_stamp::keep_one_copy(path, SCHEMA_VERSION, |copy| {
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .and_then(|reader| {
+                        reader.backup(
+                            rusqlite::MAIN_DB,
+                            copy,
+                            None::<fn(rusqlite::backup::Progress)>,
+                        )
+                    })
+                    .map_err(std::io::Error::other)
+            })?;
+        }
 
         tx.execute_batch(
             r#"
@@ -961,6 +1003,20 @@ impl Store {
         .map_err(StoreError::from)
     }
 
+    /// The Block of a Thread that ended last, whichever began first. One that never ended counts
+    /// from when it began.
+    pub fn last_ended_block(&self, thread: &ThreadId) -> Result<Option<Block>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM blocks WHERE thread_id = ?1
+             ORDER BY COALESCE(ended_at, started_at) DESC, started_at DESC, rowid DESC LIMIT 1",
+            params![thread.as_str()],
+            row_to_block,
+        )
+        .optional()
+        .map_err(StoreError::from)
+    }
+
     /// The directory this database's spill files are written to, under `blocks` (#312).
     ///
     /// Named by an id kept in the database itself, beside the file it was given to, so a
@@ -1031,6 +1087,63 @@ impl Store {
         match &block.output.spill_path {
             Some(path) if path.exists() => Ok(std::fs::read(path)?),
             _ => Ok(block.output.inline),
+        }
+    }
+
+    /// The page of a Block's stored output that ends at byte `before`, or at its end: at most
+    /// `lines` lines and at most `bytes` bytes, whichever is less (spec 049, FR-004).
+    ///
+    /// Asked for from the end because a card shows its last lines first. The offset a page
+    /// starts at is the next call's `before`, and it stays good: output is written once, when
+    /// the command ends. A page is whole lines. Output with a line longer than `bytes`, or that
+    /// moves the cursor off its own line anywhere, has no pages: see [`OutputPage::pane_only`].
+    ///
+    /// Reads from the first byte whatever page is asked for, since the graphic state a page
+    /// starts in is known no other way. That is one pass over at most
+    /// [`crate::model::DEFAULT_MAX_SPILL`] in a fixed buffer.
+    ///
+    /// A spill file that is gone, or that holds less than the command wrote, is an error and
+    /// not a shorter answer: [`Store::read_full_output`]'s fallback to the inline head would
+    /// put the first lines of the output where the last ones belong.
+    pub fn read_output_page(
+        &self,
+        id: &BlockId,
+        before: Option<u64>,
+        lines: usize,
+        bytes: usize,
+    ) -> Result<OutputPage> {
+        let output = self
+            .get_block(id)?
+            .ok_or_else(|| StoreError::NotFound(id.clone()))?
+            .output;
+        match &output.spill_path {
+            Some(path) => {
+                let unreadable = |e: std::io::Error| {
+                    StoreError::Invalid(format!(
+                        "The stored output of block {id} is not readable: {e}"
+                    ))
+                };
+                let file = std::fs::File::open(path).map_err(unreadable)?;
+                let held = file.metadata().map_err(unreadable)?.len();
+                refuse_a_part(id, held, &output)?;
+                let mut page = page_of(file, held, before, lines, bytes)?;
+                if before.is_none_or(|b| b >= held) {
+                    let blank = crate::builder::blanked_tail(&page.bytes);
+                    page.bytes.truncate(page.bytes.len() - blank);
+                }
+                Ok(page)
+            }
+            None => {
+                let held = output.inline.len() as u64;
+                refuse_a_part(id, held, &output)?;
+                page_of(
+                    std::io::Cursor::new(&output.inline),
+                    held,
+                    before,
+                    lines,
+                    bytes,
+                )
+            }
         }
     }
 
@@ -1775,6 +1888,152 @@ impl Store {
         Ok((events, rows_read, stored as usize))
     }
 
+    /// A Thread as a window opens it: its newest `limit` events whole, and of the older ones
+    /// every kind not in `may_omit`, oldest first, with a count of what is not there (spec 037
+    /// US9).
+    ///
+    /// Heartbeats neither count nor are counted: the first and the newest of each are what a
+    /// live Thread keeps, and a reasoning count restated several times a second would otherwise
+    /// be most of the newest `limit`.
+    ///
+    /// Three events stay whatever their kind, because a view reads them: the oldest one stored,
+    /// which is when the Thread began; the newest thing the agent said; and one just before a
+    /// `file.read`, which tells a read that happened from one that was only asked for.
+    pub fn thread_page(
+        &self,
+        thread_id: &ThreadId,
+        limit: usize,
+        may_omit: &[String],
+    ) -> Result<ThreadPage> {
+        let conn = self.conn.lock();
+        // One snapshot: another process can append between two statements, and the count has to
+        // be of the record the rows came from.
+        let tx = conn.unchecked_transaction()?;
+        let thread = thread_id.as_str();
+        let first: i64 = tx
+            .query_row(
+                &format!(
+                    "SELECT MIN(rowid) FROM (SELECT rowid FROM events
+                     WHERE thread_id = ?1 AND kind NOT IN {HEARTBEATS} ORDER BY rowid DESC LIMIT ?2)"
+                ),
+                params![thread, limit.max(1) as i64],
+                |r| r.get::<_, Option<i64>>(0),
+            )?
+            .unwrap_or(0);
+        // The newest of the older calls and reads that has to go, where there are too many.
+        let too_old: Option<i64> = tx
+            .query_row(
+                &format!(
+                    "SELECT rowid FROM events WHERE thread_id = ?1 AND rowid < ?2 AND kind IN {CALLS}
+                     ORDER BY rowid DESC LIMIT 1 OFFSET ?3"
+                ),
+                params![thread, first, MOST_OLDER_CALLS as i64],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let rows = page_rows(
+            &tx,
+            &format!(
+                "e.thread_id = ?1
+                 AND (e.kind NOT IN {HEARTBEATS} OR e.rowid IN (
+                   SELECT MIN(rowid) FROM events WHERE thread_id = ?1 AND kind IN {HEARTBEATS} GROUP BY {BEAT}
+                   UNION ALL
+                   SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND kind IN {HEARTBEATS} GROUP BY {BEAT}))
+                 AND (e.rowid >= ?2
+                   OR (e.kind IN {CALLS} AND e.rowid > ?4)
+                   OR (e.kind NOT IN {CALLS} AND e.kind NOT IN (SELECT value FROM json_each(?3)))
+                   OR e.rowid = (SELECT MIN(rowid) FROM events WHERE thread_id = ?1 AND kind NOT IN {HEARTBEATS})
+                   OR e.rowid = (SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND kind = 'agent.message'
+                       AND CASE WHEN json_valid(payload)
+                         THEN COALESCE(json_extract(payload, '$.is_reasoning'), 0) = 0 END)
+                   OR (e.kind NOT IN {CALLS} AND (SELECT n.kind FROM events n WHERE n.thread_id = ?1 AND n.rowid > e.rowid
+                       ORDER BY n.rowid LIMIT 1) = 'file.read'))
+                 ORDER BY e.rowid"
+            ),
+            params![thread, first, serde_json::to_string(may_omit)?, too_old.unwrap_or(0)],
+        )?;
+
+        let shown = |row: &PageRow| {
+            row.event
+                .as_ref()
+                .is_some_and(|event| !event.kind().ends_with(".progress"))
+        };
+        // Where what is older begins: the oldest event of the newest ones the window will hold,
+        // or the oldest row of them where none of those can be read.
+        let newest = || rows.iter().filter(|row| row.rowid >= first);
+        let edge = newest().find(|row| shown(row)).or_else(|| newest().next());
+        let edge_rowid = edge.map_or(first, |row| row.rowid);
+        let edge_id = edge.map(|row| row.id.clone());
+        let older: i64 = tx.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM events
+                 WHERE thread_id = ?1 AND rowid < ?2 AND kind NOT IN {HEARTBEATS}"
+            ),
+            params![thread, edge_rowid],
+            |r| r.get(0),
+        )?;
+        let kept = rows
+            .iter()
+            .filter(|row| row.rowid < edge_rowid && shown(row))
+            .count();
+        let omitted = older as usize - kept;
+        Ok(ThreadPage {
+            omitted,
+            cut: too_old.is_some(),
+            // One that is older than the edge is among the omitted until its page is asked for.
+            unreadable: newest()
+                .filter(|row| row.rowid >= edge_rowid && row.event.is_none())
+                .count(),
+            before: edge_id.filter(|_| omitted > 0),
+            events: rows.into_iter().filter_map(|row| row.event).collect(),
+        })
+    }
+
+    /// The `limit` events of a Thread just older than `before`, oldest first and with none left
+    /// out between them but heartbeats, which no timeline draws.
+    pub fn thread_page_before(
+        &self,
+        thread_id: &ThreadId,
+        before: &str,
+        limit: usize,
+    ) -> Result<ThreadPage> {
+        let conn = self.conn.lock();
+        let tx = conn.unchecked_transaction()?;
+        let edge: Option<i64> = tx
+            .query_row(
+                "SELECT rowid FROM events WHERE id = ?1 AND thread_id = ?2",
+                params![before, thread_id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(edge) = edge else {
+            // Pruned or forgotten since: everything older went first, or with it.
+            return Err(StoreError::Invalid(
+                "Those earlier events are no longer stored.".to_string(),
+            ));
+        };
+        let limit = limit.max(1);
+        let mut rows = page_rows(
+            &tx,
+            &format!(
+                "e.thread_id = ?1 AND e.rowid < ?2 AND e.kind NOT IN {HEARTBEATS}
+                 ORDER BY e.rowid DESC LIMIT ?3"
+            ),
+            params![thread_id.as_str(), edge, limit as i64 + 1],
+        )?;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        rows.reverse();
+        Ok(ThreadPage {
+            omitted: 0,
+            cut: false,
+            unreadable: rows.iter().filter(|row| row.event.is_none()).count(),
+            // The oldest row read, readable or not, so a page nobody can read is not a wall.
+            before: rows.first().filter(|_| more).map(|row| row.id.clone()),
+            events: rows.into_iter().filter_map(|row| row.event).collect(),
+        })
+    }
+
     /// A Thread's events from its newest of `kind` on, in insertion order, at most `limit`.
     ///
     /// For a question about a Thread's latest something, its plan above all. Searching the
@@ -1801,6 +2060,26 @@ impl Store {
             out.extend(row?);
         }
         Ok(out)
+    }
+
+    /// A Thread's newest event of any of `kinds`; `None` where it has none, or cannot be read.
+    pub fn newest_thread_event(
+        &self,
+        thread: &ThreadId,
+        kinds: &[&str],
+    ) -> Result<Option<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+                   FROM events WHERE thread_id = ?1
+                    AND kind IN (SELECT value FROM json_each(?2))
+                  ORDER BY rowid DESC LIMIT 1",
+                params![thread.as_str(), serde_json::json!(kinds).to_string()],
+                |row| Ok(row_to_event(row)),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// Which Thread changed which file, newest first.
@@ -1992,6 +2271,27 @@ impl Store {
             )
             .optional()?;
         Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    /// Every Thread that ran this session, oldest first, whether it is the one the Thread is on
+    /// now or an earlier one its runtime reported and moved on from: the runtime still opens
+    /// both. A UUID is matched however it is asked for, since a runtime reads any form of one.
+    ///
+    /// An unreadable row is an error rather than left out: the caller asks what the session was
+    /// restricted to, and an absence would answer "nothing".
+    pub fn threads_of_session(&self, resume_id: &str) -> Result<Vec<tervin_core::thread::Thread>> {
+        let issued = uuid::Uuid::try_parse(resume_id)
+            .map(|u| u.hyphenated().to_string())
+            .unwrap_or_else(|_| resume_id.to_string());
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT json FROM threads WHERE resume_id IN (?1, ?2) OR id IN \
+             (SELECT thread_id FROM events WHERE kind = 'thread.started' \
+              AND json_extract(payload, '$.resume_id') IN (?1, ?2)) \
+             ORDER BY updated_at",
+        )?;
+        let rows = stmt.query_map(params![resume_id, issued], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
     pub fn list_threads(&self, limit: usize) -> Result<Vec<tervin_core::thread::Thread>> {
@@ -2491,6 +2791,16 @@ impl Store {
         Ok(decision.flatten().as_deref().and_then(gate_recorded_as))
     }
 
+    /// Whether the ledger says an agent ran this Block, rather than a person in its session.
+    pub fn an_agent_ran(&self, block: &BlockId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE block_id = ?1 AND actor_kind = 'agent')",
+            params![block.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The most recent runs, newest first.
     pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
         let conn = self.conn.lock();
@@ -2529,6 +2839,25 @@ impl Store {
         let rows = stmt.query_map(params_from_iter(binds.iter()), run_from_row)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
+    }
+
+    /// Whether anything an agent did for a Task or on its Thread is recorded as seen and not stoppable
+    /// ([`crate::run::Gate::Observed`]).
+    pub fn ran_ungateable(
+        &self,
+        task: &tervin_core::TaskId,
+        thread: Option<&ThreadId>,
+    ) -> Result<bool> {
+        Ok(self.conn.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs
+              WHERE gate = ?1 AND actor_kind = 'agent' AND (task_id = ?2 OR thread_id = ?3))",
+            params![
+                crate::run::Gate::Observed.as_str(),
+                task.as_str(),
+                thread.map(|id| id.as_str())
+            ],
+            |row| row.get(0),
+        )?)
     }
 
     /// Every run, oldest first, for a pass that has to walk the chain in order.
@@ -3543,6 +3872,98 @@ fn fts_query(input: &str) -> String {
     terms.join(" AND ")
 }
 
+/// Part of a Block's stored output, as [`Store::read_output_page`] cuts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputPage {
+    /// The byte this page starts at. Zero is the beginning of the output.
+    pub start: u64,
+    /// Whole lines of output above this page.
+    pub lines_above: u64,
+    /// The graphic state at `start`, as one SGR sequence or nothing.
+    pub prefix: Vec<u8>,
+    /// The output's own bytes.
+    pub bytes: Vec<u8>,
+    /// Only the pane that ran the command can draw this output, and there are no bytes here: it
+    /// moves the cursor off its line, or has a line longer than a page.
+    pub pane_only: bool,
+}
+
+/// Refuse output of which the store holds only a part, unless the Block itself says it was cut.
+fn refuse_a_part(id: &BlockId, held: u64, output: &BlockOutput) -> Result<()> {
+    if held < output.total_bytes && !output.truncated {
+        return Err(StoreError::Invalid(format!(
+            "The store holds {held} of the {} bytes block {id} printed.",
+            output.total_bytes
+        )));
+    }
+    Ok(())
+}
+
+/// The page of `source`, `held` bytes long, that ends at `before`.
+fn page_of(
+    mut source: impl Read + Seek,
+    held: u64,
+    before: Option<u64>,
+    lines: usize,
+    bytes: usize,
+) -> Result<OutputPage> {
+    let end = before.unwrap_or(held).min(held);
+    let floor = end.saturating_sub(bytes as u64);
+    // The last `lines` line starts. A page begins on one, where no sequence, no character and no
+    // line being drawn over is open.
+    let mut starts: VecDeque<(u64, u64, SgrState)> = VecDeque::with_capacity(lines + 1);
+    let mut scan = OutputScan::default();
+    let mut at_line_start = true;
+    let mut line = 0u64;
+    let mut longest = 0u64;
+    let mut at = 0u64;
+    let mut buffer = vec![0u8; 64 * 1024];
+    while at < end {
+        let want = buffer.len().min((end - at) as usize);
+        let got = source.read(&mut buffer[..want])?;
+        if got == 0 {
+            return Err(StoreError::Invalid(format!(
+                "The stored output ended at byte {at} of {end}."
+            )));
+        }
+        for &b in &buffer[..got] {
+            if at_line_start {
+                if starts.len() == lines.max(1) {
+                    starts.pop_front();
+                }
+                starts.push_back((at, scan.lines, scan.sgr));
+                line = at;
+            }
+            at_line_start = scan.step(b);
+            at += 1;
+            longest = longest.max(at - line);
+        }
+    }
+    if scan.pane_only() || longest > bytes as u64 {
+        return Ok(OutputPage {
+            start: 0,
+            lines_above: 0,
+            prefix: Vec::new(),
+            bytes: Vec::new(),
+            pane_only: true,
+        });
+    }
+    let (start, lines_above, sgr) = starts
+        .into_iter()
+        .find(|(offset, ..)| *offset >= floor)
+        .unwrap_or_default();
+    let mut page = Vec::new();
+    source.seek(SeekFrom::Start(start))?;
+    source.take(at - start).read_to_end(&mut page)?;
+    Ok(OutputPage {
+        start,
+        lines_above,
+        prefix: sgr.sequence(),
+        bytes: page,
+        pane_only: false,
+    })
+}
+
 fn row_to_block(row: &Row<'_>) -> rusqlite::Result<Block> {
     let parsed: String = row.get("parsed")?;
     let tags: String = row.get("tags")?;
@@ -3652,6 +4073,63 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
         links,
         payload,
     })
+}
+
+/// Part of a Thread, oldest first, with what was left out of it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ThreadPage {
+    pub events: Vec<tervin_core::TervinEvent>,
+    /// Older stored events that are not here, heartbeats aside. Zero on a page asked for with
+    /// a cursor, which leaves nothing out.
+    pub omitted: usize,
+    /// Whether some of those are tool calls or file reads, because there were more than
+    /// [`MOST_OLDER_CALLS`] of them.
+    pub cut: bool,
+    /// Stored rows this build cannot decode.
+    pub unreadable: usize,
+    /// The event to ask for what is older than, or `None` where nothing older is left out.
+    pub before: Option<String>,
+}
+
+/// The kinds a run makes thousands of, which are bounded where every other kind a view derives
+/// from is read whole: a plan, a request, a cost report or a state change is never the one that
+/// has to go.
+const CALLS: &str = "('tool.requested', 'tool.completed', 'file.read')";
+
+/// How many of those are read beside the newest events: three times the largest page a window
+/// asks for, at about the most one IPC answer should carry.
+const MOST_OLDER_CALLS: usize = 15_000;
+
+/// The kinds that restate a running count, and what makes two of them the same count.
+const HEARTBEATS: &str = "('reasoning.progress', 'subagent.progress')";
+const BEAT: &str =
+    "kind, CASE WHEN json_valid(payload) THEN json_extract(payload, '$.tool_use_id') END";
+
+/// One stored row of a page. The event is `None` where this build cannot decode it.
+struct PageRow {
+    rowid: i64,
+    id: String,
+    event: Option<tervin_core::TervinEvent>,
+}
+
+fn page_rows(
+    conn: &rusqlite::Connection,
+    condition: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<PageRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT e.id, e.thread_id, e.ts, e.runtime_id, e.summary, e.project, e.cwd, e.payload,
+                e.links, e.raw_pointer, e.rowid
+         FROM events e WHERE {condition}"
+    ))?;
+    let rows = stmt.query_map(params, |row| {
+        Ok(PageRow {
+            rowid: row.get(10)?,
+            id: row.get(0)?,
+            event: row_to_event(row),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// One Thread's events in insertion order, at most `limit` rows, and how many rows were read.
@@ -5189,6 +5667,216 @@ mod history_tests {
         assert_eq!(store.thread_events_read(&ThreadId::new(), 2).unwrap().1, 0);
     }
 
+    /// A Thread's events on disk, in the order given.
+    fn long_thread(
+        payloads: Vec<EventPayload>,
+    ) -> (Store, tempfile::TempDir, ThreadId, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = ThreadId::new();
+        let ids = payloads
+            .into_iter()
+            .map(|payload| {
+                // Every one at the same instant: the order is the order of insertion.
+                let mut event = aged(payload, 0);
+                event.thread_id = Some(thread.clone());
+                store.append_event(&event, None).unwrap();
+                event.id.as_str().to_string()
+            })
+            .collect();
+        (store, dir, thread, ids)
+    }
+
+    fn said(text: &str) -> EventPayload {
+        EventPayload::AgentMessage {
+            text: text.to_string(),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        }
+    }
+
+    fn page_ids(page: &ThreadPage) -> Vec<String> {
+        page.events
+            .iter()
+            .map(|event| event.id.as_str().to_string())
+            .collect()
+    }
+
+    fn talk() -> Vec<String> {
+        vec!["agent.message".to_string()]
+    }
+
+    #[test]
+    fn a_long_thread_s_newest_page_is_its_newest_rows_in_insertion_order() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..601).map(|n| said(&n.to_string())).collect());
+        let page = store.thread_page(&thread, 500, &talk()).unwrap();
+        // With the oldest, which is when the Thread began.
+        assert_eq!(page_ids(&page)[0], ids[0]);
+        assert_eq!(page_ids(&page)[1..], ids[101..]);
+        assert_eq!(page.omitted, 100);
+        assert_eq!(page.before.as_ref(), Some(&ids[101]));
+        assert!(!page.cut);
+
+        // The whole of a shorter one, with nothing said to be missing.
+        let page = store.thread_page(&thread, 601, &talk()).unwrap();
+        assert_eq!(page_ids(&page), ids);
+        assert_eq!((page.omitted, page.before), (0, None));
+        // The packet's read is still from the beginning (review round 1: do not reverse it).
+        let (oldest, _) = store.thread_events_read(&thread, 2).unwrap();
+        assert_eq!(oldest[0].id.as_str(), ids[0]);
+    }
+
+    #[test]
+    fn an_older_event_a_view_derives_from_is_read_beside_the_newest_ones() {
+        let beat = |tool: &str, uses| EventPayload::SubagentProgress {
+            tool_use_id: tool.to_string(),
+            subagent_type: "general".to_string(),
+            description: "looking".to_string(),
+            tool_uses: uses,
+            total_tokens: 0,
+            elapsed_ms: 0,
+        };
+        let (store, _dir, thread, ids) = long_thread(vec![
+            EventPayload::UserPrompted {
+                text: "fix it".to_string(),
+            },
+            said("left out"),
+            said("before a read"),
+            EventPayload::FileRead {
+                path: "a.rs".to_string(),
+                lines: None,
+            },
+            beat("one", 1),
+            beat("one", 2),
+            beat("one", 3),
+            said("newest but one"),
+            said("newest"),
+        ]);
+        let page = store.thread_page(&thread, 2, &talk()).unwrap();
+        // The first and newest heartbeat, as a live Thread keeps, and neither is counted.
+        let expected = [0, 2, 3, 4, 6, 7, 8].map(|n: usize| ids[n].clone());
+        assert_eq!(page_ids(&page), expected);
+        assert_eq!(page.omitted, 1);
+        assert_eq!(page.before.as_ref(), Some(&ids[7]));
+    }
+
+    #[test]
+    fn only_tool_calls_and_reads_are_cut_from_a_long_run_and_a_plan_waiting_on_you_is_not() {
+        let mut payloads = vec![
+            EventPayload::UserPrompted {
+                text: "the task".to_string(),
+            },
+            EventPayload::PlanProposed {
+                steps: Vec::new(),
+                raw_text: Some("the plan".to_string()),
+            },
+        ];
+        payloads.extend((0..MOST_OLDER_CALLS + 5).map(|n| EventPayload::FileRead {
+            path: n.to_string(),
+            lines: None,
+        }));
+        let (store, _dir, thread, ids) = long_thread(payloads);
+        let page = store.thread_page(&thread, 2, &talk()).unwrap();
+        assert!(page.cut);
+        assert_eq!(page_ids(&page)[..2], ids[..2]);
+        // Two before, the most that are read, and the newest two.
+        assert_eq!(page.events.len(), 2 + MOST_OLDER_CALLS + 2);
+        assert_eq!(page.omitted, 3);
+        assert_eq!(page_ids(&page)[2], ids[5]);
+    }
+
+    #[test]
+    fn when_a_thread_began_and_what_its_agent_last_said_are_read_whatever_their_age() {
+        let output = || EventPayload::RuntimeUnclassified {
+            source_type: "x".to_string(),
+        };
+        let thought = EventPayload::AgentMessage {
+            text: "hm".to_string(),
+            is_reasoning: true,
+            parent_tool_use_id: None,
+        };
+        let (store, _dir, thread, ids) = long_thread(vec![
+            output(),
+            said("first"),
+            said("last"),
+            thought,
+            output(),
+            output(),
+        ]);
+        let may_omit = ["agent.message", "runtime.unclassified"].map(str::to_string);
+        let page = store.thread_page(&thread, 2, &may_omit).unwrap();
+        assert_eq!(page_ids(&page), [0, 2, 4, 5].map(|n: usize| ids[n].clone()));
+        assert_eq!(page.omitted, 2);
+    }
+
+    #[test]
+    fn undecodable_rows_in_the_newest_page_are_counted_and_not_shown() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..6).map(|n| said(&n.to_string())).collect());
+        for id in [&ids[0], &ids[4]] {
+            store
+                .conn
+                .lock()
+                .execute(
+                    "UPDATE events SET payload = 'invalid JSON' WHERE id = ?1",
+                    params![id],
+                )
+                .unwrap();
+        }
+        let page = store.thread_page(&thread, 3, &talk()).unwrap();
+        assert_eq!(page_ids(&page), [ids[3].clone(), ids[5].clone()]);
+        assert_eq!((page.unreadable, page.omitted), (1, 3));
+        // The one that is older is counted by the page it is on, and once.
+        let page = store.thread_page_before(&thread, &ids[3], 10).unwrap();
+        assert_eq!(page_ids(&page), ids[1..3]);
+        assert_eq!((page.unreadable, page.before), (1, None));
+    }
+
+    #[test]
+    fn newest_rows_nobody_can_read_still_lead_to_the_older_ones_that_can_be() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..6).map(|n| said(&n.to_string())).collect());
+        for id in &ids[4..] {
+            store
+                .conn
+                .lock()
+                .execute(
+                    "UPDATE events SET payload = 'invalid JSON' WHERE id = ?1",
+                    params![id],
+                )
+                .unwrap();
+        }
+        let page = store.thread_page(&thread, 2, &talk()).unwrap();
+        assert_eq!(page_ids(&page), [ids[0].clone(), ids[3].clone()]);
+        assert_eq!((page.unreadable, page.omitted), (2, 2));
+        let page = store
+            .thread_page_before(&thread, &page.before.unwrap(), 10)
+            .unwrap();
+        assert_eq!(page_ids(&page), ids[..4]);
+    }
+
+    #[test]
+    fn events_before_a_cursor_are_the_page_just_older_than_it_and_in_order() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..10).map(|n| said(&n.to_string())).collect());
+        let page = store.thread_page_before(&thread, &ids[7], 4).unwrap();
+        assert_eq!(page_ids(&page), ids[3..7]);
+        assert_eq!(page.before.as_ref(), Some(&ids[3]));
+        let page = store.thread_page_before(&thread, &ids[3], 4).unwrap();
+        assert_eq!(page_ids(&page), ids[..3]);
+        assert_eq!(page.before, None);
+
+        // Another Thread's event is not a place in this one, and nor is one that is gone.
+        for (of, cursor) in [(&ThreadId::new(), ids[3].as_str()), (&thread, "evt_gone")] {
+            let refused = store.thread_page_before(of, cursor, 4).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                "Those earlier events are no longer stored."
+            );
+        }
+    }
+
     #[test]
     fn thread_presence_counts_a_stored_row_even_when_its_json_cannot_be_read() {
         let store = Store::open_in_memory().unwrap();
@@ -5842,6 +6530,36 @@ mod search_tests {
         b
     }
 
+    /// The window is told of a Block by an event and reads the same Block from here later. A
+    /// field that differed between the two would change under the person with nothing run.
+    #[test]
+    fn a_block_is_announced_as_the_store_would_read_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let mut b = block(
+            "make",
+            &format!("\u{1b}[31mé{}\u{1b}[0m", "x".repeat(9_000)),
+        );
+        b.thread_id = Some(ThreadId::new());
+        b.exit_code = Some(2);
+        b.duration_ms = Some(12);
+        b.project = Some("proj".into());
+        b.git.branch = Some("main".into());
+        b.tags = vec!["slow".into()];
+        b.note = Some("why".into());
+        b.bookmarked = true;
+        b.parsed.error_count = 3;
+        b.parsed.warning_count = 4;
+        b.parsed.ports = vec![5173];
+        b.output.truncated = true;
+        store.upsert_block(&b).unwrap();
+        let read = store.query_blocks(&BlockFilter::default()).unwrap();
+        assert_eq!(
+            serde_json::to_value(BlockSummary::from(&b)).unwrap(),
+            serde_json::to_value(&read[0]).unwrap()
+        );
+    }
+
     fn prompt(text: &str) -> TervinEvent {
         TervinEvent::new(
             AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
@@ -5850,6 +6568,170 @@ mod search_tests {
                 text: text.to_string(),
             },
         )
+    }
+
+    /// A Block whose output went past the inline head, with the real file it spilled to.
+    fn spilled(dir: &tempfile::TempDir, output: &[u8]) -> Block {
+        let mut b = block("make", "");
+        let path = dir.path().join(format!("{}.raw", b.id));
+        std::fs::write(&path, output).unwrap();
+        b.output.inline = output[..output.len().min(crate::model::MAX_INLINE_OUTPUT)].to_vec();
+        b.output.total_bytes = output.len() as u64;
+        b.output.spill_path = Some(path);
+        b
+    }
+
+    fn page_text(page: &OutputPage) -> String {
+        String::from_utf8(page.bytes.clone()).unwrap()
+    }
+
+    #[test]
+    fn a_page_of_inline_output_is_the_bytes_between_its_line_breaks() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block("seq 5", "1\r\n2\r\n3\r\n4\r\n5");
+        store.upsert_block(&b).unwrap();
+        let last = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        assert_eq!((page_text(&last).as_str(), last.lines_above), ("4\r\n5", 3));
+        let middle = store
+            .read_output_page(&b.id, Some(last.start), 2, 1024)
+            .unwrap();
+        assert_eq!(
+            (page_text(&middle).as_str(), middle.lines_above),
+            ("2\r\n3\r\n", 1)
+        );
+        let first = store
+            .read_output_page(&b.id, Some(middle.start), 2, 1024)
+            .unwrap();
+        assert_eq!(
+            (page_text(&first).as_str(), first.lines_above, first.start),
+            ("1\r\n", 0, 0)
+        );
+        // Past either end there is nothing, and asking is not an error.
+        assert_eq!(
+            store
+                .read_output_page(&b.id, Some(0), 2, 1024)
+                .unwrap()
+                .bytes,
+            b""
+        );
+        assert_eq!(
+            store
+                .read_output_page(&b.id, Some(u64::MAX), 2, 1024)
+                .unwrap(),
+            last
+        );
+    }
+
+    #[test]
+    fn a_page_past_the_inline_head_is_read_from_the_spill() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let output: String = (1..=60_000).map(|n| format!("line {n}\r\n")).collect();
+        assert!(output.len() > crate::model::MAX_INLINE_OUTPUT);
+        // zsh's end-of-line mark, blanked again, which is not output (#188).
+        let b = spilled(&dir, format!("{output}%   \r \r").as_bytes());
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        // The blanked mark is a line of the file, so two lines is one of the output's.
+        assert_eq!(
+            (page_text(&page).as_str(), page.lines_above),
+            ("line 60000\r\n", 59_999)
+        );
+        // Every page, joined, is the output byte for byte.
+        let mut whole = page.bytes.clone();
+        let mut start = page.start;
+        while start > 0 {
+            let above = store
+                .read_output_page(&b.id, Some(start), 7_000, 1 << 20)
+                .unwrap();
+            assert!(above.start < start);
+            start = above.start;
+            whole.splice(0..0, above.bytes);
+        }
+        assert_eq!(String::from_utf8(whole).unwrap(), output);
+    }
+
+    #[test]
+    fn a_page_that_starts_inside_a_colour_carries_that_colour() {
+        let store = Store::open_in_memory().unwrap();
+        let b = block("ls", "\x1b[1;32mone\r\ntwo\r\n\x1b[0mthree\r\n");
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 2, 1024).unwrap();
+        assert_eq!(page_text(&page), "two\r\n\x1b[0mthree\r\n");
+        assert_eq!(page.prefix, b"\x1b[0;1;32m");
+        let last = store.read_output_page(&b.id, None, 1, 1024).unwrap();
+        assert_eq!(
+            (page_text(&last).as_str(), last.prefix.len()),
+            ("\x1b[0mthree\r\n", 9)
+        );
+    }
+
+    /// Pages are parsed on their own, so what one line did to another cannot survive the cut:
+    /// the whole output is judged, whichever page was asked for.
+    #[test]
+    fn output_only_its_pane_can_draw_has_no_pages() {
+        let store = Store::open_in_memory().unwrap();
+        let tail = "tail\r\n".repeat(50);
+        for (what, output) in [
+            (
+                "erased above the last page",
+                format!("before\r\n\x1b[2J\x1b[H{tail}"),
+            ),
+            (
+                "a line longer than a page",
+                format!("needle{}\r\nend\r\n", "X".repeat(100)),
+            ),
+            (
+                "an image",
+                format!("one\r\n\x1b]1337;File=:{}\x07", "A".repeat(9_000)),
+            ),
+            ("cut inside a sequence", format!("{tail}\x1b[3")),
+        ] {
+            let b = block(what, &output);
+            store.upsert_block(&b).unwrap();
+            let page = store.read_output_page(&b.id, None, 10, 100).unwrap();
+            assert!(page.pane_only && page.bytes.is_empty(), "{what}");
+        }
+        let b = block("progress", &format!("1%\r\x1b[K2%\r\n{tail}"));
+        store.upsert_block(&b).unwrap();
+        let page = store.read_output_page(&b.id, None, 10, 100).unwrap();
+        assert!(!page.pane_only);
+        assert_eq!(page_text(&page), "tail\r\n".repeat(10));
+    }
+
+    #[test]
+    fn a_missing_spill_file_is_an_error_naming_the_block_not_an_empty_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let b = spilled(&dir, &b"x\n".repeat(200_000));
+        store.upsert_block(&b).unwrap();
+        std::fs::remove_file(b.output.spill_path.as_ref().unwrap()).unwrap();
+        let error = store
+            .read_output_page(&b.id, None, 10, 1024)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(b.id.as_str()), "{error}");
+    }
+
+    #[test]
+    fn output_the_store_holds_a_part_of_is_refused_unless_the_block_says_it_was_cut() {
+        let store = Store::open_in_memory().unwrap();
+        // The spill could not be written, so only the head was kept: its last lines are not
+        // the output's last lines.
+        let mut b = block("make", "head\n");
+        b.output.total_bytes = 900_000;
+        store.upsert_block(&b).unwrap();
+        let error = store
+            .read_output_page(&b.id, None, 10, 1024)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(b.id.as_str()) && error.contains("900000"),
+            "{error}"
+        );
+        b.output.truncated = true;
+        store.upsert_block(&b).unwrap();
+        assert!(store.read_output_page(&b.id, None, 10, 1024).is_ok());
     }
 
     fn find_blocks(store: &Store, text: &str) -> usize {
@@ -6819,6 +7701,107 @@ mod migration_tests {
         );
     }
 
+    /// Every file in `dir` by name, as its length and SHA-256, so a lock file left behind
+    /// shows up as a name and a changed byte as a digest.
+    fn every_file_in(dir: &Path) -> BTreeMap<String, (usize, String)> {
+        use sha2::Digest;
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let bytes = std::fs::read(entry.path()).unwrap();
+                let digest = sha2::Sha256::digest(&bytes);
+                let hex = digest.iter().map(|b| format!("{b:02x}")).collect();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    (bytes.len(), hex),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_database_is_byte_identical_after_the_refusal() {
+        use rusqlite::config::DbConfig;
+        // Both ways a newer build leaves a WAL: still running, and gone without the
+        // checkpoint a clean close makes. Either way the frames, the stamp among them,
+        // are the newer build's, and folding them into the file is a write. And through a
+        // link, because SQLite opens the target and finds the WAL beside that.
+        for (live, linked) in [(true, false), (false, false), (false, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workspace.db");
+            drop(Store::open(&path).unwrap());
+            let writer = Connection::open(&path).unwrap();
+            writer
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .unwrap();
+            writer
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+            let writer = live.then_some(writer);
+            let links = tempfile::tempdir().unwrap();
+            let opened = if linked {
+                let link = links.path().join("linked");
+                std::os::unix::fs::symlink(&path, &link).expect("a link");
+                link
+            } else {
+                path.clone()
+            };
+            let before = every_file_in(dir.path());
+            assert!(
+                before.contains_key("workspace.db-wal") && before.contains_key("workspace.db-shm"),
+                "the newer build left no WAL to test against: {before:?}"
+            );
+
+            let Err(StoreError::FutureSchema { .. }) = Store::open(&opened) else {
+                panic!("a database from a newer build was not refused");
+            };
+
+            assert_eq!(
+                before,
+                every_file_in(dir.path()),
+                "the refusal changed the files (writer live: {live}, through a link: {linked})"
+            );
+            drop(writer);
+        }
+    }
+
+    #[test]
+    fn asking_whether_a_file_is_newer_keeps_the_lock_another_connection_holds() {
+        // Closing any descriptor on a file drops every POSIX lock this process holds on it.
+        // Another process is the only one that can see a lock go, so this needs the
+        // `sqlite3` macOS ships; without it there is nothing to observe.
+        let sqlite3 = Path::new("/usr/bin/sqlite3");
+        if !sqlite3.exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        drop(Store::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+        let mut holder = Connection::open(&path).unwrap();
+        let tx = holder
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        tx.execute_batch("CREATE TABLE held (x)").unwrap();
+
+        Store::refuse_if_newer(&path).expect("a current file");
+
+        let other = std::process::Command::new(sqlite3)
+            .arg(&path)
+            .arg("BEGIN IMMEDIATE; CREATE TABLE taken (x); COMMIT;")
+            .output()
+            .unwrap();
+        assert!(
+            !other.status.success() || !other.stderr.is_empty(),
+            "another process took the write lock this connection still holds"
+        );
+        tx.rollback().unwrap();
+    }
+
     #[test]
     fn reopening_an_up_to_date_database_is_a_no_op() {
         let dir = tempfile::tempdir().unwrap();
@@ -7068,6 +8051,39 @@ mod migration_tests {
     }
 
     #[test]
+    fn a_session_is_found_by_any_id_its_thread_ran_and_an_unreadable_row_is_an_error() {
+        const FIRST: &str = "9443933a-9e17-4bee-9255-59879e365cca";
+        let store = Store::open_in_memory().unwrap();
+        let thread: tervin_core::thread::Thread =
+            serde_json::from_str(&thread_json("thr_a", Some("sess-later"))).unwrap();
+        store.upsert_thread(&thread).unwrap();
+        let mut started = tervin_core::TervinEvent::new(
+            thread.agent.clone(),
+            "started",
+            tervin_core::EventPayload::ThreadStarted {
+                tier: tervin_core::Tier::Structured,
+                task_title: None,
+                resume_id: Some(FIRST.into()),
+            },
+        );
+        started.thread_id = Some(thread.id.clone());
+        store.append_event(&started, None).unwrap();
+        for id in ["sess-later", FIRST, &FIRST.to_uppercase()] {
+            let found = store.threads_of_session(id).unwrap();
+            assert_eq!(found.len(), 1, "{id}");
+            assert_eq!(found[0].id, thread.id, "{id}");
+        }
+        assert!(store.threads_of_session("sess-other").unwrap().is_empty());
+
+        store
+            .conn
+            .lock()
+            .execute("UPDATE threads SET json = '{}'", [])
+            .unwrap();
+        assert!(store.threads_of_session("sess-later").is_err());
+    }
+
+    #[test]
     fn a_thread_with_no_resume_id_is_not_matched_by_an_empty_lookup() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("workspace.db")).unwrap();
@@ -7104,6 +8120,7 @@ mod migration_tests {
             model: None,
             effort: None,
             permission_mode: Some("read-only".into()),
+            reported_mode: None,
             project: Some("proj".into()),
             repo: None,
             commit: None,

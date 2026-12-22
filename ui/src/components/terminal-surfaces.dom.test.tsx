@@ -301,7 +301,7 @@ describe("the marks on the well's edge", () => {
       // literal doing it by arithmetic.
       expect(style.display).toBe("flex");
       expect(style.alignItems).toBe("center");
-      expect(style.fontSize).toBe("11.5px");
+      expect(style.fontSize).toBe("12px");
       // The grid's face and not the chrome's, and the pane above is the one publishing
       // it — this is the same property the first test proved arrives on the surface.
       expect(style.fontFamily).toBe("var(--pane-font, monospace)");

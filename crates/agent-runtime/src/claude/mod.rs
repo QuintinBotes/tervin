@@ -17,8 +17,9 @@
 //! 1. **A `PreToolUse` hook** ([`hooks`]), installed with `--settings`. This is the
 //!    dependable one: the runtime runs Tervin before each tool call and honours a
 //!    refusal. Verified against the real CLI.
-//! 2. **`canUseTool`**, declared during `initialize`. Whether the runtime calls back
-//!    is a property of the installed version.
+//! 2. **`canUseTool`**, declared during `initialize` and asked for with
+//!    `--permission-prompt-tool stdio`. Whether the runtime calls back is a property of
+//!    the installed version. It carries only the calls the runtime wants approved.
 //!
 //! [`ClaudeSession::permissions`] reports `tervin_can_intercept` as false until one
 //! of them has genuinely fired. Configuration is not evidence: `claude --help` warns
@@ -35,9 +36,9 @@ pub mod normalize;
 pub mod transcript;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery, HostHooks,
-    LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
-    RuntimeError, Sent, SessionMetadata,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Delivery, Discovery,
+    HostHooks, LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result,
+    RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -86,11 +87,30 @@ const CLAUDE_TOOLS: &[(tervin_core::ToolKind, &[&str])] = &[
     ),
     (
         tervin_core::ToolKind::Shell,
-        &["Bash", "BashOutput", "KillShell"],
+        &["Bash", "BashOutput", "KillShell", "PowerShell"],
     ),
     (tervin_core::ToolKind::Web, &["WebFetch", "WebSearch"]),
     (tervin_core::ToolKind::Subagent, &["Task", "Agent"]),
 ];
+
+/// Claude Code's built-in tool names of `kind`.
+pub fn tool_names(kind: tervin_core::ToolKind) -> &'static [&'static str] {
+    CLAUDE_TOOLS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or(&[], |(_, names)| names)
+}
+
+/// The names a launch that only reads passes as `disallowed_tools`: a Grill, and a check of a
+/// Task's checkout. An MCP server's tools are not among them; those go to the hook.
+pub fn read_only_disallowed() -> Vec<String> {
+    use tervin_core::ToolKind::{Edit, Shell, Subagent};
+    [Edit, Shell, Subagent]
+        .into_iter()
+        .flat_map(tool_names)
+        .map(|name| (*name).to_string())
+        .collect()
+}
 
 /// The built-in names of every kind `tools` lacks, which a launch passes as
 /// `--disallowed-tools` (T017). `mcp` is left to the hook: `--help` names no wildcard.
@@ -230,6 +250,9 @@ struct Shared {
     running: AtomicBool,
     /// Pending control requests, keyed by request id.
     control_waiters: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    /// The runtime's own requests Tervin has yet to answer, by request id. `None` once the
+    /// session is over, so no question starts after it.
+    asks: Mutex<Option<HashMap<String, tokio::task::AbortHandle>>>,
     /// Whether the child is a docker client with the agent behind it, which is a
     /// session the hook was never installed for. See [`CONTAINER_GATE_NOTE`].
     contained: bool,
@@ -248,6 +271,20 @@ impl Shared {
     /// Run one normalizer step and publish what it produced. See [`publish`].
     fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
         publish(&self.normalizer, &self.events, &self.raw_out, step);
+    }
+
+    /// Take request `id` to answer it: `false` if it was withdrawn or the session is over.
+    fn claim_ask(&self, id: &str) -> bool {
+        let mut asks = self.asks.lock();
+        asks.as_mut().is_some_and(|asks| asks.remove(id).is_some())
+    }
+
+    /// End every question still open, and take no more. Not left to the end of stdout, which
+    /// a helper the runtime started can hold open long after the runtime has gone (#201).
+    fn end_asks(&self) {
+        for (_, ask) in self.asks.lock().take().into_iter().flatten() {
+            ask.abort();
+        }
     }
 }
 
@@ -446,9 +483,9 @@ impl ClaudeCodeRuntime {
             tier: Tier::Structured,
             plan_mode: CapabilityLevel::partial(
                 "Two routes, each with a condition. `ExitPlanMode` (the runtime \
-                 proposing a plan itself) is only in a session's tool list when the \
-                 session was started in plan mode, so a Thread started any other way \
-                 never offers it. Otherwise Tervin recognises a file the agent writes \
+                 proposing a plan itself) comes from a session in plan mode: start the \
+                 Thread in it, because one started any other way proposes a plan only if \
+                 the agent enters plan mode itself. Otherwise Tervin recognises a file the agent writes \
                  into its plans directory and shows that markdown as the plan, which \
                  means a plan written anywhere else is not one Tervin can see.",
             ),
@@ -678,6 +715,17 @@ impl ClaudeCodeRuntime {
         args.push("--permission-mode".into());
         args.push(mode);
 
+        // Without it the runtime refuses a call it wants approved and asks nobody (#201). Not
+        // without an arbiter, which could only refuse, and not over a profile's own prompt tool.
+        const PROMPT_TOOL: &str = "--permission-prompt-tool";
+        let chosen = config
+            .extra_args
+            .iter()
+            .any(|arg| arg.split('=').next() == Some(PROMPT_TOOL));
+        if self.arbiter.is_some() && !chosen {
+            args.extend([PROMPT_TOOL.into(), "stdio".into()]);
+        }
+
         // Policy is pushed down to the runtime so it applies before anything runs,
         // rather than being evaluated after the fact.
         if !config.allowed_tools.is_empty() {
@@ -879,6 +927,7 @@ impl ClaudeCodeRuntime {
             ),
             running: AtomicBool::new(true),
             control_waiters: Mutex::new(HashMap::new()),
+            asks: Mutex::new(Some(HashMap::new())),
             gate,
             contained,
             events: events_tx,
@@ -905,6 +954,7 @@ impl ClaudeCodeRuntime {
             tokio::spawn(async move {
                 read_stream(stdout, shared.clone(), stdin, arbiter, cwd, thread_id).await;
                 shared.running.store(false, Ordering::SeqCst);
+                shared.end_asks();
             });
         }
 
@@ -952,6 +1002,7 @@ impl ClaudeCodeRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
+                shared.end_asks();
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
                 let _ = reaped_tx.send(Some(published));
@@ -1311,12 +1362,9 @@ impl AgentSession for ClaudeSession {
         // Two independent routes to a real gate. Whichever is live decides what the
         // UI is allowed to claim, and the wording distinguishes them because they
         // fail differently.
-        let (intercept, explanation) = if asked {
-            (
-                true,
-                "This runtime asks Tervin before acting, so Tervin Rules decide.".to_string(),
-            )
-        } else if gate_live {
+        const ASKED: &str = "Claude Code asks Tervin about a call it wants approved: Tervin may \
+             refuse it, and only your answer allows it.";
+        let (intercept, explanation) = if gate_live {
             let unreachable = if gate.is_some_and(|g| g.fails_closed()) {
                 "A hook that cannot reach Tervin denies the call."
             } else {
@@ -1330,8 +1378,15 @@ impl AgentSession for ClaudeSession {
                     "Tervin Rules gate this session through a PreToolUse hook: a refusal \
                      stops the action before it runs. Tervin only ever adds a refusal; it \
                      never approves on the runtime\'s behalf, so Claude Code\'s own checks \
-                     still apply. {unreachable}"
+                     still apply. {unreachable}{}{}",
+                    if asked { " " } else { "" },
+                    if asked { ASKED } else { "" },
                 ),
+            )
+        } else if asked {
+            (
+                true,
+                format!("{ASKED} A call it does not ask about is not gated by Tervin."),
             )
         } else if gate.is_some() {
             (
@@ -1411,12 +1466,15 @@ impl AgentSession for ClaudeSession {
 
     async fn shutdown(&self) -> Result<()> {
         self.shared.running.store(false, Ordering::SeqCst);
-        // ChildStdin's shutdown does not close its descriptor. Drop the owned
-        // handle so EOF reaches the child before the reaper's grace period.
-        self.stdin.lock().await.take();
+        self.shared.end_asks();
+        // First, because a child that stopped reading leaves a write holding stdin, and only
+        // the reaper's kill ends that.
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
         }
+        // ChildStdin's shutdown does not close its descriptor. Drop the owned
+        // handle so EOF reaches the child within the reaper's grace period.
+        self.stdin.lock().await.take();
         Ok(())
     }
 
@@ -1494,13 +1552,53 @@ async fn read_stream(
             }
 
             Some("control_request") => {
-                handle_inbound_control(&value, &shared, &stdin, arbiter.as_ref(), &cwd, &thread_id)
-                    .await;
+                let id = value
+                    .get("request_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                // In a task of its own: a person may take hours, and this loop is what reads
+                // the runtime's answer to an interrupt meanwhile. Started under the lock it
+                // claims its answer by, so it cannot finish before it is listed.
+                let mut asks = shared.asks.lock();
+                let Some(asks) = asks.as_mut() else { continue };
+                // One answer names one request, so a second under an open id could never be told
+                // which it was. Not started, and so never allowed.
+                match asks.entry(id) {
+                    std::collections::hash_map::Entry::Occupied(open) => {
+                        shared.diagnostics.lock().push(RuntimeDiagnostic {
+                            severity: tervin_core::events::Severity::Warning,
+                            message: format!(
+                                "Claude Code sent a second request under the id `{}` while the \
+                                 first waits, so Tervin did not answer it.",
+                                open.key()
+                            ),
+                            at: tervin_core::now(),
+                        });
+                    }
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        let ask = tokio::spawn(handle_inbound_control(
+                            slot.key().clone(),
+                            value,
+                            shared.clone(),
+                            stdin.clone(),
+                            arbiter.clone(),
+                            cwd.clone(),
+                            thread_id.clone(),
+                        ));
+                        slot.insert(ask.abort_handle());
+                    }
+                }
             }
 
             Some("control_cancel_request") => {
                 if let Some(id) = value.get("request_id").and_then(Value::as_str) {
                     shared.control_waiters.lock().remove(id);
+                    // The runtime no longer wants the answer: an interrupt, or a hook of the
+                    // person's own that answered first.
+                    if let Some(ask) = shared.asks.lock().as_mut().and_then(|a| a.remove(id)) {
+                        ask.abort();
+                    }
                 }
             }
 
@@ -1511,26 +1609,28 @@ async fn read_stream(
     }
 }
 
+/// Claude Code's tool for putting a question to the person, offered to a session that has a
+/// permission prompt tool (recorded on 2.1.325, spec 029 R14).
+const QUESTION_TOOL: &str = "AskUserQuestion";
+
 /// Handle a control request the runtime sent us.
 ///
 /// The only one Tervin can answer meaningfully is `can_use_tool`. Receiving it is
 /// also the moment the permission bridge stops being theoretical, so it flips
 /// `bridge_confirmed` and the capability panel updates.
 async fn handle_inbound_control(
-    value: &Value,
-    shared: &Arc<Shared>,
-    stdin: &Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
-    arbiter: Option<&Arc<dyn PermissionArbiter>>,
-    cwd: &str,
-    thread_id: &tervin_core::ThreadId,
+    request_id: String,
+    value: Value,
+    shared: Arc<Shared>,
+    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    cwd: String,
+    thread_id: tervin_core::ThreadId,
 ) {
-    let request_id = value
-        .get("request_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
     let request = value.get("request").cloned().unwrap_or(Value::Null);
     let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or("");
+    let (report, reported) = oneshot::channel();
+    let mut decided = None;
 
     let response = if subtype == "can_use_tool" {
         shared.bridge_confirmed.store(true, Ordering::SeqCst);
@@ -1544,26 +1644,35 @@ async fn handle_inbound_control(
         let call_id = request.get("tool_use_id").and_then(Value::as_str);
 
         let decision = match arbiter {
+            // Allowing it as it came would hand the question back with no answer in it, which
+            // the agent would read as the person's.
+            _ if tool_name == QUESTION_TOOL => ArbiterDecision::Deny {
+                reason: "Tervin cannot show this question, so nobody has seen it. Ask it in \
+                         your reply instead."
+                    .to_string(),
+                role: None,
+            },
             Some(arbiter) => {
-                arbiter
-                    .decide(ArbiterRequest {
-                        thread_id,
-                        runtime_id: RUNTIME_ID,
-                        tool_name: &tool_name,
-                        input: &input,
-                        files: &[],
-                        cwd,
-                        // The `can_use_tool` control request, not the hook. The runtime
-                        // is waiting on this reply over stdio with no deadline of its
-                        // own, so the person gets as long as they need — the same
-                        // treatment ACP gets, and for the same reason. The five-second
-                        // budget belongs to `hooks.rs`, which is a different transport
-                        // with a client that gives up.
-                        wait: None,
-                        answering: tervin_core::Answering::Policy,
-                        call_id: call_id.filter(|id| !id.is_empty()),
-                    })
-                    .await
+                let request = ArbiterRequest {
+                    thread_id: &thread_id,
+                    runtime_id: RUNTIME_ID,
+                    tool_name: &tool_name,
+                    input: &input,
+                    files: &[],
+                    cwd: &cwd,
+                    // The `can_use_tool` control request, not the hook. The runtime
+                    // is waiting on this reply over stdio with no deadline of its
+                    // own, so the person gets as long as they need — the same
+                    // treatment ACP gets, and for the same reason. The hook's budget
+                    // belongs to `hooks.rs`, which is a different transport
+                    // with a client that gives up.
+                    wait: None,
+                    // The runtime takes this answer as the person's, so no allow rule, grant
+                    // or rating may give it (#201).
+                    answering: tervin_core::Answering::HumanOnce,
+                    call_id: call_id.filter(|id| !id.is_empty()),
+                };
+                arbiter.decide_reporting(request, reported).await
             }
             // No arbiter wired: deny rather than allow. An unanswered gate must
             // fail closed.
@@ -1573,33 +1682,25 @@ async fn handle_inbound_control(
             },
         };
 
-        let (behavior, message, allowed, role) = match decision {
-            ArbiterDecision::Allow => ("allow", String::new(), true, None),
-            ArbiterDecision::Deny { reason, role } => ("deny", reason, false, role),
+        let (response, outcome) = match decision {
+            ArbiterDecision::Allow => (
+                json!({ "behavior": "allow", "updatedInput": input }),
+                (true, "once".to_string(), None),
+            ),
+            ArbiterDecision::Deny { reason, role } => (
+                json!({ "behavior": "deny", "message": reason }),
+                (false, reason, role),
+            ),
             // Unreachable while `wait` is `None` above, and written out for the reason
             // the ACP arm gives. `deny` is the behaviour word the runtime understands;
             // the message is what says a person did not decide this.
-            ArbiterDecision::Unanswered { reason } => ("deny", reason, false, None),
+            ArbiterDecision::Unanswered { reason } => (
+                json!({ "behavior": "deny", "message": reason }),
+                (false, reason, None),
+            ),
         };
-
-        shared.publish(|n| {
-            n.tervin_decision(
-                &tool_name,
-                allowed,
-                if allowed {
-                    "Allowed by Tervin Rules"
-                } else {
-                    &message
-                },
-                role,
-            )
-        });
-
-        if allowed {
-            json!({ "subtype": "success", "request_id": request_id, "response": { "behavior": "allow", "updatedInput": input } })
-        } else {
-            json!({ "subtype": "success", "request_id": request_id, "response": { "behavior": behavior, "message": message } })
-        }
+        decided = Some((tool_name, outcome));
+        json!({ "subtype": "success", "request_id": request_id, "response": response })
     } else {
         // Unknown control request: say so rather than pretending to have handled it.
         json!({
@@ -1609,14 +1710,35 @@ async fn handle_inbound_control(
         })
     };
 
-    let line = json!({ "type": "control_response", "response": response });
-    if let Ok(mut text) = serde_json::to_string(&line) {
-        text.push('\n');
-        let mut guard = stdin.lock().await;
-        if let Some(stdin) = guard.as_mut() {
-            let _ = stdin.write_all(text.as_bytes()).await;
-            let _ = stdin.flush().await;
+    let mut line = json!({ "type": "control_response", "response": response }).to_string();
+    line.push('\n');
+    let mut guard = stdin.lock().await;
+    let Some(stdin) = guard.as_mut() else { return };
+    // Claimed only with the pipe in hand, so nothing is said to be approved that was withdrawn
+    // or can no longer be sent; and once claimed nothing aborts it half way through the line.
+    if !shared.claim_ask(&request_id) {
+        return;
+    }
+    let mut report = Some(report);
+    let call = request.get("tool_use_id").and_then(Value::as_str);
+    if let Some((tool, (allowed, reason, role))) = decided {
+        shared.publish(|n| {
+            // Before the write, which the call's result can follow at once.
+            if let (false, Some(call)) = (allowed, call) {
+                if let Some(report) = report.take() {
+                    n.await_refusal(call.to_string(), reason.clone(), report);
+                }
+            }
+            n.tervin_decision(&tool, allowed, &reason, role)
+        });
+    }
+    let written = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok();
+    match (report, call) {
+        (Some(report), _) if written => {
+            let _ = report.send(Delivery::PassedOn);
         }
+        (None, Some(call)) if !written => shared.normalizer.lock().forget_refusal(call),
+        _ => {}
     }
 }
 
@@ -2154,6 +2276,38 @@ cat > /dev/null
         assert!(joined.contains("--output-format stream-json"));
         // Without --verbose the stream collapses to a single result message.
         assert!(args.iter().any(|a| a == "--verbose"));
+    }
+
+    #[test]
+    fn launch_args_bring_the_runtimes_permission_prompt_to_tervin() {
+        let prompt_tools = |rt: &ClaudeCodeRuntime, extra: &[&str]| {
+            let mut config = config();
+            config.extra_args = extra.iter().map(|a| a.to_string()).collect();
+            let args = rt.build_args(&config, None, None).unwrap();
+            args.windows(2)
+                .filter(|pair| pair[0].starts_with("--permission-prompt-tool"))
+                .map(|pair| pair.join(" "))
+                .collect::<Vec<_>>()
+        };
+        let gating = gating_runtime();
+        assert_eq!(
+            prompt_tools(&gating, &[]),
+            ["--permission-prompt-tool stdio"]
+        );
+        // One the profile names stays the only one, in either spelling.
+        assert_eq!(
+            prompt_tools(
+                &gating,
+                &["--permission-prompt-tool", "mcp__review__approve"]
+            ),
+            ["--permission-prompt-tool mcp__review__approve"]
+        );
+        assert_eq!(
+            prompt_tools(&gating, &["--permission-prompt-tool=mcp__review__approve"]),
+            ["--permission-prompt-tool=mcp__review__approve -p"]
+        );
+        // With nobody to ask, Tervin could only refuse what a hook of the person's own allows.
+        assert!(prompt_tools(&ClaudeCodeRuntime::new(), &[]).is_empty());
     }
 
     #[test]

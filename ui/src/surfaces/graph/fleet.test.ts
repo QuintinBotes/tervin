@@ -622,6 +622,45 @@ describe("meters (spec 010 T040)", () => {
     });
   });
 
+  it("the_threads_inspector_says_tokens_in_and_out_elapsed_and_cost_from_the_newest_report", () => {
+    // D:1114-1122: "8,410 in  3,902 out, last turn 12s ago", Elapsed and Cost, each from the
+    // newest `cost.updated` the Thread holds by the playhead, and each absence in the muted ink.
+    const report = (ts: string, snapshot: Record<string, unknown>) => event("cost.updated", ts, { snapshot });
+    const started = event("thread.started", "2026-01-01T00:00:00Z");
+    const priced = thread({
+      events: [
+        started,
+        report("2026-01-01T00:00:20Z", { input_tokens: 100, output_tokens: 20, total_cost_usd: 0.01 }),
+        report("2026-01-01T00:00:48Z", { input_tokens: 8_410, output_tokens: 3_902, total_cost_usd: 0.4215 }),
+      ],
+    });
+    const rowsAt = (subject: ThreadView, cut: number | null = null) => {
+      const node = deriveFleet({ ...NONE, now, cut, threads: [subject], costs }).nodes[0]!;
+      return inspectorRows(subject, node, [], [], [], now, cut);
+    };
+    const value = (rows: ReturnType<typeof inspectorRows>, label: string) => rows.find((row) => row.label === label);
+    const rows = rowsAt(priced);
+    expect(value(rows, "Tokens")).toEqual({ label: "Tokens", value: "8,410 in  3,902 out, last turn 12s ago" });
+    expect(value(rows, "Elapsed")).toEqual({ label: "Elapsed", value: formatElapsed(60_000) });
+    expect(value(rows, "Cost")).toEqual({ label: "Cost", value: "$0.42" });
+
+    // Under the playhead the newest report is the one before it, and the clock is the playhead's.
+    const scrubbed = rowsAt(priced, now - 30_000);
+    expect(value(scrubbed, "Tokens")?.value).toBe("100 in  20 out, last turn 10s ago");
+    expect(value(scrubbed, "Cost")?.value).toBe("$0.01");
+    expect(value(scrubbed, "Elapsed")?.value).toBe(formatElapsed(30_000));
+
+    // Tokens without money, as Codex reports: no Cost, said so, and never "$0.00".
+    const unpriced = rowsAt(thread({ events: [started, report("2026-01-01T00:00:48Z", { input_tokens: 5, output_tokens: 6 })] }));
+    expect(value(unpriced, "Tokens")?.value).toBe("5 in  6 out, last turn 12s ago");
+    expect(value(unpriced, "Cost")).toEqual({ label: "Cost", value: "not reported by this runtime", absent: true });
+
+    // Nothing recorded at all: no time to measure from, and no report.
+    const silent = inspectorRows(thread(), deriveFleet({ ...NONE, now, threads: [thread()] }).nodes[0]!, [], [], [], now);
+    expect(value(silent, "Elapsed")).toEqual({ label: "Elapsed", value: "not reported by this runtime", absent: true });
+    expect(value(silent, "Cost")?.absent).toBe(true);
+  });
+
   it("no_slot_in_the_graph_or_its_preview_draws_a_rate", () => {
     // R8: a `tok/s` is drawn only with its interval named, and the graph names none. Read as
     // text, so a rate added to any of these files fails here whichever slot it went into.

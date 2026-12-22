@@ -340,6 +340,83 @@ describe("A restart", () => {
   });
 });
 
+/** Spec 048 T092: what the redesign stores, read back by a process that did not write it. */
+describe("The look of the window across a relaunch", () => {
+  /** The rows `ui/src/lib/store.ts` keeps them in. */
+  const KEYS = ["appearance", "agentsPanelPinned"];
+  const was = new Map<string, string | null>();
+
+  /** Which of the theme's two classes the root carries. */
+  const themes = () =>
+    browser.execute(() => {
+      const root = document.documentElement.classList;
+      return { window: root.contains("dark"), terminal: root.contains("terminal-dark") };
+    });
+
+  const relaunchWith = async (appearance: Record<string, unknown>) => {
+    await ipc("settings_set", { key: "appearance", value: JSON.stringify(appearance) });
+    await relaunchApp();
+    await waitForWorkspace();
+  };
+
+  before(async () => {
+    for (const key of KEYS) was.set(key, await ipc<string | null>("settings_get", { key }));
+  });
+
+  after(async () => {
+    // The specs after this one photograph and measure the window as it was.
+    await ipc("settings_set", { key: "agentsPanelPinned", value: was.get("agentsPanelPinned") ?? "false" });
+    await relaunchWith(JSON.parse(was.get("appearance") ?? "{}") as Record<string, unknown>);
+  });
+
+  it("keeps_the_theme_the_terminal_colours_the_readouts_and_the_pinned_panel", async () => {
+    const stored = JSON.parse(was.get("appearance") ?? "{}") as Record<string, unknown>;
+    await ipc("settings_set", { key: "agentsPanelPinned", value: "true" });
+    // Each unlike its default, and the terminal unlike the window.
+    await relaunchWith({
+      ...stored,
+      theme: "light",
+      terminalColours: "dark",
+      readouts: { tokens: true, cost: false, load: false, versions: true },
+    });
+
+    await browser.waitUntil(async () => !(await themes()).window, {
+      timeout: 20_000,
+      timeoutMsg: "the window did not come back light",
+    });
+    expect((await themes()).terminal).toBe(true);
+
+    await openTerminalSurface();
+    // A window under `pinnedPanelMin` keeps the pin and draws no panel, which is a small display's
+    // whole screen: there, what survives is the pin. 1400 is clear of that minimum at any default.
+    if (await browser.execute(() => window.innerWidth >= 1400)) {
+      await $('[data-testid="pinned-agents"]').waitForDisplayed({
+        timeout: 20_000,
+        timeoutMsg: "the pinned Agents panel did not come back",
+      });
+    }
+    expect(await ipc<string | null>("settings_get", { key: "agentsPanelPinned" })).toBe("true");
+
+    await browser.keys([Key.Command, ","]);
+    await $('[data-testid="settings-readout-tokens"]').waitForExist({ timeout: 20_000 });
+    const on: Record<string, boolean> = {};
+    for (const key of ["tokens", "cost", "load", "versions"]) {
+      on[key] = (await $(`[data-testid="settings-readout-${key}"]`).getAttribute("aria-checked")) === "true";
+    }
+    expect(on).toEqual({ tokens: true, cost: false, load: false, versions: true });
+    await openTerminalSurface();
+  });
+
+  it("opens_light_on_a_record_that_names_the_paper_chrome", async () => {
+    // What a build from before spec 048 wrote: the chrome, and neither `theme` nor `readouts`.
+    await relaunchWith({ chromeId: "paper", themeSync: false });
+    await browser.waitUntil(async () => !(await themes()).window, {
+      timeout: 20_000,
+      timeoutMsg: "a record naming the paper chrome did not open light",
+    });
+  });
+});
+
 /**
  * Spec 055 in the real window: T006, T009 and what T040 promises.
  *
@@ -446,11 +523,21 @@ describe("A restart of a pane an agent was seen in", () => {
     await relaunchApp();
     await waitForWorkspace();
     await openTerminalSurface();
+    const only = await keepOnlyOnePane();
+    // A key typed before the pane has its shell goes nowhere, so ask until the shell answers.
+    const ready = `ready-${RUN}`;
+    await browser.waitUntil(
+      async () => {
+        await runInNamedPane(only, `echo ${ready}`);
+        return (await blocksMatching(ready)).length > 0;
+      },
+      { timeout: 30_000, interval: 1_000, timeoutMsg: "the relaunched pane's shell ran nothing" },
+    );
 
     const late = `late-${RUN}`;
     // Printed long after the command that asked for it, so no directory, title or layout
     // change is anywhere near: only the thirty-second checkpoint can have saved it.
-    await runInNamedPane(await keepOnlyOnePane(), `(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
+    await runInNamedPane(only, `(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
     const { pane: killed } = await onlySavedPane("output that came with no layout change", (_p, body) =>
       body.includes(flatten(late)),
     );

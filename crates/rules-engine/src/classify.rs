@@ -5208,6 +5208,48 @@ mod tests {
     }
 
     #[test]
+    fn every_wrapped_form_in_the_specification_rates_at_least_as_high_as_its_bare_form() {
+        // Spec 037 SC-001: US1's inputs, AS1 to AS4, against the classifier as it is now.
+        let level = |line: &str| classify(line, "/Users/dev/proj").level;
+        for (bare, wrapped) in [
+            ("rm -rf ~", "(rm -rf ~)"),
+            ("rm -rf ~", "{ rm -rf ~; }"),
+            ("rm -rf ~", "! rm -rf ~"),
+            ("rm -rf ~", "cat <(rm -rf ~)"),
+            ("rm -rf ~", "RM -rf ~"),
+            ("rm -rf /", "/bin/RM -rf /"),
+            (
+                "git push --force origin main",
+                "git -C ../other push --force origin main",
+            ),
+            ("git push --force", "git -c user.name=x push --force"),
+            ("git push -f origin main", "git push -uf origin main"),
+            ("git push -f origin main", "git push origin +main"),
+            ("git reset --hard", "git -C repo reset --hard"),
+        ] {
+            assert!(level(wrapped) >= level(bare), "{wrapped}");
+            assert!(level(bare) >= RiskLevel::High, "{bare}");
+        }
+        for line in [
+            r#"perl -E 'system("rm -rf ~")'"#,
+            r#"php -r 'system("rm -rf ~");'"#,
+            r#"awk 'BEGIN{system("rm -rf ~")}'"#,
+            "tcsh -c 'rm -rf ~'",
+            "env -P /bin rm -rf ~",
+            "git -c core.fsmonitor='rm -rf ~' status",
+        ] {
+            assert!(level(line) > RiskLevel::Low, "{line}");
+        }
+        for line in [
+            "(cd build && ls)",
+            "git -C repo status",
+            "awk '{print $1}' file",
+        ] {
+            assert_eq!(level(line), RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn git_s_own_options_do_not_hide_the_subcommand_or_a_force() {
         for (wrapped, bare) in [
             (
@@ -8982,6 +9024,9 @@ mod tests {
             "browser-act",
             // Rated again by the socket, after the person's attach.
             "read-screen",
+            // Asked when typed; the socket hands the read over only after the person's
+            // Attach once (spec 034 US3).
+            "browser-read",
             // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.
             "contribute",
             "read-form",

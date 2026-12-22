@@ -75,7 +75,7 @@ import { DEFAULT_BINDINGS } from "../../ui/src/lib/keymap";
 import { chordFor } from "./agents";
 import { artifactDir, profileHome } from "./app";
 import { waitForWorkspace } from "./ipc";
-import { openTerminalSurface } from "./pane";
+import { holdTheKeyboard, openTerminalSurface } from "./pane";
 import {
   compare,
   crop,
@@ -1413,6 +1413,7 @@ function probeForCapture(selector: string, card: boolean, locate: string[]) {
 export async function focusAPane(): Promise<void> {
   const target = await $(".xterm-helper-textarea");
   await target.waitForExist({ timeout: 30_000, timeoutMsg: "the workspace has no pane" });
+  await holdTheKeyboard();
   if ((await $$(".xterm.focus").length) !== 1) await target.click();
   try {
     await browser.waitUntil(async () => (await $$(".xterm.focus").length) === 1, { timeout: 20_000 });

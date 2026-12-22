@@ -254,6 +254,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("browser-act"),
     },
     Row {
+        person: "Show an agent a preview it does not drive",
+        actions: &[],
+        agent: Agent::Verb("browser-read"),
+    },
+    Row {
         person: "Send what is typed to every pane in the tab",
         actions: &["input.broadcast"],
         agent: Agent::Refused(

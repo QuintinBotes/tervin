@@ -1,13 +1,28 @@
 /*
- * The terminal's furniture that is still drawn by old markup: the band the tab strip sits
- * in, and the tabs (`design/screens/Main.html`).
+ * The terminal's furniture that is styled by name: the pane and its strips, the overlays the
+ * window draws over it, the band the tab strip sits in, and the tabs (`design/screens/Main.html`).
  *
- * In `components`, which outranks the `app` layer, so these rules win over `tervin/app.css`.
- * The tab strip stays Tervin's own component (reorder, rename, close and
- * `tabBarPosition` are not in shadcn Tabs), so it is restyled by its own class names here
- * and reads the theme's tokens. `TabStrip` in `App.tsx` writes no inline colour or box for
- * the horizontal tab, so nothing there outranks these.
+ * In `components`, so these win over `tervin/app.css` and lose to a utility on the element.
+ * A name is here because a state attribute, a pseudo element or xterm.js's own markup has to be
+ * reached from it. The tab strip stays Tervin's own component (reorder, rename, close and
+ * `tabBarPosition` are not in shadcn Tabs).
  */
+
+@keyframes overlay-scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+@keyframes bell-pulse {
+  from {
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+  to {
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
 @layer components {
   .terminal-band {
     height: 40px;
@@ -65,5 +80,120 @@
   .tv-tab-waiting {
     display: inline-flex;
     color: var(--attention-text);
+  }
+
+  .overlay-scrim {
+    position: fixed;
+    inset: 0;
+    background: var(--scrim);
+    z-index: 100;
+    animation: overlay-scrim-in 120ms ease 1;
+  }
+
+  .overlay-surface {
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 24px 60px var(--scrim);
+    overflow: hidden;
+  }
+
+  .handle-col {
+    flex: 0 0 5px;
+    width: 5px;
+    position: relative;
+    cursor: col-resize;
+    background: var(--accent);
+    transition: background 120ms ease;
+  }
+
+  .handle-col::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -5px;
+    cursor: col-resize;
+  }
+
+  .handle-col:hover,
+  .handle-col[data-dragging="true"] {
+    background: var(--primary);
+  }
+
+  [data-tab-close]:hover {
+    color: var(--foreground);
+  }
+
+  /* The strips drawn inside a pane, on the terminal's own surface. */
+  .well-strip {
+    background: var(--terminal-card);
+    color: var(--terminal-foreground);
+  }
+
+  .well-strip :focus-visible {
+    outline-color: var(--primary);
+  }
+
+  .well-mark {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 8px;
+    font-family: var(--pane-font, monospace);
+    font-size: 12px;
+  }
+
+  /* The pane and the grid. */
+  .terminal-surface {
+    transition: background-color 160ms linear;
+  }
+
+  .terminal-surface .xterm {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .terminal-surface .xterm-viewport {
+    background-color: transparent;
+  }
+
+  .terminal-surface .xterm-helper-textarea:focus-visible {
+    outline: none;
+  }
+
+  .terminal-surface[data-secure-input] {
+    box-shadow: inset 0 0 0 1px var(--terminal-foreground);
+  }
+
+  .terminal-surface[data-file-drop],
+  .terminal-surface[data-bell] {
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .terminal-surface[data-bell] {
+      animation: bell-pulse 180ms ease-out 1;
+    }
+  }
+
+  /* The pane's edge marks are drawn on the last child `PaneTree` gives every pane: an outline on
+     the pane itself is painted under `.terminal-surface`, which is positioned and opaque (#204). */
+  [data-pane-ring] {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  [data-split] [data-pane][data-focused] > [data-pane-ring] {
+    outline: 1.5px solid var(--primary);
+    outline-offset: -1px;
+  }
+
+  /* Waiting on you is the attention colour, and the pane header says it in words too. */
+  [data-pane][data-wants-you] > [data-pane-ring] {
+    outline: 1.5px dashed var(--attention);
+    outline-offset: -1px;
   }
 }

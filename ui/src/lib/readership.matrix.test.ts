@@ -19,8 +19,8 @@
 
 import { describe, expect, it } from "vitest";
 import matrix from "./readership-matrix.json";
-import { readershipFor } from "../components/ProjectInstructions";
-import type { InstructionKind, Readership } from "./api";
+import { readershipFor, readershipIn } from "../components/ProjectInstructions";
+import type { InstructionFile, InstructionKind, Readership } from "./api";
 
 const KINDS: InstructionKind[] = [
   "agents",
@@ -127,5 +127,37 @@ describe("the properties that matter, asserted directly", () => {
         }
       }
     }
+  });
+});
+
+describe("Claude Code's AGENTS.md beside a CLAUDE.md", () => {
+  // The one answer that depends on a sibling file, so the per-kind fixture cannot carry it.
+  const at = (kind: InstructionKind, scope: InstructionFile["scope"]): InstructionFile => ({
+    path: `/p/${kind}`,
+    kind,
+    scope,
+    bytes: 1,
+  });
+  const root = { scope: "project_root" } as const;
+  const agents = at("agents", root);
+
+  it("is ignored, with the rule as its evidence, beside a root CLAUDE.md or CLAUDE.local.md", () => {
+    for (const sibling of ["claude_md", "claude_local"] as const) {
+      for (const runtime of ["claude-code", "claude-code-acp"]) {
+        const r = readershipIn(agents, [agents, at(sibling, root)], runtime);
+        expect(r.readership).toBe("ignored");
+        expect(r.readership === "ignored" && r.evidence).toContain("instructionFiles");
+        expect(r.readership === "ignored" && r.evidence).toContain("@AGENTS.md");
+      }
+    }
+  });
+
+  it("is read alone, beside a nested CLAUDE.md, and by Codex", () => {
+    const nested = at("claude_md", { scope: "nested", relative_dir: "crates/x" });
+    expect(readershipIn(agents, [agents], "claude-code").readership).toBe("native");
+    expect(readershipIn(agents, [agents, nested], "claude-code").readership).toBe("native");
+    expect(readershipIn(agents, [agents, at("claude_md", root)], "codex").readership).toBe(
+      "native",
+    );
   });
 });

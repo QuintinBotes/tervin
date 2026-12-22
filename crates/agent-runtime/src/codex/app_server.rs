@@ -202,6 +202,10 @@ struct Shared {
     collab_seen: AtomicBool,
     /// Set when Codex accepted a `turn/steer` into the turn it named, in this session.
     steered: AtomicBool,
+    /// The skills Codex last listed for this directory and has enabled, by name.
+    skills: Mutex<Vec<String>>,
+    /// Counts `skills/list` requests, so an answer a newer one overtook is dropped.
+    skills_asked: AtomicU64,
     /// Every request id ever admitted. A duplicate is ignored rather than answered again.
     ///
     /// shortcut: this and the item sets grow for the life of the session, one short string
@@ -468,6 +472,27 @@ impl Shared {
         }
     }
 
+    /// Ask Codex which skills it finds for this directory (spec 038 T035). Beside the turn
+    /// and never waited on: a Codex that does not answer costs the Thread this list only, and
+    /// what it said before is dropped rather than kept as what it says now.
+    fn read_skills(self: &Arc<Self>) {
+        let shared = self.clone();
+        let asked = shared.skills_asked.fetch_add(1, Ordering::SeqCst) + 1;
+        tokio::spawn(async move {
+            let answer = shared
+                .request(
+                    "skills/list",
+                    json!({ "cwds": [shared.cwd] }),
+                    REQUEST_TIMEOUT,
+                )
+                .await;
+            let mut skills = shared.skills.lock();
+            if shared.skills_asked.load(Ordering::SeqCst) == asked {
+                *skills = answer.map(|a| enabled_skills(&a)).unwrap_or_default();
+            }
+        });
+    }
+
     /// Returns whether the answer reached the pipe.
     async fn reply(&self, id: &Value, result: Value) -> bool {
         self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
@@ -484,6 +509,21 @@ impl Shared {
             }))
             .await;
     }
+}
+
+/// The names in a `skills/list` answer, each once. One the person turned off in Codex is left
+/// out: it was found, and Codex will not use it.
+fn enabled_skills(answer: &Value) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let entries = answer["data"].as_array().into_iter().flatten();
+    for skill in entries.flat_map(|e| e["skills"].as_array().into_iter().flatten()) {
+        if let (Some(name), Some(true)) = (skill["name"].as_str(), skill["enabled"].as_bool()) {
+            if !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    names
 }
 
 /// Spawn `codex app-server`, complete the handshake and start a thread.
@@ -587,6 +627,8 @@ pub async fn open(
         waiting: AtomicBool::new(false),
         collab_seen: AtomicBool::new(false),
         steered: AtomicBool::new(false),
+        skills: Mutex::new(Vec::new()),
+        skills_asked: AtomicU64::new(0),
         seen: Mutex::new(HashSet::new()),
         declined_items: Mutex::new(HashSet::new()),
         accepted_items: Mutex::new(HashSet::new()),
@@ -823,6 +865,7 @@ pub async fn open(
     if let Some(guard) = guard.take() {
         *shared.stop.lock() = guard.hand_over();
     }
+    shared.read_skills();
     Ok(Opened::Session(LaunchedSession {
         session: Box::new(session),
         events: events_rx,
@@ -937,6 +980,8 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                             shared.bridge_confirmed.store(true, Ordering::SeqCst);
                         }
                     }
+                    // Codex watches the skill folders and says only that they changed.
+                    "skills/changed" => shared.read_skills(),
                     "model/rerouted"
                         if params.get("threadId").and_then(Value::as_str)
                             == shared.codex_thread.lock().as_deref() =>
@@ -1787,6 +1832,7 @@ impl AgentSession for AppServerSession {
             resume_id: self.shared.codex_thread.lock().clone(),
             model: self.shared.model.lock().clone(),
             permission_mode: Some(self.shared.sandbox.lock().wire().to_string()),
+            reported_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),
@@ -1795,7 +1841,7 @@ impl AgentSession for AppServerSession {
             hook_runs: self.shared.normalizer.lock().hook_runs(),
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
-            skills: Vec::new(),
+            skills: self.shared.skills.lock().clone(),
             modes: Vec::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),

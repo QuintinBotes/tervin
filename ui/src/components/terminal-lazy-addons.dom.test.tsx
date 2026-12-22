@@ -191,6 +191,24 @@ describe("the image gate, driven directly with a real terminal", () => {
     term.dispose();
   });
 
+  it("a write of Tervin's own meant to follow the output waits for the output held here", async () => {
+    // #187, finding 12: the replay's boundary ran before a replay with an image in it was
+    // parsed, so the replay's own marks were counted as live ones.
+    const { term, gate } = gatedTerminal();
+    let seen: string[] | null = null;
+    gate.write(encoder.encode(`${SIXEL}\r\nREPLAYED\r\n`));
+    gate.writeAfter("", () => (seen = bufferLines(term)));
+    gate.writeAfter("BANNER\r\n");
+    gate.write(encoder.encode("LIVE\r\n"));
+    expect(gate.state).toBe("loading");
+
+    await vi.waitFor(() => expect(bufferLines(term).join(" ")).toContain("LIVE"));
+    expect(seen).toContain("REPLAYED");
+    expect(seen).not.toContain("BANNER");
+    expect(bufferLines(term).filter((line) => /^[A-Z]+$/.test(line))).toEqual(["REPLAYED", "BANNER", "LIVE"]);
+    term.dispose();
+  });
+
   it("ordinary output, colours included, never triggers the load", async () => {
     const { term, gate } = gatedTerminal();
     gate.write(encoder.encode("plain\r\n\x1b[1;32mgreen\x1b[0m\r\n\x1b]0;a title\x07"));

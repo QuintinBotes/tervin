@@ -132,7 +132,7 @@ describe("an approval that was not confirmed on the sensor", () => {
     const box = view.getByTestId("approval-action") as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "sudo launchctl unload /tmp/other.plist" } });
 
-    fireEvent.click(view.getByText("Run edited command"));
+    fireEvent.click(view.getByText("Run edited line if Tervin Rules allow it"));
 
     await view.findByTestId("approval-not-confirmed");
     // The edit is still the answer the person typed, and the request it belongs to is

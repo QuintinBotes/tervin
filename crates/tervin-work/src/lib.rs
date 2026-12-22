@@ -13,6 +13,8 @@
 //! - [`board_rules`] is what a board rule may say and the sentence it carries when its
 //!   guard trips. The cascade that acts on rules is in [`store`], inside the transaction
 //!   of the change that fired it.
+//! - [`routines`] is what a routine's schedule may say and which moments it is due or was
+//!   missed. The claim that makes a date fire once is in [`store`]; nothing here launches.
 //! - [`findings`] is the one shape an outside reviewer's findings are read into (spec 043),
 //!   as a pure reader. Nothing stores a finding yet.
 //!
@@ -51,22 +53,30 @@ pub mod board_rules;
 pub mod coordinator;
 pub mod findings;
 pub mod model;
+pub mod routines;
 pub mod status;
 pub mod store;
 pub mod traceability;
 
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
-    mint_id, note_text, Criterion, DeadlineKind, Delivery, GateAnswer, GateRequest, GateResult,
-    GateWaits, Integration, IntegrationTest, MemoryNote, MoveActor, NoteAuthor, NoteDecision,
-    NoteState, ProjectGate, PullRequestState, Role, RouteRating, RouteRecord, RouteSource, Spec,
-    SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition, VerdictCounts,
-    VerdictRecord, MAX_NOTE_BYTES, MOST_PROPOSED,
+    mint_id, note_text, Arena, ArenaLane, Criterion, CycleTimes, DeadlineKind, Decision,
+    DecisionSource, Delivery, FindingState, GateAnswer, GateRequest, GateResult, GateWaits,
+    Integration, IntegrationTest, KeptFinding, LaneOutcome, LineComment, MemoryNote, MergeState,
+    MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, PullRequestState, QueuedMerge,
+    Role, RouteRating, RouteRecord, RouteSource, Spec, SpecQuestion, Task, TaskGate, TaskIssue,
+    TaskPullRequest, TaskTransition, VerdictCounts, VerdictEntry, VerdictList, VerdictRecord,
+    MAX_NOTE_BYTES, MOST_PROPOSED, VERDICT_LIST_CAP,
+};
+pub use routines::{
+    Day, FireOutcome, FireTaskOutcome, Routine, RoutineDraft, RoutineFire, RoutineFireTask,
+    Schedule, Window,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
     REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
+pub use store::merge_queue::{Approval, UNKNOWN_RUNTIME};
 pub use store::{
     unticked, Filed, Filing, NewCard, NewCriterion, RemoteRun, RoleUsage, SpeckitImport,
     SpeckitImported, SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, TokenUse, WorkError,

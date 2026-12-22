@@ -30,6 +30,10 @@ pub const MOST_PAGE_TEXT: usize = 64 * 1024;
 /// something other than a place (D3).
 pub const LONGEST_ADDRESS: usize = 2048;
 
+/// The session number a read the person attaches is sent under (spec 034 US3). No drive session
+/// is numbered 0, and the preview answers only a read under it, whoever is driving.
+pub const ATTACHED: u64 = 0;
+
 /// What the app tells the preview. Each is about one session, and `generation` names the
 /// document an action was addressed to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,6 +75,12 @@ pub enum Message {
     Console,
     Network,
     Capture,
+    /// A picture of the page handed back as PNG bytes, with no file written (spec 034 US3).
+    Screenshot,
+    /// The page's text, as its body renders it.
+    Snapshot,
+    /// Which document and address are shown now; nothing is done in the page.
+    Document,
     /// The session ends: the window closes, so script the agent set going ends too (D9).
     Stop,
     /// Who the bar names, in Tervin's words; `None` once nobody is.
@@ -116,6 +126,15 @@ pub enum Reply {
         observer: Observer,
         path: String,
     },
+    /// A picture of the page as the preview drew it, as base64 PNG, held in memory only.
+    Png {
+        observer: Observer,
+        png_base64: String,
+    },
+    /// The address the web view shows, for the person to be shown what they are asked to attach.
+    Shown {
+        address: String,
+    },
 }
 
 /// What the preview tells the app, one a line.
@@ -146,14 +165,14 @@ pub fn read(line: &str) -> Result<Told, Reply> {
     let message = &value["message"];
     let reason = match message["kind"].as_str() {
         // Serde ignores extra fields on unit variants.
-        Some("console" | "network" | "capture" | "stop")
-            if message.as_object().is_some_and(|fields| fields.len() > 1) =>
-        {
+        Some(
+            "console" | "network" | "capture" | "screenshot" | "snapshot" | "document" | "stop",
+        ) if message.as_object().is_some_and(|fields| fields.len() > 1) => {
             "unexpected message field".into()
         }
         Some(
             "navigate" | "click" | "type" | "wait-for-text" | "console" | "network" | "capture"
-            | "stop" | "driving",
+            | "screenshot" | "snapshot" | "document" | "stop" | "driving",
         ) => {
             // Read the original so duplicate fields are still refused.
             if let Ok(told) = serde_json::from_str(line) {
@@ -192,6 +211,30 @@ pub fn check(told: &Told, generation_now: u64) -> Result<(), Reply> {
         _ => {}
     }
     Ok(())
+}
+
+/// Whether `message` may be sent under [`ATTACHED`]: a read, which changes nothing in the page.
+pub fn attachable(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::Console | Message::Snapshot | Message::Screenshot | Message::Document
+    )
+}
+
+/// The page's text, at most [`MOST_PAGE_TEXT`] bytes cut on a character, saying how many were
+/// left out (D5).
+pub fn page_text(mut text: String) -> Reply {
+    let mut kept = text.len().min(MOST_PAGE_TEXT);
+    while !text.is_char_boundary(kept) {
+        kept -= 1;
+    }
+    let left_out = text.len() - kept;
+    text.truncate(kept);
+    Reply::PageText {
+        observer: Observer::Page,
+        untrusted_page_text: text,
+        left_out,
+    }
 }
 
 /// Milliseconds since the epoch, as a deadline is carried.
@@ -348,6 +391,9 @@ mod tests {
             Message::Console,
             Message::Network,
             Message::Capture,
+            Message::Screenshot,
+            Message::Snapshot,
+            Message::Document,
             Message::Stop,
             Message::Driving {
                 by: Some("Claude Code".into()),
@@ -362,6 +408,9 @@ mod tests {
                 | Message::Console
                 | Message::Network
                 | Message::Capture
+                | Message::Screenshot
+                | Message::Snapshot
+                | Message::Document
                 | Message::Stop
                 | Message::Driving { .. } => {}
             }
@@ -391,6 +440,13 @@ mod tests {
                 observer: Observer::Page,
                 path: "/tmp/page.png".into(),
             },
+            Reply::Png {
+                observer: Observer::Page,
+                png_base64: "iVBORw0KGgo=".into(),
+            },
+            Reply::Shown {
+                address: "http://localhost:3000/".into(),
+            },
         ];
         let mut all: Vec<Said> = replies
             .into_iter()
@@ -402,7 +458,9 @@ mod tests {
                     | Reply::Found
                     | Reply::PageText { .. }
                     | Reply::PageRows { .. }
-                    | Reply::Picture { .. } => {}
+                    | Reply::Picture { .. }
+                    | Reply::Png { .. }
+                    | Reply::Shown { .. } => {}
                 }
                 Said::Reply {
                     session: 1,
@@ -570,6 +628,50 @@ mod tests {
             to: "https://example.com/".into(),
         });
         assert_eq!(refusal(check(&navigate, 3).unwrap_err()), sentence);
+    }
+
+    #[test]
+    fn a_read_the_person_attaches_is_sent_outside_any_session_and_only_a_read_may_be() {
+        for message in every_message() {
+            let reads = matches!(
+                message,
+                Message::Console | Message::Snapshot | Message::Screenshot | Message::Document
+            );
+            assert_eq!(attachable(&message), reads, "{message:?}");
+        }
+        let told = read(r#"{"session":0,"seq":3,"message":{"kind":"screenshot"}}"#).unwrap();
+        assert_eq!(
+            (told.session, told.message),
+            (ATTACHED, Message::Screenshot)
+        );
+        for kind in ["snapshot", "document"] {
+            let line = format!(r#"{{"session":0,"message":{{"kind":"{kind}","x":1}}}}"#);
+            assert!(read(&line).is_err(), "{line} was read");
+        }
+    }
+
+    #[test]
+    fn page_text_past_64_kib_is_cut_on_a_character_and_says_how_much_was_left_out() {
+        match page_text(format!("a{}", "é".repeat(MOST_PAGE_TEXT / 2))) {
+            Reply::PageText {
+                observer,
+                untrusted_page_text,
+                left_out,
+            } => {
+                assert_eq!(observer, Observer::Page);
+                assert_eq!(untrusted_page_text.len(), MOST_PAGE_TEXT - 1);
+                assert_eq!(untrusted_page_text.len() + left_out, MOST_PAGE_TEXT + 1);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            page_text("short".into()),
+            Reply::PageText {
+                observer: Observer::Page,
+                untrusted_page_text: "short".into(),
+                left_out: 0,
+            }
+        );
     }
 
     #[test]

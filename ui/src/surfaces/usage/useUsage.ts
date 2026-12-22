@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { railCost, type RailCost } from "../../App";
 import priceList from "../../../../crates/tervin-core/prices.toml?raw";
 import * as api from "../../lib/api";
-import { describeError, STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
+import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { runtimeName } from "../agents/useAgents";
 
@@ -27,10 +27,8 @@ export interface AgentRow {
   runtime: string;
   /** Every `cost.updated` among the Thread's events, money-only and token-only alike. */
   reports: string;
-  /** When the newest of them arrived, by the runtime's own clock; the last loaded at the cap. */
+  /** When the newest of them arrived, by the runtime's own clock. */
   newest: string;
-  /** Said when the Thread's timeline was read back only as far as the loader's cap. */
-  partial: string | null;
   /** The newest report that carried tokens, its fields summed, or the sentence for none. */
   tokens: string;
   /** When that report arrived, or null where no report carried tokens. */
@@ -102,16 +100,13 @@ export function agentRows(threads: ThreadView[]): AgentRow[] {
       if (!tokens && reading?.tokens != null) tokens = { reading, ts: report.ts };
       if (!money && reading?.usd != null) money = { usd: reading.usd, ts: report.ts };
     }
-    const estimated = money || thread.eventsCut ? null : estimate(newest.payload.snapshot);
+    const estimated = money ? null : estimate(newest.payload.snapshot);
     rows.push({
       id: thread.id,
       title: thread.title,
       runtime: runtimeName(thread),
       reports: t("usage.reports", { n: reports.length }),
-      // At the loader's cap the newest stored report may be one that was not read, so the last
-      // one read is not called the newest.
-      newest: t(thread.eventsCut ? "usage.reports.lastLoaded" : "usage.reports.newest", { at: reportedAt(newest.ts) }),
-      partial: thread.eventsCut ? t("usage.partial", { n: STORED_THREAD_EVENTS.toLocaleString() }) : null,
+      newest: t("usage.reports.newest", { at: reportedAt(newest.ts) }),
       tokens: tokens ? tokens.reading.tokens!.toLocaleString() : t("usage.cell.noTokens"),
       tokensAt: tokens ? reportedAt(tokens.ts) : null,
       breakdown: tokens && tokens.reading.breakdown.length > 0 ? tokens.reading.breakdown.join("\n") : null,
@@ -186,7 +181,7 @@ function waitText(ms: number): string {
   return parts.filter(([n]) => n > 0).map(([n, unit]) => `${n}${unit}`).join(" ");
 }
 
-/** One of the board's two figures as drawn, or the host's sentence for why it is missing. */
+/** One of the board's figures as drawn, or the host's sentence for why it is missing. */
 export type BoardFigure = { sentence: string; rows: { label: string; count: string }[]; notes: string[] } | { failed: string };
 
 /**
@@ -196,7 +191,7 @@ export type BoardFigure = { sentence: string; rows: { label: string; count: stri
  * so no share of zero is drawn. Every exclusion the host counted is a sentence, so a count
  * never looks like the whole of what is stored.
  */
-export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure } {
+export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure; cycles: BoardFigure; routines: BoardFigure } {
   const said = (n: number, key: Parameters<typeof t>[0]) => (n > 0 ? [t(key, { n })] : []);
   const verdicts = (counts: api.VerdictCounts): BoardFigure => {
     const n = counts.approve + counts.send_back + counts.reject;
@@ -224,9 +219,34 @@ export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigur
       ...said(w.unscoped, "usage.waits.unscoped"),
     ],
   });
+  const cycles = (c: api.CycleTimes): BoardFigure => ({
+    sentence:
+      c.median_ms !== null ? t("usage.cycles.median", { time: waitText(c.median_ms), n: c.done })
+        : c.unstarted > 0 ? t("usage.cycles.noMedian", { n: c.unstarted })
+          : t("usage.cycles.none"),
+    rows: [],
+    notes: [
+      ...said(c.unstarted, "usage.cycles.unstarted"),
+      ...said(c.unreadable, "usage.cycles.unreadable"),
+      ...said(c.unscoped, "usage.cycles.unscoped"),
+    ],
+  });
+  const routines = (all: api.RoutineOutcomes[]): BoardFigure => ({
+    sentence: all.length === 0 ? t("usage.routines.none") : t("usage.routines.some", { n: all.length }),
+    rows: all.map(({ name, fired, missed, launched, held, failed, refused, not_started }) => ({
+      label: name,
+      count: t("usage.routines.count", { fired, missed, launched, held, failed, refused, notStarted: not_started }),
+    })),
+    notes: [
+      ...said(all.reduce((n, one) => n + one.unfinished, 0), "usage.routines.unfinished"),
+      ...said(all.reduce((n, one) => n + one.unread, 0), "usage.routines.unread"),
+    ],
+  });
   return {
     verdicts: "ok" in series.verdicts ? verdicts(series.verdicts.ok) : { failed: series.verdicts.failed },
     waits: "ok" in series.gate_waits ? waits(series.gate_waits.ok) : { failed: series.gate_waits.failed },
+    cycles: "ok" in series.cycle_times ? cycles(series.cycle_times.ok) : { failed: series.cycle_times.failed },
+    routines: "ok" in series.routine_outcomes ? routines(series.routine_outcomes.ok) : { failed: series.routine_outcomes.failed },
   };
 }
 

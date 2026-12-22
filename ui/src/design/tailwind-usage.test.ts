@@ -4,8 +4,7 @@
  * Spec 048 keeps the rules the old design system had tests for (no glass, glow only on
  * something running, no text under 12px, no bar with an invented end) and adds one: the
  * attention colour is for "waiting on you" and nothing else. The old system's tests retired
- * with it in phase 8; these read the redrawn folders, and `nothing_of_the_old_system_remains`
- * reads every file, so no rule has a phase without a test.
+ * with it in phase 8, and these read every source file under `ui/src`.
  *
  * Source scans, all of them: a class string is text, and what a class does is decided by
  * Tailwind at build time, so the claim is "nothing here asks for it" and not "nothing is
@@ -24,6 +23,16 @@ const SRC = join(new URL("./", import.meta.url).pathname, "..");
 /** The one file allowed to write a colour, and so exempt from the colour scan. */
 const THEME_FILE = "design/theme.css";
 
+/** Files whose colours are data and not the interface's paint. */
+const COLOUR_DATA = new Set([
+  // The terminal palettes a person picks from, and xterm's 256-colour table.
+  "design/themes.ts",
+  "terminal/wellc.ts",
+  // A contact sheet and a measurement page. Neither is in the app's build.
+  "design/themesheet.testkit.ts",
+  "terminal/spike049-harness.ts",
+]);
+
 /**
  * Who may read the attention colour: the waiting slot, the approval card, the glyph that
  * draws a waiting state, the pane header's badge and the tab's waiting glyph.
@@ -37,11 +46,10 @@ const MAY_READ_ATTENTION = new Set([
   "design/tervin/StateGlyph.tsx",
   // The pane header's "Waiting for approval" badge, and the tab's pause glyph (phase 3).
   "design/tervin/PaneHeader.tsx",
+  // And the dashed ring on a pane that wants you.
   "design/tervin/terminal.css",
   // The Agents surface's waiting cards and the glyph on their group's heading (phase 4).
   "design/tervin/Agents.tsx",
-  // The dashed ring on a pane that wants you, the class `PaneTree` writes (phase 8).
-  "design/tervin/app.css",
 ]);
 
 interface Source {
@@ -66,7 +74,6 @@ const read = (path: string): Source => ({
 });
 
 const EVERYTHING = walk(SRC).map(read);
-const REDRAWN = EVERYTHING.filter((file) => isRedrawn(file.name));
 
 /** Every match of `pattern` in a file, as "file: match". */
 function hits(file: Source, pattern: RegExp): string[] {
@@ -78,10 +85,8 @@ function hits(file: Source, pattern: RegExp): string[] {
  * sheets `app.css` imports, xterm.js's own sheet included.
  *
  * A Tailwind utility outranks the `app` layer, and a utility is emitted for the whole
- * page, not for the component that wrote it. So `truncate` in a redrawn component also
- * lands on every old element with `class="truncate"`, and `shadow` or `invisible` would
- * land on xterm's scrollbar, which uses both words as class names. That happened in the
- * spike, before Tailwind's scan was confined to the redrawn folders.
+ * page, not for the component that wrote it. So `shadow` or `invisible` would land on
+ * xterm's scrollbar, which uses both words as class names. That happened in the spike.
  */
 const OLD_SHEETS = [...readFileSync(join(SRC, "design", "app.css"), "utf8").matchAll(
   /@import\s+"([^"]+)"\s+layer\(app\)/g,
@@ -163,7 +168,7 @@ const PAINTS = "bg|text|border|ring|outline|fill|stroke|shadow|decoration|divide
 const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }> = {
   no_colour_is_written_outside_the_theme_file: {
     scan: (file) =>
-      file.name === THEME_FILE
+      file.name === THEME_FILE || COLOUR_DATA.has(file.name)
         ? []
         : [
             // A literal, in a stylesheet, a style object or an arbitrary class (`bg-[#fff]`).
@@ -176,14 +181,8 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
   },
 
   no_class_sets_text_below_twelve_pixels: {
-    // `tervin/app.css` carries the old sheets' `kbd`, `.label`, `.meta`, `.btn-xs` and
-    // `.well-mark` at the sizes they drew (10.5 and 11.5px) for the files that still write
-    // those names. `type-floor.test.ts` holds the 12px floor over every file, those five
-    // included, and names each site kept below it.
     scan: (file) =>
-      file.name === "design/tervin/app.css"
-        ? []
-        : [
+      [
         ...file.text.matchAll(/\btext-\[([\d.]+)(px|rem|em)\]|font-?[sS]ize["']?\s*:\s*["']?([\d.]+)(px|rem|em)?/g),
       ]
         .filter(([, a, unitA, b, unitB]) => {
@@ -235,17 +234,16 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
     },
   },
 
-  nothing_redrawn_reads_the_old_system: {
-    // A redrawn file asks for no class the page's own sheets define (`tervin/app.css` and
-    // xterm's), because a utility of the same name would restyle every element that still
-    // wears it. The old tokens and the Glow imports are `nothing_of_the_old_system_remains`'s,
+  no_component_asks_for_a_class_the_pages_own_sheets_define: {
+    // The page's own sheets are `tervin/app.css`, which defines none, and xterm's, whose
+    // elements a utility of the same name would restyle. The old tokens and the Glow imports are `nothing_of_the_old_system_remains`'s,
     // over every file.
     scan: (file) =>
       classLiterals(file.text)
         .flatMap((literal) => literal.split(/\s+/))
         .filter((name) => OLD_CLASS_NAMES.has(name))
         .map((name) => `${file.name}: class ${name}`),
-    breaks: { name: "components/X.tsx", text: `<i className={cn("meta", ok && "flex")} />` },
+    breaks: { name: "components/X.tsx", text: `<i className={cn("invisible", ok && "flex")} />` },
   },
 
   nothing_draws_a_progress_bar: {
@@ -254,13 +252,10 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
   },
 };
 
-describe("what the redrawn interface is allowed to ask Tailwind for", () => {
+describe("what the interface is allowed to ask Tailwind for", () => {
   for (const [name, rule] of Object.entries(RULES)) {
     it(name, () => {
-      // The attention colour is forbidden to every file but the ones named; the other rules
-      // are the redrawn files', because a file not yet redrawn still writes the old shapes.
-      const corpus = name.startsWith("the_attention_colour") ? EVERYTHING : REDRAWN;
-      expect(corpus.flatMap(rule.scan)).toEqual([]);
+      expect(EVERYTHING.flatMap(rule.scan)).toEqual([]);
     });
   }
 
@@ -272,8 +267,7 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
   });
 
   it("nothing_of_the_old_system_remains", () => {
-    // Phase 8's done condition (T114), over every source file in `ui/src` and not only the
-    // redrawn ones: no old token read or written, no Glow import, no blur and no gradient
+    // Phase 8's done condition (T114), over every source file in `ui/src`: no old token read or written, no Glow import, no blur and no gradient
     // but the logo's, and neither of the two sheets on disk. Comments are prose and are
     // stripped by `read`; several still tell the history these names belong to.
     const ALL = walkAll(SRC);
@@ -307,8 +301,6 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
   });
 
   it("tailwind_reads_the_redrawn_folders_and_no_other", () => {
-    // Pointed at all of `ui/src`, Tailwind emits a utility for any word in any file that
-    // is one, the old sources included, and each outranks the old sheets on old elements.
     const entry = readFileSync(join(SRC, "design", "tailwind.css"), "utf8");
     expect(entry).toMatch(/^@import "tailwindcss\/utilities\.css" layer\(utilities\) source\(none\);$/m);
     // By line, and not after stripping comments: `/**/` inside a glob is not one.
@@ -317,6 +309,11 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
       join("design", glob!.includes("/**") ? glob!.slice(0, glob!.indexOf("/**")) : glob!),
     );
     expect(read.sort()).toEqual([...REDRAWN_FOLDERS, ...REDRAWN_FILES].sort());
+    // A component left out is drawn without any class only it uses, and nothing says so: six
+    // were, while the list was of files.
+    const unread = EVERYTHING.map((file) => file.name).filter((name) => name.endsWith(".tsx") && !isRedrawn(name));
+    // The tests' own mount, which draws nothing.
+    expect(unread).toEqual(["app.harness.tsx"]);
   });
 
   it("no_utility_the_build_emits_is_a_class_the_old_interface_already_uses", async () => {
@@ -352,15 +349,14 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
 
       expect(emitted.size, "the utilities layer parsed to nothing").toBeGreaterThan(100);
       expect(emitted.has("inline-flex")).toBe(true);
-      // xterm's sheet and `tervin/app.css` define about eighty since phase 8 retired the rest.
-      expect(OLD_CLASS_NAMES.size, "the page's sheets parsed to no class names").toBeGreaterThan(50);
-      expect(OLD_CLASS_NAMES.has("truncate") && OLD_CLASS_NAMES.has("invisible")).toBe(true);
+      // xterm's sheet alone since spec 048's T102: about forty.
+      expect(OLD_CLASS_NAMES.size, "the page's sheets parsed to no class names").toBeGreaterThan(20);
+      expect(OLD_CLASS_NAMES.has("shadow") && OLD_CLASS_NAMES.has("invisible")).toBe(true);
 
       expect(
         [...emitted].filter((name) => OLD_CLASS_NAMES.has(name)).sort(),
-        `A redrawn component uses a Tailwind class whose name the old sheets, or xterm's, ` +
-          `already use. The utility outranks them and restyles every old element with ` +
-          `that class. Write it another way until the old class is gone.`,
+        `A component uses a Tailwind class whose name xterm's sheet already uses. The ` +
+          `utility outranks it and restyles xterm's element. Write it another way.`,
       ).toEqual([]);
 
       // Keyframes are one namespace for the whole page, layers or not: a second
@@ -373,17 +369,9 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
   }, 120_000);
 
   it("reads_the_files_it_names_so_an_empty_walk_cannot_pass", () => {
-    for (const file of REDRAWN_FILES) {
-      expect(REDRAWN.some((source) => source.name === file), `${file} is not a source file`).toBe(true);
-    }
-  });
-
-  it("reads_the_folders_it_names_so_an_empty_walk_cannot_pass", () => {
-    for (const folder of REDRAWN_FOLDERS) {
-      expect(
-        REDRAWN.some((file) => file.name.startsWith(`${folder}/`)),
-        `${folder} holds no source file, so every rule above passed over nothing in it`,
-      ).toBe(true);
+    const names = new Set(EVERYTHING.map((file) => file.name));
+    for (const file of [...MAY_READ_ATTENTION, ...COLOUR_DATA, ...LOGO, "App.tsx", "components/TerminalPane.tsx"]) {
+      expect(names.has(file), `${file} is not a source file`).toBe(true);
     }
   });
 });

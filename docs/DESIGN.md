@@ -102,9 +102,9 @@ somebody chose. `--inspector-w` is the context inspector's width, and the Layout
 makes `bg-terminal` or `text-attention-text` a class. The pack's own mappings are there unchanged,
 and `theme.test.ts` checks each one.
 
-**No redrawn file writes a colour.** `no_colour_is_written_outside_the_theme_file` in
+**No component writes a colour.** `no_colour_is_written_outside_the_theme_file` in
 `design/tailwind-usage.test.ts` fails on a hex value, an `rgb()` or `hsl()` call, or a Tailwind
-palette class (`bg-blue-500`) in any redrawn file. Two places hold colours that are data rather
+palette class (`bg-blue-500`) anywhere in `ui/src`. Two places hold colours that are data rather
 than design, and the test reads neither: `design/themes.ts`, which holds the terminal palettes
 below, the two terminal surfaces a palette is measured on and the search-match colours, and
 `terminal/wellc.ts`, xterm's 256-colour table, which is what a command card's output colours
@@ -124,6 +124,11 @@ ApprovalLight screens. The foot of `theme.css` says the same.
 hairlines, and `--terminal-card` the ground of a strip drawn inside a pane. Everything else in the
 window is furniture around it. A pane, the command cards, the pane header and the diff view sit on
 these tokens and not on the chrome's.
+
+**A finished command's card draws less than the grid did, and this is the list.** It has no OSC 8
+target whose address is not in the text, no image, no blink and no underline colour or style, and
+a wide glyph takes the font's width rather than two cells (spec 049). A line's colours, weight,
+slant, underline, strike and inverse are all there.
 
 **In the dark theme `--terminal` is the darkest colour the theme writes.** It is `#05070c`, under
 the sidebar's `#0a0e17` and the page's `#0d111c`.
@@ -162,7 +167,6 @@ no other:
 - `design/tervin/PaneHeader.tsx`, the pane header's "Waiting for approval" badge.
 - `design/tervin/terminal.css`, the tab's pause glyph.
 - `design/tervin/Agents.tsx`, the Agents surface's waiting cards and their group's heading.
-- `design/tervin/app.css`, the dashed ring on a pane that wants you.
 
 **The colour is never the statement.** Every reader puts a glyph and a word beside it: a pause glyph
 and "Waiting for approval", a question glyph and "Waiting for an answer". `--attention-text` is the
@@ -185,8 +189,8 @@ command runs.
 
 **No glass, and no gradient but the logo's.** No file blurs a backdrop, and the one gradient in
 `ui/src` is the mark's fill in `components/Mark.tsx`.
-`nothing_blurs_a_backdrop_and_nothing_draws_a_gradient_but_the_logo` holds the redrawn files, and
-`nothing_of_the_old_system_remains` holds every file.
+`nothing_blurs_a_backdrop_and_nothing_draws_a_gradient_but_the_logo` and
+`nothing_of_the_old_system_remains` hold every file.
 
 ## Terminal palettes, including the ones Tervin did not write
 
@@ -231,18 +235,14 @@ not made it. `design-doc.test.ts` computes both ratios from `theme.css` and fail
 
 The interface is set in **Inter** at 14px with a line height of 1.45. Both the page's `body` rule in
 `ui/src/design/tervin/app.css` and the `.tv` reset in `ui/src/design/tailwind.css` set that size,
-and Tailwind's `--font-sans` names Inter first. A redrawn component writes its sizes as Tailwind
+and Tailwind's `--font-sans` names Inter first. A component writes its sizes as Tailwind
 classes: `text-sm` is 14px and `text-xs` is 12px.
 
-No text is drawn below 12px, except the sites named in `type-floor.test.ts`. The 12px floor is
-the brief's. Phase 8 deleted the old system without moving a pixel, so a few sizes it drew at
-10.5px and 11.5px are still on screen, and `ui/src/design/type-floor.test.ts` lists each by where it
-is written. In `tervin/app.css` they are `kbd` and `.label` at 10.5px, and `.meta`, `.btn-xs` and
-`.well-mark` at 11.5px. Inline, `App.tsx` writes both sizes for the tab strip, the pane header's
-readouts and the tab marker, and `components/TerminalPane.tsx` writes 11.5px for two bars on the
-pane's edge. The list may only shrink: a new site under 12px fails, and so does an entry that no
-longer matches anything. `no_class_sets_text_below_twelve_pixels` in `tailwind-usage.test.ts` holds
-the same floor over every redrawn class.
+No text in the chrome is drawn below 12px, which is the brief's floor.
+`ui/src/design/type-floor.test.ts` reads every size written in a stylesheet, a style object or a
+class and fails on one under it; the list of exceptions it carried for the old system's 10.5px and
+11.5px is empty since spec 048's T102. `no_class_sets_text_below_twelve_pixels` in
+`tailwind-usage.test.ts` holds the same floor over every class.
 
 The terminal is set in **JetBrains Mono** at 13px with a line height of 1.4. Those are the defaults
 in `DEFAULT_APPEARANCE` in `store.ts`, and Settings changes them. `theme.css` declares
@@ -262,9 +262,9 @@ face the terminal is in. It is that face's only reader.
 that length scaled, as `shadcn init` writes it: `--radius-sm` 6px, `--radius-md` 8px, `--radius-lg`
 10px, `--radius-xl` 14px, `--radius-2xl` 18px, `--radius-3xl` 22px, `--radius-4xl` 26px.
 `the_radius_is_one_value` in `theme.test.ts` fails on a second length, or on a rung that writes a
-length of its own. A few class names in `tervin/app.css` keep the corners the old system drew (8px
-on `.btn` and on inputs, 16px on `.overlay-surface`, 6px on the focus ring), because changing them
-moves what is on screen.
+length of its own. Three corners are still the old system's, because changing them moves what is on
+screen: 8px on a bare input and 6px on the focus ring, in `tervin/app.css`, and 16px on
+`.overlay-surface`, in `tervin/terminal.css`.
 
 **The control heights are shadcn's.** A `Button` is 24px at `xs`, 28px at `sm`, 32px by default and
 36px at `lg`, and the icon sizes are the same squares. Tervin adds no height scale of its own. The
@@ -306,7 +306,7 @@ over every stylesheet and every class. This table is all of the motion the inter
 
 | Interaction | Duration | Where | Notes |
 |---|---|---|---|
-| Hover on an old-style button or the column handle | 120ms | `tervin/app.css` | colour only |
+| Hover on the column handle | 120ms | `.handle-col` | colour only |
 | An overlay's scrim | 120ms | `.overlay-scrim` | the wash fades in; the card does not |
 | A dialog, menu or popup opening and closing | 100ms, 150ms or 200ms | `components/ui`, `tw-animate-css` | fade and zoom |
 | A toast arriving and leaving | 200ms | `design/tervin/Toast.tsx` | fades and slides in, and fades out |
@@ -418,8 +418,8 @@ agent's own prompt. A request Tervin cannot stop, or whose hold has run out, is 
 
 **Focus is `outline: 2px solid` the ring at `outline-offset: 2px`, and it is not suppressed.** That
 is the page's `:focus-visible` rule in `tervin/app.css`, in `--ring`. The stock components draw
-their own: a 3px ring in `--ring` at half strength, which is shadcn's. Two exemptions are written in
-`tervin/app.css`: xterm's text area, because the terminal draws its own cursor; and
+their own: a 3px ring in `--ring` at half strength, which is shadcn's. Two exemptions are written
+beside it: xterm's text area (`tervin/terminal.css`), because the terminal draws its own cursor; and
 `[tabindex="-1"]`, a target focused by script and in no tab order. In a split, the focused pane
 carries a 1.5px outline in `--primary` on its own edge, and the pane header says "focused" to a
 screen reader, so the state is not colour alone.

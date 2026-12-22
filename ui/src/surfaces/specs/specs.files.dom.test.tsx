@@ -70,7 +70,7 @@ function detail(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
       { text: "Unclassified lines are kept", met: false, test_name: null },
     ],
     questions: [
-      { id: "specq_1", text: "Should Runs share the Ledger's own command?", resolution: null, resolved_at: null },
+      { id: "specq_1", text: "Should Runs share the Ledger's own command?", resolution: null, resolved_at: null, source: "tervin-spec", decision: null },
     ],
     constraints: "",
     decisions: "",
@@ -151,6 +151,15 @@ afterEach(() => {
   cleanup();
 });
 
+const DECIDED: api.DecisionView = {
+  answer: "No, section 6 keeps them apart.",
+  chosen_option: null,
+  decided_at: "2026-12-18T10:42:00Z",
+  foreign_id: null,
+  unblocks: [],
+  written_to_file: false,
+};
+
 const FEATURE = summary({
   id: "speckit:002-payments",
   slug: "002-payments",
@@ -171,14 +180,14 @@ describe("a spec-kit feature in the list", () => {
     expect(row.textContent).not.toContain("no tasks yet");
   });
 
-  it("can_be_read_and_offers_nothing_that_would_write_it", async () => {
+  it("can_be_read_and_offers_no_editor_no_approval_and_no_save_with_nothing_to_save", async () => {
     vi.spyOn(api, "specRead").mockResolvedValue(
       detail({
         summary: FEATURE,
         text: "# Feature Specification: Payments",
         questions: [
-          { id: "marker-0", text: "How often?", resolution: null, resolved_at: null },
-          { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null },
+          { id: "marker-0", text: "How often?", resolution: null, resolved_at: null, source: "speckit-marker", decision: null },
+          { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null, source: "speckit-marker", decision: null },
         ],
         findings: [{ kind: "template", message: "Template not filled in.", blocks_approval: false }],
       }),
@@ -191,11 +200,102 @@ describe("a spec-kit feature in the list", () => {
     expect(panel.textContent).toContain("Template not filled in.");
     expect(panel.textContent).toContain("Resolved: Either.");
     expect(panel.querySelector("pre")!.textContent).toBe("# Feature Specification: Payments");
-    expect(panel.querySelectorAll("textarea, input")).toHaveLength(0);
+    // The one field answers the one open question.
+    expect(panel.querySelectorAll("textarea")).toHaveLength(0);
+    expect([...panel.querySelectorAll("input")].map((i) => i.getAttribute("aria-label"))).toEqual([
+      "Resolution for: How often?",
+    ]);
     expect(container.querySelector('[data-testid="spec-approve"]')).toBeNull();
     expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Resolve",
       "Check the file again",
     ]);
+  });
+
+  const marker = (over: Partial<api.SpecQuestion> = {}): api.SpecQuestion => ({
+    id: "002-payments#0123456789ab", text: "How often?", resolution: null, resolved_at: null,
+    source: "speckit-marker", decision: null, ...over,
+  });
+  const answered = marker({ decision: { ...DECIDED, answer: "Twice" } });
+  const shown = { ...FEATURE, hash: "h-shown" };
+  const open = async (container: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    return container.querySelector('[data-testid="feature-detail"]')!;
+  };
+
+  it("says_an_answer_is_held_here_and_its_question_is_open_until_save", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ summary: shown, questions: [marker()] }));
+    const resolve = vi.spyOn(api, "questionResolve").mockResolvedValue({
+      decision: answered.decision!, reread_problem: null,
+      spec: detail({ summary: shown, questions: [answered] }),
+    });
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const { container } = await mount([shown]);
+    const panel = await open(container);
+    expect(panel.querySelector('[data-testid="feature-save-answers"]')).toBeNull();
+    fireEvent.change(panel.querySelector("input")!, { target: { value: "Twice" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    });
+    expect(resolve).toHaveBeenCalledWith({
+      source: "speckit-marker", questionRef: "002-payments#0123456789ab", expectedProject: "/proj", shownSha256: "h-shown", answer: "Twice",
+    });
+    expect(notices).toEqual(["Answered here, and open until Save writes it into spec.md. 1 still open."]);
+    expect(panel.textContent).toContain("Twice. Still open; Save writes it into spec.md's Clarifications.");
+    expect(panel.textContent).not.toMatch(/Resolved:|Decided here/);
+    expect(panel.querySelector("input")).toBeNull();
+    expect(panel.querySelector('[data-testid="feature-save-answers"]')!.textContent).toBe("Save 1 answer to spec.md");
+  });
+
+  it("saves_naming_the_file_it_showed_and_a_refused_save_stays_open_with_the_reason_beside_it", async () => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({ summary: shown, questions: [answered, marker({ id: "002-payments#b", text: "Which card?" })] }),
+    );
+    const save = vi.spyOn(api, "clarificationsWrite");
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const { container } = await mount([shown]);
+    const panel = await open(container);
+    const press = () => act(async () => {
+      fireEvent.click(panel.querySelector('[data-testid="feature-save-answers"]')!);
+    });
+
+    let refuse!: (e: Error) => void;
+    save.mockReset().mockReturnValueOnce(new Promise((_, no) => { refuse = no; })).mockResolvedValue(1);
+    await press();
+    // Nothing else is written while a Save is out.
+    fireEvent.change(panel.querySelector("input")!, { target: { value: "Visa" } });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving" }).disabled).toBe(true);
+    await act(async () => refuse(new Error("spec.md changed since it was shown")));
+    expect(save).toHaveBeenCalledWith("/proj", "speckit:002-payments", "h-shown");
+    expect(panel.querySelector('[data-testid="feature-save-refusal"]')!.textContent).toContain(
+      "spec.md changed since it was shown",
+    );
+    expect(panel.textContent).toContain("Still open;");
+    expect(notices.join()).not.toContain("Saved");
+
+    read.mockResolvedValue(detail({
+      summary: { ...shown, open_questions: 0 },
+      questions: [marker({ resolution: "Twice", decision: { ...answered.decision!, written_to_file: true } })],
+    }));
+    await press();
+    expect(notices.at(-1)).toBe("Saved 1 answer into spec.md.");
+    expect(panel.querySelector('[data-testid="feature-save-refusal"]')).toBeNull();
+    expect(panel.querySelector('[data-testid="feature-save-answers"]')).toBeNull();
+    expect(panel.textContent).toMatch(/Decided here at \d\d:\d\d: Twice/);
+  });
+
+  it("draws_the_files_own_answer_where_it_is_not_the_one_given_here", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({ summary: shown, questions: [marker({ resolution: "Never", decision: answered.decision })] }),
+    );
+    const { container } = await mount([shown]);
+    const panel = await open(container);
+    expect(panel.textContent).toContain("Resolved: Never");
+    expect(panel.textContent).not.toContain("Twice");
   });
 
   it("draws_its_fr_lines_in_the_traceability_panel_and_no_panel_without_one", async () => {
@@ -492,7 +592,9 @@ describe("the spec files a project holds", () => {
   it("says_a_resolution_goes_to_the_board_rather_than_into_the_committed_file", async () => {
     // The other half of section 8.2's rule, and the one a reader would otherwise assume
     // wrongly: answering a question here does not edit the markdown anybody else pulls.
-    const resolve = vi.spyOn(api, "specResolveQuestion").mockResolvedValue(detail());
+    const resolve = vi
+      .spyOn(api, "questionResolve")
+      .mockResolvedValue({ decision: DECIDED, spec: detail(), reread_problem: null });
     vi.spyOn(api, "specRead").mockResolvedValue(detail());
     const { container } = await mount([summary()]);
     await act(async () => {
@@ -517,7 +619,12 @@ describe("the spec files a project holds", () => {
     await act(async () => {
       fireEvent.click(live);
     });
-    expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "digest-on-disk", "No, section 6 keeps them apart.");
+    expect(resolve).toHaveBeenCalledWith({
+      source: "tervin-spec",
+      questionRef: "specq_1",
+      shownSha256: "digest-on-disk",
+      answer: "No, section 6 keeps them apart.",
+    });
   });
 
   /** Open the Spec holding `questions`, and answer how to read it again holding others. */
@@ -544,6 +651,8 @@ describe("the spec files a project holds", () => {
     text,
     resolution: null,
     resolved_at: null,
+    source: "tervin-spec",
+    decision: null,
   });
 
   it("offers_no_answer_to_a_question_the_file_holds_twice_until_one_is_reworded", async () => {
@@ -557,6 +666,20 @@ describe("the spec files a project holds", () => {
 
     await readAgain([asked("specq_1", "Q?"), asked("specq_2", "R?")]);
     for (const row of rows()) expect(row.querySelector("input, button")).not.toBeNull();
+  });
+
+  it("draws_a_question_decided_here_as_a_persons_decision_and_offers_no_second_answer", async () => {
+    // Spec 032: a decided question is never answered twice from its row.
+    const decided: api.SpecQuestion = {
+      ...asked("specq_1", "Q?"),
+      resolution: "Redis",
+      resolved_at: "2026-12-18T10:42:00Z",
+      decision: { ...DECIDED, answer: "Redis", decided_at: "2026-12-18T10:42:00Z" },
+    };
+    const { rows } = await opened([decided]);
+    const row = rows()[0]!;
+    expect(row.textContent).toMatch(/Decided here at \d\d:\d\d: Redis/);
+    expect(row.querySelector("input, button")).toBeNull();
   });
 
   it("draws_one_row_for_each_question_and_keeps_a_draft_with_the_question_it_answers", async () => {

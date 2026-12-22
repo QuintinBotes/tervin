@@ -252,6 +252,23 @@ describe("moving between commands in a pane that records them", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^cargo build/);
   });
 
+  it("command_up_moves_focus_from_the_grid_to_the_newest_card_and_escape_returns", async () => {
+    backend();
+    const { container } = await mountApp();
+    await paneReady();
+    await run("cargo build");
+    await run("cargo test");
+    pressKey(paneInput(container), "ArrowUp", { meta: true });
+    await settle();
+    pressKey(paneInput(container), "ArrowUp", { meta: true });
+    await settle();
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^cargo build/);
+
+    pressKey(document.activeElement!, "Escape");
+    await settle();
+    expect(document.activeElement).toBe(paneInput(container));
+  });
+
   it("walks_back_one_command_at_a_time_instead_of_stalling_on_the_one_it_reached", async () => {
     backend();
     const { container } = await mountApp();

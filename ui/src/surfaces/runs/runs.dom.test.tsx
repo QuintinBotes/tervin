@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import type { LedgerVerification, RunFilter, SealedRun, Trace, TraceBlock, TervinEvent } from "../../lib/api";
+import type { LedgerVerification, RunFilter, SealedRun, ThreadCheckpoints, Trace, TraceBlock, TervinEvent } from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import * as pasteboard from "../../lib/pasteboard";
 import { RunsSurface } from "./RunsSurface";
@@ -54,6 +54,7 @@ function deferred<T>() {
 let traces: Record<string, Trace | Promise<Trace>>;
 let listing: (filter: RunFilter) => SealedRun[] | Promise<SealedRun[]>;
 let markdown: string | Promise<string>;
+let checkpoints: ThreadCheckpoints;
 const STATEMENT = '{"_type":"https://in-toto.io/Statement/v1"}';
 let verification: LedgerVerification | Promise<LedgerVerification>;
 let calls: { command: string; args: Record<string, unknown> }[];
@@ -62,6 +63,8 @@ let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
 beforeEach(() => {
   traces = { alpha: trace("alpha", 2), beta: trace("beta", 1) };
   listing = () => [run("alpha", 2), run("beta", 1)];
+  checkpoints = { root: null, rows: [] };
+  useWorkspace.setState({ blockCheckpoints: {} });
   markdown = "# alpha trace\ncommand alpha";
   verification = { result: "intact", checked: 2 };
   calls = [];
@@ -78,6 +81,7 @@ beforeEach(() => {
       if (command === "run_trace") return Promise.resolve(traces[String(args.id)]);
       if (command === "run_trace_markdown") return Promise.resolve(markdown);
       if (command === "run_trace_statement") return Promise.resolve(STATEMENT);
+      if (command === "checkpoint_blocks") return Promise.resolve(checkpoints);
       if (command === "ledger_verify") return Promise.resolve(verification);
       throw new Error(`unstubbed command ${command}`);
     },
@@ -458,6 +462,70 @@ describe("Runs and the observed trace", () => {
     await view.findByText("No runs match this page");
     expect(view.getByText(line)).toBeTruthy();
     expect(view.queryByText(/database unavailable/)).toBeNull();
+  });
+});
+
+/** The Checkpoints panel (spec 017 US2) under a Run whose Thread is named. */
+describe("Checkpoints", () => {
+  const row = (id: string, extra: Partial<ThreadCheckpoints["rows"][number]>) => ({
+    block_id: id, command: `make ${id}`, started_at: "2026-09-18T09:00:00Z", duration_ms: 1000,
+    tests: null, sha: id.repeat(40).slice(0, 40), clean: false, unchanged: false, changed: null, ...extra,
+  });
+
+  it("draws_one_row_per_checkpoint_and_says_only_what_each_ones_facts_say", async () => {
+    checkpoints = {
+      root: "/wt/thr",
+      rows: [
+        row("a", { clean: true, unchanged: true, tests: { runner: "cargo", passed: 74, failed: 1, skipped: 0 } }),
+        row("b", { changed: "2 files changed, 3 insertions(+), 1 deletion(-)" }),
+        row("c", { unchanged: true }),
+        row("d", { duration_ms: null }),
+      ],
+    };
+    const view = await show();
+    await select(view);
+    const rows = await view.findAllByTestId("run-checkpoint");
+    const at = new Date("2026-09-18T09:00:01Z").toLocaleTimeString();
+    expect(rows.map((r) => r.textContent)).toEqual([
+      `cp_aaaaaaaafter make a${at}74 passed, 1 failed. The same files as the commit checked out.`,
+      `cp_bbbbbbbafter make b${at}2 files changed, 3 insertions, 1 deletion since the checkpoint before.`,
+      `cp_cccccccafter make c${at}Unchanged since the checkpoint before.`,
+      `cp_dddddddafter make d`,
+    ]);
+    fireEvent.click(within(view.getByTestId("run-checkpoints")).getByRole("button", { name: "Open in Review" }));
+    expect(useWorkspace.getState()).toMatchObject({ surface: "review", reviewView: "checkpoints", reviewAt: { root: "/wt/thr", path: null } });
+  });
+
+  it("a_checkpoint_that_could_not_be_taken_is_a_row_with_no_tag_and_a_new_one_is_read", async () => {
+    checkpoints = { root: "/wt/thr", rows: [] };
+    const view = await show();
+    await select(view);
+    const panel = view.getByTestId("run-checkpoints");
+    await within(panel).findByText("No checkpoints yet. One is taken after each command that finishes in this Thread's copy of the repo.");
+    const heard = { command: "make b", thread_id: "thread-alpha", ran_by: "thread-alpha", root: "/wt/thr" };
+    checkpoints = { root: "/wt/thr", rows: [row("a", {})] };
+    act(() => {
+      useWorkspace.getState().noteCheckpoint({ ...heard, block_id: "b", sha: null, refusal: "No checkpoint was taken after this command: no room." });
+      useWorkspace.getState().noteCheckpoint({ ...heard, block_id: "x", ran_by: null, sha: null, refusal: "not this one" });
+    });
+    await within(panel).findByText("cp_aaaaaaa");
+    const rows = within(panel).getAllByTestId("run-checkpoint");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.textContent).toBe("after make bNo checkpoint was taken after this command: no room.");
+    // As many as before, one of them new: what a full window's list looks like.
+    checkpoints = { root: "/wt/thr", rows: [row("a", {}), row("c", {})] };
+    act(() => useWorkspace.setState({
+      blockCheckpoints: { c: { ...heard, block_id: "c", sha: "c".repeat(40), refusal: null } },
+    }));
+    await within(panel).findByText("cp_ccccccc");
+  });
+
+  it("a_thread_with_no_copy_of_its_own_says_so_and_offers_no_way_to_restore", async () => {
+    const view = await show();
+    await select(view);
+    const panel = view.getByTestId("run-checkpoints");
+    await within(panel).findByText(/They are taken only for an agent with a copy of the repo of its own/);
+    expect(within(panel).queryByRole("button")).toBeNull();
   });
 });
 

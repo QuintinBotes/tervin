@@ -221,6 +221,7 @@ export function PartnerSheet({ taskId, mode, base = null, returnFocusTo, onClose
                 <dt>{t("partner.sendsTo")}</dt><dd>{sheet.sends_to}</dd>
                 <dt>{t("partner.sends")}</dt><dd>{sheet.sends.map((line) => <span key={line} className="block">{line}</span>)}</dd>
                 <dt>{t("partner.allowedBy")}</dt><dd data-testid="partner-allowed-by" className="font-mono">{sheet.allowed_by.line}</dd>
+                <dt /><dd data-testid="partner-allowed-from">{sheet.partners_from}</dd>
                 <dt>{t("partner.requested")}</dt><dd>{sheet.requested.map((line) => <span key={line} className="block">{line}</span>)}</dd>
                 <dt /><dd>{sheet.ledger}</dd>
               </dl>

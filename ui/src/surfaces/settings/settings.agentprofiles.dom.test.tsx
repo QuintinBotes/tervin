@@ -179,3 +179,31 @@ describe("two agent profiles saved under one id", () => {
     expect(radios(view.container).filter((r) => r.checked)).toHaveLength(1);
   });
 });
+
+describe("circuit-breaker's own row (spec 022 FR-008)", () => {
+  const row = async (found: api.BreakerFound) => {
+    vi.spyOn(api, "circuitBreakerFound").mockResolvedValue(found);
+    useWorkspace.setState({ agentsDiscovery: { discovered: [], import_candidates: [] } });
+    const view = await agentsSection();
+    const drawn = view.getByTestId("settings-breaker");
+    return `${drawn.innerHTML} ${drawn.textContent}`;
+  };
+
+  it("the_cb_row_carries_its_own_evals_sentence_and_nothing_else_describes_its_effect", async () => {
+    const text = await row({ path: "/opt/bin/cb", version: "0.2.0", problem: null });
+    expect(text).toContain("Found");
+    expect(text).toContain("/opt/bin/cb");
+    expect(text).toContain("worse on three of five cases and better on none (mean delta -0.147), not re-scored since.");
+    const { STRINGS } = await import("../../lib/strings");
+    const about = Object.entries(STRINGS).filter(([key, words]) =>
+      /breaker/.test(key + words) && /worse|better|improve|fewer|faster|scored/i.test(words));
+    expect(about.map(([key]) => key)).toEqual(["settings.breaker.evals"]);
+  });
+
+  it("a_cb_that_cannot_be_used_says_why_and_is_never_called_not_installed_unproven", async () => {
+    const text = await row({ path: null, version: null, problem: "The login shell did not answer." });
+    expect(text).toContain("None to use");
+    expect(text).toContain("The login shell did not answer.");
+    expect(text).not.toMatch(/not installed|Not found/);
+  });
+});

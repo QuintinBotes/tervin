@@ -1,6 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DiffView } from "@/design/tervin/DiffView";
+import { LaneRows } from "@/design/tervin/Lanes";
 import { Picker } from "@/design/tervin/Picker";
 import { MapHeader } from "@/design/tervin/UnknotMap";
 import * as api from "@/lib/api";
@@ -213,9 +215,66 @@ function OrbitPanel({ orbit }: { orbit: NonNullable<ReturnType<typeof useVerdict
   );
 }
 
-export function VerdictBar({ verdict, status }: {
+/** What a lane committed, read on the press: the change set below draws uncommitted work alone. */
+function LaneDiff({ title, range }: { title: string; range: { base: string; candidate: string } }) {
+  const [files, setFiles] = useState<api.FileDiff[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function toggle() {
+    if (files) return setFiles(null);
+    setBusy(true);
+    setProblem(null);
+    try {
+      setFiles(await api.gitDiff({ range }));
+    } catch (error) {
+      setProblem(describeError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button variant="ghost" size="sm" disabled={busy} aria-expanded={files !== null} onClick={() => void toggle()}>
+        {`${busy ? "Reading" : files ? "Hide" : "Show"} what ${title} committed`}
+      </Button>
+      {problem && <p role="alert" className="text-destructive">{problem}</p>}
+      {files?.length === 0 && <p className="text-muted-foreground">Nothing in this project's directory is committed on this lane.</p>}
+      {files?.map((file) => (
+        <div key={file.path} className="w-full border-t">
+          <div className="py-1.5 font-mono [overflow-wrap:anywhere]">{file.path}</div>
+          {file.binary ? <p className="text-muted-foreground">Not text.</p> : <DiffView hunks={file.hunks} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The lanes side by side, for the one pick (spec 031). */
+function ArenaPanel({ arena }: { arena: NonNullable<ReturnType<typeof useVerdict>["arena"]> }) {
+  return (
+    <div className="flex max-w-3xl flex-col gap-2" data-testid="review-arena">
+      {arena.converged && <p className="text-xs">{arena.converged}</p>}
+      <LaneRows lanes={arena.lanes}>
+        {({ letter, title }) => {
+          const lane = arena.lanes.find((row) => row.letter === letter)!;
+          return <>
+            {lane.facts.map((fact) => <span key={fact} className="[overflow-wrap:anywhere]">{fact}</span>)}
+            <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+              {lane.pick && <Action onClick={lane.pick.onClick} disabled={lane.pick.disabled}>{`Pick ${title}`}</Action>}
+            </span>
+            {lane.range && <LaneDiff key={lane.range.candidate} title={title} range={lane.range} />}
+          </>;
+        }}
+      </LaneRows>
+    </div>
+  );
+}
+
+export function VerdictBar({ verdict, status, breaker = null }: {
   verdict: ReturnType<typeof useVerdict>;
   status: api.UnknotStatus | null;
+  /** What circuit-breaker's session says of this Task's work, or null: none is open there. */
+  breaker?: string | null;
 }) {
   const slice = api.unknotSliceOf(verdict.chosen?.task.body ?? "")?.slice;
   const noteId = useId();
@@ -243,13 +302,15 @@ export function VerdictBar({ verdict, status }: {
       {verdict.picker && <div className="max-w-md"><Picker {...verdict.picker} /></div>}
       {verdict.chosen && <>
         {verdict.sub && <p className="text-xs" data-testid="verdict-sub">{verdict.sub}</p>}
+        {verdict.arena && <ArenaPanel arena={verdict.arena} />}
         {verdict.orbit && <OrbitPanel orbit={verdict.orbit} />}
+        {breaker && <p className="text-xs" data-testid="verdict-breaker">{breaker}</p>}
         {verdict.facts.map((fact) => <p key={fact} className="text-xs text-muted-foreground">{fact}</p>)}
         <div className="flex max-w-xl flex-col gap-1">
           <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>
           <Input id={noteId} value={verdict.note} onChange={(event) => verdict.onNote(event.target.value)}
             aria-describedby={noteHint} />
-          <span id={noteHint} className="text-xs text-muted-foreground">Required for Send back and Reject. Only this note is sent as a next prompt.</span>
+          <span id={noteHint} className="text-xs text-muted-foreground">Required for Send back and Reject. Send back sends this note, with the comments on its change set, as the next prompt.</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {verdict.actions.map((action) => <Action key={action.verdict}

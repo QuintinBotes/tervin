@@ -29,9 +29,12 @@ import {
   currentFind,
   evictedCards,
   historyCards,
+  linesAbove,
   noteAgentBlocks,
+  paneHistory,
   pendingBlocks,
   subscribeHistory,
+  uncounted,
   type HistoryCard,
 } from "./history";
 import { nestedIn, outsideAny } from "./nesting";
@@ -125,6 +128,13 @@ export function HistoryColumn({
   const cleared = useSyncExternalStore(subscribeHistory, () => clearedAfter(paneId));
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
   const threads = useWorkspace((s) => s.threads);
+  const checkpoints = useWorkspace((s) => s.blockCheckpoints);
+  const checkpointOf = (id: string) => {
+    const taken = checkpoints[id];
+    if (!taken?.sha) return undefined;
+    const { root } = taken;
+    return { sha: taken.sha, onOpen: () => useWorkspace.getState().showReview("checkpoints", { root, path: null }) };
+  };
   // Every Thread this pane has been bound to over its life: a later `claude` rebinds the pane,
   // and the earlier one's commands still belong inside the earlier card.
   const bound = useRef(new Set<string>()).current;
@@ -192,6 +202,13 @@ export function HistoryColumn({
         const notes: string[] = [];
         if (card.trimmed) notes.push(t("card.trimmed"));
         if (card.ordinal !== null && !block) notes.push(t("card.unrecorded"));
+        if (card.stored?.kind === "failed") {
+          const { above, detail } = card.stored;
+          notes.push(above > 0 ? t("card.stored.aboveFailed", { n: above, detail }) : t("card.stored.failed", { detail }));
+        }
+        // What the host wrote as the command ended: what a full-screen program drew and no
+        // Block kept, or output it could not save.
+        if (block?.note) notes.push(block.note);
         if (block?.output_truncated) notes.push(t("block.truncated.shell"));
         const inside = block ? nestedIn(block, agents, bound) : [];
         const drawn = (
@@ -203,15 +220,21 @@ export function HistoryColumn({
             exitCode={block?.exit_code ?? null}
             durationMs={block?.duration_ms ?? null}
             lines={bodyOf(card)}
+            above={linesAbove(card)}
+            // Always megabytes: a card is uncounted from 8 MiB up (`LINE_COUNT_BYTES`).
+            size={uncounted(card) ? `${(block!.output_total / (1024 * 1024)).toFixed(1)} MB` : null}
+            onEarlier={card.stored?.kind === "pages" || uncounted(card) ? () => void paneHistory(paneId)?.readPage(card.key) : undefined}
+            onFold={() => paneHistory(paneId)?.releasePages(card.key)}
             match={found?.key === card.key ? found.line : null}
             linkify={linkify}
             notes={notes}
             onCopy={block ? () => copyOutput(block) : undefined}
+            checkpoint={block ? checkpointOf(block.id) : undefined}
             posinset={i + 1}
             setsize={cards.length}
             nested={
               inside.length > 0
-                ? inside.map((a) => <AgentCard key={a.id} block={a} agent={name(a.thread_id)} />)
+                ? inside.map((a) => <AgentCard key={a.id} block={a} agent={name(a.thread_id)} checkpoint={checkpointOf(a.id)} />)
                 : undefined
             }
           />
@@ -229,7 +252,7 @@ export function HistoryColumn({
           durationMs={null}
           lines={[]}
           nested={outside.map((a) => (
-            <AgentCard key={a.id} block={a} agent={name(a.thread_id)} />
+            <AgentCard key={a.id} block={a} agent={name(a.thread_id)} checkpoint={checkpointOf(a.id)} />
           ))}
         />
       )}
@@ -238,7 +261,11 @@ export function HistoryColumn({
 }
 
 /** An agent's own command: what it reported, which is an excerpt (`AgentBlocks` keeps 64 KiB). */
-function AgentCard({ block, agent }: { block: api.BlockSummary; agent: string }) {
+function AgentCard({ block, agent, checkpoint }: {
+  block: api.BlockSummary;
+  agent: string;
+  checkpoint?: { sha: string; onOpen: () => void };
+}) {
   // The summary carries the first line of output and no more; the whole excerpt is a
   // `block_output` read, which Copy output makes.
   const lines = block.preview ? [[{ text: block.preview, fg: null, bg: null, bold: false, dim: false, italic: false, underline: false, strike: false }]] : [];
@@ -252,6 +279,7 @@ function AgentCard({ block, agent }: { block: api.BlockSummary; agent: string })
       ranBy={agent}
       lines={lines}
       notes={[t("card.agent.excerpt")]}
+      checkpoint={checkpoint}
       onCopy={() => copyOutput(block)}
     />
   );

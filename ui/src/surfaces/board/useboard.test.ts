@@ -888,3 +888,52 @@ it("the_chip_state_is_joined_to_a_task_by_its_body_line", () => {
   expect(sliceState(`Work on UK-0001\n${line}`, states)).toBeNull();
   expect(sliceState("From Unknot slice UK-0009 of CMP-3", states)).toBeNull();
 });
+
+describe("a card whose Spec has open questions (spec 032)", () => {
+  const asking = (id: string, status: TaskStatus, open: number): api.TaskCard => ({
+    ...card(id, status),
+    open_questions: open,
+    spec_slug: "glow-chrome",
+  });
+
+  it("is_clarifying_with_its_count_and_offers_no_agent_run_until_they_are_answered", async () => {
+    const view = await board([asking("a", "backlog", 2), asking("b", "ready_for_agent", 1)]);
+    const cards = view.result.current.columns.flatMap((column) => column.cards);
+    const two = cards.find((c) => c.id === "a")!;
+    const one = cards.find((c) => c.id === "b")!;
+    expect(two.statusWord).toBe("Clarifying");
+    expect(two.questions).toBe("2 open questions on glow-chrome");
+    expect(one.questions).toBe("1 open question on glow-chrome");
+    expect(one.statusWord).toBe("Clarifying");
+    const start = two.kebab.find((row) => row.label === "Start agent run")!;
+    expect(start.disabled).toBe(true);
+    expect(two.kebabReason).toBe("Resolve open questions in this spec first");
+  });
+
+  it("draws_none_of_it_with_nothing_open_and_keeps_a_review_cards_own_reason", async () => {
+    const view = await board([asking("a", "backlog", 0), asking("b", "in_review", 2)]);
+    const cards = view.result.current.columns.flatMap((column) => column.cards);
+    const quiet = cards.find((c) => c.id === "a")!;
+    const review = cards.find((c) => c.id === "b")!;
+    expect(quiet.statusWord).toBe("Backlog");
+    expect(quiet.questions).toBeNull();
+    expect(quiet.kebab.find((row) => row.label === "Start agent run")!.disabled).toBeFalsy();
+    expect(review.questions).toBeNull();
+    expect(review.kebabReason).toContain("A verdict is pending");
+  });
+});
+
+describe("an arena launch (spec 031)", () => {
+  it("a_partly_started_arena_says_which_lane_did_not_start_and_why", async () => {
+    // Before the mount: the hook takes the store's own function when it renders.
+    const notice = vi.spyOn(useWorkspace.getState(), "pushNotice").mockImplementation(() => {});
+    const toast = vi.spyOn(useWorkspace.getState(), "pushToast").mockReturnValue("toast_1");
+    const view = await board([card("a", "backlog")]);
+    await act(async () => view.result.current.launched(card("a", "in_progress").task, [
+      { letter: "a", started: true, said: null },
+      { letter: "b", started: false, said: "codex was not found on PATH" },
+    ]));
+    expect(toast.mock.calls.map(([sent]) => sent.text)).toEqual(["Arena launched: 1 lane on Task a"]);
+    expect(notice.mock.calls.flat()).toContain("Lane B did not start: codex was not found on PATH");
+  });
+});

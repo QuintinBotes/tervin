@@ -540,3 +540,34 @@ describe("filtering by role (spec 010 T041)", () => {
     expect(result.current.rows).toHaveLength(4);
   });
 });
+
+describe("circuit-breaker's phase on a running agent (spec 022)", () => {
+  const under = async (phases: api.BreakerPhase[], over: Partial<ThreadView> = {}) => {
+    ipc.mockImplementation(async (command: string) => {
+      if (command === "circuit_breaker_phases") return phases;
+      throw new Error(`Unexpected IPC: ${command}`);
+    });
+    seed([thread({ id: "t", state: "executing", ...over })]);
+    const { result } = renderHook(() => useAgents());
+    await act(async () => {});
+    return result.current.rows[0]!.activity!;
+  };
+  const since = new Date(2026, 0, 2, 10, 41).toISOString();
+  const observe = { thread_id: "t", state: "OBSERVE", since, problem: null };
+
+  it("the_phase_is_the_first_clause_of_the_doing_text", async () => {
+    expect(await under([observe])).toMatch(/^OBSERVE since .*10:41, circuit-breaker · [A-Z]/);
+  });
+  it("no_session_adds_no_clause", async () => {
+    expect(await under([])).not.toContain("circuit-breaker");
+    expect(await under([{ ...observe, thread_id: "another" }])).not.toContain("circuit-breaker");
+  });
+  it("a_host_that_never_asks_reads_observed", async () => {
+    expect(await under([observe], { permissions: { tervin_can_intercept: false } as ThreadView["permissions"] })).toMatch(/circuit-breaker · observed · /);
+  });
+  it("the_clause_never_names_a_phase_the_status_did_not_return", async () => {
+    const said = await under([{ ...observe, state: null, since: null, problem: "`cb` is not installed" }]);
+    expect(said).toMatch(/^circuit-breaker session open; `cb` could not be asked · /);
+    expect(said).not.toMatch(/OBSERVE|VERIFY/);
+  });
+});

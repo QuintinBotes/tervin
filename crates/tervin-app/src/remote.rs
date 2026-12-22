@@ -287,7 +287,10 @@ static HEARD: std::sync::LazyLock<
 > = std::sync::LazyLock::new(Default::default);
 
 /// The card's remote lines for `task`, or `None` for a Task on this machine.
-pub fn card(board: &Board, task: &Task) -> Result<Option<RemoteCard>> {
+pub fn card(
+    board: &Board,
+    task: &Task,
+) -> std::result::Result<Option<RemoteCard>, tervin_work::WorkError> {
     let Some(run) = board.remote_run(&task.id)? else {
         return Ok(None);
     };
@@ -1252,7 +1255,9 @@ pub fn launch(
         if let Err(e) = ledger.append_run(&run) {
             message.push_str(&format!(" Launch ledger row could not be written: {e}"));
         }
-        if let Err(e) = board.release_task_launch(&prepared.task.id, &prepared.thread_id, None) {
+        if let Err(e) =
+            board.release_task_launch(&prepared.task.id, &prepared.thread_id, None, None)
+        {
             message.push_str(&format!(" Launch claim could not be released: {e}"));
         }
         return Err(CommandError::new(&error.code, message));
@@ -1269,6 +1274,7 @@ pub fn launch(
         "",
         view.role_id.as_ref(),
         tervin_core::Isolation::Worktree,
+        &prepared.mover(),
     );
     let recorded = RemoteRun {
         alias: alias.clone(),

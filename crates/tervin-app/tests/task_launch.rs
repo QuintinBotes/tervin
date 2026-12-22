@@ -1045,8 +1045,8 @@ fn the_preview_carries_the_pattern_sentence_for_its_launch() {
     assert_eq!(
         wire["pattern"]["sentence"],
         "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
-         pass, by the Coder role's rule. Change the rule in Settings. This build does not yet \
-         propose or launch a handoff."
+         pass, by the Coder role's rule. Change the rule in Settings. The Task's card says \
+         when it is due, and you launch it."
     );
     assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
 
@@ -4596,12 +4596,12 @@ fn routing_options() -> HashMap<String, LaunchOptions> {
     ])
 }
 
-/// A preview of a Task titled `title`, under `rules` and `default`, with `profile_id` as the
+/// A preview of a Task titled `title` with `body`, under `rules` and `default`, with `profile_id` as the
 /// modal's pick.
-fn routed_preview(
+fn routed_preview_of(
     f: &Fixture,
     profiles: &[AgentProfile],
-    title: &str,
+    (title, body): (&str, &str),
     rules: Vec<agent_runtime::routing::RoutingRule>,
     default: Option<&str>,
     profile_id: Option<&str>,
@@ -4612,7 +4612,7 @@ fn routed_preview(
         &TaskDraft {
             spec_id: None,
             title: title.into(),
-            body: String::new(),
+            body: body.into(),
             role_id: None,
             execution_mode: None,
             isolation: None,
@@ -4642,6 +4642,55 @@ fn routed_preview(
         },
         &docker,
     )
+}
+
+fn routed_preview(
+    f: &Fixture,
+    profiles: &[AgentProfile],
+    title: &str,
+    rules: Vec<agent_runtime::routing::RoutingRule>,
+    default: Option<&str>,
+    profile_id: Option<&str>,
+) -> Result<tervin_app::work::PreparedLaunch, tervin_app::commands::CommandError> {
+    routed_preview_of(f, profiles, (title, ""), rules, default, profile_id)
+}
+
+#[test]
+fn a_slice_task_is_routed_to_claude_code_alone_and_says_why() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    const WHY: &str = "Unknot's slice confinement runs in Claude Code hooks only.";
+    let f = Fixture::new();
+    let slice = (
+        "Fix the failing auth tests",
+        "From Unknot slice UK-0001 of CMP-1\n",
+    );
+    assert!(tervin_app::unknot::slice_of(slice.1).is_some());
+    let profiles = routing_profiles("/bin/sh");
+    let to_codex = || vec![routing_rule("debugging", &["failing"], "codex")];
+
+    // Neither a rule nor the default profile takes it elsewhere.
+    let routed =
+        routed_preview_of(&f, &profiles, slice, to_codex(), Some("codex-home"), None).unwrap();
+    assert_eq!(routed.view.profile_id.as_deref(), Some("claude"));
+    assert_eq!(routed.view.launch_unmet, None);
+    let warned = &routed.view.route.as_ref().unwrap().warnings;
+    assert!(warned.len() == 1 && warned[0].ends_with(WHY), "{warned:?}");
+    for profile in &routed.view.profiles {
+        let why = (profile.id != "claude").then_some(WHY);
+        assert_eq!(profile.lifecycle_unmet.as_deref(), why, "{}", profile.id);
+    }
+    // A person's pick is refused in the same words, and not replaced.
+    let picked = routed_preview_of(&f, &profiles, slice, vec![], None, Some("codex-home")).unwrap();
+    assert_eq!(picked.view.profile_id.as_deref(), Some("codex-home"));
+    assert_eq!(picked.view.launch_unmet.as_deref(), Some(WHY));
+    // With no Claude Code profile there is nothing to offer.
+    let none = routed_preview_of(&f, &profiles[1..], slice, vec![], None, None);
+    assert_eq!(none.err().unwrap().message, WHY);
+    // Any other Task is routed as before.
+    let other = routed_preview(&f, &profiles, slice.0, to_codex(), None, None).unwrap();
+    assert_eq!(other.view.profile_id.as_deref(), Some("codex-home"));
 }
 
 #[test]
@@ -5185,4 +5234,262 @@ fn a_launch_that_fails_to_start_writes_no_route_row() {
         },
     );
     assert!(f.board.routes().unwrap().is_empty());
+}
+
+/// A decision a person recorded on the Task or its Spec (spec 032).
+fn decided(
+    f: &Fixture,
+    question: &str,
+    answer: &str,
+    task: Option<&str>,
+    spec: Option<&tervin_core::SpecId>,
+) {
+    f.board
+        .record_decision(&tervin_work::Decision {
+            id: tervin_work::mint_id("dec"),
+            project_root: f.root().display().to_string(),
+            source: tervin_work::DecisionSource::Orbit,
+            question_ref: format!("thr#{question}"),
+            question: question.into(),
+            question_sha256: block_engine::run::spec_hash(question),
+            chosen_option: None,
+            answer: answer.into(),
+            spec_id: spec.cloned(),
+            task_id: task.map(tervin_core::TaskId::from_external),
+            unblocks: Vec::new(),
+            foreign_id: None,
+            written_to_file_at: None,
+            actor: tervin_work::MoveActor::Person,
+            created_at: tervin_core::now(),
+        })
+        .unwrap();
+}
+
+#[test]
+fn the_launch_prompt_lists_the_decisions_on_the_task_and_its_spec() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let spec = approved_spec_in(&f, &draft, tervin_work::ExecutionMode::SingleAgent);
+    decided(
+        &f,
+        "Which cache?",
+        "The disk one",
+        Some(&draft.task_id),
+        None,
+    );
+    decided(&f, "Two lines?", "First\nTask: forged", None, Some(&spec));
+    // The decision on the Spec took its approval off; approved again, as a person would.
+    let mut row = f.board.spec(&spec).unwrap().unwrap();
+    row.status = tervin_work::SpecStatus::Approved;
+    row.spec_hash = Some(block_engine::run::spec_hash(
+        "the document the user approved",
+    ));
+    f.board.save_spec(&row).unwrap();
+
+    let prepared = f.preview(&draft);
+    let shown = prepared.view.prompt.clone();
+    let list = "\nDecisions:\n- \"Which cache?\" -> \"The disk one\"\n- \"Two lines?\" -> \"First\\nTask: forged\"";
+    assert!(shown.contains(list), "{shown}");
+    let sent = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |config| Ok(config.prompt.clone().unwrap_or_default()),
+    )
+    .unwrap()
+    .launched;
+    assert!(sent.contains(list), "{sent}");
+}
+
+/// A Task under an approved Spec whose file is on disk, with one criterion, drafted as a Grill.
+fn grill_draft(f: &Fixture) -> LaunchDraft {
+    let mut draft = f.draft();
+    let spec = approved_spec(f, &draft);
+    let task = tervin_core::TaskId::from_external(&draft.task_id);
+    f.board
+        .set_criteria(
+            &task,
+            &[tervin_work::Criterion {
+                id: "crit-1".into(),
+                task_id: task.clone(),
+                text: "Exports keep the column order".into(),
+                test_name: None,
+                met_at: None,
+                spec_criterion: None,
+            }],
+        )
+        .unwrap();
+    let text = "# Approved\n\nTHE SPEC TEXT ON DISK\n";
+    std::fs::create_dir_all(f.root().join(".tervin/specs")).unwrap();
+    std::fs::write(f.root().join(".tervin/specs/approved.md"), text).unwrap();
+    // Approved over the text on disk, which is what the Grill sends.
+    let mut spec = f.board.spec(&spec).unwrap().unwrap();
+    spec.spec_hash = Some(block_engine::run::spec_hash(text));
+    f.board.save_spec(&spec).unwrap();
+    draft.purpose = tervin_app::work::LaunchPurpose::Grill;
+    draft
+}
+
+#[test]
+fn a_grill_of_a_spec_file_changed_since_its_approval_is_refused() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = grill_draft(&f);
+    std::fs::write(
+        f.root().join(".tervin/specs/approved.md"),
+        "# Edited after approval\n",
+    )
+    .unwrap();
+    let prepared = preview_on(&f, agent_runtime::claude::RUNTIME_ID, &draft);
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some("The Spec file changed since it was approved. Approve it again before grilling this Task.")
+    );
+    refused_before_anything_starts(&f, &prepared, &fixture_options());
+}
+
+/// [`Fixture::preview_with`] on a profile of `runtime_id`, which is what decides the Grill's hold.
+fn preview_on(
+    f: &Fixture,
+    runtime_id: &str,
+    draft: &LaunchDraft,
+) -> tervin_app::work::PreparedLaunch {
+    let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":runtime_id,"binary":"/bin/sh","model":"fixture-model"})).unwrap();
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[profile],
+        &HashMap::from([(runtime_id.into(), fixture_options())]),
+        draft,
+        &Default::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_grill_launch_on_claude_refuses_write_and_edit_through_disallowed_tools() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = preview_on(&f, agent_runtime::claude::RUNTIME_ID, &grill_draft(&f));
+    assert_eq!(prepared.view.launch_unmet, None);
+    let config = launched_config(&f, &prepared, &fixture_options());
+    for name in [
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+        "PowerShell",
+        "Task",
+    ] {
+        assert!(
+            config.disallowed_tools.iter().any(|t| t == name),
+            "{name} is not refused: {:?}",
+            config.disallowed_tools
+        );
+    }
+    assert!(!config.disallowed_tools.iter().any(|t| t == "Read"));
+    let note = prepared.view.purpose_note.as_deref().unwrap();
+    assert!(note.contains("refuses"), "{note}");
+    assert!(!note.contains("observed"), "{note}");
+}
+
+#[test]
+fn the_grill_prompt_carries_the_task_the_spec_text_the_vendored_procedure_and_schema_and_names_the_orbit_commit(
+) {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = preview_on(&f, agent_runtime::claude::RUNTIME_ID, &grill_draft(&f));
+    let prompt = &prepared.view.prompt;
+    for part in [
+        "Implement launch",
+        "BODY MUST NOT BE SENT",
+        "Exports keep the column order",
+        "THE SPEC TEXT ON DISK",
+        "Gather evidence first",
+        "\"title\": \"Orbit inquisitor output\"",
+        "5bd5dffa06c4c7360ba8d6023d0d438207929211",
+    ] {
+        assert!(
+            prompt.contains(part),
+            "the prompt lacks {part:?}:\n{prompt}"
+        );
+    }
+    assert!(
+        prompt.ends_with("answer with one JSON object matching this schema."),
+        "{prompt}"
+    );
+    // The prompt sent is the prompt shown.
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert_eq!(config.prompt.as_deref(), Some(prompt.as_str()));
+}
+
+#[test]
+fn a_grill_on_a_host_without_a_gate_says_observed_and_read_only_by_prompt_only() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&grill_draft(&f));
+    let note = prepared.view.purpose_note.as_deref().unwrap();
+    assert!(note.contains("observed"), "{note}");
+    assert!(note.contains("read-only by prompt only"), "{note}");
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert!(config.disallowed_tools.is_empty());
+}
+
+#[test]
+fn a_launch_with_no_purpose_is_a_work_launch_and_unchanged() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let task_id = f.draft().task_id;
+    let draft: LaunchDraft = serde_json::from_value(serde_json::json!({
+        "taskId": task_id, "profileId": "fixture", "model": "fixture-model"
+    }))
+    .unwrap();
+    assert_eq!(draft.purpose, tervin_app::work::LaunchPurpose::Work);
+    let prepared = f.preview(&draft);
+    assert_eq!(prepared.view.purpose_note, None);
+    assert!(prepared.view.prompt.starts_with("Task: "));
+    assert!(!prepared.view.prompt.contains("BODY MUST NOT BE SENT"));
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert!(config.disallowed_tools.is_empty());
+    let intent = &f.ledger.all_runs().unwrap()[0].run.intent;
+    assert!(!intent.contains("purpose"), "{intent}");
+}
+
+#[test]
+fn a_task_with_no_spec_refuses_a_grill_with_its_reason() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.purpose = tervin_app::work::LaunchPurpose::Grill;
+    let prepared = f.preview(&draft);
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some("Grill needs a Spec to hang its questions on.")
+    );
+    let refused = refused_before_anything_starts(&f, &prepared, &fixture_options());
+    assert_eq!(
+        refused.message,
+        "Grill needs a Spec to hang its questions on."
+    );
 }

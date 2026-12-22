@@ -201,6 +201,7 @@ impl Fixture {
             error_code: None,
             cleaned_at: None,
             client,
+            handed_from: None,
         };
         let path = isolation::record_path(&self.records(), task.id.as_str(), thread.as_str());
         isolation::write_record(&path, &record).unwrap();
@@ -589,6 +590,13 @@ async fn the_reaper_finishes_a_failed_launch_once_removal_is_observed() {
     let (path, _) = f.record(&task, Some(Outcome::Failed), None);
     let mut mine = isolation::read_record(&path).unwrap();
     mine.owner_pid = std::process::id();
+    // A handoff's launch: the Task goes back to the Thread it was taken from, checkout and all.
+    let maker = tervin_core::work::Holder {
+        thread: ThreadId::new(),
+        branch: Some("task/made".into()),
+        worktree: Some("/w/made".into()),
+    };
+    mine.handed_from = Some(maker.clone());
     isolation::write_record(&path, &mine).unwrap();
     let reaper = f.reaper();
     reaper.hand(task.thread_id.as_ref().unwrap());
@@ -605,7 +613,12 @@ async fn the_reaper_finishes_a_failed_launch_once_removal_is_observed() {
     reaper.pass();
     assert!(!path.exists());
     assert!(!Path::new(task.worktree.as_ref().unwrap()).exists());
-    assert_eq!(f.now(&task).thread_id, None);
+    let now = f.now(&task);
+    assert_eq!(now.port, None);
+    assert_eq!(
+        (now.thread_id, now.branch, now.worktree),
+        (Some(maker.thread), maker.branch, maker.worktree)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -774,6 +787,7 @@ async fn container_session(
                 path: PathBuf::from(task.worktree.as_ref().unwrap()),
                 reason: "fixture".into(),
             },
+            task_hold: None,
         },
     );
     Some((session, path, launched.events))

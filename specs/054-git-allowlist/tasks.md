@@ -33,7 +33,7 @@ protects.
 
 ## Phase 1: Decisions and the review
 
-- [ ] T001 **Decided 2026-12-10 by the coordinator, as the owner asked: turn it on; finish it and have it reviewed.** [was BLOCKED: owner] Decide D1 to D18 in spec.md "Decisions for the owner". Every task below
+- [x] T001 **Decided 2026-12-10 by the coordinator, as the owner asked: turn it on; finish it and have it reviewed.** [was BLOCKED: owner] Decide D1 to D18 in spec.md "Decisions for the owner". Every task below
   builds the decided answer or, where there is none yet, the default; a different answer changes the
   rows named against that decision and nothing else.
   - **Decided 2026-11-16 by the owner, through the coordinating session:**
@@ -146,6 +146,10 @@ protects.
     Guided sentence where the floor decided), D16 (FR-019 and FR-020 as the first table), D17 (no
     measurement over the owner's history), D20 (decides no row). Unblocked by the owner deciding them;
     a different answer changes the rows named against it.
+  - **Ticked 2026-12-18** (`feat-gitallow-054`): the coordinator answered for the owner on 2026-12-10
+    ("turn it on; finish it and have it reviewed", SPEC-DECISIONS.md and OWNER-BATCH.md), so every
+    decision above stands as recorded and each one the owner did not take stands on its default. The
+    allowlist is on in `v3-p4-models` since #235 (`8219d6f8`).
 - [x] T002 The review, until it returns GO. GO at round 7.
   - [x] Round 1: run 2026-11-16 against `8972c0a`, recorded unedited in
     `docs/superpowers/plans/2026-11-16-054-review-round1.md`: NO-GO on thirteen findings and P3
@@ -1147,7 +1151,11 @@ rather than seen failing first.
     selects, an unrecorded version being Unknown), each a run of the real CLI on the owner's login with a
     temporary `HOME` and `ZDOTDIR`. T031's Claude observation covers the third for its recorded
     configuration only. Unblocked by the owner agreeing to those runs on their login.
-- [ ] T017 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
+  - **Left open 2026-12-18** (`feat-gitallow-054`): the hook's move to `classify_in` waits on the six
+    live Claude Code runs above, and once it passes `Observed` it makes `git checkout <branch>`, which
+    writes the work tree, Low through the hook; that builder's brief said to stop there and say so. The
+    hook request's report of the four names is not built either: nothing would read it until then.
+- [x] T017 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
   FR-031's stated residual (the lookup is not atomic and its answer can be stale when the line runs;
   it is only as right as the directory and environment evidence a caller passes), and D19's promise
   as D21, D22 and D23 narrowed it, with its condition on configuration, its exclusions and the
@@ -1177,6 +1185,17 @@ rather than seen failing first.
     `CompletionMenu.tsx` (each command's tier), the approval request's tone in `ContextInspector.tsx`;
     `ThreadPanel.tsx` matched a search for a low level and was not read further. The sentence there is
     the owner's to word.
+  - **SECURITY.md and the on-screen sentence: done 2026-12-18** (`feat-gitallow-054`), decided "as
+    written" by the coordinator on 2026-12-10 for the owner, who may still correct the wording.
+    "Known gaps" holds FR-027's quoted words unchanged, FR-031's residual (no caller vouches for its
+    evidence yet, so every `git checkout <name>` asks), and Muse as not yet checked (T031), held by
+    `the_git_allowlist_s_promise_and_its_exclusions_are_a_known_gap` (`docs.security.test.ts`). The
+    sentence is drawn in the command inspector strip (`CompletionMenu.tsx`, `inspector-git-low`)
+    whenever a git command there is Low, held by
+    `says_what_a_low_git_command_does_not_protect_and_only_beside_one` and
+    `says_nothing_about_git_s_low_promise_where_no_git_command_is_low`
+    (`app.completion.dom.test.tsx`), each watched failing. The approval request in
+    `ContextInspector.tsx` gets none: a Low line does not ask, so no approval shows one.
 - [x] T018 [P] [REVIEW] `cargo bench -p rules-engine` before T014 and after T015, and `classify_in`
   on `git checkout <name>` in a temporary repository with a 4 MiB `packed-refs` after T025; record
   each in this task. A slowdown above twice the old figure on any benchmark line is reported to the
@@ -1456,7 +1475,7 @@ rather than seen failing first.
     - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
       manifest warnings. `cargo fmt -p rules-engine --check`: clean.
     - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
-- [ ] T020 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
+- [x] T020 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
   form of `docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`, with D19, D21 to D23 and
@@ -1465,7 +1484,12 @@ rather than seen failing first.
   - **T016's part is cleared** (the owner approved the list on 2026-11-17, and it is committed).
     **[BLOCKED: owner, through T027]** The brief still names each caller's observation from T027,
     which waits on the owner and the coordinating session; T028 is done.
-- [ ] T021 [BLOCKED: posting the comment on #165 waits for the owner's OK; the draft is `docs/superpowers/plans/2026-11-19-handover-drafts/comment-165.md`] The spec.md half is done: "Approval fatigue" holds T016's measured counts and says they replace revision 1's estimate. Was: Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
+  - **Done as the code review of the built change**: the brief
+    `docs/superpowers/plans/2026-11-17-054-code-review-brief.txt` (`fe24437c`, with its round 2 and 3
+    briefs), run on 2026-11-17 and recorded in `code-review-round1.md` to `code-review-round3.md`.
+    It names no hook observation from T027 because the hook stays on `classify` and no caller passes
+    `Observed`, so the lookup is not in any gate's path to review. Ticked 2026-12-18.
+- [ ] T021 [BLOCKED: the owner, whether the two drafts are still posted. #165 and #166 closed on 2026-12-16, so "This issue stays open" in `docs/superpowers/plans/2026-11-19-handover-drafts/comment-165.md` is no longer true and has to change first; `comment-166.md` is beside it] The spec.md half is done: "Approval fatigue" holds T016's measured counts and says they replace revision 1's estimate. Was: Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"), and add to
   #166 the variables-as-code rows D37 leaves there (`PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`,
   `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*`, `GIT_*` off FR-011's

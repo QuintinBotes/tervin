@@ -23,6 +23,8 @@ import {
 import { AboutCard, CommandsToolbar, HistoryFrame, PromptsCard, SessionCard } from "../../design/tervin/History";
 import { PromptsAbout } from "./PromptsAbout";
 import { useHistory } from "./useHistory";
+import { useVerdicts } from "./useVerdicts";
+import { VerdictsView } from "../../design/tervin/Verdicts";
 
 /**
  * Runs and the Ledger, which were surfaces of their own until spec 048 and are views of
@@ -56,7 +58,10 @@ export function HistorySurface() {
       {view === "runs" ? (
         <RunsSurface />
       ) : view === "decisions" ? (
-        <LedgerSurface />
+        <>
+          <LedgerSurface />
+          <HistoryVerdicts />
+        </>
       ) : view === "prompts" ? (
         <PromptsCard>
           <div className={LIST}><PromptHistory /></div>
@@ -67,6 +72,11 @@ export function HistorySurface() {
       )}
     </HistoryFrame>
   );
+}
+
+/** The open project's verdicts, under the ledger: the decisions people made, beside what ran (011 T005). */
+function HistoryVerdicts() {
+  return <VerdictsView verdicts={useVerdicts()} />;
 }
 
 function HistoryCommands() {

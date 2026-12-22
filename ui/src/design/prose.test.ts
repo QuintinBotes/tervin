@@ -741,6 +741,8 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
     "Model providers draws no literal clause: each row's sentence is composed from the " +
     "host's answer by `useProviders.ts`, where `useproviders.test.ts` holds every one, and a " +
     "scan of literals would measure nothing here.",
+  "surfaces/settings/acpregistry.tsx":
+    "The ACP registry's list, drawn inside Add an ACP agent, whose row in agents.tsx carries the clause.",
   "surfaces/settings/sidecars.tsx":
     "Sidecars draws no literal clause: each row's sentences (its note, why it stopped, each " +
     "unmet condition, the capability) are the host's `sidecar::list`, which `sidecars.rs` holds.",
@@ -748,6 +750,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
     "The stack section draws no literal clause: its lines are what stack-graph, stack-doctor " +
     "and stack-partner check printed, and its notes are catalogue sentences " +
     "`settings.stack.dom.test.tsx` holds.",
+  "surfaces/settings/reviewers.tsx":
+    "Reviewers draws no clause: each row is a name and an argv as reviewers.toml wrote them, " +
+    "and the one sentence about the file is the panel's own.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",
@@ -881,13 +886,13 @@ describe("what a settings row may say beside its control", () => {
 const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
   {
     file: "components/ApprovalSheet.tsx",
-    find: /Tervin cannot undo it, and it becomes one sealed row in the Ledger either\s+way\./,
+    find: /Tervin cannot undo it\. Your answer goes to the audit log/,
     why: "The fourth of the sheet's four facts — what is true afterwards. It is the one fact on the sheet that is about the decision rather than about the request, and a sheet that asked without it would be asking about a reversible thing.",
   },
   {
     file: "components/ApprovalSheet.tsx",
-    find: /Whatever you choose becomes one row in the Ledger with your name on it\./,
-    why: "The footer's first half: what a decision here is. Not a dialog that goes away — a row somebody reads afterwards with a name on it.",
+    find: /Whatever you choose goes to the audit log as your decision, and Settings lists any it\s+could not write\./,
+    why: "The footer's first half: what a decision here is. Not a dialog that goes away — a row somebody can read afterwards. Not a Ledger row: refusing a held request writes none, and an audit write can fail.",
   },
   {
     file: "components/ApprovalSheet.tsx",

@@ -25,6 +25,7 @@
 pub mod agent_blocks;
 pub mod block_watch;
 pub mod checkpoints;
+pub mod circuit_breaker;
 pub mod cli;
 pub mod code_map;
 pub mod commands;
@@ -45,6 +46,7 @@ pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
 pub mod knowledge;
+pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -70,7 +72,11 @@ pub mod quick;
 pub mod recorder;
 pub mod remote;
 pub mod review_git;
+pub mod review_voice;
+pub mod review_voice_run;
+pub mod reviewers;
 pub mod route_cli;
+pub mod routines;
 pub mod scf;
 pub mod settings_file;
 pub mod sidecar;
@@ -1031,6 +1037,33 @@ pub fn scripting_run_workflow(
     }
 }
 
+/// The sentence a store composed when it refused a database a newer Tervin wrote, if
+/// that is why startup failed (spec 046, US4).
+pub fn refused_database(err: &anyhow::Error) -> Option<&str> {
+    match (err.downcast_ref(), err.downcast_ref()) {
+        (Some(block_engine::StoreError::FutureSchema { message, .. }), _)
+        | (_, Some(tervin_work::WorkError::FutureSchema { message, .. })) => Some(message),
+        _ => None,
+    }
+}
+
+/// Say why Tervin is quitting where a person launching it from the Dock will see it: no
+/// window opens over a refused database, and stderr goes nowhere they can read (T013).
+fn alert_before_quitting(message: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&objc2_foundation::NSString::from_str(
+            "Tervin cannot open its data",
+        ));
+        alert.setInformativeText(&objc2_foundation::NSString::from_str(message));
+        alert.runModal();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = message;
+}
+
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1040,6 +1073,15 @@ pub fn run() -> anyhow::Result<()> {
         )
         .with_target(false)
         .init();
+
+    let refused = |err: anyhow::Error| {
+        if let Some(message) = refused_database(&err) {
+            alert_before_quitting(message);
+        }
+        err
+    };
+    // Before the crash notice is taken, so a launch that stops here leaves it for the next.
+    state::refuse_newer_databases().map_err(refused)?;
 
     // Read before the hook goes in, so a panic in this launch is never taken for the last.
     let crashes = crash::dir();
@@ -1059,7 +1101,7 @@ pub fn run() -> anyhow::Result<()> {
     // could not be used, which is the case a person can act on — see
     // `Terminals::connect`.
     let supervisor_notice = terminals.startup_notice();
-    let state = state::AppState::with_terminals(terminals)?;
+    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
     if let Some(notice) = supervisor_notice {
         state.notice(notice);
     }
@@ -1231,6 +1273,8 @@ pub fn run() -> anyhow::Result<()> {
 
             // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
             scf::reconcile(&orbit_state.store);
+            // So does a review-voice review whose end was missed (spec 020).
+            review_voice_run::reconcile(&orbit_state.store);
 
             // Every project opened from now on is reconciled too (`open_project`).
             let _ = work::ORBIT_APP.set(handle.clone());
@@ -1307,6 +1351,9 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
             });
 
+            // After the project is known and the window is there: a fire's Threads are drawn in it.
+            routines::watch(Arc::clone(&ctl_state), handle.clone());
+
             config_watch::spawn(
                 watch_state,
                 config_watch::WatchedConfigs::new(
@@ -1341,6 +1388,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::blocks_query,
             commands::block_get,
             commands::block_output,
+            commands::block_output_page,
             commands::block_set_bookmark,
             commands::block_set_tags,
             commands::block_set_note,
@@ -1364,6 +1412,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::overlap_report,
             commands::proofmesh_reach,
             commands::proofmesh_freshness,
+            commands::circuit_breaker_found,
+            commands::circuit_breaker_session,
+            commands::circuit_breaker_phases,
+            commands::circuit_breaker_verb,
             commands::unknot_status,
             commands::unknot_reach,
             commands::unknot_architecture,
@@ -1398,6 +1450,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_stash_drop,
             commands::checkpoint_list,
             commands::checkpoint_restore,
+            commands::checkpoint_blocks,
             commands::git_rebase_plan,
             commands::git_rebase_run,
             commands::code_map_read,
@@ -1430,6 +1483,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::event_raw_payload,
             commands::project_instructions,
             commands::skills_list,
+            commands::acp_registry_read,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
@@ -1499,7 +1553,7 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_read,
             work::spec_save,
             work::spec_approve,
-            work::spec_resolve_question,
+            work::question_resolve,
             work::spec_validate,
             // the work model: a Task is a card on one project's board
             work::task_list,
@@ -1510,6 +1564,9 @@ pub fn run() -> anyhow::Result<()> {
             work::remote_resume,
             work::remote_disconnect_settings,
             work::remote_disconnect_setting_save,
+            work::arena::arena_preview,
+            work::arena::arena_launch,
+            work::arena::arena_pick,
             work::route_rate,
             work::route_show,
             work::isolation_probe,
@@ -1519,8 +1576,11 @@ pub fn run() -> anyhow::Result<()> {
             work::task_gates_run,
             work::speckit_import,
             work::speckit_save_ticks,
+            work::clarifications_write,
             work::speckit_issues,
             work::speckit_issues_create,
+            work::launchpad_list,
+            work::launchpad_take,
             work::task_create,
             work::task_update,
             work::task_token_limit,
@@ -1532,6 +1592,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_verdict,
             work::gate_list,
             work::gate_answer,
+            work::merge_queue::merge_queue_list,
+            work::merge_queue::merge_queue_next,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,
@@ -1554,9 +1616,31 @@ pub fn run() -> anyhow::Result<()> {
             work::role_save,
             work::board_rule_list,
             work::board_rule_save,
+            routines::routine_list,
+            routines::routine_save,
             work::role_delete,
-            // Usage: verdict outcomes and board gate waits over a window (spec 011)
+            work::comment_list,
+            work::comment_save,
+            work::comment_delete,
+            review_voice::review_voice_status,
+            review_voice::review_voice_policy,
+            review_voice::review_voice_feedback,
+            review_voice::review_voice_explain,
+            review_voice_run::review_voice_prepare,
+            review_voice_run::review_voice_run,
+            review_voice_run::review_voice_stop,
+            review_voice_run::review_voice_discard,
+            reviewers::reviewer_list,
+            reviewers::reviewer_run,
+            reviewers::reviewer_stop,
+            reviewers::finding_list,
+            lane_findings::check_sheet,
+            lane_findings::check_run,
+            reviewers::finding_judge,
+            // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,
+            // History's Decisions view: the open project's verdicts (spec 011 T005)
+            work::verdict_recent,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,
@@ -1677,6 +1761,8 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
+            // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
+            review_voice_run::stop_all(std::time::Duration::from_secs(8));
             // A partner run's Run is sealed when its process ends, so it is ended here.
             partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than

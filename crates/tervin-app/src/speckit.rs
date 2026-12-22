@@ -3,30 +3,35 @@
 //! `specs/NNN-*/` belongs to spec-kit and arrives with the clone. A
 //! feature has no row on the board: what is listed is what is on disk when it is asked for.
 //! A person may import a feature's `tasks.md`, which files a Task for each of its lines and
-//! starts none of them. [`save_ticks`] is the one writer, and it ticks lines of that file.
+//! starts none of them. Two things write under `specs/`, each on a person's press:
+//! [`save_ticks`] ticks lines of that file, and [`save_answers`] adds the answers a person gave
+//! here to `spec.md`'s Clarifications (spec 032 US2). Until that Save is on disk the question is
+//! open, because the file is what is asked and never the decision row.
 //! The grammar is `block_engine::speckit`'s; this composes the paths and holds them, each
 //! directory opened below the project by descriptor with no link followed, each file opened
 //! in its directory the same way and bounded by `work::read_snapshot`. The feature's name is
 //! the one part a window supplies, and `feature_key` admits no separator and no dot.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use block_engine::speckit::{
-    feature_key, parse_spec, parse_tasks, SpeckitSpec, Story, TaskLine, TasksFile,
+    feature_key, parse_spec, parse_tasks, Fences, Question, SpeckitSpec, Story, TaskLine, TasksFile,
 };
-use block_engine::workspace_dir::MAX_MEMBERS;
+use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::Serialize;
 use tervin_core::paths::CheckedDir;
 use tervin_core::work::Requirement;
 use tervin_work::{
-    unticked, ExecutionMode, SpecId, SpecStatus, SpeckitImport, SpeckitLine, SpeckitTask,
-    Store as Board, TaskStatus,
+    unticked, Decision, DecisionSource, ExecutionMode, MoveActor, SpecId, SpecStatus,
+    SpeckitImport, SpeckitLine, SpeckitTask, Store as Board, TaskStatus,
 };
 
 use crate::commands::{CommandError, Result};
 use crate::work::{
-    expected_project, key_prefix, project_key, read_snapshot, Finding, SpecCriterion, SpecDetail,
+    decided_at, expected_project, key_prefix, project_key, read_snapshot, spec_operation,
+    DecisionView, Finding, QuestionAnswer, QuestionResolved, SpecCriterion, SpecDetail,
     SpecQuestionView, SpecSummary,
 };
 
@@ -119,6 +124,29 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         Err(_) if !feature.facts.tasks => (None, None),
         Err(problem) => (None, Some(problem.message)),
     };
+    let decided = feature.decided(board)?;
+    let questions = feature
+        .questions()
+        .into_iter()
+        .map(|question| {
+            let id = feature.question_ref(question);
+            SpecQuestionView {
+                decision: decided
+                    .iter()
+                    .find(|decision| decision.question_ref == id)
+                    .map(|decision| DecisionView {
+                        written_to_file: is_written(question, decision),
+                        ..DecisionView::from(decision)
+                    }),
+                id,
+                text: question.text.clone(),
+                // The file's answer and never the row's: one that is not saved is open.
+                resolution: question.resolution.clone(),
+                resolved_at: None,
+                source: DecisionSource::SpeckitMarker,
+            }
+        })
+        .collect();
     let mut findings = Vec::new();
     if feature.spec.template {
         findings.push(Finding {
@@ -181,18 +209,7 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
             .join("\n"),
         // None of them is met: spec-kit's file has nowhere to say so and Tervin saw nothing.
         criteria,
-        questions: feature
-            .spec
-            .questions
-            .iter()
-            .enumerate()
-            .map(|(i, question)| SpecQuestionView {
-                id: format!("marker-{i}"),
-                text: question.text.clone(),
-                resolution: question.resolution.clone(),
-                resolved_at: None,
-            })
-            .collect(),
+        questions,
         constraints: String::new(),
         decisions: String::new(),
         raw: Vec::new(),
@@ -205,6 +222,312 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         requirement_rows,
         trace,
     })
+}
+
+/// How many of a feature's questions are open, or why its `spec.md` could not be read. A feature
+/// whose file is gone asks nothing.
+pub(crate) fn open_questions(project: &str, feature: &str) -> std::result::Result<usize, String> {
+    let Some(feature) = Feature::open(project, feature) else {
+        return Ok(0);
+    };
+    match feature.problem {
+        Some(problem) => Err(problem),
+        None => Ok(feature.open_questions()),
+    }
+}
+
+/// The answers given here that a feature's `spec.md` holds, for a launch's prompt.
+pub(crate) fn saved(board: &Board, project: &str, feature: &str) -> Result<Vec<Decision>> {
+    let Some(feature) = Feature::open(project, feature) else {
+        return Ok(Vec::new());
+    };
+    let mut decided = feature.decided(board)?;
+    decided.retain(|decision| {
+        feature.questions().iter().any(|question| {
+            feature.question_ref(question) == decision.question_ref
+                && is_written(question, decision)
+        })
+    });
+    Ok(decided)
+}
+
+fn unreadable(feature: &Feature) -> CommandError {
+    CommandError::new(
+        "spec_unreadable",
+        feature
+            .problem
+            .clone()
+            .unwrap_or_else(|| "spec.md could not be read.".to_string()),
+    )
+}
+
+/// Record a person's answer to one of a feature's markers. No file is touched, and the question
+/// stays open until [`save_answers`] has written the answer into `spec.md`.
+pub fn resolve(
+    board: &Board,
+    root: &Path,
+    request: &QuestionAnswer,
+    answer: &str,
+) -> Result<QuestionResolved> {
+    let not_here = || {
+        CommandError::new(
+            "no_such_question",
+            "That question is not in this spec.md. Check the file again.",
+        )
+    };
+    // Two checkouts of one repository hold the same file, so its digest does not say which.
+    let project = expected_project(root, request.expected_project.as_deref().unwrap_or(""))?;
+    let _operation = spec_operation(board)?;
+    let (name, _) = request.question_ref.split_once('#').ok_or_else(not_here)?;
+    let feature = Feature::named(&project, name)?;
+    let shown = feature.hash().ok_or_else(|| unreadable(&feature))?;
+    if shown != request.shown_sha256 {
+        return Err(CommandError::new(
+            "spec_changed",
+            "This file changed since it was read, so the question was not answered. Check the \
+             file again, and answer what it asks now.",
+        ));
+    }
+    let question = feature
+        .questions()
+        .into_iter()
+        .find(|question| feature.question_ref(question) == request.question_ref)
+        .ok_or_else(not_here)?;
+    if question.resolution.is_some() {
+        return Err(CommandError::new(
+            "already_decided",
+            "Already answered in the file. To change it, write the question again in the spec in \
+             different words.",
+        ));
+    }
+    let decision = Decision {
+        id: tervin_work::mint_id("dec"),
+        project_root: feature.project.clone(),
+        source: DecisionSource::SpeckitMarker,
+        question_ref: request.question_ref.clone(),
+        question: question.text.clone(),
+        question_sha256: block_engine::run::spec_hash(&question.text),
+        chosen_option: request.chosen_option.clone(),
+        answer: answer.to_string(),
+        // A feature has no board row for an approval to be taken off.
+        spec_id: None,
+        task_id: None,
+        unblocks: Vec::new(),
+        foreign_id: None,
+        written_to_file_at: None,
+        actor: MoveActor::Person,
+        created_at: tervin_core::now(),
+    };
+    board.record_decision(&decision).map_err(|e| match e {
+        tervin_work::WorkError::AlreadyDecided { at } => decided_at(at),
+        other => CommandError::new("board_unwritable", other),
+    })?;
+    let (spec, reread_problem) = match read(board, root, &feature.name) {
+        Ok(detail) => (Some(detail), None),
+        Err(e) => (None, Some(e.message)),
+    };
+    Ok(QuestionResolved {
+        decision: DecisionView::from(&decision),
+        spec,
+        reread_problem,
+    })
+}
+
+/// Write every answer given here that `spec.md` does not hold into its Clarifications, and say
+/// how many. `shown` is the digest of the file the person was looking at.
+///
+/// It runs on a person's press and at no other time. Which answers are unsaved is read from the
+/// file and not from the rows, so a bullet somebody took out again is written again and one
+/// whose row was never marked is not written twice.
+pub fn save_answers(
+    board: &Board,
+    root: &Path,
+    expected: &str,
+    feature: &str,
+    shown: &str,
+) -> Result<usize> {
+    let project = expected_project(root, expected)?;
+    // One Save at a time, from the read to the rename: two that both compared the file before
+    // either replaced it would each report success and leave one's answers.
+    let _operation = spec_operation(board)?;
+    let feature = Feature::named(&project, feature)?;
+    if feature.hash().ok_or_else(|| unreadable(&feature))? != shown {
+        return Err(CommandError::new(
+            "file_changed",
+            "spec.md changed since it was shown, so nothing was written and the answers are \
+             still unsaved. Check the file again, then save.",
+        ));
+    }
+    let decided = feature.decided(board)?;
+    let mut saved = feature.spec.questions.clone();
+    let mut bullets = Vec::new();
+    // In the order they were given, which is the order a clarify session writes its own.
+    for decision in &decided {
+        let mut asked = saved
+            .iter_mut()
+            .filter(|question| feature.question_ref(question) == decision.question_ref)
+            .peekable();
+        let Some(question) = asked
+            .peek()
+            .filter(|question| question.resolution.is_none())
+        else {
+            continue;
+        };
+        let answer = one_line(&decision.answer);
+        bullets.push(format!("- Q: {} \u{2192} A: {answer}", question.text));
+        asked.for_each(|question| question.resolution = Some(answer.clone()));
+    }
+    if bullets.is_empty() {
+        return Err(CommandError::new(
+            "nothing_to_save",
+            "spec.md already holds every answer given here.",
+        ));
+    }
+    let now = tervin_core::now();
+    let today = now.local().strftime("%Y-%m-%d").to_string();
+    let text = with_clarifications(&feature.text, &today, &bullets);
+    // Read back before it is written: an answer holding a marker of its own, or a file whose
+    // last code fence never closes, would otherwise be reported saved and still read as open.
+    if parse_spec(&text).questions != saved {
+        return Err(CommandError::new(
+            "clarification_unreadable",
+            "spec.md would not read back with these answers in it, so nothing was written and \
+             they are still unsaved. Write them under Clarifications in the file yourself.",
+        ));
+    }
+    // Past what Tervin reads, the file and every question in it would be out of sight.
+    if text.len() as u64 > MAX_MEMBER_BYTES {
+        return Err(CommandError::new(
+            "spec_too_large",
+            format!(
+                "With these answers spec.md would be {} bytes, more than the {MAX_MEMBER_BYTES} \
+                 Tervin reads, so nothing was written and they are still unsaved.",
+                text.len()
+            ),
+        ));
+    }
+    feature.replace("spec.md", &feature.text, &text)?;
+
+    let written: Vec<String> = decided
+        .iter()
+        .filter(|decision| {
+            saved.iter().any(|question| {
+                feature.question_ref(question) == decision.question_ref
+                    && is_written(question, decision)
+            })
+        })
+        .map(|decision| decision.id.clone())
+        .collect();
+    // The answers are in the file, which is what decides they are saved. A row left unmarked is
+    // marked by the next Save and changes nothing drawn, so it is no reason to report a failure.
+    if let Err(e) = board.mark_decisions_written(&written, now) {
+        tracing::warn!("a saved answer's row was not marked as written: {e}");
+    }
+    Ok(bullets.len())
+}
+
+/// Whether the file's answer to a question is the one a person gave here.
+fn is_written(question: &Question, decision: &Decision) -> bool {
+    question.resolution.as_deref() == Some(one_line(&decision.answer).as_str())
+}
+
+/// A bullet is one line, so an answer's line ends are spaces in it. Nothing else of it changes.
+fn one_line(text: &str) -> String {
+    text.split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `text` with `bullets` under today's session of its Clarifications, in the form
+/// `/speckit-clarify` writes (`specs/032-decisions/contracts/speckit-clarifications.md`), and
+/// every byte it already had.
+fn with_clarifications(text: &str, today: &str, bullets: &[String]) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    // A heading inside a code fence is an example of one, as the parser reads it.
+    let mut fences = Fences::default();
+    let headings: Vec<(usize, &str)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !fences.is_code(line) && line.starts_with('#'))
+        .map(|(at, line)| (at, line.trim_end()))
+        .collect();
+    // Where what starts at `from` ends: the next heading `ends` accepts, or the file's end.
+    let end_of = |from: usize, ends: &dyn Fn(&str) -> bool| {
+        headings
+            .iter()
+            .find(|(at, heading)| *at > from && ends(heading))
+            .map_or(lines.len(), |(at, _)| *at)
+    };
+    // A heading below a session's own level is part of that session.
+    let block = |heading: &str| !heading.starts_with("####");
+    let section = |heading: &str| heading.starts_with("# ") || heading.starts_with("## ");
+    let find = |wanted: &dyn Fn(&str) -> bool| {
+        headings
+            .iter()
+            .find(|(_, heading)| wanted(heading))
+            .map(|(at, _)| *at)
+    };
+    // The line after the last one between the two that is not blank.
+    let after_text = |from: usize, to: usize| {
+        (from..to)
+            .rev()
+            .find(|at| !lines[*at].trim().is_empty())
+            .map_or(from, |at| at + 1)
+    };
+
+    let session = format!("### Session {today}");
+    let (at, mut added) = match find(&|heading| heading == "## Clarifications") {
+        Some(clarifications) => {
+            let end = end_of(clarifications, &section);
+            let within = |(at, _): &&(usize, &str)| *at > clarifications && *at < end;
+            let mut inside = headings.iter().filter(within);
+            if let Some((at, _)) = inside.clone().find(|(_, heading)| *heading == session) {
+                let at = after_text(*at, end_of(*at, &block));
+                let first = headings.iter().any(|(heading, _)| heading + 1 == at);
+                (at, first.then(String::new).into_iter().collect())
+            } else {
+                let last = inside
+                    .rfind(|(_, heading)| heading.starts_with("### Session"))
+                    .map_or(clarifications, |(at, _)| *at);
+                let at = after_text(last, end_of(last, &block));
+                (at, vec![String::new(), session, String::new()])
+            }
+        }
+        None => {
+            let before = match find(&|heading| heading == "## Context") {
+                Some(context) => end_of(context, &section),
+                None => find(&|heading| heading.starts_with("## User Scenarios & Testing"))
+                    .unwrap_or(lines.len()),
+            };
+            let title = "## Clarifications".to_string();
+            (before, vec![title, String::new(), session, String::new()])
+        }
+    };
+    let opens_section = added.first().is_some_and(|line| !line.is_empty());
+    let follows = lines.get(at).is_some_and(|line| !line.trim().is_empty());
+    if opens_section && at > 0 && !lines[at - 1].trim().is_empty() {
+        added.insert(0, String::new());
+    }
+    let opens_block = !added.is_empty();
+    added.extend(bullets.iter().cloned());
+    if opens_block && follows {
+        added.push(String::new());
+    }
+
+    // The file's own line end, so a Windows file is not left holding two kinds.
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out: String = lines[..at].concat();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(newline);
+    }
+    for line in added {
+        out.push_str(&line);
+        out.push_str(newline);
+    }
+    out.extend(lines[at..].iter().copied());
+    out
 }
 
 /// Every `FR-<digits>` a line's text names, in order and once each.
@@ -419,25 +742,7 @@ pub fn save_ticks(board: &Board, root: &Path, expected: &str, feature: &str) -> 
             false => line.to_string(),
         })
         .collect();
-    let permissions = feature
-        .dir
-        .open_file(OsStr::new("tasks.md"))
-        .and_then(|file| file.metadata())
-        .map_err(|e| CommandError::new("tasks_unreadable", e))?
-        .permissions();
-    crate::commands::replace_beside(
-        &feature.path.with_file_name("tasks.md"),
-        &ticked,
-        Some(permissions),
-        Some(text.as_bytes()),
-        &|_, held| {
-            crate::commands::is_directory_below(
-                Path::new(&project),
-                &["specs", &feature.name],
-                held,
-            )
-        },
-    )?;
+    feature.replace("tasks.md", &text, &ticked)?;
     Ok(ticks.len())
 }
 
@@ -468,6 +773,70 @@ impl Feature {
                 format!("There is no specs/{name}/spec.md in this project."),
             )
         })
+    }
+
+    /// The digest of `spec.md` as it was read, or `None` where it could not be.
+    fn hash(&self) -> Option<String> {
+        self.problem
+            .is_none()
+            .then(|| block_engine::run::spec_hash(&self.text))
+    }
+
+    /// Its questions, two markers with one text being one question: the text is all that
+    /// joins either to an answer.
+    fn questions(&self) -> Vec<&Question> {
+        let mut seen = HashSet::new();
+        self.spec
+            .questions
+            .iter()
+            .filter(|question| seen.insert(question.text.as_str()))
+            .collect()
+    }
+
+    /// How many of them `spec.md` holds no answer to, whatever has been answered here.
+    fn open_questions(&self) -> usize {
+        self.questions()
+            .iter()
+            .filter(|question| question.resolution.is_none())
+            .count()
+    }
+
+    /// A question's key in the decision record. By its text, so a marker that moves to
+    /// another line is the same question.
+    fn question_ref(&self, question: &Question) -> String {
+        let digest = block_engine::run::spec_hash(&question.text);
+        format!("{}#{}", self.name, &digest[..12])
+    }
+
+    /// Every answer given here to this project's spec-kit questions, this feature's among
+    /// them by [`Self::question_ref`], in the order they were given.
+    fn decided(&self, board: &Board) -> Result<Vec<Decision>> {
+        board
+            .decisions_from(&self.project, DecisionSource::SpeckitMarker)
+            .map_err(|e| CommandError::new("board_unreadable", e))
+    }
+
+    /// Replace one of its files, where it still holds `was`, keeping its permissions.
+    fn replace(&self, name: &str, was: &str, text: &str) -> Result<()> {
+        let permissions = self
+            .dir
+            .open_file(OsStr::new(name))
+            .and_then(|file| file.metadata())
+            .map_err(|e| CommandError::new("write_failed", format!("{name}: {e}")))?
+            .permissions();
+        crate::commands::replace_beside(
+            &self.path.with_file_name(name),
+            text,
+            Some(permissions),
+            Some(was.as_bytes()),
+            &|_, held| {
+                crate::commands::is_directory_below(
+                    Path::new(&self.project),
+                    &["specs", &self.name],
+                    held,
+                )
+            },
+        )
     }
 
     /// The Tasks the board holds of it.
@@ -573,18 +942,13 @@ impl Feature {
             repos: Vec::new(),
             execution_mode: ExecutionMode::SingleAgent,
             skill_profile: None,
-            open_questions: self
-                .spec
-                .questions
-                .iter()
-                .filter(|question| question.resolution.is_none())
-                .count(),
+            open_questions: self.open_questions(),
             criteria_total: self.spec.criteria().count(),
             criteria_met: 0,
             unparsed_lines: 0,
             problem: self.problem.clone(),
             listing_truncated: false,
-            hash: None,
+            hash: self.hash(),
             approved_hash: None,
             updated_at: self.read_at,
             approved_at: None,
@@ -598,4 +962,80 @@ fn holds(dir: &CheckedDir, name: &str) -> bool {
     dir.open_file(OsStr::new(name))
         .and_then(|file| file.metadata())
         .is_ok_and(|meta| meta.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_clarifications;
+
+    const BULLET: &str = "- Q: how often? \u{2192} A: Twice";
+
+    fn added(text: &str) -> String {
+        with_clarifications(text, "2026-12-22", &[BULLET.to_string()])
+    }
+
+    #[test]
+    fn clarifications_go_where_the_file_has_a_place_for_them() {
+        let new = format!("## Clarifications\n\n### Session 2026-12-22\n\n{BULLET}\n");
+        for (before, after) in [
+            // Before the stories.
+            (
+                "# X\n\n",
+                "## User Scenarios & Testing *(mandatory)*\n\nS\n",
+            ),
+            // After Context, whatever comes next, and not at a heading in a code fence.
+            (
+                "# X\n\n## Context\n\nC\n\n~~~md\n## Not one\n```\n## Nor this\n~~~\n\n",
+                "## Design\n\n## User Scenarios & Testing\n",
+            ),
+        ] {
+            assert_eq!(
+                added(&format!("{before}{after}")),
+                format!("{before}{new}\n{after}")
+            );
+        }
+        // Neither: at the end, one blank line below what is there.
+        assert_eq!(added("# X\n\ntext"), format!("# X\n\ntext\n\n{new}"));
+        assert_eq!(
+            added("# X\n\n## Context\n"),
+            format!("# X\n\n## Context\n\n{new}")
+        );
+    }
+
+    #[test]
+    fn a_new_day_follows_the_last_session_and_one_day_is_one_session() {
+        let old = "## Clarifications\n\n### Session 2026-11-03\n\n- Q: a \u{2192} A: b\n";
+        let next = "\n## Requirements\n";
+        let first = added(&format!("{old}{next}"));
+        assert_eq!(
+            first,
+            format!("{old}\n### Session 2026-12-22\n\n{BULLET}\n{next}")
+        );
+        assert_eq!(
+            added(&first),
+            format!("{old}\n### Session 2026-12-22\n\n{BULLET}\n{BULLET}\n{next}")
+        );
+        // A session's own sub-heading stays in it.
+        let old = "## Clarifications\n\n### Session 2026-11-03\n\n- x\n\n#### Why\n\ny\n";
+        assert_eq!(
+            added(old),
+            format!("{old}\n### Session 2026-12-22\n\n{BULLET}\n")
+        );
+        // A section with nothing in it yet, and a session with nothing in it yet.
+        assert_eq!(
+            added("## Clarifications\n## Next\n"),
+            format!("## Clarifications\n\n### Session 2026-12-22\n\n{BULLET}\n\n## Next\n")
+        );
+        assert_eq!(
+            added("## Clarifications\n\n### Session 2026-12-22\n"),
+            format!("## Clarifications\n\n### Session 2026-12-22\n\n{BULLET}\n")
+        );
+    }
+
+    #[test]
+    fn a_windows_file_keeps_its_line_ends() {
+        let saved = added("# X\r\n\r\n## User Scenarios & Testing\r\n");
+        assert_eq!(saved.matches('\n').count(), saved.matches("\r\n").count());
+        assert!(saved.starts_with("# X\r\n\r\n## Clarifications\r\n\r\n### Session"));
+    }
 }

@@ -6,11 +6,11 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Twelve moments, and no others
+//! ## Fifteen moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the twelve moments
-//! where an outcome becomes known, and the other ten are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the fifteen moments
+//! where an outcome becomes known, and the other thirteen are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
@@ -62,8 +62,22 @@
 //!     stopped following, filed under the Thread it drew; a follow a closed window missed is
 //!     `Unobserved` at the next start. `Actor::Human` and `ungated`: the press is the consent.
 //!     SCF's rows and events are never rows here.
+//! 13. **A person's press tells circuit-breaker something** (`tell` in `circuit_breaker.rs`, spec
+//!     022). One row per `cb acknowledge`, `cb interrupt` or `cb end` that started, with the
+//!     command line as run and the exit as observed, `Unobserved` where Tervin stopped waiting.
+//!     `Actor::Human` and `ungated`: the press is the consent. What circuit-breaker logs in its own
+//!     session is never a row here.
+//! 14. **A review-voice review ends** (`review_voice_run.rs`, spec 020 US1). One row per review a
+//!     person's press started from its sheet, `Actor::Human` and `ungated`: the sheet is the
+//!     consent, and its agents ran under review-voice's limits. A review Tervin did not see the
+//!     end of is `Unobserved` at the next start, one it died while starting included. One it
+//!     saw not start has no row.
+//! 15. **A merge queue step ends** (`work/merge_queue.rs`, spec 013). One row per step with
+//!     its Task, `Actor::Human` and `ungated`, because the press of Approve or Merge next is the
+//!     consent: `Ok` once git moved the target, written once per commit before the board records it, and
+//!     `Failed` with why where the step stopped. The checks it ran are rows of their own.
 //!
-//! Nothing else writes here; a thirteenth moment moves this list in the same commit. In
+//! Nothing else writes here; a sixteenth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that
@@ -336,7 +350,7 @@ fn append_block_run(
 }
 
 /// The Run a finished Block is recorded as.
-fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
+pub fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
     Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is

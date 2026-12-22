@@ -212,16 +212,31 @@ impl FinalReport {
         }
     }
 
-    /// "K of M mandatory criteria PASS", or "no evidence record" when there is none.
+    /// "K of M mandatory criteria supported", or "no evidence record" when there is none. The
+    /// words are `CriterionStatus`'s (`src/evidence/types.ts`); any other is named as it came.
     pub fn evidence_sentence(&self) -> String {
         if self.evidence.is_none() {
             return "no evidence record".into();
         }
-        let mandatory = self.criteria.iter().filter(|c| c.mandatory);
-        let (pass, all) = mandatory.fold((0, 0), |(pass, all), c| {
-            (pass + usize::from(c.status == "PASS"), all + 1)
-        });
-        format!("{pass} of {all} mandatory criteria PASS")
+        let (mut supported, mut all) = (0, 0);
+        let mut unknown = std::collections::BTreeSet::new();
+        for criterion in self.criteria.iter().filter(|c| c.mandatory) {
+            all += 1;
+            match criterion.status.as_str() {
+                "supported" => supported += 1,
+                "unsupported" | "unverified" | "blocked" => {}
+                other => {
+                    unknown.insert(format!("{other:?}"));
+                }
+            }
+        }
+        let mut said = format!("{supported} of {all} mandatory criteria supported");
+        if !unknown.is_empty() {
+            let names: Vec<String> = unknown.into_iter().collect();
+            said.push_str(", with statuses Tervin does not know: ");
+            said.push_str(&names.join(", "));
+        }
+        said
     }
 }
 
@@ -476,8 +491,8 @@ use std::time::Duration;
 
 use block_engine::run::{Actor, Gate, Run};
 use parking_lot::Mutex;
-use tervin_core::{binaries, paths, RunId, TaskId, Timestamp};
-use tervin_work::{MoveActor, TaskStatus};
+use tervin_core::{binaries, paths, RunId, TaskId, Timestamp, Verdict};
+use tervin_work::{MoveActor, Task, TaskStatus};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::work::{project_key, task_row};
@@ -607,7 +622,13 @@ impl Host {
     }
 
     async fn ask(&self, args: &[String]) -> CommandResult<Answer> {
-        use tokio::io::AsyncReadExt;
+        self.ask_with(args, None).await
+    }
+
+    /// [`Host::ask`], with `stdin` written to the child and closed: how `orbit decide -` is
+    /// given an answer, so it is never an argument any process listing shows.
+    async fn ask_with(&self, args: &[String], stdin: Option<&str>) -> CommandResult<Answer> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         async fn read(pipe: impl tokio::io::AsyncRead + Unpin) -> CommandResult<String> {
             let mut bytes = Vec::new();
             pipe.take(MAX_ANSWER + 1).read_to_end(&mut bytes).await?;
@@ -617,11 +638,19 @@ impl Host {
             Ok(String::from_utf8_lossy(&bytes).into_owned())
         }
         let limit = if args[0] == "verify" { VERIFY } else { READ };
-        let command = self.binary()?.command(&self.root, args);
+        let mut command = self.binary()?.command(&self.root, args);
+        if stdin.is_some() {
+            command.stdin(Stdio::piped());
+        }
         let mut child = tokio::process::Command::from(command)
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| problem(format!("Orbit could not start: {e}")))?;
+        if let Some(text) = stdin {
+            let mut pipe = child.stdin.take().ok_or_else(no_pipes)?;
+            pipe.write_all(text.as_bytes()).await?;
+            drop(pipe);
+        }
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             return Err(no_pipes());
         };
@@ -1008,6 +1037,10 @@ pub struct OpenQuestion {
     pub id: String,
     pub question: String,
     pub asked_at: Option<String>,
+    /// The digest of `question`, which a Resolve sends back so Orbit is given an answer only
+    /// to the words the person read (spec 032).
+    #[serde(default)]
+    pub text_sha256: String,
 }
 
 // Older records hold only ids. Keep those runs visible and blocked until the next refresh.
@@ -1024,8 +1057,15 @@ fn read_open_questions<'de, D: serde::Deserializer<'de>>(
     Ok(Vec::<Stored>::deserialize(reader)?
         .into_iter()
         .map(|stored| match stored {
-            Stored::Question(question) => question,
+            // Saved before the digest was kept: the words are the ones the card draws.
+            Stored::Question(mut question) => {
+                if question.text_sha256.is_empty() {
+                    question.text_sha256 = block_engine::run::spec_hash(&question.question);
+                }
+                question
+            }
             Stored::Id(id) => OpenQuestion {
+                text_sha256: String::new(),
                 question: id.clone(),
                 id,
                 asked_at: None,
@@ -1047,6 +1087,9 @@ pub struct RunView {
     pub live: bool,
     pub resume_offered: bool,
     pub verify: Option<VerifyView>,
+    /// The tree a reason was already given for at the Task's last Approve, which a merge of
+    /// that tree does not ask for again.
+    pub overridden_tree: Option<String>,
 }
 
 // Once a child ends its permanent record is the ledger's. Only the latest child
@@ -1092,9 +1135,13 @@ struct Record {
     /// Orbit's own word that the run is paused, from the last status read.
     #[serde(default)]
     paused: bool,
-    /// Every reason given to merge over this run's failing verify.
+    /// Every reason given to go on over this run's failing verify, in the line `approval`
+    /// composes. A verdict note holds the same line beside whatever a person wrote.
     #[serde(default)]
     overrides: Vec<String>,
+    /// `orbit report --json` as last read, for the next launch after a Send back.
+    #[serde(default)]
+    report: Option<String>,
 }
 
 /// Orbit's states after which a run does nothing more by itself.
@@ -1208,6 +1255,21 @@ impl Record {
         Ok(())
     }
 
+    /// Whether an Approve with this note gave a reason over a verify of this tree. The note
+    /// alone is text a person can write anything in, and the kept line alone can be an
+    /// earlier Approve's, so it is both. Only a full object id names a tree.
+    fn answered(&self, note: Option<&str>, tree: &str) -> bool {
+        let over = format!(" on {tree}, as reported by orbit");
+        git_service::is_object_id(tree)
+            && note.is_some_and(|note| {
+                self.overrides.iter().any(|kept| {
+                    kept.split_once(REASON)
+                        .is_some_and(|(verify, _)| verify.ends_with(&over))
+                        && note.lines().any(|line| line == kept)
+                })
+            })
+    }
+
     fn view(self, host: &Host) -> RunView {
         let live = LIVE
             .lock()
@@ -1219,7 +1281,16 @@ impl Record {
         // state said. A detached run is Orbit's service's to run.
         let detached = self.child.line.contains(" --detach");
         let stopped = !live && !detached && state != "BLOCKED";
+        let overridden_tree = self
+            .verify
+            .as_ref()
+            .and_then(|v| v.tree_hash.clone())
+            .filter(|tree| {
+                let given = approve_note(&host.board, &self.task_id);
+                given.is_ok_and(|note| self.answered(note.as_deref(), tree))
+            });
         RunView {
+            overridden_tree,
             pill: if (self.paused || stopped) && !settled(state) {
                 Pill::Paused
             } else {
@@ -1567,7 +1638,13 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
         .off_thread({
             let line = sheet.line.clone();
             let task = task.clone();
-            move |h| start_card(h, &task, &line)
+            move |h| {
+                let row = task_row(&h.board, &project_key(&h.root), &task)?;
+                if let Some(why) = crate::work::feature_questions_open(&h.board, &row)? {
+                    return Err(CommandError::new("launch_unmet", why));
+                }
+                start_card(h, &task, &line)
+            }
         })
         .await?;
     let (host, task, detach) = (host.clone(), task.clone(), shown.detach);
@@ -1629,6 +1706,7 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
             verify: None,
             paused: false,
             overrides: Vec::new(),
+            report: None,
         };
         // Until the record is saved, dropping the process stops the child; a detached
         // run can go on in Orbit's service.
@@ -1676,6 +1754,8 @@ pub async fn resume(host: &Arc<Host>, task: &TaskId) -> CommandResult<()> {
             r.problem = None;
             r.state = None;
             r.paused = false;
+            // It names the candidate this Resume replaces.
+            r.report = None;
             Ok(())
         });
         let record = match saved {
@@ -2069,11 +2149,167 @@ async fn questions(host: &Host, record: &Record) -> CommandResult<Vec<OpenQuesti
         .filter(|q| q.run_id == record.run_id && q.status == "open")
         .map(|q| OpenQuestion {
             id: q.id,
+            text_sha256: block_engine::run::spec_hash(&q.question),
             question: q.question,
             asked_at: Timestamp::from_timestamp_millis(q.created_at)
                 .map(|at| at.to_rfc3339_opts(tervin_core::SecondsFormat::AutoSi, true)),
         })
         .collect())
+}
+
+/// The parts of `orbit decide --json` (`decide.ts:103`) a decision keeps.
+#[derive(Deserialize)]
+struct DecideReply {
+    run_id: String,
+    question_id: String,
+    decision_id: String,
+    #[serde(default)]
+    chosen_option: Option<String>,
+    #[serde(default)]
+    unblocks: Vec<String>,
+}
+
+/// Answer one of a run's open questions through `orbit decide` (spec 032 US3).
+///
+/// `question_ref` is `<run>#<question>`. Orbit owns its question and records first; a
+/// decision is written here only after it exits 0, with its `decision_id`, and a refusal
+/// writes nothing and is Orbit's own line. No `--by`: Orbit records its own default, so the
+/// board holds no login name. The chosen option is the one Orbit's reply names.
+pub async fn decide(
+    host: &Host,
+    question_ref: &str,
+    shown_sha256: &str,
+    answer: &str,
+) -> CommandResult<tervin_work::Decision> {
+    use tervin_work::{Decision, DecisionSource, WorkError};
+    let answer = answer.trim();
+    host.binary()?;
+    let (run, question) = question_ref
+        .split_once('#')
+        .ok_or_else(|| CommandError::new("no_such_question", "That names no Orbit question."))?;
+    let (run, question) = (run.to_string(), question.to_string());
+    let project = project_key(&host.root);
+    let record = {
+        let run = run.clone();
+        host.off_thread(move |host| {
+            records(&host.dir)?
+                .into_iter()
+                .find(|r| r.root == host.root && r.run_id == run)
+                .ok_or_else(|| {
+                    CommandError::new("orbit_no_run", "This project has no such Orbit run.")
+                })
+        })
+        .await?
+    };
+    if let Some(first) = host
+        .board
+        .decision(&project, DecisionSource::Orbit, question_ref)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+    {
+        return Err(crate::work::decided_at(first.created_at));
+    }
+    let open = questions(host, &record).await?;
+    let Some(asked) = open.iter().find(|q| q.id == question) else {
+        return Err(CommandError::new(
+            "no_such_question",
+            format!("Orbit no longer lists this question as open for run {run}. Read it again."),
+        ));
+    };
+    if asked.text_sha256 != shown_sha256 {
+        return Err(CommandError::new(
+            "question_changed",
+            "This question changed after it was shown. Read it again.",
+        ));
+    }
+    let args = host.args(&["decide", &run, &question, "-"], &[]);
+    let line = format!("orbit {}", args.join(" "));
+    host.off_thread(move |h| (h.permit)(&line)).await?;
+    let reply = host.ask_with(&args, Some(answer)).await?;
+    if reply.code != Some(0) {
+        let first = reply.stderr.lines().map(str::trim).find(|l| !l.is_empty());
+        return Err(CommandError::new(
+            "orbit_refused",
+            first.map_or_else(
+                || format!("Orbit exited {:?} and said nothing.", reply.code),
+                String::from,
+            ),
+        ));
+    }
+    let decided: DecideReply = serde_json::from_str(reply.stdout.trim()).map_err(|e| {
+        problem(format!(
+            "Orbit recorded the answer, and its reply could not be read: {e}"
+        ))
+    })?;
+    if decided.run_id != run || decided.question_id != question {
+        return Err(CommandError::new(
+            "orbit_reply_mismatch",
+            format!(
+                "Orbit answered {}#{} as {}, not this question; Tervin recorded nothing.",
+                decided.run_id, decided.question_id, decided.decision_id
+            ),
+        ));
+    }
+    let decision = Decision {
+        id: tervin_work::mint_id("dec"),
+        project_root: project,
+        source: DecisionSource::Orbit,
+        question_ref: question_ref.to_string(),
+        question: asked.question.clone(),
+        question_sha256: asked.text_sha256.clone(),
+        chosen_option: decided.chosen_option,
+        answer: answer.to_string(),
+        // The Task's and not its Spec's: Orbit's question is about the run, and an answer to
+        // it changes nothing the Spec says, so no approval comes off.
+        spec_id: None,
+        task_id: Some(record.task_id.clone()),
+        unblocks: decided.unblocks,
+        foreign_id: Some(decided.decision_id.clone()),
+        written_to_file_at: None,
+        actor: MoveActor::Person,
+        created_at: tervin_core::now(),
+    };
+    let foreign = decided.decision_id;
+    let mut written = decision.clone();
+    let decision = host
+        .off_thread(move |h| {
+            // Orbit has already recorded it; a Task deleted meanwhile must not lose the answer.
+            if let Some(task) = &written.task_id {
+                if h.board
+                    .task(task)
+                    .map_err(|e| CommandError::new("board_unreadable", e))?
+                    .is_none()
+                {
+                    written.task_id = None;
+                }
+            }
+            h.board
+                .record_decision(&written)
+                .map(|()| written)
+                .map_err(|e| match e {
+                    WorkError::AlreadyDecided { at } => crate::work::decided_at(at),
+                    other => CommandError::new(
+                        "board_unwritable",
+                        format!(
+                            "Orbit recorded this as {foreign}; Tervin could not record it: {other}"
+                        ),
+                    ),
+                })
+        })
+        .await?;
+    // Orbit took this answer, so the card drops it whether or not the re-read below works.
+    let answered = question.clone();
+    let id = record.run_id.clone();
+    let _ = host
+        .off_thread(move |h| {
+            h.edit(&id, |r| {
+                r.open_questions.retain(|q| q.id != answered);
+                Ok(())
+            })
+        })
+        .await;
+    let _ = refresh_questions(host, &record).await;
+    (host.changed)();
+    Ok(decision)
 }
 
 async fn refresh_questions(host: &Host, record: &Record) -> CommandResult<Record> {
@@ -2293,7 +2529,7 @@ pub fn reconcile(host: &Arc<Host>) -> bool {
     complete
 }
 
-/// Keep the reason a merge went over this Task's failing Orbit verify with its newest run.
+/// Keep the reason a person went on over this Task's failing Orbit verify with its newest run.
 pub fn note_override(dir: &Path, root: &Path, task: &TaskId, line: &str) -> CommandResult<()> {
     let _lock = WRITER.lock();
     let Some(mut record) = records(dir)?
@@ -2333,6 +2569,7 @@ pub fn record_verified(
         verify: Some(verify),
         paused: false,
         overrides: Vec::new(),
+        report: None,
     }
     .save(dir)
 }
@@ -2355,7 +2592,21 @@ pub struct ReportView {
     pub matched: Vec<Matched>,
     pub own: usize,
     pub range: Option<String>,
+    /// What Approve and merge does with this run's candidate, or why it cannot. Both absent
+    /// where the work under review is not the run's.
+    pub cut: Option<Cut>,
+    pub cut_problem: Option<String>,
     pub problem: Option<String>,
+}
+
+/// Orbit's candidate, the branch Approve and merge cuts at it and the branch it is merged into
+/// (T031). Review shows it and an Approve sends it back, so what is merged is what was shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cut {
+    pub candidate: String,
+    pub base: String,
+    pub branch: String,
+    pub into: String,
 }
 
 fn safe_branch(branch: &str) -> bool {
@@ -2373,9 +2624,208 @@ fn safe_branch(branch: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
+// Not `Host::edit`: that tells the window the runs changed, and Review reads the report again
+// when they do.
+fn keep_report(host: &Host, id: &str, asked: &RunId, text: String) -> CommandResult<()> {
+    let _lock = WRITER.lock();
+    let mut record = Record::read(&host.dir, id)?;
+    // A Resume since Orbit was asked replaces the candidate this describes.
+    if record.state.is_some() && record.child.row == *asked {
+        record.report = Some(text);
+        record.save(&host.dir)?;
+    }
+    Ok(())
+}
+
+/// Whose work a Task last put in Review is.
+enum Work {
+    Orbits(Box<Record>),
+    /// Not the last Orbit run's: the Task was taken up again after it, or no run is on record.
+    Other,
+    /// Orbit put it in Review and the record of the run cannot be read.
+    Unreadable,
+}
+
+/// Read from the board's moves, since a checkout an earlier attempt left behind says nothing
+/// about this one and a person can be the one to put Orbit's work in Review.
+fn work_under_review(
+    board: &tervin_work::Store,
+    dir: &Path,
+    root: &Path,
+    task: &Task,
+) -> CommandResult<Work> {
+    let mut moves = board.transitions(&task.id)?;
+    let reviewed = moves
+        .iter()
+        .rposition(|m| m.to_status == TaskStatus::InReview);
+    moves.truncate(reviewed.map_or(0, |at| at + 1));
+    let Some(last) = moves.last() else {
+        return Ok(Work::Other);
+    };
+    let orbits =
+        |actor: &MoveActor| matches!(actor, MoveActor::External { tool } if tool == "orbit");
+    let Some(record) = records(dir)?
+        .into_iter()
+        .find(|r| same_root(&r.root, root) && r.task_id == task.id)
+    else {
+        return Ok(if orbits(&last.actor) {
+            Work::Unreadable
+        } else {
+            Work::Other
+        });
+    };
+    // The card is moved before the child starts, so a move after that is somebody else's.
+    let began = record.child.started_at;
+    let taken_up = moves.iter().any(|m| {
+        m.at > began
+            && !orbits(&m.actor)
+            && matches!(
+                m.to_status,
+                TaskStatus::InProgress | TaskStatus::Blocked | TaskStatus::InReview
+            )
+            && !matches!(
+                m.from_status,
+                Some(TaskStatus::InProgress | TaskStatus::Blocked)
+            )
+    });
+    Ok(if last.at > began && !taken_up {
+        Work::Orbits(Box::new(record))
+    } else {
+        Work::Other
+    })
+}
+
+/// Orbit's last report on a Task it worked, as the packet the next launch's prompt carries
+/// after a Send back (spec 028 T043). `None` where the work was not Orbit's or no report of it
+/// was read.
+pub fn packet(
+    board: &tervin_work::Store,
+    dir: &Path,
+    root: &Path,
+    task: &Task,
+) -> CommandResult<Option<String>> {
+    let Work::Orbits(record) = work_under_review(board, dir, root, task)? else {
+        return Ok(None);
+    };
+    let Some(report) = record.report else {
+        return Ok(None);
+    };
+    // The report cannot hold a verify a person ran after it, which can be why it came back.
+    let verified: Vec<String> = record
+        .verify
+        .into_iter()
+        .flat_map(|v| std::iter::once(v.sentence).chain(v.reasons))
+        .collect();
+    let mut bundle =
+        agent_runtime::ContextBundle::from_orbit(&report, &verified).map_err(problem)?;
+    bundle.fit();
+    Ok(Some(bundle.to_prompt()))
+}
+
+fn ran(dir: &Path, root: &Path, task: &Task) -> CommandResult<bool> {
+    Ok(records(dir)?
+        .iter()
+        .any(|r| same_root(&r.root, root) && r.task_id == task.id))
+}
+
+/// Whether a squash of this candidate into the current branch is `base..candidate` and no more.
+/// A squash takes everything since the merge base.
+pub fn meets_at_base(
+    git: &git_service::GitService,
+    root: &Path,
+    base: &str,
+    candidate: &str,
+) -> bool {
+    git.merge_base(root, "HEAD", candidate)
+        .is_ok_and(|at| at == base)
+}
+
+/// What Approve and merge does with Orbit's candidate: cut a branch at it, on the person's
+/// press, and squash that. `None` where the work under review is not Orbit's. Nothing is
+/// written here.
+pub fn cut(
+    git: &git_service::GitService,
+    board: &tervin_work::Store,
+    dir: &Path,
+    root: &Path,
+    task: &Task,
+) -> CommandResult<Option<Cut>> {
+    let refuse = |why: String| Err(CommandError::new("orbit_candidate_unmerged", why));
+    let record =
+        match work_under_review(board, dir, root, task)? {
+            Work::Orbits(record) => record,
+            Work::Unreadable => return refuse(
+                "Orbit put this work in Review and Tervin cannot read its record of the run, so \
+                 there is nothing it can merge."
+                    .into(),
+            ),
+            // A Done with nothing merged would be a false record of the run's candidate.
+            Work::Other if task.worktree.is_none() && ran(dir, root, task)? => return refuse(
+                "The work in Review is not the last Orbit run's, and Tervin has no checkout of \
+                 it to merge. Reject or Send back here."
+                    .into(),
+            ),
+            Work::Other => return Ok(None),
+        };
+    let Some(report) = record.report else {
+        return refuse(
+            "Tervin has not read Orbit's report of this run, so it cannot name the candidate to \
+             merge. Choose the Task in Review again to read it."
+                .into(),
+        );
+    };
+    let revision = parse_report(&report).map_err(problem)?.revision;
+    if let Some(branch) = revision.branch {
+        return refuse(format!(
+            "Orbit delivered this run as its own branch, {branch}. Merge that branch yourself, \
+             then Reject or Send back here."
+        ));
+    }
+    let id = |name: Option<String>| name.filter(|n| git_service::is_object_id(n));
+    let (Some(base), Some(candidate)) = (id(revision.base), id(revision.candidate)) else {
+        return refuse("Orbit's report names no candidate commit to merge.".into());
+    };
+    if git.resolve_commit(root, &candidate).ok().as_ref() != Some(&candidate) {
+        return refuse(format!(
+            "Orbit's candidate {candidate} is not in this repository."
+        ));
+    }
+    let Some(into) = git.status(root).ok().and_then(|s| s.branch) else {
+        return refuse("The project's checkout is not on a branch to merge into.".into());
+    };
+    if !meets_at_base(git, root, &base, &candidate) {
+        return refuse(format!(
+            "Orbit started from {base}, which is not where its candidate meets the current \
+             branch, so a merge here would not be the changes Review shows. Switch to the branch \
+             the run started from."
+        ));
+    }
+    let at = |name: &str| git.resolve_commit(root, &format!("refs/heads/{name}")).ok();
+    let mut branch = format!("task/{}", task.key);
+    if at(&branch).is_some() {
+        branch = format!("{branch}-{}", record.run_id);
+        // Whoever made it, and an Approve that was cut short can have: what this deletes
+        // after the merge is only ever a branch it made.
+        if at(&branch).is_some() {
+            return refuse(format!(
+                "Branch {branch} already exists. Rename or delete it first."
+            ));
+        }
+    }
+    if !safe_branch(&branch) {
+        return refuse(format!("{branch} is not a branch name Git takes."));
+    }
+    Ok(Some(Cut {
+        candidate,
+        base,
+        branch,
+        into,
+    }))
+}
+
 pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
     let record = host.newest(task).await?;
-    let id = record.run_id;
+    let (id, asked) = (record.run_id, record.child.row);
     let answer = host.ask(&host.args(&["report", &id], &[])).await?;
     let mut view = ReportView::default();
     if answer.code == Some(3) {
@@ -2386,7 +2836,8 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
         view.problem = Some(why);
         return Ok(view);
     }
-    let report = parse_report(&answer.success(&record.version)?).map_err(problem)?;
+    let text = answer.success(&record.version)?;
+    let report = parse_report(&text).map_err(problem)?;
     if report.run_id != id {
         return Err(problem("Orbit's report names a different run."));
     }
@@ -2423,6 +2874,7 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
     }
     let task = task.clone();
     host.off_thread(move |host| {
+        keep_report(host, &id, &asked, text)?;
         let criteria = host.board.criteria(&task)?;
         for item in report.criteria {
             if let Some(c) = criteria.iter().find(|c| c.text == item.statement) {
@@ -2451,6 +2903,12 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
                     "Orbit reported an unsafe branch name. The Task's branch is unchanged.".into(),
                 );
             }
+        }
+        let row = task_row(&host.board, &project_key(&host.root), &task)?;
+        let git = git_service::GitService::new();
+        match cut(&git, &host.board, &host.dir, &host.root, &row) {
+            Ok(found) => view.cut = found,
+            Err(e) => view.cut_problem = Some(e.message),
         }
         Ok(view)
     })
@@ -2532,19 +2990,73 @@ fn same_root(record: &Path, root: &Path) -> bool {
     record == root || project_key(record) == project_key(root)
 }
 
+/// A person's reason to go on over a failing `orbit verify`, and the tree of the verify they
+/// were shown when they wrote it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Override {
+    pub reason: String,
+    pub tree_hash: Option<String>,
+}
+
+const REASON: &str = ". Override reason: ";
+
+/// The note of the Task's newest verdict, where that is an Approve.
+pub fn approve_note(board: &tervin_work::Store, task: &TaskId) -> CommandResult<Option<String>> {
+    Ok(board
+        .verdicts(task)?
+        .pop()
+        .filter(|v| v.verdict == Verdict::Approve)
+        .and_then(|v| v.note))
+}
+
+/// Refuse to go on over a failing verify of another tree than the candidate's: Resume can
+/// replace the candidate and leaves the last verify, and a reason about that one is not a
+/// reason about this.
+pub fn verified_this(
+    git: &git_service::GitService,
+    dir: &Path,
+    root: &Path,
+    task: &TaskId,
+    cut: &Cut,
+) -> CommandResult<()> {
+    let failed = records(dir)?
+        .into_iter()
+        .find(|r| same_root(&r.root, root) && r.task_id == *task)
+        .and_then(|r| r.verify)
+        .filter(|v| matches!(v.verdict, VerifyVerdict::Fail | VerifyVerdict::Incomplete))
+        .and_then(|v| v.tree_hash);
+    match (failed, git.resolve_tree(root, &cut.candidate)) {
+        (Some(tree), Ok(candidate)) if tree != candidate => Err(CommandError::new(
+            "orbit_verify_refuses",
+            format!(
+                "Orbit's last verify was of tree {tree}, and its candidate is now tree \
+                 {candidate}. Verify with Orbit again."
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// What Orbit's last verify asks of an Approve or a merge: `None` where it asks nothing, the
+/// line to record where a reason answers it, and otherwise a refusal. A reason answers the
+/// tree it was written over and no other. `at_approve` is the note of the Approve a merge
+/// follows, whose reason stands while the tree is the same.
 pub fn approval(
     dir: &Path,
     root: &Path,
     task: &TaskId,
-    reason: Option<&str>,
+    over: Option<&Override>,
+    at_approve: Option<&str>,
 ) -> CommandResult<Option<String>> {
     // The newest run is the candidate Approve is about; an older run's verdict was
     // about a candidate this one replaced.
-    let Some(verify) = records(dir)?
+    let Some(record) = records(dir)?
         .into_iter()
         .find(|r| same_root(&r.root, root) && r.task_id == *task)
-        .and_then(|r| r.verify)
     else {
+        return Ok(None);
+    };
+    let Some(verify) = &record.verify else {
         return Ok(None);
     };
     if !matches!(
@@ -2553,37 +3065,37 @@ pub fn approval(
     ) {
         return Ok(None);
     }
-    if let Some(reason) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+    let given = over.filter(|o| !o.reason.trim().is_empty());
+    if let Some(over) = given.filter(|o| o.tree_hash == verify.tree_hash) {
+        // One line, which is how it is found again among a note's.
+        let reason: Vec<&str> = over.reason.split_whitespace().collect();
         return Ok(Some(format!(
-            "{}. Override reason: {reason}",
-            verify.sentence
+            "{}{REASON}{}",
+            verify.sentence,
+            reason.join(" ")
         )));
+    }
+    if verify
+        .tree_hash
+        .as_deref()
+        .is_some_and(|tree| record.answered(at_approve, tree))
+    {
+        return Ok(None);
     }
     Err(CommandError::new(
         "orbit_verify_refuses",
         format!(
-            "{}.\n{}\nApprove needs a reason to override this Orbit verdict.",
+            "{}.\n{}\n{}",
             verify.sentence,
-            verify.reasons.join("\n")
+            verify.reasons.join("\n"),
+            if given.is_some() {
+                "The reason given was for another Orbit verify. Refresh Review, read this one \
+                 and give a reason for it."
+            } else {
+                "Going on needs a reason to override this Orbit verdict."
+            }
         ),
     ))
-}
-
-/// Approve on a Task Orbit ran, which has no checkout of Tervin's to merge. Cutting
-/// `task/<key>` at Orbit's candidate (T031) is not built, and a Done with nothing merged
-/// would be a false record, so it is refused.
-pub fn candidate(dir: &Path, root: &Path, task: &TaskId, checkout: bool) -> CommandResult<()> {
-    let ran = records(dir)?
-        .iter()
-        .any(|r| same_root(&r.root, root) && r.task_id == *task);
-    if ran && !checkout {
-        return Err(CommandError::new(
-            "orbit_candidate_unmerged",
-            "Orbit's candidate is not in a checkout of Tervin's, and Approve and merge cannot \
-             merge it yet. Merge Orbit's candidate yourself, then Reject or Send back here.",
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -2745,9 +3257,38 @@ mod tests {
         assert_eq!(report.evidence_sentence(), "no evidence record");
         let report =
             parse_report(fixture(include_str!("../tests/fixtures/orbit/report.json"))).unwrap();
-        // AC-1 and AC-2 are mandatory and PASS; AC-3 is not mandatory.
-        assert_eq!(report.evidence_sentence(), "2 of 2 mandatory criteria PASS");
+        // AC-1 and AC-2 are mandatory; AC-3 is not.
+        assert_eq!(
+            report.evidence_sentence(),
+            "2 of 2 mandatory criteria supported"
+        );
         assert!(parse_report(r#"{"schema":"orbit.final/2"}"#).is_err());
+    }
+
+    /// The words of `CriterionStatus` (`src/evidence/types.ts`), and three Orbit never wrote.
+    #[test]
+    fn only_supported_counts_and_a_status_tervin_does_not_know_is_named_and_not_counted() {
+        let mut report =
+            parse_report(fixture(include_str!("../tests/fixtures/orbit/report.json"))).unwrap();
+        let mut said = |statuses: &[&str]| {
+            let one = report.criteria[0].clone();
+            report.criteria = statuses
+                .iter()
+                .map(|status| ReportCriterion {
+                    status: (*status).into(),
+                    ..one.clone()
+                })
+                .collect();
+            report.evidence_sentence()
+        };
+        assert_eq!(
+            said(&["supported", "unsupported", "unverified", "blocked"]),
+            "1 of 4 mandatory criteria supported"
+        );
+        assert_eq!(
+            said(&["supported", "PASS", "waived\n", "PASS"]),
+            "1 of 4 mandatory criteria supported, with statuses Tervin does not know: \"PASS\", \"waived\\n\""
+        );
     }
 
     #[test]

@@ -400,9 +400,10 @@ export async function describeAgentState(): Promise<string> {
       const newest = recent[0]!;
       say(`The newest Thread is ${newest.id} — state ${newest.state}, "${newest.task_title}".`);
 
-      const stored = await ipc<StoredEvent[]>("thread_events", {
+      const { events: stored } = await ipc<{ events: StoredEvent[] }>("thread_events", {
         threadId: newest.id,
         limit: 200,
+        mayOmit: [],
       });
       say(
         `The store recorded ${stored.length} event(s) for it: ` +

@@ -78,6 +78,9 @@ pub struct Normalizer {
     thought_buffer: String,
     pub session_id: Option<String>,
     pub mode: Option<String>,
+    /// How often the agent has said which mode it is in, so whoever asked for one can tell whether
+    /// it spoke since.
+    pub mode_reports: u64,
     pub cost: CostSnapshot,
     pub denials: Vec<String>,
 }
@@ -104,6 +107,7 @@ impl Normalizer {
             thought_buffer: String::new(),
             session_id: None,
             mode: None,
+            mode_reports: 0,
             cost: CostSnapshot::default(),
             denials: Vec::new(),
         }
@@ -421,7 +425,11 @@ impl Normalizer {
             }
 
             SessionUpdate::ModeUpdated { mode } => {
-                self.mode = Some(mode.clone());
+                // One that names no mode says nothing about which it is in.
+                if !mode.is_empty() {
+                    self.mode = Some(mode.clone());
+                    self.mode_reports += 1;
+                }
                 out.push(self.event(
                     format!("Mode: {mode}"),
                     EventPayload::RuntimeUnclassified {

@@ -114,7 +114,7 @@ export function ProjectInstructions() {
     if (!data) return [];
     return data.discovered.files.map((file) => ({
       file,
-      readership: readershipFor(file.kind, runtime),
+      readership: readershipIn(file, data.discovered.files, runtime),
     }));
   }, [data, runtime]);
 
@@ -263,7 +263,7 @@ function ReadershipTag({ readership }: { readership: api.Readership }) {
         <Badge
           variant="outline"
           className="text-muted-foreground"
-          title="This runtime does not read this file."
+          title={readership.evidence ?? "This runtime does not read this file."}
         >
           not read
         </Badge>
@@ -311,11 +311,11 @@ export function readershipFor(
     case "claude-code":
     case "claude-code-acp":
       // One discovery mechanism covering both filenames. Verified in the shipped
-      // 2.1.220 binary, which contains
+      // 2.1.352 binary, which contains
       // "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery".
       return kind === "agents" || kind === "claude_md" || kind === "claude_local"
         ? native(
-            "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+            "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
           )
         : ignored;
     case "codex":
@@ -345,6 +345,33 @@ export function readershipFor(
         ? { readership: "injectable" }
         : { readership: "unknown" };
   }
+}
+
+/**
+ * `readershipFor` with the one sibling rule: Claude Code loads a root `AGENTS.md` only where
+ * the project has no root `CLAUDE.md` or `CLAUDE.local.md`. Mirrors `Discovered::for_runtime`.
+ */
+export function readershipIn(
+  file: api.InstructionFile,
+  files: api.InstructionFile[],
+  runtimeId: string,
+): api.Readership {
+  const atRoot = (f: api.InstructionFile) => f.scope.scope === "project_root";
+  if (
+    (runtimeId === "claude-code" || runtimeId === "claude-code-acp") &&
+    file.kind === "agents" &&
+    atRoot(file) &&
+    files.some((f) => (f.kind === "claude_md" || f.kind === "claude_local") && atRoot(f))
+  ) {
+    return {
+      readership: "ignored",
+      evidence:
+        "Claude Code loads AGENTS.md on its own only where the project has no CLAUDE.md or " +
+        "CLAUDE.local.md (since 2.1.277; verified in 2.1.352). A CLAUDE.md that imports " +
+        "@AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin reads neither",
+    };
+  }
+  return readershipFor(file.kind, runtimeId);
 }
 
 /**

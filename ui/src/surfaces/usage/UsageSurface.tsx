@@ -40,8 +40,8 @@ function Figure({ title, testId, about, figure }: { title: string; testId: strin
           <p className="m-0 text-sm">{figure.sentence}</p>
           {figure.rows.length > 0 && (
             <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
-              {figure.rows.map((row) => (
-                <div key={row.label} className="contents">
+              {figure.rows.map((row, i) => (
+                <div key={i} className="contents">
                   <dt className="text-sm">{row.label}</dt>
                   <dd className="m-0 text-right text-sm tabular-nums">{row.count}</dd>
                 </div>
@@ -193,7 +193,6 @@ export function UsageSurface() {
                         <td className={TD}>
                           <div>{row.title}</div>
                           <div className={NOTE}>{row.runtime}</div>
-                          {row.partial && <p className={`m-0 ${NOTE}`}>{row.partial}</p>}
                         </td>
                         <td className={`${TD} tabular-nums`}>
                           <div>{row.reports}</div>
@@ -258,6 +257,8 @@ export function UsageSurface() {
             <>
               <Figure title={t("usage.verdicts")} testId="usage-verdicts" figure={usage.board.verdicts} />
               <Figure title={t("usage.waits")} testId="usage-waits" about={t("usage.waits.about")} figure={usage.board.waits} />
+              <Figure title={t("usage.cycles")} testId="usage-cycles" about={t("usage.cycles.about")} figure={usage.board.cycles} />
+              <Figure title={t("usage.routines")} testId="usage-routines" about={t("usage.routines.about")} figure={usage.board.routines} />
             </>
           )}
         </Section>

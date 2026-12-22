@@ -20,6 +20,7 @@ const status = (over: Partial<api.StackStatus> = {}): api.StackStatus => ({
     { prefix: "ok", line: "ok: codex (codex-cli 0.178.0)" },
     { prefix: "off", line: "off: muse not allowed in this config (STACK_PARTNERS=codex)" },
   ],
+  partners_from: "STACK_PARTNERS is read from your login shell.",
   observed: [],
   ...over,
 });
@@ -63,6 +64,7 @@ it("a_partner_is_partial_until_a_run_tervin_started_was_seen", async () => {
   expect(rows.map((r) => r.textContent)).toEqual([
     "ok: codex (codex-cli 0.178.0)", "off: muse not allowed in this config (STACK_PARTNERS=codex)"]);
   expect(screen.getByTestId("stack-partner-partial").textContent).toContain("configured and allowed, not yet observed from Tervin");
+  expect(screen.getByTestId("stack-partners").textContent).toContain("STACK_PARTNERS is read from your login shell.");
   expect(screen.getByTestId("stack-partners").textContent).toContain("Muse answers have not been observed from Tervin");
   cleanup();
 

@@ -202,6 +202,12 @@ describe("turning the mode on", () => {
     await waitFor(() => expect(cursorCell()).not.toBeNull());
   });
 
+  it("the_strip_says_how_finished_commands_are_reached_because_the_mode_walks_only_the_grid", async () => {
+    const { input } = await openWorkspace();
+    viChord(input);
+    expect(strip()!.textContent).toContain("⌘↑ ⌘↓ finished commands");
+  });
+
   it("the_chord_pressed_again_leaves_the_mode_it_started", async () => {
     const { paneId, input } = await openWorkspace();
     viChord(input);

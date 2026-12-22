@@ -36,11 +36,18 @@ its own `tasks.md`:
   `server/discover`, `resultType`, a one-minute `ttlMs` and `cacheScope: private` on the tool list,
   `-32022` with both lists, no modern `ping`) and keeps 2025-06-18 for `initialize`, in one process;
   the last client's version is kept under `protocol.seen.tervin-mcp`. `tests/mcp_wire.rs` drives the
-  real binary. No modern MCP client was run against it. MRTR waits for spec 014.
+  real binary. No modern MCP client was run against it. MRTR landed later, below.
 - [x] 033 US5, the parse: `agent-runtime/src/acp/registry.rs` reads the ACP registry index from a
   copy taken 2026-11-15, keeps unknown distribution kinds and entries missing fields, and fetches
-  nothing. The fetch, its `OUTBOUND` row and the IPC are blocked on the review briefed in
-  `specs/033-protocol-currency/reviews/us5-registry.md`; the picker waits for spec 048.
+  nothing. The fetch and the picker landed later, below.
+- [x] 033 US5, the read and the picker (2026-12-22, #129): Settings, Agents reads the ACP registry on the press of
+  the button that names the host, one bounded `GET` with no proxy, redirect or retry, and choosing an entry fills the Add
+  form at most. Tested against a hand-written local server; the real registry was not read by Tervin, and no listed agent
+  was run. US3.1's Unverified row waits with US3.
+- [x] 033 US4, MRTR (2026-12-22, #129): before `tervin mcp` records a note's proposal, a 2026-07-28 client that
+  declares form elicitation is sent the note's words to put to its user, and accept, decline or cancel comes back on a
+  state sealed by that process, good for five minutes and one answer. A person still approves the note in Tervin, and
+  the Ledger says the client confirmed, never a person. Driven over the real binary's stdio; no real MCP client was run.
 - [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
   `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
   registry copy. Neither agent was run.
@@ -77,8 +84,7 @@ its own `tasks.md`:
   1.4.20 speaks ACP 1). They return, re-planned from round 2's findings, when ACP 2 is stable and an installable agent
   speaks it (`plan.md`, "Deferred out of 033"). 033 keeps two ACP 1 defects the reviews found (T068, an option with no
   kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
-  an agent's arguments twice), T070 (an added agent after a restart) and T063. Blocked elsewhere: T049 to T052 (spec 014), and the registry read and picker,
-  T057, T058, T060 and T061 (spec 048), with registry round 2's corrections written into `reviews/us5-registry.md`.
+  an agent's arguments twice), T070 (an added agent after a restart) and T063. T049 to T052 landed on 2026-12-22, above.
   Counts on 2026-11-16 (033 T063) on `8b22ee17`'s code, which holds T068, T069 and T066 (after it,
   one unused import dropped from T066's test, rechecked with clippy and the test, and documents):
   `cargo test --workspace --no-fail-fast` 2,871 passed, 0 failed in 97 test binaries; Vitest 5,501
@@ -127,10 +133,11 @@ its own `tasks.md`:
   stream (T017, T022, T024 live); a hook that timed out under `onFailure: "block"` credited to
   Claude Code (T061, `UserPromptSubmit` only); `init.plugins` read (T042, T043); the hook list drawn
   from the fired set, with the count neutral (T019, T023).
-- [ ] 029, what is left: T021, T025, T026 wait on spec 001; T027 to T030 on owner questions Q1 and Q7;
-  T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
-  `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
-  follow-up spec's, which is not numbered yet.
+- [ ] 029, what is left at 2026-12-22: T027 to T030 on owner questions Q1 and Q7, and Q5 (what to
+  say about plugins), the owner's too. T021, T025, T026 and T059 are built. A `PermissionRequest`
+  veto (T018) has nothing left to gain since #201 and is the coordinator's to close; US3, US5, US6,
+  review-gate D7, the Ledger row (T044 to T046, owner question Q2) and T062 are the follow-up
+  spec's, which is not numbered yet.
 - [x] 001, wave 4 (`wave-4-001-factory`, 2026-11-19): the spec-kit reader,
   `block-engine/src/speckit.rs` (T004, T005, T008), handed text and scanned by
   `no_route_here_writes_or_runs_anything`, with a test that parses every `specs/NNN-*/` in this tree
@@ -144,18 +151,18 @@ its own `tasks.md`:
   rounds found are #245 (`read_snapshot` checks a name, then reads a path), #246
   (`replace_beside` has no compare-and-replace) and #252 (`workspace_dir`'s walker opens its root
   by absolute path). Not observed: nothing was drawn, so nothing was looked at in the window.
-- [ ] 032 (open questions and the decision record), blocked 2026-11-19 (`wave-4-032-decisions`):
-  nothing built. Only US1 was buildable on the tree (001's spec-kit reader, 018's `orbit.rs` and
-  `LaunchDraft.purpose`, 024 and 025 are not in it). Its two protected surfaces, the board schema
-  (the `decisions` table) and the IPC (`question_resolve` replacing `spec_resolve_question`), went
-  three Codex design rounds each and ended NO-GO at the cap (`specs/032-decisions/reviews/`), so the
-  feature is out of this pass and every US1 task is deferred with the findings (plan.md "Round 3
-  outcome"). What unblocks it: the integrating session assigns the next board schema number (a
-  stamp rise is the only thing that stops a fresh older build answering a decided question), and
-  the owner decides what a question's identity is when one Spec holds the same text twice (#250).
-  Older defects filed on the way: #247 (Validate keeps stale questions), #249 (an open handle writes
-  after a newer build migrated the board), #250 (duplicate question text), #251 (a blank
-  `resolution:` line counts as answered). Not observed in the real window: no window was driven.
+- [-] 032 (open questions and the decision record), in progress 2026-12-18 (`feat-decisions-032`):
+  US1 is built. A Resolve writes one `decisions` row (board schema 16) bound to the digest of the
+  file shown, takes the Spec's approval off in the same transaction and refuses a second answer;
+  a question written twice in one Spec is not answered until reworded (#250, the owner's). The
+  Specs row, the Board card ("N open questions on <slug>", Clarifying, no agent run) and the
+  blocking finding count by one rule, and a launch prompt lists the decisions on its Task and
+  Spec. US3: an Orbit run's pending question is answered on its Agents card through `orbit decide`
+  (answer on stdin, recorded once after exit 0). US2 (`feat-decisions-032c`, 2026-12-22): a spec-kit marker
+  is answered in the Specs view, stays open on the row, the card and the launch until Save writes it
+  into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 waits on a launch with
+  no Task; Utopia and Stint are not wanted. The rest is carried by
+  `specs/032-decisions/tasks.md`. Not observed in the real window.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
 - [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
@@ -187,14 +194,14 @@ its own `tasks.md`:
   packet, checking the fields it reads against Stint's schema vendored at 9a72d30, checks its hash
   in Stint's canonical form, draws its
   verification as Stint's daemon's and its rules as no gate of Tervin's; a pasted Stint rendering
-  is a prompt. No caller until spec 025's route. The Orbit report (T043, blocked on 018's fixture)
-  and the Fleet edge remain.
+  is a prompt. No caller until spec 025's route. The Orbit report (T043) is built and goes into
+  the next launch after a Send back; its fixture is not a recorded run. The Fleet edge remains.
 - [x] 028 US3 on Tervin's own packets (`feat-handoff-packet`): **Left out** names each step begun
   and never ended and the lines a person types, **Ask of next** is proposed and the person's to
   rewrite, a blank one refused; a handoff that reached an agent is a Run (the ledger's ninth
   moment) naming both Threads and the sha256 of the bytes sent, whose trace draws a `handoff` row.
-  The packet, its receipt and that Run are 028's; proposing or launching a handoff from a Spec is
-  still 012's (D21). `handoff.sent` and the packet digest stay superseded by the receipt.
+  The packet, its receipt and that Run are 028's; a Task's card proposes a handoff and a person
+  launches it (012 T025 to T029, 2026-12-22). `handoff.sent` and the packet digest stay superseded by the receipt.
 - [ ] 006, after three review rounds (`wave-4-006-rules-editing`, 2026-11-19), all NO-GO. Shipped:
   `ApprovalOutcome::AddRule` deleted (round 3 held it), the classifier's allow reason no longer
   calling a Moderate line "low risk", and the ctl refusal no longer recommending an allow rule. **No
@@ -437,7 +444,7 @@ token moved. `Tervin.dc.html` was identical again.
 
 - [x] The Block fold is removed rather than faked. done 2026-09-20, `d915c48`, **R17**. A decoration cannot take a row's height away, so the chevron drew a curtain over rows that kept theirs and a folded Block left a screenful of blank grid. Recorded as a *conflict* — the design draws a rotating chevron and its chevron works, because its Block is a DOM box. What it costs is written beside it: no way to fold finished output away, bounded by the Block chords, and an honest fold that *removes* rows is not foreclosed. Only a chevron that pretends is.
 - [ ] **Checkpoints and `Rewind here`, and they are the Terminal's biggest new ask.** open, and **the space half is now specified**: `.superpowers/sdd/2026-09-19-design-fidelity/spec-rewind.md`. It does not inherit the fold's defect, because `block-engine` already keeps each Block's output — `inline` holds the head as raw bytes with ANSI intact, larger output spills to a file — so a rewind can **rebuild** the scrollback rather than hide it, and the rows leave with the Blocks. Four rules make that honest and the second is the one that will be skipped: a Block whose output hit the spill ceiling is missing output and says so, because a silently truncated replay is the easy mistake *precisely because the result looks perfect*. Still open: every Block header gains a checkpoint chip — *"Checkpoint N, written when this Block finished"* — and a `Rewind here` offered on any Block that is not running. What rewind does in the design is a **view** operation: it keeps the Blocks up to the chosen one, drops the rest, and toasts *"Rewound to N. 3 later blocks set aside, the worktree is unchanged"*, with an Undo. **"Set aside" is the collapse problem again**: in form A those Blocks are rows in xterm's grid, and hiding rows does not reclaim their space — which is exactly why the collapse is being removed rather than kept. A rewind that leaves a screenful of blank grid behind it is the same defect wearing a better name. The honest form has to be settled before this is built.
-- [ ] **What writes a checkpoint is unbuilt and unspecified here.** open. *"Written when this Block finished"* implies something per-Block in git — a commit, a stash, a worktree snapshot — and nothing in this tree does it. `git-service` is where it would live. Cost, and what happens to an untracked file, are both unanswered by the design. **Still open on 2026-11-19, and not for want of trying:** spec 017 specified a writer, #180 built one into `git-service`, and three rounds of design review returned NO-GO each time, on a write into the person's repository that could reach a branch, a configured program or a mirror push, and then on a separate store that still touched the project's objects and could not prove whose it was. The writer was taken out; nothing in the tree writes a checkpoint (`specs/017-checkpoints/review-round3.md`, and its "What must change before building" for whoever resumes it). Replay, the half that needs no checkpoint, is built. **2026-12-13:** a writer is built again, in a store outside the project and taken before each prompt rather than after each Block, with a restore in Review (docs/ARCHITECTURE.md, "A checkpoint is taken before each prompt"). The per-Block chip and the Runs rows are still unbuilt.
+- [x] **What writes a checkpoint is unbuilt and unspecified here.** answered 2026-12-22, see its end. *"Written when this Block finished"* implies something per-Block in git — a commit, a stash, a worktree snapshot — and nothing in this tree does it. `git-service` is where it would live. Cost, and what happens to an untracked file, are both unanswered by the design. **Still open on 2026-11-19, and not for want of trying:** spec 017 specified a writer, #180 built one into `git-service`, and three rounds of design review returned NO-GO each time, on a write into the person's repository that could reach a branch, a configured program or a mirror push, and then on a separate store that still touched the project's objects and could not prove whose it was. The writer was taken out; nothing in the tree writes a checkpoint (`specs/017-checkpoints/review-round3.md`, and its "What must change before building" for whoever resumes it). Replay, the half that needs no checkpoint, is built. **2026-12-13:** a writer is built again, in a store outside the project and taken before each prompt rather than after each Block, with a restore in Review (docs/ARCHITECTURE.md, "A checkpoint is taken before each prompt"). The per-Block chip and the Runs rows are still unbuilt. **2026-12-22:** both are built: a checkpoint after each command that finishes in an agent's worktree, a chip on its card, and a Checkpoints panel under a Run. `Rewind here` stays the owner's question (spec 017 T025).
 - [ ] Re-read **R8** against the new dock. open. That ruling settled what the graph may claim and was decided against a **two**-view dock; the design now draws three views (Trace, Threads, Roles), a `Flagged only` filter, a collapsing alert row, a legend, and a timeline reading *"live, 12m 48s so far"* rather than a fixed total. The Trace view is derived from Thread state, which R8 never considered.
 - [ ] Three self-contradictions in the new material, to raise with the owner rather than implement. open, **and re-read 2026-09-26 in context: one of the three is a gap the design is missing, and the other two were read too hard.** *"Worktree clean at this point"* is on a checkpoint **row in Runs** (`cp_4f2c1a0`, shaped like a commit id, *"after cargo test -p rules-engine · 74 passed"*): a record of what the tree was when the checkpoint was taken. `Rewind here` says it touches nothing. Both are true if a checkpoint is a record and a rewind is a view, so the real question is the one the next item already asks — what writes a checkpoint. The $40/day cap states its own limit in its own sub-line (*"Codex and LM Studio report none, so their spend is not in this figure"*); that is a disclosed limit, which the honesty rule allows, not a contradiction. **The merge queue having no conflict state is real** — the one row that approaches it is an overlap warning (*"Merging this first will make that agent rebase"*), and nothing says what the queue shows when a merge fails. That goes to the owner as something the design is missing.
 - [ ] **Nothing in the consistency web reads the design asset.** open, and found by refreshing it: 853 design tests passed without noticing the authority had changed underneath them. The design is what every fidelity finding argues from and no test holds the product to it — which is why drift is only ever caught by somebody looking.
@@ -609,15 +616,17 @@ items are at the end of the note.
 - [x] Timeline with replay, Live and Scrubbed. done 2026-11-16 and 2026-11-19, spec 010 T042, T043, T045, T046 and T071, and spec 017 T018 and T019 (`123f5035`): `ui/src/design/tervin/Timeline.tsx` on the Graph surface's Trace view, playback and the scrub in `ui/src/surfaces/graph/useFleet.ts` (the right edge is Live), and Replay of one Thread's recorded events (`replayThread` in `ui/src/lib/store.ts`). Still open in spec 010: the stamp slot's readout (T044, on owner question T006's default) and the gate half of a scrubbed graph (T047, after T025). Not observed in a real window (017 T029, BLOCKED: the screen was locked).
 - [x] Agents table with inbox and deadline kinds. done 2026-09-06 in phase 2c, "Agents is an inbox over a table, and a deadline is a kind" (`ui/src/surfaces/agents/`); what phase 5 adds is the roles column once roles exist. **The Role reached the row 2026-11-19 (spec 005 T019)**: the host records the Role a board launch used on the Thread (`Thread.role`, T008), and each row draws its glyph and name under the agent's, or "no role"; the `custom` placeholder is gone. Not observed in the real window: the screen was locked.
 - [x] Overview surface. done 2026-11-14, spec 011 T008 to T014 (`ui/src/surfaces/overview/`): Waiting on you, Running now, Gates open, Tasks, Recent runs, Repository and Knowledge, from `gate_list`, `task_list`, `ledger_recent`, `path_index_status` and this window's Threads, with no new command. Not drawn, and said so on the surface: Recent verdicts, which waits on `verdict_recent` and its review, and the span, cost and sparkline of a Thread row (T037). Not driven in the real window (T015 open).
-- [x] Insights surface with `insights_series`. done 2026-11-16, spec 011 T008 to T010 and T016 to T018 (`405b7996`, `da67dd04`): Insights is built as Usage, `ui/src/surfaces/usage/`, over `insights_series` in `crates/tervin-app/src/work.rs`. It draws each agent's newest usage report, verdict outcome counts and board gate waits, and says on its face that cost and tokens per day and how long agents' permission requests waited are not drawn, with the reason (spec 011 plan.md, "What Usage says it cannot show"). Owner questions T003, T005 to T007 stand at their defaults.
-- [-] Configurable stat chips: Cost this week, Average cycle time. moved to spec 011 T006 (BLOCKED: owner; cycle time's only slot was the Board's stat strip, which left with Glow in spec 048) and T022 (DEFERRED: no design draws a stat strip or a configurable chip, and a week's cost cannot be added up from stored usage reports; a design and a report that says whether its counts are running totals unblock it).
+- [x] Insights surface with `insights_series`. done 2026-11-16, spec 011 T008 to T010 and T016 to T018 (`405b7996`, `da67dd04`): Insights is built as Usage, `ui/src/surfaces/usage/`, over `insights_series` in `crates/tervin-app/src/work.rs`. It draws each agent's newest usage report, verdict outcome counts, board gate waits and how long Tasks took, and says on its face that cost and tokens per day and how long agents' permission requests waited are not drawn, with the reason (spec 011 plan.md, "What Usage says it cannot show"). Owner questions T003, T005 to T007 stand at their defaults.
+- [ ] How long agents' permission requests waited, for Usage (spec 011 `review-gate.md`, follow-up note 1). Every `permission.granted` and `permission.denied` has to carry the id of the request it answers, and the request has to be written when it is asked. Open at 2026-12-22: Claude Code's hook refusal carries its id since #710, but both events are built after the decision; Muse, Codex and ACP write none. An event-vocabulary change with its own review; rows already stored stay unpaired.
+- [ ] Cost and tokens per day, for Usage (spec 011 `review-gate.md`, follow-up note 2). Each usage report has to say what its counts cover, and a session's start has to be recorded so a running total has a baseline. Open at 2026-12-22: `CostSnapshot.token_scope` exists and only the Codex app-server path fills it (`crates/agent-runtime/src/codex/normalize.rs`); every other adapter leaves it out, and no baseline is recorded. It needs observing against a two-turn and a resumed session before it is believed.
+- [-] Configurable stat chips: Cost this week, Average cycle time. Cycle time is built as a figure on Usage (spec 011 T006, #772); a chip is not, and is spec 011 T022 (DEFERRED: no design draws a stat strip or a configurable chip, and a week's cost cannot be added up from stored usage reports; a design and a report that says whether its counts are running totals unblock it).
 - [x] Status bar with `system_load`, machine and agents' share. done 2026-09-19, "The status bar reads the machine, and says which part of the figure Tervin started". `crates/tervin-app/src/system_load.rs` is the reading — `ps` over the whole process table and `vm_stat`, both macOS's own, with the share walked down from this process — and `ui/src/shell/StatusBar.tsx` draws `CPU 34%` and `RAM 41%`, expanding under the pointer into the design's second claim. Three decisions the honesty rule made rather than the design: the word is **Tervin** and not "agents", because the set counted is every process this window started and a `vim` in a pane is not an agent; a walk that could have missed something says **"at least"**, which is `Share::floor` and is filled both by a daemon holding panes and by a line of `ps` that would not parse; and a lost process table refuses **both** figures, because a figure carries a share and the only share a failed walk could report is "none", which is a claim about the machine and not about the failure. The interval is 5s with its reasoning beside it: a reading is 27ms of subprocess, and `ps`'s `%cpu` is a decaying average over up to a minute, so a faster poll redraws an estimate that has not finished moving. It stops while the window is hidden.
 
 ## Phase 6: the coordinator and dispatch (spec 7, 9)
 
-- [-] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. moved to spec 012 T009, T010, T013 and T014 (BLOCKED: spec 048's redraws of the Specs view, the launch modal and the Roles editor; the redesign session), T017 to T022 and T024 (DEFERRED: plan.md D1 and D17 to D20, the approvals and IPC reviews' three-round cap; T024 also BLOCKED on spec 003 T012), T023 (BLOCKED: spec 027 T036 and T038, the 027 session), T025, T026 and T029 (DEFERRED: D21 at the cap), T027 and T028 (BLOCKED: spec 028 T033, the 028 session), T036 (DEFERRED: D11, fan-out) and T044 (BLOCKED: spec 048 phase 4). Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Not built: proposing or launching a handoff (D21, 028), enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
-- [-] Board automation rules with loop guard. moved to spec 012 T050 (DEFERRED: numbering the board schema step is a SQLite schema change, which needs a plan and an adversarial review, and the number goes to whichever board step of specs 001, 032 and 002 merges first; the coordinating session unblocks it) and T044 (BLOCKED: spec 048 phase 4). Built by spec 012 (T031 to T033): the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules over `board_rule_list` and `board_rule_save`, tested against real board files. Still open: the table has no numbered schema step, so a board file an earlier build stamped 5 (the owner's existing one) reads as having no rules and refuses a save until the step is numbered; not observed in a real window (012 T044).
-- [-] Dispatch sources: failing test, trigger, selection, issue. moved to spec 012 T030 for a failing test, a trigger and a selection (BLOCKED: spec 001 US6, the New task sheet; the 001 session) and spec 013 T033 for an issue, Launchpad's Dispatch (BLOCKED: spec 015 US1 and US3).
+- [-] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. moved to spec 012 T009, T010, T013 and T014 (BLOCKED: spec 048's redraws of the Specs view, the launch modal and the Roles editor; the redesign session), T017 to T022 and T024 (DEFERRED: plan.md D1 and D17 to D20, the approvals and IPC reviews' three-round cap; T024 also BLOCKED on spec 003 T012), T023 (BLOCKED: spec 027 T036 and T038, the 027 session), T025, T026 and T029 (DEFERRED: D21 at the cap), T027 and T028 (BLOCKED: spec 028 T033, the 028 session), T036 (DEFERRED: D11, fan-out) and T044 (BLOCKED: spec 048 phase 4). Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Built 2026-12-22: a handoff proposed on the card and launched by a person (T025 to T029). Not built: enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
+- [x] Board automation rules with loop guard. done, spec 012 T031 to T033 and T050: the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules. A board file from before the table gains it when it is opened (`a_board_file_stamped_5_before_board_rules_gains_them_when_it_is_opened`). Not observed in a real window (012 T044).
+- [x] Dispatch sources: failing test, trigger, issue. done 2026-12-22: a pane's last Block and a trigger notice each open the New task sheet filled in (spec 012 T030, `ui/src/lib/blocktask.ts`), and an issue does from Launchpad (spec 013 T033). A text selection was left out by the owner's answer (012 T041). Not observed in a real window.
 - [x] Port isolation with `PORT` and `TERVIN_PORT`. done 2026-09-16 and 2026-09-18, in phase 3, before the factory plan's specs (`29bc9da7`, and the launch in `f4634e86`); reconciled 2026-11-19: `crates/tervin-app/src/ports.rs` records a Task's number from 49152 to 65535 in the board, `LaunchConfig::with_port` in `crates/agent-runtime/src/runtime.rs` sets both names over the profile's, and `work.rs`'s launch passes it (`allocate_for_launch`). Held by `an_allocated_port_overrides_both_profile_names_in_the_child` (a real child process) and `crates/tervin-app/tests/task_launch.rs`. Tervin opens no socket and does not check whether anything else holds the number, which `ports.rs` says.
 - [x] Shared-resource warnings. done 2026-11-19, spec 012 T034 and T035 (`ui/src/surfaces/board/useBoard.ts`'s `sharedOn`): the card's port on its own line, and a box saying which files another live Task's Thread also recorded changing, which port another Task is also recorded on, and which port another live Task's Block mentioned listening on, never "in use". The other Thread is named by its runtime until spec 005 T008 gives it a Role. Tested in jsdom against stubbed `review_attribution` and `blocks_query`; not observed in a real window (012 T044).
 
@@ -625,7 +634,8 @@ items are at the end of the note.
 
 Spec 013: overlap, conflicts, the graph, blame, stashes and rebase were built on 2026-12-10 (#108),
 after the IPC review's third round refused the first build of them
-(`specs/013-review-in-full/reviews/`). The merge queue is not built.
+(`specs/013-review-in-full/reviews/`). The merge queue and Launchpad were
+built on 2026-12-22 (#108); a fan-out set in the queue is not (013 T018).
 
 - [x] Commit graph. done 2026-12-10, spec 013 T025 and T026.
 - [x] Three-way merge editor. done 2026-12-10, spec 013 T004, T005, T007 and T009: a side, both or an edit per block.
@@ -633,7 +643,8 @@ after the IPC review's third round refused the first build of them
 - [x] Blame naming the agent and Task. done 2026-12-10, spec 013 T023, T025 and T026.
 - [x] Stashes. done 2026-12-10, spec 013 T027 to T029.
 - [-] Pull requests through the GitHub App, with the network notice. moved: the offline draft is built (spec 013 T030, T031, #291); Create waits on spec 043 T023 and T031 (BLOCKED: owner, `gh` or spec 015's token adapter) and spec 015 US1.
-- [-] Launchpad. moved to spec 013 T033 (BLOCKED: spec 015 US1 and US3, the connectors it lists from).
+- [x] Merge queue. done 2026-12-22, spec 013 T003, T013 to T017, T019, T021 and T022.
+- [x] Launchpad. done 2026-12-22, spec 013 T033, for the repository `origin` names. Not observed in a real window (013 T043).
 - [x] Conflict prevention: `overlap_report` on card, Changes and Thread panel. done 2026-12-10, spec 013 T006, T009, T011 and T012.
 - [-] A comment on a diff line, sent to the Thread that wrote the change (spec 043 US1). moved: built for the visit in spec 043 T007, T009 and T010 (#293); holding comments across visits is 043 T005, T006 and T008 (DEFERRED: a schema step not attempted).
 - [-] Outside reviewers on a Run's diff, findings in one shape (spec 043 US2). moved: the findings shape is built (043 T003, T004, #293); running a reviewer is 043 T011 to T016 (DEFERRED: `reviewer_run` NO-GO at round 3) and T017 (BLOCKED: spec 026).
@@ -839,8 +850,11 @@ and on specs 012, 015, 016 and 011; each task's own line is in
       until a confirmation an agent cannot give is built (T051, its own later change). done.
 - [x] Routines (US2's schedule half) and their Insights counts (US4) left 030 at the review cap:
       round 3 was NO-GO on a relative executable path and on checkpoints after the claim losing
-      the full flush. Nothing of them is in the tree; plan.md D8 holds both findings. recorded,
-      2026-11-19.
+      the full flush. plan.md D8 holds both findings. recorded, 2026-11-19.
+- [x] Schedule routines (US2) and their counts in Usage (US4), on `feat-routines-030`: both
+      findings are closed, as `specs/feat-routines-030/plan.md` says. done, 2026-12-22.
+- [ ] Left out of routines: event routines (D3), fire now (D4), delete (D5), "nobody was present"
+      (D6) and a guard across routines (D7). open.
 
 What is not claimed:
 
@@ -861,10 +875,7 @@ What is not claimed:
 
 ## Spec 031: arena, converged 2026-11-17 against `74c3a12a`
 
-Each task's own line is in `specs/031-arena/tasks.md`. Almost all of it waits on the two reviews
-briefed in `plans/2026-11-17-031-review-brief-board-schema.txt` and
-`plans/2026-11-17-031-review-brief-ipc.txt`, on the owner's Q1 to Q4, or on specs 012, 002, 005,
-010, 013, 023 and 028.
+Each task's own line is in `specs/031-arena/tasks.md`.
 
 - [x] `GitService::resolve_tree` (T024), so Review can say "N lanes converged: identical diffs" from
       git's own trees. `a_branch_tip_resolves_to_its_tree_and_equal_content_gives_equal_trees`,
@@ -874,7 +885,10 @@ briefed in `plans/2026-11-17-031-review-brief-board-schema.txt` and
       it said neither, and "not observed running in this window" for a lane this window never
       held. Evidence only, as `railCost`. Four tests in `arena.test.ts`; no surface reads it until
       T022. done, 2026-11-17.
-- [ ] **The board schema and the arena commands** are reviewed before any code (T002, T003). open.
+- [x] The arena, launch to verdict (US1 to US4, #127): `tervin-work/src/store/arena.rs`, `tervin-app/src/work/arena.rs`,
+      the launch window, the card and Review. done, 2026-12-22.
+- [ ] A handoff given to an arena (T044, T045), and the merge queue's prefix (T046), wait on a
+      packet digest and a merge queue, neither of which is built. open.
 
 
 ## Spec 002: deterministic agent routing, built 2026-11-19 as far as its reviews allowed
@@ -904,3 +918,21 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       and `--version` were read, to check the argv form), and anything in the window. open.
 - [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
       shadowed profile row that never takes effect. done, 2026-11-19.
+
+## Specs 010 and 048: what is not built, and what nobody has seen (2026-12-22)
+
+- [ ] 010: the Graph surface and its preview under a screen reader. Nobody has listened. open.
+- [ ] 010: frame time on a real fleet. `tests/e2e/fleet-scale.e2e.ts` draws a synthetic one, fifty finished
+      Threads and their tool calls, and has not been run (T050 needs an idle machine). open.
+- [ ] 010: a graph with handoff edges at scale. The synthetic fleet has none. open.
+- [ ] 048: a running command is drawn in the grid and becomes a card when it ends (049 Q6). open.
+- [ ] 048: an agent started outside Tervin has no row of its own on Agents. open.
+- [ ] 048: an MCP server that failed is said in Settings and not in the problem row. open.
+- [ ] 048: a pane whose directory is outside the project says no branch; the pane header's tooltip says why.
+      Decided, not a gap to fill without a host change.
+- [ ] 048: the window is created on the dark ground (`tauri.conf.json`), so a light theme may flash dark at
+      launch. Nobody has looked. open.
+- [ ] 048: the redrawn menu-bar mark has not been seen in a real menu bar. open.
+- [ ] 048: the dialogs and strips of T102 have been rendered in the `pnpm screens` harness only: the close
+      question and the lost-supervisor strip. The paste, open-path, scrollback, alternate-screen and
+      clipboard ones have been rendered nowhere. open.

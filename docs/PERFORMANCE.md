@@ -1143,7 +1143,7 @@ control drawn over a live terminal row could take a click without eating the dra
 and the answer was yes. The card has no control at all now, so the question has no subject
 and the stronger property holds by construction: `pointer-events: none` on the header slot
 with nothing turning it back on. That was asserted over the old stylesheet as text rather
-than in a window; the rule is `.block-card-header-slot` in `ui/src/design/tervin/app.css`
+than in a window; the rule is `.block-card-header-slot` in `ui/src/design/tervin/cards.css`
 now, and **no e2e run has been taken
 against the header since the control went.**
 
@@ -2217,6 +2217,21 @@ of the first second of drawing; a gap over a second is the output pausing and st
 run. With nothing drawn the card says "Idle, nothing to measure." No number is recorded here
 yet: jsdom cannot paint, so the count is read in the real window (016 T078), not by a test.
 
+## A checkpoint of this repository (spec 017)
+
+What the person waits for before a prompt, and what runs in the background after a command
+(`checkpoints::after_block`). Taken on 22 December 2026 with
+`TERVIN_MEASURE_CHECKPOINT=1 cargo test -p git-service --lib measure_ -- --nocapture`: 2,793 tracked files,
+Git from the PATH, a temporary store, one reading each, and **a load average of 57 from other
+builds on the machine**, so these are upper estimates.
+
+| | reading |
+|---|---|
+| the first checkpoint, every file copied | 7.3 s |
+| one with nothing changed | 0.24 s and 0.26 s |
+
+Not measured: an idle machine, a checkpoint inside the running app, and a repository of another size.
+
 ## Project search at 50,000 passages (spec 014)
 
 Spec 014's search reads a project's text into `knowledge.sqlite3` and answers by words (FTS5,
@@ -2246,14 +2261,17 @@ another. Criterion, 20 samples each. Release profile, Rust 1.100.1, bundled SQLi
 |---|---|
 | a first index, from disk | 50,000 passages from 5,000 files in 1.3 s: 38,000 passages a second |
 | `fts`, "walrus parser", 20 passages | 51 ms (49–53) |
-| the cosine scan, 20 nearest | 94 ms (92–97) |
-| `fused`: both, then reciprocal rank fusion | 238 ms (213–265) |
+| the cosine scan, 20 nearest | 33 ms (32–33), was 94 ms (92–97) |
+| `fused`: both, then reciprocal rank fusion | 98 ms (88–111), was 238 ms (213–265) |
 
-**The cosine scan misses the budget**, by about twice, and so does the fused answer. The words'
-query sits at it, because two words drawn from sixteen match nearly every passage, which is the
-worst case `bm25` has. As T013 says, no native extension is added here: `sqlite-vec`, or a scan
-that does not decode every row's blob, is task T042 in `specs/014-knowledge-memory/tasks.md`.
-A project of a few thousand passages is under the budget by the same arithmetic, linear in rows.
+**The cosine scan is under the budget; the fused answer is not.** The scan first read every
+passage's text and decoded every vector into a fresh `Vec`, and took 94 ms. Since T042
+(`specs/014-knowledge-memory/tasks.md`) it scores each vector straight from its blob and reads text
+only for the passages it keeps, re-measured on 18 December 2026 at the same load average: 33 ms,
+with no native extension. The fused answer is the words' query plus the scan, and the words' query
+alone sits at the budget, because two words drawn from sixteen match nearly every passage, which
+is the worst case `bm25` has. A project of a few thousand passages is under the budget by the same
+arithmetic, linear in rows.
 
 ### What none of this covers
 

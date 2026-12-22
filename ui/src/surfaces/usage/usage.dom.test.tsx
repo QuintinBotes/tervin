@@ -10,28 +10,27 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { map } from "../../design/unknot.testkit";
 import type * as api from "../../lib/api";
-import { STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 import { UsageSurface } from "./UsageSurface";
 
 let sent: string[];
 let ledger: () => Promise<unknown>;
-let stored: (limit: number) => unknown[];
 let board: (since: string) => Promise<unknown>;
 
 const ANSWER: api.InsightsSeries = {
   verdicts: { ok: { approve: 16, send_back: 7, reject: 2, unreadable: 0, unscoped: 0 } },
   gate_waits: { ok: { requests: 5, answered: 4, open: 1, negative: 0, median_ms: 161_000, unreadable: 0, unscoped: 0 } },
+  routine_outcomes: { ok: [] },
+  cycle_times: { ok: { done: 2, median_ms: 7_200_000, unstarted: 0, unreadable: 0, unscoped: 0 } },
 };
 
 beforeEach(() => {
   sent = [];
   ledger = () => Promise.resolve([run("observed"), run("observed"), run("enforced_deny")]);
-  stored = () => [];
   board = () => Promise.resolve(ANSWER);
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: { limit?: number; since?: string }) => {
       sent.push(command);
-      if (command === "thread_events") return Promise.resolve(stored(args.limit!));
       if (command === "unknot_architecture") return Promise.resolve({ map, hubs: [], cycles: [], edge_type: "IMPORTS" });
       if (command === "insights_series") return board(args.since!);
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
@@ -137,6 +136,9 @@ describe("Usage", () => {
     expect(drawn).toContain("7 of 25");
     expect(drawn).toContain("Median wait 2m 41s, over 4 answered of 5 gate requests made in the window.");
     expect(drawn).toContain("1 is still open.");
+    expect(screen.getByTestId("usage-cycles").textContent).toContain(
+      "Median 2h from first start to first finish, over 2 Tasks first done in the window.",
+    );
     // The window asked from a local midnight, which is the start of a local day.
     const start = new Date(asked);
     expect([start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds()]).toEqual([0, 0, 0, 0]);
@@ -174,28 +176,6 @@ describe("Usage", () => {
     expect(screen.getByTestId("usage-board").textContent).toContain("Reading the board…");
     await act(async () => replies[2]!(ANSWER));
     expect(screen.getByTestId("usage-board").textContent).toContain("16 of 25");
-  });
-
-  it("a_stored_thread_whose_timeline_reached_the_loaders_cap_says_later_events_were_not_read", async () => {
-    // Through the store's own loader: it asks for as many events as the host gives, the
-    // oldest first, and a full answer is the only sign that more may be stored.
-    const report = reporting("s", { input_tokens: 100 }).events[0]!;
-    stored = (limit) => Array.from({ length: limit }, (_, i) => ({ ...report, id: `e-${i}` }));
-    useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
-    await act(() => useWorkspace.getState().openStoredThread("s"));
-    render(<UsageSurface />);
-    const row = screen.getByTestId("usage-agent").textContent ?? "";
-    expect(row).toContain(`the first ${STORED_THREAD_EVENTS.toLocaleString()} events loaded; later events were not read`);
-    expect(row).toContain("the last loaded at");
-    expect(row).not.toContain("the newest");
-
-    // One fewer is a timeline read whole.
-    stored = (limit) => Array.from({ length: limit - 1 }, (_, i) => ({ ...report, id: `e-${i}` }));
-    cleanup();
-    useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
-    await act(() => useWorkspace.getState().openStoredThread("s"));
-    render(<UsageSurface />);
-    expect(screen.getByTestId("usage-agent").textContent).not.toContain("not read");
   });
 
   it("with_no_agent_reporting_it_says_so_and_offers_to_start_one", async () => {

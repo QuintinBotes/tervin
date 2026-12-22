@@ -13,7 +13,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::Serialize;
-use tervin_core::binaries::{self, Located};
+use tervin_core::binaries::{self, Located, LoginVar};
 
 /// `stack-graph status` reads git and a few files.
 const GRAPH_LIMIT: Duration = Duration::from_secs(10);
@@ -84,6 +84,8 @@ pub struct StackStatus {
     pub tools: Vec<ToolRow>,
     /// `stack-partner check`'s lines, verbatim.
     pub partners: Vec<crate::partner::CheckLine>,
+    /// Where the `STACK_PARTNERS` those lines were printed under came from.
+    pub partners_from: String,
     /// `(partner, day)` for each partner a run Tervin started was observed to work for.
     pub observed: Vec<(String, String)>,
 }
@@ -249,7 +251,7 @@ fn tool_version(path: &Path) -> Option<String> {
 pub fn status_at(
     stack: Result<&Path, &str>,
     project: &Path,
-    env: &[(OsString, OsString)],
+    (env, partners_from): (&[(OsString, OsString)], String),
     locate: &dyn Fn(&str) -> Located,
 ) -> StackStatus {
     let tools = ["rtk", "graphify"]
@@ -268,6 +270,7 @@ pub fn status_at(
             graph: graph(stack, project, env),
             tools,
             partners: crate::partner::check_lines(stack, project, env, None),
+            partners_from,
             observed: crate::partner::observed_working(),
         },
         Err(why) => StackStatus {
@@ -280,6 +283,7 @@ pub fn status_at(
             },
             tools,
             partners: Vec::new(),
+            partners_from,
             observed: Vec::new(),
         },
     }
@@ -293,16 +297,7 @@ pub fn install_path() -> Result<PathBuf, String> {
 /// The one enabled stack install: a disabled one is not what the person turned on, and with two
 /// enabled Tervin cannot tell which they meant, so neither is run.
 pub fn install_path_in(rows: &[crate::host_plugins::HostPluginRow]) -> Result<PathBuf, String> {
-    let mut paths: Vec<PathBuf> = rows
-        .iter()
-        .filter(|row| row.name == "stack")
-        .flat_map(|row| row.cells.iter())
-        .filter(|cell| cell.enabled)
-        .filter_map(|cell| cell.install_path.as_deref().map(PathBuf::from))
-        .filter(|p| p.is_absolute())
-        .collect();
-    paths.sort();
-    paths.dedup();
+    let mut paths = enabled_installs(rows, "stack");
     match paths.len() {
         1 => Ok(paths.remove(0)),
         0 => Err("stack-partner and stack-doctor are part of the stack plugin, which no host lists enabled with an install path".to_string()),
@@ -311,6 +306,21 @@ pub fn install_path_in(rows: &[crate::host_plugins::HostPluginRow]) -> Result<Pa
             paths.len()
         )),
     }
+}
+
+/// Every distinct install path the hosts list for an enabled `plugin`.
+pub fn enabled_installs(rows: &[crate::host_plugins::HostPluginRow], plugin: &str) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = rows
+        .iter()
+        .filter(|row| row.name == plugin)
+        .flat_map(|row| row.cells.iter())
+        .filter(|cell| cell.enabled)
+        .filter_map(|cell| cell.install_path.as_deref().map(PathBuf::from))
+        .filter(|p| p.is_absolute())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// The Claude config directory a stack script is pointed at: the one the Claude host uses.
@@ -336,6 +346,39 @@ pub fn child_env() -> Vec<(OsString, OsString)> {
         env.push(("PATH".into(), path));
     }
     env
+}
+
+const PARTNERS: &str = "STACK_PARTNERS";
+
+/// [`child_env`] with `STACK_PARTNERS` as the login shell has it, and where the value came from.
+/// Starts a login shell on every call.
+pub fn partner_env() -> (Vec<(OsString, OsString)>, String) {
+    partner_env_from(child_env(), binaries::login_env_var(PARTNERS))
+}
+
+/// The login shell's value unchanged where it has one; Tervin's own only where the login shell
+/// has none or did not say, which the sentence tells apart. Tervin writes no value of its own.
+pub fn partner_env_from(
+    mut env: Vec<(OsString, OsString)>,
+    login: Result<LoginVar, String>,
+) -> (Vec<(OsString, OsString)>, String) {
+    let own = match env.iter().any(|(k, _)| k == PARTNERS) {
+        true => "the value is from Tervin's own environment",
+        false => "it is not set in Tervin's own environment either",
+    };
+    let from = match login {
+        Ok(LoginVar::Set(value)) => {
+            env.retain(|(k, _)| k != PARTNERS);
+            env.push((PARTNERS.into(), value.into()));
+            format!("{PARTNERS} is read from your login shell.")
+        }
+        Ok(LoginVar::Unset) => format!("{PARTNERS} is not set in your login shell; {own}."),
+        Ok(LoginVar::Unusable(why)) => {
+            format!("{PARTNERS} in your login shell could not be used ({why}); {own}.")
+        }
+        Err(why) => format!("{PARTNERS} could not be read from your login shell ({why}); {own}."),
+    };
+    (env, from)
 }
 
 #[cfg(test)]

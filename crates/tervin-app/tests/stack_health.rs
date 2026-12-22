@@ -98,7 +98,9 @@ fn the_doctor_is_not_run_until_asked() {
     );
     let root = repository(dir.path());
     let env = child_env(dir.path(), &dir.path().join("bin"), None);
-    let _ = stack::status_at(Ok(stack.as_path()), &root, &env, &|_| Located::NotInstalled);
+    let _ = stack::status_at(Ok(stack.as_path()), &root, (&env, String::new()), &|_| {
+        Located::NotInstalled
+    });
     assert!(!ran.exists(), "the doctor ran on a status read");
 }
 
@@ -284,4 +286,35 @@ fn a_doctor_stopped_at_its_output_bound_says_so_instead_of_drawing_nothing() {
         "{:?}",
         view.note
     );
+}
+
+/// Spec 026 T018: the owner's decision is the login shell's value, unchanged, with its source said.
+#[test]
+fn stack_partners_is_the_login_shells_value_and_its_source_is_named() {
+    use tervin_core::binaries::LoginVar;
+    let own = |value: &str| vec![("STACK_PARTNERS".into(), value.into())];
+    let value = |env: &[(std::ffi::OsString, std::ffi::OsString)]| -> Vec<String> {
+        env.iter()
+            .filter(|(k, _)| k == "STACK_PARTNERS")
+            .map(|(_, v)| v.to_string_lossy().into_owned())
+            .collect()
+    };
+    // The login shell's wins over what Tervin was started with, and is passed as it stands.
+    let login = || Ok(LoginVar::Set(" codex, muse".into()));
+    let (env, from) = stack::partner_env_from(own("codex"), login());
+    assert_eq!(value(&env), [" codex, muse"]);
+    assert_eq!(from, "STACK_PARTNERS is read from your login shell.");
+
+    // Set in neither, nothing is added: the wrapper reads unset as no partner allowed.
+    let (env, from) = stack::partner_env_from(Vec::new(), Ok(LoginVar::Unset));
+    assert!(value(&env).is_empty());
+    assert!(from.contains("not set in your login shell"), "{from}");
+    assert!(from.contains("not set in Tervin's own"), "{from}");
+
+    // A shell that did not answer is never reported as one that has no value.
+    let (env, from) = stack::partner_env_from(own("codex"), Err("timed out".into()));
+    assert_eq!(value(&env), ["codex"]);
+    assert!(from.contains("could not be read"), "{from}");
+    assert!(from.contains("(timed out)"), "{from}");
+    assert!(from.contains("from Tervin's own environment"), "{from}");
 }

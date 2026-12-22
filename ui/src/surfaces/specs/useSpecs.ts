@@ -202,11 +202,13 @@ export interface SpecsView {
   edit: (text: string) => void;
   save: () => void;
   approve: () => void;
-  resolve: (questionId: string, resolution: string) => void;
+  resolve: (question: api.SpecQuestion, resolution: string) => void;
   /** File a Task for each line of the selected spec-kit feature's `tasks.md`. */
   importTasks: () => void;
   /** Tick that file's lines for the Tasks that are done. */
   saveTicks: () => void;
+  /** Write the answers given here to that feature's questions into its `spec.md`. */
+  saveAnswers: () => void;
   /**
    * File a proposed plan's Tasks under the selected Spec.
    *
@@ -566,6 +568,8 @@ export function useSpecs(): SpecsView {
     const mine = reading.current;
     const before = landed.current;
     setBusy(true);
+    // It was said about the file as it was read before.
+    setRefusal(null);
     void api
       .specRead(id)
       .then((next) => {
@@ -582,24 +586,38 @@ export function useSpecs(): SpecsView {
   }, [adopt, currentProject, detail, failed, finished]);
 
   const resolve = useCallback(
-    (questionId: string, resolution: string) => {
+    (question: api.SpecQuestion, resolution: string) => {
       if (!currentProject() || !detail) return;
       const mine = reading.current;
+      // As the import sends it: a detail read after the host moved on names another project.
+      const listed = specs.find((row) => row.id === detail.summary.id);
       setBusy(true);
       void api
-        .specResolveQuestion(detail.summary.id, questionId, detail.summary.hash ?? "", resolution)
-        // The draft is the reader's and a resolution did not touch it, so `null` here
-        // means "clear nothing": an answer to a question is not an answer about the
-        // text in the box.
-        .then((next) => adopt(next, null, mine))
+        .questionResolve({
+          source: question.source,
+          questionRef: question.id,
+          ...(question.source === "speckit-marker" && { expectedProject: listed?.project_root }),
+          shownSha256: detail.summary.hash ?? "",
+          answer: resolution,
+        })
+        .then(({ spec, reread_problem }) => {
+          if (!currentProject()) return;
+          // Resolving takes an approval off and never gives one, so the sentence says how
+          // many are left and nothing about approval (spec 032, the design's toast corrected).
+          pushNotice(resolvedNotice(spec, reread_problem, question.source));
+          // The draft is the reader's and a resolution did not touch it, so `null` here
+          // means "clear nothing": an answer to a question is not an answer about the
+          // text in the box.
+          if (spec) adopt(spec, null, mine);
+        })
         .catch(failed)
         .finally(finished);
     },
-    [adopt, currentProject, detail, failed, finished],
+    [adopt, currentProject, detail, failed, finished, pushNotice, specs],
   );
 
-  /** Do something to the selected feature's `tasks.md`, say what it did, and read it again. */
-  const withTasksMd = useCallback(
+  /** Do something to the selected feature's files, say what it did, and read it again. */
+  const withFeature = useCallback(
     (act: (project: string, id: string) => Promise<string>) => {
       if (!currentProject() || !detail) return;
       const { id } = detail.summary;
@@ -609,6 +627,7 @@ export function useSpecs(): SpecsView {
       if (!listed) return;
       const mine = reading.current;
       setBusy(true);
+      setRefusal(null);
       void act(listed.project_root, id)
         .then(async (said) => {
           if (!currentProject()) return;
@@ -623,7 +642,7 @@ export function useSpecs(): SpecsView {
 
   const importTasks = useCallback(
     () =>
-      withTasksMd(async (project, id) => {
+      withFeature(async (project, id) => {
         const did = await api.speckitImport(project, id);
         return [
           did.created === 1 ? "Filed 1 Task." : `Filed ${did.created} Tasks.`,
@@ -637,16 +656,35 @@ export function useSpecs(): SpecsView {
           .filter(Boolean)
           .join(" ");
       }),
-    [withTasksMd],
+    [withFeature],
   );
 
   const saveTicks = useCallback(
     () =>
-      withTasksMd(async (project, id) => {
+      withFeature(async (project, id) => {
         const ticked = await api.speckitSaveTicks(project, id);
         return `Ticked ${ticked === 1 ? "1 line" : `${ticked} lines`} in tasks.md.`;
       }),
-    [withTasksMd],
+    [withFeature],
+  );
+
+  const shownHash = detail?.summary.hash ?? null;
+  const saveAnswers = useCallback(
+    () =>
+      withFeature(async (project, id) => {
+        const [mine, before] = [reading.current, landed.current];
+        try {
+          const saved = await api.clarificationsWrite(project, id, shownHash ?? "");
+          return `Saved ${saved === 1 ? "1 answer" : `${saved} answers`} into spec.md.`;
+        } catch (e) {
+          // Beside the answers it left unsaved as well as in the notice, which goes away.
+          // Not beside a file read since: the refusal was about the one before it.
+          if (currentProject() && reading.current === mine && landed.current === before)
+            setRefusal(describeError(e));
+          throw e;
+        }
+      }),
+    [currentProject, shownHash, withFeature],
   );
 
   return {
@@ -684,9 +722,33 @@ export function useSpecs(): SpecsView {
     resolve,
     importTasks,
     saveTicks,
+    saveAnswers,
     revalidate,
     fileProposedTasks,
     planWasFiled: (plan: ProposedPlan) =>
       detail !== null && filed.has(`${detail.summary.id}:${plan.id}`),
   };
 }
+
+/**
+ * The sentence a Resolve ends with: what is left open, or why that could not be read. A
+ * spec-kit question is not resolved by it: the answer is held, and open until Save writes it.
+ */
+export function resolvedNotice(
+  spec: api.SpecDetail | null,
+  problem: string | null,
+  source: api.DecisionSource = "tervin-spec",
+): string {
+  const did =
+    source === "speckit-marker"
+      ? "Answered here, and open until Save writes it into spec.md."
+      : "Question resolved.";
+  const why = spec?.read_problem ?? problem;
+  if (!spec || why) return `${did} The Spec could not be read again: ${why ?? "no reason was given"}`;
+  const open = spec.summary.open_questions;
+  return open === 0 ? `${did} Nothing is open.` : `${did} ${open} still open.`;
+}
+
+/** A question answered here whose file does not hold the answer: still open, and Save's to write. */
+export const unsavedAnswer = (question: api.SpecQuestion): boolean =>
+  question.decision !== null && question.resolution === null;

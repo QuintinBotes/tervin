@@ -673,14 +673,17 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         >
           {t("inspector.deny")}
         </Button>
-        <Button
-          size="xs"
-          data-testid="inspector-approve"
-          disabled={busy}
-          onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
-        >
-          {request.interceptable ? t("inspector.approve") : t("inspector.acknowledge")}
-        </Button>
+        {/* A read of a preview is attached on the sheet, which shows where it was taken. */}
+        {!api.attachesARead(request) && (
+          <Button
+            size="xs"
+            data-testid="inspector-approve"
+            disabled={busy}
+            onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
+          >
+            {request.interceptable ? t("inspector.approve") : t("inspector.acknowledge")}
+          </Button>
+        )}
         {/* The same sentence the approval sheet shows for the same window, because it
             is the same decision taking the same round trip. Both controls above go
             dead together while it is in flight, and a card that goes quiet at the

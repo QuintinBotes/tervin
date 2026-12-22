@@ -1471,3 +1471,284 @@ fn a_replay_after_the_spec_dropped_a_linked_criterion_still_hands_back_the_cards
         Some("C1")
     );
 }
+
+#[test]
+fn a_card_with_an_isolation_this_build_does_not_know_leaves_the_rest_of_the_board_drawn() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let kept = work::file_task(&f.board, &project, &draft("kept"), &[]).expect("filed");
+    let newer = work::file_task(&f.board, &project, &draft("newer"), &[]).expect("filed");
+    // A newer build's tier (spec 047's Pod), written beside this build's connection.
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .expect("the same file")
+        .execute(
+            "UPDATE tasks SET isolation = 'pod' WHERE id = ?1",
+            [newer.task.id.as_str()],
+        )
+        .expect("write a newer tier");
+
+    let drawn = work::list_tasks(&f.board, &project, &TaskQuery::default()).expect("the board");
+    assert_eq!(
+        drawn.iter().map(|c| &c.task.id).collect::<Vec<_>>(),
+        [&kept.task.id]
+    );
+}
+
+#[test]
+fn a_card_whose_own_rows_hold_a_value_this_build_does_not_know_leaves_the_rest_of_the_board_drawn()
+{
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let kept = work::file_task(&f.board, &project, &draft("kept"), &[]).expect("filed");
+    let newer = work::file_task(&f.board, &project, &draft("newer"), &[]).expect("filed");
+    // A check result a newer build might write, on the per-card table the board reads (#763).
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .expect("the same file")
+        .execute(
+            "INSERT INTO task_gates (task_id, position, name, command, result, said, output, ran_at)
+             VALUES (?1, 0, 'test', 'cargo test', 'skipped', '', '', '2026-12-18T00:00:00Z')",
+            [newer.task.id.as_str()],
+        )
+        .expect("write a newer result");
+    let files = || {
+        let mut all: Vec<(PathBuf, Vec<u8>)> = std::fs::read_dir(f.dir.path())
+            .expect("the board's directory")
+            .map(|entry| entry.expect("an entry").path())
+            // The file and its WAL, and not `-shm`: every read, however clean, moves a read
+            // mark in SQLite's shared-memory index.
+            .filter(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                name == "board.sqlite3" || name == "board.sqlite3-wal"
+            })
+            .map(|path| {
+                let bytes = std::fs::read(&path).expect("its bytes");
+                (path, bytes)
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let before = files();
+
+    let drawn = work::list_tasks(&f.board, &project, &TaskQuery::default()).expect("the board");
+
+    assert_eq!(
+        drawn.iter().map(|c| &c.task.id).collect::<Vec<_>>(),
+        [&kept.task.id]
+    );
+    assert!(
+        before == files(),
+        "drawing the board changed the stored card"
+    );
+}
+
+#[test]
+fn a_board_whose_every_card_is_unreadable_is_refused_rather_than_drawn_empty() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let only = work::file_task(&f.board, &project, &draft("only"), &[]).expect("filed");
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .expect("the same file")
+        .execute(
+            "INSERT INTO task_gates (task_id, position, name, command, result, said, output, ran_at)
+             VALUES (?1, 0, 'test', 'cargo test', 'skipped', '', '', '2026-12-18T00:00:00Z')",
+            [only.task.id.as_str()],
+        )
+        .expect("write a newer result");
+
+    let refused = work::list_tasks(&f.board, &project, &TaskQuery::default())
+        .expect_err("an empty board would say there is no work");
+    assert_eq!(refused.code, "board_unreadable");
+}
+
+#[test]
+fn a_board_whose_only_task_row_is_unreadable_is_refused_rather_than_drawn_empty() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let only = work::file_task(&f.board, &project, &draft("only"), &[]).expect("filed");
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .expect("the same file")
+        .execute(
+            "UPDATE tasks SET isolation = 'pod' WHERE id = ?1",
+            [only.task.id.as_str()],
+        )
+        .expect("write a newer tier");
+
+    let refused = work::list_tasks(&f.board, &project, &TaskQuery::default())
+        .expect_err("an empty board would say there is no work");
+    assert_eq!(refused.code, "board_unreadable");
+}
+
+/// A Coder's Task in progress on a Thread, under `rule`, and the ledger that Thread writes to.
+struct Handing {
+    f: Fixture,
+    project: String,
+    ledger: block_engine::Store,
+    thread: ThreadId,
+}
+
+impl Handing {
+    fn new(rule: &str) -> Self {
+        let f = Fixture::new();
+        let (_, project) = f.project("tervin");
+        f.role(&project, "Reviewer");
+        let coder = f.role(&project, "Coder");
+        let mut role = f.board.role(&project, &coder).unwrap().unwrap();
+        role.handoff_rules = vec![rule.to_string()];
+        f.board.save_role(&role).unwrap();
+        let thread = ThreadId::new();
+        let task = work::create_task(&f.board, &project, &draft("A"))
+            .unwrap()
+            .task;
+        f.board
+            .update_task(&tervin_work::Task {
+                thread_id: Some(thread.clone()),
+                role_id: Some(coder),
+                ..task.clone()
+            })
+            .unwrap();
+        work::move_task(&f.board, &project, &task.id, TaskStatus::InProgress, None).unwrap();
+        let ledger = block_engine::Store::open_in_memory().unwrap();
+        Self {
+            f,
+            project,
+            ledger,
+            thread,
+        }
+    }
+
+    /// A command that started `start` seconds into the hour and ran for `ran` seconds.
+    fn block(
+        &self,
+        start: i64,
+        ran: u64,
+        exit: i32,
+        tests: Option<(u32, u32)>,
+    ) -> tervin_core::BlockId {
+        let mut block = block_engine::Block::new(
+            tervin_core::PaneId::new(),
+            tervin_core::SessionId::new(),
+            "cargo test",
+            "/tmp",
+            "local",
+        );
+        block.thread_id = Some(self.thread.clone());
+        block.started_at = tervin_core::Timestamp::parse_rfc3339("2026-12-01T10:00:00Z").unwrap()
+            + jiff::SignedDuration::from_secs(start);
+        block.ended_at = Some(block.started_at + jiff::SignedDuration::from_secs(ran as i64));
+        block.exit_code = Some(exit);
+        block.status = block_engine::BlockStatus::from_exit_code(Some(exit));
+        block.parsed.tests = tests.map(|(passed, failed)| block_engine::TestSummary {
+            runner: "cargo".into(),
+            passed,
+            failed,
+            skipped: 0,
+        });
+        self.ledger.upsert_block(&block).unwrap();
+        block.id
+    }
+
+    fn event(&self, payload: tervin_core::EventPayload) {
+        let agent = tervin_core::thread::AgentIdentity::tervin();
+        let event =
+            tervin_core::TervinEvent::new(agent, "row", payload).with_thread(self.thread.clone());
+        self.ledger.append_event(&event, None).unwrap();
+    }
+
+    fn proposed(&self) -> Option<work::HandoffReady> {
+        let mut cards =
+            work::list_tasks(&self.f.board, &self.project, &TaskQuery::default()).unwrap();
+        work::propose_handoffs(&mut cards, &self.f.board, &self.ledger, &self.project).unwrap();
+        cards.remove(0).handoff
+    }
+}
+
+#[test]
+fn a_handoff_is_proposed_while_the_threads_newest_finished_command_passed_its_tests() {
+    let h = Handing::new("to Reviewer when tests pass");
+    assert_eq!(h.proposed(), None);
+    let passed = h.block(0, 10, 0, Some((3, 0)));
+    let ready = h.proposed().expect("passing tests propose the handoff");
+    assert_eq!(ready.to_role, "Reviewer");
+    assert!(matches!(
+        ready.because,
+        work::HandoffBecause::TestsPassed { block_id, passed: 3, at }
+            if block_id == passed && at == tervin_core::Timestamp::parse_rfc3339("2026-12-01T10:00:10Z").unwrap()
+    ));
+    // A turn that ended is not the tests this rule waits for.
+    h.event(tervin_core::EventPayload::ThreadCompleted {
+        result: None,
+        duration_ms: None,
+        cost: None,
+    });
+    assert!(h.proposed().is_some());
+
+    // The command that ended last decides, however many began after it.
+    for at in 10..40 {
+        h.block(at, 1, 0, Some((3, 0)));
+    }
+    assert!(h.proposed().is_some());
+    h.block(-5, 65, 101, None);
+    assert_eq!(
+        h.proposed(),
+        None,
+        "a later failure left the proposal standing"
+    );
+    for (start, exit, tests) in [
+        (100, 0, Some((0, 0))),
+        (110, 0, Some((2, 1))),
+        (120, 1, Some((3, 0))),
+        (130, 0, None),
+    ] {
+        h.block(start, 1, exit, tests);
+        assert_eq!(h.proposed(), None, "exit {exit}, tests {tests:?}");
+    }
+    h.block(200, 1, 0, Some((4, 0)));
+    assert!(h.proposed().is_some(), "the tests pass again");
+}
+
+#[test]
+fn a_rule_that_waits_for_the_thread_proposes_once_it_completed_and_not_after_a_new_prompt() {
+    use tervin_core::EventPayload::*;
+    let h = Handing::new("to Reviewer");
+    let done = || ThreadCompleted {
+        result: None,
+        duration_ms: None,
+        cost: None,
+    };
+    h.event(UserPrompted { text: "go".into() });
+    h.block(0, 1, 0, Some((3, 0)));
+    assert_eq!(h.proposed(), None);
+    h.event(done());
+    assert!(matches!(
+        h.proposed().unwrap().because,
+        work::HandoffBecause::ThreadCompleted { .. }
+    ));
+    // However much was recorded between the two.
+    for _ in 0..60 {
+        h.event(RuntimeUnclassified {
+            source_type: "row".into(),
+        });
+    }
+    assert!(h.proposed().is_some());
+    h.event(UserPrompted {
+        text: "more".into(),
+    });
+    assert_eq!(h.proposed(), None);
+    h.event(done());
+    assert!(h.proposed().is_some());
+}
+
+#[test]
+fn a_task_not_in_progress_or_under_no_rule_proposes_no_handoff() {
+    let h = Handing::new("to Nobody when tests pass");
+    h.block(0, 1, 0, Some((3, 0)));
+    assert_eq!(h.proposed(), None, "a rule naming no Role proposed one");
+    let h = Handing::new("to Reviewer when tests pass");
+    h.block(0, 1, 0, Some((3, 0)));
+    assert!(h.proposed().is_some());
+    let task = h.f.board.tasks(&Default::default()).unwrap().remove(0);
+    let to = TaskStatus::Blocked;
+    work::move_task(&h.f.board, &h.project, &task.id, to, None).unwrap();
+    assert_eq!(h.proposed(), None);
+}

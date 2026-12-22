@@ -227,7 +227,7 @@ On SUCCEEDED, EXHAUSTED or IMPOSSIBLE, `orbit report <id> --json` is read once. 
 criterion is matched to a Task criterion on exact `statement` text (the goal carried them
 verbatim); a match draws "orbit: <status>, N artifacts" beside the criterion and never sets
 `met_at`; unmatched ones are listed beneath as "Orbit added N criteria of its own". The verdict sub
-reads "Orbit run <id>: <outcome>, K of M mandatory criteria PASS, review <verdict> by <provider> (as
+reads "Orbit run <id>: <outcome>, K of M mandatory criteria supported, review <verdict> by <provider> (as
 reported)" and the note slot carries Design authority's sentence. When `revision.branch` is
 non-null, `Task.branch` becomes it so Changes (D:1373) and 013 US2's merge queue read Orbit's branch.
 When it is `null`, which it is in `supervised` and `autonomous` (`report.ts:107-108`), `Task.branch`

@@ -33,6 +33,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 
 serde.workspace = true
 serde_json.workspace = true
+shell-words.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -151,10 +152,11 @@ objc2 = "0.6.4"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
-# is how the folder Finder was pointing at arrives. Nothing here draws anything: Tervin's
+# is how the folder Finder was pointing at arrives. `NSAlert` is spec 046's refused database,
+# said before quitting because no window opens over it. Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSResponder", "NSPasteboard"] }
 # `UNNotification`, `UNNotificationAction`, `UNNotificationCategory` and
 # `UNNotificationResponse` are slice 18.1c's: the buttons on an approval banner are a
 # category of actions registered up front, and the answer arrives on a delegate as a

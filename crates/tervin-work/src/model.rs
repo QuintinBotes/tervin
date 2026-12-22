@@ -199,7 +199,7 @@ pub struct Spec {
 /// One of a Spec's Open questions, and its resolution if it has one.
 ///
 /// A row rather than a field on [`Spec`] because a question is answered one at a time
-/// and `spec_resolve_question` names one, and because the parser reads the file's
+/// and `question_resolve` names one, and because the parser reads the file's
 /// questions in order and this is where that order is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecQuestion {
@@ -354,7 +354,8 @@ pub enum MoveActor {
     /// A named agent runtime. The name is the runtime's id, never a vendor's brand.
     Agent { runtime_id: String },
     /// A board rule moving a card after the change that fired it (spec 012, US6). Never
-    /// a person, so a rule's move never reads as a drag somebody made.
+    /// a person, so a rule's move never reads as a drag somebody made. Also a routine's
+    /// launch (spec 030), under the routine's id.
     Automation { rule_id: String },
     /// A tool outside Tervin that moved the card by its own report, such as `orbit` (spec 018).
     /// Never a person and never an agent Tervin ran, so its moves never read as either.
@@ -530,6 +531,74 @@ pub struct Role {
     pub updated_at: Timestamp,
 }
 
+/// Who asked a question a person answered here (spec 032). One list, mirrored by
+/// `DECISION_SOURCES` in `ui/src/lib/api.ts` and bound by
+/// `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
+///
+/// Only the producers this build answers: Utopia and Stint are not wanted (owner,
+/// 2026-12-18), a Clarify Thread waits on spec 018's launch purpose and a host's
+/// `question.asked` waits on a runtime that answers one (Muse is paused), so a word for any
+/// of them would be a source nothing writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DecisionSource {
+    /// An Open question of a `.tervin/specs/<slug>.md` file.
+    TervinSpec,
+    /// A spec-kit `[NEEDS CLARIFICATION: ...]` marker in `specs/<feature>/spec.md`.
+    SpeckitMarker,
+    /// A pending question of an Orbit run, answered through `orbit decide`.
+    Orbit,
+}
+
+impl DecisionSource {
+    pub const ALL: [Self; 3] = [Self::TervinSpec, Self::SpeckitMarker, Self::Orbit];
+
+    /// The stored word, which is the serde word.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TervinSpec => "tervin-spec",
+            Self::SpeckitMarker => "speckit-marker",
+            Self::Orbit => "orbit",
+        }
+    }
+
+    /// The source a stored word names, or `None` for a word this build does not know.
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.as_str() == word)
+    }
+}
+
+/// A person's answer to one question, whatever asked it (spec 032).
+///
+/// Outside the Ledger's seal, as [`VerdictRecord`] is (ruling AF). One row per question,
+/// unique on `(project_root, source, question_ref)`: changing an answer is asking the
+/// question again in other words (owner decision 4), never a second row for the same one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub id: String,
+    pub project_root: String,
+    pub source: DecisionSource,
+    /// The question's key within its source: a `spec_questions` id, `<feature dir>#<digest>`
+    /// for a spec-kit marker, `<run>#<question>` for Orbit.
+    pub question_ref: String,
+    /// The text as it was shown when the person answered it.
+    pub question: String,
+    pub question_sha256: String,
+    /// The option label picked, where the question offered options.
+    pub chosen_option: Option<String>,
+    pub answer: String,
+    pub spec_id: Option<SpecId>,
+    pub task_id: Option<TaskId>,
+    /// What the answer unblocks, as the producer named it (Orbit's `unblocks`).
+    pub unblocks: Vec<String>,
+    /// The producer's own id for the decision, where it records one (Orbit's `decision_id`).
+    pub foreign_id: Option<String>,
+    /// When Save wrote a spec-kit answer into `spec.md`'s Clarifications.
+    pub written_to_file_at: Option<Timestamp>,
+    pub actor: MoveActor,
+    pub created_at: Timestamp,
+}
+
 /// A verdict that was given, as opposed to `tervin_core::Verdict`, which is the answer
 /// it gave.
 ///
@@ -550,6 +619,161 @@ pub struct VerdictRecord {
     pub head: Option<String>,
     pub actor: MoveActor,
     pub created_at: Timestamp,
+}
+
+/// A comment a person wrote on one line of a Task's diff (spec 043 US1), kept on the Task until
+/// it is sent, and deleted once it is: the prompt it went in is the record of that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineComment {
+    pub id: String,
+    pub task_id: TaskId,
+    pub path: String,
+    pub side: crate::findings::Side,
+    pub line: u32,
+    /// The hunk it was written on, as unified diff text from its `@@` header: what Send
+    /// attaches, and what the window compares with the diff now to say it has moved.
+    pub patch: String,
+    pub text: String,
+    pub created_at: Timestamp,
+}
+
+/// What Tervin holds of a reviewer's finding. Never read from the reviewer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingState {
+    Candidate,
+    Verified,
+    Dropped,
+}
+
+/// One finding of an outside reviewer's run, kept on the Task whose change set it read
+/// (spec 043 US2). The Spec's own `Finding` is another thing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptFinding {
+    pub id: String,
+    pub task_id: TaskId,
+    pub run_id: String,
+    /// The name `reviewers.toml` gives it, not the one it gives itself.
+    pub reviewer: String,
+    /// The commit the reviewer says it read, when it says.
+    pub head: Option<String>,
+    pub finding: crate::findings::ReviewFinding,
+    /// The hunk it is on in the diff that was sent, from its `@@` header: what the window
+    /// compares with the diff now. `None` where its line was in no hunk, or the hunk was too long.
+    pub patch: Option<String>,
+    /// The window's mark of the whole diff that was sent, for it to say on a later visit that the
+    /// diff has changed since. Means nothing but equal or not.
+    pub diff_mark: String,
+    /// How many findings of its run were past the bound, so a later visit still says so.
+    pub not_drawn: usize,
+    pub state: FindingState,
+    /// `person`, or `block <id>, exit <code>` where a Block was seen to fail on it. `None` on a candidate.
+    pub judged_by: Option<String>,
+    pub judged_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
+/// Two to four agents given one Task and one prompt, each in a worktree of its own (spec 031).
+///
+/// The Task's own launch columns stay empty until a person picks a lane, and then name that
+/// lane's work: from there it is an ordinary Task under review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arena {
+    pub id: String,
+    pub task_id: TaskId,
+    /// The one commit every lane's worktree was cut from.
+    pub base_sha: String,
+    pub reserved_at: Timestamp,
+    /// The picked lane's letter. Only a person's press writes it, and only once.
+    pub picked: Option<String>,
+    pub picked_at: Option<Timestamp>,
+    /// When a verdict was recorded, or when the last lane failed to start.
+    pub closed_at: Option<Timestamp>,
+    /// The verdict that closed it. `None` on a closed arena is one no lane started in.
+    pub verdict: Option<tervin_core::Verdict>,
+    /// In launch order, which is letter order.
+    pub lanes: Vec<ArenaLane>,
+}
+
+impl Arena {
+    /// The lanes whose work the Task does not carry: all of them before a pick.
+    pub fn unpicked(&self) -> impl Iterator<Item = &ArenaLane> {
+        self.lanes
+            .iter()
+            .filter(|lane| Some(&lane.letter) != self.picked.as_ref())
+    }
+}
+
+/// One agent of an [`Arena`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArenaLane {
+    pub letter: String,
+    pub thread_id: ThreadId,
+    pub profile_id: String,
+    /// The profile's name as it was at launch.
+    pub profile_name: String,
+    pub runtime_id: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub branch: String,
+    pub worktree: String,
+    pub port: Option<u16>,
+    /// Lowercase hex over the bytes sent, equal on every lane of one arena.
+    pub prompt_sha256: String,
+    pub outcome: LaneOutcome,
+    pub claimed_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+    /// Why it did not start, or why its checkout was kept, in the words that said so.
+    pub note: Option<String>,
+}
+
+/// What the host has seen of a lane's process. Whether a running agent is still working is the
+/// window's observation and is never stored here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneOutcome {
+    /// Reserved, and no start has been recorded.
+    Claimed,
+    /// Its agent started.
+    Running,
+    /// Its agent did not start.
+    Failed,
+    /// Its agent was seen to stop, by a Stop or a verdict in the window that held it.
+    Stopped,
+}
+
+/// An approved Task waiting for its merge (spec 013 US2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedMerge {
+    pub position: i64,
+    pub task_id: TaskId,
+    pub state: MergeState,
+    /// The approval's note, which becomes the verdict's when it lands.
+    pub note: Option<String>,
+    pub runtime: String,
+    /// The branch it was approved into.
+    pub target: String,
+    /// The commit approved, or that commit as a step last rebased it.
+    pub tip: String,
+    /// The target's commit the branch was put on, or was being put on when it stopped.
+    pub onto: Option<String>,
+    /// The one commit a step made of the branch to land.
+    pub landing: Option<String>,
+    /// Set where a rebase onto `onto` was left to a person, to how many commits it replayed.
+    pub settling: Option<i64>,
+    pub reason: Option<String>,
+    pub approved_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub stopped_at: Option<Timestamp>,
+}
+
+/// Where a queued merge is. There is no word for merged: that row is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeState {
+    Queued,
+    Merging,
+    Stopped,
 }
 
 /// The pull request GitHub last reported for a Task's branch (spec 043 US3). It decides what
@@ -755,6 +979,57 @@ pub struct GateWaits {
     /// Gates whose Task, or Spec where there is no Task, records no project, at any time.
     pub unscoped: u32,
 }
+
+/// How long one project's Tasks took, over the Tasks first done in a window (spec 011 T006).
+///
+/// A Task's time is one span from its first move into `in_progress` to its first move into
+/// `done`: a Send back does not restart it, and a Task reopened after it was done keeps its
+/// first finish. The median is over `done` alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct CycleTimes {
+    /// Tasks first done in the window after being started.
+    pub done: u32,
+    /// Whole milliseconds; the mean of the middle two rounded half up for an even count;
+    /// `None` with none done.
+    pub median_ms: Option<u64>,
+    /// Tasks first done in the window with no move into `in_progress` before it: no span.
+    pub unstarted: u32,
+    /// This project's Tasks with a move whose time could not be read, whatever their time.
+    pub unreadable: u32,
+    /// Tasks that record no project and have ever moved into `in_progress` or `done`, at any
+    /// time: they cannot be placed in one. A Task that never moved into either has no span to
+    /// leave out, so it is not counted here.
+    pub unscoped: u32,
+}
+
+/// One verdict as History lists it (spec 011 T005): the decision, and the Task it was on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VerdictEntry {
+    pub id: String,
+    pub task_id: TaskId,
+    pub task_key: String,
+    pub task_title: String,
+    pub verdict: Verdict,
+    pub note: Option<String>,
+    pub actor: MoveActor,
+    pub created_at: Timestamp,
+}
+
+/// One project's verdicts, newest first, at most [`VERDICT_LIST_CAP`] of them (spec 011 T005).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct VerdictList {
+    pub verdicts: Vec<VerdictEntry>,
+    /// How many readable verdicts this project has, so a capped list says it is the newest.
+    pub total: u32,
+    /// This project's rows with a field that could not be read: in no list.
+    pub unreadable: u32,
+    /// Rows on a Task that records no project: they cannot be placed in one.
+    pub unscoped: u32,
+}
+
+/// How many verdicts History lists at most: the newest. A person reads a list this long by
+/// searching it, and the count beside it says how many more there are.
+pub const VERDICT_LIST_CAP: usize = 500;
 
 #[cfg(test)]
 mod tests {

@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: time, rows: [], unread: [] });
   vi.spyOn(api, "gitConflicts").mockResolvedValue({ checkouts: [], unread: [] });
+  vi.spyOn(api, "mergeQueueList").mockResolvedValue({ rows: [], checks: 0 });
   vi.spyOn(api, "gateList").mockResolvedValue([]);
   vi.spyOn(api, "unknotStatus").mockResolvedValue(status({ slices: [slice] }));
   vi.spyOn(api, "unknotReach").mockImplementation(async (path) =>

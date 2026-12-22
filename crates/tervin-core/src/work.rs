@@ -125,7 +125,7 @@ pub enum SpecStatus {
     /// Being written. Not yet asked to be reviewed.
     Draft,
     /// Open questions exist, or the Spec has been read and edited since being
-    /// asked to be reviewed. `spec_resolve_question` and `spec_save` both leave
+    /// asked to be reviewed. `question_resolve` and `spec_save` both leave
     /// a Spec here; only `spec_approve` moves it on.
     Clarifying,
     /// Approved. Per decision 25, every Task already filed under this Spec
@@ -307,7 +307,7 @@ pub struct ThreadRole {
     #[serde(default)]
     pub permission: PermissionLevel,
     /// The tool kinds the launch fixed, which a resume holds it to again (spec 012). `None`
-    /// for a Thread stored before Tervin kept them, which is not checked.
+    /// for a Thread stored before Tervin kept them, whose session is not continued (#718).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<std::collections::BTreeSet<ToolKind>>,
 }
@@ -360,6 +360,17 @@ impl Reach {
             )),
         }
     }
+}
+
+/// Which Thread holds a Task and the checkout it works in: what a handoff takes from it, and gives
+/// back when the next agent never started (spec 012 US4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holder {
+    pub thread: crate::ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
 }
 
 #[cfg(test)]

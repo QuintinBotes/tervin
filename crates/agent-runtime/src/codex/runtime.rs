@@ -1113,6 +1113,7 @@ impl AgentSession for CodexHandle {
             model: None,
             // Fixed at launch and not changeable, which `set_permission_mode` refuses.
             permission_mode: Some("codex sandbox".to_string()),
+            reported_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),
@@ -1911,6 +1912,119 @@ mod tests {
             second.iter().any(|line| line.contains("two")),
             "the second turn should have answered: {second:#?}"
         );
+    }
+
+    /// The efforts Codex wrote into a session's own rollout file: the turn's, and the one its
+    /// settings resolved to. `exec --json` prints neither.
+    fn efforts_recorded(rollout: &str) -> std::collections::BTreeSet<String> {
+        rollout
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .flat_map(|line| {
+                [
+                    "/payload/effort",
+                    "/payload/thread_settings/reasoning_effort",
+                ]
+                .map(|at| line.pointer(at).and_then(|v| v.as_str()).map(String::from))
+            })
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn the_effort_a_rollout_records_is_read_and_its_absence_is_not_an_effort() {
+        // The two lines codex-cli 0.179.0 writes, cut to the fields that matter here.
+        let rollout = r#"{"type":"event_msg","payload":{"thread_settings":{"reasoning_effort":"low"}}}
+{"type":"turn_context","payload":{"model":"m","effort":"high"}}"#;
+        assert_eq!(
+            Vec::from_iter(efforts_recorded(rollout)),
+            ["high", "low"],
+            "a disagreement between the two has to be visible"
+        );
+        assert!(
+            efforts_recorded(r#"{"type":"turn_context","payload":{"effort":null}}"#).is_empty()
+        );
+    }
+
+    /// What the installed Codex does with `-c model_reasoning_effort=<token>` (spec 007 T031).
+    ///
+    /// Not run when it was written, so nothing is recorded here yet: whoever runs it writes
+    /// the `RECORD` line below this comment, and `turn_args` then stops citing the upstream
+    /// parser as read and not executed. A rollout naming no effort is a result too, and is
+    /// printed rather than failed; one naming another effort fails.
+    ///
+    /// `low` on the cheapest model, and one turn: `TERVIN_LIVE_CODEX=1 cargo test -p
+    /// agent-runtime --lib -- --nocapture
+    /// a_real_codex_exec_turn_runs_at_the_effort_it_was_launched_with`.
+    #[tokio::test]
+    async fn a_real_codex_exec_turn_runs_at_the_effort_it_was_launched_with() {
+        if std::env::var("TERVIN_LIVE_CODEX").is_err() {
+            return;
+        }
+        let Some(codex) = tervin_core::binaries::which(DEFAULT_BINARY) else {
+            eprintln!("skipped: codex is not on this PATH");
+            return;
+        };
+        let project = tempfile::tempdir().unwrap();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            project.path().display().to_string(),
+        );
+        config.binary = Some(codex.clone());
+        config.model = Some("gpt-6-luna".into());
+        config.effort = Some("low".into());
+        config.permission_mode = Some("exec".into());
+        config.prompt = Some("Reply with the single word: one".to_string());
+        let mut launched = CodexRuntime::new()
+            .launch(config)
+            .await
+            .expect("should launch");
+        let turn = drain_one_turn(&mut launched).await;
+        let id = launched
+            .session
+            .session_metadata()
+            .resume_id
+            .unwrap_or_else(|| panic!("the turn named no session: {turn:#?}"));
+        let _ = launched.session.shutdown_and_wait().await;
+        assert!(
+            !turn.iter().any(|line| line.contains("codex exited")),
+            "Codex refused the launch: {turn:#?}"
+        );
+
+        let version = std::process::Command::new(&codex)
+            .arg("--version")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let sessions = std::env::var_os("CODEX_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".codex"))
+            .join("sessions");
+        let rollout = walk_for(&sessions, &id);
+        let recorded = rollout
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|text| efforts_recorded(&text))
+            .unwrap_or_default();
+        eprintln!("RECORD codex {version:?} asked=low rollout={rollout:?} recorded={recorded:?}");
+        assert!(
+            recorded.iter().all(|effort| effort == "low"),
+            "launched at low, and Codex recorded {recorded:?}"
+        );
+    }
+
+    /// The file under `dir` whose name holds `id`: Codex files rollouts by year, month and day.
+    fn walk_for(dir: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+        std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                return walk_for(&path, id);
+            }
+            entry
+                .file_name()
+                .to_string_lossy()
+                .contains(id)
+                .then_some(path)
+        })
     }
 
     #[test]
