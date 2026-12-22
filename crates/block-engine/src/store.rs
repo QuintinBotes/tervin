@@ -2854,6 +2854,33 @@ impl Store {
         )?)
     }
 
+    /// Every handoff in the ledger whose receiving Thread has no receipt for it, oldest first.
+    ///
+    /// Only the row the host writes for a person's press, with no Block: a command's Run holds its
+    /// command line, which anyone can type to read like one. And not where the Thread's events
+    /// begin after the handoff: retention that removed those before it removed the receipt too.
+    pub fn handoffs_without_receipt(&self) -> Result<Vec<crate::run::Run>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!(
+            "{RUN_COLUMNS}
+              WHERE block_id IS NULL AND actor_kind = 'human'
+                AND thread_id IN (SELECT id FROM threads)
+                AND CASE WHEN json_valid(intent)
+                      THEN json_extract(intent, '$.kind') = 'handoff'
+                       AND json_extract(intent, '$.to_thread') = thread_id END
+                AND COALESCE((SELECT MIN(ts) FROM events
+                               WHERE events.thread_id = runs.thread_id) <= runs.ended_at, 1)
+                AND NOT EXISTS (SELECT 1 FROM events
+                                 WHERE events.thread_id = runs.thread_id
+                                   AND kind = 'handoff.received'
+                                   AND json_extract(payload, '$.prompt_event_id')
+                                     = json_extract(runs.intent, '$.prompt_event_id'))
+              ORDER BY seq"
+        ))?;
+        let rows = stmt.query_map([], run_from_row)?;
+        rows.map(|sealed| Ok(sealed?.run)).collect()
+    }
+
     /// The most recent runs, newest first.
     pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
         let conn = self.conn.lock();

@@ -1402,7 +1402,10 @@ queued) writes none and spends the packet; `Dispatch { NotSent }` puts the packe
 possibly sent, spends it and claims nothing. `edited` is the host's comparison of the bytes sent with
 the snapshot's. The receipt is the host's own event: no adapter's normaliser, pane observation or
 transcript maps onto it, and it names the prompt event by id because the pump may store the two in
-either order. `crates/tervin-app/tests/handoff_send.rs` holds the bytes and the receipt over a real ACP
+either order. The Run goes to the ledger first, so a Tervin that ends between the two leaves a handoff
+with no receipt, and the next start writes it from the Run (`restore_handoff_receipts`, #844): the
+ledger is the record, and the receipt's id is made from the prompt's, so it is never there twice.
+`crates/tervin-app/tests/handoff_send.rs` holds the bytes and the receipt over a real ACP
 pipe and each other answer against a session double standing in for the runtime.
 
 **Read-back trusts the receipt and nothing else.** "A packet Tervin built and handed over unedited"

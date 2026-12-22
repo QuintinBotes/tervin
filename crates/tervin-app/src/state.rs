@@ -1435,6 +1435,16 @@ impl AppState {
             }
         }
 
+        // After retention, so it never writes back what that removed.
+        match crate::commands::restore_handoff_receipts(&store) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("wrote {n} handoff receipts again from the ledger"),
+            Err(e) => tracing::warn!(
+                "handoff receipts could not be checked against the ledger: {}",
+                e.message
+            ),
+        }
+
         let (profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
             notices.push(err);

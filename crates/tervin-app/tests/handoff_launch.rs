@@ -810,6 +810,89 @@ fn a_lane_whose_process_cannot_be_seen_to_end_keeps_the_task_from_its_maker() {
     );
 }
 
+#[test]
+fn a_handoff_in_the_ledger_with_no_receipt_gets_it_at_the_next_start() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (receiver, _, _) = f.launch(f.handoff(&task)).unwrap();
+    f.stop(&receiver);
+    let receipts = |state: &AppState| -> Vec<TervinEvent> {
+        let events = state.store.thread_events(&receiver, 50).unwrap();
+        let received = |e: &TervinEvent| matches!(e.payload, EventPayload::HandoffReceived { .. });
+        events.into_iter().filter(received).collect()
+    };
+    let payload = |e: &TervinEvent| serde_json::to_value(&e.payload).unwrap();
+    let written = receipts(&f.state);
+    assert_eq!(written.len(), 1);
+
+    // A Tervin that ended between the two writes left the Run and no receipt.
+    let database = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    let lose = || {
+        let id = written[0].id.as_str();
+        assert_eq!(
+            database
+                .execute("DELETE FROM events WHERE id = ?1", [id])
+                .unwrap(),
+            1
+        );
+    };
+    lose();
+    // What a command printed or was typed as is not the host's word for a handoff.
+    let runs = f.state.store.recent_runs(50).unwrap();
+    let mut typed = runs
+        .iter()
+        .find(|r| r.run.intent.contains(r#""kind":"handoff""#))
+        .expect("the handoff's Run")
+        .run
+        .clone();
+    let mut other: serde_json::Value = serde_json::from_str(&typed.intent).unwrap();
+    other["prompt_event_id"] = "evt_typed".into();
+    typed.id = tervin_core::RunId::new();
+    typed.intent = other.to_string();
+    typed.block_id = Some(tervin_core::BlockId::new());
+    f.state.store.append_run(&typed).unwrap();
+
+    for start in ["the next start", "the one after it"] {
+        let state = AppState::new().expect("the state");
+        let restored = receipts(&state);
+        assert_eq!(restored.len(), 1, "{start}");
+        assert_eq!(restored[0].id, written[0].id, "{start}");
+        assert_eq!(payload(&restored[0]), payload(&written[0]), "{start}");
+        assert_eq!(restored[0].agent, written[0].agent, "{start}");
+        assert!(f.state.store.verify_ledger().is_ok(), "{start}");
+    }
+
+    // Where retention took the Thread's record from then, what is left begins after the handoff.
+    lose();
+    f.record(
+        &receiver,
+        EventPayload::UserPrompted {
+            text: "later".into(),
+        },
+    );
+    database
+        .execute(
+            "DELETE FROM events WHERE thread_id = ?1 AND ts <= ?2",
+            [receiver.as_str(), &written[0].ts.to_rfc3339()],
+        )
+        .unwrap();
+    assert_eq!(
+        commands::restore_handoff_receipts(&f.state.store).unwrap(),
+        0
+    );
+    // And a forgotten Thread is not brought back.
+    f.state
+        .handoff_snapshots
+        .forget_thread(&f.state.store, &receiver)
+        .unwrap();
+    assert_eq!(
+        commands::restore_handoff_receipts(&f.state.store).unwrap(),
+        0
+    );
+}
+
 /// Two lanes of the one agent here, taking `task` from its maker.
 fn arena_draft(task: &Task) -> arena::ArenaDraft {
     arena::ArenaDraft {

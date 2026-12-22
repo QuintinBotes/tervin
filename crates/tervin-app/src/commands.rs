@@ -9971,6 +9971,7 @@ pub async fn deliver_handoff(
                     &to_runtime,
                     &sent_sha256,
                     edited,
+                    built_at,
                 ) {
                     receipt_problem = Some(format!(
                         "The packet was handed over, but Tervin could not write it to the ledger \
@@ -9979,17 +9980,16 @@ pub async fn deliver_handoff(
                 }
             }
             let receipt = if sent.handed_over {
-                let event = tervin_core::TervinEvent::new(
+                let event = handoff_receipt(
                     identity,
-                    "Tervin handed over a packet it built".to_string(),
-                    tervin_core::EventPayload::HandoffReceived {
+                    to_thread.clone(),
+                    HandedOver {
                         prompt_event_id: sent.prompt_event.clone(),
                         edited,
                         snapshot_built_at: built_at,
-                        from_thread: Some(from_thread),
+                        from_thread,
                     },
-                )
-                .with_thread(to_thread.clone());
+                );
                 match store.append_event(&event, None) {
                     Ok(()) => Some(event),
                     Err(e) => {
@@ -10046,9 +10046,66 @@ pub async fn deliver_handoff(
     }
 }
 
+/// What a receipt says of the packet, by the names a handoff's Run holds the same facts under.
+#[derive(Deserialize)]
+struct HandedOver {
+    prompt_event_id: tervin_core::EventId,
+    edited: bool,
+    snapshot_built_at: tervin_core::Timestamp,
+    from_thread: ThreadId,
+}
+
+/// The receipt of a packet handed to `to`. Its id is made from the prompt's, so the one written
+/// with the send and one written again from the ledger are the same row, whichever comes first.
+fn handoff_receipt(
+    identity: tervin_core::AgentIdentity,
+    to: ThreadId,
+    handed: HandedOver,
+) -> tervin_core::TervinEvent {
+    let id = format!("{}_receipt", handed.prompt_event_id);
+    let mut event = tervin_core::TervinEvent::new(
+        identity,
+        "Tervin handed over a packet it built".to_string(),
+        tervin_core::EventPayload::HandoffReceived {
+            prompt_event_id: handed.prompt_event_id,
+            edited: handed.edited,
+            snapshot_built_at: handed.snapshot_built_at,
+            from_thread: Some(handed.from_thread),
+        },
+    )
+    .with_thread(to);
+    event.id = tervin_core::EventId::from_external(id);
+    event
+}
+
+/// Write each receipt a handoff's Run has and its Thread has not: [`deliver_handoff`] writes the
+/// Run first, and a Tervin that ended there, or could not write the second, left only that. Run at
+/// start, after retention. A Run from before it held `snapshot_built_at` is left as it is, since
+/// nothing else says when its packet was built. Answers how many it wrote.
+pub fn restore_handoff_receipts(store: &block_engine::Store) -> Result<usize> {
+    let mut written = 0;
+    for run in store.handoffs_without_receipt()? {
+        let (Some(to), Ok(handed)) = (run.thread_id, serde_json::from_str(&run.intent)) else {
+            continue;
+        };
+        let Some(thread) = store.get_thread(&to)? else {
+            continue;
+        };
+        let mut receipt = handoff_receipt(thread.agent, to, handed);
+        receipt.ts = run.ended_at;
+        store.append_event(&receipt, None)?;
+        written += 1;
+    }
+    Ok(written)
+}
+
 /// The ninth moment in `ledger.rs`'s header: a packet a person sent reached an agent. Written
 /// only once the adapter handed the bytes over, as the receipt is, and filed under the receiving
 /// Thread, whose events hold the receipt the trace draws.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one fact of the row, and its one caller has them apart"
+)]
 fn record_handoff_run(
     store: &block_engine::Store,
     from_thread: &ThreadId,
@@ -10057,6 +10114,7 @@ fn record_handoff_run(
     to_runtime: &str,
     sent_sha256: &str,
     edited: bool,
+    built_at: tervin_core::Timestamp,
 ) -> std::result::Result<(), String> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
     let at = tervin_core::now();
@@ -10076,6 +10134,8 @@ fn record_handoff_run(
         "prompt_event_id": prompt_event,
         "bundle_sha256": sent_sha256,
         "edited": edited,
+        // For the receipt, should it have to be written again from this row.
+        "snapshot_built_at": built_at,
         "from_runtime": from.as_ref().map(|t| t.agent.display_name.clone()),
         "to_runtime": to_runtime,
         "from_role": role(&from),
