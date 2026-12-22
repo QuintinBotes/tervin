@@ -1132,6 +1132,15 @@ fn orbit_failed(f: &Fixture, root: &Path, tree: Option<&str>) {
     .unwrap();
 }
 
+/// Orbit verified the same run again, which keeps the rest of its record.
+fn verified_again(f: &Fixture, tree: Option<&str>) {
+    let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+    let text = std::fs::read_to_string(&record).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    json["verify"]["tree_hash"] = tree.into();
+    std::fs::write(&record, json.to_string()).unwrap();
+}
+
 fn over(tree: Option<&str>) -> tervin_app::orbit::Override {
     tervin_app::orbit::Override {
         reason: "Flaky check, rerun green".into(),
@@ -1194,10 +1203,11 @@ async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_ag
             Some(&f.head),
             Some(&over(given.as_deref())),
             None,
+            None,
         )
         .await
         .unwrap();
-        orbit_failed(&f, &root, then.as_deref());
+        verified_again(&f, then.as_deref());
         let merged = f.merge().await;
         if merges {
             assert!(merged.unwrap().merged);
@@ -1206,6 +1216,83 @@ async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_ag
             assert!(f.ran(["pr", "merge"]).is_empty());
         }
     }
+}
+
+#[tokio::test]
+async fn an_ordinary_verdict_note_that_reads_like_a_reason_is_not_one() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    let root = std::path::PathBuf::from(f.task_now().project_root);
+    let (a, b) = ("a".repeat(40), "b".repeat(40));
+    let claim = |tree: &str| {
+        format!("Orbit verify: FAIL on {tree}, as reported by orbit. Override reason: x")
+    };
+    // A real reason over `a`, whose own words, like the note beside it, name `b`.
+    orbit_failed(&f, &root, Some(&a));
+    let reason = tervin_app::orbit::Override {
+        reason: format!("flaky\n{}", claim(&b)),
+        tree_hash: Some(a.clone()),
+    };
+    work::decide_verdict(
+        f.host(),
+        &f.task.id,
+        None,
+        Verdict::Approve,
+        Some(&claim(&b)),
+        Some(&f.head),
+        Some(&reason),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    verified_again(&f, Some(&b));
+    assert_eq!(f.merge().await.unwrap_err().code, "orbit_verify_refuses");
+    // And the reason that was given still answers its own tree.
+    verified_again(&f, Some(&a));
+    assert!(f.merge().await.unwrap().merged);
+}
+
+#[tokio::test]
+async fn a_reason_an_earlier_approve_gave_does_not_answer_for_the_newest() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    let root = std::path::PathBuf::from(f.task_now().project_root);
+    let tree = "a".repeat(40);
+    let approve = |reason: Option<tervin_app::orbit::Override>| {
+        let f = &f;
+        async move {
+            work::decide_verdict(
+                f.host(),
+                &f.task.id,
+                None,
+                Verdict::Approve,
+                Some("Read it"),
+                Some(&f.head),
+                reason.as_ref(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let verdict = |word: &str| {
+        let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+        let text = std::fs::read_to_string(&record).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        json["verify"]["verdict"] = word.into();
+        std::fs::write(&record, json.to_string()).unwrap();
+    };
+    orbit_failed(&f, &root, Some(&tree));
+    approve(Some(over(Some(&tree)))).await;
+    // The checks passed, and the Approve that stands was given on that.
+    verdict("pass");
+    approve(None).await;
+    verdict("fail");
+    assert_eq!(f.merge().await.unwrap_err().code, "orbit_verify_refuses");
 }
 
 // ------------------------------------------------- spec 021 T038: a slice's merge and Unknot

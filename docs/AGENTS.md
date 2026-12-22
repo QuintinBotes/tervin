@@ -1212,7 +1212,8 @@ cannot read it as attribution.
 did (#170). It is the report Review last read, field by field and value for value, under
 **Reported by orbit** and labelled "orbit (self-reported)". Its evidence is drawn as "orbit verify"'s
 result, never as something Tervin saw run. A report over the prompt's ceiling is cut from its end,
-and the prompt says how many lines went. The launch modal shows the text before anything is sent.
+and the prompt says how many lines went. The launch modal shows the text before anything is sent,
+and a launch through `tervin ctl launch-task`, which shows nobody its prompt, leaves it out.
 The fixture behind the tests was written from Orbit's types; no recorded run's report has been put
 through it.
 

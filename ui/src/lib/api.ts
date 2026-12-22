@@ -6727,6 +6727,14 @@ export interface OrbitOverride {
   tree_hash: string | null;
 }
 
+/** Orbit's candidate, the branch cut at it and the branch it is merged into. */
+export interface OrbitCut {
+  candidate: string;
+  base: string;
+  branch: string;
+  into: string;
+}
+
 export interface OrbitReportView {
   run_id: string;
   sub: string;
@@ -6736,7 +6744,7 @@ export interface OrbitReportView {
   range: string | null;
   /** What Approve and merge does with a candidate Orbit gave no branch, or why it cannot. Both null
    * where the work under review is not this run's. */
-  cut: { candidate: string; base: string; branch: string } | null;
+  cut: OrbitCut | null;
   cut_problem: string | null;
   problem: string | null;
 }
@@ -6756,13 +6764,14 @@ export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_ve
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
- * verify and over a slice Unknot has not accepted. */
+ * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
+ * person was shown; the host merges that and nothing else. */
 export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
-  unknotOverride?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride });
+  unknotOverride?: string, orbitCut?: OrbitCut) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
-  unknotOverride?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride });
+  unknotOverride?: string, orbitCut?: OrbitCut) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
 
 /** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
 export interface LineComment {

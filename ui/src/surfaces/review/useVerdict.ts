@@ -49,6 +49,13 @@ function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
   }, [key, taskId]);
 
   const verify = run?.verify;
+  // A reason is about the verify it was written under, so another one starts it again.
+  const about = verify ? JSON.stringify([verify.tree_hash, verify.sentence, verify.reasons]) : null;
+  const [reasonAbout, setReasonAbout] = useState(about);
+  if (reasonAbout !== about) {
+    setReasonAbout(about);
+    setReason("");
+  }
   const needsReason = verify?.verdict === "fail" || verify?.verdict === "incomplete";
   // Undefined where none is needed and null while one is needed and unwritten.
   const override = !verify || !needsReason ? undefined
@@ -221,11 +228,12 @@ export function useVerdict(chooseRoot: (path: string) => void,
       const carried = verdict === "send_back" ? carry()?.(chosen.task.worktree, chosen.task.id) ?? null : null;
       const written = overUnknot ? undefined
         : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
-      const head = cut?.candidate ?? github.head;
-      const approval: [head?: string, orbitOverride?: api.OrbitOverride, unknotOverride?: string] = [];
+      const { head } = github;
+      const approval: [head?: string, orbitOverride?: api.OrbitOverride, unknotOverride?: string, orbitCut?: api.OrbitCut] = [];
       if (verdict === "approve") {
         const orbitReason = orbit?.override ?? undefined;
-        if (overUnknot) approval.push(head ?? undefined, orbitReason, note.trim());
+        if (cut) approval.push(undefined, orbitReason, overUnknot ? note.trim() : undefined, cut);
+        else if (overUnknot) approval.push(head ?? undefined, orbitReason, note.trim());
         else if (orbitReason !== undefined) approval.push(head, orbitReason);
         else if (head) approval.push(head);
       }
@@ -286,7 +294,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
   const facts = chosen ? [
     ...(cut ? [] : github.fact ?? []),
     ...(cut ? [
-      t("orbit.cut", { branch: cut.branch, candidate: short(cut.candidate), target: chosen.merge_target ?? t("orbit.cut.target") }),
+      t("orbit.cut", { branch: cut.branch, candidate: short(cut.candidate), target: cut.into }),
       ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
     ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [incompleteLaunch

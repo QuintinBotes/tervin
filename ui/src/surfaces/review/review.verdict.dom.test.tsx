@@ -392,9 +392,9 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
     { reason: "The check is flaky on CI only", tree_hash: "abc123" }));
 });
 
-const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1" };
+const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1", into: "release" };
 
-it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_the_candidate_shown", async () => {
+it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_back_the_merge_shown", async () => {
   vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
   vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
   const view = render(<ReviewSurface />);
@@ -403,11 +403,13 @@ it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_the_candidate_show
   await waitFor(() => expect(bar.textContent).toContain(
     `Approve and merge cuts branch task/TERV-1 at Orbit's candidate ${"2".repeat(7)}`));
   expect(bar.textContent).toContain("and deletes that branch");
+  expect(bar.textContent).toContain("squashes it into release");
   // The Task's own worktree, where it has one, is an earlier attempt's: not what is merged.
   expect(bar.textContent).not.toContain("Approve and merge deletes it and its branch");
   expect(bar.textContent).not.toContain("without performing a merge");
   fireEvent.click(view.getByRole("button", { name: "Approve and merge" }));
-  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, CUT.candidate));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined,
+    undefined, undefined, undefined, CUT));
 });
 
 it("a_candidate_that_cannot_be_merged_holds_approve_and_says_why_and_leaves_send_back", async () => {
@@ -420,4 +422,23 @@ it("a_candidate_that_cannot_be_merged_holds_approve_and_says_why_and_leaves_send
   expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Again" } });
   expect((view.getByRole("button", { name: "Send back" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("a_reason_typed_over_one_verify_is_gone_when_a_refresh_finds_another", async () => {
+  const failed = (tree: string) => orbitRun({ verify: { verdict: "fail",
+    sentence: `Orbit verify: FAIL on ${tree}, as reported by orbit`, tree_hash: tree, reasons: [] } });
+  const runs = vi.spyOn(api, "orbitRuns").mockResolvedValue([failed("aaa")]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: CUT });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const box = async () => await view.findByLabelText("Reason to approve over Orbit's verify") as HTMLInputElement;
+  fireEvent.change(await box(), { target: { value: "Flaky" } });
+  // The same verify read again keeps what was typed.
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(runs).toHaveBeenCalledTimes(2));
+  expect((await box()).value).toBe("Flaky");
+  runs.mockResolvedValue([failed("bbb")]);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(view.container.textContent).toContain("FAIL on bbb"));
+  expect((await box()).value).toBe("");
 });

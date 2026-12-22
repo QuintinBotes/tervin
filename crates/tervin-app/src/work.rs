@@ -2384,6 +2384,10 @@ fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> b
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn task_verdict(
     state: State<'_, Arc<AppState>>,
     task_id: String,
@@ -2392,6 +2396,7 @@ pub async fn task_verdict(
     head: Option<String>,
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
     decide_verdict(
         verdict_host(&state),
@@ -2402,11 +2407,16 @@ pub async fn task_verdict(
         head.as_deref(),
         orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
     .await
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn gate_answer(
     state: State<'_, Arc<AppState>>,
     id: String,
@@ -2415,6 +2425,7 @@ pub async fn gate_answer(
     head: Option<String>,
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
     decide_gate(
         verdict_host(&state),
@@ -2424,6 +2435,7 @@ pub async fn gate_answer(
         head.as_deref(),
         orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
     .await
 }
@@ -2934,9 +2946,13 @@ pub async fn answer_review_gate_on(
     head: Option<&str>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
-    decide_gate(host, id, outcome, note, head, None, over_unknot).await
+    decide_gate(host, id, outcome, note, head, None, over_unknot, None).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 async fn decide_gate(
     host: VerdictHost<'_>,
     id: &str,
@@ -2945,6 +2961,7 @@ async fn decide_gate(
     head: Option<&str>,
     orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
@@ -2967,6 +2984,7 @@ async fn decide_gate(
         head,
         orbit_override,
         over_unknot,
+        orbit_cut,
     )
     .await
 }
@@ -3000,7 +3018,7 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
-    decide_verdict(host, id, gate_id, verdict, note, head, None, None).await
+    decide_verdict(host, id, gate_id, verdict, note, head, None, None, None).await
 }
 
 /// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
@@ -3101,6 +3119,7 @@ pub async fn decide_verdict(
     head: Option<&str>,
     orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
@@ -3109,7 +3128,7 @@ pub async fn decide_verdict(
     let requested_gate = gate_id.map(str::to_owned);
     let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
-    let (checkout, shown) = (host.git.clone(), head.map(str::to_owned));
+    let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
     let (task, override_line, cut) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
@@ -3132,13 +3151,21 @@ pub async fn decide_verdict(
             return Ok((task, None, None));
         }
         let root = Path::new(&task.project_root);
-        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
         let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
-        if cut.as_ref().is_some_and(|c| shown.as_ref() != Some(&c.candidate)) {
+        // The whole of it, so a branch checked out or created since Review drew this is a
+        // refusal, and so is an Approve meant for a pull request of the Task's own branch.
+        if cut != shown {
             return Err(CommandError::new(
                 "orbit_candidate_moved",
-                "An Approve of Orbit's work names the candidate it is of, and this one does not name the one Orbit last reported. Refresh Review and read it again.",
+                "What this Approve would merge is not what Review showed. Refresh Review and read it again.",
             ));
+        }
+        if let Some(cut) = &cut {
+            orbit::verified_this(&checkout, &orbit_dir, root, &task_id, cut)?;
+        }
+        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
+        if let Some(line) = &line {
+            orbit::note_override(&orbit_dir, root, &task_id, line)?;
         }
         Ok((task, line, cut))
     })
@@ -3489,6 +3516,13 @@ fn squash_for_verdict(
     {
         return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
     }
+    // Stopping a Thread and asking Unknot take time, and a checkout can be switched in it.
+    if cut.is_some_and(|c| {
+        status.branch.as_ref() != Some(&c.into)
+            || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
+    }) {
+        return Err(CommandError::new("verdict_destination", "The project's checkout has moved since Review was read. Nothing was merged. Refresh Review and read it again."));
+    }
     let merged = match (source, cut) {
         (Some((path, branch, source_tip)), _) => VerdictMerge {
             repo,
@@ -3497,12 +3531,9 @@ fn squash_for_verdict(
             source_tip,
         },
         (None, Some(cut)) => {
-            let at = format!("refs/heads/{}", cut.branch);
-            // Already there at the candidate: an Approve that did not finish left it.
-            if git.resolve_commit(&repo, &at).ok().as_ref() != Some(&cut.candidate) {
-                git.create_branch(&repo, &cut.branch, &cut.candidate)
-                    .map_err(|e| CommandError::new("verdict_merge", format!("Branch {} could not be cut at Orbit's candidate: {e}. Nothing was merged.", cut.branch)))?;
-            }
+            // Git refuses a name that is taken, so what is deleted later is this branch.
+            git.create_branch(&repo, &cut.branch, &cut.candidate)
+                .map_err(|e| CommandError::new("verdict_merge", format!("Branch {} could not be cut at Orbit's candidate: {e}. Nothing was merged.", cut.branch)))?;
             VerdictMerge {
                 repo,
                 path: None,
@@ -3524,7 +3555,11 @@ fn squash_for_verdict(
     ) {
         // The candidate is Orbit's to keep, so a branch cut for a merge that did not land goes.
         if merged.path.is_none() {
-            if let Err(e) = git.delete_branch_force(&merged.repo, &merged.branch) {
+            let gone = branch_unmoved(git, &merged).and_then(|()| {
+                git.delete_branch_force(&merged.repo, &merged.branch)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(e) = gone {
                 tracing::warn!("Branch {} was left behind: {e}", merged.branch);
             }
         }
@@ -3578,24 +3613,28 @@ pub(crate) fn remove_thread_worktree(
     Ok(())
 }
 
+fn branch_unmoved(
+    git: &git_service::GitService,
+    merged: &VerdictMerge,
+) -> std::result::Result<(), String> {
+    let tip = git
+        .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
+        .map_err(|e| e.to_string())?;
+    if tip != merged.source_tip {
+        return Err(format!(
+            "Branch {} advanced after the squash and has been kept.",
+            merged.branch
+        ));
+    }
+    Ok(())
+}
+
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
     records: &Path,
 ) -> std::result::Result<(), String> {
-    let unchanged = || -> std::result::Result<(), String> {
-        let tip = git
-            .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
-            .map_err(|e| e.to_string())?;
-        if tip != merged.source_tip {
-            return Err(format!(
-                "Branch {} advanced after the squash and has been kept.",
-                merged.branch
-            ));
-        }
-        Ok(())
-    };
-    unchanged()?;
+    branch_unmoved(git, merged)?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
     if let Some(path) = &merged.path {
@@ -3606,7 +3645,7 @@ fn cleanup_approved(
                 merged.branch
             )
         })?;
-        unchanged()?;
+        branch_unmoved(git, merged)?;
     }
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
@@ -7244,6 +7283,8 @@ impl PreparedLaunch {
         self.launched_by = block_engine::run::Actor::External {
             tool: tool.to_string(),
         };
+        // Nobody was shown this prompt, and Orbit's report goes only where a person read it.
+        self.orbit_packet = None;
         self
     }
 }
@@ -9185,6 +9226,75 @@ pub async fn launch_prepared(
 
 #[cfg(test)]
 mod tests {
+    /// Review of feat-orbit-018c, P1: the checkout is switched after Review was read, while the
+    /// Approve waits on a Thread or on Unknot.
+    #[test]
+    fn a_checkout_moved_while_an_approve_waited_gets_nothing_of_orbits_candidate() {
+        let git = git_service::GitService::new();
+        if !git.is_available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.name", "Fixture"]);
+        run(&["config", "user.email", "fixture@localhost"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        let first = run(&["rev-parse", "HEAD"]);
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), name).unwrap();
+            run(&["add", name]);
+            run(&["commit", "-q", "-m", name]);
+            run(&["rev-parse", "HEAD"])
+        };
+        let base = commit("unseen");
+        run(&["switch", "-q", "--detach"]);
+        let candidate = commit("shown");
+        let board = Board::open(&dir.path().join(".git/board.sqlite3")).unwrap();
+        let draft = TaskDraft {
+            spec_id: None,
+            title: "Cache".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        };
+        let task = create_task(&board, &root.display().to_string(), &draft)
+            .unwrap()
+            .task;
+        let cut = orbit::Cut {
+            candidate,
+            base,
+            branch: "task/x".into(),
+            into: "main".into(),
+        };
+        let squash = || squash_for_verdict(&git, &root, &task, Some(&cut), None, "orbit");
+        // Another branch with the same merge base, then `main` itself moved back.
+        run(&["switch", "-q", "-c", "other", &cut.base]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        run(&["switch", "-q", "main"]);
+        run(&["reset", "-q", "--hard", &first]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        assert_eq!(run(&["rev-parse", "HEAD"]), first);
+        assert!(!run(&["branch"]).contains("task/x"));
+        run(&["reset", "-q", "--hard", &cut.base]);
+        assert!(squash().is_ok());
+    }
+
     /// Review of feat-orbit-018b, P1: a resumed Thread is built from its record, which carries
     /// none of a Grill's refusals, so a Grill keeps no record to resume from.
     #[test]

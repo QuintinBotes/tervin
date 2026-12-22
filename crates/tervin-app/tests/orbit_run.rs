@@ -310,7 +310,7 @@ impl Fixture {
         &self,
         verdict: Verdict,
         note: Option<&str>,
-        head: Option<&str>,
+        cut: Option<&orbit::Cut>,
         over: Option<&orbit::Override>,
     ) -> Result<tervin_work::Task, tervin_app::commands::CommandError> {
         let threads = parking_lot::RwLock::new(HashMap::new());
@@ -331,12 +331,17 @@ impl Fixture {
             containers: &containers,
             orbit: self.host.dir.clone(),
         };
-        work::decide_verdict(host, &self.task, None, verdict, note, head, over, None).await
+        work::decide_verdict(host, &self.task, None, verdict, note, None, over, None, cut).await
     }
 
     /// A candidate commit as Orbit leaves one: on no branch, held by a ref of Orbit's. The
     /// answer is its base and itself, and the report names both.
     async fn reported_candidate(&self) -> (String, String) {
+        let cut = self.reported_cut().await;
+        (cut.base, cut.candidate)
+    }
+
+    async fn reported_cut(&self) -> orbit::Cut {
         git(self.root(), &["add", ".orbit"]);
         git(self.root(), &["commit", "-q", "-m", "orbit config"]);
         let base = git(self.root(), &["rev-parse", "HEAD"]);
@@ -353,8 +358,7 @@ impl Fixture {
             ],
         );
         git(self.root(), &["switch", "-q", "main"]);
-        self.reports(&base, &candidate).await;
-        (base, candidate)
+        self.reports(&base, &candidate).await.cut.unwrap()
     }
 
     async fn reports(&self, base: &str, candidate: &str) -> orbit::ReportView {
@@ -366,6 +370,17 @@ impl Fixture {
             0,
         );
         orbit::report(&self.host, &self.task).await.unwrap()
+    }
+
+    /// Orbit's verify fails on `tree`, as the press on Verify leaves it.
+    async fn verify_fails_on(&self, tree: &str) {
+        let answer = fixture("verify-fail.json").replace(TREE, tree);
+        self.answer("verify", &answer, 14);
+        orbit::verify(&self.host, &self.task).await.unwrap();
+    }
+
+    fn tree(&self, commit: &str) -> String {
+        git(self.root(), &["rev-parse", &format!("{commit}^{{tree}}")])
     }
 
     fn branches(&self) -> String {
@@ -381,6 +396,10 @@ impl Fixture {
 
     /// The prompt a preview shows, and the prompt the launch of it hands the agent.
     fn next_launch(&self) -> (String, String) {
+        self.next_launch_by(None)
+    }
+
+    fn next_launch_by(&self, tool: Option<&str>) -> (String, String) {
         let profile: agent_runtime::profile::AgentProfile =
             serde_json::from_value(serde_json::json!({
                 "id": "fixture", "name": "Fixture", "runtime_id": "fixture",
@@ -414,6 +433,10 @@ impl Fixture {
             &docker,
         )
         .unwrap();
+        let prepared = match tool {
+            Some(tool) => prepared.launched_by_external(tool),
+            None => prepared,
+        };
         let launched = work::attempt_launch(
             &self.host.board,
             &self.host.store,
@@ -1407,10 +1430,10 @@ async fn task_verdicts_three_endings_are_unchanged() {
         orbit::resume(&f.host, &f.task).await.unwrap();
         orbit::settle(&f.host, &run);
         assert_eq!(f.status(), TaskStatus::InReview);
-        let (_, candidate) = f.reported_candidate().await;
-        let head = (verdict == Verdict::Approve).then_some(candidate.as_str());
-        f.answer("verify", &fixture("verify-fail.json"), 14);
-        orbit::verify(&f.host, &f.task).await.unwrap();
+        let cut = f.reported_cut().await;
+        let tree = f.tree(&cut.candidate);
+        f.verify_fails_on(&tree).await;
+        let cut = (verdict == Verdict::Approve).then_some(&cut);
         let threads = parking_lot::RwLock::new(HashMap::new());
         let worktrees = parking_lot::RwLock::new(HashMap::new());
         let serial = tokio::sync::Mutex::new(());
@@ -1431,16 +1454,26 @@ async fn task_verdicts_three_endings_are_unchanged() {
         };
         if verdict == Verdict::Approve {
             let refused =
-                work::decide_verdict(host(), &f.task, None, verdict, None, head, None, None)
+                work::decide_verdict(host(), &f.task, None, verdict, None, None, None, None, cut)
                     .await
                     .unwrap_err();
             assert_eq!(refused.code, "orbit_verify_refuses");
             assert_eq!(f.status(), TaskStatus::InReview);
         }
-        let reason = over("The check is flaky on CI only", TREE);
+        let reason = over("The check is flaky on CI only", &tree);
         let reason = (verdict == Verdict::Approve).then_some(&reason);
-        let decided =
-            work::decide_verdict(host(), &f.task, None, verdict, note, head, reason, None).await;
+        let decided = work::decide_verdict(
+            host(),
+            &f.task,
+            None,
+            verdict,
+            note,
+            None,
+            reason,
+            None,
+            cut,
+        )
+        .await;
         assert_eq!(decided.unwrap().status, ends);
         assert!(f
             .host
@@ -2222,11 +2255,16 @@ async fn approve_cuts_a_branch_at_orbits_candidate_squashes_it_and_deletes_the_b
     assert_eq!(view.cut_problem, None);
     let cut = view.cut.unwrap();
     assert_eq!(
-        (cut.base, cut.candidate, cut.branch),
-        (base.clone(), candidate.clone(), f.cut_branch())
+        cut,
+        orbit::Cut {
+            base: base.clone(),
+            candidate: candidate.clone(),
+            branch: f.cut_branch(),
+            into: "main".into(),
+        }
     );
     assert_eq!(f.branches(), "main");
-    f.decide(Verdict::Approve, None, Some(&candidate), None)
+    f.decide(Verdict::Approve, None, Some(&cut), None)
         .await
         .unwrap();
     assert_eq!(f.status(), TaskStatus::Done);
@@ -2249,20 +2287,31 @@ async fn approve_cuts_a_branch_at_orbits_candidate_squashes_it_and_deletes_the_b
 }
 
 #[tokio::test]
-async fn an_approve_that_names_no_candidate_or_another_one_merges_nothing() {
+async fn an_approve_of_anything_but_what_review_showed_merges_nothing() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let (base, _) = f.reported_candidate().await;
-    for head in [None, Some(base.as_str())] {
+    let cut = f.reported_cut().await;
+    let other = |change: fn(&mut orbit::Cut)| {
+        let mut cut = cut.clone();
+        change(&mut cut);
+        Some(cut)
+    };
+    // The first is an Approve meant for a pull request of the Task's own branch.
+    for shown in [
+        None,
+        other(|c| c.candidate = c.base.clone()),
+        other(|c| c.branch.push('x')),
+        other(|c| c.into = "release".into()),
+    ] {
         let refused = f
-            .decide(Verdict::Approve, None, head, None)
+            .decide(Verdict::Approve, None, shown.as_ref(), None)
             .await
             .unwrap_err();
         assert_eq!(refused.code, "orbit_candidate_moved");
     }
     assert_eq!(f.status(), TaskStatus::InReview);
     assert!(f.host.board.verdicts(&f.task).unwrap().is_empty());
-    assert_eq!(git(f.root(), &["rev-parse", "HEAD"]), base);
+    assert_eq!(git(f.root(), &["rev-parse", "HEAD"]), cut.base);
     assert_eq!(f.branches(), "main");
 }
 
@@ -2270,7 +2319,7 @@ async fn an_approve_that_names_no_candidate_or_another_one_merges_nothing() {
 async fn an_earlier_attempts_worktree_is_neither_merged_nor_removed_with_orbits_candidate() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let (_, candidate) = f.reported_candidate().await;
+    let cut = f.reported_cut().await;
     let old = f.dir.path().join("old");
     git(
         f.root(),
@@ -2290,7 +2339,7 @@ async fn an_earlier_attempts_worktree_is_neither_merged_nor_removed_with_orbits_
     task.worktree = Some(old.display().to_string());
     task.branch = Some("tervin/old".into());
     f.host.board.update_task(&task).unwrap();
-    f.decide(Verdict::Approve, None, Some(&candidate), None)
+    f.decide(Verdict::Approve, None, Some(&cut), None)
         .await
         .unwrap();
     assert_eq!(git(f.root(), &["show", "HEAD:source"]), "the candidate");
@@ -2322,7 +2371,7 @@ async fn a_candidate_that_does_not_start_from_the_current_branch_is_refused_with
         .unwrap()
         .contains("would not be the changes Review shows"));
     let refused = f
-        .decide(Verdict::Approve, None, Some(&candidate), None)
+        .decide(Verdict::Approve, None, None, None)
         .await
         .unwrap_err();
     assert_eq!(refused.code, "orbit_candidate_unmerged");
@@ -2337,8 +2386,19 @@ async fn a_branch_that_already_has_the_name_is_left_where_it_is() {
     // At the candidate itself, so only the name says whose it is.
     git(f.root(), &["branch", &f.cut_branch(), &candidate]);
     let cut = f.reports(&base, &candidate).await.cut.unwrap();
-    assert_eq!(cut.branch, format!("{}-{RUN}", f.cut_branch()));
-    f.decide(Verdict::Approve, None, Some(&candidate), None)
+    let second = format!("{}-{RUN}", f.cut_branch());
+    assert_eq!(cut.branch, second);
+    // The second name taken too, also at the candidate: nothing says who made it.
+    git(f.root(), &["branch", &second, &candidate]);
+    let view = f.reports(&base, &candidate).await;
+    assert!(view.cut_problem.unwrap().contains("already exists"));
+    let refused = f
+        .decide(Verdict::Approve, None, Some(&cut), None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_candidate_unmerged");
+    git(f.root(), &["branch", "-D", &second]);
+    f.decide(Verdict::Approve, None, Some(&cut), None)
         .await
         .unwrap();
     assert_eq!(f.branches(), format!("main\n{}", f.cut_branch()));
@@ -2348,11 +2408,11 @@ async fn a_branch_that_already_has_the_name_is_left_where_it_is() {
 async fn a_candidate_tervin_cannot_name_or_find_or_that_orbit_delivered_is_refused() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let refused = |over: Option<&'static str>| {
+    let refused = || {
         let f = &f;
         async move {
             let e = f
-                .decide(Verdict::Approve, None, over, None)
+                .decide(Verdict::Approve, None, None, None)
                 .await
                 .unwrap_err();
             assert_eq!(e.code, "orbit_candidate_unmerged");
@@ -2360,28 +2420,28 @@ async fn a_candidate_tervin_cannot_name_or_find_or_that_orbit_delivered_is_refus
             e.message
         }
     };
-    assert!(refused(None).await.contains("has not read Orbit's report"));
+    assert!(refused().await.contains("has not read Orbit's report"));
     f.reports("not-a-commit", "refs/heads/main").await;
-    assert!(refused(None).await.contains("names no candidate"));
+    assert!(refused().await.contains("names no candidate"));
     let (base, _) = f.reported_candidate().await;
     f.reports(&base, &"a".repeat(40)).await;
-    assert!(refused(None).await.contains("is not in this repository"));
+    assert!(refused().await.contains("is not in this repository"));
     let delivered = fixture("report-null-branch.json")
         .replace("\"branch\":null", "\"branch\":\"orbit/delivered\"");
     f.answer("report", &delivered, 0);
     orbit::report(&f.host, &f.task).await.unwrap();
-    assert!(refused(None).await.contains("orbit/delivered"));
+    assert!(refused().await.contains("orbit/delivered"));
 }
 
 #[tokio::test]
 async fn a_squash_that_conflicts_records_no_verdict_and_leaves_no_branch() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let (_, candidate) = f.reported_candidate().await;
+    let cut = f.reported_cut().await;
     std::fs::write(f.root().join("source"), "moved on\n").unwrap();
     git(f.root(), &["commit", "-q", "-am", "moved on"]);
     let refused = f
-        .decide(Verdict::Approve, None, Some(&candidate), None)
+        .decide(Verdict::Approve, None, Some(&cut), None)
         .await
         .unwrap_err();
     assert!(
@@ -2398,10 +2458,10 @@ async fn a_squash_that_conflicts_records_no_verdict_and_leaves_no_branch() {
 async fn a_checkout_with_changes_is_refused_before_a_branch_is_cut() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let (_, candidate) = f.reported_candidate().await;
+    let cut = f.reported_cut().await;
     std::fs::write(f.root().join("source"), "unsaved work\n").unwrap();
     let refused = f
-        .decide(Verdict::Approve, None, Some(&candidate), None)
+        .decide(Verdict::Approve, None, Some(&cut), None)
         .await
         .unwrap_err();
     assert!(refused.message.contains("clean"), "{}", refused.message);
@@ -2418,19 +2478,15 @@ async fn a_checkout_with_changes_is_refused_before_a_branch_is_cut() {
 async fn a_reason_written_over_one_tree_does_not_approve_another() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let (_, candidate) = f.reported_candidate().await;
-    f.answer("verify", &fixture("verify-fail.json"), 14);
-    orbit::verify(&f.host, &f.task).await.unwrap();
-    // Orbit verified again, on another tree, while the person was writing.
-    let other = "b".repeat(40);
-    let newer = fixture("verify-fail.json").replace(TREE, &other);
-    f.answer("verify", &newer, 14);
-    orbit::verify(&f.host, &f.task).await.unwrap();
+    let cut = f.reported_cut().await;
+    // Verified again since the person was shown a FAIL on another tree.
+    let tree = f.tree(&cut.candidate);
+    f.verify_fails_on(&tree).await;
     let refused = f
         .decide(
             Verdict::Approve,
             None,
-            Some(&candidate),
+            Some(&cut),
             Some(&over("Flaky", TREE)),
         )
         .await
@@ -2445,17 +2501,139 @@ async fn a_reason_written_over_one_tree_does_not_approve_another() {
     f.decide(
         Verdict::Approve,
         None,
-        Some(&candidate),
-        Some(&over("Flaky", &other)),
+        Some(&cut),
+        Some(&over("Flaky", &tree)),
     )
     .await
     .unwrap();
     let note = f.host.board.verdicts(&f.task).unwrap()[0].note.clone();
     assert_eq!(
         note.unwrap(),
-        format!("Orbit verify: FAIL on {other}, as reported by orbit. Override reason: Flaky")
+        format!("Orbit verify: FAIL on {tree}, as reported by orbit. Override reason: Flaky")
     );
     // What Review reads so as not to ask at a merge for what was given here.
     let run = orbit::runs(&f.host).unwrap().remove(0);
-    assert_eq!(run.overridden_tree, Some(other));
+    assert_eq!(run.overridden_tree, Some(tree));
+}
+
+#[tokio::test]
+async fn a_failed_verify_of_a_replaced_candidate_asks_for_another_verify_and_not_a_reason() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    let cut = f.reported_cut().await;
+    f.verify_fails_on(TREE).await;
+    let refused = f
+        .decide(
+            Verdict::Approve,
+            None,
+            Some(&cut),
+            Some(&over("Flaky", TREE)),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message.contains("Verify with Orbit again"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(f.status(), TaskStatus::InReview);
+}
+
+// --------------------------------- whose work is in Review (review round 1, feat-orbit-018c)
+
+#[tokio::test]
+async fn a_task_taken_up_again_without_a_checkout_is_not_approved_as_orbits_last_candidate() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    let cut = f.reported_cut().await;
+    f.decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap();
+    for to in [TaskStatus::InProgress, TaskStatus::InReview] {
+        f.host
+            .board
+            .move_task(&f.task, to, &MoveActor::Person, None, tervin_core::now())
+            .unwrap();
+    }
+    for shown in [None, Some(&cut)] {
+        let refused = f
+            .decide(Verdict::Approve, None, shown, None)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, "orbit_candidate_unmerged");
+    }
+    assert_eq!(f.status(), TaskStatus::InReview);
+}
+
+#[tokio::test]
+async fn orbits_work_a_person_put_in_review_is_still_orbits() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    f.launch().await;
+    let mut task = f.host.board.task(&f.task).unwrap().unwrap();
+    task.worktree = Some(f.dir.path().join("old").display().to_string());
+    task.branch = Some("tervin/old".into());
+    f.host.board.update_task(&task).unwrap();
+    // Before Orbit's own status was read, so the last moves are the person's.
+    for to in [TaskStatus::InProgress, TaskStatus::InReview] {
+        f.host
+            .board
+            .move_task(&f.task, to, &MoveActor::Person, None, tervin_core::now())
+            .unwrap();
+    }
+    let cut = f.reported_cut().await;
+    f.decide(Verdict::Approve, None, Some(&cut), None)
+        .await
+        .unwrap();
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "the candidate");
+}
+
+#[tokio::test]
+async fn orbits_work_whose_record_cannot_be_read_is_not_done_with_nothing_merged() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    std::fs::write(f.host.dir.join(format!("{RUN}.json")), "{").unwrap();
+    let refused = f
+        .decide(Verdict::Approve, None, None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "orbit_candidate_unmerged");
+    assert_eq!(f.status(), TaskStatus::InReview);
+}
+
+#[tokio::test]
+async fn a_report_asked_for_before_a_resume_is_not_kept_after_it() {
+    let Some(f) = Fixture::new() else { return };
+    f.a_run_that_blocks_then_succeeds();
+    let run = f.launch().await;
+    f.answer("report", &fixture("report-null-branch.json"), 0);
+    f.control("report", "sleep", "2");
+    f.answer("questions", "[]", 0);
+    let (report, ()) = tokio::join!(orbit::report(&f.host, &f.task), async {
+        // Asked while the report is still being answered.
+        while !f.verbs().iter().any(|v| v == "report") {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        orbit::resume(&f.host, &f.task).await.unwrap();
+        orbit::settle(&f.host, &run);
+    });
+    report.unwrap();
+    let kept = std::fs::read_to_string(f.host.dir.join(format!("{RUN}.json"))).unwrap();
+    assert!(kept.contains("SUCCEEDED"), "{kept}");
+    assert!(!kept.contains("orbit.final/1"), "{kept}");
+}
+
+#[tokio::test]
+async fn a_launch_a_tool_asked_for_carries_no_orbit_report() {
+    let Some(f) = Fixture::new() else { return };
+    f.succeeded().await;
+    f.answer("report", &fixture("report-null-branch.json"), 0);
+    orbit::report(&f.host, &f.task).await.unwrap();
+    f.decide(Verdict::SendBack, Some("Bound the cache"), None, None)
+        .await
+        .unwrap();
+    // `tervin ctl launch-task`: nobody is shown the prompt.
+    let (_, sent) = f.next_launch_by(Some("agent-x"));
+    assert!(sent.contains("Review note: Bound the cache"), "{sent}");
+    assert!(!sent.contains("## Reported by orbit"), "{sent}");
 }

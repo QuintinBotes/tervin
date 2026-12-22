@@ -1120,7 +1120,8 @@ struct Record {
     /// Orbit's own word that the run is paused, from the last status read.
     #[serde(default)]
     paused: bool,
-    /// Every reason given to merge over this run's failing verify.
+    /// Every reason given to go on over this run's failing verify, in the line `approval`
+    /// composes. A verdict note holds the same line beside whatever a person wrote.
     #[serde(default)]
     overrides: Vec<String>,
     /// `orbit report --json` as last read, for the next launch after a Send back.
@@ -1239,6 +1240,21 @@ impl Record {
         Ok(())
     }
 
+    /// Whether an Approve with this note gave a reason over a verify of this tree. The note
+    /// alone is text a person can write anything in, and the kept line alone can be an
+    /// earlier Approve's, so it is both. Only a full object id names a tree.
+    fn answered(&self, note: Option<&str>, tree: &str) -> bool {
+        let over = format!(" on {tree}, as reported by orbit");
+        git_service::is_object_id(tree)
+            && note.is_some_and(|note| {
+                self.overrides.iter().any(|kept| {
+                    kept.split_once(REASON)
+                        .is_some_and(|(verify, _)| verify.ends_with(&over))
+                        && note.lines().any(|line| line == kept)
+                })
+            })
+    }
+
     fn view(self, host: &Host) -> RunView {
         let live = LIVE
             .lock()
@@ -1256,7 +1272,7 @@ impl Record {
             .and_then(|v| v.tree_hash.clone())
             .filter(|tree| {
                 let given = approve_note(&host.board, &self.task_id);
-                given.is_ok_and(|note| answers(note.as_deref(), tree))
+                given.is_ok_and(|note| self.answered(note.as_deref(), tree))
             });
         RunView {
             overridden_tree,
@@ -2492,7 +2508,7 @@ pub fn reconcile(host: &Arc<Host>) -> bool {
     complete
 }
 
-/// Keep the reason a merge went over this Task's failing Orbit verify with its newest run.
+/// Keep the reason a person went on over this Task's failing Orbit verify with its newest run.
 pub fn note_override(dir: &Path, root: &Path, task: &TaskId, line: &str) -> CommandResult<()> {
     let _lock = WRITER.lock();
     let Some(mut record) = records(dir)?
@@ -2562,12 +2578,14 @@ pub struct ReportView {
     pub problem: Option<String>,
 }
 
-/// Orbit's candidate, and the branch Approve and merge cuts at it (T031).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Orbit's candidate, the branch Approve and merge cuts at it and the branch it is merged into
+/// (T031). Review shows it and an Approve sends it back, so what is merged is what was shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cut {
     pub candidate: String,
     pub base: String,
     pub branch: String,
+    pub into: String,
 }
 
 fn safe_branch(branch: &str) -> bool {
@@ -2587,39 +2605,73 @@ fn safe_branch(branch: &str) -> bool {
 
 // Not `Host::edit`: that tells the window the runs changed, and Review reads the report again
 // when they do.
-fn keep_report(host: &Host, id: &str, text: String) -> CommandResult<()> {
+fn keep_report(host: &Host, id: &str, asked: &RunId, text: String) -> CommandResult<()> {
     let _lock = WRITER.lock();
     let mut record = Record::read(&host.dir, id)?;
-    // A Resume can have started since Orbit was asked, and it drops the report.
-    if record.state.is_some() {
+    // A Resume since Orbit was asked replaces the candidate this describes.
+    if record.state.is_some() && record.child.row == *asked {
         record.report = Some(text);
         record.save(&host.dir)?;
     }
     Ok(())
 }
 
-/// The newest Orbit run of a Task, where the work last put in Review is that run's: Tervin has
-/// no checkout for the Task, or Orbit made the last move into Review. A checkout an earlier
-/// attempt left behind is then not the work.
+/// Whose work a Task last put in Review is.
+enum Work {
+    Orbits(Box<Record>),
+    /// Not the last Orbit run's: the Task was taken up again after it, or no run is on record.
+    Other,
+    /// Orbit put it in Review and the record of the run cannot be read.
+    Unreadable,
+}
+
+/// Read from the board's moves, since a checkout an earlier attempt left behind says nothing
+/// about this one and a person can be the one to put Orbit's work in Review.
 fn work_under_review(
     board: &tervin_work::Store,
     dir: &Path,
     root: &Path,
     task: &Task,
-) -> CommandResult<Option<Record>> {
-    let newest = records(dir)?
-        .into_iter()
-        .find(|r| same_root(&r.root, root) && r.task_id == task.id);
-    if newest.is_none() || task.worktree.is_none() {
-        return Ok(newest);
-    }
-    let last = board
-        .transitions(&task.id)?
-        .into_iter()
-        .rfind(|t| t.to_status == TaskStatus::InReview);
+) -> CommandResult<Work> {
+    let mut moves = board.transitions(&task.id)?;
+    let reviewed = moves
+        .iter()
+        .rposition(|m| m.to_status == TaskStatus::InReview);
+    moves.truncate(reviewed.map_or(0, |at| at + 1));
+    let Some(last) = moves.last() else {
+        return Ok(Work::Other);
+    };
     let orbits =
-        last.is_some_and(|t| matches!(&t.actor, MoveActor::External { tool } if tool == "orbit"));
-    Ok(newest.filter(|_| orbits))
+        |actor: &MoveActor| matches!(actor, MoveActor::External { tool } if tool == "orbit");
+    let Some(record) = records(dir)?
+        .into_iter()
+        .find(|r| same_root(&r.root, root) && r.task_id == task.id)
+    else {
+        return Ok(if orbits(&last.actor) {
+            Work::Unreadable
+        } else {
+            Work::Other
+        });
+    };
+    // The card is moved before the child starts, so a move after that is somebody else's.
+    let began = record.child.started_at;
+    let taken_up = moves.iter().any(|m| {
+        m.at > began
+            && !orbits(&m.actor)
+            && matches!(
+                m.to_status,
+                TaskStatus::InProgress | TaskStatus::Blocked | TaskStatus::InReview
+            )
+            && !matches!(
+                m.from_status,
+                Some(TaskStatus::InProgress | TaskStatus::Blocked)
+            )
+    });
+    Ok(if last.at > began && !taken_up {
+        Work::Orbits(Box::new(record))
+    } else {
+        Work::Other
+    })
 }
 
 /// Orbit's last report on a Task it worked, as the packet the next launch's prompt carries
@@ -2631,7 +2683,7 @@ pub fn packet(
     root: &Path,
     task: &Task,
 ) -> CommandResult<Option<String>> {
-    let Some(record) = work_under_review(board, dir, root, task)? else {
+    let Work::Orbits(record) = work_under_review(board, dir, root, task)? else {
         return Ok(None);
     };
     let Some(report) = record.report else {
@@ -2649,6 +2701,24 @@ pub fn packet(
     Ok(Some(bundle.to_prompt()))
 }
 
+fn ran(dir: &Path, root: &Path, task: &Task) -> CommandResult<bool> {
+    Ok(records(dir)?
+        .iter()
+        .any(|r| same_root(&r.root, root) && r.task_id == task.id))
+}
+
+/// Whether a squash of this candidate into the current branch is `base..candidate` and no more.
+/// A squash takes everything since the merge base.
+pub fn meets_at_base(
+    git: &git_service::GitService,
+    root: &Path,
+    base: &str,
+    candidate: &str,
+) -> bool {
+    git.merge_base(root, "HEAD", candidate)
+        .is_ok_and(|at| at == base)
+}
+
 /// What Approve and merge does with Orbit's candidate: cut a branch at it, on the person's
 /// press, and squash that. `None` where the work under review is not Orbit's. Nothing is
 /// written here.
@@ -2660,9 +2730,22 @@ pub fn cut(
     task: &Task,
 ) -> CommandResult<Option<Cut>> {
     let refuse = |why: String| Err(CommandError::new("orbit_candidate_unmerged", why));
-    let Some(record) = work_under_review(board, dir, root, task)? else {
-        return Ok(None);
-    };
+    let record =
+        match work_under_review(board, dir, root, task)? {
+            Work::Orbits(record) => record,
+            Work::Unreadable => return refuse(
+                "Orbit put this work in Review and Tervin cannot read its record of the run, so \
+                 there is nothing it can merge."
+                    .into(),
+            ),
+            // A Done with nothing merged would be a false record of the run's candidate.
+            Work::Other if task.worktree.is_none() && ran(dir, root, task)? => return refuse(
+                "The work in Review is not the last Orbit run's, and Tervin has no checkout of \
+                 it to merge. Reject or Send back here."
+                    .into(),
+            ),
+            Work::Other => return Ok(None),
+        };
     let Some(report) = record.report else {
         return refuse(
             "Tervin has not read Orbit's report of this run, so it cannot name the candidate to \
@@ -2686,8 +2769,10 @@ pub fn cut(
             "Orbit's candidate {candidate} is not in this repository."
         ));
     }
-    // A squash takes everything since the merge base, and Review showed only base..candidate.
-    if git.merge_base(root, "HEAD", &candidate).ok().as_ref() != Some(&base) {
+    let Some(into) = git.status(root).ok().and_then(|s| s.branch) else {
+        return refuse("The project's checkout is not on a branch to merge into.".into());
+    };
+    if !meets_at_base(git, root, &base, &candidate) {
         return refuse(format!(
             "Orbit started from {base}, which is not where its candidate meets the current \
              branch, so a merge here would not be the changes Review shows. Switch to the branch \
@@ -2697,13 +2782,12 @@ pub fn cut(
     let at = |name: &str| git.resolve_commit(root, &format!("refs/heads/{name}")).ok();
     let mut branch = format!("task/{}", task.key);
     if at(&branch).is_some() {
-        // Somebody's branch has the name. One that also carries the run's id is Tervin's own,
-        // left by an Approve that did not finish.
         branch = format!("{branch}-{}", record.run_id);
-        if at(&branch).is_some_and(|tip| tip != candidate) {
+        // Whoever made it, and an Approve that was cut short can have: what this deletes
+        // after the merge is only ever a branch it made.
+        if at(&branch).is_some() {
             return refuse(format!(
-                "Branch {branch} exists at another commit than Orbit's candidate. Rename or \
-                 delete it first."
+                "Branch {branch} already exists. Rename or delete it first."
             ));
         }
     }
@@ -2714,12 +2798,13 @@ pub fn cut(
         candidate,
         base,
         branch,
+        into,
     }))
 }
 
 pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
     let record = host.newest(task).await?;
-    let id = record.run_id;
+    let (id, asked) = (record.run_id, record.child.row);
     let answer = host.ask(&host.args(&["report", &id], &[])).await?;
     let mut view = ReportView::default();
     if answer.code == Some(3) {
@@ -2768,7 +2853,7 @@ pub async fn report(host: &Host, task: &TaskId) -> CommandResult<ReportView> {
     }
     let task = task.clone();
     host.off_thread(move |host| {
-        keep_report(host, &id, text)?;
+        keep_report(host, &id, &asked, text)?;
         let criteria = host.board.criteria(&task)?;
         for item in report.criteria {
             if let Some(c) = criteria.iter().find(|c| c.text == item.statement) {
@@ -2892,7 +2977,7 @@ pub struct Override {
     pub tree_hash: Option<String>,
 }
 
-const REASON: &str = "Override reason: ";
+const REASON: &str = ". Override reason: ";
 
 /// The note of the Task's newest verdict, where that is an Approve.
 pub fn approve_note(board: &tervin_work::Store, task: &TaskId) -> CommandResult<Option<String>> {
@@ -2903,16 +2988,32 @@ pub fn approve_note(board: &tervin_work::Store, task: &TaskId) -> CommandResult<
         .and_then(|v| v.note))
 }
 
-/// Whether an Approve's note holds a reason given over a verify of this tree, in the line
-/// `approval` composes. Only a full object id names a tree: Orbit's word is not otherwise
-/// something two verifies can be matched on.
-fn answers(note: Option<&str>, tree: &str) -> bool {
-    let over = format!(" on {tree}, as reported by orbit. {REASON}");
-    git_service::is_object_id(tree)
-        && note.is_some_and(|note| {
-            note.lines()
-                .any(|line| line.starts_with("Orbit verify: ") && line.contains(&over))
-        })
+/// Refuse to go on over a failing verify of another tree than the candidate's: Resume can
+/// replace the candidate and leaves the last verify, and a reason about that one is not a
+/// reason about this.
+pub fn verified_this(
+    git: &git_service::GitService,
+    dir: &Path,
+    root: &Path,
+    task: &TaskId,
+    cut: &Cut,
+) -> CommandResult<()> {
+    let failed = records(dir)?
+        .into_iter()
+        .find(|r| same_root(&r.root, root) && r.task_id == *task)
+        .and_then(|r| r.verify)
+        .filter(|v| matches!(v.verdict, VerifyVerdict::Fail | VerifyVerdict::Incomplete))
+        .and_then(|v| v.tree_hash);
+    match (failed, git.resolve_tree(root, &cut.candidate)) {
+        (Some(tree), Ok(candidate)) if tree != candidate => Err(CommandError::new(
+            "orbit_verify_refuses",
+            format!(
+                "Orbit's last verify was of tree {tree}, and its candidate is now tree \
+                 {candidate}. Verify with Orbit again."
+            ),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// What Orbit's last verify asks of an Approve or a merge: `None` where it asks nothing, the
@@ -2928,11 +3029,13 @@ pub fn approval(
 ) -> CommandResult<Option<String>> {
     // The newest run is the candidate Approve is about; an older run's verdict was
     // about a candidate this one replaced.
-    let Some(verify) = records(dir)?
+    let Some(record) = records(dir)?
         .into_iter()
         .find(|r| same_root(&r.root, root) && r.task_id == *task)
-        .and_then(|r| r.verify)
     else {
+        return Ok(None);
+    };
+    let Some(verify) = &record.verify else {
         return Ok(None);
     };
     if !matches!(
@@ -2943,16 +3046,18 @@ pub fn approval(
     }
     let given = over.filter(|o| !o.reason.trim().is_empty());
     if let Some(over) = given.filter(|o| o.tree_hash == verify.tree_hash) {
+        // One line, which is how it is found again among a note's.
+        let reason: Vec<&str> = over.reason.split_whitespace().collect();
         return Ok(Some(format!(
-            "{}. {REASON}{}",
+            "{}{REASON}{}",
             verify.sentence,
-            over.reason.trim()
+            reason.join(" ")
         )));
     }
     if verify
         .tree_hash
         .as_deref()
-        .is_some_and(|tree| answers(at_approve, tree))
+        .is_some_and(|tree| record.answered(at_approve, tree))
     {
         return Ok(None);
     }

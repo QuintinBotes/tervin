@@ -237,7 +237,6 @@ export const STRINGS = {
   "orbit.own": "Orbit added {n, plural, one {# criterion} other {# criteria}} of its own",
   "orbit.range": "Changes by range {range}",
   "orbit.cut": "Approve and merge cuts branch {branch} at Orbit's candidate {candidate}, squashes it into {target} and deletes that branch.",
-  "orbit.cut.target": "the current branch",
   "orbit.cut.kept": "The Task's earlier worktree {path} is not what is merged, and is kept.",
   "orbit.cut.done": "Merged Orbit's candidate {candidate} as one squashed commit; branch {branch} was deleted.",
   "orbit.verify": "Verify with Orbit",

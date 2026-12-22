@@ -140,7 +140,8 @@ it is kept in the Run's sealed intent, and a runtime that takes its prompt as an
 in `exec` mode) has it in its process arguments.
 A launch after a Send back on work Orbit did is a sixth (#170): its prompt carries Orbit's own
 report as Review last read it, which can name files, commands and findings. The launch modal shows
-it in full before anything is sent, and no other launch carries it.
+it in full before anything is sent. A launch a tool asks for through `tervin ctl launch-task` shows
+nobody its prompt, so it leaves the report out.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,
