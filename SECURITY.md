@@ -874,7 +874,8 @@ bytes, so an edit takes the allows out of force at once. A read that finds other
 the approval, also audited, so an agent that edits an approved file loses the allows rather than
 adding one. An allow also never decides for a pane on another host, inside another repository
 checked out within the project (a directory with its own `.git`), or for a line Tervin rates
-critical, which asks whatever rule allows it. What the file cannot do: remove or switch off a rule of yours or a
+high or critical, which asks whatever rule allows it (a check you switched off in Settings does not
+ask; a control-socket verb is decided by its own `match: control` rule). What the file cannot do: remove or switch off a rule of yours or a
 built-in one, answer a request, or speak outside its project. Every rule it adds is scoped to the
 project's canonical root and decides only an action whose directory is inside it, or inside a
 Thread worktree cut from it wherever that is checked out; an action whose

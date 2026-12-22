@@ -119,7 +119,8 @@ spec's UI is not a design gap any more for the first two:
 - **Q1 (spec Decision 1)** `.tervin/policy.yaml` as the design names it, or `policy.toml` to match
   `triggers.toml` and `routing.toml`. Default: YAML. T026.
 - **Q2 (spec Decision 2)** May a user allow rule suppress the prompt on a `High` line? Default: yes, as
-  today; only `Critical` is held back. T027.
+  today; only `Critical` is held back. Answered by the owner on 2026-12-22: no, a `High` line always
+  asks. T027.
 - **Q3 (spec Decision 3)** May a built-in rule be removed? Default: disabled only. T028.
 - **Q4 (spec Decision 5)** "Deny this from now on" on the approval card through `AddRule`. Default: not
   in this spec; 048's card offers "Edit rule", which scrolls to the row. T029.
