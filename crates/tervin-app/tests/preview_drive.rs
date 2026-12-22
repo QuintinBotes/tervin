@@ -819,6 +819,14 @@ fn a_read_the_person_attaches_reaches_a_preview_nobody_drives_and_writes_no_file
     let pages = Pages::serve();
     let previews = previews();
     let row = opened(&previews, &pages, Stdio::null());
+    // Asked for is not yet shown: until the page replaces the empty document the window opens
+    // with, a read is about that one, and the next is about another.
+    wait_for("the page to be shown", 30, || {
+        matches!(
+            previews.read(row.id, Message::Snapshot).map(|read| read.reply),
+            Ok(Reply::PageText { untrusted_page_text, .. }) if untrusted_page_text.contains("Press")
+        )
+    });
     let pictures = |dir: &Path| {
         std::fs::read_dir(dir)
             .map(|entries| {
