@@ -2032,14 +2032,19 @@ pub async fn launchpad_list(
     issues(&state).await?.launchpad(&expected_project).await
 }
 
-/// File one of those issues as a Task, and answer with its key. Sends nothing.
+/// File one issue of `repo`, the repository the list was of, as a Task, and answer with its key.
+/// It reads that issue from GitHub and changes nothing there.
 #[tauri::command]
 pub async fn launchpad_take(
     state: State<'_, Arc<AppState>>,
     expected_project: String,
+    repo: String,
     number: u32,
 ) -> Result<String> {
-    issues(&state).await?.take(&expected_project, number).await
+    issues(&state)
+        .await?
+        .take(&expected_project, &repo, number)
+        .await
 }
 
 /// File the issues the person was shown, through `gh`, and record each one's number on its
@@ -10373,9 +10378,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            66,
+            68,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             five spec-kit commands, the three check commands, the three comment commands, the eight board Task \
+             five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \

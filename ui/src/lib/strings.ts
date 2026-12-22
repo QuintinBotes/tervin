@@ -3111,7 +3111,7 @@ export const STRINGS = {
     "Launchpad lists this repository's open issues and pull requests, and makes an issue a Task. Open it from the palette or from a change set.",
   "launchpad.reading": "Reading the open issues and pull requests through gh.",
   "launchpad.sentence":
-    "Open on github.com/{repo}, as gh read it. Make a Task files an issue on the Board; nothing is sent and no agent starts.",
+    "Open on github.com/{repo}, as gh read it. Make a Task reads that issue through gh and files it on the Board. It changes nothing on GitHub and starts no agent.",
   "launchpad.more": "GitHub may hold more than the {n} of each that are read.",
   "launchpad.issues": "Issues",
   "launchpad.pulls": "Pull requests",

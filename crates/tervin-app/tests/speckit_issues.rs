@@ -620,7 +620,7 @@ async fn an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent() {
     assert_eq!(pad.issues[0].task_key, None);
     assert_eq!(f.cards().len(), before, "listing files nothing");
 
-    let key = f.issues().take(&f.key(), 9).await.unwrap();
+    let key = f.issues().take(&f.key(), "owner/repo", 9).await.unwrap();
     let cards = f.cards();
     let card = cards.iter().find(|card| card.task.key == key).unwrap();
     assert_eq!(card.task.title, "Retry the charge");
@@ -631,12 +631,44 @@ async fn an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent() {
     assert_eq!(card.issue.as_ref().unwrap().number, 9);
     assert!(card.task.thread_id.is_none(), "no agent was started");
 
-    let again = f.issues().take(&f.key(), 9).await.unwrap_err();
+    let again = f
+        .issues()
+        .take(&f.key(), "owner/repo", 9)
+        .await
+        .unwrap_err();
     assert!(again.message.contains(&key), "{again:?}");
     assert_eq!(f.cards().len(), before + 1);
     let pad = f.issues().launchpad(&f.key()).await.unwrap();
     assert_eq!(pad.issues[0].task_key.as_ref(), Some(&key));
     assert!(f.created().is_empty() && f.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_list_of_one_repository_files_nothing_from_the_one_origin_names_now() {
+    let Some(f) = launchpad() else { return };
+    let before = f.cards().len();
+    let refused = f.issues().take(&f.key(), "owner/other", 9).await;
+    let refused = refused.unwrap_err().message;
+    assert!(refused.contains("origin names owner/repo now"), "{refused}");
+    assert_eq!(f.cards().len(), before);
+}
+
+#[tokio::test]
+async fn a_task_made_just_before_tervin_ended_is_not_made_again() {
+    let Some(f) = launchpad() else { return };
+    // The Task was filed and its issue not yet recorded: only its body names it.
+    let draft = tervin_app::work::TaskDraft {
+        spec_id: None,
+        title: "Retry the charge".into(),
+        body: "From https://github.com/owner/repo/issues/9, as it was written there:\n\nIt".into(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let made = tervin_app::work::create_task(&f.board, &f.key(), &draft).unwrap();
+    let again = f.issues().take(&f.key(), "owner/repo", 9).await;
+    let again = again.unwrap_err().message;
+    assert!(again.contains(&made.task.key), "{again}");
 }
 
 #[tokio::test]
@@ -647,7 +679,11 @@ async fn an_issue_closed_since_it_was_listed_is_not_filed() {
         "issue-view",
         r#"{"number":9,"title":"Retry the charge","state":"CLOSED","url":"https://github.com/owner/repo/issues/9","body":""}"#,
     );
-    let refused = f.issues().take(&f.key(), 9).await.unwrap_err();
+    let refused = f
+        .issues()
+        .take(&f.key(), "owner/repo", 9)
+        .await
+        .unwrap_err();
     assert!(refused.message.contains("no longer open"), "{refused:?}");
     assert_eq!(f.cards().len(), before);
 }

@@ -16,10 +16,10 @@ export function useLaunchpad() {
     title: `#${item.number} ${item.title}`,
     url: item.url,
     held: item.task_key && t("launchpad.held", { key: item.task_key }),
-    take: takes && !item.task_key && project ? {
+    take: takes && !item.task_key && project && pad?.repo ? {
       label: t("launchpad.takeOne", { n: item.number }),
       onPress: () => { void act(async () =>
-        t("launchpad.took", { n: item.number, key: await api.launchpadTake(project, item.number) })); },
+        t("launchpad.took", { n: item.number, key: await api.launchpadTake(project, pad.repo!, item.number) })); },
     } : null,
   }));
   return {

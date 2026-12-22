@@ -26,7 +26,7 @@ it("an_issue_can_be_made_a_task_and_one_a_task_holds_or_a_pull_request_cannot", 
   expect(view.getByText("On T-1")).toBeTruthy();
   fireEvent.click(press);
   await view.findByText("#9 is T-2 on the Board.");
-  expect(take).toHaveBeenCalledWith("/repo", 9);
+  expect(take).toHaveBeenCalledWith("/repo", "o/r", 9);
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   await view.findByText("On T-2");
 });

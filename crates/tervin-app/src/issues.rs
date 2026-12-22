@@ -231,6 +231,15 @@ const OPEN_LISTED: usize = 50;
 
 const MOVED: &str = "The issues are no longer as they were shown. Read them again before sending.";
 
+const FROM: &str = "From ";
+const AS_WRITTEN: &str = ", as it was written there:";
+
+/// The issue a Task's body says it was made from, in the words [`Issues::take`] writes.
+fn came_from(body: &str) -> Option<&str> {
+    let (url, _) = body.strip_prefix(FROM)?.split_once(AS_WRITTEN)?;
+    url.starts_with("https://github.com/").then_some(url)
+}
+
 /// One send or read at a time, so a read that began before a send cannot record the board as
 /// GitHub was before it.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -371,7 +380,12 @@ impl Issues {
                 let pull = board
                     .pull_request(&card.task.id)
                     .map_err(|e| CommandError::new("board_unreadable", e))?;
-                let urls = [card.issue.map(|issue| issue.url), pull.map(|pull| pull.url)];
+                let urls = [
+                    card.issue.map(|issue| issue.url),
+                    pull.map(|pull| pull.url),
+                    // A Task made here whose issue could not be recorded says it in its body.
+                    came_from(&card.task.body).map(str::to_owned),
+                ];
                 held.extend(
                     urls.into_iter()
                         .flatten()
@@ -383,13 +397,28 @@ impl Issues {
         .await
     }
 
-    /// File one open issue as a Task, with its number recorded. Reads GitHub and sends nothing.
-    pub async fn take(&self, expected: &str, number: u32) -> Result<String> {
-        // One at a time, so two presses on one row are not two Tasks.
+    /// File one open issue of `shown`, the repository the person was looking at, as a Task with
+    /// its number recorded. Reads GitHub and changes nothing there.
+    pub async fn take(&self, expected: &str, shown: &str, number: u32) -> Result<String> {
+        // One at a time, so two presses on one row are not two Tasks, here or in another Tervin.
         let _one = ONE.lock().await;
-        self.expected(expected).await?;
         let refused = |why: String| CommandError::new("launchpad", why);
+        let _held =
+            match crate::gates::hold(&self.board, "launchpad") {
+                Ok(crate::gates::Held::Here(held)) => held,
+                Ok(crate::gates::Held::Elsewhere) => return Err(refused(
+                    "Another Tervin is making a Task from an issue. Try again when it has ended."
+                        .into(),
+                )),
+                Err(e) => return Err(refused(format!("The Task could not be made: {e}"))),
+            };
+        self.expected(expected).await?;
         let repo = self.repo().await?.map_err(refused)?;
+        if repo != shown {
+            return Err(refused(format!(
+                "origin names {repo} now, and this list is of {shown}. Refresh Launchpad."
+            )));
+        }
         let at = format!("github.com/{repo}");
         let issue: Whole = self
             .gh()
@@ -421,9 +450,9 @@ impl Issues {
         let draft = TaskDraft {
             spec_id: None,
             title: plain(issue.listed.title.as_bytes()),
-            // Somebody else's words become a prompt, so the Task says whose they are.
+            // Somebody else's words, so the Task says whose they are.
             body: format!(
-                "From {}, as it was written there:\n\n{}",
+                "{FROM}{}{AS_WRITTEN}\n\n{}",
                 issue.listed.url,
                 plain(issue.body.as_bytes())
             ),

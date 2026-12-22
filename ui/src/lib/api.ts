@@ -7848,9 +7848,9 @@ export interface Launchpad {
 
 export const launchpadList = (expectedProject: string) => invoke<Launchpad>("launchpad_list", { expectedProject });
 
-/** File one open issue as a Task, answering with its key. Sends nothing. */
-export const launchpadTake = (expectedProject: string, number: number) =>
-  invoke<string>("launchpad_take", { expectedProject, number });
+/** File one open issue of `repo`, the repository that was listed, as a Task, answering with its key. */
+export const launchpadTake = (expectedProject: string, repo: string, number: number) =>
+  invoke<string>("launchpad_take", { expectedProject, repo, number });
 
 /**
  * File the issues the sheet showed, through `gh`, each put to Tervin Rules as the person's own
