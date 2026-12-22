@@ -950,4 +950,5 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       The request names its call, and Trace draws that one waiting on you (#851).
 - [x] 048: a launched Thread's request carries no pane, so the approval card in a pane cannot appear. A launched
       Thread has no pane, so the sheet is right; the spec promised otherwise and is corrected (#851).
-- [ ] 048: hint mode cannot label a link inside a finished command's card. open.
+- [x] 048: hint mode cannot label a link inside a finished command's card. It labels them where the card draws
+      them (#851); a nested agent card's lines are not links and are not labelled.
