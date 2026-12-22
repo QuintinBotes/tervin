@@ -4002,9 +4002,25 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
   grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
   `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
-- **Not built yet:** the redraw from stored bytes over a paged raw-output command (spec 049,
-  T011 to T013, under review). Until it lands a card is the screen's rows, and a Block whose head
-  the scrollback had trimmed says so instead of drawing it whole.
+- **The body is then the store's.** Once a card's record says the command finished, the last page
+  of its stored bytes takes the snapshot's place, parsed by a `Terminal` that is never opened
+  (`outputparse.ts`). `block_output_page` cuts pages from the end, because a fold shows the last
+  lines: at most 2,000 lines or 1 MiB, raw bytes over IPC, with the byte the page starts at, the
+  count of lines above it and the colour in effect there. That prefix is written from parsed
+  numbers and never copied out of the output, so it can style a page and do nothing else. The
+  pages above load as an opened card is scrolled to them, and go when it is folded or left far
+  behind. Output over 8 MiB is read only when somebody opens it, and its fold names the size.
+- **The screen's rows stay where the store would draw less.** A page is parsed on its own, so the
+  host judges the whole output before it cuts any: `OutputScan` lists the sequences known to stay
+  on their own line (colour, erasing in a line, moving along one, a short OSC) and answers
+  `pane_only` for output holding anything else, or a line longer than a page. A cursor-up lands by
+  the pane's height and the row the command began on, which nobody stored. A Block cut at the capture limit has lost the lines the screen still
+  has; and a page that will not read is said on the card. A page is an error, and not a shorter
+  answer, when the spill file is gone or holds less than the command wrote.
+- **⌘F reads what is not loaded.** The text of a long command is read by the page while the
+  find bar is open, drawn as a card draws it and kept as text, for its last 10,000 lines, and
+  stepping to a match loads the pages to it.
+  The bar says "1 long command searched in part" wherever it did not look at everything.
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 
@@ -4578,6 +4594,12 @@ same text written out again in TypeScript. There is no shared constant, no gener
 no test that the two spellings match. **A typo on either side compiles, passes every suite, and
 produces an event that silently never arrives.** The listener simply never fires, which looks
 exactly like a thing that did not happen.
+
+**The payload had the same gap, and that one was a defect.** The window typed both `block://` events
+as a `BlockSummary` while the host sent a whole `Block`, which has its size at `output.total_bytes`,
+so `output_total` was always undefined there. Both now send `BlockSummary::from(&block)`:
+`a_block_event_carries_the_summary_the_window_reads` holds the emits and
+`a_block_is_announced_as_the_store_would_read_it_back` holds the fields to the store's own read.
 
 That is the same shape as the defects phase 3 kept finding in itself: two lists that must agree
 with nothing binding them. It is recorded here rather than fixed because fixing it is a change

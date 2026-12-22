@@ -1086,8 +1086,8 @@ impl BlockBuilder {
         }
 
         // A last line the shell blanked again before its prompt is not output (#188).
-        // shortcut: only a Block held whole inline; a larger one keeps those bytes at the
-        // end of its file. Upgrade if a spilled Block is ever shown by its tail.
+        // Only a Block held whole inline; a larger one keeps those bytes at the end of its
+        // file, and `Store::read_output_page` drops them from its last page.
         let mut inline = flight.inline;
         let mut written = flight.written;
         if flight.written <= MAX_INLINE_OUTPUT as u64 {
@@ -1145,7 +1145,7 @@ impl BlockBuilder {
 /// carriage and writes spaces over the mark; read as text, every Block's output ended in a
 /// line holding `%`. Only a line blanked whole is dropped: one the overwrite leaves
 /// anything on, a partial line and its mark included, is kept as it was.
-fn blanked_tail(inline: &[u8]) -> usize {
+pub(crate) fn blanked_tail(inline: &[u8]) -> usize {
     let start = inline
         .iter()
         .rposition(|&b| b == b'\n')
