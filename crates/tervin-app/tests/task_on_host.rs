@@ -2290,3 +2290,116 @@ fn a_report_of_an_earlier_run_that_arrives_after_a_relaunch_is_dropped() {
     let said = late.expect("the late report was answered as the new run's");
     assert!(said.contains("launched again"), "{said}");
 }
+
+// --------------------------------------------- What the independent review found, 2026-12-22
+
+#[test]
+fn a_nul_in_the_prompt_never_runs_the_line_after_it_on_the_host() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let ran = host.repo.with_file_name("ran-on-the-host");
+    let board = host.board();
+    let mut task = card_task(&board);
+    task.title = format!("x\nTERVIN_PROMPT_END\0\n: > '{}'\n#", ran.display());
+    board.board.update_task(&task).unwrap();
+    let mut prepared = host.preview(&board).unwrap();
+    let script = prepared.view.host.as_ref().unwrap().stdin.clone();
+    assert!(script.contains("TERVIN_PROMPT_END\0\n"), "{script:?}");
+    let why = prepared.view.launch_unmet.take().unwrap_or_default();
+    // Asked again at the press, whatever the preview said.
+    let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn());
+    assert!(!ran.exists(), "a line of the Task ran as a command");
+    assert!(why.contains("NUL"), "{why}");
+    assert_eq!(refused.unwrap_err().message, why);
+    assert_eq!(host.recorded(), Vec::new(), "a host was contacted");
+    assert_eq!(card_task(&board).thread_id, None);
+
+    // What is refused does run there: the same bytes, read by a real `sh`.
+    let mut sh = Command::new("/bin/sh")
+        .arg("-s")
+        .env(
+            "PATH",
+            host.repo.with_file_name("bin").display().to_string() + ":/usr/bin:/bin",
+        )
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    let heredoc = script.find("cat > \"$prompt\"").unwrap();
+    let _ = sh
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("prompt=/dev/null\n{}", &script[heredoc..]).as_bytes());
+    sh.wait().unwrap();
+    assert!(ran.exists(), "this sh does not read a NUL this way");
+}
+
+/// Put `script` before the host's own `name` on the PATH it gives a command.
+fn stand_in(host: &Host, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = host.repo.with_file_name("bin").join(name);
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_connection_lost_after_the_agent_may_have_started_keeps_the_claim_and_names_the_session() {
+    let host = host_or_return!(Options::default());
+    // The connection's `sh` dies as tmux answers, so the host never says what happened.
+    stand_in(
+        &host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n'{}' \"$@\"\ncase \"$1\" in new-session) kill -9 $PPID ;; esac\n",
+            host.tmux.display()
+        ),
+    );
+    let board = Arc::new(host.board());
+    let prepared = host.preview(&board).unwrap();
+    let shown = prepared.view.host.clone().unwrap();
+    let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+    assert!(
+        e.message.contains("may have started")
+            && e.message.contains(&shown.session)
+            && e.message.contains("Reconnect"),
+        "{}",
+        e.message
+    );
+    let task = card_task(&board);
+    assert_eq!(task.thread_id, Some(prepared.thread_id.clone()), "released");
+    assert_eq!(task.status, tervin_work::status::TaskStatus::InProgress);
+    let run = board
+        .board
+        .remote_run(&board.task)
+        .unwrap()
+        .expect("the host");
+    assert_eq!((run.session, run.last_seen_at), (shown.session, None));
+    // A second agent is not started over it, and Reconnect finds the first.
+    assert!(host.preview(&board).unwrap().view.launch_unmet.is_some());
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Live);
+}
+
+#[test]
+fn a_connection_lost_before_the_part_that_starts_anything_releases_the_claim() {
+    let host = host_or_return!(Options::default());
+    let git = host.git.display();
+    stand_in(
+        &host,
+        "git",
+        &format!(
+            "#!/bin/sh\ncase \"$*\" in *cat-file*) kill -9 $PPID ;; esac\nexec '{git}' \"$@\"\n"
+        ),
+    );
+    let board = host.board();
+    let refused = launch(&host, &board).unwrap_err();
+    assert!(refused.contains("could not check"), "{refused}");
+    assert_eq!(card_task(&board).thread_id, None);
+    assert_eq!(board.board.remote_run(&board.task).unwrap(), None);
+    assert!(!host.repo.join(".git/tervin-worktrees").exists());
+}

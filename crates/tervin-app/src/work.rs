@@ -8727,7 +8727,7 @@ pub fn preview_launch(
                         .into(),
                 );
             }
-            Some(crate::remote::preview(
+            let shown = crate::remote::preview(
                 on,
                 &task.key,
                 &thread_id,
@@ -8738,7 +8738,11 @@ pub fn preview_launch(
                 model.as_deref(),
                 &effort_words.unwrap_or_default(),
                 &prompt,
-            )?)
+            )?;
+            if let Some(why) = crate::remote::unsendable(&shown) {
+                unmet = Some(why.into());
+            }
+            Some(shown)
         }
         None => None,
     };

@@ -2916,6 +2916,20 @@ impl Store {
         Ok(())
     }
 
+    /// Take a Task's host fields off: a launch there that the host refused made no run.
+    pub fn clear_task_remote(&self, id: &TaskId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE tasks SET host_alias = NULL, remote_repo = NULL, remote_worktree = NULL,
+                    supervisor_session = NULL, host_key_fingerprint = NULL, last_seen_at = NULL
+              WHERE id = ?1",
+            [id.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// This machine's time of the last byte a host sent for this Task's run.
     pub fn set_task_last_seen(&self, id: &TaskId, at: Timestamp) -> Result<()> {
         let mut conn = self.conn.lock();

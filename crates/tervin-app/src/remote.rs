@@ -14,7 +14,7 @@
 //! agent running while Tervin is not connected is outside it. The host CLI's own permission
 //! prompt is the only gate there, so a launch with a flag that turns it off is refused.
 
-use std::io::Write as _;
+use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -937,6 +937,16 @@ fn session_name(task_key: &str, thread: &ThreadId) -> String {
     format!("tervin-{}-{tail}", clean(task_key))
 }
 
+/// Why what a launch would send may not be: `sh` drops a NUL as it reads, so a line that is not
+/// the heredoc's delimiter here can be it there, and the prompt's next line would run.
+pub fn unsendable(shown: &HostPreview) -> Option<&'static str> {
+    shown.stdin.contains('\0').then_some(
+        "What this launch would send holds a NUL character, which the host's sh drops, so part of \
+         the prompt could run there as a command. Take it out of the Task, its criteria, the \
+         review note, the Role or the profile, then launch again.",
+    )
+}
+
 /// The heredoc delimiter: a line the prompt does not contain, so the prompt ends where it does.
 fn delimiter(prompt: &str) -> String {
     let mut delim = "TERVIN_PROMPT_END".to_string();
@@ -1018,10 +1028,11 @@ pub fn resume(
          worktree={worktree}\n\
          session={session}\n\
          if [ ! -d \"$worktree\" ]; then echo 'tervin: no worktree'; exit 0; fi\n\
+         {READY}\
          if tmux has-session -t \"=$session\" 2>/dev/null; then\n\
-         tmux new-window -t \"=$session:\" -c \"$worktree\" {argv} \\; set-option -w remain-on-exit on || {{ echo 'tervin: no session'; exit 0; }}\n\
+         tmux new-window -t \"=$session:\" -c \"$worktree\" {argv} \\; set-option -w remain-on-exit on || {{ echo 'tervin: unsure'; exit 0; }}\n\
          else\n\
-         tmux new-session -d -s \"$session\" -c \"$worktree\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks} || {{ echo 'tervin: no session'; exit 0; }}\n\
+         tmux new-session -d -s \"$session\" -c \"$worktree\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks} || {{ if tmux has-session -t \"=$session\" 2>/dev/null; then echo 'tervin: unsure'; else echo 'tervin: no session'; fi; exit 0; }}\n\
          fi\n\
          echo 'tervin: launched'\n",
         worktree = sh_quote(&run.worktree),
@@ -1037,15 +1048,35 @@ pub fn resume(
         crosses: Vec::new(),
         capability: capability(),
     };
-    send(alias, &shown, ssh).map_err(|e| match e.code.as_str() {
-        "host_worktree" => CommandError::new(
+    send(alias, &shown, ssh).map_err(|e| match e {
+        Unsent::Refused(e) if e.code == "host_worktree" => CommandError::new(
             "host_worktree",
             format!(
                 "the worktree {} is no longer on {alias}; Tervin did not recreate it",
                 run.worktree
             ),
         ),
-        _ => e,
+        Unsent::Refused(e) => e,
+        Unsent::Unsure(why) => {
+            // The run that ended may be going again, so its end no longer offers a Fetch.
+            HEARD.lock().insert(
+                task.clone(),
+                Report {
+                    heard: Heard::Resumed,
+                    sentence: format!("may have started {cli} on {alias}; Tervin lost the answer"),
+                    connection: None,
+                    resume: None,
+                },
+            );
+            CommandError::new(
+                "host_unsure",
+                format!(
+                    "{why} {cli} may have started there in tmux session {}. Press Reconnect to \
+                     ask it.",
+                    run.session
+                ),
+            )
+        }
     })?;
     let now = tervin_core::now();
     let resumed = Run {
@@ -1158,6 +1189,8 @@ pub fn preview(
     let quoted_argv: Vec<String> = argv.iter().map(|w| sh_quote(w)).collect();
     let delim = delimiter(prompt);
     let stdin = format!(
+        // Nothing is made on the host above `ready`, and Tervin sends the rest only once it has read
+        // that word (`send`), so a connection lost before it is one that started nothing.
         "set -u\n\
          repo={repo}\n\
          sha={sha}\n\
@@ -1168,12 +1201,15 @@ pub fn preview(
          for b in git tmux{needs} {cli}; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
          if [ -n \"$missing\" ]; then echo \"tervin: missing$missing\"; exit 0; fi\n\
          if ! git -C \"$repo\" cat-file -e \"$sha^{{commit}}\" 2>/dev/null; then echo 'tervin: no commit'; exit 0; fi\n\
+         {READY}\
          if ! git -C \"$repo\" worktree add -q -b \"$branch\" \"$worktree\" \"$sha\"; then echo 'tervin: no worktree'; exit 0; fi\n\
          prompt=\"$(git -C \"$worktree\" rev-parse --absolute-git-dir)/tervin-prompt\"\n\
          cat > \"$prompt\" <<'{delim}'\n\
          {prompt}\n\
          {delim}\n\
-         if ! tmux new-session -d -s \"$session\" -c \"$worktree\" sh -c 'p=$1; shift; \"$@\" \"$(cat \"$p\")\"; exit $?' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then echo 'tervin: no session'; exit 0; fi\n\
+         if ! tmux new-session -d -s \"$session\" -c \"$worktree\" sh -c 'p=$1; shift; \"$@\" \"$(cat \"$p\")\"; exit $?' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then\n\
+         if tmux has-session -t \"=$session\" 2>/dev/null; then echo 'tervin: unsure'; else echo 'tervin: no session'; fi\n\
+         exit 0; fi\n\
          echo 'tervin: launched'\n",
         repo = sh_quote(repo),
         sha = sh_quote(sha),
@@ -1364,13 +1400,6 @@ pub fn launch(
     // Before the claim, as a launch on this machine holds it (#786). Only until this returns: the
     // run is the host's tmux's, and any Tervin may reconnect to it.
     let _held = crate::work::hold_task(board, &prepared.task.id)?;
-    // A limit set since the preview. The claim below asks the same of a Role made stricter.
-    let limited = board
-        .token_use(&prepared.task.id)?
-        .is_some_and(|tokens| tokens.limit.is_some());
-    if let Some(why) = unheld(prepared.role.as_ref(), limited) {
-        return Err(CommandError::new("launch_unmet", why));
-    }
     board.claim_task_launch(
         &prepared.task,
         &prepared.criteria,
@@ -1378,23 +1407,71 @@ pub fn launch(
         &prepared.thread_id,
         prepared.role.as_ref(),
     )?;
-    let sent = send(alias, shown, ssh);
+    // Where the run will be, before anything can start there: a Tervin that dies while the host
+    // answers leaves a claim that names the host and its session.
+    let mut recorded = RemoteRun {
+        alias: alias.clone(),
+        repo: shown.repo.clone(),
+        worktree: shown.worktree.clone(),
+        session: shown.session.clone(),
+        host_key_fingerprint: Some(key),
+        last_seen_at: None,
+    };
+    let earlier = board.remote_run(&prepared.task.id);
+    let sent = (|| {
+        if let Err(e) = &earlier {
+            return Err(Unsent::Refused(CommandError::new("board_unreadable", e)));
+        }
+        let refused = |e: tervin_work::WorkError| Unsent::Refused(e.into());
+        board
+            .set_task_remote(&prepared.task.id, &recorded)
+            .map_err(refused)?;
+        // Set since the preview. The board refuses one from the line above on, and the claim asked
+        // the same of a Role made stricter.
+        let limited = board
+            .token_use(&prepared.task.id)
+            .map_err(refused)?
+            .is_some_and(|tokens| tokens.limit.is_some());
+        if let Some(why) = unheld(prepared.role.as_ref(), limited) {
+            return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
+        }
+        send(alias, shown, ssh)
+    })();
     run.ended_at = tervin_core::now();
-    if let Err(error) = sent {
-        let mut message = error.message;
-        run.intent = intent(Some(&message));
-        if let Err(e) = ledger.append_run(&run) {
-            message.push_str(&format!(" Launch ledger row could not be written: {e}"));
+    let unsure = match sent {
+        Ok(()) => None,
+        Err(Unsent::Unsure(why)) => Some(why),
+        Err(Unsent::Refused(error)) => {
+            let mut message = error.message;
+            run.intent = intent(Some(&message));
+            if let Err(e) = ledger.append_run(&run) {
+                message.push_str(&format!(" Launch ledger row could not be written: {e}"));
+            }
+            // The card goes back to the earlier run, where there was one.
+            let restored = match &earlier {
+                Ok(Some(earlier)) => board.set_task_remote(&prepared.task.id, earlier),
+                Ok(None) => board.clear_task_remote(&prepared.task.id),
+                Err(_) => Ok(()),
+            };
+            if let Err(e) = restored {
+                message.push_str(&format!(" The host fields could not be put back: {e}"));
+            }
+            if let Err(e) =
+                board.release_task_launch(&prepared.task.id, &prepared.thread_id, None, None)
+            {
+                message.push_str(&format!(" Launch claim could not be released: {e}"));
+            }
+            return Err(CommandError::new(&error.code, message));
         }
-        if let Err(e) =
-            board.release_task_launch(&prepared.task.id, &prepared.thread_id, None, None)
-        {
-            message.push_str(&format!(" Launch claim could not be released: {e}"));
-        }
-        return Err(CommandError::new(&error.code, message));
-    }
-    run.outcome = Outcome::Ok;
+    };
     let mut problems = Vec::new();
+    match &unsure {
+        None => {
+            run.outcome = Outcome::Ok;
+            recorded.last_seen_at = Some(run.ended_at);
+        }
+        Some(why) => run.intent = intent(Some(why)),
+    }
     if let Err(e) = ledger.append_run(&run) {
         problems.push(format!("the launch ledger row could not be written: {e}"));
     }
@@ -1407,28 +1484,12 @@ pub fn launch(
         tervin_core::Isolation::Worktree,
         &prepared.mover(),
     );
-    let recorded = RemoteRun {
-        alias: alias.clone(),
-        repo: shown.repo.clone(),
-        worktree: shown.worktree.clone(),
-        session: shown.session.clone(),
-        host_key_fingerprint: Some(key),
-        last_seen_at: Some(run.ended_at),
-    };
     if let Err(e) = board.set_task_remote(&prepared.task.id, &recorded) {
         problems.push(format!("the host fields could not be recorded: {e}"));
     }
     // What was heard was about the Task's earlier run, which this one replaces on the card.
     // After the fields, which [`hear`] compares: a report still on its way is dropped there.
     HEARD.lock().remove(&prepared.task.id);
-    // The board refuses a limit from here on, so this reads any set while the host answered.
-    match board.token_use(&prepared.task.id) {
-        Ok(Some(tokens)) if tokens.limit.is_some() => problems.push(
-            "a token limit was set while it started, and nothing on a host enforces one".into(),
-        ),
-        Ok(_) => {}
-        Err(e) => problems.push(format!("its token limit could not be read: {e}")),
-    }
     let launched = Launched {
         runtime_id: prepared.profile.runtime_id.clone(),
         cli: cli_name(&prepared.profile.binary)?.to_string(),
@@ -1444,94 +1505,155 @@ pub fn launch(
     {
         problems.push(format!("which CLI ran could not be recorded: {e}"));
     }
+    let finished = finished.map_err(|e| {
+        problems.push(format!("the Task could not be moved: {e}"));
+    });
+    if let Some(why) = unsure {
+        let also = match problems.as_slice() {
+            [] => String::new(),
+            problems => format!(" Also, {}.", problems.join("; ")),
+        };
+        return Err(CommandError::new(
+            "host_unsure",
+            format!(
+                "{why} The agent may have started there in tmux session {}, so the Task is still \
+                 claimed by this launch.{also} Do not launch it again; press Reconnect on its card \
+                 to ask {alias}.",
+                shown.session
+            ),
+        ));
+    }
     match (finished, problems.is_empty()) {
         (Ok(task), true) => Ok(task),
-        (finished, _) => {
-            if let Err(e) = finished {
-                problems.push(format!("the Task could not be moved: {e}"));
-            }
-            Err(CommandError::new(
-                "launch_persistence",
-                format!(
-                    "The agent started on {alias} in tmux session {}, but {}. Do not launch it \
+        _ => Err(CommandError::new(
+            "launch_persistence",
+            format!(
+                "The agent started on {alias} in tmux session {}, but {}. Do not launch it \
                      again; reconnect to that session instead.",
-                    shown.session,
-                    problems.join("; ")
-                ),
-            ))
-        }
+                shown.session,
+                problems.join("; ")
+            ),
+        )),
     }
 }
 
+/// The script's line between what only reads the host and what makes something there.
+const READY: &str = "echo 'tervin: ready'\n";
+
+/// Why [`send`] did not hear that the agent started.
+enum Unsent {
+    /// The host said why not, or was never sent the part that starts anything.
+    Refused(CommandError),
+    /// It was sent, and what came of it was not heard.
+    Unsure(String),
+}
+
 /// One `ssh <alias> sh -s` carrying the preview's script, and what the host said.
-fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> Result<()> {
-    let mut command = ssh.command(alias, &["sh", "-s"])?;
+///
+/// The script goes in two parts, the second only once the host has answered [`READY`] to the
+/// first, which makes nothing there. So a connection lost before that is known to have started
+/// nothing, and one lost after it is not.
+fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), Unsent> {
+    if let Some(why) = unsendable(shown) {
+        return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
+    }
+    let mut command = ssh.command(alias, &["sh", "-s"]).map_err(Unsent::Refused)?;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| {
-            CommandError::new(
+            Unsent::Refused(CommandError::new(
                 "host_unreached",
                 format!("Tervin could not check {alias}: ssh did not start: {e}"),
-            )
+            ))
         })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // A write that fails is a connection that ended; the answer below says so.
-        let _ = stdin.write_all(shown.stdin.as_bytes());
+    let mut stdin = child.stdin.take().expect("stdin was piped");
+    let mut stderr = child.stderr.take().expect("stderr was piped");
+    let mut stdout = std::io::BufReader::new(child.stdout.take().expect("stdout was piped"));
+    // Read beside stdout, so neither pipe fills while the other is waited for.
+    let errors = std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = stderr.read_to_end(&mut said);
+        said
+    });
+    let (asked, rest) = match shown.stdin.find(READY) {
+        Some(at) => shown.stdin.split_at(at + READY.len()),
+        None => ("", shown.stdin.as_str()),
+    };
+    // A write that fails is a connection that ended; what was read below says so.
+    let _ = stdin.write_all(asked.as_bytes());
+    let mut heard = String::new();
+    let mut line = Vec::new();
+    let mut ready = asked.is_empty();
+    while !ready && matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+        let text = String::from_utf8_lossy(&line).into_owned();
+        ready = text.trim_end() == "tervin: ready";
+        heard.push_str(&text);
+        line.clear();
     }
-    let out = child.wait_with_output().map_err(|e| {
-        CommandError::new(
-            "host_unreached",
-            format!("Tervin could not check {alias}: {e}"),
-        )
-    })?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    if ready {
+        let _ = stdin.write_all(rest.as_bytes());
+    }
+    drop(stdin);
+    let mut left = Vec::new();
+    let _ = stdout.read_to_end(&mut left);
+    heard.push_str(&String::from_utf8_lossy(&left));
+    let stderr = errors.join().unwrap_or_default();
+    let _ = child.wait();
+    let stderr = String::from_utf8_lossy(&stderr);
     let stderr = stderr.trim();
-    match reported(&stdout) {
+    let refused =
+        |code: &str, message: String| Err(Unsent::Refused(CommandError::new(code, message)));
+    match reported(&heard) {
         Some("launched") => Ok(()),
-        Some("no commit") => Err(CommandError::new(
+        Some("no commit") => refused(
             "host_no_commit",
             format!("that commit is not on {alias}; push the branch or fetch it there"),
-        )),
+        ),
         Some(line) if line.starts_with("missing") => {
             let names = line.trim_start_matches("missing").trim();
-            Err(CommandError::new(
+            refused(
                 "host_missing",
                 format!(
                     "{alias} has no {names} on the PATH a non-interactive ssh command sees \
                      there. Install {names} on {alias}, or put it on that PATH, and launch again."
                 ),
-            ))
+            )
         }
-        Some("no worktree") => Err(CommandError::new(
+        Some("no worktree") => refused(
             "host_worktree",
             format!(
                 "git on {alias} could not cut the worktree {}: {stderr}",
                 shown.worktree
             ),
-        )),
-        Some("no session") => Err(CommandError::new(
+        ),
+        Some("no session") => refused(
             "host_session",
             format!(
                 "tmux on {alias} could not start the session {}: {stderr}. The worktree {} is \
                  left there.",
                 shown.session, shown.worktree
             ),
-        )),
-        _ => Err(CommandError::new(
-            "host_unreached",
-            format!(
-                "Tervin could not check {alias}: {}",
-                if stderr.is_empty() {
-                    "the connection ended without an answer"
-                } else {
-                    stderr
-                }
-            ),
-        )),
+        ),
+        _ => {
+            let why = if stderr.is_empty() {
+                "the connection ended without an answer"
+            } else {
+                stderr
+            };
+            if ready {
+                Err(Unsent::Unsure(format!(
+                    "Tervin sent {alias} what starts the agent and did not hear that it had: {why}."
+                )))
+            } else {
+                refused(
+                    "host_unreached",
+                    format!("Tervin could not check {alias}: {why}"),
+                )
+            }
+        }
     }
 }
 
