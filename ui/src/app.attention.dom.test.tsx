@@ -76,10 +76,13 @@ function shell(cwd: string): Pane {
   };
 }
 
-async function notify(backendPaneId: string): Promise<void> {
+async function notify(
+  backendPaneId: string,
+  notice = { title: "Build", body: "done" },
+): Promise<void> {
   const handler = handlers.get("pane://notification");
   if (!handler) throw new Error("App registered no pane://notification listener");
-  await act(async () => handler({ paneId: backendPaneId, title: "Build", body: "done" }));
+  await act(async () => handler({ paneId: backendPaneId, ...notice }));
 }
 
 function ringed(container: HTMLElement): string[] {
@@ -112,6 +115,29 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("a program's notification", () => {
+  // The three as `an_osc_777_9_or_99_notification_is_that_signal_and_nothing_else` reads them out
+  // of a real PTY (spec 029 US7).
+  it.each([
+    ["OSC 777", { title: "Build", body: "done" }],
+    ["OSC 9", { title: "", body: "Build done" }],
+    ["OSC 99", { title: "Build done", body: "" }],
+  ])("an_osc_notify_from_a_pane_lights_the_bell_and_nothing_else: %s", async (_, notice) => {
+    backend();
+    await mountApp();
+    const { second } = await twoPanes();
+    const before = useWorkspace.getState();
+
+    await notify("backend-/split", notice);
+
+    const after = useWorkspace.getState();
+    expect(after.panes[second]).toEqual({ ...before.panes[second], bell: true });
+    expect(after.notices).toHaveLength(before.notices.length + 1);
+    // Nobody is said to be waiting, and no agent is said to be there.
+    expect(after.pendingApprovals).toBe(before.pendingApprovals);
+    expect(after.threads).toBe(before.threads);
+    expect(after.surface).toBe(before.surface);
+  });
+
   it("rings_the_unfocused_pane_it_came_from_until_that_pane_is_looked_at", async () => {
     backend();
     const { container } = await mountApp();

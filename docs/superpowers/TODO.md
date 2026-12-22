@@ -133,10 +133,11 @@ its own `tasks.md`:
   stream (T017, T022, T024 live); a hook that timed out under `onFailure: "block"` credited to
   Claude Code (T061, `UserPromptSubmit` only); `init.plugins` read (T042, T043); the hook list drawn
   from the fired set, with the count neutral (T019, T023).
-- [ ] 029, what is left: T021, T025, T026 wait on spec 001; T027 to T030 on owner questions Q1 and Q7;
-  T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
-  `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
-  follow-up spec's, which is not numbered yet.
+- [ ] 029, what is left at 2026-12-22: T027 to T030 on owner questions Q1 and Q7, and Q5 (what to
+  say about plugins), the owner's too. T021, T025, T026 and T059 are built. A `PermissionRequest`
+  veto (T018) has nothing left to gain since #201 and is the coordinator's to close; US3, US5, US6,
+  review-gate D7, the Ledger row (T044 to T046, owner question Q2) and T062 are the follow-up
+  spec's, which is not numbered yet.
 - [x] 001, wave 4 (`wave-4-001-factory`, 2026-11-19): the spec-kit reader,
   `block-engine/src/speckit.rs` (T004, T005, T008), handed text and scanned by
   `no_route_here_writes_or_runs_anything`, with a test that parses every `specs/NNN-*/` in this tree
