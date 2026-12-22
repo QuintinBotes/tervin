@@ -6800,6 +6800,28 @@ export const reviewerRun = (runId: string, name: string, command: string[], root
   invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
 
+// ---------------------------------------------------------- review-voice (spec 020)
+
+/** One review-voice process: what it printed, and what was observed of its ending. */
+export interface VoiceOutput {
+  exit: number | null; stdout: string; stderr: string;
+  stoppedAfterSecs: number | null;
+  /** Set when stdout is not to be read as an answer. */
+  problem: string | null;
+}
+export interface VoiceBundle { node: string; path: string; version: string; nodeNote: string | null }
+export interface VoiceStatus {
+  bundle: VoiceBundle | null; absent: string | null;
+  store: string | null; noStore: string | null;
+  status: VoiceOutput | null; policies: VoiceOutput | null;
+}
+export type VoicePolicyRequest = { kind: "calibrate" } | { kind: "approve"; policyId: string };
+/** `review_voice::BUNDLE_KEY`, written through `settingsSet`. */
+export const REVIEW_VOICE_BUNDLE_KEY = "review_voice.bundle";
+export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
+export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
+  invoke<VoiceOutput>("review_voice_policy", { request });
+
 // -------------------------------------------------------------- insights (spec 011)
 
 /** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */

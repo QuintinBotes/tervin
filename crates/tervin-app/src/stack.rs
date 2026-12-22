@@ -293,16 +293,7 @@ pub fn install_path() -> Result<PathBuf, String> {
 /// The one enabled stack install: a disabled one is not what the person turned on, and with two
 /// enabled Tervin cannot tell which they meant, so neither is run.
 pub fn install_path_in(rows: &[crate::host_plugins::HostPluginRow]) -> Result<PathBuf, String> {
-    let mut paths: Vec<PathBuf> = rows
-        .iter()
-        .filter(|row| row.name == "stack")
-        .flat_map(|row| row.cells.iter())
-        .filter(|cell| cell.enabled)
-        .filter_map(|cell| cell.install_path.as_deref().map(PathBuf::from))
-        .filter(|p| p.is_absolute())
-        .collect();
-    paths.sort();
-    paths.dedup();
+    let mut paths = enabled_installs(rows, "stack");
     match paths.len() {
         1 => Ok(paths.remove(0)),
         0 => Err("stack-partner and stack-doctor are part of the stack plugin, which no host lists enabled with an install path".to_string()),
@@ -311,6 +302,21 @@ pub fn install_path_in(rows: &[crate::host_plugins::HostPluginRow]) -> Result<Pa
             paths.len()
         )),
     }
+}
+
+/// Every distinct install path the hosts list for an enabled `plugin`.
+pub fn enabled_installs(rows: &[crate::host_plugins::HostPluginRow], plugin: &str) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = rows
+        .iter()
+        .filter(|row| row.name == plugin)
+        .flat_map(|row| row.cells.iter())
+        .filter(|cell| cell.enabled)
+        .filter_map(|cell| cell.install_path.as_deref().map(PathBuf::from))
+        .filter(|p| p.is_absolute())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// The Claude config directory a stack script is pointed at: the one the Claude host uses.

@@ -117,6 +117,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "checks", name: "Checks", line: t("settings.section.checks") },
     // Spec 043 US2: the programs Review can hand a change set to, as `reviewers.toml` names them.
     { id: "reviewers", name: "Reviewers", line: t("settings.section.reviewers") },
+    // Spec 020 US6: the policies review-voice keeps in its own store.
+    { id: "reviewVoice", name: "Review Voice", line: t("settings.section.reviewVoice") },
     { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
     { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
     { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },

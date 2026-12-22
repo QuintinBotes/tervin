@@ -48,6 +48,7 @@ import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
 import { ChecksSection } from "./checks";
 import { ReviewersSection } from "./reviewers";
+import { ReviewVoiceSection } from "./reviewvoice";
 import { IntegrationsPanel } from "./integrations";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
@@ -98,6 +99,8 @@ function GroupBody({ id }: { id: string }) {
       return <ChecksSection key={projectRoot} />;
     case "reviewers":
       return <ReviewersSection />;
+    case "reviewVoice":
+      return <ReviewVoiceSection />;
     case "terminals":
       return <TerminalProfilesSection />;
     case "triggers":

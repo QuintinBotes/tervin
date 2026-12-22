@@ -1411,6 +1411,18 @@ the one you approved. Which checks count as passed or skipped is `gh`'s own sort
 neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
 waits: approving would merge here and delete a branch that may be under review there.
 
+## Review Voice
+
+Settings, Advanced, Review Voice runs your own code reviewer, the review-voice plugin (1.30.0 or newer).
+Tervin runs the `review-voice.mjs` whose path you save there, or with none saved the one enabled install
+a host lists. Opening the page runs nothing. Read review-voice's store shows its `status` and its policy
+versions in its own words, Propose rules runs its `calibrate` once, and Approve makes a pending version
+the active one. Approve is refused for a version that was approved before: going back to one is
+`/review-voice:policy`'s. Tervin never creates the store; `/review-voice:init` does.
+
+This is **Partial**: it is tested on the real program with temporary stores, and nobody has watched it in
+a running window.
+
 ## Driving Tervin from outside
 
 `tervin ctl` is the scripting surface: thirty-five verbs over a local socket that a running

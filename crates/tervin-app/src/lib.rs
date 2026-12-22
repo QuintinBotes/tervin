@@ -69,6 +69,7 @@ pub mod pull_request;
 pub mod quick;
 pub mod recorder;
 pub mod review_git;
+pub mod review_voice;
 pub mod reviewers;
 pub mod route_cli;
 pub mod scf;
@@ -1589,6 +1590,8 @@ pub fn run() -> anyhow::Result<()> {
             work::comment_list,
             work::comment_save,
             work::comment_delete,
+            review_voice::review_voice_status,
+            review_voice::review_voice_policy,
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
@@ -1716,6 +1719,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
+            review_voice::stop_all();
             // A partner run's Run is sealed when its process ends, so it is ended here.
             partner::stop_all(std::time::Duration::from_secs(8));
             // macOS drops a process's assertions when it exits; released here rather than

@@ -390,3 +390,19 @@ What the commands taken out need before a review could pass them, each a change 
    selection, a statement in `PRIVACY.md` that the agents may read any file of the checkout and the
    merge-base copies and history of changed files, and a way to pin the agent program and account
    (`REVIEW_VOICE_CLAUDE_BIN`, `ANTHROPIC_API_KEY`) to what a sheet can name (round 1, P1 9).
+
+## Round 4: what is built from 2026-12-22
+
+The owner lifted the three-round cap on 2026-12-10. The contract is now review-voice 1.30.0. A and B are
+restored from `19098f64` with a change, and a test seen failing without it, for each round 3 finding:
+
+| Round 3 | Change |
+|---|---|
+| P2 1, a quit between spawn and registration | One lock covers the spawn and the registration, and `stop_all` closes it: `a_child_started_as_the_app_closes_is_in_its_sweep_and_none_starts_after_it` |
+| P2 2, a dead mount holds the press | A press is bounded as a whole on a thread of its own, and a child SIGKILL does not end is left to another: `a_lookup_that_never_returns_does_not_hold_the_press`, `a_child_the_kernel_will_not_end_is_left_registered_until_it_does` |
+| P2 3, fingerprinted at one file and run from another | The bundle path is made canonical once: `the_bundle_that_is_fingerprinted_is_the_file_node_runs` |
+| P2 4, the default store differs | The path is folded as Node's `path.join` folds it, then made canonical: `the_data_dir_is_the_one_review_voice_opens_and_a_relative_one_is_refused` |
+| P2 5, Save ran the read | Save writes the setting and nothing else |
+| P2 6, scopes that read alike, a null provenance | Two rows that read alike offer no Approve and name their ids; a null provenance is a sentence |
+| P2 7, a stale Approve | `policy show` is read again just before the approve, and a version approved before is refused. review-voice still does not check it inside its transaction, so a terminal's command landing between the two processes is not caught |
+| Round 2 P2 4 and P2 7, still open then | A store replaced between the two reads, and a bundle replaced during a run, clear what was printed and say so |

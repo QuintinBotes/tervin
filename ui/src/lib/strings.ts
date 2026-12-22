@@ -2445,6 +2445,8 @@ export const STRINGS = {
     "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.reviewers":
     "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
+  "settings.section.reviewVoice":
+    "Your code reviewer's own store: what it has recorded, and the rules it proposes from your feedback.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
