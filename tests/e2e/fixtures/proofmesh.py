@@ -18,6 +18,10 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "proofmesh.js
 
 
 def data(tool, arguments):
+    if tool == "list_repositories":
+        # How the app finds the project's id since #636; `repo list` answers trust alone.
+        return {"repositories": [{"id": "repo_e2e", "name": "fixture", "root": about["root"],
+                                  "root_exists": True}]}
     if tool == "get_symbol":
         path = arguments["path"]
         return {"symbol": {"id": "sym_m", "kind": "module", "name": path, "path": path,
@@ -53,7 +57,9 @@ for line in sys.stdin:
     if message["method"] == "tools/call":
         params = message["params"]
         # Long enough for the approval to be drawn, and measured, before what it says arrives.
-        time.sleep(0.5)
+        # Once, on the first question: the app gives all of them four seconds together.
+        if params["name"] == "get_symbol":
+            time.sleep(0.5)
         result = {
             "structuredContent": {
                 "snapshot": {
