@@ -834,8 +834,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           model: s.activeModel || null,
           effort: s.activeEffort || null,
           // Only meaningful here. An agent proposes a plan by calling
-          // `ExitPlanMode`, which it does only when it started in plan mode, so a
-          // mode chosen after the fact cannot produce one.
+          // `ExitPlanMode`, which it does to leave plan mode, so the launch is where a
+          // person can ask for one.
           permission_mode: s.activeMode || null,
           task_title: text.slice(0, 80),
           // Asked for per Thread, never remembered. Off means a worktree of this
@@ -1884,9 +1884,8 @@ function LaunchPickers({
 
       {/* Plan mode is the reason this one has to be here rather than only on a
           running session. An agent proposes a plan by calling `ExitPlanMode`, and
-          it only does that when it started in plan mode — so a Thread launched in
-          `auto` can never produce one, and the Plan surface stays empty forever
-          however patiently you wait for it. */}
+          it does that to leave plan mode — so a Thread launched in `auto` produces
+          one only if the agent enters plan mode itself. */}
       {modes.length > 0 && (
         <select
           className={NATIVE_SELECT}

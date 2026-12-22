@@ -67,6 +67,14 @@
 //! server answers both from one stdio process, per request, which the revision permits
 //! for a dual-era server; [`handle`] says how it tells them apart.
 //!
+//! ## A question for the host's user, which is not the approval
+//!
+//! A modern client that declares form elicitation is asked, before a note is proposed,
+//! to put the note's words in front of its user: `tools/call` answers `input_required`
+//! and the client retries with the answer. What comes back is the client's word. Tervin
+//! cannot see who answered, or whether anybody did, so the Ledger says *the client*
+//! confirmed, and a note it confirmed is still only a proposal. [`host_says`] is that step.
+//!
 //! ## Off by default, and by its own switch
 //!
 //! Not `ctl`'s switch. Turning on external *control* — a socket that can type at a prompt
@@ -113,6 +121,18 @@ pub const SEEN_KEY: &str = "protocol.seen.tervin-mcp";
 /// already holds, a client may keep serving one after a failed refresh, and a legacy
 /// list has no expiry at all. What withdraws access is the call being refused.
 pub const TOOLS_TTL_MS: u64 = 60_000;
+
+/// How long an unanswered form stays answerable.
+///
+/// Five minutes: long enough to read a note of 2000 bytes, short enough that an answer
+/// arriving long after the question was put is refused rather than recorded.
+pub const REQUEST_STATE_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// The one tool a form goes before.
+const APPEND: &str = "tervin_memory_append";
+
+/// The form's key in `inputRequests`, and the answer's in `inputResponses`.
+const FORM: &str = "proposal";
 
 fn server_info() -> Value {
     json!({ "name": "tervin", "version": env!("CARGO_PKG_VERSION") })
@@ -345,14 +365,39 @@ pub struct Caller {
     pub cwd: String,
     /// What the client calls itself, or `mcp`. Its own word and never checked.
     pub name: String,
+    /// Whether the last `initialize` declared elicitation: a legacy client says it once,
+    /// where a modern one says it on every request.
+    handshake_elicits: bool,
+    /// Seals a `requestState`. Held by this process alone, so no state outlives it.
+    key: [u8; 32],
+    /// Every state already answered: one answer is one proposal. Never emptied, because a
+    /// clock set back would make a forgotten one answerable again, and a session answers few.
+    spent: std::cell::RefCell<std::collections::HashSet<String>>,
+}
+
+/// What the client's host has said about a proposal.
+enum Host {
+    /// Nothing, and why: the Ledger's own words.
+    NotAsked(&'static str),
+    /// Nothing yet, and it can be asked.
+    Ask,
+    Confirmed,
+    Declined,
 }
 
 impl Caller {
     pub fn new(data: PathBuf, cwd: String) -> Self {
+        // Two v4 ids are 244 random bits from the system's generator, with no crate added.
+        let mut key = [0; 32];
+        key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
         Self {
             data,
             cwd,
             name: "mcp".into(),
+            handshake_elicits: false,
+            key,
+            spent: Default::default(),
         }
     }
 
@@ -379,20 +424,271 @@ impl Caller {
     }
 }
 
+const UNDECLARED: &str = "the client did not declare elicitation";
+
+/// HMAC-SHA256 (RFC 2104). Written out because `sha2` is here and an HMAC crate is not.
+fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    // A key shorter than SHA-256's 64-byte block is padded with zeros.
+    let pad = |with: u8| {
+        let mut block = [with; 64];
+        block.iter_mut().zip(key).for_each(|(b, k)| *b ^= k);
+        block
+    };
+    let inner = Sha256::new()
+        .chain_update(pad(0x36))
+        .chain_update(message)
+        .finalize();
+    Sha256::new()
+        .chain_update(pad(0x5c))
+        .chain_update(inner)
+        .finalize()
+        .into()
+}
+
+/// `body` with its seal: base64, a dot, base64.
+fn sealed(key: &[u8; 32], body: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let body = STANDARD.encode(body);
+    let seal = STANDARD.encode(hmac_sha256(key, body.as_bytes()));
+    format!("{body}.{seal}")
+}
+
+/// What a form and its answer have to agree on: this note, for this project.
+fn question(project: &str, text: &str) -> Value {
+    json!({ "tool": APPEND, "project": project, "text": crate::knowledge::digest(text) })
+}
+
+/// The state a form goes out with, answerable until [`REQUEST_STATE_TTL`].
+fn request_state(key: &[u8; 32], question: &Value) -> String {
+    let lapses = tervin_core::now().timestamp_millis() + REQUEST_STATE_TTL.as_millis() as i64;
+    let body = json!({
+        "question": question,
+        "expires_at": lapses,
+        // Two forms for the same words in one millisecond are still two questions.
+        "nonce": uuid::Uuid::new_v4(),
+    });
+    sealed(key, &body.to_string())
+}
+
+/// Whether this process sealed `state` for `question` and it has not lapsed.
+fn live(key: &[u8; 32], state: &str, question: &Value) -> bool {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let Some(body) = state
+        .split_once('.')
+        .and_then(|(body, _)| STANDARD.decode(body).ok())
+        .and_then(|body| String::from_utf8(body).ok())
+    else {
+        return false;
+    };
+    let expected = sealed(key, &body);
+    // Every byte is compared whatever the first difference, so how long a refusal takes
+    // says nothing about how much of a forged seal was right.
+    let differs = expected
+        .bytes()
+        .zip(state.bytes())
+        .fold(0, |seen, (a, b)| seen | (a ^ b));
+    if expected.len() != state.len() || differs != 0 {
+        return false;
+    }
+    let body: Value = serde_json::from_str(&body).unwrap_or_default();
+    let left = body["expires_at"]
+        .as_i64()
+        .map_or(0, |lapses| lapses - tervin_core::now().timestamp_millis());
+    // More left than was ever given means the clock was set back since.
+    left > 0 && left <= REQUEST_STATE_TTL.as_millis() as i64 && body["question"] == *question
+}
+
+/// What the client's host says about this proposal, or the JSON-RPC error refusing it.
+///
+/// A `requestState` is read before anything falls through to the path that asks nothing:
+/// a client that sends one this process did not seal, or sends its own back unanswered
+/// while no longer able to show a form, is refused.
+fn host_says(
+    caller: &Caller,
+    modern: bool,
+    params: &Value,
+    question: &Value,
+) -> std::result::Result<Host, Value> {
+    if !modern {
+        return Ok(Host::NotAsked(if caller.handshake_elicits {
+            "Tervin asks a client only at MCP 2026-07-28"
+        } else {
+            UNDECLARED
+        }));
+    }
+    let declared = params
+        .pointer("/_meta/io.modelcontextprotocol~1clientCapabilities/elicitation")
+        .and_then(Value::as_object);
+    let host = match declared {
+        None => Host::NotAsked(UNDECLARED),
+        // An empty object means forms. The revision forbids sending a mode a client did
+        // not declare, so one naming only others is not sent a form.
+        Some(modes) if modes.is_empty() || modes.get("form").is_some_and(Value::is_object) => {
+            Host::Ask
+        }
+        Some(_) => Host::NotAsked("the client declared elicitation without forms"),
+    };
+    let Some(state) = params.get("requestState") else {
+        return Ok(host);
+    };
+
+    let invalid = |message: &str| json!({ "code": -32602, "message": message });
+    let state = state.as_str().unwrap_or("");
+    if caller.spent.borrow().contains(state) || !live(&caller.key, state, question) {
+        return Err(invalid(
+            "That requestState is not one Tervin is waiting on: it was changed, it is older \
+             than five minutes, it was already answered, or it was for another note or \
+             project. No note was recorded. Call again without it to be asked again.",
+        ));
+    }
+    let answered = match params.pointer(&format!("/inputResponses/{FORM}")) {
+        // Retried without the answer: the revision has the server ask again.
+        None if matches!(host, Host::Ask) => return Ok(host),
+        None => {
+            return Err(invalid(
+                "The form that requestState came with was not answered, and this request \
+                 does not declare that it can show another. No note was recorded.",
+            ))
+        }
+        Some(answer) => match answer.get("action").and_then(Value::as_str) {
+            Some("accept") => Host::Confirmed,
+            Some("decline" | "cancel") => Host::Declined,
+            _ => {
+                return Err(invalid(
+                    "An answer to the form is accept, decline or cancel. No note was \
+                     recorded.",
+                ))
+            }
+        },
+    };
+    caller.spent.borrow_mut().insert(state.to_string());
+    Ok(answered)
+}
+
+/// The form a host is asked to show: `input_required`, with the note as it would be stored.
+fn form(key: &[u8; 32], question: &Value, text: &str) -> Value {
+    json!({
+        "resultType": "input_required",
+        "inputRequests": { FORM: {
+            "method": "elicitation/create",
+            "params": {
+                "mode": "form",
+                // Tervin's sentence first, so nothing in the note can be read as coming
+                // before it.
+                "message": format!(
+                    "Tervin records this as a proposal; a person still approves it in \
+                     Tervin. The note:\n\n{text}"
+                ),
+                // Nothing to fill in: the answer is the action.
+                "requestedSchema": { "type": "object", "properties": {} },
+            },
+        }},
+        "requestState": request_state(key, question),
+    })
+}
+
 /// The tools [`SERVE_KEY`] switches.
-const KNOWLEDGE_TOOLS: [&str; 3] = [
-    "tervin_memory_append",
-    "tervin_knowledge_search",
-    "tervin_memory_list",
-];
+const KNOWLEDGE_TOOLS: [&str; 3] = [APPEND, "tervin_knowledge_search", "tervin_memory_list"];
+
+/// The refusal one of [`KNOWLEDGE_TOOLS`] gets while [`SERVE_KEY`] is off.
+fn not_serving(store: &Store, name: &str) -> Option<Answer> {
+    (store.kv_get(SERVE_KEY).ok().flatten().as_deref() != Some("on")).then(|| Answer {
+        recorded: Some(format!("mcp {name} refused: project knowledge is off")),
+        ..failure(NOT_SERVING.to_string())
+    })
+}
+
+/// The board, and the project the caller is standing in.
+fn place(
+    caller: &Caller,
+) -> std::result::Result<(tervin_work::Store, String), crate::commands::CommandError> {
+    let board = tervin_work::Store::open(&caller.data.join("board.sqlite3"))?;
+    let root = crate::knowledge::project_of(
+        &board,
+        &git_service::GitService::new(),
+        Path::new(&caller.cwd),
+    )?;
+    let project = crate::work::project_key(&root);
+    Ok((board, project))
+}
+
+/// `tervin_memory_append`: ask the host where it can be asked, then record a proposal.
+///
+/// Everything Tervin would refuse is refused before anybody is asked, so no host shows
+/// its user words that cannot be recorded, or a character that cannot be seen. `Err` is a
+/// JSON-RPC error: a `requestState` that is not good, which leaves no note and no row.
+fn append(
+    store: &Store,
+    caller: &Caller,
+    modern: bool,
+    params: &Value,
+) -> std::result::Result<Answer, Value> {
+    if let Some(refused) = not_serving(store, APPEND) {
+        return Ok(refused);
+    }
+    let (board, project) = match place(caller) {
+        Ok(place) => place,
+        Err(e) => return Ok(failure(e.message)),
+    };
+    let said = params
+        .pointer("/arguments/text")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let said = match tervin_work::note_text(said) {
+        Ok(said) => said,
+        Err(why) => return Ok(failure(why)),
+    };
+    let question = question(&project, &said);
+    let host = match host_says(caller, modern, params, &question)? {
+        Host::Ask => {
+            return Ok(match board.room_for_a_note(&project) {
+                Ok(()) => Answer {
+                    result: form(&caller.key, &question, &said),
+                    recorded: None,
+                },
+                Err(e) => failure(e.to_string()),
+            })
+        }
+        Host::Declined => {
+            return Ok(Answer {
+                result: text(
+                    "Not proposed. The client answered the form with a decline or a cancel, \
+                     so Tervin recorded no note.",
+                ),
+                recorded: Some("mcp tervin_memory_append declined by the client".to_string()),
+            })
+        }
+        Host::Confirmed => "the client confirmed".to_string(),
+        Host::NotAsked(why) => format!("no host confirmation: {why}"),
+    };
+    Ok(
+        match board.propose_note(&project, &caller.name, &said, tervin_core::now()) {
+            Ok(note) => Answer {
+                result: text(&format!(
+                    "Proposed. A person decides in Tervin; this call does not wait, and \
+                     nothing is written to the notes file until then.\nProject: {project}"
+                )),
+                recorded: Some(format!(
+                    "mcp tervin_memory_append proposed {}; {host}",
+                    note.id
+                )),
+            },
+            Err(e) => failure(e.to_string()),
+        },
+    )
+}
 
 /// Answer one of [`KNOWLEDGE_TOOLS`]. While they are off nothing is opened.
 fn knowledge_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) -> Answer {
-    if store.kv_get(SERVE_KEY).ok().flatten().as_deref() != Some("on") {
-        return Answer {
-            recorded: Some(format!("mcp {name} refused: project knowledge is off")),
-            ..failure(NOT_SERVING.to_string())
-        };
+    if let Some(refused) = not_serving(store, name) {
+        return refused;
+    }
+    if name == APPEND {
+        // No modern request, so nobody is asked and no state is read: it cannot refuse.
+        let params = json!({ "arguments": arguments });
+        return append(store, caller, false, &params)
+            .unwrap_or_else(|error| failure(error["message"].to_string()));
     }
     match answer_from_knowledge(store, caller, name, arguments) {
         Ok(answer) => answer,
@@ -406,28 +702,10 @@ fn answer_from_knowledge(
     name: &str,
     arguments: &Value,
 ) -> std::result::Result<Answer, crate::commands::CommandError> {
-    let board = tervin_work::Store::open(&caller.data.join("board.sqlite3"))?;
-    let root = crate::knowledge::project_of(
-        &board,
-        &git_service::GitService::new(),
-        Path::new(&caller.cwd),
-    )?;
-    let project = crate::work::project_key(&root);
+    let (board, project) = place(caller)?;
 
     if name == "tervin_knowledge_search" {
         return knowledge_search(store, caller, &project, arguments);
-    }
-
-    if name == "tervin_memory_append" {
-        let said = arguments.get("text").and_then(Value::as_str).unwrap_or("");
-        let note = board.propose_note(&project, &caller.name, said, tervin_core::now())?;
-        return Ok(Answer {
-            result: text(&format!(
-                "Proposed. A person decides in Tervin; this call does not wait, and nothing \
-                 is written to the notes file until then.\nProject: {project}"
-            )),
-            recorded: Some(format!("mcp tervin_memory_append proposed {}", note.id)),
-        });
     }
 
     let notes = board.notes(&project)?;
@@ -807,6 +1085,9 @@ pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Val
         let requested = request
             .pointer("/params/protocolVersion")
             .and_then(Value::as_str);
+        caller.handshake_elicits = request
+            .pointer("/params/capabilities/elicitation")
+            .is_some_and(Value::is_object);
         record_seen(store, requested, LEGACY_PROTOCOL_VERSION);
     } else if modern {
         record_seen(store, asked, PROTOCOL_VERSION);
@@ -842,11 +1123,17 @@ pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Val
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let answer = call_tool(store, caller, name, &arguments);
-            if let Some(intent) = &answer.recorded {
-                record(store, intent, &caller.cwd);
-            }
-            Ok(answer.result)
+            let answer = if name == APPEND {
+                append(store, caller, modern, &params)
+            } else {
+                Ok(call_tool(store, caller, name, &arguments))
+            };
+            answer.map(|answer| {
+                if let Some(intent) = &answer.recorded {
+                    record(store, intent, &caller.cwd);
+                }
+                answer.result
+            })
         }
         other => Err(unimplemented(other)),
     };
@@ -857,9 +1144,12 @@ pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Val
     Some(match result {
         Ok(mut result) => {
             // Every modern result says what kind it is and who answered; a legacy client
-            // was never told about either field and is not sent them.
+            // was never told about either field and is not sent them. A form has said
+            // already that it is not complete.
             if modern {
-                result["resultType"] = json!("complete");
+                if result.get("resultType").is_none() {
+                    result["resultType"] = json!("complete");
+                }
                 result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
             }
             json!({ "jsonrpc": "2.0", "id": id, "result": result })
@@ -2024,8 +2314,69 @@ mod tests {
         assert!(matches!(run.gate, Gate::Ungated));
         assert_eq!(
             run.intent,
-            format!("mcp tervin_memory_append proposed {}", notes[0].id)
+            format!(
+                "mcp tervin_memory_append proposed {}; no host confirmation: the client did \
+                 not declare elicitation",
+                notes[0].id
+            )
         );
+    }
+
+    #[test]
+    fn hmac_sha256_matches_rfc_4231_case_2() {
+        // RFC 4231's key is four bytes; HMAC pads a short key with zeros, so its padded
+        // form is the same key.
+        let mut key = [0; 32];
+        key[..4].copy_from_slice(b"Jefe");
+        let mac: String = hmac_sha256(&key, b"what do ya want for nothing?")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            mac,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+
+    /// Here and not in `mcp_wire.rs`: nobody waits five minutes for a test, and a way to
+    /// shorten the wait in the shipped binary would be a way around it. The state is one
+    /// this process's key really sealed, sent through the real `handle`.
+    #[test]
+    fn an_expired_request_state_records_nothing() {
+        let knowing = Knowing::new();
+        knowing.store.kv_set(ENABLED_KEY, "on").unwrap();
+        let mut caller = Caller::new(knowing.data.path().into(), knowing.key());
+        let now = tervin_core::now().timestamp_millis();
+        let ttl = REQUEST_STATE_TTL.as_millis() as i64;
+        let question = question(&knowing.key(), "One worker.");
+        let state = |key: &[u8; 32], expires_at: i64| {
+            let body = json!({"question": question, "expires_at": expires_at});
+            sealed(key, &body.to_string())
+        };
+        let mut accept = |expires_at: i64| {
+            let request = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                    "io.modelcontextprotocol/clientCapabilities": { "elicitation": {} },
+                },
+                "name": APPEND, "arguments": {"text": "One worker."},
+                "requestState": state(&caller.key, expires_at),
+                "inputResponses": {FORM: {"action": "accept"}}}});
+            handle(&knowing.store, &mut caller, &request).unwrap()
+        };
+
+        // Lapsed, and lapsing later than any form ever does, which is a clock set back.
+        for expires_at in [now - 1, now + 2 * ttl] {
+            let refused = accept(expires_at);
+            assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
+        }
+        assert_eq!(knowing.board().notes(&knowing.key()).unwrap(), vec![]);
+        assert!(knowing.store.recent_runs(5).unwrap().is_empty());
+
+        // The same state inside its five minutes is taken, so what was refused is the age.
+        let taken = accept(now + ttl / 2);
+        assert_eq!(taken["result"]["resultType"], "complete", "{taken}");
+        assert_eq!(knowing.board().notes(&knowing.key()).unwrap().len(), 1);
     }
 
     #[test]

@@ -669,9 +669,10 @@ so the CLI falls back to its default and runs anyway, and a typo would produce a
 that looks like it is running at the effort you asked for and is not.
 
 **Start mode is offered before launch because plan mode can only be chosen there.** An
-agent proposes a plan by calling `ExitPlanMode`, and it only does that when it started in
-plan mode — the tool is in a session's tool list only then — so a Thread launched in auto
-never produces one *that way*, however patiently you wait for it. Four modes are offered:
+agent proposes a plan by calling `ExitPlanMode`, and it does that to leave plan mode, so a
+Thread launched in auto produces one *that way* only if the agent enters plan mode itself: the
+tools for both are in the list of a session whose permission prompts Tervin answers. Four modes
+are offered:
 Plan, Auto, Accept edits and Manual. `bypassPermissions` is deliberately not among them —
 Tervin will not present a one-click way to disable every check, because that cannot be
 reconciled with telling you your actions are reviewable.
@@ -834,7 +835,12 @@ than Tervin's.
 An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
 no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
-the answer you give is the one the agent gets. Tervin Rules answer an ACP request on their
+the answer you give is the one the agent gets. What Claude Code asks there is yours to allow
+once or deny. A deny rule, a Role that lacks the tool, circuit-breaker or publish-guard can
+refuse it before you, and a tool on the control socket can deny one that waits; no allow rule or
+earlier approval allows it. If the agent withdraws the question or its session ends first,
+nothing is allowed, and an answer given after that says it was not delivered. Tervin Rules
+answer an ACP request on their
 own only when the agent labels it `execute` and its command line is one Tervin can read. Any
 other, such as an approval `scf-cli acp` relays from Swarm Code Factory, comes to you to allow
 once or deny: only a deny rule answers it without you.
@@ -1008,6 +1014,21 @@ rules, the permission mode and allow rules have left the call undecided, or an a
 there, so answering it `allow` is a person answering the question the runtime asked, and it
 skips nothing a deny rule would have stopped.
 
+Tervin asks for that prompt by passing `--permission-prompt-tool stdio`; without it Claude Code
+refuses such a call and asks nobody (observed on 2.1.340). It is not passed where your profile's
+arguments name a prompt tool of their own, which then answers instead of Tervin. Four things to
+know:
+
+- A call Tervin Rules held at the hook, and you allowed, can be asked about a second time, because
+  Claude Code's own question comes after the hook.
+- If you have a `PermissionRequest` hook of your own, Claude Code runs it beside this question and
+  takes whichever answers first. Your Allow once can come before your hook's refusal, and your
+  hook's allow before your answer.
+- Claude Code now waits where it used to refuse and go on, so a Thread nobody is watching stops at
+  its first such call until somebody answers.
+- The same argument gives the agent `AskUserQuestion` (recorded on 2.1.325). Tervin has no place to
+  show that question yet, so it refuses the call and tells the agent to ask in its reply.
+
 ## Your own hooks
 
 Tervin loads its gate with `--settings`, which *adds* settings. Your own configuration
@@ -1173,6 +1194,13 @@ agent gave for itself, until you approve or refuse it; at most twenty wait at a 
 has no way to approve one. Approved notes are written to `.tervin/memory/<project>.md`, ignored by
 git, and a Task you launch finds that file in its worktree. You can add a note yourself there, or
 take an approved one back.
+
+An MCP client that speaks revision 2026-07-28 and can show a form is asked first to put the note's
+words to whoever is using it. A decline or a cancel there records no note, only a Ledger row saying
+the client declined. A yes there is not your approval: the proposal still waits in Diagnostics, and
+its Ledger row says *the client confirmed*, because Tervin cannot see who answered. The question
+is good for five minutes and one answer. A client that cannot be asked proposes as before, and
+its row says `no host confirmation` and why.
 
 **Project files.** A third switch, *Project files over MCP*, off by default and read only while
 the two above are on, lets that agent search a project's text (`tervin_knowledge_search`) and be
@@ -2031,7 +2059,7 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/claude/mod.rs:443` | Claude Code `model_selection` | live: the 2026-11-16 runs launched 2.1.325 with `--model haiku` |
 | `crates/agent-runtime/src/claude/mod.rs:449` | Claude Code `multi_turn` | live: `a_subagent_is_started_once_and_finished_once` opens a session with no prompt and sends one over the open stdin. A second prompt after a finished turn is not separately recorded |
 | `crates/agent-runtime/src/claude/mod.rs:970` | Claude Code `observed_termination` | pipe: `claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes` |
-| `crates/agent-runtime/src/claude/mod.rs:1233` | Claude Code `native_permission_bridge`, per session, once the hook or `can_use_tool` has called in | live: `the_real_cli_honours_a_refusal`, and `an_unreachable_tervin_denies_the_call_on_this_runtime` on 2.1.318 |
+| `crates/agent-runtime/src/claude/mod.rs:1233` | Claude Code `native_permission_bridge`, per session, once the hook or `can_use_tool` has called in | live: `the_real_cli_honours_a_refusal`, and `an_unreachable_tervin_denies_the_call_on_this_runtime` on 2.1.318; pipe, for `can_use_tool`: `a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_then_runs` (`tervin-app/tests/claude_asks.rs`), a request recorded from 2.1.325 |
 | `crates/agent-runtime/src/codex/runtime.rs:251` | Codex `resume` | live: `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`, codex-cli 0.169.0; on `exec`, `codex_exec_starts_each_command_in_a_fresh_shell`, 2026-11-16 |
 | `crates/agent-runtime/src/codex/runtime.rs:254` | Codex `tool_events` | live: `codex_exec_starts_each_command_in_a_fresh_shell` and `codex_app_server_starts_each_command_in_a_fresh_shell`, codex-cli 0.169.0, 2026-11-16 |
 | `crates/agent-runtime/src/codex/runtime.rs:288` | Codex `model_selection` | live: the 2026-11-16 runs launched codex-cli 0.169.0 with `gpt-6-luna` |
