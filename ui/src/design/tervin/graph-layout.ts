@@ -228,6 +228,12 @@ const LANE_STEP = 118;
 const ROW_Y = 96;
 const ROW_STEP = 78;
 
+/** One more line under a node, as far apart as `Graph.tsx` sets them. */
+const CAPTION_LINE = 16;
+
+/** From a node's last line to the next body: what the 78 leaves between a circle's caption and a call. */
+const WORDS_GAP = 11;
+
 /** Room around a cluster's members in Trace, so the dashed box clears their captions. */
 const CLUSTER_PAD = 16;
 
@@ -294,7 +300,8 @@ export function layoutGraph(input: GraphInput): LaidGraph {
 
   for (const node of nodes) {
     const size = diameter(node.state);
-    graph.setNode(node.id, { width: size, height: size });
+    // The lines under a node, on both sides of it: dagre centres a box, and the circle is its centre.
+    graph.setNode(node.id, { width: size, height: size + 2 * linesUnder(node) });
     // A cluster nobody declared is not invented: `setParent` against an unknown id would
     // create an empty compound node and put the Thread in a box with no label on it.
     if (node.cluster !== undefined && clustered.has(node.cluster)) {
@@ -310,6 +317,8 @@ export function layoutGraph(input: GraphInput): LaidGraph {
     if (!named.has(edge.from) || !named.has(edge.to)) continue;
     graph.setEdge(edge.from, edge.to, {});
   }
+
+  if (input.view === "code" && graph.edgeCount() === 0) return layoutLoose(nodes);
 
   dagre.layout(graph);
 
@@ -383,6 +392,42 @@ function rim(node: LaidNode, to: LaidNode): string {
 }
 
 /**
+ * Directories with nothing drawn between them, in rows. dagre gives unconnected nodes one rank,
+ * and fourteen in a column were scaled until no name could be read. Seven to a row at the Trace
+ * grid's steps is about as wide as the surface is at its default size.
+ */
+function layoutLoose(nodes: GraphNodeInput[]): LaidGraph {
+  const laid = nodes.map((node, i) => ({
+    ...node,
+    x: LANE_X + (i % 7) * LANE_STEP,
+    y: ROW_Y + Math.floor(i / 7) * (ROW_STEP + NODE_SEPARATION),
+    r: diameter(node.state) / 2,
+  }));
+  return {
+    nodes: laid,
+    edges: [],
+    clusters: [],
+    width: Math.max(0, ...laid.map((node) => node.x + node.r)) + MARGIN,
+    height: Math.max(0, ...laid.map((node) => node.y + node.r)) + MARGIN,
+  };
+}
+
+/**
+ * The room `Graph.tsx`'s lines under a caption take. A Role is a line, a state word is one, and
+ * the tokens, drawn only on a chosen or flagged node, are always under the state's.
+ */
+function linesUnder(node: GraphNodeInput): number {
+  const live = node.state === "running" || node.state === "waiting";
+  const metered = node.meter && (node.selected || node.flag);
+  return CAPTION_LINE * (Number(!!node.role) + (metered ? 2 : Number(live)));
+}
+
+/** How far down from its centre a node's body reaches, before it is placed. */
+function half(node: GraphNodeInput): number {
+  return node.kind === "tool" ? TOOL_HEIGHT / 2 : diameter(node.state) / 2;
+}
+
+/**
  * Lay the Trace view out: a column per Thread, its nodes down it in the order they happened.
  *
  * Pure and sorted, like `layoutGraph`: the columns are the Threads' ids in order, the rows
@@ -405,16 +450,21 @@ export function layoutTrace(input: GraphInput): LaidGraph {
 
   const laidNodes: LaidNode[] = [];
   lanes.forEach((lane, column) => {
+    let y = ROW_Y - ROW_STEP;
+    let words = 0;
     nodes
       .filter((node) => (node.thread ?? node.id) === lane)
       .sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || a.id.localeCompare(b.id))
-      .forEach((node, row) => {
+      .forEach((node) => {
+        y = Math.max(y + ROW_STEP, words + WORDS_GAP + half(node));
         laidNodes.push({
           ...node,
           x: LANE_X + column * LANE_STEP,
-          y: ROW_Y + row * ROW_STEP,
+          y,
           r: diameter(node.state) / 2,
         });
+        // The caption starts 18 under the body.
+        words = y + half(node) + 18 + linesUnder(node);
       });
   });
   laidNodes.sort((a, b) => a.id.localeCompare(b.id));

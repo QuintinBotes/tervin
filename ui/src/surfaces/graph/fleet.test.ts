@@ -792,6 +792,9 @@ describe("gates (spec 010 T025)", () => {
     // Not waiting on you either: the Thread is working, so the record says only that no
     // verdict was written down.
     expect(gate).toMatchObject({ kind: "gate", caption: "no verdict recorded" });
+    // The inspector called it pending, which is a claim that somebody is still to answer.
+    const verdict = inspectorRows(threads[0]!, gate!, [], []).find((row) => row.label === "Verdict");
+    expect(verdict).toMatchObject({ value: "no verdict recorded", absent: true });
   });
 
   it("a_request_tervin_could_only_watch_reads_observed", () => {

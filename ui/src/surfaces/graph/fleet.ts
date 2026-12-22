@@ -632,9 +632,12 @@ function gateRows(thread: ThreadView, node: GraphNodeInput, approvals: api.Appro
   );
   const held = approvals.find((request) => request.id === requestId);
   const action = (asked && text(asked.payload, "action")) ?? held?.action;
-  const verdict = node.caption === t("graph.gate.open") || node.caption === t("graph.gate.unanswered")
-    ? { label: t("graph.inspector.verdict"), value: t("graph.inspector.ledger.pending"), absent: true }
-    : { label: t("graph.inspector.verdict"), value: node.caption };
+  // Only an open request is pending: one a rule let through has none recorded and is not waiting.
+  const verdict = {
+    label: t("graph.inspector.verdict"),
+    value: node.caption === t("graph.gate.open") ? t("graph.inspector.ledger.pending") : node.caption,
+    ...((node.caption === t("graph.gate.open") || node.caption === t("graph.gate.unanswered")) && { absent: true }),
+  };
   const took = asked && answer ? Date.parse(answer.ts) - Date.parse(asked.ts) : NaN;
   const authority = answer && text(answer.payload, "authority");
   return [

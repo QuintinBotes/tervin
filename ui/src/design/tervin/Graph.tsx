@@ -239,6 +239,8 @@ export function Graph({
     clusters,
   });
 
+  const dimmed = new Set(laid.nodes.filter((node) => node.dim).map((node) => node.id));
+
   // The panel's size, measured, and measured again when it changes: a fit computed against
   // a stale size is a picture off-centre. jsdom has no ResizeObserver outside the harness.
   const panel = useRef<HTMLDivElement>(null);
@@ -417,6 +419,8 @@ export function Graph({
                   "fill-none stroke-muted-foreground stroke-2 opacity-60 [stroke-linecap:round]",
                   edge.kind ? EDGE_DASH[edge.kind] : "[stroke-dasharray:4_5] data-[live]:[stroke-dasharray:8_6]",
                   "data-[live]:stroke-primary data-[live]:opacity-100 data-[live]:animate-[edge-flow_1.2s_linear_infinite]",
+                  // As faint as the node it goes to, whose ground no longer covers the line.
+                  dimmed.has(edge.to) && "opacity-15 data-[live]:opacity-15",
                 )}
                 d={edge.d}
                 markerEnd={`url(#${edge.live ? "graph-arrow-live" : "graph-arrow"})`}

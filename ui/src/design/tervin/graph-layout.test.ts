@@ -254,6 +254,40 @@ describe("the trace lanes", () => {
     expect(ys[3]).toBeCloseTo(at("t1:a").y - TOOL_HEIGHT / 2, 1);
   });
 
+  it("a_role_and_a_state_word_under_a_node_are_clear_of_the_next_node", () => {
+    // Graph.tsx draws the caption 18 under the body, and the Role and the state word 16 apart.
+    const gap = (over: Partial<GraphNodeInput>, below: Partial<GraphNodeInput> = {}) => {
+      const nodes = TRACE.nodes.map((node) => (node.id === "t1" ? { ...node, role: undefined, state: "idle" as const, ...over } : node.id === "t1:a" ? { ...node, ...below } : node));
+      const laid = layoutTrace({ ...TRACE, nodes });
+      const [agent, next] = ["t1", "t1:a"].map((id) => laid.nodes.find((node) => node.id === id)!);
+      const half = next!.kind === "tool" ? TOOL_HEIGHT / 2 : next!.r;
+      return next!.y - half - (agent!.y + agent!.r + 18);
+    };
+    expect(gap({})).toBeGreaterThan(0);
+    expect(gap({ role: "Tester" })).toBeGreaterThan(16);
+    expect(gap({ role: "Tester", state: "running" })).toBeGreaterThan(32);
+    expect(gap({ role: "Tester", state: "running", flag: "stalled", meter: "12" })).toBeGreaterThan(48);
+    // What a request waiting on you is drawn as: a circle, which reaches further up than a call.
+    expect(gap({ state: "waiting" }, { kind: "you" })).toBeGreaterThan(16);
+  });
+
+  it("what_is_written_under_a_thread_is_clear_of_the_thread_below_it", () => {
+    const at = (over: Partial<GraphNodeInput>) => {
+      const nodes = ["a", "b"].map((id): GraphNodeInput => ({ id, thread: id, tag: "CC", caption: id, state: "idle", at: 0, ...over }));
+      const [a, b] = layoutGraph({ view: "threads", nodes, edges: [], clusters: [] }).nodes;
+      return b!.y - b!.r - (a!.y + a!.r + 18);
+    };
+    expect(at({ state: "waiting" })).toBeGreaterThan(16);
+    expect(at({ state: "running", role: "Tester", flag: "stalled", meter: "12" })).toBeGreaterThan(48);
+  });
+
+  it("directories_with_no_line_between_them_stand_in_rows_and_not_in_one_column", () => {
+    const nodes = Array.from({ length: 14 }, (_, i): GraphNodeInput => ({ id: `d${i}`, tag: "dir", caption: `d${i}`, state: "idle" }));
+    const laid = layoutGraph({ view: "code", nodes, edges: [], clusters: [] });
+    expect(new Set(laid.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(14);
+    expect(laid.width).toBeGreaterThan(laid.height * 2);
+  });
+
   it("the_trace_lanes_are_the_same_twice_and_sorted_by_thread_id", () => {
     const first = layoutTrace(TRACE);
     expect(layoutTrace(TRACE)).toEqual(first);
