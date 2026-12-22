@@ -376,7 +376,7 @@ describe("a Thread waiting on you in a pane", () => {
   }
 
   function tabMarks(container: HTMLElement): { glyph: string; says: string | null }[] {
-    return [...container.querySelectorAll('[role="tab"] [data-tab-activity].tone-amber')].map(
+    return [...container.querySelectorAll('[role="tab"] [data-tab-activity][data-tone="amber"]')].map(
       (el) => ({ glyph: el.textContent ?? "", says: el.getAttribute("title") }),
     );
   }
@@ -453,7 +453,7 @@ describe("a program reporting it is blocked", () => {
     programSays(backendPaneId, { change: "reported", status: { state: "blocked" } });
 
   function tabMarks(container: HTMLElement): { glyph: string; says: string | null }[] {
-    return [...container.querySelectorAll('[role="tab"] [data-tab-activity].tone-amber')].map(
+    return [...container.querySelectorAll('[role="tab"] [data-tab-activity][data-tone="amber"]')].map(
       (el) => ({ glyph: el.textContent ?? "", says: el.getAttribute("title") }),
     );
   }
@@ -576,7 +576,7 @@ describe("a program reporting it is blocked", () => {
     expect(tabMarks(container)).toEqual([
       { glyph: "[>]", says: "A program in this tab says it is waiting for input" },
     ]);
-    const mark = container.querySelector('[role="tab"] [data-tab-activity].tone-amber')!;
+    const mark = container.querySelector('[role="tab"] [data-tab-activity][data-tone="amber"]')!;
     expect(mark.getAttribute("aria-label")).toBe(
       "A program in this tab says it is waiting for input",
     );

@@ -203,6 +203,7 @@ import { captureScreen } from "../terminal/screen";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
 import { PaneHeader } from "../design/tervin/PaneHeader";
+import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
   agentGlyph,
@@ -810,7 +811,7 @@ const columnsByPane = new Map<string, HTMLDivElement>();
  * per ambiguous completion — which is what a bell mostly is in practice — does not
  * leave the border permanently lit.
  *
- * `tervin/app.css` fades the mark over the same span. That duration is written there as a
+ * `tervin/terminal.css` fades the mark over the same span. That duration is written there as a
  * literal and checked against this one by `design/motion.test.ts`, because an
  * animation outlasting the attribute would snap the border back mid-fade.
  */
@@ -6354,7 +6355,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   return (
     <div
       ref={surfaceRef}
-      className="terminal-surface grow"
+      className="terminal-surface min-h-0 min-w-0 flex-1"
       // Named for the surface rather than for anything in it, and for one reader: the
       // visual harness. `tests/e2e/appearance.e2e.ts` measures the colour this rectangle
       // is painted out of a rendered frame, and the only other way to point at it is
@@ -6426,7 +6427,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // positions against the pane, and it was load-bearing for the corner as well.
         //
         // The secure-input mark went with the border and is now
-        // `.terminal-surface[data-secure-input]` in `tervin/app.css` — an inset ring rather than
+        // `.terminal-surface[data-secure-input]` in `tervin/terminal.css` — an inset ring rather than
         // a border, for the reason `[data-file-drop]` and `[data-bell]` already give: a
         // border changes the box xterm measures its grid from, so a mark that came and went
         // would reflow the terminal and tell the shell it had been resized.
@@ -6543,11 +6544,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             {/* One flex item, not two, and the ellipsis is on it. `.well-mark` is a flex
                 container, so a bare text node would be an anonymous item that
                 `text-overflow` cannot reach — which is what this bar relied on while it
-                was a block box. The prompt mark takes the well's secondary ink from
-                `.well-strip .meta`, which is the token for exactly what the 0.6 opacity
-                here was approximating. */}
-            <span className="truncate">
-              <span className="meta">$ </span>
+                was a block box. */}
+            <span className="min-w-0 truncate">
+              {"$ "}
               {sticky}
             </span>
           </div>
@@ -6997,7 +6996,7 @@ function PaneHead({
       renameField={
         renaming === null ? null : (
           <input
-            className="mono"
+            className="font-mono"
             id={paneNameId(paneId)}
             data-testid="pane-head-rename"
             aria-label="Pane name"
@@ -7030,7 +7029,7 @@ function PaneHead({
               border: "1px solid var(--primary)",
               borderRadius: 6,
               color: "var(--terminal-foreground)",
-              fontSize: "11.5px",
+              fontSize: "12px",
             }}
           />
         )
@@ -7085,6 +7084,10 @@ function PaneHead({
   );
 }
 
+/** A button on a strip inside the pane: the terminal's own ink and edge, not the page's. */
+const WELL_BUTTON =
+  "border-terminal-border bg-transparent text-terminal-foreground hover:border-primary hover:bg-transparent hover:text-primary dark:border-terminal-border dark:bg-transparent dark:hover:bg-transparent";
+
 /**
  * The mark a pane wears while a broadcast is writing to it.
  *
@@ -7132,7 +7135,7 @@ function BroadcastStrip({
         pointerEvents: "none",
       }}
     >
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
     </div>
   );
 }
@@ -7182,7 +7185,7 @@ function SecureInputStrip({ announce }: { announce: boolean }) {
         pointerEvents: "none",
       }}
     >
-      <span className="truncate">{SECURE_INPUT_LABEL}</span>
+      <span className="min-w-0 truncate">{SECURE_INPUT_LABEL}</span>
     </div>
   );
 }
@@ -7237,7 +7240,7 @@ function ScrollbackStrip({
   const finished = [keymap.keysFor("block.prev"), keymap.keysFor("block.next")].filter(Boolean).join(" ");
   return (
     <div
-      className="row well-strip well-mark"
+      className="well-strip well-mark min-w-0 gap-2"
       data-testid="scrollback-strip"
       style={{
         position: "absolute",
@@ -7250,11 +7253,10 @@ function ScrollbackStrip({
         // registers in it — where the cursor is, and what the keys do — and it took the
         // secondary ink for both and then dropped the legend to 75% opacity to separate
         // them again. A colour multiplied by an opacity is a colour nothing measured. So
-        // the label takes `.well-strip`'s own ink and the legend takes `.meta`, which
-        // inside a well strip is `--terminal-foreground` too.
+        // both take `.well-strip`'s own ink.
       }}
     >
-      <span className="tabular" data-testid="scrollback-label">
+      <span className="tabular-nums" data-testid="scrollback-label">
         {view.label}
       </span>
 
@@ -7264,7 +7266,7 @@ function ScrollbackStrip({
           <span aria-hidden="true">/</span>
           <input
             ref={inputRef}
-            className="grow"
+            className="min-h-0 min-w-0 flex-1"
             aria-label="Search scrollback"
             value={pattern}
             spellCheck={false}
@@ -7293,7 +7295,7 @@ function ScrollbackStrip({
               // most consequential field — every unmodified key belongs to it while it
               // is up — with nothing at all to distinguish it from the label beside it.
               // The ring it now takes is `--primary`, from the `.well-strip` rule in
-              // `tervin/app.css`, because it is read against the well.
+              // `tervin/terminal.css`, because it is read against the well.
               border: "none",
               background: "transparent",
               // The one thing that has to be said about the box rather than the ink.
@@ -7309,8 +7311,8 @@ function ScrollbackStrip({
               color: "var(--terminal-foreground)",
               // The face comes down from `.well-mark` through `font: inherit`; only the
               // size is set here, because the element rule pins that at 12.5px
-              // and a field in this bar is the same 11.5px as the label beside it.
-              fontSize: "11.5px",
+              // and a field in this bar is the same 12px as the label beside it.
+              fontSize: "12px",
             }}
           />
           {view.missed !== null && (
@@ -7319,10 +7321,7 @@ function ScrollbackStrip({
         </>
       ) : (
         // The keys, because they are the mode and nothing else in the product lists them.
-        // `.meta` is the quieter register — the well's secondary ink at this same size,
-        // measured — rather than the position label's colour at 75% of itself. `.truncate`
-        // is the three declarations that were written out here.
-        <span className="grow meta truncate">
+        <span className="min-h-0 min-w-0 flex-1 truncate">
           hjkl move · w b words · gg G ends · / search · n next · v V select · y copy ·
           Esc leave{finished && ` · ${finished} finished commands`}
         </span>
@@ -7382,7 +7381,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
   return (
     <>
       <div
-        className="row well-strip well-mark"
+        className="well-strip well-mark min-w-0 gap-2"
         style={{
           position: "absolute",
           left: 0,
@@ -7408,7 +7407,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
         role="status"
       >
         {command && (
-          <span className="truncate" data-testid="alt-screen-command" title={command}>
+          <span className="min-w-0 truncate" data-testid="alt-screen-command" title={command}>
             {command}
           </span>
         )}
@@ -7417,7 +7416,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
         </span>
       </div>
       <div
-        className="row well-strip well-mark"
+        className="well-strip well-mark min-w-0 gap-2"
         style={{
           position: "absolute",
           left: 0,
@@ -7429,8 +7428,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
         }}
         aria-hidden="true"
       >
-        {/* `.meta` is the well's secondary ink, which is the register this belongs in:
-            the bar above it is the news and this is the standing explanation under it.
+        {/* The bar above it is the news and this is the standing explanation under it.
 
             Two claims in one clause each, where it used to be two sentences: nothing is
             gated while a program holds the grid, and the state ends. Both had to survive
@@ -7438,7 +7436,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
             way out — and so did the property the sentence was written for, which is that
             it names neither a key nor a program. "It goes" is the alternate screen, and
             that is as specific as this row is allowed to be. */}
-        <span className="meta truncate" data-testid="alt-screen-escape">
+        <span className="min-w-0 truncate" data-testid="alt-screen-escape">
           Nothing is intercepted while this is up, and the run list comes back when it
           goes.
         </span>
@@ -7451,7 +7449,7 @@ function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void })
   const distance = describeBehind(behind);
   return (
     <div
-      className="row well-strip"
+      className="well-strip flex min-w-0 items-center gap-2"
       style={{
         position: "absolute",
         left: 0,
@@ -7465,12 +7463,12 @@ function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void })
         borderTop: "1px solid var(--terminal-border)",
       }}
     >
-      <span className="meta tabular" data-testid="scroll-behind">
+      <span className="text-[12px] tabular-nums" data-testid="scroll-behind">
         {distance}
       </span>
-      <button className="btn" onClick={onJump} aria-label={`Jump to bottom, ${distance}`}>
+      <Button variant="outline" className={WELL_BUTTON} onClick={onJump} aria-label={`Jump to bottom, ${distance}`}>
         Jump to bottom
-      </button>
+      </Button>
     </div>
   );
 }
@@ -7502,7 +7500,7 @@ function ConnectionStrip({
 }) {
   return (
     <div
-      className="row well-strip"
+      className="well-strip flex min-w-0 items-center gap-2"
       // Along the bottom, over the output rather than pushing it: the terminal's row
       // count is what the shell was told, and taking a row away would reflow it.
       //
@@ -7522,12 +7520,12 @@ function ConnectionStrip({
       }}
       role="status"
     >
-      <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
-      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+      <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>
           {connecting ? "Connecting" : "Disconnected"}
         </span>
-        <span className="meta" style={{ textWrap: "pretty" }}>
+        <span className="text-[12px]" style={{ textWrap: "pretty" }}>
           {command === null
             ? COMMAND_GONE
             : connecting
@@ -7536,9 +7534,9 @@ function ConnectionStrip({
         </span>
       </div>
       {!connecting && command !== null && (
-        <button className="btn" onClick={onReconnect}>
+        <Button variant="outline" className={WELL_BUTTON} onClick={onReconnect}>
           Reconnect
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -7576,7 +7574,7 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
   const setConnections = useWorkspace((s) => s.setConnections);
   return (
     <div
-      className="row well-strip"
+      className="well-strip flex min-w-0 items-center gap-2"
       data-testid="control-mode-ended"
       // The same geometry as `SupervisorLostStrip`, for the same reason: along the
       // bottom, over the output rather than pushing it.
@@ -7592,18 +7590,18 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
       }}
       role="status"
     >
-      <span className="dot dot-amber" aria-hidden="true" />
-      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+      <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>Control mode ended</span>
-        <span className="meta" style={{ textWrap: "pretty" }}>
+        <span className="text-[12px]" style={{ textWrap: "pretty" }}>
           {`${reason} Nothing above is updating. The session and everything in it keeps ` +
             "running under tmux, so nothing is reported as exited; attach again from " +
             "Connections."}
         </span>
       </div>
-      <button className="btn btn-xs" onClick={() => setConnections(true)}>
+      <Button variant="outline" size="sm" className={WELL_BUTTON} onClick={() => setConnections(true)}>
         Connections
-      </button>
+      </Button>
     </div>
   );
 }
@@ -7627,7 +7625,7 @@ function SupervisorLostStrip({
 }) {
   return (
     <div
-      className="row well-strip"
+      className="well-strip flex min-w-0 items-center gap-2"
       data-testid="supervisor-lost"
       // The same geometry as `ConnectionStrip`, and the same well material for the same
       // reason: along the bottom, over the output rather than pushing it, because the
@@ -7644,12 +7642,12 @@ function SupervisorLostStrip({
       }}
       role="status"
     >
-      <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
-      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+      <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>
           {connecting ? "Starting a new session" : "Supervisor unreachable"}
         </span>
-        <span className="meta" style={{ textWrap: "pretty" }}>
+        <span className="text-[12px]" style={{ textWrap: "pretty" }}>
           {connecting
             ? "Whatever was running here is not resumed, and may still be running where " +
               "this window cannot see it."
@@ -7668,13 +7666,13 @@ function SupervisorLostStrip({
           line above has already changed to say what is happening. */}
       {!connecting && (
         <>
-          <button className="btn" onClick={onReattach}>
+          <Button variant="outline" className={WELL_BUTTON} onClick={onReattach}>
             Reattach
-          </button>
+          </Button>
           {hostCommand !== null && (
-            <button className="btn" onClick={onNewSession}>
+            <Button variant="outline" className={WELL_BUTTON} onClick={onNewSession}>
               New session
-            </button>
+            </Button>
           )}
         </>
       )}
@@ -7948,7 +7946,7 @@ function ContextMenu({
             item.run();
             onClose();
           }}
-          className="row truncate"
+          className="flex min-w-0 items-center gap-2 truncate"
           style={{
             width: "100%",
             // The default control height: a menu item is a control.
@@ -7960,12 +7958,12 @@ function ContextMenu({
             textAlign: "left",
           }}
         >
-          <span className="grow truncate">{item.label}</span>
+          <span className="min-h-0 min-w-0 flex-1 truncate">{item.label}</span>
           {/* Drawn in the row rather than left to the `title`, which a browser does not
               show over a disabled control at all: hit-testing skips it, so the one
               reader who needs the sentence is the one reader who cannot reach it. */}
           {item.note && (
-            <span className="meta truncate" data-testid="pane-menu-note" style={{ flex: "none" }}>
+            <span className="min-w-0 truncate text-[12px] text-muted-foreground" data-testid="pane-menu-note" style={{ flex: "none" }}>
               {item.note}
             </span>
           )}
@@ -8013,27 +8011,27 @@ function PasteConfirmDialog({
       style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
-        className="overlay-surface col"
+        className="overlay-surface flex min-w-0 flex-col"
         onClick={(e) => e.stopPropagation()}
         style={{ width: "min(560px, 96vw)", maxHeight: "70vh" }}
       >
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             padding: "12px 16px",
             borderBottom: "1px solid var(--border)",
           }}
         >
-          <span className="dot dot-amber" aria-hidden="true" />
-          <strong className="title">Paste {paste.lines} lines?</strong>
+          <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
+          <strong className="text-[16px] font-semibold tracking-[-0.01em]">Paste {paste.lines} lines?</strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
-          <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
+          <p className="text-[12px] text-muted-foreground" style={{ margin: 0, textWrap: "pretty" }}>
             {paste.reason}
           </p>
           <pre
-            className="mono selectable"
+            className="font-mono cursor-text select-text"
             style={{
               margin: "12px 0 0",
               padding: "10px",
@@ -8052,21 +8050,21 @@ function PasteConfirmDialog({
         </div>
 
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             padding: "12px 16px",
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="meta grow">
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">
             Enabling bracketed paste in your shell removes this prompt.
           </span>
-          <button className="btn" onClick={onCancel}>
+          <Button variant="outline" onClick={onCancel}>
             Cancel
-          </button>
-          <button className="btn btn-primary" onClick={onConfirm} autoFocus>
+          </Button>
+          <Button onClick={onConfirm} autoFocus>
             Paste
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -8099,27 +8097,27 @@ function OpenConfirmDialog({
       style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
-        className="overlay-surface col"
+        className="overlay-surface flex min-w-0 flex-col"
         onClick={(e) => e.stopPropagation()}
         style={{ width: "min(560px, 96vw)", maxHeight: "70vh" }}
       >
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             padding: "12px 16px",
             borderBottom: "1px solid var(--border)",
           }}
         >
-          <span className="dot dot-amber" aria-hidden="true" />
-          <strong className="title">Open a path outside the project?</strong>
+          <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
+          <strong className="text-[16px] font-semibold tracking-[-0.01em]">Open a path outside the project?</strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
-          <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
+          <p className="text-[12px] text-muted-foreground" style={{ margin: 0, textWrap: "pretty" }}>
             {request.reason}
           </p>
           <pre
-            className="mono selectable"
+            className="font-mono cursor-text select-text"
             style={{
               margin: "12px 0 0",
               padding: "10px",
@@ -8136,22 +8134,22 @@ function OpenConfirmDialog({
         </div>
 
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             padding: "12px 16px",
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="meta grow">Opens with your default application for this file.</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">Opens with your default application for this file.</span>
           {/* Focus starts on Cancel, unlike the paste prompt: this dialog exists
               because the destination is somewhere it should not be, and a stray
               Return must not be the thing that opens it. */}
-          <button className="btn" onClick={onCancel} autoFocus>
+          <Button variant="outline" onClick={onCancel} autoFocus>
             Cancel
-          </button>
-          <button className="btn btn-primary" onClick={onConfirm}>
+          </Button>
+          <Button onClick={onConfirm}>
             Open
-          </button>
+          </Button>
         </div>
       </div>
     </div>

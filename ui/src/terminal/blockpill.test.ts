@@ -11,13 +11,12 @@
  * out: `vitest.config.ts` leaves `css` off, so jsdom applies no stylesheet and reports
  * zero for every box; the only browser on the machine is Safari and the only harness that
  * drives a real window is the e2e suite, which needs the app built. So the arithmetic is
- * done here over the values the two sheets that draw the card declare (`design/tervin/app.css`
- * for the box, `design/tervin/cards.css` for the redesign's restyle, which wins) and the row
- * height the appearance default actually produces, and `task-t2-report.md` says plainly that
+ * done here over the values the sheet that draws the card declares (`design/tervin/cards.css`)
+ * and the row height the appearance default actually produces, and `task-t2-report.md` says plainly that
  * no pixel was photographed.
  *
- * Since spec 048 the state is a glyph and a word with no box of its own (`cards.css` zeroes
- * the pill's margin and border), so the word's room is the row less the header's two
+ * Since spec 048 the state is a glyph and a word with no box of its own (`cards.css` gives it
+ * no margin and no border), so the word's room is the row less the header's two
  * borders. The arithmetic still reads the margin and the border, so a box coming back is a
  * floor moving here.
  *
@@ -36,17 +35,13 @@ import { DEFAULT_APPEARANCE } from "../lib/store";
 
 const DESIGN = join(dirname(fileURLToPath(import.meta.url)), "..", "design", "tervin");
 
-/** The box first and the restyle second, which is the order the cascade layers them in. */
-const CSS = ["app.css", "cards.css"]
-  .map((name) => readFileSync(join(DESIGN, name), "utf8"))
-  .join("\n")
-  .replace(/\/\*[\s\S]*?\*\//g, "");
+const CSS = readFileSync(join(DESIGN, "cards.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** One selector's declarations, every rule that carries it exactly, the later winning. */
 function rule(selector: string): Map<string, string> {
   const escaped = selector.replace(/[.[\]"^$*+?()|{}\\]/g, "\\$&");
   const found = [...CSS.matchAll(new RegExp(`(^|[,{}])\\s*${escaped}\\s*\\{([^}]*)\\}`, "gm"))];
-  if (found.length === 0) throw new Error(`no rule for ${selector} in tervin/app.css or cards.css`);
+  if (found.length === 0) throw new Error(`no rule for ${selector} in tervin/cards.css`);
   const out = new Map<string, string>();
   for (const match of found) {
     for (const line of match[2]!.split(";")) {
@@ -77,8 +72,8 @@ function px(declaration: string | undefined, what: string): number {
 
 const HEADER = rule(".block-card-header");
 const PILL = rule(".block-card-state");
-/** The word's own line box, which `line-height: 1` makes exactly its font size. */
-const WORD = px(PILL.get("font-size"), "the state word's font size");
+/** The word's own line box, which `line-height: 1` makes exactly its font size: the header's. */
+const WORD = px(PILL.get("font-size") ?? HEADER.get("font-size"), "the state word's font size");
 
 /**
  * What the pill's word has to fit inside, at one terminal font size.

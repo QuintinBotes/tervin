@@ -515,11 +515,12 @@ describe("zone 3, the terminal canvas", () => {
       // **The v3 rule between tabs is gone with the v3 strip.** Spec 048's phase 3 drew
       // the tabs as `design/screens/Main.html` does: 28px pills two pixels apart, the
       // selected one on `--accent` and the rest bare. So an unselected tab paints nothing:
-      // no rule, no fill, no corner of its own, and its look is `.tv-tab`'s.
+      // no rule and no fill, and the corner is `.tv-tab`'s, which shows only once one is
+      // selected.
       for (const tab of unselected) {
         expect({ position, chrome: chrome(tab), cls: tab.className }).toEqual({
           position,
-          chrome: [],
+          chrome: ["border-radius: 6px"],
           cls: "tv-tab",
         });
       }
@@ -668,7 +669,7 @@ describe("zone 3, the terminal canvas", () => {
       tabRow().querySelector<HTMLElement>('[role="tab"] [data-tab-activity]')!;
     const read = () => ({
       glyph: marker().textContent,
-      tone: marker().className,
+      tone: marker().dataset.tone,
       said: marker().getAttribute("aria-label"),
     });
 
@@ -699,7 +700,7 @@ describe("zone 3, the terminal canvas", () => {
     await waitFor(() =>
       expect(read(), "a pane that has exited").toEqual({
         glyph: "[×]",
-        tone: "tone-muted",
+        tone: "muted",
         said: "A pane in this tab has exited",
       }),
     );
@@ -714,7 +715,7 @@ describe("zone 3, the terminal canvas", () => {
     await waitFor(() =>
       expect(read(), "a command that failed out of sight").toEqual({
         glyph: "[✗]",
-        tone: "tone-red",
+        tone: "red",
         said: "Finished (failed): pnpm test",
       }),
     );
@@ -727,7 +728,7 @@ describe("zone 3, the terminal canvas", () => {
       }),
     );
     await waitFor(() => expect(read().glyph, "a command that succeeded").toBe("[✓]"));
-    expect(read().tone).toBe("tone-green");
+    expect(read().tone).toBe("green");
 
     act(() =>
       useWorkspace.setState({
@@ -754,7 +755,7 @@ describe("zone 3, the terminal canvas", () => {
     await waitFor(() =>
       expect(read().glyph, "a program ringing the bell outranks the rest").toBe("[!]"),
     );
-    expect(read().tone).toBe("tone-amber");
+    expect(read().tone).toBe("amber");
   });
 
   it("sets_a_tab_label_in_the_interface_face_and_its_marker_in_the_interfaces_own_mono", async () => {
