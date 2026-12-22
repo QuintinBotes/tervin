@@ -1574,7 +1574,7 @@ describe("a Task run with Orbit (spec 018)", () => {
   const run = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
     task_id: "a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "RUNNING",
     pill: "running", open_questions: [], cost_usd: null, problem: null, live: true,
-    resume_offered: false, verify: null, ...over,
+    resume_offered: false, verify: null, overridden_tree: null, ...over,
   });
 
   it("run_with_orbit_is_in_the_card_menu_and_opening_the_menu_asks_orbit_nothing", async () => {

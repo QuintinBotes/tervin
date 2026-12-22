@@ -11,7 +11,7 @@ import { Button } from "../../components/ui/button";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
-import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
+import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
 import { useWorkspace } from "../../lib/store";
 import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
@@ -109,7 +109,9 @@ function Changes() {
       {map.problem && (review.paths.length > 0 || overlap.paths.length > 0 || review.verdict.chosen) && (
         <p className="m-0 text-xs text-muted-foreground">{map.problem}</p>
       )}
-      {review.empty ? (
+      {review.verdict.candidate ? (
+        <CandidateDetail key={review.verdict.candidate.key} candidate={review.verdict.candidate} />
+      ) : review.empty ? (
         <div data-testid="review-empty"><Empty {...review.empty} /></div>
       ) : (
         review.detail && (

@@ -1740,6 +1740,7 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         None,
         None,
         Some("  "),
+        None,
     )
     .await
     .unwrap_err();
@@ -1756,6 +1757,7 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         None,
         None,
         Some("the owner signed it off in person"),
+        None,
     )
     .await
     .unwrap();

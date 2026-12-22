@@ -737,7 +737,7 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     vi.spyOn(api, "orbitRuns").mockResolvedValue([{
       task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "BLOCKED",
       pill: "waiting_on_you", open_questions: [{ id: "q-1", question: "Which cache should the reader use?", asked_at: "2026-12-17T04:41:00Z" }],
-      cost_usd: null, problem: null, live: false, resume_offered: false, verify: null,
+      cost_usd: null, problem: null, live: false, resume_offered: false, verify: null, overridden_tree: null,
     }]);
     const view = show([]);
     const row = await waitFor(() => {
@@ -761,7 +761,7 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
       task_id: "task_a", run_id: "orb-1", mode: "supervised", state: "BLOCKED",
       pill: "waiting_on_you",
       open_questions: [{ id: "q-1", question: "Which cache?", asked_at: null, text_sha256: "d1" }],
-      cost_usd: null, problem: null, live: false, resume_offered: false, verify: null,
+      cost_usd: null, problem: null, live: false, resume_offered: false, verify: null, overridden_tree: null,
     }]);
     const resolve = vi.spyOn(api, "questionResolve").mockResolvedValue({
       decision: { answer: "disk", chosen_option: "disk", decided_at: "2026-12-18T10:42:00Z", foreign_id: "dec-answer-q-1", unblocks: ["AC-1"], written_to_file: false },

@@ -434,15 +434,35 @@ observed. `orbit_doctor` reads the version and checks. `orbit_preview` shows the
 command and what the project's `.orbit/config.yaml` lets Orbit run and send. `orbit_launch`
 checks the command and the file's SHA-256 again. Only a person's press through Tervin Rules
 starts `orbit_init`, `orbit_launch`, `orbit_resume` or `orbit_verify`. A FAIL or INCOMPLETE from
-Verify needs a reason on Approve, recorded in the verdict note.
+Verify needs a reason on Approve, recorded in the verdict note. The reason is sent with the tree of
+the verify it was written over, and the host refuses it for any other. Merge takes the reason the
+Approve recorded while Orbit's last verify names the same tree, and asks again for another; the
+reason has to be in the run's record as well as in the note, which a person can write anything in.
+A verify that named no tree is matched to nothing.
 
 `orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
 directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria
-by their exact text and leaves a person's ticks alone. Without a branch, Review compares the
-two full commit ids in the report. Each run or resume child gets one sealed Ledger row on
+by their exact text and leaves a person's ticks alone. Without a branch, Review draws
+the diff of the two full commit ids Approve would merge, in place of the checkout's own changes,
+and holds Approve until that very range is on screen. `orbit::cut` says what Approve and merge
+would do with the second (T031): the branch `task/<key>`, with the run's id added where that name is taken, and the
+branch it is merged into. The press sends all of that back and the host refuses anything else
+(`orbit_candidate_moved`). It cuts the branch once the project's checkout is found clean and still
+where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
+own ref keeps the candidate. Whose work is in Review is read from the board's moves: it is the last
+run's unless somebody else took the Task up again after that run's child began. A worktree an
+earlier attempt left is then neither merged nor removed. Approve is refused with the reason
+(`orbit_candidate_unmerged`) when no report was read or the run's record cannot be, when Git does
+not hold the candidate, when its base is not where it meets the current branch (a squash would
+bring commits Review did not show), when both branch names are taken, or when Orbit delivered a
+branch of its own; and `orbit_verify_refuses` asks for another verify when the failing one is of
+another tree than the candidate's. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
-the seal and can grow on Resume. At startup a child whose end the window missed gets an
+the seal and can grow on Resume. The report Review last read is kept, as printed, in the run's
+record; when the newest verdict on work Orbit did is Send back, the Task's next launch prompt
+carries it under "Reported by orbit", through `ContextBundle::from_orbit` in `agent-runtime`, and
+Resume drops it with the candidate it described. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
 `tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
