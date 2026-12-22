@@ -448,6 +448,13 @@ nothing else: one that started after the finding was kept, in the Task's checkou
 is the finding's one-line failing case and which exited non-zero, 126 and 127 aside. It runs
 nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is never matched.
 
+The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
+the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
+set the sheet showed and nothing else. `check_sheet` answers why it cannot run and `check_run`
+starts it; the Thread carries no launch record, so it is not resumed with its tools. When it ends,
+its last message goes through `tervin_work::findings` and each finding is kept a candidate under
+`ponytail`; anything else is said as `check://ended`, and the session is shut down.
+
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
 read is kept as printed, and a category word it does not know is kept as written. Everything read

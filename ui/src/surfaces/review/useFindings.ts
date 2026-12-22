@@ -142,13 +142,14 @@ export function useFindings({ here, tree, filesOf, propose }: {
       },
     );
   };
-  // A partner review's findings are kept by the host when its run ends (spec 026).
+  // A partner review's findings, and a check's, are kept by the host when its run ends (spec 026).
   useEffect(() => {
     if (tree === null) return;
     load(tree);
     // Without the event the findings are still read on the next visit.
-    const listening = api.onPartnerChanged(() => load(tree)).catch(() => () => {});
-    return () => void listening.then((stop) => stop());
+    const listening = [api.onPartnerChanged(() => load(tree)), api.onCheckEnded(() => load(tree))]
+      .map((event) => event.catch(() => () => {}));
+    return () => { for (const event of listening) void event.then((stop) => stop()); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` reads refs and setters; it is made anew each render
   }, [here, tree]);
 
@@ -311,6 +312,8 @@ export function useFindings({ here, tree, filesOf, propose }: {
 
   const reviewers = list?.reviewers ?? [];
   return {
+    /** Whether a finding of a check is drawn: Ponytail's or a partner's, and not a named reviewer's. */
+    checked: drawn.some((h) => h.kept && (h.f.reviewer === "ponytail" || h.f.reviewer.startsWith("stack-partner:"))),
     offers: tree === null ? [] : reviewers.map((reviewer) => ({
       label: `Review with ${reviewer.name}`,
       onPress: () => {

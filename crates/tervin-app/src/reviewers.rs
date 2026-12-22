@@ -462,7 +462,11 @@ pub async fn run_and_keep(
         (Ok(Some(task)), Some(on)) if task.id == on.task_id => {
             let answer = answer.clone();
             crate::commands::blocking(move || {
-                keep(&board, &on, &input, &answer, tervin_core::now())
+                let Some(read) = &answer.read else {
+                    return Ok(Vec::new());
+                };
+                let (run, by) = (&answer.run_id, &answer.reviewer);
+                keep(&board, &on, &input, run, by, read, tervin_core::now())
             })
             .await
             .map_err(|e| format!("The board could not keep these findings: {}", e.message))
@@ -493,20 +497,22 @@ pub async fn run_and_keep(
     })
 }
 
-/// Save what `answer` found of `input`, every one a candidate.
-fn keep(
+/// Save what `reviewer` found of `input` in `run_id`, every one a candidate.
+pub(crate) fn keep(
     board: &Board,
     on: &KeepOn,
     input: &str,
-    answer: &RunAnswer,
+    run_id: &str,
+    reviewer: &str,
+    read: &FindingsRead,
     now: Timestamp,
 ) -> Result<Vec<KeptFinding>> {
-    let Some(FindingsRead::Findings {
+    let FindingsRead::Findings {
         head,
         findings,
         not_drawn,
         ..
-    }) = &answer.read
+    } = read
     else {
         return Ok(Vec::new());
     };
@@ -517,8 +523,8 @@ fn keep(
         .map(|finding| KeptFinding {
             id: tervin_work::mint_id("fnd"),
             task_id: on.task_id.clone(),
-            run_id: answer.run_id.clone(),
-            reviewer: answer.reviewer.clone(),
+            run_id: run_id.to_string(),
+            reviewer: reviewer.to_string(),
             head: head.clone(),
             patch: hunk_of(&files, finding),
             finding: finding.clone(),
