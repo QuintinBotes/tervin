@@ -7097,7 +7097,9 @@ export const commentDelete = (worktree: string, id: string) => invoke<boolean>("
 
 /** A reviewer `reviewers.toml` names (spec 043 US2): a name and an argv, never a shell line. */
 export interface Reviewer { name: string; command: string[] }
-export interface ReviewerList { file: string; reviewers: Reviewer[]; problem: string | null }
+/** A reviewer that is an MCP tool, `mcp__<server>__<tool>`: an agent calls it, and Tervin never does. */
+export interface ToolReviewer { name: string; tool: string }
+export interface ReviewerList { file: string; reviewers: Reviewer[]; tools: ToolReviewer[]; problem: string | null }
 /** One finding in `tervin.findings/v1`, as the reviewer stated it; `cut` names the fields Tervin shortened. */
 export interface ReviewFinding {
   id: string | null; path: string; line: number; end_line: number | null; side: "new" | "old";
@@ -7147,9 +7149,10 @@ export const findingJudge = (worktree: string, id: string, judgement: "verified"
 export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
 /** `text` is its last message, where that was not the findings shape. */
 export interface CheckEnded { task_id: string; said: string; text: string | null }
-export const checkSheet = () => invoke<CheckSheet>("check_sheet");
-export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
-  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn });
+/** `reviewer` is the MCP tool that does the check; `null` is Ponytail. */
+export const checkSheet = (reviewer: ToolReviewer | null) => invoke<CheckSheet>("check_sheet", { reviewer });
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }, reviewer: ToolReviewer | null) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn, reviewer });
 export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
   listen<CheckEnded>("check://ended", (event) => handler(event.payload));
 

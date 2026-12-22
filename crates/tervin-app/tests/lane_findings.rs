@@ -16,9 +16,9 @@ use tervin_app::host_plugins::{
     Host, HostAnswer, HostPluginRow, HostPlugins, HostReport, PluginCell,
 };
 use tervin_app::lane_findings::{
-    check_ended, check_unanswered, join_blocks, ponytail_on_claude, start_check, CheckEnded,
+    check_ended, check_unanswered, join_blocks, named, ponytail_on_claude, start_check, CheckEnded,
 };
-use tervin_app::reviewers::KeepOn;
+use tervin_app::reviewers::{read_reviewers, KeepOn, ToolReviewer};
 use tervin_app::state::{AppState, ThreadRuntime};
 use tervin_app::work::{create_task, give_verdict, move_task, project_key, TaskDraft, VerdictHost};
 use tervin_core::{PaneId, SessionId, TaskId, Verdict};
@@ -186,6 +186,13 @@ for line in sys.stdin:
         with open(os.path.join(here, "seen.json"), "w") as out:
             json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "message": msg}, out)
         answer = os.path.join(here, "answer.txt")
+        calls = os.path.join(here, "calls.json")
+        if os.path.exists(calls):
+            name, failed = json.load(open(calls))
+            send({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t1", "name": name, "input": {}}]}})
+            send({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "is_error": failed, "content": "x"}]}})
         if os.path.exists(answer):
             send({"type": "result", "subtype": "success", "is_error": False,
                   "result": open(answer).read(), "session_id": "s1", "num_turns": 1})
@@ -302,6 +309,14 @@ impl Lane {
         &self,
         identity: &str,
     ) -> Result<(ResolvedLaunch, StartedThread), CommandError> {
+        self.start_by(identity, None).await
+    }
+
+    async fn start_by(
+        &self,
+        identity: &str,
+        by: Option<ToolReviewer>,
+    ) -> Result<(ResolvedLaunch, StartedThread), CommandError> {
         let on = KeepOn {
             task_id: self.task.clone(),
             diff_mark: "1.2".into(),
@@ -315,6 +330,7 @@ impl Lane {
                 self.tree.clone(),
                 DIFF.into(),
                 on,
+                by,
             ),
         )
         .await
@@ -549,4 +565,98 @@ fn a_claude_without_ponytail_enabled_starts_no_check_and_says_which_it_is() {
         None,
     ));
     assert!(unread.contains("cannot tell"), "{unread}");
+}
+
+#[tokio::test]
+async fn an_mcp_tools_findings_are_kept_only_where_the_tool_was_seen_to_answer() {
+    let Some(lane) = Lane::new().await else {
+        return;
+    };
+    lane.holds_the_tree();
+    std::fs::write(lane.at.join("answer.txt"), FINDING).unwrap();
+    let by = ToolReviewer {
+        name: "lint".into(),
+        tool: "mcp__house__lint".into(),
+    };
+    for (called, kept) in [
+        (None, 0),
+        (Some(("mcp__other__lint", false)), 0),
+        (Some(("mcp__house__lint", true)), 0),
+        (Some(("mcp__house__lint", false)), 1),
+    ] {
+        let calls = lane.at.join("calls.json");
+        if let Some(called) = called {
+            std::fs::write(&calls, serde_json::to_string(&called).unwrap()).unwrap();
+        }
+        let (_, mut started) = lane
+            .start_by(&lane.identity, Some(by.clone()))
+            .await
+            .expect("the launch failed");
+        let ended = lane.ended(&mut started).await;
+        started.launched.session.shutdown_and_wait().await.unwrap();
+        let found = lane.state.work.findings(&lane.task).unwrap();
+        assert_eq!(found.len(), kept, "{called:?}: {}", ended.said);
+        if kept == 0 {
+            assert!(
+                ended.said.contains("was not seen to answer"),
+                "{}",
+                ended.said
+            );
+            assert!(ended.text.is_some(), "its last message was not shown");
+        } else {
+            assert_eq!(found[0].reviewer, "lint");
+            assert_eq!(found[0].state, FindingState::Candidate);
+            assert!(ended.said.starts_with("lint reported 1"), "{}", ended.said);
+        }
+    }
+    let seen = std::fs::read_to_string(lane.at.join("seen.json")).unwrap();
+    assert!(seen.contains("`mcp__house__lint`") && !seen.contains("ponytail"));
+}
+
+#[test]
+fn an_mcp_reviewer_runs_only_as_the_file_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("reviewers.toml");
+    let by = |name: &str, tool: &str| ToolReviewer {
+        name: name.into(),
+        tool: tool.into(),
+    };
+    let toml =
+        |name: &str, tool: &str| format!("[[mcp_reviewer]]\nname = {name:?}\ntool = {tool:?}\n");
+    let shown = by("lint", "mcp__house__lint");
+    assert_eq!(code(named(&file, &shown)), "reviewer_not_configured");
+    std::fs::write(&file, toml("lint", "mcp__house__lint")).unwrap();
+    named(&file, &shown).unwrap();
+    assert_eq!(
+        code(named(&file, &by("lint", "mcp__house__send"))),
+        "reviewer_not_configured"
+    );
+    for (name, tool) in [
+        ("lint", "Bash"),
+        ("lint", "mcp__house"),
+        ("lint", "mcp____lint"),
+        ("lint", "mcp__house__lint` and then push"),
+        ("ponytail", "mcp__house__lint"),
+        ("stack-partner:codex", "mcp__house__lint"),
+        ("", "mcp__house__lint"),
+    ] {
+        std::fs::write(&file, toml(name, tool)).unwrap();
+        let read = read_reviewers(&file);
+        assert!(
+            read.tools.is_empty() && read.problem.is_some(),
+            "{name} {tool}"
+        );
+    }
+    std::fs::write(
+        &file,
+        format!(
+            "[[reviewer]]\nname = \"lint\"\ncommand = [\"/bin/sh\"]\n{}",
+            toml("lint", "mcp__house__lint")
+        ),
+    )
+    .unwrap();
+    assert!(read_reviewers(&file)
+        .problem
+        .unwrap()
+        .contains("Two reviewers"));
 }

@@ -195,7 +195,8 @@ that program sends. **A reviewer is one too** (spec 043): a program you name by 
 `reviewers.toml`, run as you only when you press Run on its sheet, and handed its arguments, the
 change set the sheet listed on its standard input, a working directory, `HOME` and
 `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and no other variable. It can read your files and reach the
-network on its own, and the sheet says so. And **the model endpoint client respects proxy settings** in the environment
+network on its own, and the sheet says so. One that is an MCP tool is called by a Claude Code Thread you
+start from its sheet, and Tervin hands the change set to that Thread and to no server. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind. The ACP registry

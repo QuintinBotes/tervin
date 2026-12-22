@@ -448,14 +448,18 @@ nothing else: one that started after the finding was kept, in the Task's checkou
 is the finding's one-line failing case and which exited non-zero, 126 and 127 aside. It runs
 nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is never matched.
 
-The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
+The same module starts Review's checks, Run Ponytail and one for each MCP tool an `[[mcp_reviewer]]` of
+`reviewers.toml` names (spec 043 T017): a Claude Code Thread in the checkout
 the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
 set the sheet showed. `check_sheet` answers why it cannot run and `check_run` starts it, one per
 Task, under the verdict lock, only where git says the path is still the Task's checkout on its
 branch and the profile is the one that was shown. A verdict that releases the Task stops it. The
 Thread carries no launch record, so it is not resumed with its tools. When it ends, its last
-message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`,
+message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`
+or the reviewer's name,
 `check://ended` says what became of it, and its session and registration go.
+Tervin calls no MCP server: the agent is told to, and where that tool was not seen to answer without
+an error nothing is kept, because what the agent wrote is then its own and not the tool's.
 
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot

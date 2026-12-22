@@ -123,12 +123,16 @@ export const STRINGS = {
   "checks.title": "Checks, per the stack",
   "checks.run": "Run Ponytail",
   "checks.asking": "Asking Claude for its plugins",
-  "checks.running": "Ponytail is running as a Thread in this checkout. Its findings arrive here when it ends.",
+  "checks.with": "Run {name}",
+  "checks.running": "{name} is running as a Thread in this checkout. Its findings arrive here when it ends.",
   "checks.notStarted": "The check did not start: {reason}",
   "checks.empty": "No finding from a check is kept on this change set. Run one above.",
   "checks.sends": "Starts Claude Code under {profile}, with that profile's own arguments and account, and sends it this message. Changed files in it: {count}. It is a paid agent run.",
   "checks.held":
-    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says. Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
+    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says.",
+  "checks.held.ponytail": "Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
+  "checks.held.tool":
+    "The agent is told to call {tool}, and that server may send the change set elsewhere. Tervin does not call it or know whether this profile has it. A finding is kept only where Tervin saw the tool answer, and is the agent's account of that answer.",
   "checks.files": "Files sent",
   "checks.send": "Run",
   "checks.cancel": "Cancel",

@@ -309,7 +309,7 @@ export function useChanges() {
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
-  const check = useCheck({ tree: selectedKey, files, checked: findings.checked,
+  const check = useCheck({ tree: selectedKey, files, checked: findings.checked, tools: findings.tools,
     task: selectedKey ? verdict.rows.find((row) => row.task.worktree === selectedKey)?.task.id ?? null : null });
   const paths = useMemo(() => tree?.whole.map((file) => file.path) ?? [], [tree]);
   const pendingOf = (path: string) => tree?.pending.find((d) => d.path === path) ?? null;

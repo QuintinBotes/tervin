@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.spyOn(api, "gitDiff").mockImplementation(async (_mode, _path, root) => (root === WORKTREE ? [diff] : []));
   vi.spyOn(api, "threadSend").mockResolvedValue([]);
   vi.spyOn(api, "commentList").mockResolvedValue(null);
-  vi.spyOn(api, "reviewerList").mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [PARTNER], problem: null });
+  vi.spyOn(api, "reviewerList").mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [PARTNER], tools: [], problem: null });
   vi.spyOn(api, "reviewerRun").mockResolvedValue(answer());
   vi.spyOn(api, "reviewerStop").mockResolvedValue(true);
   vi.spyOn(api, "findingList").mockResolvedValue(null);
@@ -193,7 +193,7 @@ describe("outside reviewers", () => {
   });
 
   it("a_reviewers_file_that_was_not_read_says_why_and_offers_no_reviewer", async () => {
-    vi.mocked(api.reviewerList).mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [],
+    vi.mocked(api.reviewerList).mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [], tools: [],
       problem: "Reviewer \"a\" names \"sh\", which is not an absolute path; Tervin looks nothing up on a PATH." });
     const view = render(<ReviewSurface />);
     await waitFor(() => expect(view.getByText(/reviewers\.toml was not read: .*not an absolute path/)).toBeTruthy());

@@ -1531,6 +1531,20 @@ the run says so. This is **Partial**: it is tested
 with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
 been run in a running window yet.
 
+A reviewer that is an MCP tool is an entry of its own in that file, with the tool as Claude Code names it:
+
+```toml
+[[mcp_reviewer]]
+name = "lint"
+tool = "mcp__house__lint"
+```
+
+Review's Checks then offers Run lint. Its sheet shows the whole message, and Run starts a paid Claude Code
+Thread in the Task's checkout, without its own edit, shell and subagent tools, told to call that one tool.
+Tervin calls no MCP server, and the server may send the change set elsewhere. A finding is kept only where
+Tervin saw the tool answer, and is the agent's account of that answer. This is **Partial**: it is tested
+against a stand-in `claude`, and no real server has answered one.
+
 ## Driving a preview
 
 A preview you open from the palette can be handed to one running Thread from Agents. Its agent

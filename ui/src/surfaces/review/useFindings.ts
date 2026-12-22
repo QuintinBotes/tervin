@@ -313,9 +313,13 @@ export function useFindings({ here, tree, filesOf, propose }: {
   const more = (n: number) => (n > 0 ? `${n} more findings were not drawn.` : null);
 
   const reviewers = list?.reviewers ?? [];
+  const tools = list?.tools ?? [];
   return {
-    /** Whether a finding of a check is drawn: Ponytail's or a partner's, and not a named reviewer's. */
-    checked: drawn.some((h) => h.kept && (h.f.reviewer === "ponytail" || h.f.reviewer.startsWith("stack-partner:"))),
+    /** The reviewers that are MCP tools, for `useCheck` to run through an agent. */
+    tools,
+    /** Whether a finding of a check is drawn: Ponytail's, an MCP tool's or a partner's, not a program's. */
+    checked: drawn.some((h) => h.kept && (h.f.reviewer === "ponytail" || h.f.reviewer.startsWith("stack-partner:")
+      || tools.some((tool) => tool.name === h.f.reviewer))),
     offers: tree === null ? [] : reviewers.map((reviewer) => ({
       label: `Review with ${reviewer.name}`,
       onPress: () => {
