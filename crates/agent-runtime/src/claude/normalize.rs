@@ -2073,7 +2073,9 @@ impl Normalizer {
         let Some(refusal) = self.refusals.get_mut(id) else {
             return false;
         };
-        let stopped = is_error && content.contains(&refusal.reason);
+        // Every result contains a blank reason, so one proves nothing.
+        let stopped =
+            is_error && !refusal.reason.trim().is_empty() && content.contains(&refusal.reason);
         if let Some(report) = refusal.report.take() {
             let _ = report.send(if stopped {
                 Delivery::Stopped
@@ -4542,6 +4544,7 @@ mod tests {
             (reported.try_recv().unwrap(), provider)
         };
         assert_eq!(replay("driver denied"), (Delivery::Stopped, 0));
+        assert_eq!(replay("").0, Delivery::PassedOn);
         // Something else answered first: the call's result is not what Tervin sent.
         let (delivery, provider) = replay("Denied by the user.");
         assert_eq!(delivery, Delivery::PassedOn);
