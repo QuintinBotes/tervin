@@ -436,3 +436,88 @@ fn an_arena_interrupted_before_any_lane_started_can_be_rejected_and_launched_aga
         .claim_task_launch(&again, &[], None, &ThreadId::new(), None)
         .unwrap();
 }
+
+/// A handoff arena of a Task whose maker is `maker`, reserved and nothing more.
+fn handed(board: &Store, maker: &ThreadId) -> (Task, Vec<ArenaLane>) {
+    let task = card(board);
+    board
+        .claim_task_launch(&task, &[], None, maker, None)
+        .unwrap();
+    let held = board
+        .finish_task_launch(
+            &task.id,
+            maker,
+            "task/made",
+            "/w/made",
+            None,
+            tervin_core::Isolation::Worktree,
+            &MoveActor::Person,
+        )
+        .unwrap();
+    let lanes = lanes(2);
+    board
+        .reserve_arena(&held, &[], None, None, "base", &lanes, Some(maker))
+        .unwrap();
+    (held, lanes)
+}
+
+#[test]
+fn a_reservation_takes_a_task_only_from_the_thread_the_preview_named() {
+    let board = Store::open_in_memory().unwrap();
+    let maker = ThreadId::new();
+    let (held, _) = handed(&board, &maker);
+    let now = board.task(&held.id).unwrap().unwrap();
+    assert_eq!(
+        (now.thread_id, now.branch, now.worktree),
+        (None, None, None)
+    );
+
+    let other = Store::open_in_memory().unwrap();
+    let task = card(&other);
+    let refused = other.reserve_arena(
+        &task,
+        &[],
+        None,
+        None,
+        "base",
+        &lanes(2),
+        Some(&ThreadId::new()),
+    );
+    assert!(refused.unwrap_err().to_string().contains("Another Thread"));
+    assert!(other.arena(&task.id).unwrap().is_none());
+}
+
+#[test]
+fn a_lane_picked_before_it_started_never_keeps_the_task_from_its_maker() {
+    let board = Store::open_in_memory().unwrap();
+    let maker = ThreadId::new();
+    let (held, lanes) = handed(&board, &maker);
+    board
+        .move_task(
+            &held.id,
+            TaskStatus::InReview,
+            &MoveActor::Person,
+            None,
+            now(),
+        )
+        .unwrap();
+    // Reserved and no more: there is no agent whose work it could be.
+    assert!(board.pick_arena_lane(&held.id, "a", now()).is_err());
+    // About to be started, so somebody can pick it, and then it is not.
+    board
+        .allocate_arena_lane_port(&lanes[0].thread_id, 49152..=65535)
+        .unwrap();
+    board.pick_arena_lane(&held.id, "a", now()).unwrap();
+    for lane in &lanes {
+        board.fail_arena_lane(&lane.thread_id, "no").unwrap();
+    }
+    let back = board.task(&held.id).unwrap().unwrap();
+    assert_eq!(
+        (
+            back.thread_id,
+            back.branch.as_deref(),
+            back.worktree.as_deref()
+        ),
+        (Some(maker), Some("task/made"), Some("/w/made"))
+    );
+}

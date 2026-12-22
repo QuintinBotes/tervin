@@ -556,10 +556,12 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
 pub(super) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
     let hold = hold_task(board, task).ok()?;
     let path = hold.0.as_ref()?;
+    // Asked of the file again: a file system with no flock lets `hold_task` through, and there
+    // nothing says that another Tervin is not at work on it.
     let alone = TASK_HOLDS
         .lock()
         .get(path)
-        .is_some_and(|(_, holds)| *holds == 1);
+        .is_some_and(|(file, holds)| *holds == 1 && file.try_lock().is_ok());
     alone.then_some(hold)
 }
 
@@ -4198,6 +4200,17 @@ pub fn retire_unowned_worktree(
             path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
             uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
             reason: format!("{} still owns this worktree. Its verdict or archive decides when it can be removed.", task.key),
+        });
+    }
+    // Its arena can still give the Task back, to this branch and this checkout.
+    let taken = board
+        .arena_took_from(thread, &worktree.path)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    if let Some(task) = taken.and_then(|id| tasks.iter().find(|task| task.id == id)) {
+        return Ok(crate::commands::WorktreeOutcome::Kept {
+            path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
+            uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+            reason: format!("{} was handed from here to an arena that is still open. That arena's verdict or the Task's archive decides when it can be removed.", task.key),
         });
     }
     // Only while its Task is on the board: archiving retires a lane's checkout itself.
@@ -7896,6 +7909,8 @@ pub struct ProofmeshRow {
 #[derive(Clone)]
 pub struct PreparedLaunch {
     pub view: LaunchPreview,
+    /// Every local branch there was, where the view offers a handoff only its maker's.
+    taken_branches: HashSet<String>,
     pub profile: agent_runtime::profile::AgentProfile,
     draft: LaunchDraft,
     task: Task,
@@ -8686,7 +8701,7 @@ pub fn preview_launch(
             .flatten(),
     })
     .collect();
-    Ok(PreparedLaunch { view: LaunchPreview {
+    Ok(PreparedLaunch { taken_branches: branch_names, view: LaunchPreview {
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,

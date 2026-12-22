@@ -871,3 +871,58 @@ fn a_lane_that_may_have_an_agent_keeps_the_task_from_its_maker() {
         ]
     );
 }
+
+#[test]
+fn a_makers_checkout_is_kept_while_its_arena_can_give_the_task_back() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let at = tervin_app::state::ThreadWorktree {
+        path: worktree(&task),
+        cwd: worktree(&task),
+        repo: f.root(),
+        branch: task.branch.clone().unwrap(),
+    };
+    let (_held, lanes) = f.reserve(f.arena(&task));
+    let kept =
+        work::retire_unowned_worktree(&f.state.work, &f.state.git, &at, Some(&maker)).unwrap();
+    assert!(
+        matches!(&kept, commands::WorktreeOutcome::Kept { reason, .. } if reason.contains("arena")),
+        "{kept:?}"
+    );
+    assert!(at.path.is_dir());
+    for lane in lanes {
+        f.state.work.fail_arena_lane(&lane.thread_id, "no").unwrap();
+    }
+    assert_eq!(f.stored(&task).worktree, task.worktree);
+}
+
+#[test]
+fn a_handoff_arena_names_no_branch_that_is_taken() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let taken = format!("task/{}-a", task.key.to_lowercase());
+    git(&f.root(), &["branch", &taken]);
+    let lanes = f.arena(&task).view.lanes;
+    assert_ne!(lanes[0].preview.branch, taken);
+    assert!(lanes[0].preview.branch.starts_with(&taken));
+}
+
+#[test]
+fn a_lane_of_an_archived_task_is_not_started() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (_held, mut lanes) = f.reserve(f.arena(&task));
+    f.launch(lanes.remove(0)).unwrap();
+    f.state
+        .work
+        .archive_task(&task.id, tervin_core::now())
+        .unwrap();
+    let refused = f.launch(lanes.remove(0)).unwrap_err();
+    assert!(refused.message.contains("archived"), "{}", refused.message);
+}

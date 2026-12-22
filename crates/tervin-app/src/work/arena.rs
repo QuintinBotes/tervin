@@ -175,7 +175,7 @@ pub fn preview_arena(
             ..LaunchDraft::default()
         })?;
         let mut branch = format!("task/{}-{letter}", prepared.task.key.to_lowercase());
-        if prepared.view.base_choices.contains(&branch) {
+        if prepared.taken_branches.contains(&branch) {
             branch = format!("{branch}-{}", prepared.thread_id);
         }
         prepared.view.branch = branch;

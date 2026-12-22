@@ -9486,6 +9486,11 @@ pub async fn send_task_handoff(
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
     }
+    // Again after the checkpoint, which takes time: retention and another Tervin forget a Thread
+    // without the lock this is sent under.
+    if taken.forgotten() || !state.store.thread_exists(&packet.from)? {
+        return Err(unsent("the Thread it was built from was forgotten"));
+    }
     let delivered = deliver_handoff(&state.store, taken, &session, to_thread, identity, text)
         .await
         .map_err(|e| {

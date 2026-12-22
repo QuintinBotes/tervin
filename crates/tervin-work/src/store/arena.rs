@@ -305,9 +305,39 @@ impl Store {
         Ok(())
     }
 
-    /// Whether a reserved lane may still start: its claim is unspent and no verdict came first.
+    /// Whether a reserved lane may still start: its claim is unspent, no verdict came first, and
+    /// the Task was not finished with otherwise since.
     pub fn arena_lane_may_start(&self, thread: &ThreadId) -> Result<()> {
-        claimed(&self.conn.lock(), thread).map(drop)
+        let conn = self.conn.lock();
+        let task = task_row(&conn, &claimed(&conn, thread)?)?;
+        if task.archived_at.is_some()
+            || matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled)
+        {
+            return Err(WorkError::Invalid(
+                "Its Task was archived, finished or cancelled before this lane started. Nothing \
+                 was started."
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The Task an open arena took from this Thread or checkout, and may still give back to it.
+    pub fn arena_took_from(
+        &self,
+        thread: Option<&ThreadId>,
+        worktree: &Path,
+    ) -> Result<Option<TaskId>> {
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT task_id FROM arenas
+                  WHERE closed_at IS NULL AND (from_thread = ?1 OR from_worktree = ?2)",
+                params![thread.map(ThreadId::as_str), worktree.display().to_string()],
+                |row| Ok(TaskId::from_external(row.get::<_, String>(0)?)),
+            )
+            .optional()?)
     }
 
     /// Record a lane's port before its agent receives it.
@@ -521,7 +551,9 @@ impl Store {
             .iter()
             .find(|lane| lane.letter == letter)
             .ok_or_else(|| WorkError::Invalid(format!("This arena has no lane {letter}.")))?;
-        if lane.outcome == LaneOutcome::Failed {
+        if lane.outcome == LaneOutcome::Failed
+            || (lane.outcome == LaneOutcome::Claimed && lane.port.is_none())
+        {
             return Err(WorkError::Invalid(format!(
                 "Lane {} did not start, so there is no work of its to pick.",
                 letter.to_uppercase()
@@ -577,7 +609,9 @@ fn close_where_none_started(conn: &Connection, arena: &str, at: &str) -> Result<
                 worktree = a.from_worktree, updated_at = ?2
            FROM arenas AS a
           WHERE a.id = ?1 AND tasks.id = a.task_id AND a.from_thread IS NOT NULL
-            AND tasks.thread_id IS NULL",
+            -- A lane picked while it was starting holds the Task, and it never started either.
+            AND (tasks.thread_id IS NULL OR tasks.thread_id IN
+                 (SELECT thread_id FROM arena_lanes WHERE arena_id = a.id))",
         params![arena, at],
     )?;
     Ok(given_back > 0)

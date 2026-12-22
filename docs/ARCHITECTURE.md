@@ -1648,6 +1648,8 @@ the Task's lock is free, which the reserving process holds until its last lane i
 with a port and no answer may have an agent, so nothing is given back and a person decides. All lanes
 are sent the packet one read of the maker made, each by `send_task_handoff`, with a receipt and a Run
 of its own and one digest. A Task has one arena, so one given back is handed to a single agent next.
+While the arena is open the maker's checkout is not retired, since it may be given back, and a lane
+without a port cannot be picked. Where the Task's file cannot be locked there is no recovery.
 
 **The arena row keeps the verdict that closed it**, written in that verdict's transaction. The
 losing lanes' worktrees go only after reading an Approve back from the row, so a refused or
