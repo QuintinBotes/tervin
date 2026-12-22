@@ -125,7 +125,9 @@ its room is there from the first paint so that nothing arriving moves one.
 
 **`CommandCard.tsx`: a finished command, drawn as a card (spec 049).** A header band with the
 command and how it ended, a padded body of its output, and a fold. The body is runs of styled text
-read off the grid by `terminal/wellc.ts`, one element per logical line. The output's colours are
+read by `terminal/wellc.ts`, off the grid and then off the Block's stored bytes, one element per
+logical line. An opened card draws the lines above as they are scrolled to, behind a "Show earlier
+lines" control, and folds again once it is two column heights out of view. The output's colours are
 the program's own, written inline because they are data. Nothing on a card writes to a pane:
 there is no Rerun and no Insert, and Copy output reads the Block's stored text.
 `design/tervin/commandcard.dom.test.tsx` holds it, and `exit-timing.test.ts` holds the two exit
