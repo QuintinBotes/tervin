@@ -2731,7 +2731,7 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are eleven
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are thirteen
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
@@ -2740,8 +2740,9 @@ answering (as `external tool "mcp"`, whoever the client was), a Board launch's c
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
-agent (spec 028), a connector test a person pressed (spec 015), and the end of an Orbit run or
-resume child (spec 018). A refused, failed,
+agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
+resume child (spec 018), an SCF read or a followed SCF run ending (spec 042), and a review-voice
+review ending (spec 020). A refused, failed,
 possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
@@ -3104,18 +3105,20 @@ status bar went in spec 048 phase 3.
 ## review-voice is a program Tervin runs, not code it loads
 
 `tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
-as `node <bundle> <verb>` and drawn as what it printed. The child gets a cleared environment, `/` as its
+as `node <bundle> <verb>` and drawn as what it printed. A store verb gets a cleared environment, `/` as its
 directory and `/var/empty` as its `PATH`, so nothing inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a
 `REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. The bundle is one canonical
 path, the saved one or the one enabled install a host lists, so the file whose identity is checked is
 the file `node` runs. The store is the one review-voice's own lexical `path.join` names, and is never
-created: with no store file the answer is review-voice's `/review-voice:init` sentence and nothing runs.
+created by Tervin: with no store file the answer is review-voice's `/review-voice:init` sentence and
+nothing runs. A file removed between that look and review-voice's own open would be made again by it.
 
 Three rules hold the process. A child is spawned and registered under one lock, which `stop_all` takes
 and closes on the way out, so none starts after the sweep. The bound stops the group and then the leader
 by pid, read with `waitid(WNOWAIT)` so a reaped pid is never signalled, and a child SIGKILL does not end
 is left to a thread that waits. And a press is bounded as a whole, its file lookups included, so a dead
-network mount costs a thread and not the press; what the command did is then said to be unknown.
+network mount costs a thread and not the press; what the command did is then said to be unknown, and
+a lookup that comes back after its press ended starts nothing.
 
 `tervin-app/src/review_voice_run.rs` is the one verb that sends anything. `review_voice_prepare` builds
 the sheet and `review_voice_run` runs that sheet once. review-voice reads `HEAD` more than once and an
@@ -3123,8 +3126,11 @@ agent may be committing to the checkout, so it is run in a repository of Tervin'
 checkout's objects and has `HEAD` at the one commit; the diff on the sheet is `diff.patch` as
 review-voice itself wrote it there. That repository has no configuration, so no `textconv`, filter or
 hook runs, and a partial clone is refused because reading it would fetch. A review is stopped at 45
-minutes, by the person, or when Tervin quits, and a small shell in its process group ends it if Tervin
-dies without quitting. Each one is a Ledger Run.
+minutes, by the person, or when Tervin quits, and a small shell in its process group ends it once
+Tervin is no longer its parent. Git calls and agents review-voice starts in process groups of their own
+are its to end. The programs and the store named on the sheet are compared again before the run. Each
+review is a Ledger Run, held in a marker with its owner's pid until the row is written, so another
+Tervin on the same database leaves it alone.
 
 An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
 version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.

@@ -6825,6 +6825,8 @@ export interface VoiceSheet {
   repository: string; base: string; mergeBase: string; head: string;
   diff: string; reviewed: string[]; leftOut: string[];
   conventions: { path: string; content: string; truncated: boolean }[];
+  /** Convention documents review-voice found and left out, each with its reason. */
+  unread: string[];
   store: string;
 }
 export interface VoiceReviewed {
@@ -6838,7 +6840,9 @@ export const reviewVoicePrepare = (root: string | null, base: string) =>
   invoke<VoiceSheet>("review_voice_prepare", { root, base });
 /** Run the sheet `id` names, once. Answers when the review ends, which is minutes. */
 export const reviewVoiceRun = (id: string) => invoke<VoiceReviewed>("review_voice_run", { id });
-export const reviewVoiceStop = (root: string | null) => invoke<boolean>("review_voice_stop", { root });
+/** False when the review `id` started had already ended. */
+export const reviewVoiceStop = (id: string) => invoke<boolean>("review_voice_stop", { id });
+export const reviewVoiceDiscard = (id: string) => invoke<void>("review_voice_discard", { id });
 export type VoiceAction = "keep" | "dismiss" | "rewrite" | "raise_severity" | "lower_severity" | "repo_specific" | "never_flag";
 export interface VoiceFeedback {
   runId: string; findingId: string; action: VoiceAction;

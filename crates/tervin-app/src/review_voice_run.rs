@@ -37,8 +37,8 @@ use tervin_core::binaries::{self, Located};
 use tervin_core::{RunId, TaskId, Timestamp};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
-use crate::review_voice::{self, Bundle, Ended, Output};
-use crate::state::AppState;
+use crate::review_voice::{self, Bundle, Ended, Identity, Output};
+use crate::state::{AppState, ThreadWorktree};
 
 /// A review runs up to eight agents in turn and upstream measured most under twenty minutes.
 /// Forty-five is past the slow ones and short of leaving a stuck one to spend for an evening.
@@ -51,13 +51,25 @@ const PREPARE_BOUND: Duration = Duration::from_secs(60);
 /// What a review whose end nobody saw is found by at the next start.
 pub(crate) const RUNNING_PREFIX: &str = "review_voice.running.";
 
+/// The largest `.review-voice/config.yaml` a sheet is built from. Any real one is a few
+/// kilobytes, and review-voice falls back to its defaults past a limit of its own, so a huge one
+/// could be read one way for the sheet and another for the review.
+const CONFIG_LIMIT: usize = 1024 * 1024;
+
 /// `sh -c` script around the review: a watcher in the review's own process group, then `exec`,
-/// so the pid Tervin started is still `node`. When Tervin is gone the watcher asks the group to
-/// stop and then ends it. When the review ends first, Tervin kills the group, watcher included.
+/// so the pid Tervin started is still `node`. While Tervin lives it is that pid's parent; when
+/// the parent is another, Tervin is gone, and the watcher asks the group to stop and then ends
+/// it. The parent is compared and not only looked for, because a dead Tervin's pid can be given
+/// to another process. When the review ends first, Tervin kills the group, watcher included.
 /// Two seconds is what review-voice gives its own agents after their driver dies, and ten is
 /// [`review_voice::KILL_GRACE`].
 const WATCH: &str = r#"parent=$1; shift; group=$$
-(trap '' TERM; while kill -0 "$parent" 2>/dev/null; do /bin/sleep 2; done
+(trap '' TERM
+while kill -0 "$group" 2>/dev/null; do
+  now=$(/bin/ps -o ppid= -p "$group" 2>/dev/null)
+  [ -n "$now" ] && [ "$now" -ne "$parent" ] && break
+  /bin/sleep 2
+done
 kill -TERM -"$group"; /bin/sleep 10; kill -KILL -"$group") </dev/null >/dev/null 2>&1 &
 exec "$@""#;
 
@@ -252,6 +264,8 @@ pub struct Sheet {
     /// Changed files review-voice's own filter leaves out of the diff.
     pub left_out: Vec<String>,
     pub conventions: Vec<SheetDocument>,
+    /// Convention documents review-voice found and does not list whole, each with its reason.
+    pub unread: Vec<String>,
     pub store: PathBuf,
 }
 
@@ -264,6 +278,9 @@ pub struct Prepared {
     programs: Programs,
     data_dir: PathBuf,
     branch: Option<String>,
+    /// The programs and the store as they were when the sheet named them.
+    named: Vec<(PathBuf, Option<Identity>)>,
+    store_file: Option<(u64, u64)>,
     snapshot: Snapshot,
 }
 
@@ -315,9 +332,11 @@ pub fn prepare(
     };
     let head = commit("HEAD")?;
     let base_sha = commit(base)?;
+    // Read apart from the commit, so it is kept only where it names that commit.
     let branch = programs
         .git(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-        .ok();
+        .ok()
+        .filter(|branch| commit(&format!("refs/heads/{branch}")).as_ref() == Ok(&head));
     let repository = repository(&root);
 
     let id = RunId::new();
@@ -341,6 +360,12 @@ pub fn prepare(
         &repo,
         &["show", &format!("{merge_base}:.review-voice/config.yaml")],
     ) {
+        if text.len() > CONFIG_LIMIT {
+            return Err(format!(
+                "`.review-voice/config.yaml` at {merge_base} is larger than {CONFIG_LIMIT} bytes, \
+                 and review-voice may not read it the same way twice."
+            ));
+        }
         std::fs::write(&config, text).map_err(|e| format!("{}: {e}", config.display()))?;
     }
     let preview = snapshot.0.join("preview");
@@ -431,10 +456,19 @@ pub fn prepare(
             reviewed: paths(reviewed),
             left_out: paths(left_out),
             conventions: conventions.documents,
-            store,
+            unread: conventions
+                .skipped
+                .into_iter()
+                .map(|s| format!("{}: {}", s.path, s.reason))
+                .collect(),
+            store: store.clone(),
         },
         root,
         argv,
+        named: [&bundle.node, &programs.claude, &programs.git]
+            .map(|path| (path.clone(), review_voice::identity(path)))
+            .to_vec(),
+        store_file: review_voice::store_file(&store),
         bundle,
         programs,
         data_dir,
@@ -455,8 +489,15 @@ struct File {
 }
 
 #[derive(Deserialize)]
+struct Skipped {
+    path: String,
+    reason: String,
+}
+
+#[derive(Deserialize)]
 struct Conventions {
     documents: Vec<SheetDocument>,
+    skipped: Vec<Skipped>,
 }
 
 /// The name review-voice files the run under: `origin`'s on github.com, else one of the folder.
@@ -506,12 +547,27 @@ pub fn review(
             prepared.bundle.path.display()
         ));
     }
+    for (path, was) in &prepared.named {
+        if review_voice::identity(path) != *was {
+            return Err(format!(
+                "{} is not the file the sheet named any more, so nothing was run. Open the sheet \
+                 again.",
+                path.display()
+            ));
+        }
+    }
+    let database = review_voice::store_present(&prepared.data_dir)?;
+    if review_voice::store_file(&database) != prepared.store_file {
+        return Err(format!(
+            "{} is not the store the sheet named any more, so nothing was run. Open the sheet \
+             again.",
+            database.display()
+        ));
+    }
     let started_at = tervin_core::now();
     let mut row = ledger_row(&prepared, task, started_at);
     let marker = format!("{RUNNING_PREFIX}{}", prepared.sheet.id);
-    serde_json::to_string(&row)
-        .map_err(|e| e.to_string())
-        .and_then(|json| store.kv_set(&marker, &json).map_err(|e| e.to_string()))
+    mark(store, &marker, &row)
         .map_err(|e| format!("The review could not be recorded, so nothing was run: {e}"))?;
 
     let mut command = prepared
@@ -540,12 +596,16 @@ pub fn review(
         (_, None, Some(_)) => Outcome::Failed,
         _ => Outcome::Interrupted,
     };
+    // The end that was seen, for the next start to record if the row below cannot be written.
+    let _ = mark(store, &marker, &row);
     let ledger = match store.append_run(&row) {
         Ok(_) => {
             let _ = store.kv_delete(&marker);
             None
         }
-        Err(e) => Some(format!("The Ledger has no row for this review: {e}")),
+        Err(e) => Some(format!(
+            "The Ledger has no row for this review yet; Tervin tries again at its next start: {e}"
+        )),
     };
     let as_shown = std::fs::read(prepared.snapshot.0.join("run/diff.patch"))
         .ok()
@@ -555,6 +615,22 @@ pub fn review(
         as_shown,
         ledger,
     })
+}
+
+/// A row not yet in the Ledger, and the Tervin that has it in hand.
+#[derive(Serialize, Deserialize)]
+struct Marker {
+    tervin: u32,
+    row: Run,
+}
+
+fn mark(store: &block_engine::Store, key: &str, row: &Run) -> Result<(), String> {
+    let marker = Marker {
+        tervin: std::process::id(),
+        row: row.clone(),
+    };
+    let json = serde_json::to_string(&marker).map_err(|e| e.to_string())?;
+    store.kv_set(key, &json).map_err(|e| e.to_string())
 }
 
 /// The row as it stands before the end is known: `Unobserved`, which is what it stays if nobody
@@ -585,7 +661,8 @@ fn ledger_row(prepared: &Prepared, task: Option<TaskId>, started_at: Timestamp) 
     }
 }
 
-/// At start: an `Unobserved` Ledger Run for each review Tervin did not see the end of.
+/// At start: a Ledger Run for each review an earlier Tervin left without one, `Unobserved`
+/// unless its end was seen. A review another running Tervin has in hand is left to it.
 pub fn reconcile(store: &block_engine::Store) {
     for (key, json) in store
         .kv_under(RUNNING_PREFIX)
@@ -593,13 +670,26 @@ pub fn reconcile(store: &block_engine::Store) {
         .flatten()
         .flatten()
     {
-        let Ok(mut row) = serde_json::from_str::<Run>(&json) else {
+        let Ok(Marker { tervin, mut row }) = serde_json::from_str(&json) else {
             tracing::warn!("{key} does not hold a review, so no row was written for it");
             continue;
         };
-        row.ended_at = tervin_core::now();
-        match store.append_run(&row) {
-            Ok(_) => {
+        // SAFETY: signal 0 sends nothing; it asks whether the process is there.
+        if tervin != std::process::id() && unsafe { libc::kill(tervin as i32, 0) } == 0 {
+            continue;
+        }
+        if row.outcome == Outcome::Unobserved {
+            row.ended_at = tervin_core::now();
+        }
+        // Tervin may have died between writing the row and dropping the marker.
+        let written = matches!(store.get_run(&row.marked_id()), Ok(Some(_)));
+        let recorded = if written {
+            Ok(())
+        } else {
+            store.append_run(&row).map(|_| ())
+        };
+        match recorded {
+            Ok(()) => {
                 let _ = store.kv_delete(&key);
             }
             Err(e) => tracing::warn!("a review Tervin missed the end of was not recorded: {e}"),
@@ -609,28 +699,78 @@ pub fn reconcile(store: &block_engine::Store) {
 
 // ------------------------------------------------------------------ IPC
 
-/// The one sheet a press may answer: opening another replaces it.
-static SHEET: Mutex<Option<Prepared>> = Mutex::new(None);
+/// The sheets a press may answer, one for each checkout: opening another replaces its own.
+static SHEETS: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
 
-/// The reviews running, by the checkout they are of, each with its stop.
-static RUNNING: LazyLock<Mutex<HashMap<PathBuf, Arc<AtomicBool>>>> = LazyLock::new(Mutex::default);
+/// The reviews running, by the checkout they are of.
+static RUNNING: LazyLock<Mutex<Reviews>> = LazyLock::new(Mutex::default);
+
+#[derive(Default)]
+struct Reviews {
+    /// Set by [`stop_all`]; no review starts after it.
+    closing: bool,
+    /// The sheet's id, which is what a Stop names, and the review's stop.
+    of: HashMap<PathBuf, (String, Arc<AtomicBool>)>,
+}
+
+impl Reviews {
+    fn admit(&mut self, root: &Path, id: &str) -> Result<Arc<AtomicBool>, String> {
+        if self.closing {
+            return Err("Tervin is quitting, so nothing was run.".into());
+        }
+        if self.of.contains_key(root) {
+            return Err("A review of this checkout is already running.".into());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.of
+            .insert(root.to_path_buf(), (id.to_string(), stop.clone()));
+        Ok(stop)
+    }
+
+    /// Stop the review `id` names and no later one of the same checkout.
+    fn stop(&self, id: &str) -> bool {
+        let found = self.of.values().find(|(running, _)| running == id);
+        if let Some((_, stop)) = found {
+            stop.store(true, Ordering::SeqCst);
+        }
+        found.is_some()
+    }
+
+    fn close(&mut self) {
+        self.closing = true;
+        for (_, stop) in self.of.values() {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+}
 
 /// On quit: stop each review and wait, up to `limit`, for its Ledger row; then kill whatever
 /// review-voice child is left and start no other.
 pub fn stop_all(limit: Duration) {
     let ended = |until: Instant| {
-        while !RUNNING.lock().is_empty() && Instant::now() < until {
+        while !RUNNING.lock().of.is_empty() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(25));
         }
     };
-    for stop in RUNNING.lock().values() {
-        stop.store(true, Ordering::SeqCst);
-    }
+    RUNNING.lock().close();
+    // Each holds a snapshot on disk.
+    SHEETS.lock().clear();
     ended(Instant::now() + limit);
     review_voice::stop_all();
     // A killed child is reaped and recorded in milliseconds; one that is not is `Unobserved`
     // at the next start.
     ended(Instant::now() + Duration::from_secs(1));
+}
+
+/// The checkout a request names, narrowed to the open project's place in it as every other
+/// reader of Review narrows it (#672). [`prepare`] then refuses one that is less than a whole
+/// repository, because a review reads the whole of its commit.
+fn checkout(
+    requested: Option<String>,
+    project: &Path,
+    worktrees: &[ThreadWorktree],
+) -> Result<PathBuf, String> {
+    crate::commands::review_root(requested, project, worktrees).map_err(|e| e.message)
 }
 
 fn refused(why: String) -> CommandError {
@@ -646,10 +786,9 @@ pub async fn review_voice_prepare(
     base: String,
 ) -> CommandResult<Sheet> {
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let worktrees = state.thread_worktrees();
     review_voice::press(&state, move |configured| {
-        let root = crate::commands::confined_to_project(root, &project, &worktrees)
-            .map_err(|e| e.message)?;
+        let root = checkout(root, &project, &worktrees)?;
         let bundle = review_voice::resolve(configured.setting.as_deref())?;
         prepare(
             bundle,
@@ -662,7 +801,9 @@ pub async fn review_voice_prepare(
     .await?
     .map(|prepared| {
         let sheet = prepared.sheet.clone();
-        *SHEET.lock() = Some(prepared);
+        let mut sheets = SHEETS.lock();
+        sheets.retain(|held| held.root != prepared.root);
+        sheets.push(prepared);
         sheet
     })
     .map_err(refused)
@@ -674,24 +815,26 @@ pub async fn review_voice_run(
     state: tauri::State<'_, Arc<AppState>>,
     id: String,
 ) -> CommandResult<Reviewed> {
-    let stop = Arc::new(AtomicBool::new(false));
-    let prepared = {
-        let mut sheet = SHEET.lock();
-        let Some(prepared) = sheet.take_if(|p| p.sheet.id == id) else {
+    let (open, worktrees) = (state.project_root(), state.thread_worktrees());
+    let (prepared, stop) = {
+        let mut sheets = SHEETS.lock();
+        let Some(at) = sheets.iter().position(|p| p.sheet.id == id) else {
             return Err(refused(
                 "That sheet has been replaced or already used, so nothing was run. Open it again."
                     .into(),
             ));
         };
-        let mut running = RUNNING.lock();
-        if running.contains_key(&prepared.root) {
-            *sheet = Some(prepared);
-            return Err(refused(
-                "A review of this checkout is already running.".into(),
-            ));
+        // The window may have moved to another project since the sheet was built.
+        let root = sheets[at].root.clone();
+        let named = root.to_string_lossy().into_owned();
+        if checkout(Some(named), &open, &worktrees).as_ref() != Ok(&root) {
+            return Err(refused(format!(
+                "{} is not a checkout of the open project any more, so nothing was run.",
+                root.display()
+            )));
         }
-        running.insert(prepared.root.clone(), stop.clone());
-        prepared
+        let stop = RUNNING.lock().admit(&root, &id).map_err(refused)?;
+        (sheets.remove(at), stop)
     };
     let (board, store) = (state.work.clone(), state.store.clone());
     let project = crate::work::project_key(&state.project_root());
@@ -713,27 +856,22 @@ struct Registered(PathBuf);
 
 impl Drop for Registered {
     fn drop(&mut self) {
-        RUNNING.lock().remove(&self.0);
+        RUNNING.lock().of.remove(&self.0);
     }
 }
 
-/// Ask the review of a checkout to stop; whether there was one.
+/// Ask the review a sheet started to stop; whether it was still running.
 #[tauri::command]
-pub async fn review_voice_stop(
-    state: tauri::State<'_, Arc<AppState>>,
-    root: Option<String>,
-) -> CommandResult<bool> {
-    let project = state.project_root();
-    let worktrees = state.worktree_roots();
+pub async fn review_voice_stop(id: String) -> CommandResult<bool> {
+    Ok(RUNNING.lock().stop(&id))
+}
+
+/// Forget a sheet the person cancelled, and its snapshot with it.
+#[tauri::command]
+pub async fn review_voice_discard(id: String) -> CommandResult<()> {
     blocking(move || {
-        let root = crate::commands::confined_to_project(root, &project, &worktrees)?;
-        let root = std::fs::canonicalize(&root).unwrap_or(root);
-        let running = RUNNING.lock();
-        let stop = running.get(&root);
-        if let Some(stop) = stop {
-            stop.store(true, Ordering::SeqCst);
-        }
-        Ok(stop.is_some())
+        SHEETS.lock().retain(|held| held.sheet.id != id);
+        Ok(())
     })
     .await
 }
@@ -744,27 +882,149 @@ mod tests {
 
     #[test]
     fn a_review_ends_when_tervin_dies_without_quitting() {
-        use std::os::unix::process::CommandExt;
-        // A process standing in for Tervin, and the review's command line around a long child.
-        let mut tervin = Command::new("/bin/sleep").arg("60").spawn().unwrap();
-        let mut review = Command::new("/bin/sh")
-            .args(["-c", WATCH, "review-voice", &tervin.id().to_string()])
-            .args(["/bin/sleep", "60"])
-            .process_group(0)
+        use std::io::BufRead as _;
+        // A shell standing in for Tervin, whose child, in a group of its own, is the review's
+        // command line around a long child.
+        let mut tervin = Command::new("/bin/sh")
+            .args([
+                "-c",
+                r#"set -m; /bin/sh -c "$1" review-voice $$ /bin/sleep 60 & echo $!; wait"#,
+            ])
+            .args(["tervin", WATCH])
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_secs(3));
-        assert!(
-            review.try_wait().unwrap().is_none(),
-            "it runs while Tervin does"
-        );
+        let mut line = String::new();
+        std::io::BufReader::new(tervin.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let review: i32 = line.trim().parse().unwrap();
+        // SAFETY: signal 0 sends nothing; the pid is one this test had started.
+        let running = || unsafe { libc::kill(review, 0) } == 0;
+        std::thread::sleep(Duration::from_secs(5));
+        assert!(running(), "it runs while Tervin does");
         tervin.kill().unwrap();
         tervin.wait().unwrap();
         let until = Instant::now() + Duration::from_secs(20);
-        while review.try_wait().unwrap().is_none() {
+        while running() {
             assert!(Instant::now() < until, "the review outlived Tervin");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    #[test]
+    fn a_stop_names_one_review_and_quitting_admits_no_other() {
+        let mut reviews = Reviews::default();
+        let root = Path::new("/project");
+        let first = reviews.admit(root, "a").unwrap();
+        assert!(reviews
+            .admit(root, "b")
+            .unwrap_err()
+            .contains("already running"));
+        reviews.of.remove(root);
+        let second = reviews.admit(root, "b").unwrap();
+        // The Stop pressed for the first arrives late.
+        assert!(!reviews.stop("a"));
+        assert!(!second.load(Ordering::SeqCst) && !first.load(Ordering::SeqCst));
+        reviews.close();
+        assert!(second.load(Ordering::SeqCst));
+        let other = reviews.admit(Path::new("/other"), "c").unwrap_err();
+        assert!(other.contains("quitting"), "{other}");
+    }
+
+    #[test]
+    fn a_threads_worktree_is_narrowed_to_the_open_projects_place_in_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tmp = std::fs::canonicalize(tmp.path()).unwrap();
+        for dir in ["repo/frontend", "wt/frontend", "wt/backend"] {
+            std::fs::create_dir_all(tmp.join(dir)).unwrap();
+        }
+        let git = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(tmp.join("repo"))
+            .status();
+        if !git.is_ok_and(|s| s.success()) {
+            return;
+        }
+        let worktree = ThreadWorktree {
+            path: tmp.join("wt"),
+            cwd: tmp.join("wt/frontend"),
+            repo: tmp.join("repo"),
+            branch: "b".into(),
+        };
+        // `prepare` refuses this directory, whose git top level is above it.
+        let named = Some(tmp.join("wt").to_string_lossy().into_owned());
+        assert_eq!(
+            checkout(named, &tmp.join("repo/frontend"), &[worktree]),
+            Ok(tmp.join("wt/frontend"))
+        );
+    }
+
+    #[test]
+    fn a_missed_review_is_recorded_once_with_what_was_seen_of_its_end() {
+        let row = |outcome| Run {
+            id: RunId::new(),
+            parent_id: None,
+            actor: Actor::Human,
+            intent: "review".into(),
+            cwd: "/".into(),
+            repo_root: None,
+            worktree: None,
+            branch: None,
+            started_at: tervin_core::now(),
+            ended_at: tervin_core::now(),
+            exit_code: (outcome == Outcome::Ok).then_some(0),
+            outcome,
+            gate: Gate::Ungated,
+            thread_id: None,
+            block_id: None,
+            cost_json: None,
+            task_id: None,
+            spec_hash: None,
+            role_id: None,
+            role_name: None,
+        };
+        let store = block_engine::Store::open_in_memory().unwrap();
+        let left = |id: &str| store.kv_get(&format!("{RUNNING_PREFIX}{id}")).unwrap();
+        // One whose end was seen, one already in the Ledger, and one another Tervin holds.
+        let (seen, written, live) = (row(Outcome::Ok), row(Outcome::Ok), row(Outcome::Unobserved));
+        store.append_run(&written).unwrap();
+        for (id, row) in [("seen", &seen), ("written", &written)] {
+            mark(&store, &format!("{RUNNING_PREFIX}{id}"), row).unwrap();
+        }
+        let mut other = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let held = serde_json::to_string(&Marker {
+            tervin: other.id(),
+            row: live.clone(),
+        })
+        .unwrap();
+        store
+            .kv_set(&format!("{RUNNING_PREFIX}live"), &held)
+            .unwrap();
+        reconcile(&store);
+        assert_eq!(
+            store
+                .get_run(&seen.marked_id())
+                .unwrap()
+                .unwrap()
+                .run
+                .outcome,
+            Outcome::Ok
+        );
+        assert_eq!((left("seen"), left("written")), (None, None));
+        assert!(store.get_run(&live.marked_id()).unwrap().is_none() && left("live").is_some());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        reconcile(&store);
+        assert_eq!(
+            store
+                .get_run(&live.marked_id())
+                .unwrap()
+                .unwrap()
+                .run
+                .outcome,
+            Outcome::Unobserved
+        );
     }
 
     #[test]

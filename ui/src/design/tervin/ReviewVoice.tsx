@@ -55,6 +55,7 @@ function Sheet({ sheet }: { sheet: NonNullable<Voice["sheet"]> }) {
       <code className="font-mono [overflow-wrap:anywhere]">{sheet.command}</code>
       <Paths label="Files in the diff" paths={sheet.reviewed} />
       {sheet.leftOut.length > 0 && <Paths label="Changed, and left out of the diff by review-voice" paths={sheet.leftOut} />}
+      {sheet.unread.map((line) => <p key={line} className="m-0 text-destructive [overflow-wrap:anywhere]">{line}</p>)}
       <pre data-testid="review-voice-diff" className={PRE}>{sheet.diff}</pre>
       {sheet.conventions.map((doc) => (
         <details key={doc.path}>
@@ -130,7 +131,7 @@ function Done({ done }: { done: NonNullable<Voice["done"]> }) {
       <span className="font-medium">{done.title}</span>
       {done.lines.map((line) => <p key={line} className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{line}</p>)}
       {done.findings.map((f) => (
-        <div key={f.id} data-testid="review-voice-finding" className="flex flex-col gap-1 border-t pt-1.5">
+        <div key={f.key} data-testid="review-voice-finding" className="flex flex-col gap-1 border-t pt-1.5">
           <div className="flex flex-wrap items-baseline gap-2">
             <span>{f.tier}</span>
             <span className="font-mono text-muted-foreground [overflow-wrap:anywhere]">{f.where}</span>

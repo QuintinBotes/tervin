@@ -84,25 +84,31 @@ export function useReviewVoice(root: string | null) {
 
   async function run(asked: api.VoiceSheet) {
     setNow(Date.now());
-    change(key, { sheet: null, done: null, problem: null, said: {}, why: null, running: { sheet: asked, since: Date.now(), stopping: false } });
+    change(key, { sheet: null, done: null, problem: null, said: {}, why: null, asking: null, running: { sheet: asked, since: Date.now(), stopping: false } });
     try {
       const answer = await api.reviewVoiceRun(asked.id);
       change(key, { running: null, done: { sheet: asked, answer, report: reportOf(answer.output) } });
     } catch (e) {
-      change(key, { running: null, problem: `It did not run: ${describeError(e)}` });
+      // The host's own refusal comes before anything starts; any other error says nothing about it.
+      const refused = (e as { code?: string } | null)?.code === "review_voice";
+      change(key, { running: null, problem: refused ? `It did not run: ${describeError(e)}`
+        : `Tervin has no answer about this review, and it may have run: ${describeError(e)}` });
     }
   }
 
   async function stop() {
     if (!running) return;
     change(key, { running: { ...running, stopping: true } });
-    const reached = await api.reviewVoiceStop(root || null).catch(() => false);
+    const reached = await api.reviewVoiceStop(running.sheet.id).catch(() => false);
     const still = held.get(key)?.running;
-    if (!reached && still) change(key, { running: { ...still, stopping: false } });
+    if (!reached && still?.sheet.id === running.sheet.id) change(key, { running: { ...still, stopping: false }, problem: "Stop did not reach the review." });
   }
 
   const report = done?.report ?? null;
   const runId = report?.runId ?? null;
+
+  /** Whether the run a press was about is still the one drawn: `rv_01` is in every run. */
+  const current = () => held.get(key)?.done?.report?.runId === runId;
 
   /** Record one press, then draw review-voice's own line about it. */
   async function say(findingId: string, action: api.VoiceAction, words: string) {
@@ -115,19 +121,23 @@ export function useReviewVoice(root: string | null) {
       const out = await api.reviewVoiceFeedback({
         runId, findingId, action, reason: rewrite ? null : text, replacement: rewrite ? text : null,
       });
-      line = out.exit === 0 && !out.problem && out.stoppedAfterSecs === null
+      line = out.stdout.startsWith(`Recorded ${action} for ${findingId}.`) && out.exit === 0 && !out.problem
         ? `${out.stdout.trim()} In review-voice's store.` : voiceEnding(out);
     } catch (e) {
       line = describeError(e);
     }
-    change(key, { asking: null, said: { ...held.get(key)?.said, [findingId]: line } });
+    if (current()) change(key, { asking: null, said: { ...held.get(key)?.said, [findingId]: line } });
   }
 
   async function explain() {
     if (!runId) return;
     change(key, { asking: runId });
-    const why = await api.reviewVoiceExplain(runId).then(voiceEnding, describeError);
-    change(key, { asking: null, why });
+    // For a run it does not have, review-voice says that no review was ever recorded.
+    const why = await api.reviewVoiceExplain(runId).then(
+      (out) => (out.stdout.startsWith(`Review ${runId}`) ? voiceEnding(out) : `review-voice gave no account of run ${runId}. ${voiceEnding(out)}`),
+      describeError,
+    );
+    if (current()) change(key, { asking: null, why });
   }
 
   const seconds = running ? Math.max(0, Math.floor((now - running.since) / 1000)) : 0;
@@ -140,19 +150,20 @@ export function useReviewVoice(root: string | null) {
     sheet: sheet && {
       title: `Review ${short(sheet.head)} against ${sheet.base} with review-voice ${sheet.version}`,
       sentence: `Sends the diff of the commits from ${short(sheet.mergeBase)} to ${short(sheet.head)} (${files(sheet.reviewed.length)}) to Claude, `
-        + `through Claude Code at ${sheet.claude}, signed in as you${sheet.claudeConfigDir ? ` with the configuration in ${sheet.claudeConfigDir}` : ""}. It uses your Claude allowance or credit.`,
+        + `through Claude Code at ${sheet.claude}${sheet.claudeConfigDir ? ` with the configuration in ${sheet.claudeConfigDir}` : ""}. It is billed to whichever account that is signed in to, which Tervin has not checked.`,
       more: [
-        "Its agents may read any file of that commit, the changed files as they were before it, and the last ten commits on each changed file. What they read goes to Claude too.",
-        `Excerpts of your own past reviews, from ${sheet.store}, may go with it. The review is recorded there, under ${sheet.repository}.`,
+        "Its agents may read any file of that commit and everything review-voice puts in the review's folder: the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, and its configuration at the base commit, reviewer names and commands included. What they read goes to Claude too.",
+        `Excerpts of past reviews from ${sheet.store} may go with it: yours, and any by other people or in other repositories that review-voice has synced there. The review is recorded there, under ${sheet.repository}.`,
         "Uncommitted changes are not reviewed. Nothing is posted to GitHub, and the repository's own commands are not run. Its agents run under review-voice's limits, not Tervin Rules.",
       ],
       command: sheet.command,
       reviewed: sheet.reviewed,
       leftOut: sheet.leftOut,
       conventions: sheet.conventions,
+      unread: sheet.unread.map((line) => `review-voice left out a convention document: ${line}`),
       diff: sheet.diff,
       onRun: () => void run(sheet),
-      onCancel: () => change(key, { sheet: null }),
+      onCancel: () => { change(key, { sheet: null }); void api.reviewVoiceDiscard(sheet.id).catch(() => {}); },
     },
     running: running && {
       line: `Reviewing ${short(running.sheet.head)} against ${running.sheet.base}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
@@ -163,11 +174,12 @@ export function useReviewVoice(root: string | null) {
       lines: [
         ending(done.answer.output, report),
         report?.error ?? null,
+        done.answer.asShown === null ? "review-voice left no diff to compare with the sheet's." : null,
         done.answer.asShown === false ? "The diff review-voice took is not the one the sheet showed." : null,
         done.answer.ledger,
       ].filter((line): line is string => Boolean(line)),
       findings: (report?.findings ?? []).map((f) => ({
-        id: f.findingId, tier: f.severity, where: `${f.path}:${f.line}`, text: f.text,
+        key: `${runId}:${f.findingId}`, tier: f.severity, where: `${f.path}:${f.line}`, text: f.text,
         said: state.said[f.findingId] ?? null,
         busy: state.asking !== null,
         // A report with no run in the store has nothing to record a press on.
@@ -194,5 +206,6 @@ function ending(out: api.VoiceOutput, report: Report | null): string {
   if (out.exit !== 0) {
     return `review-voice exited ${out.exit ?? "on a signal"}, so this is not a completed review. ${out.stderr.trim()}`.trim();
   }
-  return report.findings.length === 0 ? "review-voice raised no finding." : `${report.findings.length} raised, ${report.held.length} held back.`;
+  const raised = report.findings.length === 0 ? "review-voice raised no finding" : `${report.findings.length} raised`;
+  return `${raised}${report.held.length > 0 ? `, ${report.held.length} held back` : ""}.`;
 }

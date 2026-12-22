@@ -30,6 +30,7 @@
 //! [`MIN_VERSION`] is 1.30.0, the version every test here ran against. An older bundle is refused
 //! with that sentence rather than run, because its output is a contract nobody here has read.
 
+use std::cell::Cell;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -87,6 +88,9 @@ pub const KILL_GRACE: Duration = Duration::from_secs(10);
 /// How long a child sent SIGKILL is waited for. It ends at once unless the kernel holds it, as
 /// a dead network mount does; past this a thread of its own waits, and the press does not.
 const REAP_GRACE: Duration = Duration::from_secs(5);
+
+/// How long quitting waits for a spawn in flight. One takes milliseconds.
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 /// The longest a press waits for one command: `--version` and three store verbs at their bounds,
 /// and the file lookups between them, which a dead network mount would hold for ever.
@@ -157,7 +161,9 @@ pub fn within<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
+    let deadline = Instant::now() + limit;
     std::thread::spawn(move || {
+        PRESS_ENDS.set(Some(deadline));
         let _ = tx.send(f());
     });
     rx.recv_timeout(limit).map_err(|_| {
@@ -167,6 +173,12 @@ pub fn within<T: Send + 'static>(
             limit.as_secs()
         )
     })
+}
+
+thread_local! {
+    /// When the press this thread works for stops waiting. A lookup that comes back after that
+    /// starts nothing: the person was told it had ended and may have pressed again.
+    static PRESS_ENDS: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// The turn every store verb takes, or the sentence for the one still running.
@@ -194,7 +206,7 @@ pub struct Bundle {
 
 /// Device, inode, size and modification time: what changes when a file is replaced or written.
 #[derive(Debug, Clone, PartialEq)]
-struct Identity(u64, u64, u64, Option<SystemTime>);
+pub(crate) struct Identity(u64, u64, u64, Option<SystemTime>);
 
 impl Bundle {
     /// Whether the file is no longer the one that answered `--version`.
@@ -203,7 +215,7 @@ impl Bundle {
     }
 }
 
-fn identity(path: &Path) -> Option<Identity> {
+pub(crate) fn identity(path: &Path) -> Option<Identity> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::metadata(path).ok()?;
     Some(Identity(
@@ -241,8 +253,9 @@ pub fn resolve_with(node: Located, setting: Option<&str>) -> Result<Bundle, Stri
         ));
     }
     let path = bundle_path(setting)?;
+    let read = identity(&path).ok_or_else(|| format!("{} cannot be read.", path.display()))?;
     let mut bundle = Bundle {
-        identity: identity(&path),
+        identity: Some(read),
         node: node_path,
         path,
         version: String::new(),
@@ -490,7 +503,19 @@ pub fn spawn(bundle: &Bundle, argv: &[String], data_dir: Option<&Path>, bound: D
 pub(crate) fn run(mut command: Command, bound: Duration, stop: Option<&AtomicBool>) -> Output {
     let started = Instant::now();
     let mut out = Output::default();
-    let mut child = match RUNNING.lock().start(&mut command) {
+    let started_child = {
+        let mut running = RUNNING.lock();
+        // Read under the lock, just before the spawn, so a stop pressed while this waited its
+        // turn is a review that never started.
+        if stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+            Err("was stopped before it started".to_string())
+        } else if PRESS_ENDS.get().is_some_and(|ends| Instant::now() >= ends) {
+            Err("was not started, because the press it was for had ended".to_string())
+        } else {
+            running.start(&mut command)
+        }
+    };
+    let mut child = match started_child {
         Ok(child) => child,
         Err(why) => {
             out.problem = Some(why);
@@ -672,7 +697,14 @@ fn signal_group(group: libc::pid_t, signal: libc::c_int) -> bool {
 /// bound kept by a thread of this process ends with the process, and the child must not
 /// outlive it.
 pub fn stop_all() -> usize {
-    RUNNING.lock().close()
+    // A spawn holds the lock until its program is loaded, which a dead mount can make for ever.
+    match RUNNING.try_lock_for(CLOSE_WAIT) {
+        Some(mut running) => running.close(),
+        None => {
+            tracing::warn!("a review-voice process was still being started when Tervin quit");
+            0
+        }
+    }
 }
 
 // ------------------------------------------------------------------ the two commands
@@ -746,7 +778,7 @@ fn show_policies(bundle: &Bundle, dir: &Path) -> Output {
 }
 
 /// Which file the store is, whatever has been written to it since.
-fn store_file(file: &Path) -> Option<(u64, u64)> {
+pub(crate) fn store_file(file: &Path) -> Option<(u64, u64)> {
     identity(file).map(|Identity(dev, ino, ..)| (dev, ino))
 }
 
@@ -914,10 +946,11 @@ pub fn feedback_argv(feedback: &Feedback) -> Result<Vec<String>, String> {
         ("--replacement", replacement),
     ] {
         let Some(text) = text else { continue };
-        // review-voice reads a value that begins with `--` as the next flag and drops it.
-        if text.starts_with("--") {
+        // review-voice reads a value that begins with `--` as the next flag and drops it, and
+        // answers a bare `-h` anywhere with its help and exit 0.
+        if text.starts_with("--") || text == "-h" {
             return Err(
-                "Text that begins with -- would be dropped by review-voice. Nothing was \
+                "review-voice would read that text as one of its flags. Nothing was \
                         recorded."
                     .into(),
             );
@@ -1124,7 +1157,8 @@ mod tests {
             (said(Rewrite, None, None), "needs the words"),
             (said(Rewrite, None, Some("  ")), "needs the words"),
             (said(Keep, None, Some("x")), "Only a rewrite"),
-            (said(Dismiss, Some("--json"), None), "begins with --"),
+            (said(Dismiss, Some("--json"), None), "one of its flags"),
+            (said(Rewrite, None, Some("-h")), "one of its flags"),
             (said(Dismiss, Some(&long), None), "longer than"),
         ] {
             let refused = feedback_argv(&feedback).unwrap_err();
@@ -1444,6 +1478,38 @@ mod tests {
         assert!(held.unwrap_err().contains("is not known"));
         assert!(started.elapsed() < Duration::from_secs(10));
         assert_eq!(within(Duration::from_secs(5), || 7), Ok(7));
+    }
+
+    #[test]
+    fn a_press_that_has_ended_starts_nothing_when_its_lookup_comes_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ran = tmp.path().join("ran");
+        let command = sh(&format!("touch '{}'", ran.display()));
+        let (tx, rx) = mpsc::channel();
+        let _ = within(Duration::from_millis(50), move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = tx.send(run(command, Duration::from_secs(5), None));
+        });
+        let out = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(out
+            .problem
+            .unwrap()
+            .contains("the press it was for had ended"));
+        assert!(!ran.exists());
+    }
+
+    #[test]
+    fn a_stop_pressed_before_the_spawn_starts_nothing() {
+        let out = run(
+            sh("exit 0"),
+            Duration::from_secs(5),
+            Some(&AtomicBool::new(true)),
+        );
+        assert_eq!(out.ended, Ended::NotStarted);
+        assert!(out
+            .problem
+            .unwrap()
+            .contains("was stopped before it started"));
     }
 
     #[test]

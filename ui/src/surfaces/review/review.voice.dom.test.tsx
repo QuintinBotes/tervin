@@ -22,7 +22,8 @@ const SHEET: api.VoiceSheet = {
   claude: "/opt/bin/claude", claudeConfigDir: null, repository: "local/app", base: "main",
   mergeBase: "70cb099cf08c", head: "9fec23f59ead", diff: "+  return a - b;",
   reviewed: ["math.js"], leftOut: ["package-lock.json"],
-  conventions: [{ path: "AGENTS.md", content: "# Top", truncated: false }], store: "/d/review-voice.db",
+  conventions: [{ path: "AGENTS.md", content: "# Top", truncated: false }],
+  unread: ["docs/CODE_REVIEW.md: not a file"], store: "/d/review-voice.db",
 };
 const reviewed = (report: object | string, over: Partial<api.VoiceOutput> = {}): api.VoiceReviewed => ({
   output: { exit: 0, stdout: typeof report === "string" ? report : JSON.stringify(report), stderr: "", stoppedAfterSecs: null, problem: null, ...over },
@@ -54,11 +55,14 @@ it("nothing_is_sent_until_run_is_pressed_on_the_sheet_that_shows_it", async () =
   expect(prepare).toHaveBeenCalledWith("/wt/thr_1", "develop");
   const sheet = screen.getByTestId("review-voice-sheet").textContent!;
   for (const shown of ["to Claude", "/opt/bin/claude", "+  return a - b;", "math.js", "package-lock.json", "AGENTS.md", "# Top",
-    "may read any file of that commit", "/d/review-voice.db", "Uncommitted changes are not reviewed", SHEET.command]) {
+    "may read any file of that commit", "/d/review-voice.db", "by other people or in other repositories", "its configuration at the base commit",
+    "which Tervin has not checked", "docs/CODE_REVIEW.md: not a file", "Uncommitted changes are not reviewed", SHEET.command]) {
     expect(sheet).toContain(shown);
   }
   expect(run).not.toHaveBeenCalled();
+  const discard = vi.spyOn(api, "reviewVoiceDiscard").mockResolvedValue(undefined);
   await click("Cancel");
+  expect(discard).toHaveBeenCalledWith("run_1");
   expect(run).not.toHaveBeenCalled();
   await click(OPEN);
   await click("Run");
@@ -95,6 +99,8 @@ it("a_stop_or_a_failure_is_never_drawn_as_a_clean_review", async () => {
   expect(failed).toContain("verify failed");
   expect(failed).not.toContain("raised no finding");
   expect(await drawn({ ...reviewed(none), asShown: false })).toContain("not the one the sheet showed");
+  expect(await drawn({ ...reviewed(none), asShown: null })).toContain("left no diff to compare");
+  expect(await drawn(reviewed({ ...none, held: REPORT.held }))).toContain("review-voice raised no finding, 1 held back.");
 });
 
 it("a_running_review_is_still_there_after_leaving_review_and_can_be_stopped", async () => {
@@ -110,7 +116,7 @@ it("a_running_review_is_still_there_after_leaving_review_and_can_be_stopped", as
   expect(screen.getByRole("status").textContent).toContain("Reviewing 9fec23f5 against main, 0:0");
   expect(screen.queryByRole("button", { name: OPEN })).toBeNull();
   await click("Stop");
-  expect(stop).toHaveBeenCalledWith("/wt/thr_1");
+  expect(stop).toHaveBeenCalledWith("run_1");
   await act(async () => end(reviewed("", { exit: 143, stoppedAfterSecs: 4 })));
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByTestId("review-voice-done").textContent).toContain("stopped after 4 s");
@@ -121,6 +127,19 @@ it("a_refused_sheet_says_nothing_was_sent", async () => {
   render(<Harness root="" />);
   await click(OPEN);
   expect(screen.getByRole("alert").textContent).toBe("No sheet, and nothing was sent: This is a partial clone.");
+});
+
+it("only_the_hosts_own_refusal_says_a_review_did_not_run", async () => {
+  vi.spyOn(api, "reviewVoicePrepare").mockResolvedValue(SHEET);
+  const run = vi.spyOn(api, "reviewVoiceRun").mockRejectedValue({ code: "review_voice", message: "The sheet was used." });
+  render(<Harness root="" />);
+  await click(OPEN);
+  await click("Run");
+  expect(screen.getByRole("alert").textContent).toBe("It did not run: The sheet was used.");
+  run.mockRejectedValue({ code: "internal", message: "the task ended" });
+  await click(OPEN);
+  await click("Run");
+  expect(screen.getByRole("alert").textContent).toContain("it may have run: the task ended");
 });
 
 const recorded = (line: string): api.VoiceOutput => ({ exit: 0, stdout: line, stderr: "", stoppedAfterSecs: null, problem: null });
@@ -148,6 +167,26 @@ it("a_press_on_a_finding_is_one_record_and_the_row_says_what_review_voice_printe
   expect(screen.getByTestId("review-voice-held").querySelector("button")).toBeNull();
 });
 
+it("a_press_counts_as_recorded_only_on_review_voices_own_receipt", async () => {
+  vi.spyOn(api, "reviewVoiceFeedback").mockResolvedValue(recorded("Usage: review-voice <command>"));
+  await reviewedOnce();
+  await click("Keep");
+  expect(screen.getByRole("status").textContent).toBe("Usage: review-voice <command>");
+});
+
+it("an_answer_about_an_earlier_run_is_not_drawn_on_a_later_one", async () => {
+  let answer: (out: api.VoiceOutput) => void = () => {};
+  vi.spyOn(api, "reviewVoiceFeedback").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await reviewedOnce();
+  await click("Keep");
+  vi.mocked(api.reviewVoiceRun).mockResolvedValue(reviewed({ ...REPORT, runId: "1b2c3d44-60df-42aa-ba9d-b221a74fbb8e" }));
+  await click(OPEN);
+  await click("Run");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Keep" }).disabled).toBe(false);
+  await act(async () => answer(recorded("Recorded keep for rv_01.")));
+  expect(screen.getByTestId("review-voice-finding").textContent).not.toContain("Recorded");
+});
+
 it("a_rewrite_with_no_words_sends_nothing_and_says_so", async () => {
   const say = vi.spyOn(api, "reviewVoiceFeedback").mockResolvedValue(recorded("Recorded rewrite for rv_01."));
   await reviewedOnce();
@@ -161,10 +200,13 @@ it("a_rewrite_with_no_words_sends_nothing_and_says_so", async () => {
 });
 
 it("why_draws_review_voices_own_account_of_the_run_on_its_press", async () => {
-  const why = vi.spyOn(api, "reviewVoiceExplain").mockResolvedValue(recorded("Review x\nrv_01  [minor] math.js:2"));
+  const why = vi.spyOn(api, "reviewVoiceExplain").mockResolvedValue(recorded(`Review ${RUN}\nrv_01  [minor] math.js:2`));
   await reviewedOnce();
   expect(why).not.toHaveBeenCalled();
   await click("Why these findings");
   expect(why).toHaveBeenCalledWith(RUN);
   expect(screen.getByTestId("review-voice-why").textContent).toContain("rv_01  [minor] math.js:2");
+  why.mockResolvedValue(recorded("No review has been recorded."));
+  await click("Why these findings");
+  expect(screen.getByTestId("review-voice-why").textContent).toContain(`review-voice gave no account of run ${RUN}. No review`);
 });

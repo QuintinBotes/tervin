@@ -66,7 +66,8 @@
 //! 13. **A review-voice review ends** (`review_voice_run.rs`, spec 020 US1). One row per review a
 //!     person's press started from its sheet, `Actor::Human` and `ungated`: the sheet is the
 //!     consent, and its agents ran under review-voice's limits. A review Tervin did not see the
-//!     end of is `Unobserved` at the next start. One that never started has no row.
+//!     end of is `Unobserved` at the next start, one it died while starting included. One it
+//!     saw not start has no row.
 //!
 //! Nothing else writes here; a fourteenth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one

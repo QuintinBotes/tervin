@@ -464,9 +464,11 @@ const OUTBOUND: &[Site] = &[
         reaches: "Claude, through the person's own Claude Code, by the review-voice plugin's \
                   `review`, started only by Run on a sheet built first from local commits.",
         carries: "the diff and the convention documents the sheet shows whole, and what the \
-                  sheet says review-voice's agents may read: any file of that commit, the \
-                  changed files before it, ten commits of history for each, and excerpts of \
-                  the person's own past reviews. No API key and no GitHub token is passed. \
+                  sheet says review-voice's agents may read: any file of that commit, and \
+                  everything in the review's folder: the changed files before it, ten commits \
+                  of history for each, who wrote the commits, its reports, its configuration \
+                  at the base commit, and excerpts of past reviews in its store, other \
+                  people's and other repositories' included. No API key and no GitHub token is passed. \
                   Tervin's own process opens no connection.",
     },
     Site {

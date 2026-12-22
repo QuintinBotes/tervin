@@ -20,7 +20,7 @@ interface Rule {
 }
 interface Policy {
   policyId: string; scopeType: string; scopeKey: string; version: number;
-  active: boolean; approvedAt: string | null; provenance?: Rule[] | null;
+  active: boolean; approvedAt: string | null; contentYaml?: string; provenance?: Rule[] | null;
 }
 interface Proposed {
   policies?: { policyId: string; version: number; scope: string }[];
@@ -133,7 +133,7 @@ export function ReviewVoiceSection() {
         return (
           <div key={p.policyId} data-testid="voice-policy" className="flex flex-col gap-1 border-t py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs">{scopeOf(p)}</span>
+              <span className="font-mono text-xs whitespace-pre-wrap">{scopeOf(p)}</span>
               <span>v{p.version}</span>
               <span className="text-xs text-muted-foreground">{p.active ? "active" : pending ? "pending" : "approved earlier, not active"}</span>
               {pending && (alike(p)
@@ -148,11 +148,19 @@ export function ReviewVoiceSection() {
             {!p.provenance && <span className="text-xs text-muted-foreground">review-voice recorded no rules for this version.</span>}
             {p.provenance?.map((r, i) => (
               <div key={i} className="text-xs text-muted-foreground">
-                <span className="text-foreground">{r.rule}</span>
+                <span className="whitespace-pre-wrap text-foreground">{r.rule}</span>
                 {` ${r.evidence?.ownerSignals ?? "?"} from you, ${r.evidence?.contradictingSignals ?? "?"} against, confidence ${r.confidence ?? "?"}, events ${r.evidence?.eventIds?.join(", ") ?? "?"}`}
                 {r.blockedBecause && `. ${r.blockedBecause}`}
               </div>
             ))}
+            {p.contentYaml && (
+              <>
+                {/* The sentence above names a severity and an exception that `matchingSuppression`
+                    in review-voice 1.30.0 does not look at, so the rule itself is drawn too. */}
+                <span className="text-xs text-muted-foreground">What review-voice applies. A suppression holds back every finding with its rule id under its glob, whatever the severity:</span>
+                <pre className="m-0 max-h-40 overflow-auto rounded border bg-muted px-2 py-1 font-mono text-xs">{p.contentYaml}</pre>
+              </>
+            )}
           </div>
         );
       })}

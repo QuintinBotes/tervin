@@ -565,6 +565,7 @@ fn a_sheet_lists_the_rules_a_touched_folder_holds_and_the_files_left_out() {
     git(&voice.repo, &["checkout", "-q", "main"]);
     voice.commit("AGENTS.md", "# Top\n");
     voice.commit("lib/AGENTS.md", "# Lib rules\n");
+    voice.commit("lib/CLAUDE.md", "@gone.md\n");
     git(&voice.repo, &["checkout", "-qb", "more"]);
     voice.commit("lib/a.js", "export const a = 1;\n");
     voice.commit("package-lock.json", "{}\n");
@@ -581,6 +582,11 @@ fn a_sheet_lists_the_rules_a_touched_folder_holds_and_the_files_left_out() {
     assert!(
         documents.contains(&("lib/AGENTS.md", "# Lib rules\n")),
         "{documents:?}"
+    );
+    assert!(
+        sheet.unread.iter().any(|line| line.contains("gone.md")),
+        "{:?}",
+        sheet.unread
     );
     assert_eq!(sheet.reviewed, ["lib/a.js"]);
     assert_eq!(sheet.left_out, ["package-lock.json"]);
@@ -604,8 +610,51 @@ fn a_checkout_tervin_cannot_show_honestly_has_no_sheet_and_says_why() {
     assert!(why(&voice.repo, "feature").contains("HEAD has no commit that feature does not"));
     assert!(why(&voice.repo, "--upload-pack=x").contains("does not name a commit"));
     assert!(why(&voice.repo, " ").contains("Name the branch"));
+    git(&voice.repo, &["checkout", "-q", "main"]);
+    let huge = format!("# {}\n", "x".repeat(1024 * 1024));
+    voice.commit(".review-voice/config.yaml", &huge);
+    git(&voice.repo, &["checkout", "-qb", "configured"]);
+    voice.commit("b.js", "export const b = 1;\n");
+    assert!(why(&voice.repo, "main").contains("is larger than"));
     git(&voice.repo, &["config", "remote.origin.promisor", "true"]);
     assert!(why(&voice.repo, "main").contains("partial clone"));
+}
+
+#[test]
+fn a_program_or_a_store_changed_since_the_sheet_runs_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    voice.review();
+    let tools = tempfile::tempdir().unwrap();
+    let claude = tools.path().join("claude");
+    std::fs::write(&claude, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let sheet = || {
+        review_voice_run::prepare(
+            voice.bundle.clone(),
+            programs(&voice, &claude, true),
+            voice.store().unwrap(),
+            &voice.repo,
+            "main",
+        )
+        .unwrap()
+    };
+    let refused = |prepared| {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        review_voice_run::review(prepared, &ledger, None, &stop, REVIEW_BOUND).unwrap_err()
+    };
+    let prepared = sheet();
+    std::fs::write(&claude, "#!/bin/sh\necho another\n").unwrap();
+    assert!(refused(prepared).contains("not the file the sheet named"));
+    let prepared = sheet();
+    let store = voice.data.join("review-voice.db");
+    std::fs::rename(&store, voice.data.join("moved.db")).unwrap();
+    assert!(refused(prepared).contains("/review-voice:init"));
+    assert!(!store.exists(), "a store was created");
+    assert!(ledger.list_runs(None, None, 10, None).unwrap().is_empty());
 }
 
 #[test]

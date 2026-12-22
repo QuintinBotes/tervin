@@ -1600,6 +1600,7 @@ pub fn run() -> anyhow::Result<()> {
             review_voice_run::review_voice_prepare,
             review_voice_run::review_voice_run,
             review_voice_run::review_voice_stop,
+            review_voice_run::review_voice_discard,
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,

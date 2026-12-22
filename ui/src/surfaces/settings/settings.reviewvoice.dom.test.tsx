@@ -73,11 +73,13 @@ describe("review voice", () => {
 
   it("only_a_pending_version_has_approve_and_its_rule_says_the_evidence", async () => {
     const panel = await open(status([
-      policy(1, { approvedAt: "2026-11-19" }), policy(2, { active: true, approvedAt: "2026-11-20" }), policy(3),
+      policy(1, { approvedAt: "2026-11-19" }), policy(2, { active: true, approvedAt: "2026-11-20" }), policy(3, { contentYaml: "suppressions:\n  - rule_id: correctness:diff" }),
     ]));
     await click(READ);
     expect(screen.getAllByRole("button", { name: /^Approve/ })).toHaveLength(1);
     expect(panel.textContent).toContain("3 from you, 0 against, confidence 0.75, events ev-1, ev-2, ev-3");
+    // The rule's own sentence can name a severity review-voice does not match on.
+    expect(panel.textContent).toContain("whatever the severity:suppressions:\n  - rule_id: correctness:diff");
     expect(panel.textContent).toContain("approved earlier, not active");
     await click("Approve global v3");
     expect(press).toHaveBeenCalledWith({ kind: "approve", policyId: "id-3" });

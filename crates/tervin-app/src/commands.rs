@@ -2396,7 +2396,7 @@ pub fn review_dir(dir: PathBuf, project: &Path, worktrees: &[ThreadWorktree]) ->
     Ok(dir)
 }
 
-fn review_root(
+pub(crate) fn review_root(
     requested: Option<String>,
     project: &Path,
     threads: &[ThreadWorktree],

@@ -5,6 +5,10 @@
 **Tests**: required (Principle II). Each test task comes before the implementation it proves, is
 named as a claim, and is watched failing first.
 
+**2026-12-22, round 4**: the owner lifted the round cap. US6, US1 and US2 are built on
+`feat-review-voice-020`; `reviews/round4.md` is the review of what was built and what was done with
+each finding. The paragraph "Gate" below is the history of the first three rounds.
+
 **Contract**: review-voice **1.30.0** since 2026-12-22 (the installed copy every test runs). Before that 1.27.0, read on 2026-11-19 from
 `~/.claude-work/plugins/cache/review-voice/review-voice/1.27.0/` (plan, "The contract, pinned to
 1.27.0"). It replaced 1.25.0, which these tasks were written against on 2026-11-15. A flag, field or
@@ -68,7 +72,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 5: User Story 3 - The owner's voice in the merge queue (Priority: P1)
 
 - [ ] T015 [BLOCKED: spec 013 T013 to T022, re-checked 2026-12-22: parts of 013 are built, its merge queue is not, so there is no harness to write this on] `a_bundle_without_review_base_writes_the_absence_row_spawns_no_review_and_continues_to_the_next_gate` on 013's queue harness.
-- [ ] T016 [BLOCKED: spec 013 T013 to T022, the merge queue; T007 is built, so the review it would run exists] The queue's review-voice step on the rebased tip with `review --base <merge_target>`, which review-voice 1.27.0 now has; what is missing is 013's queue and T007's command.
+- [ ] T016 [BLOCKED: spec 013 T013 to T022, the merge queue; T007 is built, so the review it would run exists] The queue's review-voice step on the rebased tip with `review --base <merge_target>`, which review-voice has; what is missing is 013's queue.
 - [ ] T017 [BLOCKED: spec 013 T013 to T022, the merge queue; there is no queue to draw a gate row in] [UI: after 048 phase 5, open] The gate row in 013's queue.
 
 ---
@@ -84,7 +88,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 7: User Story 5 - Review a local diff (Priority: P1)
 
 - [x] T021 `review --base <ref>` in review-voice: landed upstream in 1.27.0 (review-voice #410), not by this branch. Observed: a branch review in a temporary repository exited 0 with `verdict: null`, `reviewUrl: null` and no GitHub read; `--staged` was not added to `review`.
-- [x] T022 **Restored 2026-12-22 with T001.** The local review on the real bundle with fake agents: `crates/tervin-app/tests/review_voice_store.rs` runs `review --base main` in a temporary repository with `REVIEW_VOICE_FAKE_AGENTS` and `REVIEW_VOICE_DATA_DIR=<tmp>` and asserted its report (`exitCode` 0, `rv_01` at the fixture's line) in every test's setup (`Voice::review`), and passed. The Tervin command that would run it is T008, DEFERRED.
+- [x] T022 **Restored 2026-12-22 with T001.** The local review on the real bundle with fake agents: `crates/tervin-app/tests/review_voice_store.rs` runs `review --base main` in a temporary repository with `REVIEW_VOICE_FAKE_AGENTS` and `REVIEW_VOICE_DATA_DIR=<tmp>` and asserted its report (`exitCode` 0, `rv_01` at the fixture's line) in every test's setup (`Voice::review`), and passed. The Tervin command that runs it is T008.
 
 ---
 
@@ -106,7 +110,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 10: Documents
 
-- [x] T029 **Written 2026-12-22.** [P] `docs/AGENTS.md`: a Review Voice section. Written for the Settings group and removed with it: nothing is built for it to describe.
+- [x] T029 **Written 2026-12-22.** [P] `docs/AGENTS.md`: a Review Voice section, on the Settings group and the review.
 - [ ] T030 [BLOCKED: owner, with T002 and T011] `docs/PERFORMANCE.md`'s row for a review's wall time. Tervin runs a review now, but only a live one, on the owner's Claude allowance, has a wall time worth a row; the canned agents answer at once.
 - [x] T031 The review-voice changes this plan leans on, for the owner, in `review-gate.md` ("For the owner: changes in review-voice"): `review --head <sha>` or a review of a named commit; an existing-only, read-only store open; an explicit finding-to-score pairing in `explain --json`; `policy rollback --id <policyId>`; `calibrate`'s version allocation in one transaction; `status --json`; the `review --help` flag list that still calls `--pr` required.
 
@@ -127,7 +131,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 - [x] T037 `cargo +1.97.1 fmt --check`, `cargo clippy -p tervin-app --all-targets -- -D warnings`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files, run on the branch's last commit, whose code tree is `aaad4352`'s.
 - [ ] T038 [BLOCKED: coordinating session] `cargo test --workspace --no-fail-fast` and the full `pnpm exec vitest run --maxWorkers=4`, which this branch's brief forbids running here because of the shared machine's load. Run here on the last commit instead: `cargo test -p tervin-app --lib`, `capability_surface` and `nothing_leaves_this_machine`, `pnpm exec vitest run` over `ui/src/surfaces/review`, `ui/src/surfaces/settings`, `ui/src/lib` and `ui/src/*.test.ts`, `pnpm lint`, `pnpm typecheck`; totals in the documents' commit message.
-- [ ] T039 [DEFERRED: with T024] The real window: nothing is built to look at. When US6 returns: Settings, Advanced, Review Voice; save the bundle path; Read review-voice's store against the owner's own store; compare with `/review-voice:status` and `/review-voice:policy`.
+- [ ] T039 [BLOCKED: coordinating session or owner] The real window, not looked at by the builder, who runs no live review and does not open the owner's store: a sheet in Review, then Settings, Advanced, Review Voice; save the bundle path; Read review-voice's store against the owner's own store; compare with `/review-voice:status` and `/review-voice:policy`.
 
 ---
 

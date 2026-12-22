@@ -409,8 +409,9 @@ restored from `19098f64` with a change, and a test seen failing without it, for 
 
 ### E, the branch review, rebuilt (US1)
 
-Three commands: `review_voice_prepare(root, base)` answers a sheet and sends nothing,
-`review_voice_run(id)` runs that sheet once, `review_voice_stop(root)` stops it. Round 1's findings:
+Four commands: `review_voice_prepare(root, base)` answers a sheet and sends nothing,
+`review_voice_run(id)` runs that sheet once, `review_voice_stop(id)` stops it and
+`review_voice_discard(id)` drops a cancelled one. Round 1's findings:
 
 | Round 1 | Answer |
 |---|---|
@@ -421,3 +422,10 @@ Three commands: `review_voice_prepare(root, base)` answers a sheet and sends not
 | P2 3, the bound ends when Tervin quits | Quitting stops a review and waits for its Ledger row; if Tervin dies, a shell in the review's process group ends it. A row whose end was missed is `Unobserved` at the next start |
 | P2 12, ending copy | The process's ending and whether there is a report are said apart; a stopped or failed review is never drawn as a clean one |
 | P2 13, the outbound table | The twenty-third site, with its row and its numeral |
+
+### The review of what was built
+
+`reviews/round4.md` holds the verdict, NO-GO with four P1, and what was done with each finding. The
+fixes came after it and were not reviewed. For the owner, in review-voice, added to the list above: an
+agent input folder that holds only what the sheet names (P1 2), a suppression that matches the severity
+its sentence states (P1 4), and signals to process groups that may have been reused (P2 9).

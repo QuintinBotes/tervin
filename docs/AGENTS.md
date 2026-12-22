@@ -1422,8 +1422,8 @@ the active one. Approve is refused for a version that was approved before: going
 
 In Review, Review commits with Review Voice builds a sheet for the commits on the checkout against the branch you
 name. The sheet shows the exact diff, the convention documents and the command, and says what else
-review-voice's agents may read; nothing is sent until you press Run. A review goes to Claude through your
-own Claude Code and uses your allowance. It covers commits and not uncommitted work, and is always of the
+review-voice's agents may read, which includes its stored reviews and its configuration; nothing is sent until you press Run. A review goes to Claude through your
+own Claude Code, on whichever account that is signed in to, which Tervin does not check. It covers commits and not uncommitted work, and is always of the
 commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
 reasons, are drawn as review-voice printed them. Keep, Dismiss,
 Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
