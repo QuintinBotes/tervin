@@ -9703,6 +9703,17 @@ where
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
     }
+    // The checkpoint can take a while, and the person can forget the source Thread meanwhile. A
+    // forget takes the same lock, so it lands before this reading or after the send.
+    let _ordered = state.verdicts.lock().await;
+    if taken.forgotten() {
+        let mut e = not_sent("its Thread was forgotten first", taken.put_back());
+        if launched {
+            e.message
+                .push_str(" A new Thread was started for it, and nothing was sent to it.");
+        }
+        return Err(e);
+    }
     // Before the send, not after: a Task's old check results are not about the new work
     // (#702), and a send that fails or may have gone must not leave them standing, nor may a
     // clear that lands late erase the new turn's checks.
