@@ -5561,7 +5561,10 @@ fn routing_in_use(loaded: &ProfileConfig, file: &Path) -> RoutingInUse {
     let rules = &loaded.routing.rules;
     // Asked of the link itself, as `ProfileConfig::load` does. A first launch has no file and no
     // rules, which is not a fault; rules whose file has gone are no longer what it says.
-    let never_written = rules.is_empty() && file.symlink_metadata().is_err();
+    let never_written = rules.is_empty()
+        && file
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
     RoutingInUse {
         rules: rules.len(),
         off: rules.iter().filter(|r| !r.enabled).count(),
@@ -17688,6 +17691,12 @@ mod tests {
         // A first launch: nothing written, nothing wrong.
         let first = routing_in_use(&ProfileConfig::default(), &file);
         assert_eq!((first.rules, first.problem), (0, None));
+        // One that cannot be looked for is not one that was never written.
+        std::fs::write(dir.path().join("plain"), "").unwrap();
+        let unseen = dir.path().join("plain/agents.toml");
+        assert!(routing_in_use(&ProfileConfig::default(), &unseen)
+            .problem
+            .is_some());
 
         let two = "[[profile]]\nid = \"claude\"\nname = \"Claude\"\nruntime_id = \"claude-code\"\n\
                    binary = \"claude\"\n[[routing.rule]]\nid = \"a\"\nagent = \"codex\"\n\

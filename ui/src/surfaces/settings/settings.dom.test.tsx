@@ -399,28 +399,32 @@ describe("the person's routing rules (spec 002)", () => {
     const answer = (routing: api.RoutingInUse) =>
       ({ profiles: [], default_profile: null, profiles_path: path, routing }) as unknown as api.AgentsOverview;
     const inUse = { rules: 2, off: 1, default_runtime: "claude-code", problem: null };
-    let reloaded: (p: unknown) => void = () => {};
-    vi.spyOn(api, "on").mockImplementation((event, handler) => {
-      if (event === "config://reloaded") reloaded = handler as (p: unknown) => void;
-      return Promise.resolve(() => {});
-    });
     const read = vi.spyOn(api, "agentsOverview").mockResolvedValue(answer(inUse));
-    const openPath = vi.spyOn(api, "openPath").mockResolvedValue({ kind: "opened", path });
     const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-nav-agents"));
     const row = await view.findByTestId("settings-routing-rules");
     expect(row.textContent).toContain(`${path}: 2 rules, 1 off, default claude-code`);
-    expect(row.textContent).not.toContain("refused");
+    expect(row.textContent).not.toContain("cannot be used");
 
-    // The watcher refused a save: nothing moved in the store, and the count is still what
-    // routes, so the refusal has to arrive beside it from the same read (N5).
+    // The file is refused, or deleted, or saved from another window: nothing moves in the store
+    // and no event need arrive, and the row still says it, beside the count that routes (N5).
     read.mockResolvedValue(answer({ ...inUse, problem: "agents.toml could not be parsed: line 9" }));
-    await act(async () => reloaded({ file: "profiles", path, applied: false, notice: "refused" }));
+    await waitFor(() => expect(row.textContent).toContain("could not be parsed: line 9"), { timeout: 5000 });
     expect(row.textContent).toContain("2 rules, 1 off");
-    expect(row.textContent).toContain("Still in use because the file as it is now was refused");
-    expect(row.textContent).toContain("could not be parsed: line 9");
+    expect(row.textContent).toContain("not what the file says now");
 
-    fireEvent.click(within(row).getByRole("button", { name: "Open in editor" }));
-    expect(openPath).toHaveBeenCalledWith(path, true);
+    // A link that leaves the home directory is the host's question, answered by a second press.
+    const away = "/Volumes/Shared/agents.toml";
+    const openPath = vi
+      .spyOn(api, "openPath")
+      .mockResolvedValueOnce({ kind: "needs_confirmation", path: away, reason: "It resolves outside." })
+      .mockResolvedValue({ kind: "opened", path: away });
+    const press = async () =>
+      act(async () => void fireEvent.click(within(row).getByRole("button", { name: "Open the file" })));
+    await press();
+    expect(openPath).toHaveBeenLastCalledWith(path, false);
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain(away);
+    await press();
+    expect(openPath).toHaveBeenLastCalledWith(away, true);
   });
 });

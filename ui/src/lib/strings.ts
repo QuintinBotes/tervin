@@ -2667,8 +2667,10 @@ export const STRINGS = {
   "settings.routing.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.routing.off": "{n} off",
   "settings.routing.default": "default {runtime}",
-  "settings.routing.refused": "Still in use because the file as it is now was refused: {problem}",
-  "settings.routing.open": "Open in editor",
+  "settings.routing.refused":
+    "That is what Tervin has loaded, and not what the file says now, which cannot be used: {problem}",
+  "settings.routing.open": "Open the file",
+  "settings.routing.outside": "{reason} It is {path}. Press Open the file again to open it.",
   "settings.projectInstructions.hint":
     "Instruction files this repository already carries, with whether the runtime you pick will obey each one.",
   "settings.terminalProfileForm.hint":

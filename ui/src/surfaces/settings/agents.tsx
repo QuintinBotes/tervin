@@ -75,6 +75,14 @@ function BreakerRow() {
 }
 
 /**
+ * How often the routing row asks again, in milliseconds. Asked and not told: a deleted file, a
+ * save in another window and a file put back as it was all change the answer, and the watcher
+ * sends no event for any of them. Two seconds is soon enough for a person looking back from
+ * their editor, and each answer is one small file read, made only while the row is drawn.
+ */
+const ROUTING_REREAD_MS = 2000;
+
+/**
  * The person's routing rules (spec 002 T025): what is loaded and what is wrong with the file,
  * drawn from one answer. Read here and not from the store, because a refused save changes
  * nothing the store holds and is exactly when the count alone would mislead.
@@ -83,22 +91,26 @@ function RoutingRules() {
   const agents = useWorkspace((s) => s.agents);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const [read, setRead] = useState<api.AgentsOverview | null>(null);
-  /** Counts the reads, so an older answer arriving late never replaces a newer one. */
-  const reads = useRef(0);
+  /** The path the host last asked about, so a second press answers that question only. */
+  const asked = useRef<string | null>(null);
   useEffect(() => {
-    const again = () => {
-      const mine = ++reads.current;
-      // A failed read draws no row rather than the last one, which may no longer be true.
-      const take = (got: api.AgentsOverview | null) => mine === reads.current && setRead(got);
-      api.agentsOverview().then(take, () => take(null));
-    };
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // Each read starts after the last one answered, so none can land out of order. A failed one
+    // draws no row rather than the last, which may no longer be true.
+    const again = () =>
+      void api
+        .agentsOverview()
+        .catch(() => null)
+        .then((got) => {
+          if (!live) return;
+          setRead(got);
+          timer = setTimeout(again, ROUTING_REREAD_MS);
+        });
     again();
-    const off = api.on<api.ConfigReloaded>("config://reloaded", (p) => {
-      if (p.file === "profiles") again();
-    });
     return () => {
-      reads.current++;
-      void off.then((stop) => stop());
+      live = false;
+      clearTimeout(timer);
     };
   }, [agents]);
   const routing = read?.routing;
@@ -110,16 +122,25 @@ function RoutingRules() {
       ? [t("settings.routing.default", { runtime: routing.default_runtime })]
       : []),
   ].join(", ");
-  // The file this row names, so the press is the answer the host would otherwise ask for.
-  const open = () =>
-    void api.openPath(read.profiles_path, true).catch((e) => pushNotice(describeError(e)));
+  // The file can be a link to somewhere else, which only the host can see, so it is asked first.
+  const open = async () => {
+    try {
+      const outcome = await api.openPath(asked.current ?? read.profiles_path, asked.current !== null);
+      asked.current = outcome.kind === "needs_confirmation" ? outcome.path : null;
+      if (outcome.kind === "needs_confirmation")
+        pushNotice(t("settings.routing.outside", { reason: outcome.reason, path: outcome.path }));
+    } catch (e) {
+      asked.current = null;
+      pushNotice(describeError(e));
+    }
+  };
   return (
     <div data-testid="settings-routing-rules">
       <SettingRow
         label={t("settings.label.routingRules")}
         why={`${read.profiles_path}: ${facts}`}
       >
-        <Button variant="outline" size="sm" onClick={open}>
+        <Button variant="outline" size="sm" onClick={() => void open()}>
           {t("settings.routing.open")}
         </Button>
       </SettingRow>

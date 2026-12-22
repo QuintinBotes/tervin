@@ -12,9 +12,10 @@ which is what N5 (spec 002 plan.md) found missing: a count can no longer stand b
 file without the refusal. No file at all is not a problem when no rule is loaded from one, as at a
 first launch; a file gone while its rules are in force is.
 
-Settings' row asks for its own answer on mount, when the store's overview changes, and on every
-`config://reloaded` for `agents.toml`, because a refused reload moves nothing in the store
-(`App.tsx`). Only the newest answer is drawn. The command writes nothing.
+Settings' row asks for its own answer on mount, when the store's overview changes, and every two
+seconds while it is drawn. As first built it listened to `config://reloaded` instead; the review
+showed three changes that send no event (a deleted file, a save in another window, a file restored
+to what it was). The command writes nothing.
 
 ## `workspace_dir` gains `policy` (#101, spec 006 T022)
 
