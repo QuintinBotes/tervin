@@ -177,6 +177,17 @@ fn parse(file: &Path) -> std::result::Result<File, String> {
         if !seen.insert(name.as_str()) {
             return Err(format!("Two reviewers are named {name:?}."));
         }
+        // What findings are filed under is what one check's are told from another's by, and
+        // review-voice's can stop a merge.
+        if name == crate::lane_findings::PONYTAIL
+            || name == crate::review_voice_run::REVIEWER
+            || name.starts_with(crate::lane_findings::PARTNER_PREFIX)
+            || name.starts_with(crate::sidecar::ACTOR_PREFIX)
+        {
+            return Err(format!(
+                "Reviewer {name:?} has the name of a check of Tervin's own; give it another."
+            ));
+        }
     }
     for r in &parsed.mcp_reviewer {
         let named = r
@@ -189,16 +200,6 @@ fn parse(file: &Path) -> std::result::Result<File, String> {
         if !named || r.tool.len() > MAX_TOOL_BYTES || !r.tool.chars().all(plain) {
             return Err(format!(
                 "Reviewer {:?} needs a tool as Claude Code names it: mcp__, the server, __ and the tool, in letters, digits, _ and -.",
-                r.name
-            ));
-        }
-        // What this check's findings are filed under is what other checks' are told apart by.
-        if r.name == crate::lane_findings::PONYTAIL
-            || r.name == crate::review_voice_run::REVIEWER
-            || r.name.starts_with(crate::lane_findings::PARTNER_PREFIX)
-        {
-            return Err(format!(
-                "Reviewer {:?} has the name of a check of Tervin's own; give it another.",
                 r.name
             ));
         }

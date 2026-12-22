@@ -435,16 +435,24 @@ fn read_last(
             Some(last.to_string()),
         );
     }
-    let filed = check.by.as_ref().map_or(PONYTAIL, |by| &by.name);
+    // Tervin saw the tool answer and not what it answered, so what is kept is Claude's telling.
+    let (filed, who) = match &check.by {
+        Some(by) => {
+            let told = format!("{}, told by Claude", by.name);
+            (told.clone(), told)
+        }
+        None => (PONYTAIL.to_string(), who.to_string()),
+    };
     match &read {
         FindingsRead::Raw { reason, .. } => (
             format!(
-                "{who}'s last message is not the findings shape: {reason} It is in its Thread."
+                "The {who} check's last message is not the findings shape: {reason} It is in its Thread.",
+                who = check.called()
             ),
             Some(last.to_string()),
         ),
         FindingsRead::Findings { findings, .. } if findings.is_empty() => (
-            format!("{who} reported no finding on that change set."),
+            format!("{who}: no finding on that change set."),
             None,
         ),
         FindingsRead::Findings { not_drawn, .. } => {
@@ -454,20 +462,20 @@ fn read_last(
                 &check.on,
                 &check.input,
                 thread.as_str(),
-                filed,
+                &filed,
                 &read,
                 now,
             ) {
                 Ok(kept) => (
                     match (kept.len(), not_drawn) {
                         (1, 0) => {
-                            format!("{who} reported 1 finding, a candidate under From reviewers.")
+                            format!("{who}: 1 finding, a candidate under From reviewers.")
                         }
                         (n, 0) => format!(
-                            "{who} reported {n} findings, each a candidate under From reviewers."
+                            "{who}: {n} findings, each a candidate under From reviewers."
                         ),
                         (n, more) => format!(
-                            "{who} reported {} findings. The first {n} are kept, each a \
+                            "{who}: {} findings. The first {n} are kept, each a \
                              candidate under From reviewers.",
                             n + more
                         ),
@@ -476,7 +484,7 @@ fn read_last(
                 ),
                 Err(e) => (
                     format!(
-                        "{who}'s findings could not be kept: {} They are in its Thread.",
+                        "{who}: the findings could not be kept. {} They are in its Thread.",
                         e.message
                     ),
                     Some(last.to_string()),

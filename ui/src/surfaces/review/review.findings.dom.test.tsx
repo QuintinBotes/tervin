@@ -303,7 +303,7 @@ describe("outside reviewers", () => {
     expect(view.getByText("per sidecar “lint”, run lint-1")).toBeTruthy();
     expect(view.queryByText(/read its own diff/)).toBeNull();
     expect(view.queryByText("The diff has changed since this review.")).toBeNull();
-    expect(view.getAllByText(/was not in this Task's changes when the sidecar named it/)).toHaveLength(1);
+    expect(view.getAllByText(/Tervin could not place it on this Task's changes when the sidecar named it/)).toHaveLength(1);
   });
 
   it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {

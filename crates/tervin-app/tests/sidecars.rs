@@ -1182,6 +1182,8 @@ fn a_sidecars_finding_is_a_candidate_on_its_hunk_under_its_name_and_outlives_it(
         )
         .unwrap();
     assert_eq!(client.call(say(json!({})))["ok"], json!(true));
+    let again = json!({"id": "run-2", "evidence": "other", "severity": "minor"});
+    assert_eq!(client.call(say(again))["ok"], json!(true));
     assert!(board.findings(&task.id).unwrap().is_empty());
 
     for line in 2..102 {

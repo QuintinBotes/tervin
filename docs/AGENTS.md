@@ -1542,7 +1542,7 @@ tool = "mcp__house__lint"
 Review's Checks then offers Run lint. Its sheet shows the whole message, and Run starts a paid Claude Code
 Thread in the Task's checkout, without its own edit, shell and subagent tools, told to call that one tool.
 Tervin calls no MCP server, and the server may send the change set elsewhere. A finding is kept only where
-Tervin saw the tool answer, and is the agent's account of that answer. This is **Partial**: it is tested
+Tervin saw the tool answer. Tervin does not read that answer, so the finding is filed as `lint, told by Claude`. This is **Partial**: it is tested
 against a stand-in `claude`, and no real server has answered one.
 
 ## Driving a preview
@@ -1698,7 +1698,7 @@ tervin ctl read-form <form-id>
 from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A finding names an unfinished Task by its key or
 id, a path and a line, and is kept on that Task under From reviewers in Review as `sidecar “<name>”`'s
 claim, a candidate until you verify or drop it. It stays after the sidecar exits, one you dropped does not
-come back in the same words, and a sidecar has at most 100 on a Task:
+come back in the same words about the same line, and a sidecar has at most 100 you have not dropped on a Task:
 
 ```sh
 tervin ctl contribute '{"kind":"finding","task":"TERV-12","path":"src/a.rs","line":12,"text":"Two where one was meant."}'

@@ -93,9 +93,12 @@ const NOT_COVERED: &str = "Files from this repository that a sidecar's command l
 /// The largest repository file Tervin hashes for a command line; past it, nothing starts.
 const MOST_BOUND_BYTES: u64 = 64 * 1024 * 1024;
 
+/// What every sidecar's name in a row opens with, so a reviewer of the person's may not take it.
+pub(crate) const ACTOR_PREFIX: &str = "sidecar “";
+
 /// The audit actor for a sidecar, the one spelling every row uses.
 pub fn actor(name: &str) -> String {
-    format!("sidecar “{name}”")
+    format!("{ACTOR_PREFIX}{name}”")
 }
 
 /// What a start did.
@@ -1566,8 +1569,8 @@ impl Finding {
             task_id: task.id,
             // One launch's findings are drawn together. A digest, as the nonce is a credential.
             run_id: format!("{name}-{}", &spec_hash(nonce)[..12]),
-            // The words Rules and the audit call it by, which no reviewer of the person's has.
-            reviewer: format!("sidecar “{name}”"),
+            // The words Rules and the audit call it by, which `reviewers.toml` may not take.
+            reviewer: actor(name),
             head: None,
             patch,
             finding: self.finding,

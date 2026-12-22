@@ -378,11 +378,7 @@ async fn a_lane_thread_is_read_only_and_its_last_message_is_read_into_the_one_sh
             1,
             "not the findings shape",
         ),
-        (
-            many(101),
-            101,
-            "reported 101 findings. The first 100 are kept",
-        ),
+        (many(101), 101, "101 findings. The first 100 are kept"),
     ] {
         std::fs::write(lane.at.join("answer.txt"), &answer).unwrap();
         let (_, mut started) = lane.start().await.expect("the launch failed");
@@ -604,9 +600,11 @@ async fn an_mcp_tools_findings_are_kept_only_where_the_tool_was_seen_to_answer()
             );
             assert!(ended.text.is_some(), "its last message was not shown");
         } else {
-            assert_eq!(found[0].reviewer, "lint");
+            // The stand-in's tool answered `x`: Tervin has only Claude's word for the finding.
+            assert_eq!(found[0].reviewer, "lint, told by Claude");
             assert_eq!(found[0].state, FindingState::Candidate);
-            assert!(ended.said.starts_with("lint reported 1"), "{}", ended.said);
+            let said = "lint, told by Claude: 1 finding";
+            assert!(ended.said.starts_with(said), "{}", ended.said);
         }
     }
     let seen = std::fs::read_to_string(lane.at.join("seen.json")).unwrap();
@@ -638,6 +636,7 @@ fn an_mcp_reviewer_runs_only_as_the_file_names_it() {
         ("lint", "mcp__house__lint` and then push"),
         ("ponytail", "mcp__house__lint"),
         ("stack-partner:codex", "mcp__house__lint"),
+        ("review-voice", "mcp__house__lint"),
         ("", "mcp__house__lint"),
     ] {
         std::fs::write(&file, toml(name, tool)).unwrap();
@@ -646,6 +645,18 @@ fn an_mcp_reviewer_runs_only_as_the_file_names_it() {
             read.tools.is_empty() && read.problem.is_some(),
             "{name} {tool}"
         );
+    }
+    // Findings under review-voice's name can stop a merge, so no program may file any.
+    for name in [
+        "review-voice",
+        "ponytail",
+        "stack-partner:codex",
+        "sidecar “lint”",
+    ] {
+        let plain = format!("[[reviewer]]\nname = {name:?}\ncommand = [\"/bin/sh\"]\n");
+        std::fs::write(&file, plain).unwrap();
+        let problem = read_reviewers(&file).problem.unwrap();
+        assert!(problem.contains("a check of Tervin's own"), "{problem}");
     }
     std::fs::write(
         &file,

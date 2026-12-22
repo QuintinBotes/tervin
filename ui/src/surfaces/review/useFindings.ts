@@ -282,7 +282,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
       failingCase: f.failing_case,
       evidence: f.evidence,
       cut: f.cut.length > 0 ? `Shortened by Tervin: ${f.cut.join(", ")}.` : null,
-      placement: reviewer.startsWith("sidecar “") && patch === null ? "Listed under its file: that line was not in this Task's changes when the sidecar named it."
+      placement: reviewer.startsWith("sidecar “") && patch === null ? "Listed under its file: Tervin could not place it on this Task's changes when the sidecar named it."
         : held.kept && held.f.diff_mark === "" && !reviewer.startsWith("sidecar “") ? `${reviewer} read its own diff, so this is not placed on the one drawn here.` : patch === null
         ? `Listed under its file: that line is not in the diff it reviewed${held.kept ? ", or its hunk is over 64 KiB" : ""}.`
         // A change set not read yet has not been seen to change.
