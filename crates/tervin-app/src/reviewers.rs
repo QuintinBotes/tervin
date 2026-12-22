@@ -462,7 +462,11 @@ pub async fn run_and_keep(
         (Ok(Some(task)), Some(on)) if task.id == on.task_id => {
             let answer = answer.clone();
             crate::commands::blocking(move || {
-                keep(&board, &on, &input, &answer, tervin_core::now())
+                let Some(read) = &answer.read else {
+                    return Ok(Vec::new());
+                };
+                let (run, by) = (&answer.run_id, &answer.reviewer);
+                keep(&board, &on, &input, run, by, read, tervin_core::now())
             })
             .await
             .map_err(|e| format!("The board could not keep these findings: {}", e.message))
@@ -493,20 +497,22 @@ pub async fn run_and_keep(
     })
 }
 
-/// Save what `answer` found of `input`, every one a candidate.
-fn keep(
+/// Save what `reviewer` found of `input` in `run_id`, every one a candidate.
+pub(crate) fn keep(
     board: &Board,
     on: &KeepOn,
     input: &str,
-    answer: &RunAnswer,
+    run_id: &str,
+    reviewer: &str,
+    read: &FindingsRead,
     now: Timestamp,
 ) -> Result<Vec<KeptFinding>> {
-    let Some(FindingsRead::Findings {
+    let FindingsRead::Findings {
         head,
         findings,
         not_drawn,
         ..
-    }) = &answer.read
+    } = read
     else {
         return Ok(Vec::new());
     };
@@ -517,8 +523,8 @@ fn keep(
         .map(|finding| KeptFinding {
             id: tervin_work::mint_id("fnd"),
             task_id: on.task_id.clone(),
-            run_id: answer.run_id.clone(),
-            reviewer: answer.reviewer.clone(),
+            run_id: run_id.to_string(),
+            reviewer: reviewer.to_string(),
             head: head.clone(),
             patch: hunk_of(&files, finding),
             finding: finding.clone(),
@@ -642,15 +648,30 @@ pub async fn reviewer_run(
     .await
 }
 
-/// The findings kept on the Task holding a checkout. The project is read here, never sent.
+/// The findings kept on the Task holding a checkout. The project is read here, never sent. A
+/// candidate whose failing case a Block has since seen fail is verified by that Block first.
 #[tauri::command]
 pub async fn finding_list(
     state: tauri::State<'_, Arc<crate::state::AppState>>,
     worktree: String,
 ) -> Result<Option<TaskFindings>> {
     let board = state.work.clone();
+    let blocks = state.store.clone();
     let project = crate::work::project_key(&state.project_root());
-    crate::commands::blocking(move || list_findings(&board, &project, &worktree)).await
+    crate::commands::blocking(move || {
+        let mut found = list_findings(&board, &project, &worktree)?;
+        if let Some(found) = &mut found {
+            let tree = Path::new(&worktree);
+            // The findings are the person's to read whether or not a Block could be asked about.
+            if let Err(e) =
+                crate::lane_findings::join_blocks(&board, &blocks, tree, &mut found.findings)
+            {
+                tracing::warn!("the Block join on a Task's findings failed: {}", e.message);
+            }
+        }
+        Ok(found)
+    })
+    .await
 }
 
 /// The person's Verify or Drop on one of those findings.

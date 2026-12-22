@@ -7317,6 +7317,10 @@ pub struct ThreadStartRequest {
     /// The trigger match that asked for this Thread, as `trigger://fired` numbered it.
     #[serde(default)]
     pub trigger_match: Option<usize>,
+    /// Start Claude Code without its tools to edit, run a command or start another agent, as the
+    /// host does for a check of a Task's checkout (spec 026 US3). The window has no say in it.
+    #[serde(skip)]
+    pub read_only: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -7541,6 +7545,15 @@ pub async fn start_thread_agent(
             ))
         })
         .await?
+    };
+    let placement = match placement {
+        ThreadPlacement::Shared { path, .. } if request.read_only => ThreadPlacement::Shared {
+            path,
+            reason: "This Thread checks the change set in this checkout. It was started without \
+                     Claude Code's tools to edit, run a command or start another agent."
+                .to_string(),
+        },
+        placement => placement,
     };
     let cwd = placement.cwd().display().to_string();
     let (attachments, mut attachment_notices) = rebase_attachments(
@@ -7975,6 +7988,9 @@ fn thread_launch_config(
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
+    if request.read_only {
+        config.disallowed_tools = agent_runtime::claude::read_only_disallowed();
+    }
     config.with_agent_marker(&profile.runtime_id)
 }
 
@@ -8270,9 +8286,17 @@ pub(crate) async fn register_launched_thread(
                     ) {
                         tell_the_card(&host, &app, &planner);
                     }
+                    let ended = crate::lane_findings::check_ended(&board, &planner, &event.payload);
+                    if let Some(ended) = ended {
+                        retire_check(&host, &app, &planner, &ended);
+                    }
                     kept
                 })
                 .await;
+            }
+            // Its agent can go without a last event, and the Task would say a check is running.
+            if let Some(ended) = crate::lane_findings::check_unanswered(&thread_id) {
+                retire_check(&app_state, &app, &thread_id, &ended);
             }
         });
     }
@@ -8289,6 +8313,22 @@ pub(crate) async fn register_launched_thread(
         placement,
         attachment_notices: Vec::new(),
     })
+}
+
+/// Say how a check ended. One answer is all it was asked for: its process, its hook socket and its
+/// registration go, as a Stop takes them.
+fn retire_check(
+    host: &AppState,
+    app: &AppHandle,
+    thread: &ThreadId,
+    ended: &crate::lane_findings::CheckEnded,
+) {
+    let _ = app.emit("check://ended", ended);
+    host.rules.clear_task_grants(thread);
+    let ran = host.threads.write().remove(thread);
+    if let Some(ran) = ran {
+        tauri::async_runtime::spawn(async move { ran.session.shutdown_and_wait().await });
+    }
 }
 
 /// What a profile runs as, as a digest: its runtime, program, arguments and environment, and
@@ -9663,6 +9703,7 @@ where
                     resume_id: None,
                     share_worktree,
                     trigger_match: None,
+                    read_only: false,
                 }),
             )
         }

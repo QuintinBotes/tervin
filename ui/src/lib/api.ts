@@ -3655,6 +3655,8 @@ export interface PartnerSheet {
   sends_to: string;
   sends: string[];
   allowed_by: PartnerCheckLine;
+  /** Where the `STACK_PARTNERS` that line was printed under came from, in a sentence. */
+  partners_from: string;
   confirm: boolean;
   refusal: string | null;
   ledger: string;
@@ -3747,6 +3749,8 @@ export interface StackStatus {
   graph: { lines: string[]; note: string | null };
   tools: StackToolRow[];
   partners: PartnerCheckLine[];
+  /** Where the `STACK_PARTNERS` those lines were printed under came from, in a sentence. */
+  partners_from: string;
   /** `[partner, day]` for each partner a run Tervin started was observed to work for. */
   observed: [string, string][];
 }
@@ -7116,6 +7120,16 @@ export const findingList = (worktree: string) =>
   invoke<{ task_id: string; findings: KeptFinding[] } | null>("finding_list", { worktree });
 export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
   invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
+
+/** What Run Ponytail sends before the change set, and the profile it runs under (spec 026 US3). */
+export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
+/** `text` is its last message, where that was not the findings shape. */
+export interface CheckEnded { task_id: string; said: string; text: string | null }
+export const checkSheet = () => invoke<CheckSheet>("check_sheet");
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn });
+export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
+  listen<CheckEnded>("check://ended", (event) => handler(event.payload));
 
 // ---------------------------------------------------------- review-voice (spec 020)
 
