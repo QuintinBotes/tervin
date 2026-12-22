@@ -373,3 +373,66 @@ fn a_resumed_lane_reads_as_running_again_while_its_arena_is_open_and_not_after()
     decide(&board, &task, Verdict::Reject).unwrap();
     assert!(!board.resume_arena_lane(thread).unwrap());
 }
+
+/// A person approved the Spec's plan once; a lane that proposes one asks for that as a Task's
+/// own Thread does, before anybody picks.
+#[test]
+fn a_plan_a_lane_proposes_opens_the_plan_gate_of_a_supervised_spec() {
+    let board = Store::open_in_memory().unwrap();
+    let mut task = card(&board);
+    let at = now();
+    let spec = tervin_work::Spec {
+        id: tervin_core::SpecId::new(),
+        project_root: "/project".into(),
+        slug: "supervised".into(),
+        declared_id: None,
+        title: "Supervised".into(),
+        status: tervin_work::SpecStatus::Approved,
+        repos: vec![],
+        execution_mode: tervin_work::ExecutionMode::SupervisedMultiAgent,
+        skill_profile: None,
+        spec_hash: Some("hash".into()),
+        created_at: at,
+        updated_at: at,
+        approved_at: Some(at),
+    };
+    board.save_spec(&spec).unwrap();
+    task.spec_id = Some(spec.id.clone());
+    board.update_task(&task).unwrap();
+    let task = board.task(&task.id).unwrap().unwrap();
+    let lanes = lanes(2);
+    board
+        .reserve_arena(&task, &[], Some("hash"), None, "base", &lanes)
+        .unwrap();
+    assert!(board
+        .open_plan_gate(&ThreadId::new(), at)
+        .unwrap()
+        .is_none());
+    let gate = board
+        .open_plan_gate(&lanes[1].thread_id, at)
+        .unwrap()
+        .expect("a gate");
+    assert_eq!(gate.task_id, Some(task.id));
+    assert_eq!(gate.spec_id, Some(spec.id));
+}
+
+/// Tervin was killed after the reservation and before any lane started: nothing will ever
+/// close this arena but a person.
+#[test]
+fn an_arena_interrupted_before_any_lane_started_can_be_rejected_and_launched_again() {
+    let board = Store::open_in_memory().unwrap();
+    let task = card(&board);
+    reserve(&board, &task, &lanes(2)).unwrap();
+    let step = |to| {
+        board
+            .move_task(&task.id, to, &MoveActor::Person, None, now())
+            .unwrap()
+    };
+    step(TaskStatus::InProgress);
+    let review = step(TaskStatus::InReview);
+    decide(&board, &review, Verdict::Reject).unwrap();
+    let again = step(TaskStatus::Backlog);
+    board
+        .claim_task_launch(&again, &[], None, &ThreadId::new(), None)
+        .unwrap();
+}

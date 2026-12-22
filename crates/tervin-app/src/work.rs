@@ -2276,9 +2276,21 @@ pub fn describe_review_gates(
             row.runtime_name = Some(name.clone());
             row.runtime_source = Some(RuntimeSource::Thread);
         } else if let Some(runtime) = store
-            .list_runs(Some(&row.task.id), None, 1, None)
+            .list_runs(
+                Some(&row.task.id),
+                None,
+                arena::MAX_ARENA_LANES as u32,
+                None,
+            )
             .ok()
-            .and_then(|runs| runs.into_iter().next())
+            .and_then(|runs| {
+                // An arena's Task has a Run per lane, and the newest is only its last to start.
+                let own = |sealed: &block_engine::run::SealedRun| {
+                    row.task.thread_id.is_some() && sealed.run.thread_id == row.task.thread_id
+                };
+                let at = runs.iter().position(own).unwrap_or(0);
+                runs.into_iter().nth(at)
+            })
             .and_then(|run| match run.run.actor {
                 block_engine::run::Actor::Agent { runtime_id } => Some(runtime_id),
                 _ => None,
@@ -3229,6 +3241,7 @@ pub async fn decide_verdict(
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
+    let reviewed = head.map(str::to_owned);
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
     let runtime_id = live
@@ -3241,7 +3254,7 @@ pub async fn decide_verdict(
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
-                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
+                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
@@ -3394,6 +3407,18 @@ async fn approve_commit(
                     .map_err(|e| CommandError::new("verdict_failed", e))?;
                 Ok(OnGithub::Open)
             }
+            // An arena's Approve names the commit too: the lane was compared with others at it.
+            // `squash_for_verdict` asks whether it still is that, once the agent has stopped.
+            (Some(PullRequestState::Closed) | None, head)
+                if arena::open_arena(&board, &task.id)?.is_some() =>
+            {
+                match head {
+                    Some(_) => Ok(OnGithub::No),
+                    None => moved(
+                        "An arena's Approve names the commit it is of. Refresh Review and approve from there.",
+                    ),
+                }
+            }
             (_, Some(_)) => moved(
                 "The pull request is no longer open. Refresh Review and read it again.",
             ),
@@ -3488,6 +3513,7 @@ fn squash_for_verdict(
     task: &Task,
     spec_slug: Option<&str>,
     runtime_id: &str,
+    reviewed: Option<&str>,
 ) -> Result<Option<VerdictMerge>> {
     let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
         if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
@@ -3524,6 +3550,12 @@ fn squash_for_verdict(
             "The Task's branch has no commit to merge.",
         )
     })?;
+    if reviewed.is_some_and(|commit| commit != source_tip) {
+        return Err(CommandError::new(
+            "verdict_checkout",
+            "The branch has moved since it was shown, so nothing was merged. Refresh Review and read it again.",
+        ));
+    }
     git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
         .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
     Ok(Some(VerdictMerge {

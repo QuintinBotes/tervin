@@ -171,8 +171,8 @@ pub(super) fn close(
 }
 
 /// Why a Task whose arena is undecided takes no ordinary launch.
-pub const ARENA_OPEN: &str = "This Task has an arena no verdict has closed. Move it to Review, \
-     pick a lane or reject it, then launch again.";
+pub const ARENA_OPEN: &str = "This Task has an arena no verdict has closed. Move it to In \
+     progress and then to Review, pick a lane or reject it, then launch again.";
 /// Why an arena nobody picked from takes no Approve and no Send back.
 pub const ARENA_UNPICKED: &str = "Pick a lane first.";
 /// Why a launched Task takes no arena.

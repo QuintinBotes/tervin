@@ -393,7 +393,7 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
 });
 
 const laneReview = (letter: string, over: Partial<api.ArenaReview["lanes"][number]> = {}): api.ArenaReview["lanes"][number] =>
-  ({ letter, tip: letter.repeat(40), files: 1, uncommitted: 0, tests: null, tests_command: null, ...over });
+  ({ letter, tip: letter.repeat(40), files: 1, outside: 0, uncommitted: 0, tests: null, tests_command: null, ...over });
 const arenaReview = (over: Partial<api.Arena> = {}, converged = false): api.ArenaReview => ({
   arena: arena({ lanes: [lane("a"), lane("b")], ...over }), converged,
   lanes: [laneReview("a", { uncommitted: 2 }), laneReview("b", { files: null, tests_command: "cargo test", tests: { passed: 4, failed: 1 } as api.TestSummary })],
@@ -421,10 +421,26 @@ it("an_unpicked_arena_takes_a_pick_before_an_approval_and_the_verdict_is_then_ab
   await waitFor(() => expect(api.arenaPick).toHaveBeenCalledExactlyOnceWith("task_a", "b"));
   // Made once: the presses go, and an approval is about the lane picked.
   await waitFor(() => expect(view.queryByRole("button", { name: /^Pick Lane/ })).toBeNull());
-  expect(press("Approve and merge").disabled).toBe(false);
+  await waitFor(() => expect(press("Approve and merge").disabled).toBe(false));
   expect(view.getByTestId("lane-b").textContent).toContain("Picked");
   expect(bar.textContent).toContain("The lanes converged");
   await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith("working_tree", undefined, "/repo/.worktrees/a-b"));
+  // Read again: the answer about a Task with no branch was not about this lane's.
+  expect(api.prStatus).toHaveBeenCalledTimes(2);
+  fireEvent.click(press("Approve and merge"));
+  await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledExactlyOnceWith("task_a", "approve", "A note", "b".repeat(40)));
+});
+
+it("a_picked_lane_whose_branch_could_not_be_read_is_not_approved", async () => {
+  const picked = task("task_a", { worktree: "/w", branch: "tervin/a-b" });
+  const review = arenaReview({ picked: "b" });
+  review.lanes[1]!.tip = null;
+  review.lanes[0]!.outside = 2;
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(picked, false, false, { arena: review })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  await waitFor(() => expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain("The picked lane's branch could not be read"));
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(view.getByTestId("lane-a").textContent).toContain("2 files outside this project's directory, which the diff here does not show and an approval merges");
 });
 
 it("a_lanes_committed_change_is_read_from_the_base_to_its_own_tip_on_a_press", async () => {

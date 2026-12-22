@@ -522,10 +522,10 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         {!arena && <AgentFacts preview={preview} draft={draft} current={current} />}
         {/* The coordinator's sentence and its warnings, under the runtime line (D:433's
             style): read here, chosen nowhere. */}
-        <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {!arena && <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <p>{preview.pattern.sentence}</p>
           {preview.pattern.warnings.map((warning) => <p key={warning}>{warning}</p>)}
-        </div>
+        </div>}
         {/* The Role's tools and how this runtime holds them, composed by the host (T021). */}
         {!arena && <p ref={toolsView} data-testid="launch-tools" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview.tools.line}</p>}
         {preview.purpose_note && <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview.purpose_note}</p>}

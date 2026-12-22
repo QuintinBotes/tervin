@@ -22,7 +22,8 @@ No command takes a path. A preview is taken once, and any change to the draft ne
 
 - `TaskCard.arena`: the arena with its lanes, open or closed.
 - `GateReview.arena`: an open arena with, per lane, its branch's commit, the files changed since the
-  base, how many are not committed, the last test run its Blocks hold, and whether every lane that
+  base, how many of those are outside the open project, how many are not committed, the last test run its Blocks hold, and whether every lane that
   ran committed the same content. A null is "could not be read".
+- `task_verdict` and `gate_answer` need `head`, the commit Review showed, for an arena's Approve.
 - `task_verdict`, `gate_answer`, `task_delete`, `task_archive`, `thread_stop` and `thread_resume` take
   what they took. `task_delete` is refused while this window holds a lane's agent.

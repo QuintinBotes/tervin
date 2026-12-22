@@ -7919,8 +7919,11 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         Some(task_id) => {
             let lane = state
                 .work
-                .resume_arena_lane(id)
-                .map_err(|e| CommandError::new("board_unwritable", e))?;
+                .arena(task_id)
+                .map_err(|e| CommandError::new("board_unreadable", e))?
+                .is_some_and(|arena| {
+                    arena.closed_at.is_none() && arena.lanes.iter().any(|l| &l.thread_id == id)
+                });
             let task = state
                 .work
                 .task(task_id)
@@ -7973,6 +7976,19 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
                     tools: r.tools.clone()?,
                 })
             });
+            // Last, so a refusal above leaves the row saying stopped. Asked again in the write: a
+            // verdict that closed the arena since has let the lane go.
+            if lane
+                && !state
+                    .work
+                    .resume_arena_lane(id)
+                    .map_err(|e| CommandError::new("board_unwritable", e))?
+            {
+                return Err(refuse(
+                    "resume_task_moved",
+                    "This Thread's arena was closed by a verdict, so it is not resumed.".into(),
+                ));
+            }
             Some((level, task.id, role))
         }
     };

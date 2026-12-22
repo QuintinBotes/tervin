@@ -142,7 +142,6 @@ pub fn preview_arena(
             model: lane.model.clone(),
             effort: lane.effort.clone(),
             role_id: draft.role_id.clone(),
-            isolation: Some(Isolation::Worktree),
             base_branch: draft.base_branch.clone(),
             ..LaunchDraft::default()
         })?;
@@ -191,17 +190,33 @@ pub fn preview_arena(
         || task.worktree.is_some()
         || task.port.is_some()
         || board.arena(&task.id)?.is_some();
-    let unmet = unmet
+    // Asked for no tier above, so this is what the project and the Task launch in. Naming the
+    // worktree for them would be the person's own act of lowering it, which nobody made.
+    let contained = lanes
+        .iter()
+        .any(|lane| lane.view.isolation != Isolation::Worktree)
+        .then(|| {
+            "This Task launches in a container by its own setting or the project's saved default, \
+             and an arena's lanes are worktrees only. Use Start agent run, or change that setting \
+             first."
+                .to_string()
+        });
+    let unmet = contained
+        .or(unmet)
         .or_else(|| launched_before.then(|| tervin_work::store::ARENA_LAUNCHED.into()))
         .or_else(|| {
+            // Each lane was read on its own, and the Role is what holds its agent to a permission
+            // level and a tool set, neither of which the prompt has to say.
             let odd = lanes.iter().find(|lane| {
-                lane.view.prompt != first.view.prompt || lane.view.base_sha != first.view.base_sha
+                lane.view.prompt != first.view.prompt
+                    || lane.view.base_sha != first.view.base_sha
+                    || lane.role != first.role
             })?;
             Some(named(
                 odd,
-                "its prompt or base differs from lane A's, so the two would not be compared on \
-                 the same work. A skill this Role names may resolve for one agent only, or the \
-                 Task changed while it was being read.",
+                "its prompt, Role or base differs from lane A's, so the two would not be compared \
+                 on the same work. A skill this Role names may resolve for one agent only, or the \
+                 Task or Role changed while it was being read. Preview again.",
             ))
         });
     let view = ArenaPreview {
@@ -400,7 +415,7 @@ pub async fn pick_lane(host: VerdictHost<'_>, id: &TaskId, letter: &str) -> Resu
     .await
 }
 
-fn open_arena(board: &Board, task: &TaskId) -> Result<Option<Arena>> {
+pub(super) fn open_arena(board: &Board, task: &TaskId) -> Result<Option<Arena>> {
     Ok(board
         .arena(task)
         .map_err(|e| CommandError::new("board_unreadable", e))?
@@ -589,10 +604,34 @@ pub struct LaneReview {
     pub tip: Option<String>,
     /// Files changed since the base, committed or not.
     pub files: Option<usize>,
+    /// Of those, files outside the open project's directory. Review draws none of them, and an
+    /// approval merges them.
+    pub outside: Option<usize>,
     /// Of those, files whose change is not committed, which an approval would not merge.
     pub uncommitted: Option<usize>,
     pub tests: Option<block_engine::model::TestSummary>,
     pub tests_command: Option<String>,
+}
+
+/// The branch and nothing else of its name: a tag spelled the same would answer first.
+fn branch_ref(lane: &ArenaLane) -> String {
+    format!("refs/heads/{}", lane.branch)
+}
+
+/// How many of a repository's `paths` are not under `project`, which can be one directory of it.
+pub fn outside(git: &git_service::GitService, project: &Path, paths: &[String]) -> usize {
+    let within = git
+        .repo_root(project)
+        .and_then(|repo| repo.canonicalize().ok())
+        .and_then(|repo| {
+            let project = project.canonicalize().ok()?;
+            Some(project.strip_prefix(repo).ok()?.to_owned())
+        })
+        .unwrap_or_default();
+    paths
+        .iter()
+        .filter(|path| !Path::new(path).starts_with(&within))
+        .count()
 }
 
 pub fn describe(
@@ -605,6 +644,11 @@ pub fn describe(
         let Some(arena) = open_arena(board, &row.task.id)? else {
             continue;
         };
+        // Read again after the arena: a pick made since the listing would otherwise draw the
+        // Task of before it beside the lane of after it, and offer an Approve about neither.
+        if let Some(task) = board.task(&row.task.id)? {
+            row.task = task;
+        }
         let root = Path::new(&row.task.project_root);
         let lanes = arena
             .lanes
@@ -612,13 +656,12 @@ pub fn describe(
             .map(|lane| {
                 let checkout = Path::new(&lane.worktree);
                 let block = newest_test_block(store, &lane.thread_id);
+                let changed = git.changed_paths(checkout, Some(&arena.base_sha)).ok();
                 LaneReview {
                     letter: lane.letter.clone(),
-                    tip: git.resolve_commit(root, &lane.branch).ok(),
-                    files: git
-                        .changed_paths(checkout, Some(&arena.base_sha))
-                        .ok()
-                        .map(|paths| paths.len()),
+                    tip: git.resolve_commit(root, &branch_ref(lane)).ok(),
+                    files: changed.as_ref().map(Vec::len),
+                    outside: changed.map(|paths| outside(git, root, &paths)),
                     uncommitted: git.status(checkout).ok().map(|status| status.files.len()),
                     tests_command: block.as_ref().map(|block| block.command.clone()),
                     tests: block.and_then(|block| block.tests),
@@ -629,7 +672,7 @@ pub fn describe(
             .lanes
             .iter()
             .filter(|lane| lane.outcome != LaneOutcome::Failed)
-            .map(|lane| git.resolve_tree(root, &lane.branch).ok())
+            .map(|lane| git.resolve_tree(root, &branch_ref(lane)).ok())
             .collect();
         let base = git.resolve_tree(root, &arena.base_sha).ok();
         let converged = ran.len() > 1
@@ -703,8 +746,15 @@ pub async fn arena_launch(
 #[tauri::command]
 pub async fn arena_pick(
     state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     task_id: String,
     lane: String,
 ) -> Result<Task> {
-    pick_lane(verdict_host(&state), &TaskId::from_external(task_id), &lane).await
+    let task = pick_lane(verdict_host(&state), &TaskId::from_external(task_id), &lane).await?;
+    // A lane's turns ended while the Task had no checkout to check, so the project's checks
+    // run on the one it has now.
+    if let Some(thread) = &task.thread_id {
+        crate::gates::thread_finished(state.inner(), &app, thread);
+    }
+    Ok(task)
 }

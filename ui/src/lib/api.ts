@@ -6551,6 +6551,8 @@ export interface ArenaReview {
     /** The commit its branch is at. */
     tip: string | null;
     files: number | null;
+    /** Of those, files outside the open project's directory, which no diff here draws. */
+    outside: number | null;
     uncommitted: number | null;
     tests: TestSummary | null;
     tests_command: string | null;

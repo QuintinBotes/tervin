@@ -528,7 +528,8 @@ limits what the agent's process can reach. It is not an approval, and nothing dr
 agents at once. You choose each lane's profile, model and effort; the Role and the base are the
 same for all. Each lane is a separate agent using its own quota, in a worktree of its own on
 `task/<key>-a`, `-b` and so on, and each is sent the same prompt, which the window shows once.
-Lanes are worktrees only: a container is an ordinary launch.
+Lanes are worktrees only, so a Task or a project set to
+launch in a container is refused one.
 
 The card shows a row per lane. When the agents are done, move the Task to Review. Review shows each
 lane's changed files, how many are not committed, the last test run seen in its Thread, and what it
@@ -537,9 +538,18 @@ that lane's work. Reject needs no pick.
 
 - **Any verdict stops the other lanes' agents** that this window holds.
 - **Approve removes the other lanes' worktrees and keeps their branches.** A worktree with
-  uncommitted work is kept, and the lane says so.
+  uncommitted work is kept, and the lane says so. Files git ignores go with a worktree, as they do
+  for any Task, so an agent's only copy of something should not be in one.
+- **Approve is of the commit Review showed.** If the lane has moved since, nothing is merged and
+  Review asks to be read again.
 - **Send back and Reject remove nothing.** Archiving the Task then takes the worktrees with
   nothing uncommitted.
+
+The project's checks run on the lane you pick, once you pick it. Until then no check has run on any
+lane, and no lane's agent is held to one.
+
+If Tervin quit while an arena was starting, its card may be back in To do. **Move to In progress**, in
+its menu, does that without another launch; then move it to Review.
 
 A Task takes one arena. After a Send back it is launched again as any other Task is.
 

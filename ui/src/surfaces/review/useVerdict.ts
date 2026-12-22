@@ -29,6 +29,7 @@ function laneFacts(lane: api.ArenaReview["lanes"][number]): string[] {
   const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
   return [
     lane.files === null ? "Its change could not be read" : `${files(lane.files)} changed since the base`,
+    ...(lane.outside ? [`${files(lane.outside)} outside this project's directory, which the diff here does not show and an approval merges`] : []),
     ...(lane.uncommitted ? [`${files(lane.uncommitted)} not committed, which an approval does not merge`] : []),
     lane.tests && lane.tests_command
       ? `Tests reported in the output of ${lane.tests_command}: ${lane.tests.passed} passed, ${lane.tests.failed} failed`
@@ -198,6 +199,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
   const arena = chosen?.arena ?? null;
   const unpicked = arena !== null && arena.arena.picked === null;
+  /** The commit of the picked lane that was read here, which an Approve is of. */
+  const reviewed = arena?.lanes.find((lane) => lane.letter === arena.arena.picked)?.tip ?? undefined;
+  /** GitHub merged it: the commit is the pull request's to name, and its branch may be gone. */
+  const merged = github.onGithub === "merged";
   async function pick(lane: LaneView) {
     if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current || loading) return;
     writing.current = true;
@@ -223,7 +228,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
       return { disabled: true, disabledReason: t("orbit.override.required") };
     }
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
-      ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
+      ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && arena && !reviewed && !merged
+        ? "The picked lane's branch could not be read" : verdict === "approve" && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
@@ -250,9 +256,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
       const approval: [head?: string, orbitOverride?: string, unknotOverride?: string] = [];
       if (verdict === "approve") {
         const orbitReason = orbit?.needsReason ? orbit.reason.trim() : undefined;
-        if (overUnknot) approval.push(github.head ?? undefined, orbitReason, note.trim());
-        else if (orbitReason !== undefined) approval.push(github.head, orbitReason);
-        else if (github.head) approval.push(github.head);
+        const head = github.head ?? (merged ? undefined : reviewed);
+        if (overUnknot) approval.push(head, orbitReason, note.trim());
+        else if (orbitReason !== undefined) approval.push(head, orbitReason);
+        else if (head) approval.push(head);
       }
       const result = chosen.gate
         ? await api.gateAnswer(chosen.gate.id, verdict, written, ...approval)
@@ -313,7 +320,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     "Pick the lane this verdict is about. Its work becomes the Task's and the pick is made once.",
     "Reject needs no pick: it stops every lane and keeps their worktrees until the Task is archived.",
   ] : chosen ? [
-    ...(arena ? ["Any verdict stops the other lanes. Approve then removes their worktrees where nothing is uncommitted, and keeps their branches."] : []),
+    ...(arena ? ["Any verdict stops the other lanes. Approve then removes their worktrees where nothing is uncommitted, and keeps their branches. Files git ignores go with a worktree."] : []),
     ...(github.fact ?? []),
     incompleteLaunch
       ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."

@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import {
+  COLUMNS,
   DRAWN_COLUMNS,
   drawnColumnFor,
   type Column,
@@ -690,7 +691,8 @@ export function useBoard(): BoardView {
       pushNotice(refusal);
       return;
     }
-    if (column.id === "in_progress") {
+    // An open arena is launched already, and where it was interrupted this is its way to Review.
+    if (column.id === "in_progress" && !(held?.arena && held.arena.closed_at === null)) {
       launchCard(id, "drag");
       return;
     }
@@ -792,6 +794,9 @@ export function useBoard(): BoardView {
             disabled: clarifying(entry),
             onSelect: () => { if (stillThisProject()) setLaunching({ id: task.id, source: "menu", purpose: "arena" }); },
           }]
+        : []),
+      ...(entry.arena && entry.arena.closed_at === null && drawnColumnFor(task.status)?.id === "backlog"
+        ? [{ label: "Move to In progress", onSelect: () => void dropCard(task.id, COLUMNS.find((column) => column.id === "in_progress")!) }]
         : []),
       // Off without a Spec, said at the foot: the host refuses it too (spec 018 US1).
       {

@@ -4543,7 +4543,7 @@ impl Store {
     /// unless one is already open.
     ///
     /// The Planner is the Thread a Task under a `supervised_multi_agent` Spec holds as its
-    /// `thread_id`; a plan from any other Thread opens nothing. The gate names that Spec and
+    /// `thread_id`, or a lane of its open arena; a plan from any other Thread opens nothing. The gate names that Spec and
     /// that Task. Read and written in one immediate transaction, so two windows seeing one
     /// plan open one gate between them.
     pub fn open_plan_gate(&self, planner: &ThreadId, at: Timestamp) -> Result<Option<GateRequest>> {
@@ -4552,7 +4552,11 @@ impl Store {
         let held: Option<(String, String)> = tx
             .query_row(
                 "SELECT tasks.id, specs.id FROM tasks JOIN specs ON specs.id = tasks.spec_id
-                  WHERE tasks.thread_id = ?1 AND specs.execution_mode = ?2",
+                  WHERE specs.execution_mode = ?2
+                    AND (tasks.thread_id = ?1 OR EXISTS (
+                        SELECT 1 FROM arena_lanes JOIN arenas ON arenas.id = arena_id
+                         WHERE arenas.task_id = tasks.id AND closed_at IS NULL
+                           AND arena_lanes.thread_id = ?1))",
                 params![planner.as_str(), wire(ExecutionMode::SupervisedMultiAgent)?],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

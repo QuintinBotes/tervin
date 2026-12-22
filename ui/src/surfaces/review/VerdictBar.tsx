@@ -238,7 +238,7 @@ function LaneDiff({ title, range }: { title: string; range: { base: string; cand
         {`${busy ? "Reading" : files ? "Hide" : "Show"} what ${title} committed`}
       </Button>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      {files?.length === 0 && <p className="text-muted-foreground">Nothing is committed on this lane.</p>}
+      {files?.length === 0 && <p className="text-muted-foreground">Nothing in this project's directory is committed on this lane.</p>}
       {files?.map((file) => (
         <div key={file.path} className="w-full border-t">
           <div className="py-1.5 font-mono [overflow-wrap:anywhere]">{file.path}</div>

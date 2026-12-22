@@ -45,7 +45,10 @@ export function laneViews(
   pending: readonly api.ApprovalRequest[],
 ): LaneView[] {
   return arena.lanes.map((lane) => {
-    const thread = threads[lane.thread_id];
+    const held = threads[lane.thread_id];
+    // A row read back from disk says what was stored when the window went, and an unknown state
+    // says nothing: neither is a lane seen to stop.
+    const thread = held && !held.interruptedByRestart && held.state !== "unknown" ? held : undefined;
     const ended = lane.outcome === "failed" || lane.outcome === "stopped" ? lane.outcome : null;
     return {
       letter: lane.letter,

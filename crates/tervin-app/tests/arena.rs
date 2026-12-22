@@ -49,6 +49,7 @@ struct Fixture {
     worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
     serial: tokio::sync::Mutex<()>,
     containers: tervin_app::containers::Reaper,
+    saved: tervin_app::isolation_defaults::Saved,
 }
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -125,6 +126,7 @@ impl Fixture {
             worktrees: RwLock::default(),
             serial: tokio::sync::Mutex::new(()),
             containers,
+            saved: Default::default(),
             dir,
         })
     }
@@ -170,6 +172,15 @@ impl Fixture {
         }
     }
     fn preview(&self, draft: &ArenaDraft) -> Result<PreparedArena, CommandError> {
+        self.preview_after(draft, || {})
+    }
+    /// The same, with `before` run ahead of each lane's own read.
+    fn preview_after(
+        &self,
+        draft: &ArenaDraft,
+        before: impl FnMut(),
+    ) -> Result<PreparedArena, CommandError> {
+        let before = std::cell::RefCell::new(before);
         let profiles: Vec<AgentProfile> = [("fixture", "/bin/sh"), ("absent", "/nowhere/agent")]
             .iter()
             .map(|(id, binary)| {
@@ -181,6 +192,7 @@ impl Fixture {
             .collect();
         let offered = HashMap::from([("fixture".into(), options())]);
         arena::preview_arena(&self.board, draft, |lane| {
+            (before.borrow_mut())();
             work::preview_launch(
                 &self.board,
                 &self.git,
@@ -189,7 +201,10 @@ impl Fixture {
                 &profiles,
                 &offered,
                 lane,
-                &Default::default(),
+                &work::LaunchIsolation {
+                    defaults: self.saved.clone(),
+                    ..Default::default()
+                },
             )
         })
     }
@@ -303,7 +318,12 @@ impl Fixture {
         verdict: Verdict,
         note: Option<&str>,
     ) -> Result<Task, CommandError> {
-        work::give_verdict(self.host(), &task.id, None, verdict, note).await
+        // As Review sends it: the commit of the picked lane it drew.
+        let head = match (verdict, self.row(task).worktree) {
+            (Verdict::Approve, Some(at)) => Some(git(Path::new(&at), &["rev-parse", "HEAD"])),
+            _ => None,
+        };
+        work::give_verdict_on(self.host(), &task.id, None, verdict, note, head.as_deref()).await
     }
     fn branches(&self) -> BTreeSet<String> {
         git(&self.root(), &["branch", "--format=%(refname:short)"])
@@ -827,4 +847,123 @@ async fn review_reads_each_lanes_change_and_says_when_they_all_made_the_same_one
         );
     }
     assert!(!read().converged);
+}
+
+/// The commit Review showed is the commit merged, whatever the agent did since.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approve_merges_only_the_commit_review_showed_of_the_picked_lane() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.in_review().await;
+    f.pick(&task, "b").await.unwrap();
+    let lane = f.arena(&task).lanes[1].clone();
+    // A tag of the branch's own name, on another commit, is not what Review reads.
+    git(&f.root(), &["tag", &lane.branch, "main"]);
+    let mut rows = work::list_review_gates(&f.board, &f.git, &f.root(), &HashSet::new()).unwrap();
+    arena::describe(&mut rows, &f.board, &f.git, &f.ledger).unwrap();
+    let shown = rows.remove(0).arena.unwrap().lanes[1].tip.clone().unwrap();
+    assert_eq!(
+        shown,
+        git(Path::new(&lane.worktree), &["rev-parse", "HEAD"])
+    );
+
+    commit(&lane.worktree, "written after the read\n");
+    for head in [Some(shown.as_str()), None] {
+        let refused = work::give_verdict_on(f.host(), &task.id, None, Verdict::Approve, None, head)
+            .await
+            .unwrap_err();
+        assert!(
+            refused.message.contains("Refresh Review"),
+            "{}",
+            refused.message
+        );
+    }
+    assert_eq!(git(&f.root(), &["rev-list", "--count", "main"]), "1");
+    assert!(f.arena(&task).closed_at.is_none());
+    f.decide(&task, Verdict::Approve, None).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_role_whose_permission_changed_between_two_lanes_previews_launches_neither() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task();
+    let now = tervin_core::now();
+    let mut role = tervin_work::Role {
+        id: tervin_core::RoleId::new(),
+        project_root: f.project(),
+        name: "Planner".into(),
+        colour: "#7C5CFF".into(),
+        glyph: None,
+        default_mode: tervin_work::ExecutionMode::SingleAgent,
+        instructions: String::new(),
+        handoff_rules: Vec::new(),
+        subagent_policy: String::new(),
+        tools: tervin_core::ToolKind::ALL.iter().copied().collect(),
+        permission: tervin_core::PermissionLevel::Plan,
+        skills: Vec::new(),
+        created_at: now,
+        updated_at: now,
+    };
+    f.board.save_role(&role).unwrap();
+    let mut draft = f.draft(&task, 2);
+    draft.role_id = Some(role.id.to_string());
+    let read = std::cell::Cell::new(0);
+    let prepared = f
+        .preview_after(&draft, || {
+            // Lowered for lane B's read and put back after it, so the row at launch matches A's.
+            read.set(read.get() + 1);
+            role.permission = if read.get() == 2 {
+                tervin_core::PermissionLevel::AsRules
+            } else {
+                tervin_core::PermissionLevel::Plan
+            };
+            f.board.save_role(&role).unwrap();
+        })
+        .unwrap();
+    let why = prepared.view.launch_unmet.clone().expect("a refusal");
+    assert!(why.starts_with("Lane B") && why.contains("Role"), "{why}");
+    assert!(f.launch(prepared, &[]).await.is_err());
+    assert!(f.board.arena(&task.id).unwrap().is_none());
+}
+
+/// Worktree lanes under a project that launches in containers would be a downgrade nobody chose.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_launches_in_a_container_is_refused_an_arena() {
+    let Some(mut f) = Fixture::new() else { return };
+    f.saved = tervin_app::isolation_defaults::Saved::Read {
+        defaults: tervin_app::isolation_defaults::ProjectIsolation {
+            default_tier: tervin_core::Isolation::Container,
+            image: None,
+            image_id: None,
+            image_source: None,
+            consented_digest: None,
+            extra_mounts: Vec::new(),
+        },
+    };
+    let prepared = f.preview(&f.draft(&f.task(), 2)).unwrap();
+    let why = prepared.view.launch_unmet.expect("a refusal");
+    assert!(why.contains("worktrees only"), "{why}");
+}
+
+/// The open project can be one directory of a repository, and a lane can commit beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_counts_what_a_lane_changed_outside_the_open_project() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.in_review().await;
+    let mut rows = work::list_review_gates(&f.board, &f.git, &f.root(), &HashSet::new()).unwrap();
+    arena::describe(&mut rows, &f.board, &f.git, &f.ledger).unwrap();
+    assert_eq!(rows[0].arena.as_ref().unwrap().lanes[0].outside, Some(0));
+
+    let inner = f.root().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    // A pick made after the listing was read is on the Task the answer carries.
+    f.pick(&task, "a").await.unwrap();
+    assert_eq!(rows[0].task.thread_id, None);
+    arena::describe(&mut rows, &f.board, &f.git, &f.ledger).unwrap();
+    assert_eq!(rows[0].task.thread_id, f.row(&task).thread_id);
+    assert!(rows[0].task.thread_id.is_some());
+
+    assert_eq!(
+        arena::outside(&f.git, &inner, &["inner/kept".into(), "source".into()]),
+        1
+    );
 }
