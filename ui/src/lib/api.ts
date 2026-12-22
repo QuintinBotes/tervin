@@ -903,9 +903,20 @@ export interface AgentsOverview {
    * (#434). Absent is "not known", never "none".
    */
   agent_programs?: string[];
+  /** Mirrors `commands::RoutingInUse`. Absent is "not known", never "no rules". */
+  routing?: RoutingInUse;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
+}
+
+/** The routing rules in force, and why the file on disk cannot be them, as one answer. */
+export interface RoutingInUse {
+  rules: number;
+  /** How many of {@link rules} the file switches off. */
+  off: number;
+  default_runtime: string | null;
+  problem: string | null;
 }
 
 /**

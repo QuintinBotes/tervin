@@ -2303,6 +2303,7 @@ export const STRINGS = {
   "settings.label.addAModelEndpoint": "Add a model endpoint",
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
   "settings.label.audibleBell": "Audible bell",
@@ -2654,6 +2655,11 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.routing.rules": "{n, plural, one {# rule} other {# rules}}",
+  "settings.routing.off": "{n} off",
+  "settings.routing.default": "default {runtime}",
+  "settings.routing.refused": "Still in use because the file as it is now was refused: {problem}",
+  "settings.routing.open": "Open in editor",
   "settings.projectInstructions.hint":
     "Instruction files this repository already carries, with whether the runtime you pick will obey each one.",
   "settings.terminalProfileForm.hint":

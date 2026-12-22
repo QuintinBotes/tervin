@@ -392,3 +392,35 @@ describe("the Warden row (spec 019)", () => {
     expect(warden.textContent?.toLowerCase()).not.toContain("connected");
   });
 });
+
+describe("the person's routing rules (spec 002)", () => {
+  it("the_rules_row_names_agents_toml_its_rule_count_and_default_or_its_parse_error", async () => {
+    const path = "~/.config/tervin/agents.toml";
+    const answer = (routing: api.RoutingInUse) =>
+      ({ profiles: [], default_profile: null, profiles_path: path, routing }) as unknown as api.AgentsOverview;
+    const inUse = { rules: 2, off: 1, default_runtime: "claude-code", problem: null };
+    let reloaded: (p: unknown) => void = () => {};
+    vi.spyOn(api, "on").mockImplementation((event, handler) => {
+      if (event === "config://reloaded") reloaded = handler as (p: unknown) => void;
+      return Promise.resolve(() => {});
+    });
+    const read = vi.spyOn(api, "agentsOverview").mockResolvedValue(answer(inUse));
+    const openPath = vi.spyOn(api, "openPath").mockResolvedValue({ kind: "opened", path });
+    const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-agents"));
+    const row = await view.findByTestId("settings-routing-rules");
+    expect(row.textContent).toContain(`${path}: 2 rules, 1 off, default claude-code`);
+    expect(row.textContent).not.toContain("refused");
+
+    // The watcher refused a save: nothing moved in the store, and the count is still what
+    // routes, so the refusal has to arrive beside it from the same read (N5).
+    read.mockResolvedValue(answer({ ...inUse, problem: "agents.toml could not be parsed: line 9" }));
+    await act(async () => reloaded({ file: "profiles", path, applied: false, notice: "refused" }));
+    expect(row.textContent).toContain("2 rules, 1 off");
+    expect(row.textContent).toContain("Still in use because the file as it is now was refused");
+    expect(row.textContent).toContain("could not be parsed: line 9");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Open in editor" }));
+    expect(openPath).toHaveBeenCalledWith(path, true);
+  });
+});

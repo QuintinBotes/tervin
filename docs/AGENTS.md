@@ -39,7 +39,9 @@ default is `default_profile`'s runtime. The profile is then yours: `default_prof
 that runtime, else the first profile in the file that does. A rule naming a runtime no profile
 runs, a profile id included, is skipped and the answer says so. An unknown key, two rules with
 one id, or an id, category or agent that is not a plain word makes the file a reported error,
-as any typo in `agents.toml` is, rather than a rule that quietly never fires. Keywords are
+as any typo in `agents.toml` is, rather than a rule that quietly never fires. Settings, Agent tools
+says how many rules are loaded, how many of them are off and the default, and, while the file on
+disk is refused, why, beside the count that is still in use. Keywords are
 matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
 word.
 

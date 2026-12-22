@@ -74,6 +74,64 @@ function BreakerRow() {
   );
 }
 
+/**
+ * The person's routing rules (spec 002 T025): what is loaded and what is wrong with the file,
+ * drawn from one answer. Read here and not from the store, because a refused save changes
+ * nothing the store holds and is exactly when the count alone would mislead.
+ */
+function RoutingRules() {
+  const agents = useWorkspace((s) => s.agents);
+  const pushNotice = useWorkspace((s) => s.pushNotice);
+  const [read, setRead] = useState<api.AgentsOverview | null>(null);
+  /** Counts the reads, so an older answer arriving late never replaces a newer one. */
+  const reads = useRef(0);
+  useEffect(() => {
+    const again = () => {
+      const mine = ++reads.current;
+      // A failed read draws no row rather than the last one, which may no longer be true.
+      const take = (got: api.AgentsOverview | null) => mine === reads.current && setRead(got);
+      api.agentsOverview().then(take, () => take(null));
+    };
+    again();
+    const off = api.on<api.ConfigReloaded>("config://reloaded", (p) => {
+      if (p.file === "profiles") again();
+    });
+    return () => {
+      reads.current++;
+      void off.then((stop) => stop());
+    };
+  }, [agents]);
+  const routing = read?.routing;
+  if (!read || !routing) return null;
+  const facts = [
+    t("settings.routing.rules", { n: routing.rules }),
+    ...(routing.off > 0 ? [t("settings.routing.off", { n: routing.off })] : []),
+    ...(routing.default_runtime
+      ? [t("settings.routing.default", { runtime: routing.default_runtime })]
+      : []),
+  ].join(", ");
+  // The file this row names, so the press is the answer the host would otherwise ask for.
+  const open = () =>
+    void api.openPath(read.profiles_path, true).catch((e) => pushNotice(describeError(e)));
+  return (
+    <div data-testid="settings-routing-rules">
+      <SettingRow
+        label={t("settings.label.routingRules")}
+        why={`${read.profiles_path}: ${facts}`}
+      >
+        <Button variant="outline" size="sm" onClick={open}>
+          {t("settings.routing.open")}
+        </Button>
+      </SettingRow>
+      {routing.problem && (
+        <p className="m-0 pb-3 text-xs text-pretty text-destructive select-text">
+          {t("settings.routing.refused", { problem: routing.problem })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AgentsSection() {
   const s = useWorkspace();
   const agents = s.agents;
@@ -208,6 +266,8 @@ export function AgentsSection() {
           session as it starts.
         </div>
       </Group>
+
+      <RoutingRules />
 
       {(discovery?.import_candidates.length ?? 0) > 0 && (
         <Group
