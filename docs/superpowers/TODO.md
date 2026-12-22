@@ -917,3 +917,10 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       and `--version` were read, to check the argv form), and anything in the window. open.
 - [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
       shadowed profile row that never takes effect. done, 2026-11-19.
+
+## Specs 010 and 048: what is not built, and what nobody has seen (2026-12-22)
+
+- [ ] 010: the Graph surface and its preview under a screen reader. Nobody has listened. open.
+- [ ] 010: frame time on a real fleet. `tests/e2e/fleet-scale.e2e.ts` draws a synthetic one, fifty finished
+      Threads and their tool calls, and has not been run (T050 needs an idle machine). open.
+- [ ] 010: a graph with handoff edges at scale. The synthetic fleet has none. open.

@@ -191,6 +191,12 @@ Whether the four landmarks are the right four, whether the surface headings are 
 sensible levels for a rotor, and whether the count and waiting sentences are the ones somebody
 listening would want. These are judgements about an experience and they are unmade.
 
+**Nobody has listened to the Graph surface or to its preview beside a terminal.** The markup is
+read by tests: each node on the surface is a button with a name and `aria-pressed`, the playhead
+is a slider whose value is the readout, and the preview is one image with a sentence for a name.
+Whether a fleet can be followed that way, and how long tabbing past two hundred nodes takes, is
+not known.
+
 ---
 
 ## 3. Live regions: what interrupts, and what deliberately does not
