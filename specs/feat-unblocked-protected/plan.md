@@ -14,9 +14,10 @@ seal or the shell hooks.
   printed something else or was not of the diff its sheet showed keeps nothing.
 - `standing` runs after the approval is found to stand and before the rebase. A finding review-voice
   itself calls `blocking`, on the approved commit and not dropped, stops the step with nothing written.
-- A step's own rebase gives the branch another commit, and the row then names that one. `replayed`
-  keeps which approved commit it was made of. A conflict a person settled is new work, and no earlier
-  review is said to cover it.
+- A step's own rebase gives the branch another commit, and the row then names that one.
+  `approved_line` keeps every commit one approval is of, written before git is, so a step that ends
+  half way loses none. It is scoped by the approval's time. `land` asks `standing` again, since a
+  review can end while the checks run.
 - `merge_queue_list` answers `voice`, and `lane` for an arena's picked lane (031 T046).
 
 ## A reviewer that is an MCP tool (043 T017)
@@ -26,14 +27,15 @@ seal or the shell hooks.
 - It runs in 026's lane: a Claude Code Thread in the Task's checkout without its edit, shell and
   subagent tools, from a sheet that shows the whole message, on the person's press. Tervin calls no
   MCP server.
-- What the agent wrote is kept under the reviewer's name only where Tervin saw a call of that tool
-  complete without an error. Otherwise its last message is shown as the agent's and nothing is kept.
+- What the agent wrote is kept only where Tervin saw a call of that tool complete without an error, and
+  then as `<name>, told by Claude`: Tervin reads the event and not the tool's answer. Otherwise its last message is shown as the agent's and nothing is kept.
 
 ## review-voice's queue in the Launchpad (020 T026)
 
 - `review_voice_queue` runs `queue --json` in the project, on a press. It reads GitHub, with the
   credential `gh auth token` gives review-voice. Tervin passes no token. It starts no review.
-- It is the one verb of `review_voice.rs` with a `PATH`, and has its own row in SECURITY.md.
+- It is refused where the project is not the top of its repository, whose configuration would be read.
+- It is the one verb of `review_voice.rs` with a `PATH`, of absolute directories only, and has its own row in SECURITY.md.
 - Anything but exit 0 with the whole shape is a problem in words, never an empty list.
 
 ## A sidecar's finding (041 T019)
