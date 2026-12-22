@@ -72,8 +72,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
   - Done 2026-12-17 (`feat-001-008`) through the person's `gh`, as T040 decided: `speckit_issues` reads the repository's issues and labels and composes the rest, `speckit_issues_create` sends what the sheet showed (refused, sending nothing, where the host would now send anything else), one `gh issue create` per issue, each through Rules and recorded as the person's Run. The number is on the board's `task_issues` table (schema step 11), not a column on `tasks`. Tests in `crates/tervin-app/tests/speckit_issues.rs` against a recording `gh`, and `the_issue_sheet_names_the_destination_and_every_body_and_sends_what_it_showed` in `specs.files.dom.test.tsx`. A label the repository lacks is left off and named in the sheet rather than created.
 - [x] T016 [US3] [was BLOCKED: spec 015 T014] `an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move`, from 015's poll.
   - Done 2026-12-17 (`feat-001-008`), from the sheet's read rather than a poll (nothing runs on a timer): the test of that name in `speckit_issues.rs` and in `board.dom.test.tsx`. The card draws "#9 closed on GitHub" and nothing moves it.
-- [ ] T017 [US3] [BLOCKED: spec 013 T033] Launchpad's "Make a Task" files through US6's `task_file` with the issue number recorded; nothing is sent on that path.
-  - BLOCKED as written. Also needs T031, DEFERRED.
+- [x] T017 **Already built, by spec 013 T033 (`b33ac284`, 2026-12-22):** `launchpad_take` in `crates/tervin-app/src/issues.rs` files the issue as a Task with its number; `an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent` in `crates/tervin-app/tests/speckit_issues.rs`, `an_issue_can_be_made_a_task_and_one_a_task_holds_or_a_pull_request_cannot` in `ui/src/surfaces/review/launchpad.dom.test.tsx`. [US3] [BLOCKED: spec 013 T033] Launchpad's "Make a Task" files through US6's `task_file` with the issue number recorded; nothing is sent on that path.
 
 ---
 
@@ -91,10 +90,10 @@ caller is a `[UI: after 048 phase N]` task commits with it.
   - Done 2026-12-10 (`feat-factory`).
 - [x] T023 [US4] [UI: after 048 phase 6] Failing test `the_gate_list_is_ordered_and_each_row_says_whether_its_tool_was_found` in `ui/src/surfaces/settings/settings.dom.test.tsx`; the per-project gate list in Settings, Advanced.
   - Done 2026-12-10 (`feat-factory`): Settings, Advanced, Checks.
-- [ ] T024 [US4] [BLOCKED: spec 002] The route sentence before the launch. 002 is unbuilt.
+- [x] T024 **Already built, by spec 002 T009 and T010:** the launch modal draws the host's sentence under the runtime line, `the_route_sentence_is_drawn_beneath_the_runtime_line_as_the_host_wrote_it` in `ui/src/components/launchmodal.dom.test.tsx`. [US4] [BLOCKED: spec 002] The route sentence before the launch. 002 is unbuilt.
 - [x] T025 [US4] [was BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
   - Done by spec 008, found 2026-12-17: a Task's launch runs in a container where the preview's Plan says so and its probe allows it (`67d6e5dd`, 008 T019, T020, T032), recorded on the Task (`a_container_launch_is_recorded_on_the_task_as_a_container_launch` in `crates/tervin-work/src/store.rs`; `a_container_launch_is_refused_with_the_probes_sentence_when_the_probe_says_no` and `a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch` in `tests/task_launch.rs`). Nothing in this spec adds to it; a Claude profile is still not offered a container (008 T027).
-- [ ] T026 [US4] [BLOCKED: spec 013 T015] Approve hands the branch to 013's merge queue, and the PR is 013 US5's.
+- [x] T026 **Already built, by spec 013 T015 and US5:** `merge_queue::admit` in `crates/tervin-app/src/work/merge_queue.rs` takes the Approve; `approvals_behind_a_queued_one_wait_their_turn_and_merge_in_the_order_given` in `crates/tervin-app/tests/merge_queue.rs`. The pull request is 043's `pr_create`. An Orbit run's candidate does not queue (018 T029). [US4] [BLOCKED: spec 013 T015] Approve hands the branch to 013's merge queue, and the PR is 013 US5's.
 - [ ] T027 [US4] [BLOCKED: specs 018, 019, 020, 021, 022] Each tool's own gate kind (Orbit, Warden, review-voice, Unknot, circuit breaker) with its own result shape; until each lands, a tool is a `tool` gate whose exit and first line are all Tervin reads, and its row says "reported".
 
 ---
@@ -129,8 +128,8 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 10: Blocked on other specs
 
-- [ ] T035 [BLOCKED: spec 032] The open question row's answer lands in 032's decision record. Until then a resolution is the `## Clarifications` bullet a person writes.
-- [ ] T036 [BLOCKED: spec 019 and 023 US1] Traceability's test hop (`R -> C -> Task -> test`) and its tags "Met", "Open", "Observed passing".
+- [x] T035 **Already built, by spec 032 US1 and US2:** `question_resolve` records the answer as a decision and `clarifications_write` writes the bullet on Save; `one_resolve_writes_one_decision_and_leaves_the_spec_file_byte_identical` and `resolving_a_marker_records_it_and_leaves_spec_md_untouched` in `crates/tervin-app/tests/decisions.rs`. [BLOCKED: spec 032] The open question row's answer lands in 032's decision record. Until then a resolution is the `## Clarifications` bullet a person writes.
+- [x] T036 **Already built, by spec 023 US1, less Warden's word:** `tervin_work::traceability::rows` draws the test hop with `Met` and `Open` from what a person recorded; `the_traceability_panel_draws_one_mono_row_per_requirement_in_file_order_with_its_tag_and_sub` in `ui/src/surfaces/specs/specs.files.dom.test.tsx`. "Observed passing" has its place in the row and no source: nothing fills `TestAnswer`, because the `warden` CLI has no `coverage` command (019 T006, 023 T013). [BLOCKED: spec 019 and 023 US1] Traceability's test hop (`R -> C -> Task -> test`) and its tags "Met", "Open", "Observed passing".
 - [x] T037 [was BLOCKED: spec 005 T018] The Role select in the New task sheet draws 005's `RoleTile`; until then the Role's name.
   - Done 2026-12-17 (`feat-001-008`): each Role row in the New task sheet's Role select draws its `RoleTile` before its name, and a Role with no glyph draws its name alone (`the_role_select_draws_each_roles_tile_beside_its_name` in `newtask.dom.test.tsx`).
 - [x] T038 [was BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.

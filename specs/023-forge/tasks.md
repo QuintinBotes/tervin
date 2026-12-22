@@ -108,7 +108,7 @@ US2 comes before US1 because the rows are built from what this grammar reads.
   - Done 2026-12-17: both scans in `tests/traceability.rs`.
 - [x] T027 [P] `docs/ARCHITECTURE.md` names `traceability.rs`, the two shared types and the schema step, in the commits of T003, T009 and T018.
   - Done 2026-12-17: in the commits of T003, T009 and T018.
-- [ ] T028 [BLOCKED: spec 012] FR-002: SCF's red-team step, a reviewer on a different provider, is a launch option off by default whose consent sheet names the destination. Spec 012 owns it and has no task for it; nothing here builds it.
+- [ ] T028 **Still open; the block on spec 012 is stale (checked 2026-12-22).** 012 is built and has no such option. The nearest thing is 026's partner review, which a person starts from Review and whose sheet names the partner the code goes to (`crates/tervin-app/src/partner.rs`). What is missing is the option on a launch: `LaunchDraft` (`crates/tervin-app/src/work.rs`) has no field for a second reviewer, and nothing starts a partner run when a Thread ends. [BLOCKED: spec 012] FR-002: SCF's red-team step, a reviewer on a different provider, is a launch option off by default whose consent sheet names the destination. Spec 012 owns it and has no task for it; nothing here builds it.
 - [x] T029 [P] FR-011 guard in `crates/tervin-app/tests/traceability.rs`: `nothing_this_spec_adds_names_forge_cli_scf_cli_or_a_token_variable` scans `spec_file.rs`, `traceability.rs` and the statement functions for `forge-cli`, `scf-cli`, `FORGE_`, `SCF_` and `Command::new`. `crates/tervin-app/tests/nothing_leaves_this_machine.rs` gains no row.
   - Done 2026-12-17: `nothing_this_spec_adds_names_forge_cli_scf_cli_or_a_token_variable`; `nothing_leaves_this_machine.rs` is unchanged.
 
