@@ -7369,6 +7369,7 @@ pub(crate) async fn launch_thread(
         thread,
         started.placement,
         started.launched,
+        started.task_hold,
         announce,
         false,
     )
@@ -7387,6 +7388,8 @@ pub struct StartedThread {
     pub role: Option<tervin_core::ThreadRole>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
+    /// The Task's of the session it continues, for the registration to keep.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// [`launch_thread`] up to registration: placement, the launch assembled from the profile and
@@ -7540,7 +7543,8 @@ pub async fn start_thread_agent(
         thread_id,
         placement,
         launch,
-        role: continued.and_then(|c| c.thread.role),
+        role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        task_hold: continued.and_then(|c| c.task_hold),
         launched,
         attachment_notices,
     })
@@ -7551,6 +7555,7 @@ struct StoredSession {
     thread: tervin_core::thread::Thread,
     permission_mode: Option<String>,
     hold: Option<StoredHold>,
+    task_hold: Option<crate::work::TaskHold>,
 }
 
 /// What a session named by `resume_id` was launched with, or `None` for one Tervin did not
@@ -7653,7 +7658,12 @@ fn stored_session(
         ));
     }
     let hold = stored_hold(work, &thread, &launch)?;
+    let task_hold = hold
+        .as_ref()
+        .map(|hold| crate::work::hold_task(work, &hold.task))
+        .transpose()?;
     Ok(Some(StoredSession {
+        task_hold,
         permission_mode: launch.permission_mode,
         thread,
         hold,
@@ -7885,6 +7895,7 @@ pub(crate) async fn register_launched_thread(
     mut thread: tervin_core::thread::Thread,
     placement: ThreadPlacement,
     launched: agent_runtime::runtime::LaunchedSession,
+    task_hold: Option<crate::work::TaskHold>,
     announce: bool,
     resumed: bool,
 ) -> Result<ThreadStartResponse> {
@@ -7932,6 +7943,7 @@ pub(crate) async fn register_launched_thread(
             runtime_id: profile.runtime_id.clone(),
             identity: identity.clone(),
             placement: placement.clone(),
+            task_hold,
         },
     );
     state.starting.write().remove(&thread_id);
@@ -8197,6 +8209,8 @@ pub struct ResumedThread {
     pub launched: agent_runtime::runtime::LaunchedSession,
     /// What the resume could not check, for the person: see [`resumed_as_launched`].
     pub notice: Option<String>,
+    /// Its Task's, where it has one, for the registration to keep.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// Resume a Thread Tervin launched before it restarted, on the person's press.
@@ -8222,6 +8236,7 @@ pub async fn thread_resume(
         resumed.thread,
         resumed.placement,
         resumed.launched,
+        resumed.task_hold,
         true,
         true,
     )
@@ -8259,6 +8274,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         config,
         resume_id,
         hold,
+        task_hold,
     } = prepared;
     let held = hold.is_some();
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
@@ -8306,6 +8322,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         placement,
         launched,
         notice,
+        task_hold,
     })
 }
 
@@ -8419,6 +8436,7 @@ struct PreparedResume {
     config: LaunchConfig,
     resume_id: String,
     hold: Option<StoredHold>,
+    task_hold: Option<crate::work::TaskHold>,
 }
 
 /// Every check a resume makes before anything starts, each refusal a sentence a person can
@@ -8539,6 +8557,12 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
 
     let placement = resume_placement(&state.git, &thread, &launch)?;
 
+    // Before the Task is read, so another Tervin neither runs it nor deletes it in between.
+    let task_hold = launch
+        .task_id
+        .as_ref()
+        .map(|task| crate::work::hold_task(&state.work, task))
+        .transpose()?;
     // A Task's Thread only while its Task still names it (055 review I6): a Send back or an
     // archive that let it go is not undone by a resume.
     let mut lane = false;
@@ -8615,6 +8639,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         config,
         resume_id,
         hold,
+        task_hold,
     })
 }
 
