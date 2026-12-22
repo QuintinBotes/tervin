@@ -42,6 +42,12 @@ reply carries the Spec read again, or `null` and why when that read fails. A fai
 commit is never reported as a failed Resolve. `spec_resolve_question`, `resolve_spec_question` and
 `specResolveQuestion` are removed in the same commit.
 
+*(2026-12-22, US2)* `question_resolve` also answers `speckit-marker`, and then takes
+`expectedProject: string`, the project the list was drawn for: two checkouts can hold the same
+`spec.md` byte for byte, so the reference and the digest do not say whose question it is. Another
+project is refused with `project_moved`, and nothing is recorded. The answer is held on the board and
+the question stays open until `clarifications_write` has put it in the file.
+
 ## question_list (US3)
 
 ```ts
@@ -55,13 +61,17 @@ Every source's rows for the Spec or Task, open and decided, in 001's Open questi
 ## clarifications_write (US2)
 
 ```ts
-clarificationsWrite(req: { specId: string; fileSha256: string }) => Promise<SpecDetail>
+clarificationsWrite(expectedProject: string, specId: string, shownSha256: string) => Promise<number>
 ```
 
-Writes every unsaved `speckit-marker` decision of that feature into its `spec.md` per
-[speckit-clarifications.md](speckit-clarifications.md), then sets `written_to_file_at`. Refuses
-`file_changed` "spec.md changed since it was shown" when the file's `spec_hash` is not
-`fileSha256`; refuses when nothing is unsaved. Never writes any other file.
+*(Built 2026-12-22; specs/feat-decisions-032c/plan.md.)* Writes every unsaved `speckit-marker`
+decision of that feature into its `spec.md` per
+[speckit-clarifications.md](speckit-clarifications.md), then sets `written_to_file_at`, and answers
+how many. Never writes any other file. Refusals, each writing nothing and leaving the answers open:
+`project_moved`, `no_such_spec`, `spec_unreadable`, `file_changed` (the file's `spec_hash` is not
+`shownSha256`), `spec_too_large` (the file would pass the size Tervin reads), `changed_on_disk` (it changed during the save), `nothing_to_save`,
+`clarification_unreadable`, `write_failed`. Two Saves run one after the other, under the board's
+one Spec operation lock.
 
 ## Changed shapes
 

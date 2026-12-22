@@ -114,7 +114,8 @@
 //! bounds the Spec reads use, under the Spec operation lock, to refuse an id it does not write.
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
-//! that file's lines for the Tasks that are done.
+//! that file's lines for the Tasks that are done, and [`clarifications_write`] adds the answers a
+//! person gave to that feature's questions to its `spec.md`; [`question_resolve`] writes neither.
 //! [`speckit_issues`] and [`speckit_issues_create`] read that file the same way and take no
 //! other path; what they reach is GitHub, through the person's own `gh` in the open project,
 //! under `crate::issues`' rules: each create passes Rules as the person's command.
@@ -387,12 +388,12 @@ const MAX_SLUG: usize = 100;
 /// replacement inode would let two hosts each believe they held the same lock.
 /// SQLite writes still commit separately so a crash cannot undo invalidation after
 /// a file replacement. External editors do not participate in this host protocol.
-struct SpecOperation {
+pub(crate) struct SpecOperation {
     _file: Option<std::fs::File>,
     _memory: Option<parking_lot::MutexGuard<'static, ()>>,
 }
 
-fn spec_operation(board: &Board) -> Result<SpecOperation> {
+pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     let Some(path) = board.path() else {
         // In-memory boards cannot be shared across processes. This conservative
         // gate also avoids retaining one registry entry for every temporary board.
@@ -571,7 +572,8 @@ impl From<&Decision> for DecisionView {
 }
 
 /// Whether a question still waits on an answer. The one rule the Specs row, the Board card
-/// and the blocking finding all count by (spec 032 FR-004).
+/// and the blocking finding all count by (spec 032 FR-004). A spec-kit question's `resolution`
+/// is its file's alone, so an answer given here and not saved yet leaves it open.
 pub fn is_open(question: &SpecQuestionView) -> bool {
     question.resolution.is_none()
 }
@@ -680,9 +682,10 @@ pub struct TaskCard {
     /// The GitHub issue it was filed as, as GitHub was last read.
     pub issue: Option<tervin_work::TaskIssue>,
     /// How many of its Spec's questions are open, by [`is_open`]; 0 with no Spec, and where
-    /// the Spec's file could not be read, which its Spec row says.
+    /// the Spec's file could not be read, which its Spec row says. An imported Task's Spec is
+    /// the spec-kit feature it came from.
     pub open_questions: usize,
-    /// Its Spec's file name, for the card's "N open questions on <slug>".
+    /// Its Spec's file name, or its feature's directory, for the card's "N open questions on <slug>".
     pub spec_slug: Option<String>,
 }
 
@@ -1822,7 +1825,9 @@ pub async fn merge_pull_request(
     blocking(move || {
         let task = task_row(&board, &project, &of)?;
         let root = Path::new(&task.project_root);
-        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_deref())? {
+        let approved = orbit::approve_note(&board, &of)?;
+        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_ref(), approved.as_deref())?
+        {
             orbit::note_override(&dir, root, &of, &line)?;
         }
         Ok(())
@@ -1915,6 +1920,25 @@ pub async fn speckit_save_ticks(
         let feature = crate::speckit::feature_of(&spec_id)
             .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))?;
         crate::speckit::save_ticks(&board, &root, &expected_project, &feature)
+    })
+    .await
+}
+
+/// Write the answers a person gave to a spec-kit feature's questions into its `spec.md`, and say
+/// how many (spec 032 US2). `shown_sha256` is the digest of the file they were looking at, and
+/// `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn clarifications_write(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+    shown_sha256: String,
+) -> Result<usize> {
+    let feature = speckit_feature(&spec_id)?;
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        crate::speckit::save_answers(&board, &root, &expected_project, &feature, &shown_sha256)
     })
     .await
 }
@@ -2382,14 +2406,19 @@ fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> b
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn task_verdict(
     state: State<'_, Arc<AppState>>,
     task_id: String,
     verdict: Verdict,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
     decide_verdict(
         verdict_host(&state),
@@ -2398,21 +2427,27 @@ pub async fn task_verdict(
         verdict,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
     .await
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn gate_answer(
     state: State<'_, Arc<AppState>>,
     id: String,
     outcome: GateAnswer,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
     decide_gate(
         verdict_host(&state),
@@ -2420,8 +2455,9 @@ pub async fn gate_answer(
         outcome,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
     .await
 }
@@ -2932,17 +2968,22 @@ pub async fn answer_review_gate_on(
     head: Option<&str>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
-    decide_gate(host, id, outcome, note, head, None, over_unknot).await
+    decide_gate(host, id, outcome, note, head, None, over_unknot, None).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 async fn decide_gate(
     host: VerdictHost<'_>,
     id: &str,
     outcome: GateAnswer,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
@@ -2965,6 +3006,7 @@ async fn decide_gate(
         head,
         orbit_override,
         over_unknot,
+        orbit_cut,
     )
     .await
 }
@@ -2998,7 +3040,7 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
-    decide_verdict(host, id, gate_id, verdict, note, head, None, None).await
+    decide_verdict(host, id, gate_id, verdict, note, head, None, None, None).await
 }
 
 /// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
@@ -3097,17 +3139,19 @@ pub async fn decide_verdict(
     verdict: Verdict,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
     let project = project_key(&host.root);
     let task_id = id.clone();
     let requested_gate = gate_id.map(str::to_owned);
-    let reason = orbit_override.map(str::to_owned);
+    let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
-    let (task, override_line) = blocking(move || {
+    let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
+    let (task, override_line, cut) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -3125,15 +3169,27 @@ pub async fn decide_verdict(
         }
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
-        let line = if verdict == Verdict::Approve {
-            let root = Path::new(&task.project_root);
-            let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
-            orbit::candidate(&orbit_dir, root, &task_id, task.worktree.is_some())?;
-            line
-        } else {
-            None
-        };
-        Ok((task, line))
+        if verdict != Verdict::Approve {
+            return Ok((task, None, None));
+        }
+        let root = Path::new(&task.project_root);
+        let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
+        // The whole of it, so a branch checked out or created since Review drew this is a
+        // refusal, and so is an Approve meant for a pull request of the Task's own branch.
+        if cut != shown {
+            return Err(CommandError::new(
+                "orbit_candidate_moved",
+                "What this Approve would merge is not what Review showed. Refresh Review and read it again.",
+            ));
+        }
+        if let Some(cut) = &cut {
+            orbit::verified_this(&checkout, &orbit_dir, root, &task_id, cut)?;
+        }
+        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
+        if let Some(line) = &line {
+            orbit::note_override(&orbit_dir, root, &task_id, line)?;
+        }
+        Ok((task, line, cut))
     })
     .await?;
     let mut note = note
@@ -3163,7 +3219,8 @@ pub async fn decide_verdict(
     } else {
         note
     };
-    let merged_on_github = if verdict == Verdict::Approve {
+    // A pull request of the Task's own branch is about other work than Orbit's candidate.
+    let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
         match approve_commit(&host, &task, head, note.as_deref()).await? {
             OnGithub::Open => return Ok(task),
             OnGithub::Merged => true,
@@ -3199,17 +3256,20 @@ pub async fn decide_verdict(
     let submitted_note = note.clone();
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
-    let runtime_id = live
-        .as_ref()
-        .map(|(_, runtime)| runtime.clone())
-        .unwrap_or_else(|| "unknown-agent".into());
+    let runtime_id = match &cut {
+        Some(_) => "orbit".into(),
+        None => live
+            .as_ref()
+            .map(|(_, runtime)| runtime.clone())
+            .unwrap_or_else(|| "unknown-agent".into()),
+    };
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
-                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
+                merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id)
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
@@ -3439,7 +3499,8 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
 
 struct VerdictMerge {
     repo: PathBuf,
-    path: PathBuf,
+    /// Absent where the branch was cut for this merge and has no checkout.
+    path: Option<PathBuf>,
     branch: String,
     source_tip: String,
 }
@@ -3448,30 +3509,27 @@ fn squash_for_verdict(
     git: &git_service::GitService,
     root: &Path,
     task: &Task,
+    cut: Option<&orbit::Cut>,
     spec_slug: Option<&str>,
     runtime_id: &str,
 ) -> Result<Option<VerdictMerge>> {
-    let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
+    let own = (task.worktree.as_ref(), task.branch.as_ref());
+    if cut.is_none() && (own.0.is_none() || own.1.is_none()) {
         if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
             return Ok(None);
         }
         return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
-    };
+    }
     let repo = git.repo_root(root).ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's project is no longer a Git repository.",
         )
     })?;
-    let path = Path::new(path)
-        .canonicalize()
-        .map_err(|e| CommandError::new("verdict_checkout", e))?;
-    let checkout = git.worktrees(&repo).map_err(|e| CommandError::new("git", e))?.into_iter()
-        .find(|w| Path::new(&w.path) == path && w.branch.as_ref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
-        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
-    if path == repo {
-        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
-    }
+    let source = match (cut, own) {
+        (None, (Some(path), Some(branch))) => Some(task_checkout(git, &repo, path, branch)?),
+        _ => None,
+    };
     let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
     if status.detached
         || status.branch.is_none()
@@ -3480,20 +3538,81 @@ fn squash_for_verdict(
     {
         return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
     }
-    let source_tip = checkout.head_sha.ok_or_else(|| {
+    // Stopping a Thread and asking Unknot take time, and a checkout can be switched in it.
+    if cut.is_some_and(|c| {
+        status.branch.as_ref() != Some(&c.into)
+            || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
+    }) {
+        return Err(CommandError::new("verdict_destination", "The project's checkout has moved since Review was read. Nothing was merged. Refresh Review and read it again."));
+    }
+    let merged = match (source, cut) {
+        (Some((path, branch, source_tip)), _) => VerdictMerge {
+            repo,
+            path: Some(path),
+            branch,
+            source_tip,
+        },
+        (None, Some(cut)) => {
+            // Git refuses a name that is taken, so what is deleted later is this branch.
+            git.create_branch(&repo, &cut.branch, &cut.candidate)
+                .map_err(|e| CommandError::new("verdict_merge", format!("Branch {} could not be cut at Orbit's candidate: {e}. Nothing was merged.", cut.branch)))?;
+            VerdictMerge {
+                repo,
+                path: None,
+                branch: cut.branch.clone(),
+                source_tip: cut.candidate.clone(),
+            }
+        }
+        (None, None) => return Ok(None),
+    };
+    if let Err(e) = git.merge_squash(
+        &merged.repo,
+        &merged.source_tip,
+        &git_service::SquashMessage {
+            task_key: &task.key,
+            task_title: &task.title,
+            spec_slug,
+            runtime_id,
+        },
+    ) {
+        // The candidate is Orbit's to keep, so a branch cut for a merge that did not land goes.
+        if merged.path.is_none() {
+            let gone = branch_unmoved(git, &merged).and_then(|()| {
+                git.delete_branch_force(&merged.repo, &merged.branch)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(e) = gone {
+                tracing::warn!("Branch {} was left behind: {e}", merged.branch);
+            }
+        }
+        return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
+    }
+    Ok(Some(merged))
+}
+
+/// The Task's own worktree as Git lists it: its path, its branch and the commit it is at.
+fn task_checkout(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &str,
+    branch: &str,
+) -> Result<(PathBuf, String, String)> {
+    let path = Path::new(path)
+        .canonicalize()
+        .map_err(|e| CommandError::new("verdict_checkout", e))?;
+    let checkout = git.worktrees(repo).map_err(|e| CommandError::new("git", e))?.into_iter()
+        .find(|w| Path::new(&w.path) == path && w.branch.as_deref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
+        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
+    if path == repo {
+        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
+    }
+    let tip = checkout.head_sha.ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's branch has no commit to merge.",
         )
     })?;
-    git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
-        .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
-    Ok(Some(VerdictMerge {
-        repo,
-        path,
-        branch: branch.clone(),
-        source_tip,
-    }))
+    Ok((path, branch.into(), tip))
 }
 
 /// The one way a Thread's worktree is removed: the quarantine check, then
@@ -3516,34 +3635,40 @@ pub(crate) fn remove_thread_worktree(
     Ok(())
 }
 
+fn branch_unmoved(
+    git: &git_service::GitService,
+    merged: &VerdictMerge,
+) -> std::result::Result<(), String> {
+    let tip = git
+        .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
+        .map_err(|e| e.to_string())?;
+    if tip != merged.source_tip {
+        return Err(format!(
+            "Branch {} advanced after the squash and has been kept.",
+            merged.branch
+        ));
+    }
+    Ok(())
+}
+
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
     records: &Path,
 ) -> std::result::Result<(), String> {
-    let unchanged = || -> std::result::Result<(), String> {
-        let tip = git
-            .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
-            .map_err(|e| e.to_string())?;
-        if tip != merged.source_tip {
-            return Err(format!(
-                "Branch {} advanced after the squash and has been kept.",
-                merged.branch
-            ));
-        }
-        Ok(())
-    };
-    unchanged()?;
+    branch_unmoved(git, merged)?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
-        format!(
-            "Worktree {} and branch {} were kept: {e}",
-            merged.path.display(),
-            merged.branch
-        )
-    })?;
-    unchanged()?;
+    if let Some(path) = &merged.path {
+        remove_thread_worktree(git, &merged.repo, path, records).map_err(|e| {
+            format!(
+                "Worktree {} and branch {} were kept: {e}",
+                path.display(),
+                merged.branch
+            )
+        })?;
+        branch_unmoved(git, merged)?;
+    }
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
 }
@@ -4264,8 +4389,8 @@ fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
     if id.as_str().starts_with(crate::speckit::ID_PREFIX) {
         return Err(CommandError::new(
             "speckit_spec",
-            "This is spec-kit's file under specs/. Tervin reads it, and does not save, approve \
-             or answer anything in it.",
+            "This is spec-kit's file under specs/. Tervin adds the answers given here to it, and \
+             does not edit or approve it.",
         ));
     }
     board
@@ -4791,6 +4916,10 @@ pub struct QuestionAnswer {
     pub source: DecisionSource,
     /// The question's key within its source, as the row was drawn with it.
     pub question_ref: String,
+    /// The project the row was drawn for, as [`task_create`] takes it. Required for a spec-kit
+    /// question, whose key names a directory and no project.
+    #[serde(default)]
+    pub expected_project: Option<String>,
     /// The digest of what was shown: the Spec file's for a question read from one, so an
     /// answer cannot land on another bullet that has the words now (#476).
     pub shown_sha256: String,
@@ -4850,7 +4979,8 @@ pub fn resolve_question(
     let answer = answered(request)?;
     match request.source {
         DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
-        other => Err(CommandError::new(
+        DecisionSource::SpeckitMarker => crate::speckit::resolve(board, root, request, answer),
+        other @ DecisionSource::Orbit => Err(CommandError::new(
             "source_not_built",
             format!(
                 "Answering a {} question here is not built in this build.",
@@ -5010,7 +5140,7 @@ fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Resul
 
 /// The row plus what it is judged by.
 fn card(board: &Board, task: Task) -> Result<TaskCard> {
-    card_counting(board, task, &mut HashMap::new())
+    card_counting(board, task, &mut SpecCounts::default())
 }
 
 /// How many of a Spec's questions are open, and its file name, read without writing.
@@ -5042,32 +5172,92 @@ fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option
     ))
 }
 
-/// A card's Spec: how many of its questions are open, and its file name, each Spec read
-/// once per listing rather than once per card.
+/// What a listing has read of its cards' Specs, each once rather than once per card.
+#[derive(Default)]
+struct SpecCounts {
+    read: HashMap<SpecId, (usize, Option<String>)>,
+    /// The spec-kit feature each imported Task came from.
+    features: Option<HashMap<TaskId, String>>,
+}
+
+/// A card's Spec: how many of its questions are open, and its name. An imported Task's Spec is
+/// the spec-kit feature it came from, where nobody has filed it under another.
 fn spec_count(
     board: &Board,
     task: &Task,
-    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
+    counts: &mut SpecCounts,
 ) -> Result<(usize, Option<String>)> {
-    Ok(match &task.spec_id {
-        Some(spec) => match counts.get(spec) {
-            Some(known) => known.clone(),
-            None => {
-                let read = spec_questions_open(board, spec)?;
-                counts.insert(spec.clone(), read.clone());
-                read
-            }
-        },
-        None => (0, None),
-    })
+    if let Some(spec) = &task.spec_id {
+        if let Some(known) = counts.read.get(spec) {
+            return Ok(known.clone());
+        }
+        let read = spec_questions_open(board, spec)?;
+        counts.read.insert(spec.clone(), read.clone());
+        return Ok(read);
+    }
+    if counts.features.is_none() {
+        let held = board
+            .speckit_tasks(&task.project_root)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        counts.features = Some(held.into_iter().map(|t| (t.task_id, t.feature)).collect());
+    }
+    let feature = counts.features.as_ref().and_then(|held| held.get(&task.id));
+    let Some(feature) = feature else {
+        return Ok((0, None));
+    };
+    let id = SpecId::from_external(format!("{}{feature}", crate::speckit::ID_PREFIX));
+    let read = counts.read.entry(id).or_insert_with(|| {
+        (
+            // An unreadable file counts none here, and the feature's own row says why.
+            crate::speckit::open_questions(&task.project_root, feature).unwrap_or(0),
+            Some(feature.clone()),
+        )
+    });
+    Ok(read.clone())
+}
+
+/// The spec-kit feature a Task was imported from, where it was.
+fn feature_of_task(board: &Board, task: &Task) -> Result<Option<String>> {
+    let held = board
+        .speckit_tasks(&task.project_root)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(held
+        .into_iter()
+        .find(|held| held.task_id == task.id)
+        .map(|held| held.feature))
+}
+
+/// Why an imported Task may not start, where its spec-kit feature has a question open.
+///
+/// A `.tervin/specs` Spec needs no such check: one with a question open cannot be approved, and
+/// a launch under it needs the approval. A feature is approved by nobody here.
+pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
+    if task.spec_id.is_some() {
+        return Ok(None);
+    }
+    let Some(feature) = feature_of_task(board, task)? else {
+        return Ok(None);
+    };
+    let open = match crate::speckit::open_questions(&task.project_root, &feature) {
+        Ok(open) => open,
+        Err(why) => {
+            return Ok(Some(format!(
+                "Tervin could not read the spec.md of {feature}, so it cannot say whether a \
+                 question in it is open: {why}"
+            )))
+        }
+    };
+    let questions = if open == 1 { "question" } else { "questions" };
+    Ok((open > 0).then(|| {
+        format!(
+            "{open} open {questions} on {feature}. Answer in Specs and save into spec.md before \
+             launching this Task."
+        )
+    }))
 }
 
 /// [`card`], with each Spec's count read once per listing rather than once per card.
-fn card_counting(
-    board: &Board,
-    task: Task,
-    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
-) -> Result<TaskCard> {
+fn card_counting(board: &Board, task: Task, counts: &mut SpecCounts) -> Result<TaskCard> {
     let count = spec_count(board, &task, counts)?;
     read_card(board, task, count).map_err(|e| CommandError::new("board_unreadable", e))
 }
@@ -5304,7 +5494,7 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // and a board that asked the *host* per card would make one call per card on every
     // open of the surface the window opens on.
     let mut out = Vec::with_capacity(tasks.len());
-    let mut counts = HashMap::new();
+    let mut counts = SpecCounts::default();
     let mut skipped = unreadable.into_iter().next();
     for task in tasks {
         let count = spec_count(board, &task, &mut counts)?;
@@ -6611,6 +6801,9 @@ pub struct LaunchIsolation {
     pub skills_home: Option<PathBuf>,
     /// What picks the agent when the draft names no profile (spec 002).
     pub routing: LaunchRouting,
+    /// Where Orbit's run records are, whose report a launch after a Send back carries (spec
+    /// 028 T043). `None` reads none.
+    pub orbit: Option<PathBuf>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -6682,6 +6875,7 @@ impl Default for LaunchIsolation {
             defaults: Default::default(),
             skills_home: None,
             routing: Default::default(),
+            orbit: None,
         }
     }
 }
@@ -6695,6 +6889,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
+    docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
     docker
 }
 
@@ -7128,6 +7323,8 @@ pub struct PreparedLaunch {
     /// The approved notes the preview counted, which the launch renders or refuses.
     notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
+    /// Orbit's report on the work that came back, as the preview rendered it.
+    orbit_packet: Option<String>,
     /// The person's answers on the Task and its Spec, read once at preview so the prompt
     /// sent is the prompt shown (spec 032).
     decisions: Vec<(String, String)>,
@@ -7173,6 +7370,8 @@ impl PreparedLaunch {
         self.launched_by = block_engine::run::Actor::External {
             tool: tool.to_string(),
         };
+        // Nobody was shown this prompt, and Orbit's report goes only where a person read it.
+        self.orbit_packet = None;
         self
     }
 }
@@ -7559,6 +7758,8 @@ pub fn preview_launch(
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
         unmet = Some(said);
+    } else if let Some(said) = feature_questions_open(board, &task)? {
+        unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
         s.approved_at.is_none()
             || s.spec_hash.is_none()
@@ -7656,6 +7857,10 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    let orbit_packet = match (&review_note, &docker.orbit) {
+        (Some(_), Some(dir)) => orbit::packet(board, dir, root, &task)?,
+        _ => None,
+    };
     let decisions = launch_decisions(board, &task)?;
     let prompt = match (&grill, &spec_path) {
         (Some(Ok(text)), Some(path)) => grill_prompt(&task, &criteria, path, text),
@@ -7669,6 +7874,7 @@ pub fn preview_launch(
             &branch,
             task.port,
             review_note.as_deref(),
+            orbit_packet.as_deref(),
             &decisions,
             role.as_ref(),
             &skills.0,
@@ -7734,7 +7940,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
 }
 
 #[allow(
@@ -7749,6 +7955,7 @@ fn launch_prompt(
     branch: &str,
     port: Option<u16>,
     review_note: Option<&str>,
+    orbit_packet: Option<&str>,
     decisions: &[(String, String)],
     role: Option<&Role>,
     skills: &[LaunchSkill],
@@ -7790,6 +7997,10 @@ fn launch_prompt(
         prompt.push_str("\nSkills: ");
         prompt.push_str(&serde_json::Value::from(named).to_string());
     }
+    if let Some(packet) = orbit_packet {
+        prompt.push_str("\n\n");
+        prompt.push_str(packet);
+    }
     // Last, so nothing after the person's text can be imitated by it.
     if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
         prompt.push_str("\nRole instructions (verbatim, to the end of this prompt):\n");
@@ -7798,12 +8009,16 @@ fn launch_prompt(
     prompt
 }
 
-/// The person's answers on a Task and on its Spec, oldest first, each once.
+/// The person's answers on a Task and on its Spec, oldest first, each once. An imported Task's
+/// are its spec-kit feature's, those the file holds: a launch's checkout is cut from a commit,
+/// which a `spec.md` saved a moment ago is not in yet.
 fn launch_decisions(board: &Board, task: &Task) -> Result<Vec<(String, String)>> {
     let read = |e| CommandError::new("board_unreadable", e);
     let mut decisions = board.decisions_for_task(&task.id).map_err(read)?;
     if let Some(spec) = &task.spec_id {
         decisions.extend(board.decisions_for_spec(spec).map_err(read)?);
+    } else if let Some(feature) = feature_of_task(board, task)? {
+        decisions.extend(crate::speckit::saved(board, &task.project_root, &feature)?);
     }
     decisions.sort_by_key(|d| d.created_at);
     let mut seen = HashSet::new();
@@ -7923,6 +8138,16 @@ pub fn attempt_launch<T>(
                 "{} is no longer the commit this preview showed. Preview again.",
                 prepared.base_ref
             ),
+        ));
+    }
+    // Asked of the file again: a preview can stand open while its spec.md is edited.
+    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if launch_decisions(board, &prepared.task)? != prepared.decisions {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The answers this launch would send changed since the preview. Preview again.",
         ));
     }
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
@@ -8175,6 +8400,7 @@ pub fn attempt_launch<T>(
                 &view.branch,
                 Some(port),
                 prepared.review_note.as_deref(),
+                prepared.orbit_packet.as_deref(),
                 &prepared.decisions,
                 prepared.role.as_ref(),
                 &prepared.skills.0,
@@ -9103,6 +9329,75 @@ pub async fn launch_prepared(
 
 #[cfg(test)]
 mod tests {
+    /// Review of feat-orbit-018c, P1: the checkout is switched after Review was read, while the
+    /// Approve waits on a Thread or on Unknot.
+    #[test]
+    fn a_checkout_moved_while_an_approve_waited_gets_nothing_of_orbits_candidate() {
+        let git = git_service::GitService::new();
+        if !git.is_available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.name", "Fixture"]);
+        run(&["config", "user.email", "fixture@localhost"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        let first = run(&["rev-parse", "HEAD"]);
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), name).unwrap();
+            run(&["add", name]);
+            run(&["commit", "-q", "-m", name]);
+            run(&["rev-parse", "HEAD"])
+        };
+        let base = commit("unseen");
+        run(&["switch", "-q", "--detach"]);
+        let candidate = commit("shown");
+        let board = Board::open(&dir.path().join(".git/board.sqlite3")).unwrap();
+        let draft = TaskDraft {
+            spec_id: None,
+            title: "Cache".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        };
+        let task = create_task(&board, &root.display().to_string(), &draft)
+            .unwrap()
+            .task;
+        let cut = orbit::Cut {
+            candidate,
+            base,
+            branch: "task/x".into(),
+            into: "main".into(),
+        };
+        let squash = || squash_for_verdict(&git, &root, &task, Some(&cut), None, "orbit");
+        // Another branch with the same merge base, then `main` itself moved back.
+        run(&["switch", "-q", "-c", "other", &cut.base]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        run(&["switch", "-q", "main"]);
+        run(&["reset", "-q", "--hard", &first]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        assert_eq!(run(&["rev-parse", "HEAD"]), first);
+        assert!(!run(&["branch"]).contains("task/x"));
+        run(&["reset", "-q", "--hard", &cut.base]);
+        assert!(squash().is_ok());
+    }
+
     /// Review of feat-orbit-018b, P1: a resumed Thread is built from its record, which carries
     /// none of a Grill's refusals, so a Grill keeps no record to resume from.
     #[test]
@@ -9473,6 +9768,7 @@ mod tests {
             .clone();
         let hash = block_engine::run::spec_hash(text);
         let answer = |text: &str| QuestionAnswer {
+            expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: question.clone(),
             shown_sha256: hash.clone(),
@@ -9746,9 +10042,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            65,
+            66,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             four spec-kit commands, the three check commands, the three comment commands, the eight board Task \
+             five spec-kit commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \

@@ -147,7 +147,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `PageHeader.tsx` | the 56px header a surface opens with, its name at 16px in 600 and its actions | the surface tests |
 | `Agents.tsx` | the Agents surface's three groups, Waiting on you, Running and Finished, and the pinned panel beside the Terminal | `surfaces/agents/`, `pinned.dom.test.tsx` |
 | `Board.tsx` | the four columns and their cards; the drag is pointer events, never HTML5 drag and drop | `surfaces/board/board.dom.test.tsx` |
-| `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set | `surfaces/review/` |
+| `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set; Orbit's candidate, read only | `surfaces/review/` |
 | `History.tsx`, `Runs.tsx`, `Decisions.tsx` | History's frame, its Runs view and its Decisions view | `surfaces/history/`, `surfaces/runs/`, `surfaces/ledger/` |
 | `Diagnostics.tsx` | who holds the panes, the file index, the tool versions and the background work | `surfaces/diagnostics/` |
 | `Settings.tsx` | the one scrolling page: a 720px column of sections and rows. Agent tools files Model providers (spec 009, `surfaces/settings/providers.tsx`: one row per provider the host returns, its word in an outlined Badge, a test only on a press, and Look again and Add a model endpoint under its Local row) and Isolation defaults (spec 008, `surfaces/settings/isolation.tsx`: what docker answered, the saved tier and image, and a check that starts containers only when pressed) as groups beside Agents and Bridge | `surfaces/settings/` |

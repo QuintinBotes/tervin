@@ -228,6 +228,17 @@ decided question is not answered twice: changing an answer is writing the questi
 words. The Specs row, the Board card and the finding that stops an approval count open questions by
 one rule, `work::is_open`, and a launch prompt lists the decisions on its Task and its Spec.
 
+**A spec-kit answer is open until it is in the file** (spec 032 US2, decided 2026-12-22). A Resolve on
+a `[NEEDS CLARIFICATION: ...]` marker writes the row and no file, and nothing counts it: whether the
+question is open is read from `spec.md` alone, so the Specs row, the card of a Task imported from the
+feature and its launch, which is refused while one is open, go on saying it is. Save
+(`clarifications_write`) adds the bullets under `## Clarifications` in `/speckit-clarify`'s own form and
+changes no other byte. It refuses a file that is not the one shown, and parses what it is about to
+write first: an answer that would not read back as this question's answer is not written. Which answers
+are unsaved is asked of the file too, so a bullet taken out by `git checkout` is open and can be saved
+again, and the row's own mark of when it was written decides nothing. An Orbit run and a partner's
+implementation run on such a Task are refused as its launch is.
+
 `Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
 offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
 that is not offered carries the probe's own sentence, rather than the tier being left out of the
@@ -423,15 +434,35 @@ observed. `orbit_doctor` reads the version and checks. `orbit_preview` shows the
 command and what the project's `.orbit/config.yaml` lets Orbit run and send. `orbit_launch`
 checks the command and the file's SHA-256 again. Only a person's press through Tervin Rules
 starts `orbit_init`, `orbit_launch`, `orbit_resume` or `orbit_verify`. A FAIL or INCOMPLETE from
-Verify needs a reason on Approve, recorded in the verdict note.
+Verify needs a reason on Approve, recorded in the verdict note. The reason is sent with the tree of
+the verify it was written over, and the host refuses it for any other. Merge takes the reason the
+Approve recorded while Orbit's last verify names the same tree, and asks again for another; the
+reason has to be in the run's record as well as in the note, which a person can write anything in.
+A verify that named no tree is matched to nothing.
 
 `orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
 directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria
-by their exact text and leaves a person's ticks alone. Without a branch, Review compares the
-two full commit ids in the report. Each run or resume child gets one sealed Ledger row on
+by their exact text and leaves a person's ticks alone. Without a branch, Review draws
+the diff of the two full commit ids Approve would merge, in place of the checkout's own changes,
+and holds Approve until that very range is on screen. `orbit::cut` says what Approve and merge
+would do with the second (T031): the branch `task/<key>`, with the run's id added where that name is taken, and the
+branch it is merged into. The press sends all of that back and the host refuses anything else
+(`orbit_candidate_moved`). It cuts the branch once the project's checkout is found clean and still
+where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
+own ref keeps the candidate. Whose work is in Review is read from the board's moves: it is the last
+run's unless somebody else took the Task up again after that run's child began. A worktree an
+earlier attempt left is then neither merged nor removed. Approve is refused with the reason
+(`orbit_candidate_unmerged`) when no report was read or the run's record cannot be, when Git does
+not hold the candidate, when its base is not where it meets the current branch (a squash would
+bring commits Review did not show), when both branch names are taken, or when Orbit delivered a
+branch of its own; and `orbit_verify_refuses` asks for another verify when the failing one is of
+another tree than the candidate's. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
-the seal and can grow on Resume. At startup a child whose end the window missed gets an
+the seal and can grow on Resume. The report Review last read is kept, as printed, in the run's
+record; when the newest verdict on work Orbit did is Send back, the Task's next launch prompt
+carries it under "Reported by orbit", through `ContextBundle::from_orbit` in `agent-runtime`, and
+Resume drops it with the candidate it described. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
 `tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
@@ -2161,7 +2192,7 @@ path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/
 makes the same claim and the same test scans it: it parses a `spec.md` (the H1, the bold header
 lines, stories with their Independent Test, `FR-###` and `SC-###` lines, every `[NEEDS
 CLARIFICATION: ...]` marker as one question, resolved only by a `## Clarifications` bullet whose
-question quotes it) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
+question quotes it and quotes no longer marker it is part of) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
 the `(depends on ...)` and Convergence tails), and returns values. It opens nothing, so discovery,
 the link checks and the size bound stay with the caller that composes the path, as they do for
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
@@ -2170,7 +2201,8 @@ is counted there too rather than imported twice. A feature is keyed by its direc
 its number, because two directories may share one. `crates/tervin-app/src/speckit.rs` is the caller:
 it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
 directory below the project by descriptor with no link followed. A feature has no board row, and
-every command that writes a Spec refuses that id.
+every command that writes a `.tervin/specs` Spec refuses that id. Two commands write under `specs/`,
+each on a person's press: `speckit_save_ticks`, below, and `clarifications_write`.
 
 A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
 and starts none. The board's step 7 is the `speckit_tasks` table that remembers which line each
@@ -3182,7 +3214,7 @@ interactive login shell whose rc files can reach the network. No answer is `Unpr
 check", never "not installed". The window places an agent's paths from what it already holds rather
 than asking git for worktrees, and a graph file's HEAD is the one the window last observed. Its
 output is read through `binaries::run_bounded`, which stops reading one byte past the bound and
-kills the child, because cargo prints a member's `[package.metadata]` whole and a check after
+kills the child with whatever it started that is still in its process group, because cargo prints a member's `[package.metadata]` whole and a check after
 collecting bounds nothing. `only_the_cargo_arm_starts_a_process_and_nothing_here_writes` holds the
 module's text to one process and no write; it reads one file, so it is a tripwire rather than a proof
 that no helper starts anything.
