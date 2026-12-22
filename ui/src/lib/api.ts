@@ -6839,6 +6839,15 @@ export const reviewVoicePrepare = (root: string | null, base: string) =>
 /** Run the sheet `id` names, once. Answers when the review ends, which is minutes. */
 export const reviewVoiceRun = (id: string) => invoke<VoiceReviewed>("review_voice_run", { id });
 export const reviewVoiceStop = (root: string | null) => invoke<boolean>("review_voice_stop", { root });
+export type VoiceAction = "keep" | "dismiss" | "rewrite" | "raise_severity" | "lower_severity" | "repo_specific" | "never_flag";
+export interface VoiceFeedback {
+  runId: string; findingId: string; action: VoiceAction;
+  reason: string | null; replacement: string | null;
+}
+export const reviewVoiceFeedback = (feedback: VoiceFeedback) =>
+  invoke<VoiceOutput>("review_voice_feedback", { feedback });
+/** review-voice's printed account of a run, for a person to read. */
+export const reviewVoiceExplain = (runId: string) => invoke<VoiceOutput>("review_voice_explain", { runId });
 export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
 export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
   invoke<VoiceOutput>("review_voice_policy", { request });

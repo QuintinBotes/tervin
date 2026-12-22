@@ -12,7 +12,8 @@
 //!
 //! ## The verbs run here reach no network
 //!
-//! `--version`, `status`, `policy` (`show` and `approve <id>`) and `calibrate`. [`ALLOWED_VERBS`]
+//! `--version`, `status`, `policy` (`show` and `approve <id>`), `calibrate`, `feedback` and
+//! `explain`. [`ALLOWED_VERBS`]
 //! is the list, and `every_argv_starts_with_an_allowed_verb` holds each builder to it. They read
 //! and write review-voice's SQLite file. The one verb that sends anything, `review`, is
 //! [`crate::review_voice_run`]'s, behind its sheet.
@@ -54,7 +55,14 @@ pub const BUNDLE_KEY: &str = "review_voice.bundle";
 const BUNDLE_NAME: &str = "review-voice.mjs";
 
 /// Every first word an argv from this module may have.
-pub const ALLOWED_VERBS: [&str; 4] = ["--version", "status", "policy", "calibrate"];
+pub const ALLOWED_VERBS: [&str; 6] = [
+    "--version",
+    "status",
+    "policy",
+    "calibrate",
+    "feedback",
+    "explain",
+];
 
 /// The child's whole `PATH`: a directory macOS keeps empty, so review-voice can run no program
 /// by name. None of the four verbs needs one; `status` and `calibrate` ask `git` only whether
@@ -814,14 +822,138 @@ pub fn policy_argv(request: &PolicyRequest) -> Result<Vec<String>, String> {
     match request {
         PolicyRequest::Calibrate => Ok(vec!["calibrate".into()]),
         PolicyRequest::Approve { policy_id } => {
-            check_uuid(policy_id)?;
+            check_uuid(policy_id, "policy")?;
             Ok(vec!["policy".into(), "approve".into(), policy_id.clone()])
         }
     }
 }
 
-/// A lowercase UUID, the shape `randomUUID` gives every policy id (`policy/versions.ts:169`).
-fn check_uuid(value: &str) -> Result<(), String> {
+// ------------------------------------------------------------------ a finding
+
+/// The longest reason or replacement sent as an argument. Two thousand bytes is several
+/// paragraphs, and far below what the kernel takes for an argv.
+const MAX_WORDS: usize = 2000;
+
+/// What a person may say about one finding, in review-voice's own words for it
+/// (`store/feedback.ts`, `FEEDBACK_ACTIONS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackAction {
+    Keep,
+    Dismiss,
+    Rewrite,
+    RaiseSeverity,
+    LowerSeverity,
+    RepoSpecific,
+    NeverFlag,
+}
+
+impl FeedbackAction {
+    pub const ALL: [Self; 7] = [
+        Self::Keep,
+        Self::Dismiss,
+        Self::Rewrite,
+        Self::RaiseSeverity,
+        Self::LowerSeverity,
+        Self::RepoSpecific,
+        Self::NeverFlag,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Dismiss => "dismiss",
+            Self::Rewrite => "rewrite",
+            Self::RaiseSeverity => "raise_severity",
+            Self::LowerSeverity => "lower_severity",
+            Self::RepoSpecific => "repo_specific",
+            Self::NeverFlag => "never_flag",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feedback {
+    pub run_id: String,
+    pub finding_id: String,
+    pub action: FeedbackAction,
+    pub reason: Option<String>,
+    /// The words a rewrite puts in place of the finding's.
+    pub replacement: Option<String>,
+}
+
+/// The argv for one press on one finding, or the refusal before anything is spawned.
+pub fn feedback_argv(feedback: &Feedback) -> Result<Vec<String>, String> {
+    check_uuid(&feedback.run_id, "run")?;
+    let number = feedback.finding_id.strip_prefix("rv_").unwrap_or_default();
+    if !(1..=6).contains(&number.len()) || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!(
+            "{:?} is not a review-voice finding id.",
+            feedback.finding_id
+        ));
+    }
+    let mut argv = vec![
+        "feedback".into(),
+        format!("{}:{}", feedback.run_id, feedback.finding_id),
+        feedback.action.word().into(),
+    ];
+    let given = |text: &Option<String>| {
+        let text = text.as_deref().unwrap_or_default().trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    let replacement = given(&feedback.replacement);
+    if (feedback.action == FeedbackAction::Rewrite) != replacement.is_some() {
+        return Err(match replacement {
+            None => "A rewrite needs the words to use instead. Nothing was recorded.".into(),
+            Some(_) => "Only a rewrite takes a replacement. Nothing was recorded.".to_string(),
+        });
+    }
+    for (flag, text) in [
+        ("--reason", given(&feedback.reason)),
+        ("--replacement", replacement),
+    ] {
+        let Some(text) = text else { continue };
+        // review-voice reads a value that begins with `--` as the next flag and drops it.
+        if text.starts_with("--") {
+            return Err(
+                "Text that begins with -- would be dropped by review-voice. Nothing was \
+                        recorded."
+                    .into(),
+            );
+        }
+        if text.len() > MAX_WORDS || text.contains('\0') {
+            return Err(format!(
+                "That text is longer than {MAX_WORDS} bytes or holds a NUL. Nothing was recorded."
+            ));
+        }
+        argv.extend([flag.to_string(), text]);
+    }
+    Ok(argv)
+}
+
+/// The argv for review-voice's own account of a run, in its printed form: its JSON pairs no
+/// score with a finding's id, and the printed form does (round 1, P2 6).
+pub fn explain_argv(run_id: &str) -> Result<Vec<String>, String> {
+    check_uuid(run_id, "run")?;
+    Ok(vec!["explain".into(), "--run".into(), run_id.into()])
+}
+
+/// One of the two verbs above, against a store that is there.
+pub fn on_finding(
+    bundle: Result<Bundle, String>,
+    data_dir: Result<PathBuf, String>,
+    argv: &[String],
+) -> Result<Output, String> {
+    let bundle = bundle?;
+    let _one = store_turn()?;
+    let dir = data_dir?;
+    store_present(&dir)?;
+    Ok(spawn(&bundle, argv, Some(&dir), STORE_BOUND))
+}
+
+/// A lowercase UUID, the shape `randomUUID` gives every policy and run id.
+fn check_uuid(value: &str, what: &str) -> Result<(), String> {
     let shape = [8, 4, 4, 4, 12];
     let parts: Vec<&str> = value.split('-').collect();
     let ok = parts.len() == shape.len()
@@ -834,7 +966,7 @@ fn check_uuid(value: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err(format!("{value:?} is not a review-voice policy id."))
+        Err(format!("{value:?} is not a review-voice {what} id."))
     }
 }
 
@@ -899,6 +1031,34 @@ pub async fn review_voice_policy(
     .map_err(refused)
 }
 
+/// One press on one finding of a review.
+#[tauri::command]
+pub async fn review_voice_feedback(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    feedback: Feedback,
+) -> crate::commands::Result<Output> {
+    let argv = feedback_argv(&feedback).map_err(refused)?;
+    press(&state, move |c| {
+        on_finding(resolve(c.setting.as_deref()), c.data_dir(), &argv)
+    })
+    .await?
+    .map_err(refused)
+}
+
+/// Why a run raised what it raised and held back the rest, as review-voice prints it.
+#[tauri::command]
+pub async fn review_voice_explain(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    run_id: String,
+) -> crate::commands::Result<Output> {
+    let argv = explain_argv(&run_id).map_err(refused)?;
+    press(&state, move |c| {
+        on_finding(resolve(c.setting.as_deref()), c.data_dir(), &argv)
+    })
+    .await?
+    .map_err(refused)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -927,6 +1087,55 @@ mod tests {
             let argv = policy_argv(request).unwrap();
             assert!(ALLOWED_VERBS.contains(&argv[0].as_str()), "{argv:?}");
         }
+        let run = "25b4de38-8ed8-42b7-86ee-0bb116c4c8be";
+        for argv in [
+            feedback_argv(&said(FeedbackAction::Keep, None, None)).unwrap(),
+            explain_argv(run).unwrap(),
+        ] {
+            assert!(ALLOWED_VERBS.contains(&argv[0].as_str()), "{argv:?}");
+        }
+    }
+
+    fn said(action: FeedbackAction, reason: Option<&str>, replacement: Option<&str>) -> Feedback {
+        Feedback {
+            run_id: "25b4de38-8ed8-42b7-86ee-0bb116c4c8be".into(),
+            finding_id: "rv_01".into(),
+            action,
+            reason: reason.map(String::from),
+            replacement: replacement.map(String::from),
+        }
+    }
+
+    #[test]
+    fn feedback_that_review_voice_would_misread_is_refused_before_anything_is_spawned() {
+        use FeedbackAction::{Dismiss, Keep, Rewrite};
+        let argv = feedback_argv(&said(Dismiss, Some(" -1 is fine; see `x` "), None)).unwrap();
+        assert_eq!(
+            argv[1..],
+            [
+                "25b4de38-8ed8-42b7-86ee-0bb116c4c8be:rv_01",
+                "dismiss",
+                "--reason",
+                "-1 is fine; see `x`"
+            ]
+        );
+        let long = "x".repeat(MAX_WORDS + 1);
+        for (feedback, why) in [
+            (said(Rewrite, None, None), "needs the words"),
+            (said(Rewrite, None, Some("  ")), "needs the words"),
+            (said(Keep, None, Some("x")), "Only a rewrite"),
+            (said(Dismiss, Some("--json"), None), "begins with --"),
+            (said(Dismiss, Some(&long), None), "longer than"),
+        ] {
+            let refused = feedback_argv(&feedback).unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+        }
+        for id in ["rv_", "rv_1x", "01", "--help", "rv_0000001"] {
+            let mut feedback = said(Keep, None, None);
+            feedback.finding_id = id.into();
+            assert!(feedback_argv(&feedback).is_err(), "{id:?} was accepted");
+        }
+        assert!(explain_argv("--json").is_err());
     }
 
     #[test]

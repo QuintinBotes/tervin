@@ -7,6 +7,9 @@
  *
  * Every tier word, reason and note is review-voice's, drawn as it printed them. Tervin's words
  * are what it observed of the process.
+ *
+ * A press on a finding (US2) records one line in review-voice's own store, which its Propose
+ * rules reads later. Nothing here says it has learned anything.
  */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -36,8 +39,13 @@ interface State {
   running: { sheet: api.VoiceSheet; since: number; stopping: boolean } | null;
   done: { sheet: api.VoiceSheet; answer: api.VoiceReviewed; report: Report | null } | null;
   problem: string | null;
+  /** By finding id: what its last press came to. */
+  said: Record<string, string>;
+  why: string | null;
+  /** The finding or the run something is being asked about now. */
+  asking: string | null;
 }
-const EMPTY: State = { building: false, sheet: null, running: null, done: null, problem: null };
+const EMPTY: State = { building: false, sheet: null, running: null, done: null, problem: null, said: {}, why: null, asking: null };
 
 const held = new Map<string, State>();
 const listeners = new Set<() => void>();
@@ -76,7 +84,7 @@ export function useReviewVoice(root: string | null) {
 
   async function run(asked: api.VoiceSheet) {
     setNow(Date.now());
-    change(key, { sheet: null, done: null, problem: null, running: { sheet: asked, since: Date.now(), stopping: false } });
+    change(key, { sheet: null, done: null, problem: null, said: {}, why: null, running: { sheet: asked, since: Date.now(), stopping: false } });
     try {
       const answer = await api.reviewVoiceRun(asked.id);
       change(key, { running: null, done: { sheet: asked, answer, report: reportOf(answer.output) } });
@@ -94,6 +102,34 @@ export function useReviewVoice(root: string | null) {
   }
 
   const report = done?.report ?? null;
+  const runId = report?.runId ?? null;
+
+  /** Record one press, then draw review-voice's own line about it. */
+  async function say(findingId: string, action: api.VoiceAction, words: string) {
+    if (!runId) return;
+    const rewrite = action === "rewrite";
+    const text = words.trim() || null;
+    let line: string;
+    change(key, { asking: findingId });
+    try {
+      const out = await api.reviewVoiceFeedback({
+        runId, findingId, action, reason: rewrite ? null : text, replacement: rewrite ? text : null,
+      });
+      line = out.exit === 0 && !out.problem && out.stoppedAfterSecs === null
+        ? `${out.stdout.trim()} In review-voice's store.` : voiceEnding(out);
+    } catch (e) {
+      line = describeError(e);
+    }
+    change(key, { asking: null, said: { ...held.get(key)?.said, [findingId]: line } });
+  }
+
+  async function explain() {
+    if (!runId) return;
+    change(key, { asking: runId });
+    const why = await api.reviewVoiceExplain(runId).then(voiceEnding, describeError);
+    change(key, { asking: null, why });
+  }
+
   const seconds = running ? Math.max(0, Math.floor((now - running.since) / 1000)) : 0;
   return {
     offered: root !== null,
@@ -132,7 +168,12 @@ export function useReviewVoice(root: string | null) {
       ].filter((line): line is string => Boolean(line)),
       findings: (report?.findings ?? []).map((f) => ({
         id: f.findingId, tier: f.severity, where: `${f.path}:${f.line}`, text: f.text,
+        said: state.said[f.findingId] ?? null,
+        busy: state.asking !== null,
+        // A report with no run in the store has nothing to record a press on.
+        say: runId ? (action: api.VoiceAction, words: string) => void say(f.findingId, action, words) : null,
       })),
+      why: runId ? { text: state.why, busy: state.asking !== null, onPress: () => void explain() } : null,
       held: (report?.held ?? []).map((h, i) => ({
         key: `${i}`, where: `${h.path}:${h.line}`, text: h.text ?? "", why: `Held back, ${h.verdict}: ${h.reason}`,
       })),

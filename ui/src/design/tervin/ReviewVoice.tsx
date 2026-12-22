@@ -3,8 +3,11 @@
  * review while it runs, and its findings as review-voice printed them.
  */
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { VoiceAction } from "../../lib/api";
+import { RowMenu } from "./RowMenu";
 import type { useReviewVoice } from "../../surfaces/review/useReviewVoice";
 
 type Voice = ReturnType<typeof useReviewVoice>;
@@ -80,6 +83,47 @@ function Paths({ label, paths }: { label: string; paths: string[] }) {
   );
 }
 
+/** The presses that take words, and what their box asks for. */
+const WORDS: Partial<Record<VoiceAction, { verb: string; label: string }>> = {
+  dismiss: { verb: "Dismiss", label: "Why it is not a finding, optional" },
+  never_flag: { verb: "Never flag", label: "Why it should not be raised again, optional" },
+  rewrite: { verb: "Rewrite", label: "The words to use instead" },
+};
+
+/** What a person may tell review-voice about one finding. */
+function Say({ busy, say }: { busy: boolean; say: (action: VoiceAction, words: string) => void }) {
+  const [asked, setAsked] = useState<VoiceAction | null>(null);
+  const [words, setWords] = useState("");
+  const box = asked && WORDS[asked];
+  const open = (action: VoiceAction) => { setAsked(action); setWords(""); };
+  if (asked && box) {
+    const empty = asked === "rewrite" && !words.trim();
+    return (
+      <form className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => { event.preventDefault(); if (!empty && !busy) { say(asked, words); setAsked(null); } }}>
+        <Input autoFocus aria-label={box.label} placeholder={box.label} className="h-7 min-w-0 flex-1 text-xs"
+          value={words} onChange={(event) => setWords(event.target.value)} />
+        <Button type="submit" size="sm" disabled={empty || busy}>{box.verb}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setAsked(null)}>Cancel</Button>
+        {empty && <span className="text-muted-foreground">A rewrite needs its words.</span>}
+      </form>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => say("keep", "")}>Keep</Button>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => open("dismiss")}>Dismiss</Button>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => open("rewrite")}>Rewrite</Button>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => open("never_flag")}>Never flag</Button>
+      <RowMenu items={[
+        { label: "Raise severity", disabled: busy, onSelect: () => say("raise_severity", "") },
+        { label: "Lower severity", disabled: busy, onSelect: () => say("lower_severity", "") },
+        { label: "Only in this repository", disabled: busy, onSelect: () => say("repo_specific", "") },
+      ]} />
+    </div>
+  );
+}
+
 function Done({ done }: { done: NonNullable<Voice["done"]> }) {
   return (
     <div data-testid="review-voice-done" className="flex flex-col gap-1.5">
@@ -92,6 +136,8 @@ function Done({ done }: { done: NonNullable<Voice["done"]> }) {
             <span className="font-mono text-muted-foreground [overflow-wrap:anywhere]">{f.where}</span>
           </div>
           <p className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{f.text}</p>
+          {f.say && <Say busy={f.busy} say={f.say} />}
+          {f.said && <p role="status" className="m-0 text-muted-foreground [overflow-wrap:anywhere]">{f.said}</p>}
         </div>
       ))}
       {done.held.map((h) => (
@@ -102,6 +148,12 @@ function Done({ done }: { done: NonNullable<Voice["done"]> }) {
         </div>
       ))}
       {done.notes.map((note, i) => <p key={i} className="m-0 text-muted-foreground [overflow-wrap:anywhere]">{note}</p>)}
+      {done.why && (
+        <div>
+          <Button variant="outline" size="sm" disabled={done.why.busy} onClick={done.why.onPress}>Why these findings</Button>
+        </div>
+      )}
+      {done.why?.text && <pre data-testid="review-voice-why" className={PRE}>{done.why.text}</pre>}
       {done.run && <p className="m-0 text-muted-foreground">{done.run}</p>}
     </div>
   );

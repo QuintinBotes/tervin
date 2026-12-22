@@ -1425,7 +1425,9 @@ name. The sheet shows the exact diff, the convention documents and the command, 
 review-voice's agents may read; nothing is sent until you press Run. A review goes to Claude through your
 own Claude Code and uses your allowance. It covers commits and not uncommitted work, and is always of the
 commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
-reasons, are drawn as review-voice printed them. Tervin posts nothing to GitHub. Stop, 45 minutes or
+reasons, are drawn as review-voice printed them. Keep, Dismiss,
+Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
+rules reads. Why these findings shows its `explain` for the run. Tervin posts nothing to GitHub. Stop, 45 minutes or
 quitting Tervin ends a review.
 
 This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in

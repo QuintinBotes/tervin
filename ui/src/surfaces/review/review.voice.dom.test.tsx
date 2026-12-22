@@ -122,3 +122,49 @@ it("a_refused_sheet_says_nothing_was_sent", async () => {
   await click(OPEN);
   expect(screen.getByRole("alert").textContent).toBe("No sheet, and nothing was sent: This is a partial clone.");
 });
+
+const recorded = (line: string): api.VoiceOutput => ({ exit: 0, stdout: line, stderr: "", stoppedAfterSecs: null, problem: null });
+
+async function reviewedOnce() {
+  vi.spyOn(api, "reviewVoicePrepare").mockResolvedValue(SHEET);
+  vi.spyOn(api, "reviewVoiceRun").mockResolvedValue(reviewed(REPORT));
+  render(<Harness root="" />);
+  await click(OPEN);
+  await click("Run");
+}
+
+it("a_press_on_a_finding_is_one_record_and_the_row_says_what_review_voice_printed", async () => {
+  const say = vi.spyOn(api, "reviewVoiceFeedback").mockResolvedValue(recorded("Recorded keep for rv_01."));
+  await reviewedOnce();
+  await click("Keep");
+  expect(say.mock.calls).toEqual([[{ runId: RUN, findingId: "rv_01", action: "keep", reason: null, replacement: null }]]);
+  expect(screen.getByRole("status").textContent).toBe("Recorded keep for rv_01. In review-voice's store.");
+  await click("Dismiss");
+  fireEvent.change(screen.getByLabelText("Why it is not a finding, optional"), { target: { value: "callers negate it" } });
+  say.mockResolvedValue({ ...recorded(""), exit: 1, stderr: "No finding" });
+  await click("Dismiss");
+  expect(say.mock.calls[1]![0]).toMatchObject({ action: "dismiss", reason: "callers negate it", replacement: null });
+  expect(screen.getByRole("status").textContent).toBe("review-voice exited 1. No finding");
+  expect(screen.getByTestId("review-voice-held").querySelector("button")).toBeNull();
+});
+
+it("a_rewrite_with_no_words_sends_nothing_and_says_so", async () => {
+  const say = vi.spyOn(api, "reviewVoiceFeedback").mockResolvedValue(recorded("Recorded rewrite for rv_01."));
+  await reviewedOnce();
+  await click("Rewrite");
+  expect(screen.getByText("A rewrite needs its words.")).toBeTruthy();
+  fireEvent.submit(screen.getByLabelText("The words to use instead").closest("form")!);
+  expect(say).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("The words to use instead"), { target: { value: "Shorter." } });
+  await click("Rewrite");
+  expect(say.mock.calls[0]![0]).toMatchObject({ action: "rewrite", reason: null, replacement: "Shorter." });
+});
+
+it("why_draws_review_voices_own_account_of_the_run_on_its_press", async () => {
+  const why = vi.spyOn(api, "reviewVoiceExplain").mockResolvedValue(recorded("Review x\nrv_01  [minor] math.js:2"));
+  await reviewedOnce();
+  expect(why).not.toHaveBeenCalled();
+  await click("Why these findings");
+  expect(why).toHaveBeenCalledWith(RUN);
+  expect(screen.getByTestId("review-voice-why").textContent).toContain("rv_01  [minor] math.js:2");
+});

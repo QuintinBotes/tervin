@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use block_engine::run::{Actor, Gate, Outcome};
-use tervin_app::review_voice::{self, Bundle, PolicyRequest};
+use tervin_app::review_voice::{self, Bundle, Feedback, FeedbackAction, PolicyRequest};
 use tervin_app::review_voice_run::{self, Prepared, Programs, Reviewed, REVIEW_BOUND};
 
 const DIFF_ANALYST: &str = r#"{"output":{"candidates":[{"candidate_id":"cand_001","path":"math.js","line":2,"category":"correctness","severity":"blocking","claim":"add subtracts its second argument instead of adding it.","failure_mode":"Every caller of add(a, b) gets a - b, so add(2, 3) returns -1.","evidence":["math.js:2 returns a - b where the base returned a + b."],"technical_confidence":0.95}]}}"#;
@@ -710,4 +710,107 @@ fn a_review_whose_end_was_missed_is_unobserved_at_the_next_start() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
     assert_eq!(rows[0].run.exit_code, None);
+}
+
+// ------------------------------------------------------------------ US2: a finding's row
+
+impl Voice {
+    fn say(
+        &self,
+        run: &str,
+        finding: &str,
+        action: FeedbackAction,
+        words: &str,
+    ) -> review_voice::Output {
+        let rewrite = action == FeedbackAction::Rewrite;
+        let argv = review_voice::feedback_argv(&Feedback {
+            run_id: run.into(),
+            finding_id: finding.into(),
+            action,
+            reason: (!rewrite).then(|| words.into()),
+            replacement: rewrite.then(|| words.into()),
+        })
+        .unwrap();
+        review_voice::on_finding(Ok(self.bundle.clone()), self.store(), &argv).unwrap()
+    }
+
+    /// Rows per table of the store, read as another process would.
+    fn counts(&self) -> std::collections::BTreeMap<String, i64> {
+        let db = rusqlite::Connection::open(self.data.join("review-voice.db")).unwrap();
+        let mut names = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap();
+        let names: Vec<String> = names
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        names
+            .into_iter()
+            .map(|name| {
+                let sql = format!("SELECT count(*) FROM \"{name}\"");
+                let n = db.query_row(&sql, [], |r| r.get(0)).unwrap();
+                (name, n)
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn each_press_is_one_feedback_record_and_the_same_press_again_updates_it() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    let run = voice.review();
+    let before = voice.counts();
+    for (n, action) in FeedbackAction::ALL.into_iter().enumerate() {
+        for words in ["first; $(touch x)", "second"] {
+            let out = voice.say(&run, "rv_01", action, words);
+            assert_eq!(out.exit, Some(0), "{out:?}");
+            assert_eq!(
+                out.stdout.trim(),
+                format!("Recorded {} for rv_01.", action.word())
+            );
+        }
+        let after = voice.counts();
+        assert_eq!(after["feedback"], before["feedback"] + n as i64 + 1);
+    }
+    let db = rusqlite::Connection::open(voice.data.join("review-voice.db")).unwrap();
+    let kept: String = db
+        .query_row(
+            "SELECT replacement_text FROM feedback WHERE replacement_text IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, "second");
+}
+
+#[test]
+fn an_unknown_finding_is_review_voices_refusal_and_records_nothing() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    let run = voice.review();
+    let before = voice.counts();
+    let out = voice.say(&run, "rv_09", FeedbackAction::Keep, "");
+    assert_eq!(out.exit, Some(1));
+    assert!(out.stderr.contains("Available: rv_01."), "{out:?}");
+    assert_eq!(voice.counts()["feedback"], before["feedback"]);
+}
+
+#[test]
+fn why_is_review_voices_own_account_of_the_run_with_its_finding_named() {
+    let Some(mut voice) = Voice::new() else {
+        return;
+    };
+    let run = voice.review();
+    // A later one, which `explain` with no run would answer about.
+    voice.review();
+    let argv = review_voice::explain_argv(&run).unwrap();
+    let out = review_voice::on_finding(Ok(voice.bundle.clone()), voice.store(), &argv).unwrap();
+    assert_eq!(out.exit, Some(0), "{out:?}");
+    assert!(out.stdout.starts_with(&format!("Review {run}")), "{out:?}");
+    assert!(out.stdout.contains("rv_01  [minor] math.js:2"), "{out:?}");
+    assert!(out.stdout.contains("final score"), "{out:?}");
 }

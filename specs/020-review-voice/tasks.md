@@ -59,17 +59,17 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 4: User Story 2 - Teach the voice from the finding row (Priority: P1)
 
-- [ ] T012 [DEFERRED: with T013] Failing tests on the real bundle for `feedback` and `explain`. Their store setup is built (T001 records real runs and real feedback), so these are ready to write once the commands return.
-- [ ] T013 [DEFERRED: review round 1, P2 4 and P2 6; no caller] `review_voice_feedback` and `review_voice_explain`. Round 1 found `feedback`'s argv sound ("C preserves argument boundaries and targets the explicit run and finding") but it has no caller without T010's rows. `explain` opens and migrates the store before finding the run (P2 4) and its JSON pairs no score with an `rv_` id, so a Why panel would guess which score explains a finding (P2 6). Unblocks with: an explicit finding-to-score pairing in review-voice's `explain --json` (owner) and T007.
-- [ ] T014 [DEFERRED: with T013] [UI: after 048 phase 5, open] The row's Keep, Dismiss, Rewrite, Never flag, the Kebab, the Field and the Why panel.
+- [x] T012 **Built 2026-12-22** on the real bundle: `each_press_is_one_feedback_record_and_the_same_press_again_updates_it`, `an_unknown_finding_is_review_voices_refusal_and_records_nothing`, `why_is_review_voices_own_account_of_the_run_with_its_finding_named`, and in the module `feedback_that_review_voice_would_misread_is_refused_before_anything_is_spawned`.
+- [x] T013 **Built 2026-12-22**: `review_voice_feedback` and `review_voice_explain`. `explain`'s JSON still pairs no score with an `rv_` id in 1.30.0 (round 1, P2 6), but its printed form does, so that is what is drawn and Tervin pairs nothing. Neither runs without a store (round 1, P2 4).
+- [x] T014 **Built 2026-12-22**: Keep, Dismiss, Rewrite and Never flag on the row, the other three actions in its menu, and Why these findings under the run, whose text names every finding and what was held back.
 
 ---
 
 ## Phase 5: User Story 3 - The owner's voice in the merge queue (Priority: P1)
 
-- [ ] T015 [BLOCKED: spec 013 T019, 0 of 43 tasks done at `aaad4352`] `a_bundle_without_review_base_writes_the_absence_row_spawns_no_review_and_continues_to_the_next_gate` on 013's queue harness.
-- [ ] T016 [BLOCKED: spec 013 T019; and T007] The queue's review-voice step on the rebased tip with `review --base <merge_target>`, which review-voice 1.27.0 now has; what is missing is 013's queue and T007's command.
-- [ ] T017 [BLOCKED: spec 013] [UI: after 048 phase 5, open] The gate row in 013's queue.
+- [ ] T015 [BLOCKED: spec 013 T013 to T022, re-checked 2026-12-22: parts of 013 are built, its merge queue is not, so there is no harness to write this on] `a_bundle_without_review_base_writes_the_absence_row_spawns_no_review_and_continues_to_the_next_gate` on 013's queue harness.
+- [ ] T016 [BLOCKED: spec 013 T013 to T022, the merge queue; T007 is built, so the review it would run exists] The queue's review-voice step on the rebased tip with `review --base <merge_target>`, which review-voice 1.27.0 now has; what is missing is 013's queue and T007's command.
+- [ ] T017 [BLOCKED: spec 013 T013 to T022, the merge queue; there is no queue to draw a gate row in] [UI: after 048 phase 5, open] The gate row in 013's queue.
 
 ---
 
@@ -98,8 +98,8 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 9: Launchpad and shared findings
 
-- [ ] T026 [BLOCKED: spec 013 US5] `review_voice_queue` (`queue --json`) with its caller in 013's Launchpad. It also reads GitHub, so it would need its own review round.
-- [ ] T027 [BLOCKED: spec 043 FR-003, 0 of 37 tasks done at `aaad4352`] A run's findings filed in 043's `findings` table.
+- [ ] T026 [BLOCKED: spec 013 T033, the Launchpad, re-checked 2026-12-22: not built, so the command would have no caller] `review_voice_queue` (`queue --json`) with its caller in 013's Launchpad. It also reads GitHub, so it would need its own review round.
+- [ ] T027 [BLOCKED: spec 043 T011 and T012, re-checked 2026-12-22: 043 built the shared shape and reader, `tervin.findings/v1`, which reads this report already, and decided against a stored table, so there is none to file into] A run's findings filed in 043's `findings` table.
 - [x] T028 **Built 2026-12-22**, now that spec 004 lists a host's plugins with their install path. With no path saved in Settings, the one enabled `review-voice` install is run; with two enabled Tervin asks for the path instead of picking (`with_no_path_saved_the_one_enabled_plugin_is_the_bundle_and_two_are_a_question`). A saved path wins, as Q2 decided.
 
 ---
@@ -134,5 +134,5 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Dependencies and execution order
 
 - T001 first. T004 before T005; T006 with T005. T003 before every `[REVIEW]` task.
-- US6, US1, US2, US4: DEFERRED; each returns after the review-voice changes in `review-gate.md`'s owner list, and with a new review round first.
-- US3: after 013 T019 and T007. T026 after 013 US5; T027 after 043 FR-003; T028 after 004 US3.
+- US6, US1 and US2 are built. US4 (T018 to T020) is not: no pull request number reaches it, and posting is the owner's to open.
+- US3: after 013's merge queue. T026 after 013's Launchpad; T027 only if 043 keeps a findings table.
