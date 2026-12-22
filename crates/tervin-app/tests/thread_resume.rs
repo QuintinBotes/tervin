@@ -461,6 +461,7 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
             &worktree.path.display().to_string(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .expect("the launch's finish");
     tervin_app::work::set_token_limit(&world.state, &task.id, Some(5)).unwrap();
@@ -514,6 +515,7 @@ async fn a_resumed_task_thread_keeps_the_tools_it_was_launched_with() {
             &worktree.path.display().to_string(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .expect("the launch's finish");
     world.edit(&id, |t| {
@@ -652,6 +654,7 @@ async fn a_failed_resume_leaves_no_hold_on_its_task() {
             &worktree.path.display().to_string(),
             None,
             tervin_core::Isolation::Worktree,
+            &tervin_work::MoveActor::Person,
         )
         .unwrap();
     tervin_app::work::set_token_limit(&world.state, &task.id, Some(5)).unwrap();

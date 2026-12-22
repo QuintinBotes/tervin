@@ -54,8 +54,14 @@ pub struct Claimed {
 
 /// Look at every schedule in `project` once: record the dates that were missed and claim
 /// the ones that are due. A routine whose rows cannot be written does not stop the rest.
-pub fn claim_due(board: &Board, project: &str, now: &ZonedDateTime) -> Result<Vec<Claimed>> {
-    let at = tervin_core::now();
+///
+/// `clock` is read for each routine and again once its date is taken: a Mac that slept in
+/// between wakes hours later, and what was due then is not due now.
+pub fn claim_due(
+    board: &Board,
+    project: &str,
+    clock: impl Fn() -> ZonedDateTime,
+) -> Result<Vec<Claimed>> {
     let mut claimed = Vec::new();
     for routine in board
         .routines(project)
@@ -69,13 +75,31 @@ pub fn claim_due(board: &Board, project: &str, now: &ZonedDateTime) -> Result<Ve
             continue;
         }
         let look = || -> std::result::Result<Option<String>, tervin_work::WorkError> {
+            let now = &clock();
             for window in schedule.ended(routine.active_since, now) {
-                board.record_missed(&routine, &window.key, &window.missed_reason(now), at)?;
+                // Dated when its window closed and not when the absence was found, which is
+                // the day Usage counts it on.
+                let (key, why) = (&window.key, window.missed_reason(now));
+                board.record_missed(&routine, key, &why, window.closes)?;
             }
-            match schedule.due(routine.active_since, now) {
-                Some(window) => board.claim_fire(&routine, &window.key, at),
-                None => Ok(None),
+            let Some(window) = schedule.due(routine.active_since, now) else {
+                return Ok(None);
+            };
+            let Some(fire) = board.claim_fire(&routine, &window.key, tervin_core::now())? else {
+                return Ok(None);
+            };
+            if schedule.due(routine.active_since, &clock()) == Some(window) {
+                return Ok(Some(fire));
             }
+            let why = "Its time had passed when Tervin came to it.";
+            board.end_fire(
+                &fire,
+                FireOutcome::Refused,
+                Some(why),
+                0,
+                tervin_core::now(),
+            )?;
+            Ok(None)
         };
         match look() {
             Ok(Some(fire)) => claimed.push(Claimed {
@@ -115,11 +139,19 @@ pub fn fire<T>(
         Ok(schedule) => schedule,
         Err(why) => return end(FireOutcome::Refused, Some(why), 0),
     };
-    let mut ready = board.tasks(&TaskFilter {
+    let (mut ready, unreadable) = board.tasks_naming_unreadable(&TaskFilter {
         project_root: Some(routine.project_root.clone()),
         statuses: vec![TaskStatus::ReadyForAgent],
         ..Default::default()
     })?;
+    // One that does not read is said, and does not hold back the rest.
+    let unread = (!unreadable.is_empty()).then(|| {
+        let (n, s) = (
+            unreadable.len(),
+            if unreadable.len() == 1 { "" } else { "s" },
+        );
+        format!("{n} Task{s} could not be read by this build.")
+    });
     // Newest first, as the board's own column is.
     ready.sort_by_key(|task| std::cmp::Reverse(task.created_at));
 
@@ -136,7 +168,7 @@ pub fn fire<T>(
             end(outcome, Some(why), left)
         };
         if started == LAUNCHES_PER_FIRE {
-            return end(FireOutcome::Fired, None, left);
+            return end(FireOutcome::Fired, unread.as_deref(), left);
         }
         if !board.routine_stands(routine)? {
             let why = "The routine was turned off or changed while it was firing.";
@@ -171,14 +203,12 @@ pub fn fire<T>(
         };
         let (outcome, reason) = match attempt {
             Ok(_) => (FireTaskOutcome::Launched, None),
-            // At or after the agent's own start, so one may have run. The control socket
-            // tells the same three apart.
-            Err(e)
-                if matches!(
-                    e.code.as_str(),
-                    "launch" | "launch_persistence" | "container_unconfirmed"
-                ) =>
-            {
+            // The agent is running, and something about it could not be written down.
+            Err(e) if e.code == "launch_persistence" => {
+                (FireTaskOutcome::Launched, Some(e.message))
+            }
+            // At the agent's own start, so one may have run.
+            Err(e) if matches!(e.code.as_str(), "launch" | "container_unconfirmed") => {
                 (FireTaskOutcome::Failed, Some(e.message))
             }
             Err(e) => {
@@ -199,7 +229,7 @@ pub fn fire<T>(
             )
             .map_err(|e| CommandError::new("board_unwritable", e))?;
     }
-    end(FireOutcome::Fired, None, 0)
+    end(FireOutcome::Fired, unread.as_deref(), 0)
 }
 
 /// Why a routine may not launch an agent of this runtime, or `None` where it may.
@@ -281,6 +311,10 @@ fn task_refusal(board: &Board, task: &Task, prepared: &PreparedLaunch) -> Result
         return Ok(Some(
             "It launches in a container, and a routine launches only in a worktree.".into(),
         ));
+    }
+    // The column was read when the fire began, and a person may have moved the card since.
+    if prepared.task().status != TaskStatus::ReadyForAgent {
+        return Ok(Some("It was no longer ready for an agent.".into()));
     }
     let readied = board
         .transitions(&task.id)?
@@ -414,7 +448,11 @@ fn said(board: &Board, fire: &RoutineFire) -> Result<String> {
     let count = |outcome| fire.tasks.iter().filter(|t| t.outcome == outcome).count();
     // "failed" first: it is the one that may have left an agent running.
     let first = |outcome| -> Result<String> {
-        let Some(task) = fire.tasks.iter().find(|t| t.outcome == outcome) else {
+        let of = |t: &&RoutineFireTask| t.outcome == outcome;
+        // A launch has a reason only where something about it was not recorded.
+        let told =
+            |t: &&RoutineFireTask| outcome != FireTaskOutcome::Launched || t.reason.is_some();
+        let Some(task) = fire.tasks.iter().filter(of).find(told) else {
             return Ok(String::new());
         };
         let key = board
@@ -425,9 +463,13 @@ fn said(board: &Board, fire: &RoutineFire) -> Result<String> {
             task.reason.as_deref().unwrap_or("no reason was recorded.")
         ))
     };
-    let mut counts = format!("{} launched", count(FireTaskOutcome::Launched));
+    let mut counts = format!(
+        "{} launched{}",
+        count(FireTaskOutcome::Launched),
+        first(FireTaskOutcome::Launched)?
+    );
     for (outcome, word) in [
-        (FireTaskOutcome::Failed, "failed"),
+        (FireTaskOutcome::Failed, "failed to start"),
         (FireTaskOutcome::Refused, "refused"),
     ] {
         if count(outcome) > 0 {
@@ -522,6 +564,8 @@ pub enum ThreadNow {
     Held,
     Failed,
     Other,
+    /// No Thread of that id could be read.
+    Unread,
 }
 
 /// Whether a request of `thread` waits, or it failed. Requests are not kept over a restart,
@@ -543,23 +587,30 @@ pub fn thread_now(state: &AppState, thread: &str) -> ThreadNow {
         Ok(Some(thread)) if thread.state == tervin_core::thread::ThreadState::Failed => {
             ThreadNow::Failed
         }
-        _ => ThreadNow::Other,
+        Ok(Some(_)) => ThreadNow::Other,
+        Ok(None) | Err(_) => ThreadNow::Unread,
     }
 }
 
-/// What one routine came to over a window. Counts, and no total: `held` and `failed` are
-/// some of the `launched`, read now.
+/// What one routine came to over a window. Counts, and no total: `held`, `failed` and
+/// `unread` are some of the `launched`, read now.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RoutineOutcomes {
     pub routine_id: String,
     /// The name it last fired under.
     pub name: String,
     pub fired: u32,
+    pub missed: u32,
+    /// Fires with no recorded end: Tervin went away in the middle of one, or one is under way.
+    pub unfinished: u32,
     pub launched: u32,
     pub held: u32,
-    pub refused: u32,
     pub failed: u32,
-    pub missed: u32,
+    /// Launches whose Thread could not be read, so neither held nor failed is known of them.
+    pub unread: u32,
+    pub refused: u32,
+    /// Launches that failed at the agent's start, which are not among `launched`.
+    pub not_started: u32,
 }
 
 /// `fires`, oldest first, counted per routine in the order each first appears.
@@ -584,17 +635,19 @@ pub fn outcomes(
         match fire.outcome {
             FireOutcome::Missed => one.missed += 1,
             FireOutcome::Refused => one.refused += 1,
-            FireOutcome::Claimed | FireOutcome::Fired => one.fired += 1,
+            FireOutcome::Claimed => one.unfinished += 1,
+            FireOutcome::Fired => one.fired += 1,
         }
         for task in &fire.tasks {
             match task.outcome {
                 FireTaskOutcome::Refused => one.refused += 1,
-                FireTaskOutcome::Failed => one.failed += 1,
+                FireTaskOutcome::Failed => one.not_started += 1,
                 FireTaskOutcome::Launched => {
                     one.launched += 1;
                     match task.thread_id.as_deref().map(&thread_now) {
                         Some(ThreadNow::Held) => one.held += 1,
                         Some(ThreadNow::Failed) => one.failed += 1,
+                        Some(ThreadNow::Unread) => one.unread += 1,
                         Some(ThreadNow::Other) | None => {}
                     }
                 }
@@ -615,11 +668,9 @@ pub fn watch(state: Arc<AppState>, app: tauri::AppHandle) {
 
 fn tick(state: &Arc<AppState>, app: &tauri::AppHandle) {
     let root = state.project_root();
-    let due = match claim_due(
-        &state.work,
-        &project_key(&root),
-        &tervin_core::now().local(),
-    ) {
+    let due = match claim_due(&state.work, &project_key(&root), || {
+        tervin_core::now().local()
+    }) {
         Ok(due) => due,
         Err(e) => {
             tracing::warn!("the routines were not read: {}", e.message);

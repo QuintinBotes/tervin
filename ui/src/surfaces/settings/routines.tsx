@@ -3,7 +3,8 @@
  *
  * The rows are the host's `routine_list`, read once on open; which agent may be launched, why
  * another may not, and what the newest date came to are all its sentences. A new routine is
- * saved switched off, so writing one down and letting it launch agents are two presses.
+ * saved switched off, and so is a change to one, so writing one down and letting it launch
+ * agents are two presses. The host refuses a save that does both.
  *
  * Every save carries the project the list was read from, and the host refuses it in another.
  *
@@ -107,7 +108,7 @@ export function RoutinesSection() {
                         size="inline"
                         label={t("routines.change.named", { name })}
                         onClick={() =>
-                          setDraft({ id, name, at: schedule.at, days: schedule.days, profileId: schedule.profile_id, enabled })
+                          setDraft({ id, name, at: schedule.at, days: schedule.days, profileId: schedule.profile_id, enabled: false })
                         }
                       >
                         {t("routines.change")}
@@ -157,6 +158,7 @@ export function RoutinesSection() {
                 </div>
               ),
             )}
+            {draft.id && <div className="text-muted-foreground">{t("routines.change.off")}</div>}
             <SettingsButton variant="ghost" size="band" testId="routine-save" onClick={submit}>
               {draft.id ? "Save change" : "Add routine"}
             </SettingsButton>

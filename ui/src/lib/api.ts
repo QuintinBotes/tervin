@@ -6839,16 +6839,22 @@ export interface CycleTimes {
   unscoped: number;
 }
 
-/** What one routine came to in the window. `held` and `failed` count some of `launched`, read now. */
+/** What one routine came to in the window. `held`, `failed` and `unread` are some of `launched`, read now. */
 export interface RoutineOutcomes {
   routine_id: string;
   name: string;
   fired: number;
+  missed: number;
+  /** Fires with no recorded end. */
+  unfinished: number;
   launched: number;
   held: number;
-  refused: number;
   failed: number;
-  missed: number;
+  /** Launches whose Thread could not be read, so neither held nor failed is known of them. */
+  unread: number;
+  refused: number;
+  /** Launches that failed at the agent's start, which are not among `launched`. */
+  not_started: number;
 }
 
 export interface InsightsSeries {

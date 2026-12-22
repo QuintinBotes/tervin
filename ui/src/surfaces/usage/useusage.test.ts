@@ -423,11 +423,14 @@ describe("what Usage cannot show", () => {
 
 it("a_routines_outcomes_are_counts_beside_its_name_and_none_is_a_sentence", () => {
   const rest = { verdicts: { ok: counts() }, gate_waits: { ok: waits() }, cycle_times: { ok: cycles() } };
-  const one = { routine_id: "r1", name: "Nightly", fired: 2, launched: 5, held: 1, refused: 3, failed: 1, missed: 4 };
+  const one = { routine_id: "r1", name: "Nightly", fired: 2, missed: 4, unfinished: 1, launched: 5, held: 1, failed: 1, unread: 2, refused: 3, not_started: 1 };
   expect(boardFigures({ ...rest, routine_outcomes: { ok: [one] } }).routines).toEqual({
     sentence: "1 routine fired or missed a date in this window.",
-    rows: [{ label: "Nightly", count: "2 fired, 4 missed; 5 launched, 1 held for you, 3 refused, 1 failed" }],
-    notes: [],
+    rows: [{ label: "Nightly", count: "2 fired, 4 missed; 5 launched, of them 1 held for you and 1 failed; 3 refused, 1 failed to start" }],
+    notes: [
+      "1 fire has no recorded end and is not counted as fired.",
+      "2 launched Threads could not be read, so whether they are held or failed is not known.",
+    ],
   });
   expect(boardFigures({ ...rest, routine_outcomes: { ok: [] } }).routines).toMatchObject({
     sentence: "No routine has fired in this window.",

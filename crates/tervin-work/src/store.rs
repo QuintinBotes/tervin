@@ -2772,6 +2772,7 @@ impl Store {
         worktree: &str,
         role: Option<&RoleId>,
         isolation: Isolation,
+        actor: &MoveActor,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -2811,7 +2812,7 @@ impl Store {
                 id,
                 Some(current.status),
                 TaskStatus::InProgress,
-                &MoveActor::Person,
+                actor,
                 Some("Agent launch returned successfully."),
                 at,
             )?;
@@ -3831,6 +3832,11 @@ impl Store {
     /// Save a routine from a person's draft, or refuse it.
     ///
     /// `owner` is who git says is saving.
+    ///
+    /// **A save that leaves one on changes nothing else about it**, so turning a routine on is a
+    /// person's yes to what is stored, and an edit begun before it was turned off, here or in
+    /// another window, cannot turn it on again. Flushed as a claim is: a switch turned off, and
+    /// said to be, must not come back on after a power loss.
     pub fn save_routine(
         &self,
         project_root: &str,
@@ -3854,9 +3860,9 @@ impl Store {
         };
         schedule.check().map_err(WorkError::Invalid)?;
         let mut conn = self.conn.lock();
-        let tx = writing(&mut conn)?;
-        let stored =
-            match &draft.id {
+        flushed(&mut conn, |conn| {
+            let tx = writing(conn)?;
+            let stored = match &draft.id {
                 None => None,
                 Some(id) => Some(routine_row(&tx, project_root, id)?.ok_or_else(|| {
                     WorkError::NotFound {
@@ -3865,35 +3871,38 @@ impl Store {
                     }
                 })?),
             };
-        // A rename or another agent leaves tonight's time standing; a new time, or a switch
-        // turned on, does not reach back to a moment that passed before it.
-        let unmoved = stored.as_ref().is_some_and(|was| {
-            was.enabled
-                && was
-                    .schedule
-                    .as_ref()
-                    .is_ok_and(|s| s.at == schedule.at && s.days == schedule.days)
-        });
-        let routine = Routine {
-            id: stored
+            let config_json = serde_json::to_string(&schedule)?;
+            let same = stored
                 .as_ref()
-                .map_or_else(|| mint_id("routine"), |was| was.id.clone()),
-            project_root: project_root.to_string(),
-            name: name.to_string(),
-            config_json: serde_json::to_string(&schedule)?,
-            schedule: Ok(schedule),
-            owner_name: owner.0,
-            owner_email: owner.1,
-            enabled: draft.enabled,
-            active_since: match &stored {
-                Some(was) if unmoved => was.active_since,
-                _ => at,
-            },
-            created_at: stored.as_ref().map_or(at, |was| was.created_at),
-            updated_at: at,
-        };
-        tx.execute(
-            "INSERT INTO routines
+                .is_some_and(|was| was.name == name && was.config_json == config_json);
+            if draft.enabled && !same {
+                return Err(WorkError::Invalid(
+                "Save a routine switched off first, then turn it on. If you changed nothing, it \
+                 was changed after this was drawn: look at it again."
+                    .into(),
+            ));
+            }
+            let routine = Routine {
+                id: stored
+                    .as_ref()
+                    .map_or_else(|| mint_id("routine"), |was| was.id.clone()),
+                project_root: project_root.to_string(),
+                name: name.to_string(),
+                config_json,
+                schedule: Ok(schedule),
+                owner_name: owner.0,
+                owner_email: owner.1,
+                enabled: draft.enabled,
+                active_since: match &stored {
+                    // Switched on, it does not reach back to a moment that passed before it was.
+                    Some(was) if was.enabled && draft.enabled => was.active_since,
+                    _ => at,
+                },
+                created_at: stored.as_ref().map_or(at, |was| was.created_at),
+                updated_at: at,
+            };
+            tx.execute(
+                "INSERT INTO routines
                 (id, project_root, name, config_json, owner_name, owner_email, enabled,
                  active_since, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -3902,21 +3911,22 @@ impl Store {
                 owner_name = excluded.owner_name, owner_email = excluded.owner_email,
                 enabled = excluded.enabled, active_since = excluded.active_since,
                 updated_at = excluded.updated_at",
-            params![
-                routine.id,
-                routine.project_root,
-                routine.name,
-                routine.config_json,
-                routine.owner_name,
-                routine.owner_email,
-                routine.enabled,
-                rfc3339(&routine.active_since),
-                rfc3339(&routine.created_at),
-                rfc3339(&routine.updated_at),
-            ],
-        )?;
-        tx.commit()?;
-        Ok(routine)
+                params![
+                    routine.id,
+                    routine.project_root,
+                    routine.name,
+                    routine.config_json,
+                    routine.owner_name,
+                    routine.owner_email,
+                    routine.enabled,
+                    rfc3339(&routine.active_since),
+                    rfc3339(&routine.created_at),
+                    rfc3339(&routine.updated_at),
+                ],
+            )?;
+            tx.commit()?;
+            Ok(routine)
+        })
     }
 
     /// One project's routines, oldest first.
@@ -3932,15 +3942,22 @@ impl Store {
             .collect()
     }
 
-    /// Whether `routine` is still on and still says what it said when it was read.
+    /// Whether `routine` is still on, still says what it said when it was read, and has not
+    /// been off in between.
     pub fn routine_stands(&self, routine: &Routine) -> Result<bool> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         refuse_a_later_stamp(&tx)?;
         Ok(tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM routines
-              WHERE id = ?1 AND project_root = ?2 AND enabled = 1 AND config_json = ?3)",
-            params![routine.id, routine.project_root, routine.config_json],
+              WHERE id = ?1 AND project_root = ?2 AND enabled = 1 AND config_json = ?3
+                AND active_since = ?4)",
+            params![
+                routine.id,
+                routine.project_root,
+                routine.config_json,
+                rfc3339(&routine.active_since)
+            ],
             |row| row.get(0),
         )?)
     }
@@ -3948,11 +3965,7 @@ impl Store {
     /// Take `key`'s date for `routine`, or `None` where it is taken, or where the routine was
     /// turned off or changed since it was read.
     ///
-    /// **Committed so that a power loss cannot take it back**, because agents start next. The
-    /// board's `synchronous=NORMAL` allows a committed transaction to roll back then, so this
-    /// one commits under FULL and `fullfsync`, which SQLite will not change inside a
-    /// transaction: both are set before it and put back after it, however it ended, and the
-    /// connection's lock is held throughout so nothing else commits under either.
+    /// Flushed, so that a power loss cannot take it back: agents start next.
     pub fn claim_fire(
         &self,
         routine: &Routine,
@@ -3960,15 +3973,9 @@ impl Store {
         at: Timestamp,
     ) -> Result<Option<String>> {
         let mut conn = self.conn.lock();
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        let claimed = conn
-            .pragma_update(None, "fullfsync", "ON")
-            .map_err(WorkError::from)
-            .and_then(|()| take_date(&mut conn, routine, key, FireOutcome::Claimed, None, at));
-        let off = conn.pragma_update(None, "fullfsync", "OFF");
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        off?;
-        claimed
+        flushed(&mut conn, |conn| {
+            take_date(conn, routine, key, FireOutcome::Claimed, None, at)
+        })
     }
 
     /// Record that `key`'s window ended with nothing recorded for it. `false` where something
@@ -5928,6 +5935,27 @@ fn check_roles_of(tx: &Connection, filing: &Filing<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Run `write` so that what it commits survives a power loss.
+///
+/// The board's `synchronous=NORMAL` allows a committed transaction to roll back then. FULL and
+/// `fullfsync` do not, and SQLite will not change either inside a transaction: both are set
+/// before it and put back after it, however it ended, and the caller holds the connection's
+/// lock throughout, so nothing else commits under them.
+fn flushed<T>(
+    conn: &mut Connection,
+    write: impl FnOnce(&mut Connection) -> Result<T>,
+) -> Result<T> {
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let written = match conn.pragma_update(None, "fullfsync", "ON") {
+        Ok(()) => write(conn),
+        Err(e) => Err(e.into()),
+    };
+    let off = conn.pragma_update(None, "fullfsync", "OFF");
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    off?;
+    written
+}
+
 /// Insert `routine`'s row for `key`, or `None` where it has one, or where the routine was
 /// switched off or changed since it was read. One statement decides both, under the write
 /// lock, so a switch turned off before the claim commits is a fire that never happens.
@@ -7194,6 +7222,7 @@ mod tests {
                 "/tmp/agent-task",
                 None,
                 Isolation::Worktree,
+                &MoveActor::Person,
             )
             .expect_err("launch completion must not move review to in progress")
             .to_string();
@@ -7219,6 +7248,7 @@ mod tests {
                 "/tmp/t-tier",
                 None,
                 Isolation::Container,
+                &MoveActor::Person,
             )
             .expect("the launch completes");
         assert_eq!(launched.isolation, Isolation::Container);
@@ -12227,6 +12257,7 @@ mod tests {
                 "/tmp/t-role-gone",
                 Some(&role.id),
                 Isolation::Worktree,
+                &MoveActor::Person,
             )
             .expect("the finish of a running agent was refused");
         assert_eq!(finished.status, TaskStatus::InProgress);
@@ -12252,6 +12283,7 @@ mod tests {
                 "/tmp/t-role-theirs",
                 Some(&theirs.id),
                 Isolation::Worktree,
+                &MoveActor::Person,
             )
             .expect("the finish completes");
         assert_eq!(finished.role_id, None);
@@ -12424,7 +12456,15 @@ mod tests {
         );
         refused_as_later(
             "finish_task_launch",
-            store.finish_task_launch(&task.id, &thread, "b", "/tmp/w", None, Isolation::Worktree),
+            store.finish_task_launch(
+                &task.id,
+                &thread,
+                "b",
+                "/tmp/w",
+                None,
+                Isolation::Worktree,
+                &MoveActor::Person,
+            ),
         );
         refused_as_later("update_task", store.update_task(&task));
         refused_as_later(
@@ -13744,11 +13784,19 @@ mod route_tests {
             at: "02:00".into(),
             days: vec![crate::routines::Day::Mon],
             profile_id: "p".into(),
-            enabled: true,
+            enabled: false,
         };
-        let routine = store
+        let made = store
             .save_routine("/p", &draft, (None, None), at)
             .expect("saved");
+        let on = RoutineDraft {
+            id: Some(made.id),
+            enabled: true,
+            ..draft
+        };
+        let routine = store
+            .save_routine("/p", &on, (None, None), at)
+            .expect("turned on");
         let flushes = || {
             let conn = store.conn.lock();
             let read = |name: &str| -> i64 {
@@ -13782,19 +13830,29 @@ mod route_tests {
         );
     }
 
-    /// The order the claim rests on, which no test can watch a disk for.
+    /// The order both rest on, which no test can watch a disk for. A switch turned off is
+    /// here too: one a power loss turned on again would launch agents (review finding 6).
     #[test]
-    fn the_claim_is_made_with_both_flushes_on() {
+    fn a_claim_and_a_save_are_made_with_both_flushes_on() {
         let source = include_str!("store.rs");
-        let body = source
-            .split_once("pub fn claim_fire(")
-            .and_then(|(_, rest)| rest.split_once("pub fn record_missed("))
-            .expect("claim_fire")
-            .0;
+        let of = |from: &str, to: &str| {
+            source
+                .split_once(from)
+                .and_then(|(_, rest)| rest.split_once(to))
+                .unwrap_or_else(|| panic!("no {from}"))
+                .0
+        };
+        for (from, to) in [
+            ("pub fn save_routine(", "pub fn routines("),
+            ("pub fn claim_fire(", "pub fn record_missed("),
+        ] {
+            assert!(of(from, to).contains("flushed(&mut "), "{from}");
+        }
+        let body = of("\nfn flushed<", "\n}\n");
         let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("no {text}"));
-        assert!(at("\"synchronous\", \"FULL\"") < at("take_date("));
-        assert!(at("\"fullfsync\", \"ON\"") < at("take_date("));
-        assert!(at("take_date(") < at("\"fullfsync\", \"OFF\""));
-        assert!(at("take_date(") < at("\"synchronous\", \"NORMAL\""));
+        assert!(at("\"synchronous\", \"FULL\"") < at("write(conn)"));
+        assert!(at("\"fullfsync\", \"ON\"") < at("write(conn)"));
+        assert!(at("write(conn)") < at("\"fullfsync\", \"OFF\""));
+        assert!(at("write(conn)") < at("\"synchronous\", \"NORMAL\""));
     }
 }

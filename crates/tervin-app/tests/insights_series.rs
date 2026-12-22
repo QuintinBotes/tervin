@@ -435,16 +435,23 @@ fn routine_outcomes_counts_fired_launched_held_refused_failed_missed() {
         at: "02:00".into(),
         days: vec![Day::Tue],
         profile_id: "p".into(),
-        enabled: true,
+        enabled: false,
     };
     let saved = at("2026-11-01T00:00:00Z");
-    let routine = board
-        .save_routine(PROJECT, &draft, (None, None), saved)
-        .expect("a routine");
+    let on = |project: &str| {
+        let made = board.save_routine(project, &draft, (None, None), saved);
+        let on = RoutineDraft {
+            id: Some(made.expect("a routine").id),
+            enabled: true,
+            ..draft.clone()
+        };
+        board
+            .save_routine(project, &on, (None, None), saved)
+            .expect("turned on")
+    };
+    let routine = on(PROJECT);
     // Another project's, and one before the window: neither is counted.
-    let elsewhere = board
-        .save_routine("/work/other", &draft, (None, None), saved)
-        .expect("a routine");
+    let elsewhere = on("/work/other");
     let claim = |routine, key: &str, when: &str| {
         board
             .claim_fire(routine, key, at(when))
@@ -459,6 +466,7 @@ fn routine_outcomes_counts_fired_launched_held_refused_failed_missed() {
         (Some("fine"), FireTaskOutcome::Launched),
         (Some("asking"), FireTaskOutcome::Launched),
         (Some("broke"), FireTaskOutcome::Launched),
+        (Some("gone"), FireTaskOutcome::Launched),
         (None, FireTaskOutcome::Refused),
         (Some("never"), FireTaskOutcome::Failed),
     ] {
@@ -486,10 +494,14 @@ fn routine_outcomes_counts_fired_launched_held_refused_failed_missed() {
         .record_missed(&routine, "2026-11-12", "", at("2026-11-12T09:00:00Z"))
         .expect("missed");
 
+    // Tervin went away in the middle of this one.
+    claim(&routine, "2026-11-13", "2026-11-13T02:00:00Z");
+
     let now = at("2026-11-16T12:00:00Z");
     let thread_now = |thread: &str| match thread {
         "asking" => ThreadNow::Held,
         "broke" => ThreadNow::Failed,
+        "gone" => ThreadNow::Unread,
         _ => ThreadNow::Other,
     };
     let read = || work::read_insights(board, PROJECT, "2026-11-09T00:00:00Z", now, thread_now);
@@ -499,11 +511,14 @@ fn routine_outcomes_counts_fired_launched_held_refused_failed_missed() {
             routine_id: routine.id.clone(),
             name: "Nightly".into(),
             fired: 1,
-            launched: 3,
-            held: 1,
-            refused: 2,
-            failed: 2,
             missed: 1,
+            unfinished: 1,
+            launched: 4,
+            held: 1,
+            failed: 1,
+            unread: 1,
+            refused: 2,
+            not_started: 1,
         }])
     );
     fixture.sql("DROP TABLE routine_fire_tasks; DROP TABLE routine_fires;");

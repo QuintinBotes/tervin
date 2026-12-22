@@ -31,8 +31,21 @@ fn draft(of: Option<&Routine>, time: &str, enabled: bool) -> RoutineDraft {
 }
 
 fn save(store: &Store, draft: &RoutineDraft, when: &str) -> Routine {
-    let owner = (Some("Ada".to_string()), Some("ada@localhost".to_string()));
-    store.save_routine(A, draft, owner, at(when)).unwrap()
+    let owner = || (Some("Ada".to_string()), Some("ada@localhost".to_string()));
+    // Written down first and turned on second, which is the only way one comes to be on.
+    let off = RoutineDraft {
+        enabled: false,
+        ..draft.clone()
+    };
+    let saved = store.save_routine(A, &off, owner(), at(when)).unwrap();
+    if !draft.enabled {
+        return saved;
+    }
+    let on = RoutineDraft {
+        id: Some(saved.id),
+        ..draft.clone()
+    };
+    store.save_routine(A, &on, owner(), at(when)).unwrap()
 }
 
 #[test]
@@ -88,14 +101,48 @@ fn a_routine_switched_off_or_changed_since_it_was_read_takes_no_date() {
 }
 
 #[test]
-fn a_rename_keeps_tonights_time_and_a_new_time_or_a_switch_does_not_reach_back() {
+fn a_save_that_turns_one_on_changes_nothing_else_about_it() {
+    // Review finding 1: an edit begun while the routine was on, saved after it was turned off
+    // here or in another window, turned it on again.
+    let (_dir, store) = board();
+    let when = at("2026-11-16T10:00:00Z");
+    let refused = |draft: &RoutineDraft| {
+        let refused = store.save_routine(A, draft, (None, None), when);
+        assert!(matches!(refused, Err(WorkError::Invalid(_))), "{refused:?}");
+    };
+    refused(&draft(None, "02:00", true));
+    assert_eq!(store.routines(A).unwrap(), vec![]);
+
+    let off = save(&store, &draft(None, "02:00", false), "2026-11-16T10:00:00Z");
+    refused(&draft(Some(&off), "03:00", true));
+    let mut renamed = draft(Some(&off), "02:00", true);
+    renamed.name = "Other".into();
+    refused(&renamed);
+    assert_eq!(store.routines(A).unwrap(), vec![off]);
+}
+
+#[test]
+fn turned_off_and_on_again_a_routine_is_not_the_one_that_was_read() {
+    // Review finding 2: a fire under way would have gone on after the switch went off.
+    let (_dir, store) = board();
+    let read = save(&store, &draft(None, "02:00", true), "2026-11-16T10:00:00Z");
+    let again = save(
+        &store,
+        &draft(Some(&read), "02:00", true),
+        "2026-11-17T01:00:05Z",
+    );
+    assert!(!store.routine_stands(&read).unwrap());
+    assert!(store.routine_stands(&again).unwrap());
+}
+
+#[test]
+fn a_switch_does_not_reach_back() {
     let (_dir, store) = board();
     let made = save(&store, &draft(None, "02:00", true), "2026-11-16T10:00:00Z");
-    let mut renamed = draft(Some(&made), "02:00", true);
+    let mut renamed = draft(Some(&made), "02:00", false);
     renamed.name = " Every night ".into();
     let renamed = save(&store, &renamed, "2026-11-16T11:00:00Z");
     assert_eq!(renamed.name, "Every night");
-    assert_eq!(renamed.active_since, made.active_since);
     assert_eq!(renamed.created_at, made.created_at);
 
     let moved = save(

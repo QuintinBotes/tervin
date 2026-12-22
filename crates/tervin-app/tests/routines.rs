@@ -22,7 +22,7 @@ use tervin_app::routines::{self, Claimed};
 use tervin_app::state::AppState;
 use tervin_app::work::{
     attempt_launch, create_task, launch_error, launch_isolation, move_task, prepare_launch,
-    project_key, PreparedLaunch, TaskDraft,
+    project_key, routine_may_start, PreparedLaunch, TaskDraft,
 };
 use tervin_core::{Isolation, Timestamp};
 use tervin_work::{
@@ -115,6 +115,7 @@ impl Fixture {
             answered,
         };
         f.profile("test-acp", &python);
+        *f.state.project_root.lock() = f.root();
         f.git(&["init", "-b", "main"]);
         f.git(&["config", "user.name", "Ada Owner"]);
         f.git(&["config", "user.email", "ada@localhost"]);
@@ -183,18 +184,25 @@ impl Fixture {
     }
 
     fn save(&self, id: Option<String>, enabled: bool) -> Result<(), CommandError> {
-        routines::save(
-            &self.state,
-            &self.root(),
-            &self.project(),
-            &draft(id, enabled),
-            instant("2026-11-16T12:00:00Z"),
-        )
+        self.save_at(id, enabled, "2026-11-16T12:00:00Z")
+    }
+
+    fn save_at(&self, id: Option<String>, on: bool, when: &str) -> Result<(), CommandError> {
+        let (root, project) = (self.root(), self.project());
+        routines::save(&self.state, &root, &project, &draft(id, on), instant(when))
+    }
+
+    /// Why the saved routine may not be turned on.
+    fn unfit(&self) -> String {
+        let refused = self.save(Some(self.routine().id), true).unwrap_err();
+        assert_eq!(refused.code, "routine_refused");
+        refused.message
     }
 
     /// The nightly routine, saved switched on.
     fn nightly(&self) -> Routine {
-        self.save(None, true).unwrap();
+        self.save(None, false).unwrap();
+        self.save(Some(self.routine().id), true).unwrap();
         self.routine()
     }
 
@@ -205,7 +213,7 @@ impl Fixture {
     }
 
     fn claim(&self, now: &str) -> Vec<Claimed> {
-        routines::claim_due(&self.state.work, &self.project(), &at(now)).unwrap()
+        routines::claim_due(&self.state.work, &self.project(), || at(now)).unwrap()
     }
 
     /// Claim what is due at `now` and fire each, starting agents for real.
@@ -236,6 +244,7 @@ impl Fixture {
             &runtime.launch_options(),
             &launch_isolation(&self.state, &self.root()),
             |config| {
+                routine_may_start(&self.state, &prepared)?;
                 self.state
                     .hold_to(
                         &config.thread_id,
@@ -334,6 +343,15 @@ fn a_schedule_fires_once_a_day_and_a_ready_task_is_launched_by_it() {
     assert_eq!(fire.tasks.len(), 1);
     assert_eq!(fire.tasks[0].outcome, FireTaskOutcome::Launched);
 
+    // On the board as well: the move into In progress is not a person's drag.
+    let moved = f.state.work.transitions(&task.id).unwrap().pop().unwrap();
+    assert_eq!(
+        moved.actor,
+        MoveActor::Automation {
+            rule_id: routine.id.clone()
+        }
+    );
+
     // Filed as the routine, naming whose it is, and never as a person's press.
     let runs = f.state.store.all_runs().unwrap();
     assert_eq!(runs.len(), 1);
@@ -388,6 +406,8 @@ fn a_window_that_ended_with_tervin_closed_is_said_to_be_missed_and_launches_noth
     assert_eq!(f.started(), 0);
     assert_eq!(f.status(&task), TaskStatus::ReadyForAgent);
     assert_eq!(f.newest().outcome, FireOutcome::Missed);
+    // Dated when its window closed, however much later the absence was found.
+    assert_eq!(f.newest().claimed_at, instant("2026-11-17T01:02:00Z"));
     assert_eq!(
         f.sub(),
         "Owner: Ada Owner. Missed 2026-11-17. No fire was recorded between 02:00 and 02:02."
@@ -444,6 +464,125 @@ fn switched_off_after_the_checkout_and_before_the_agent_nothing_starts() {
 }
 
 #[test]
+fn turned_off_and_on_again_before_the_agent_the_fire_under_way_starts_nothing() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    f.ready("Ready");
+    let id = f.nightly().id;
+    let claimed = f.claim(DUE).remove(0);
+    f.fire(&claimed, |prepared| {
+        f.save(Some(id.clone()), false).unwrap();
+        f.save_at(Some(id.clone()), true, "2026-11-17T01:00:20Z")
+            .unwrap();
+        f.launch(prepared)
+    });
+    assert_eq!(f.started(), 0);
+}
+
+#[test]
+fn a_task_a_person_took_out_of_ready_during_the_fire_is_not_launched() {
+    // Review finding 3. Blocked to In progress is a move a person's own launch may make.
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let older = f.ready("Taken out while the newer one launches");
+    let newer = f.ready("Taken out during its own launch");
+    f.nightly();
+    let claimed = f.claim(DUE).remove(0);
+    let take_out = |task: &Task| {
+        let to = TaskStatus::Blocked;
+        move_task(&f.state.work, &f.project(), &task.id, to, None).unwrap();
+    };
+    f.fire(&claimed, |prepared| {
+        take_out(&newer);
+        take_out(&older);
+        f.launch(prepared)
+    });
+    assert_eq!(f.started(), 0);
+    let fire = f.newest();
+    assert_eq!(fire.tasks.len(), 2);
+    for row in &fire.tasks {
+        assert_eq!(row.outcome, FireTaskOutcome::Refused, "{fire:?}");
+    }
+    assert_eq!(f.status(&older), TaskStatus::Blocked);
+}
+
+#[test]
+fn another_project_opened_during_the_checkout_starts_nothing() {
+    // Review finding 4.
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    f.ready("Ready");
+    f.nightly();
+    let claimed = f.claim(DUE).remove(0);
+    f.fire(&claimed, |prepared| {
+        *f.state.project_root.lock() = PathBuf::from("/elsewhere");
+        f.launch(prepared)
+    });
+    assert_eq!(f.started(), 0);
+    let fire = f.newest();
+    assert_eq!(fire.tasks[0].outcome, FireTaskOutcome::Refused, "{fire:?}");
+}
+
+#[test]
+fn a_look_that_was_held_up_past_the_window_fires_nothing() {
+    // Review finding 7: the Mac slept between reading the clock and taking the date.
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    f.ready("Ready");
+    f.nightly();
+    let reads = RefCell::new(vec!["2026-11-17T09:00:00[Europe/Amsterdam]", DUE]);
+    let clock = || at(reads.borrow_mut().pop().unwrap());
+    let claimed = routines::claim_due(&f.state.work, &f.project(), clock).unwrap();
+    assert!(claimed.is_empty());
+    let fire = f.newest();
+    assert_eq!(fire.outcome, FireOutcome::Refused);
+    assert!(fire.reason.unwrap().contains("had passed"));
+}
+
+#[test]
+fn an_agent_that_started_and_could_not_be_recorded_is_launched_and_says_so() {
+    // Review finding 8.
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    f.ready("Ready");
+    f.nightly();
+    let claimed = f.claim(DUE).remove(0);
+    f.fire(&claimed, |_| {
+        Err::<(), _>(CommandError {
+            code: "launch_persistence".into(),
+            message: "Agent started, but the ledger row could not be written.".into(),
+        })
+    });
+    assert_eq!(f.newest().tasks[0].outcome, FireTaskOutcome::Launched);
+    let sub = f.sub();
+    assert!(sub.contains("1 launched, "), "{sub}");
+    assert!(sub.contains("ledger row could not be written"), "{sub}");
+}
+
+#[test]
+fn one_task_that_does_not_read_does_not_stop_the_others() {
+    // Review finding 12.
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let torn = f.ready("Torn");
+    f.ready("Fine");
+    f.nightly();
+    rusqlite::Connection::open(tervin_core::paths::board_db())
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET isolation = 'later' WHERE id = ?1",
+            [torn.id.as_str()],
+        )
+        .unwrap();
+    let claimed = f.claim(DUE).remove(0);
+    f.fire(&claimed, pretend);
+    let fire = f.newest();
+    assert_eq!(fire.outcome, FireOutcome::Fired);
+    assert_eq!(fire.tasks.len(), 1);
+    assert!(fire.reason.unwrap().contains("1 Task could not be read"));
+}
+
+#[test]
 fn an_agent_whose_requests_are_not_held_is_refused_at_save_and_again_at_the_fire() {
     let _lock = one_at_a_time();
     let Some(f) = Fixture::new() else { return };
@@ -461,9 +600,7 @@ fn an_agent_whose_requests_are_not_held_is_refused_at_save_and_again_at_the_fire
     assert!(fire.reason.unwrap().starts_with(why));
     assert!(f.sub().contains("Not fired at"), "{}", f.sub());
 
-    let refused = f.save(None, true).unwrap_err();
-    assert_eq!(refused.code, "routine_refused");
-    assert!(refused.message.starts_with(why), "{}", refused.message);
+    assert!(f.unfit().starts_with(why), "{}", f.unfit());
     // Turning it off is never refused for its agent.
     f.save(Some(f.routine().id), false).unwrap();
 }
@@ -483,9 +620,7 @@ fn a_program_named_by_a_relative_path_is_refused_at_save_and_at_the_fire() {
             let mut profiles = f.state.profiles.write();
             profiles.profiles[0].env = [("PATH".to_string(), path.to_string())].into();
         }
-        let refused = f.save(None, true).unwrap_err();
-        assert_eq!(refused.code, "routine_refused");
-        refused.message
+        f.unfit()
     };
     assert!(refused("no-such-agent-anywhere", None).contains("no-such-agent-anywhere"));
     assert!(refused(&climbing, None).contains("by a relative path"));

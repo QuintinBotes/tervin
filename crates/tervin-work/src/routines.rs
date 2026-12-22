@@ -256,6 +256,7 @@ pub struct RoutineFire {
     /// The routine's name when it fired, so a later rename does not rename history.
     pub routine_name: String,
     pub fire_key: String,
+    /// When the date was taken; for a missed one, when its window closed.
     pub claimed_at: Timestamp,
     pub ended_at: Option<Timestamp>,
     pub outcome: FireOutcome,

@@ -284,22 +284,22 @@ so there is nothing to cross to and nothing is offered.
 Settings, Advanced, Routines. A routine is a name, a time, some days and an agent. While it is on
 and Tervin is open, it launches this project's Tasks that are **Ready for agent** at that time,
 newest first, at most ten a fire. A Task you file by hand starts out ready for an agent, so a
-routine that is on will take it. A new routine is saved switched off.
+routine that is on will take it. A new routine is saved switched off, and so is a change to one.
 
 - **It is your press, made without you.** Each Task launches as the Launch dialog would open on
-  it, with its own Role and the agent's own model, in a new worktree. Every launch can use paid
+  it, with its own Role and the agent as Settings has it, in a new worktree. Every launch can use paid
   tokens. The Ledger files it under the routine, with the git name of whoever saved it.
-- **It answers nothing.** A permission request its agent makes is held until you answer it, and
-  nothing is approved, merged or given a verdict. That is why only an agent whose requests Tervin
-  holds can be chosen: the ACP agents today. Settings says why each other one cannot. Holding a
-  request says nothing about an action an agent takes without asking.
+- **It answers nothing.** Your rules decide what its agent asks to do, as on any Thread, and what
+  they leave to you waits for you. The routine gives no approval and no verdict and merges nothing.
+  Only an agent that waits for that answer can be chosen: the ACP agents today. Settings says why
+  each other one cannot. That says nothing about an action an agent takes without asking.
 - **Some Tasks are left for you**: one that launches in a container, and one an outside tool made
   ready. The routine's row says which was refused first and why.
 - **A date fires at most once, within two minutes of its time.** If Tervin was closed, asleep or
   on another project then, nothing is launched later: the row says the date was missed, and that no
   fire was recorded, because Tervin did not see why. At most a week of missed dates is recorded.
-- **Turning it off stops it**, also in the middle of a fire; an agent already started keeps
-  running. There is no delete and no way to fire one now.
+- **Turning it off stops it**, also in the middle of a fire, and so does opening another project.
+  An agent already started or starting keeps running. There is no delete and no way to fire one now.
 
 A routine is made in Settings and nowhere else. Nothing in `.tervin/` can carry one or turn one on.
 

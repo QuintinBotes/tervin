@@ -49,7 +49,8 @@ passed before it is neither fired nor missed.
 
 ## Defaults taken
 
-A new routine is saved switched off. No Role, tier or action field in the schedule. The guard is
+A new routine is saved switched off, and so is a change to one: the store refuses a save that
+turns one on and changes it. No Role, tier or action field in the schedule. The guard is
 ten launches started per fire; a Task refused before it starts does not use one up.
 
 ## Left out

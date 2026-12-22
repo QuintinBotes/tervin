@@ -268,7 +268,8 @@ Task keeps its own, and it refuses what nobody is there to judge: a runtime that
 `native_permission_bridge` `Supported`, a program with no absolute path (the launch changes
 directory first), a Task whose tier is a container, and a Task no person made ready. It answers no
 request, and a source scan in the module holds that. The switch is read in the claim, before each
-Task and again just before the agent starts. Nothing that parses `.tervin/` knows a routine exists,
+Task and again just before the agent starts (`work::routine_may_start`, with the open project and
+the Task's status), and a save that turns one on may change nothing else about it. Nothing that parses `.tervin/` knows a routine exists,
 so a clone brings none.
 
 `board_rules.rs` is spec 012's board rules, and the rows are 012's own `board_rules` table:

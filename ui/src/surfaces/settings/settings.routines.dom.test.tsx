@@ -113,16 +113,17 @@ describe("a new routine", () => {
     expect(name.value).toBe("Nightly");
   });
 
-  it("changing_one_sends_its_id_and_leaves_its_switch_as_it_is", async () => {
+  it("changing_one_that_is_on_saves_it_switched_off_and_says_so_first", async () => {
     const view = await section(list());
     fireEvent.click(view.getByRole("button", { name: "Change Nightly" }));
     const form = within(view.getByTestId("routine-form"));
+    expect(form.getByText("A change is saved switched off. Turn it on again from its row.")).toBeTruthy();
     fireEvent.change(form.getByLabelText("Time, 24 hours"), { target: { value: "04:00" } });
     await act(async () => {
       fireEvent.click(view.getByTestId("routine-save"));
     });
     expect(api.routineSave).toHaveBeenCalledWith("/projects/x", {
-      id: "r1", name: "Nightly", at: "04:00", days: ["mon", "tue"], profileId: "acp", enabled: true,
+      id: "r1", name: "Nightly", at: "04:00", days: ["mon", "tue"], profileId: "acp", enabled: false,
     });
   });
 });

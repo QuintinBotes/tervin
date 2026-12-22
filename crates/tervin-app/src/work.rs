@@ -7205,23 +7205,66 @@ impl PreparedLaunch {
         self
     }
 
+    /// The Task as the preparation read it, which is the row the launch claims.
+    pub fn task(&self) -> &Task {
+        &self.task
+    }
+
+    /// Who the card's move into In progress is recorded as.
+    fn mover(&self) -> MoveActor {
+        match (&self.routine, &self.launched_by) {
+            (Some(routine), _) => MoveActor::Automation {
+                rule_id: routine.id.clone(),
+            },
+            (None, block_engine::run::Actor::External { tool }) => {
+                MoveActor::External { tool: tool.clone() }
+            }
+            _ => MoveActor::Person,
+        }
+    }
+
     /// The adapter [`launch_prepared`] will launch, once [`prepare_launch`] attached one.
     pub fn runtime(&self) -> Option<&dyn agent_runtime::runtime::AgentRuntime> {
         self.runtime.as_deref()
     }
 }
 
-/// Whether the routine a launch is a fire of is still on and still says what it said: read
-/// with [`routing_still_consented`] just before the agent starts, because the fetch and the
-/// checkout before it take long enough for a person to turn the switch off.
+/// Whether a routine's launch may still go ahead: the routine is on and is the one that was
+/// read, and its Task is still in Ready for agent. Asked with [`routing_still_consented`] just
+/// before the agent starts, because the fetch and the checkout before it take long enough for a
+/// person to turn the switch off or take the card out. A person's own launch asks neither.
 pub fn routine_still_stands(board: &Board, prepared: &PreparedLaunch) -> Result<()> {
-    match &prepared.routine {
-        Some(routine) if !board.routine_stands(routine)? => Err(CommandError::new(
+    let Some(routine) = &prepared.routine else {
+        return Ok(());
+    };
+    if !board.routine_stands(routine)? {
+        return Err(CommandError::new(
             "routine_off",
             "The routine was turned off or changed while it was firing. Nothing was started.",
-        )),
-        _ => Ok(()),
+        ));
     }
+    let status = board.task(&prepared.task.id)?.map(|task| task.status);
+    if status != Some(TaskStatus::ReadyForAgent) {
+        return Err(CommandError::new(
+            "routine_task",
+            "It was taken out of Ready for agent while it was being launched. Nothing was started.",
+        ));
+    }
+    Ok(())
+}
+
+/// [`routine_still_stands`], and the project it is of is still the open one: nobody pressed
+/// here, so nobody chose to have it start behind the project they moved to.
+pub fn routine_may_start(state: &AppState, prepared: &PreparedLaunch) -> Result<()> {
+    if prepared.routine.is_some()
+        && prepared.task.project_root != project_key(&state.project_root())
+    {
+        return Err(CommandError::new(
+            "stale_preview",
+            "Another project was opened while this was being launched. Nothing was started.",
+        ));
+    }
+    routine_still_stands(&state.work, prepared)
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -8376,6 +8419,7 @@ pub fn attempt_launch<T>(
                 &worktree.path.display().to_string(),
                 view.role_id.as_ref(),
                 tier,
+                &prepared.mover(),
             ) {
                 Ok(task) => task,
                 Err(e) => {
@@ -9094,7 +9138,7 @@ pub async fn launch_prepared(
                 // Again at the last moment: the hold and the checkpoint above take time, and
                 // a repository's route is only ever a proposal the person consented to.
                 routing_still_consented(&host.store, &prepared)?;
-                routine_still_stands(&host.work, &prepared)?;
+                routine_may_start(&host, &prepared)?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))

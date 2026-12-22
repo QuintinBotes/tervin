@@ -238,11 +238,14 @@ export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigur
   });
   const routines = (all: api.RoutineOutcomes[]): BoardFigure => ({
     sentence: all.length === 0 ? t("usage.routines.none") : t("usage.routines.some", { n: all.length }),
-    rows: all.map(({ name, fired, missed, launched, held, refused, failed }) => ({
+    rows: all.map(({ name, fired, missed, launched, held, failed, refused, not_started }) => ({
       label: name,
-      count: t("usage.routines.count", { fired, missed, launched, held, refused, failed }),
+      count: t("usage.routines.count", { fired, missed, launched, held, failed, refused, notStarted: not_started }),
     })),
-    notes: [],
+    notes: [
+      ...said(all.reduce((n, one) => n + one.unfinished, 0), "usage.routines.unfinished"),
+      ...said(all.reduce((n, one) => n + one.unread, 0), "usage.routines.unread"),
+    ],
   });
   return {
     verdicts: "ok" in series.verdicts ? verdicts(series.verdicts.ok) : { failed: series.verdicts.failed },
