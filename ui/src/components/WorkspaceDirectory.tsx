@@ -605,7 +605,9 @@ function Decision({
       : t("workspace.decision.above");
   // A rule is not a command line, and consenting lets it pick the agent: counted beside them.
   const rules = dir.entries.reduce((n, entry) => n + entry.routing.length, 0);
-  const lines = rules > 0 ? t("workspace.decision.rules", { lines: commands, n: rules }) : commands;
+  const covered = rules > 0 ? t("workspace.decision.rules", { lines: commands, n: rules }) : commands;
+  // Drawn in the same list and outside the answer, so the sentence about the answer says so.
+  const lines = dir.policy ? t("workspace.decision.notPolicy", { lines: covered }) : covered;
   // Said in the stale banner too, because a `triggers.toml` under a stale answer is not
   // dormant — it is matching, which is a different thing from being enabled.
   const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);

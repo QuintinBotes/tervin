@@ -554,6 +554,7 @@ export const STRINGS = {
     " A Thread that also asks to attach the matched command's output sends that output to whichever agent runs it; that is the one thing in this directory that leaves this machine.",
   "workspace.decision.lines": "these {n, plural, one {# command line} other {# command lines}}",
   "workspace.decision.above": "what is above",
+  "workspace.decision.notPolicy": "{lines}, not policy.yaml",
   "workspace.decision.given":
     "Enabled on {when}, for exactly {lines}. Any change to any of them asks again.",
   "workspace.decision.pending":

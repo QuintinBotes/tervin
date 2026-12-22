@@ -2837,6 +2837,12 @@ describe("the project's committed .tervin/ directory", () => {
     expect(counted.queryByTestId("workspace-dir-enable")).toBeNull();
     counted.unmount();
 
+    // Beside files the answer does cover, the sentence about the answer leaves it out.
+    dir.mockResolvedValue(listing({ command_count: 0, policy: { rules: 1, allows: 1, problem: null } }));
+    const beside = render(<WorkspaceDirectory />);
+    await beside.findByText(/you have read what is above, not policy\.yaml/);
+    beside.unmount();
+
     const problem = ".tervin/policy.yaml cannot be used: unknown field `enabled`.";
     dir.mockResolvedValue(listing({ ...alone, policy: { rules: 0, allows: 0, problem } }));
     const refused = render(<WorkspaceDirectory />);
