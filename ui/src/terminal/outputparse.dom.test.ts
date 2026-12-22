@@ -116,7 +116,7 @@ describe("spike 049: stored bytes through an unopened terminal", () => {
       ["orange-bold ", "#ff8700", null, true],
       ["truecolor", "#0ac85a", null, true],
       [" ", null, null, false],
-      ["inverse", null, "var(--terminal-foreground)", false],
+      ["inverse", "var(--terminal-card)", "var(--terminal-foreground)", false],
     ]);
   });
 

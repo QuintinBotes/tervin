@@ -12,6 +12,7 @@
 
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
+import { describeError } from "../lib/store";
 
 interface Props {
   /** Text after the `@`. */
@@ -54,7 +55,7 @@ export function PathComplete({
         .catch((e) => {
           if (cancelled) return;
           setResults([]);
-          setError(String(e));
+          setError(describeError(e));
           onCount(0);
         });
     }, 60);

@@ -42,16 +42,22 @@ export function ReviewFrame({
   return (
     <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
       {header}
-      {top}
-      <div className="flex min-h-0 flex-1">
-        {list}
-        <section
-          aria-label="Change set"
-          data-testid="review-detail"
-          className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-auto px-5 py-4"
-        >
-          {children}
-        </section>
+      {/* What sits above the columns can be taller than half the window, so all of it scrolls
+          and the columns keep a height a diff can be read in. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {top}
+        <div className="flex min-h-[480px] flex-1">
+          {list}
+          <section
+            aria-label="Change set"
+            data-testid="review-detail"
+            // A card clips its own corners, so as a flex item it may shrink to nothing: at 800px
+            // high a diff was cut to its first line and there was nothing to scroll.
+            className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-auto px-5 py-4 [&>*]:shrink-0"
+          >
+            {children}
+          </section>
+        </div>
       </div>
     </div>
   );

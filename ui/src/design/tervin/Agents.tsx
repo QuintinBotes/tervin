@@ -221,7 +221,7 @@ export function AgentRowView({ row, run }: { row: AgentRow; run?: ReactNode }) {
         <span className="font-semibold [overflow-wrap:anywhere]" data-testid="agents-agent">
           {row.agent}
         </span>
-        <span className="text-xs text-muted-foreground">{row.sub}</span>
+        <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.sub}</span>
         {/* The glyph only beside the Role's name, so the shape is never the only statement. */}
         <span
           className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"

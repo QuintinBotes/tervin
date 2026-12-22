@@ -246,6 +246,14 @@ describe("the toast host's own bound", () => {
   });
 });
 
+describe("a sentence with a long path in it", () => {
+  it("breaks_the_path_rather_than_running_it_under_dismiss", () => {
+    hostWith("/private/var/folders/5c/worktrees/thr_46c779f36a8243ca93cccd338b8e7985 is outside the open project.");
+    const said = screen.getByTestId("notice").querySelector('[data-slot="toast-text"]')!;
+    expect(said.className).toContain("[overflow-wrap:anywhere]");
+  });
+});
+
 describe("a saved command's offer", () => {
   it("shows_the_whole_command_as_it_will_be_typed", () => {
     const command = `printf '%s' 'a${" ".repeat(8)}b'\u200b > typed`;

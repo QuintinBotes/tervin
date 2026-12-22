@@ -64,6 +64,8 @@ const ROW =
   "h-8 gap-2 px-2 font-medium text-muted-foreground data-active:text-foreground data-active:[&_svg]:text-primary";
 /** The same row in the rail: 44 by 36, the icon alone. */
 const RAIL_ROW = "h-9 w-11 justify-center p-0";
+/** As wide as its rows: the stock full width left the icons 3.5px left of the mark. */
+const RAIL_MENU = "w-auto";
 
 export function Sidebar({ keymap }: { keymap: Keymap }) {
   const s = useWorkspace();
@@ -111,7 +113,7 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
           <WaitingBlock rail={rail} />
         </div>
 
-        <SidebarMenu className="gap-0.5">
+        <SidebarMenu className={cn("gap-0.5", rail && RAIL_MENU)}>
           {SURFACES.filter((surface) => surface.primary).map((surface) => {
             const Icon = NAV_ICONS[surface.id];
             const badge = badgeFor(surface.id, counts);
@@ -147,7 +149,7 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
 
         <ProblemRow rail={rail} />
 
-        <SidebarMenu className="gap-0.5">
+        <SidebarMenu className={cn("gap-0.5", rail && RAIL_MENU)}>
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-label={rail ? t("nav.search") : undefined}

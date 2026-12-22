@@ -168,6 +168,7 @@ import {
   closeCard,
   disposeCardsOn,
   openCard,
+  retintCards,
   sealCard,
   subscribeCards,
 } from "../terminal/blockcards";
@@ -2804,7 +2805,10 @@ export function toggleHints(paneId: string): ScrollbackOutcome {
   }));
   const targets = hintTargets(rows);
   if (targets.length === 0) {
-    return { kind: "refused", reason: "Nothing on screen is a link, a path or a hash, so there is nothing to hint." };
+    return { kind: "refused", reason:
+        "No link, path or hash is at the prompt or in the running command. Hint mode does not " +
+        "read finished commands: click a link in one to open it.",
+    };
   }
   const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
   const marks = targets.map(({ row, match, label }) => {
@@ -4621,8 +4625,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         markPaneRunning(paneId);
         return true;
       } catch (e) {
-        void api.uiLog("info", `pane ${paneId} could not be reattached: ${String(e)}`);
-        reportNotTakenBack(String(e));
+        void api.uiLog("info", `pane ${paneId} could not be reattached: ${describeError(e)}`);
+        reportNotTakenBack(describeError(e));
         handles.history.resume(null);
         return false;
       } finally {
@@ -4792,7 +4796,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // wait for something that is not coming.
         earlyCwds = null;
         setPaneConnecting(paneId, false);
-        term.writeln(`\x1b[31mCould not start a shell: ${String(e)}\x1b[0m`);
+        term.writeln(`\x1b[31mCould not start a shell: ${describeError(e)}\x1b[0m`);
+        // The strip lies over the row that was just written, so the strip says it too.
+        if (!handles.disposed && useWorkspace.getState().panes[paneId]?.supervisorLost) {
+          handles.supervisorLost = describeError(e);
+          markPaneSupervisorLost(paneId, handles.supervisorLost);
+        }
       });
     };
 
@@ -4861,7 +4870,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           void api.ptyResize(paneId, term.cols, term.rows);
         })
         .catch((e) => {
-          term.writeln(`\x1b[31mCould not open this tmux pane: ${String(e)}\x1b[0m`);
+          term.writeln(`\x1b[31mCould not open this tmux pane: ${describeError(e)}\x1b[0m`);
         });
     };
 
@@ -5066,6 +5075,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const frameSub = term.onRender(frameDrawn);
     const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
     const anchorResizeSub = term.onResize(anchorToBottom);
+    // And when the screen itself gets its new height. xterm holds that back while a pane is
+    // out of sight, so a resize there offsets by the old height, which can put the screen
+    // past the bottom of the pane. xterm draws nothing it cannot see, so no render would
+    // ever come to correct it, and the pane stayed blank when its tab was opened again.
+    const anchorScreen = new ResizeObserver(anchorToBottom);
+    const anchoredScreen = term.element?.querySelector(".xterm-screen");
+    if (anchoredScreen) anchorScreen.observe(anchoredScreen);
 
     // Armed with the terminal rather than with the first Block, because the sentinel is only
     // evidence about the trims that happen after it is registered and a Block's own marker
@@ -5441,9 +5457,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (target) void api.ptyResize(target, cols, rows);
       // A reflow moves text between rows and a path span's `x` and `width` are cell
       // counts that are not re-derived, so every one of them is dropped here and the next
-      // frame's `onRender` reads the new line text. The card's own decorations need no
-      // such thing: they span the full width and follow their markers.
+      // frame's `onRender` reads the new line text. A running card's ground is registered per
+      // row at the old width, so it is filled again.
       disposePathsOn(term);
+      retintCards(term);
     });
 
     // ResizeObserver rather than a window listener: a pane also changes size
@@ -6095,7 +6112,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // so a supervisor holding six panes raises this once — the reason is identical
         // across them, because it is the connection that ended rather than any pane.
         pushNotice(
-          `Lost the connection to the pane supervisor: ${payload.reason} Each pane it was ` +
+          `Lost the connection to the pane supervisor: ${asSentence(payload.reason)} Each pane it was ` +
             `holding says so and offers to look for its session again; nothing was reported ` +
             `as exited, because nothing was observed exiting.`,
         );
@@ -6165,6 +6182,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       exclusiveSelectionSub.dispose();
       anchorBufferSub.dispose();
       anchorResizeSub.dispose();
+      anchorScreen.disconnect();
       // And the pane leaves the published set with it. A pane closed while `vim` was up
       // would otherwise stay in the set for the life of the window, and the strip would
       // go on saying a program owns a grid that no longer exists.
@@ -6337,11 +6355,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    // In capture, since focus stays in the terminal: Escape closes the menu and goes no further.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    };
     window.addEventListener("click", close);
     window.addEventListener("resize", close);
+    window.addEventListener("keydown", key, true);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key, true);
     };
   }, [menu]);
 
@@ -6666,22 +6693,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         )}
 
         {/*
-          What a full-screen program has taken over, and what Tervin stopped doing while it
-          has it.
-
-          Last of the bottom-edge marks to be offered and first in consequence, so it is
-          drawn only when none of the three below it are: a pane that has lost its
-          supervisor, or whose remote session has ended, has something to say that outranks
-          "recording is paused", and two strips on one edge read as a mistake. `behind` is
-          zero on the alternate screen — there is no scrollback to be above — so the
-          jump-to-bottom strip is not a case that arises rather than one suppressed here.
-        */}
-        {altScreen &&
-          !supervisorLost &&
-          !(remote && (exited || connecting)) &&
-          !scrollbackView && <AltScreenStrip command={runningCommand} />}
-
-        {/*
           Where the bottom is, while you are not at it.
 
           Suppressed under the connection strip below rather than stacked over it: both sit
@@ -6735,6 +6746,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           />
         )}
       </div>
+
+      {/*
+        What a full-screen program has taken over, and what Tervin stopped doing while it
+        has it. Not beside a lost supervisor or an ended remote session: those outrank
+        "recording is paused".
+
+        In normal flow, below the grid: a program on the alternate screen draws its own
+        command line on the last row (`:` in vim, `(END)` in less), and drawn over the grid
+        these bars hid it. So the program is told of the rows it has.
+      */}
+      {altScreen &&
+        !supervisorLost &&
+        !(remote && (exited || connecting)) &&
+        !scrollbackView && <AltScreenStrip command={runningCommand} />}
 
       {/*
         An approval for the Thread running here, at the pane's foot and in normal flow:
@@ -7371,7 +7396,7 @@ function ScrollbackStrip({
 /**
  * The sentence a full-screen program's arrival is owed, and the one that says how it ends.
  *
- * Two bars on the well's bottom edge, and they carry two different claims on purpose.
+ * Two bars below the grid, and they carry two different claims on purpose.
  * The upper one is the state — Block capture is paused, because the program is painting
  * the whole grid and there are no prompt marks in what it paints — and it is drawn in the
  * well's accent, which is the one colour in this product that means *this concerns you*.
@@ -7389,23 +7414,15 @@ function ScrollbackStrip({
  * is the command the Block recorded, labelled as that, so a reader can tell it apart from
  * a claim about the foreground process — which nothing here makes.
  *
- * Stacked with the existing arithmetic rather than a nested column: both bars are
- * 28px, so the upper one sits exactly one bar above the lower, which is the same sum
- * the two top-edge marks make. A column would have been one absolute box whose height is
- * the sum of two rungs, which is the same number written twice.
+ * Below the grid rather than over it, unlike the marks on the well's other edges: the last
+ * row is where the program keeps its own command line.
  */
 function AltScreenStrip({ command }: { command: string | null }) {
   return (
     <>
       <div
-        className="well-strip well-mark min-w-0 gap-2"
+        className="well-strip well-mark min-w-0 flex-none gap-2"
         style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          // One rung up, over the escape row below it.
-          bottom: BROADCAST_STRIP_H,
-          zIndex: 6,
           gap: "8px",
           padding: "0 8px",
           // The accent, filled rather than outlined: this is the one moment the pane
@@ -7433,16 +7450,8 @@ function AltScreenStrip({ command }: { command: string | null }) {
         </span>
       </div>
       <div
-        className="well-strip well-mark min-w-0 gap-2"
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 6,
-          padding: "0 8px",
-          borderTop: "1px solid var(--terminal-border)",
-        }}
+        className="well-strip well-mark min-w-0 flex-none gap-2"
+        style={{ padding: "0 8px", borderTop: "1px solid var(--terminal-border)" }}
         aria-hidden="true"
       >
         {/* The bar above it is the news and this is the standing explanation under it.
@@ -7623,6 +7632,9 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
   );
 }
 
+/** A reason the host wrote as a clause, closed so the sentence after it does not run on from it. */
+const asSentence = (reason: string) => (/[.!?]$/.test(reason) ? reason : `${reason}.`);
+
 function SupervisorLostStrip({
   reason,
   connecting,
@@ -7668,7 +7680,7 @@ function SupervisorLostStrip({
           {connecting
             ? "Whatever was running here is not resumed, and may still be running where " +
               "this window cannot see it."
-            : `${reason} Nothing above is updating. The session may still be running where ` +
+            : `${asSentence(reason)} Nothing above is updating. The session may still be running where ` +
               "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
               "supervisor for it" +
               (hostCommand === null
@@ -8274,7 +8286,9 @@ function applyAppearance(
   // because a terminal profile can override either on one pane. Only the caller inside
   // React can see that, so it resolves and this applies. The background is the theme's
   // `--terminal`, which `toXtermTheme` reads off the root when it is called.
+  const ground = term.options.theme?.background;
   term.options.theme = toXtermTheme(findPalette(pane.paletteId));
+  if (term.options.theme?.background !== ground) retintCards(term);
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;
