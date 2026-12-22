@@ -2446,7 +2446,10 @@ pub async fn task_archive(state: State<'_, Arc<AppState>>, task_id: String) -> R
 
 /// Remove a card and everything that hangs off it.
 #[tauri::command]
-pub async fn task_delete(state: State<'_, Arc<AppState>>, task_id: String) -> Result<()> {
+pub async fn task_delete(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> Result<Option<String>> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     let id = TaskId::from_external(task_id);
@@ -2741,7 +2744,8 @@ pub async fn task_verdict(
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
-) -> Result<Task> {
+) -> Result<VerdictAnswer> {
+    let approved = verdict == Verdict::Approve;
     let decided = decide_verdict(
         verdict_host(&state),
         &TaskId::from_external(task_id),
@@ -2755,7 +2759,7 @@ pub async fn task_verdict(
     )
     .await?;
     merge_queue::start_if_first(state.inner(), &app, &decided);
-    Ok(decided)
+    Ok(verdict_answer(&state.work, decided, approved).await)
 }
 
 #[tauri::command]
@@ -2773,7 +2777,8 @@ pub async fn gate_answer(
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
-) -> Result<Task> {
+) -> Result<VerdictAnswer> {
+    let approved = outcome.verdict() == Some(Verdict::Approve);
     let decided = decide_gate(
         verdict_host(&state),
         &id,
@@ -2786,7 +2791,39 @@ pub async fn gate_answer(
     )
     .await?;
     merge_queue::start_if_first(state.inner(), &app, &decided);
-    Ok(decided)
+    Ok(verdict_answer(&state.work, decided, approved).await)
+}
+
+/// A Task a verdict was given on, and what to say about its run on a host.
+#[derive(Debug, Serialize)]
+pub struct VerdictAnswer {
+    #[serde(flatten)]
+    pub task: Task,
+    /// That the host's run was not stopped, and how to stop it ([`crate::remote::not_stopped`]).
+    pub host_run: Option<String>,
+}
+
+/// `decided` with what Send back or Reject leaves running on a host.
+pub async fn verdict_answer(board: &Arc<Board>, decided: Task, approved: bool) -> VerdictAnswer {
+    // Fetching asks for a run that ended, so an Approve has none to name.
+    let host_run = if approved {
+        None
+    } else {
+        let (board, id) = (Arc::clone(board), decided.id.clone());
+        // The verdict is recorded, so a read that fails is said beside it and is not its failure.
+        blocking(move || crate::remote::not_stopped(&board, &id))
+            .await
+            .unwrap_or_else(|e| {
+                Some(format!(
+                    "Tervin could not read whether a run on a host was left: {}",
+                    e.message
+                ))
+            })
+    };
+    VerdictAnswer {
+        task: decided,
+        host_run,
+    }
 }
 
 /// A comment's text is cut off nowhere: past this it is refused, and the person shortens it.
@@ -6149,14 +6186,15 @@ pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCar
 /// it, and [`hold_task`] refuses that one.
 ///
 /// Nothing outside the database is removed either way. A worktree the Task launched is on
-/// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed.
+/// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed. A run
+/// on a host is not stopped either, which is what the sentence returned says.
 pub fn delete_task(
     board: &Board,
     project: &str,
     id: &TaskId,
     live: &HashSet<ThreadId>,
     records: &Path,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let _held = hold_task(board, &task_row(board, project, id)?.id)?;
     // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
@@ -6172,9 +6210,12 @@ pub fn delete_task(
         ));
     }
     arena::refuse_a_live_lane(board, &task, live)?;
+    // Read first: where the run is goes with the Task.
+    let host_run = crate::remote::not_stopped(board, &task.id)?;
     board
         .delete_task(&task.id)
-        .map_err(|e| CommandError::new("board_unwritable", e))
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    Ok(host_run)
 }
 
 /// Replace a card's acceptance criteria with the list given.
@@ -8397,7 +8438,8 @@ pub fn preview_launch(
     let strict = launched.is_some_and(|role| role.permission != PermissionLevel::AsRules);
     let permission_note = options
         .get(&profile.runtime_id)
-        .filter(|_| strict)
+        // A host launch under one is refused below: none of these gates is there.
+        .filter(|_| strict && draft.host.is_none())
         .and_then(|o| o.permission_level.note().map(str::to_string));
     let ungated_claude =
         isolation != Isolation::Worktree && profile.runtime_id == agent_runtime::claude::RUNTIME_ID;
@@ -8407,7 +8449,7 @@ pub fn preview_launch(
         .is_some_and(|tokens| tokens.limit.is_some());
     let limit_note = match options.get(&profile.runtime_id) {
         // Refused below, which says why.
-        Some(_) if limited && ungated_claude => None,
+        Some(_) if limited && (ungated_claude || draft.host.is_some()) => None,
         Some(o) if limited => o
             .token_limit
             .note()
@@ -8612,6 +8654,9 @@ pub fn preview_launch(
     let grill_spec = grill.and_then(|read| read.ok());
     let host = match &draft.host {
         Some(on) => {
+            let effort_words = effort.as_deref().map_or(Ok(Vec::new()), |effort| {
+                crate::remote::effort_words(&profile.runtime_id, effort)
+            });
             if let Some(why) =
                 crate::remote::unprompted(&profile.args, profile.permission_mode.as_deref())
             {
@@ -8636,6 +8681,10 @@ pub fn preview_launch(
                     "{SLICE_HOST} Tervin runs none on a host, so nothing would hold the agent to \
                      this Task's slice there. Launch it on this machine."
                 ));
+            } else if let Some(why) = crate::remote::unheld(strict, limited) {
+                unmet = Some(why.into());
+            } else if let Err(why) = &effort_words {
+                unmet = Some(why.clone());
             } else if isolation != Isolation::Worktree && unmet.is_none() {
                 unmet = Some(
                     "A Task on a host runs in a worktree there; a container is not offered on a host."
@@ -8651,6 +8700,7 @@ pub fn preview_launch(
                 &profile.binary,
                 &profile.args,
                 model.as_deref(),
+                &effort_words.unwrap_or_default(),
                 &prompt,
             )?)
         }

@@ -7011,16 +7011,19 @@ export const orbitRuns = () => invoke<OrbitRunView[]>("orbit_runs");
 export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_report", { taskId });
 export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
 
+/** A Task a verdict was given on. `host_run` says its run on a host was not stopped, and how to. */
+export type VerdictAnswer = Task & { host_run?: string | null };
+
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
  * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
  * person was shown; the host merges that and nothing else. */
 export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
   unknotOverride?: string, orbitCut?: OrbitCut) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
+  invoke<VerdictAnswer>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
   unknotOverride?: string, orbitCut?: OrbitCut) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
+  invoke<VerdictAnswer>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
 
 export type MergeState = "queued" | "merging" | "stopped";
 
@@ -8107,9 +8110,10 @@ export const taskArchive = (taskId: string) => invoke<TaskCard>("task_archive", 
  *
  * Refused while this window is running a Thread on it, with "Stop the agent first". The
  * worktree a launch cut is on disk and is not removed here; the Ledger rows it caused are
- * sealed and cannot be removed at all.
+ * sealed and cannot be removed at all. Answers with a sentence where a run on a host was not
+ * stopped, and `null` where there is none to name.
  */
-export const taskDelete = (taskId: string) => invoke<void>("task_delete", { taskId });
+export const taskDelete = (taskId: string) => invoke<string | null>("task_delete", { taskId });
 
 /** Replace a card's acceptance criteria with the list given. */
 export const taskCriteriaSet = (taskId: string, criteria: CriterionDraft[]) =>

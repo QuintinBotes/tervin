@@ -202,3 +202,12 @@ The independent review of this result is somebody else's.
   again at the press.
 - **No path is NULL, not `""`.** Every path starts with an empty one, so a Task on a host would have
   owned every directory on this Mac to `knowledge::project_of`.
+
+### Four older gaps closed, 2026-12-22
+
+- A launch on a host forgets what was heard of the Task's earlier run, once the new one has started.
+- A Role that asks or only plans, and a token limit, are refused a host (`remote::unheld`) at the
+  preview and again at the press.
+- A chosen effort is passed as `--effort` or `-c model_reasoning_effort=`, and refused for another CLI.
+- Send back, Reject and Delete answer that a run on a host was not stopped, and with the command that
+  stops it (`remote::not_stopped`). Tervin sends no kill.

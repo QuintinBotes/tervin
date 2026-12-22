@@ -509,7 +509,7 @@ describe("the project the board is of", () => {
   });
 
   it("deletes_nothing_from_a_card_the_project_has_since_moved_away_from", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await board([card("a", "backlog")]);
     const stale = view.result.current.columns[0]!.cards[0]!.kebab.find(
       (row) => row.label === "Delete",
@@ -585,7 +585,7 @@ describe("duplicating a card", () => {
 
 describe("deleting a card", () => {
   it("asks_before_it_deletes_and_names_the_task_and_how_much_goes_with_it", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const source = card("a", "backlog");
     source.criteria = [criterion("a", true), criterion("a", false)];
     const view = await board([source]);
@@ -604,7 +604,7 @@ describe("deleting a card", () => {
   });
 
   it("writes_nothing_at_all_when_the_confirmation_is_cancelled", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await board([card("a", "backlog")]);
 
     await act(async () => {
@@ -621,7 +621,7 @@ describe("deleting a card", () => {
   });
 
   it("deletes_once_the_confirmation_is_answered_and_says_what_did_not_go", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const notices: string[] = [];
     useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
     const view = await board([card("a", "backlog")]);

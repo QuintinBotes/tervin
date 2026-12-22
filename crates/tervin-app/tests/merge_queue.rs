@@ -1009,3 +1009,25 @@ async fn an_approve_of_work_still_on_its_host_says_to_fetch_it_and_changes_nothi
     assert!(f.board.verdicts(&task.id).unwrap().is_empty());
     assert!(f.queue().rows.is_empty());
 }
+
+#[tokio::test]
+async fn a_send_back_or_reject_of_a_run_on_a_host_answers_that_it_was_not_stopped() {
+    let Some(f) = Fixture::new() else { return };
+    for (name, verdict) in [("one", Verdict::SendBack), ("two", Verdict::Reject)] {
+        let mut task = f.task(name, name, "NEW");
+        task.worktree = None;
+        f.board.update_task(&task).unwrap();
+        on_a_host(&f, &task);
+        let decided = f.decide(&task, verdict, Some("No")).await.unwrap();
+        let answer = work::verdict_answer(&f.board, decided, false).await;
+        let said = serde_json::to_value(&answer).unwrap();
+        // The Task as it always answered, and the sentence beside it.
+        assert_eq!(said["id"], task.id.as_str());
+        let run = said["host_run"].as_str().unwrap_or_default();
+        assert!(
+            run.contains("The run on build-box was not stopped")
+                && run.contains("tmux kill-session -t '=run'"),
+            "{run}"
+        );
+    }
+}

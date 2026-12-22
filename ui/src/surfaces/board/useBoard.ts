@@ -802,13 +802,15 @@ export function useBoard(): BoardView {
   ): Promise<void> => {
     if (!stillThisProject()) return;
     const landing = neighbourOf(id);
+    let more: unknown;
     try {
-      await write();
+      more = await write();
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
     }
-    pushNotice(said);
+    // A delete answers with a sentence where a run on a host was left going.
+    pushNotice(typeof more === "string" ? `${said} ${more}` : said);
     await read();
     // Asked again after the await rather than trusted from before it, and silently: the
     // removal succeeded against the project that was open when it started, so there is no
@@ -982,9 +984,9 @@ export function useBoard(): BoardView {
         return;
       }
       if (status === "in_progress") await api.taskMove(id, "in_review");
-      await api.taskVerdict(id, "send_back", note);
+      const { host_run } = await api.taskVerdict(id, "send_back", note);
       setSendingBack(null);
-      pushNotice(`${key} is sent back.`);
+      pushNotice([`${key} is sent back.`, host_run].filter(Boolean).join(" "));
     } catch (e: unknown) {
       pushNotice(describeError(e));
     }

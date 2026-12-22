@@ -367,7 +367,8 @@ impl Host {
             board.runtime.to_string(),
             LaunchOptions {
                 observed_termination: tervin_core::CapabilityLevel::Supported,
-                models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
+                models: vec![LaunchChoice::new("fixture-model", "Fixture model")
+                    .with_efforts(vec![LaunchChoice::new("high", "High")])],
                 ..Default::default()
             },
         )]);
@@ -1456,6 +1457,10 @@ fn clear(host: &Host, board: &Board) {
     host.git_in(&host.repo, &["branch", "-D", &branch]);
 }
 
+fn card_task(board: &Board) -> tervin_work::Task {
+    board.board.task(&board.task).unwrap().unwrap()
+}
+
 fn card_of(board: &Board) -> remote::RemoteCard {
     let task = board.board.task(&board.task).unwrap().unwrap();
     remote::card(&board.board, &task).unwrap().unwrap()
@@ -2001,4 +2006,209 @@ fn a_task_another_tervin_holds_is_not_launched_fetched_or_resumed_on_a_host() {
     let resumed = remote::resume(&board.board, &board.ledger, &board.task, &conn);
     assert_eq!(resumed.unwrap_err().code, "agent_elsewhere");
     assert_eq!(host.recorded().len(), 1, "a host was contacted");
+}
+
+// ------------------------------------------------------- What a host does not hold or hear
+
+#[test]
+fn what_was_heard_of_an_earlier_run_is_not_said_of_the_next_one() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    assert_eq!(card_of(&board).heard, Some(remote::Heard::Ended));
+    // Sent back with nothing running here, which releases the claim for another launch.
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    board
+        .board
+        .decide_verdict(
+            &task,
+            None,
+            tervin_core::Verdict::SendBack,
+            Some("Again"),
+            false,
+            tervin_core::now(),
+            |_| Ok(()),
+        )
+        .unwrap();
+    clear(&host, &board);
+    launch(&host, &board).unwrap();
+
+    let card = card_of(&board);
+    assert_eq!(
+        (card.heard, card.resume),
+        (None, None),
+        "the earlier run's end offers Fetch and Resume on this one"
+    );
+    let resumed = remote::resume(&board.board, &board.ledger, &board.task, &host.conn());
+    assert_eq!(resumed.unwrap_err().code, "resume_unheard");
+}
+
+#[test]
+fn a_launch_that_needs_a_gate_the_host_does_not_have_is_refused_in_words() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let refused = |board: &Board, prepared: &PreparedLaunch, says: &str| {
+        let why = prepared.view.launch_unmet.clone().unwrap_or_default();
+        assert!(
+            why.contains(says) && why.contains("no gate on a host"),
+            "{why}"
+        );
+        // Nothing beside the refusal says that gate is there.
+        assert_eq!(prepared.view.permission_note, None);
+        assert_eq!(prepared.view.limit_note, None);
+        let e = remote::launch(&board.board, &board.ledger, prepared, &host.conn()).unwrap_err();
+        assert_eq!(e.message, why);
+    };
+    let role = |permission| tervin_work::Role {
+        id: tervin_core::RoleId::from_external("role_held"),
+        project_root: host.local.display().to_string(),
+        name: "Held".into(),
+        colour: "#3CC9A7".into(),
+        glyph: None,
+        default_mode: tervin_work::ExecutionMode::SingleAgent,
+        instructions: String::new(),
+        handoff_rules: Vec::new(),
+        subagent_policy: String::new(),
+        tools: tervin_core::ToolKind::ALL.into_iter().collect(),
+        permission,
+        skills: Vec::new(),
+        created_at: tervin_core::now(),
+        updated_at: tervin_core::now(),
+    };
+    use tervin_core::PermissionLevel;
+    let board = Board {
+        runtime: "claude-code",
+        ..host.board()
+    };
+    let draft = LaunchDraft {
+        role_id: Some("role_held".into()),
+        ..host.draft(&board)
+    };
+    for level in [PermissionLevel::Ask, PermissionLevel::Plan] {
+        board.board.save_role(&role(level)).unwrap();
+        let prepared = host.preview_draft(&board, &draft).unwrap();
+        refused(&board, &prepared, "This Role asks or only plans");
+    }
+    // Made stricter after the preview.
+    board
+        .board
+        .save_role(&role(PermissionLevel::AsRules))
+        .unwrap();
+    let shown = host.preview_draft(&board, &draft).unwrap();
+    assert_eq!(shown.view.launch_unmet, None);
+    board.board.save_role(&role(PermissionLevel::Ask)).unwrap();
+    assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn()).is_err());
+
+    // A limit set after the preview, then one the preview reads.
+    let board = host.board();
+    let shown = host.preview(&board).unwrap();
+    assert_eq!(shown.view.launch_unmet, None);
+    board
+        .board
+        .set_token_limit(&board.task, Some(1_000))
+        .unwrap();
+    let e = remote::launch(&board.board, &board.ledger, &shown, &host.conn()).unwrap_err();
+    assert_eq!(e.code, "launch_unmet", "{}", e.message);
+    assert!(e.message.contains("token limit"), "{}", e.message);
+    let prepared = host.preview(&board).unwrap();
+    refused(&board, &prepared, "This Task has a token limit");
+    assert_eq!(host.recorded(), Vec::new(), "a host was contacted");
+}
+
+#[test]
+fn a_chosen_effort_reaches_the_hosts_cli_in_its_own_words_or_the_launch_is_refused() {
+    let host = host_or_return!(Options::default());
+    let with_effort = |board: &Board| LaunchDraft {
+        effort: Some("high".into()),
+        ..host.draft(board)
+    };
+    for (runtime, words) in [
+        ("claude-code", vec!["arg: --effort", "arg: high"]),
+        ("codex", vec!["arg: -c", "arg: model_reasoning_effort=high"]),
+    ] {
+        let board = Board {
+            runtime,
+            ..host.board()
+        };
+        let prepared = host.preview_draft(&board, &with_effort(&board)).unwrap();
+        assert_eq!(prepared.view.launch_unmet, None);
+        remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap();
+        let run = board.board.remote_run(&board.task).unwrap().unwrap();
+        for word in words {
+            host.pane_shows(&run.session, word);
+        }
+        clear(&host, &board);
+    }
+    let board = host.board();
+    let prepared = host.preview_draft(&board, &with_effort(&board)).unwrap();
+    let why = prepared.view.launch_unmet.clone().unwrap_or_default();
+    assert!(
+        why.contains("effort") && why.contains("not be sent"),
+        "{why}"
+    );
+    let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+    assert_eq!(e.message, why);
+}
+
+#[test]
+fn an_answer_that_leaves_a_run_going_on_its_host_says_so_and_how_to_stop_it() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let branch = card_task(&board).branch.unwrap();
+    let alive = || {
+        host.tmux(&["has-session", "-t", &format!("={}", run.session)])
+            .status
+            .success()
+    };
+    let answer = |verdict| {
+        let task = card_task(&board);
+        tauri::async_runtime::block_on(tervin_app::work::verdict_answer(
+            &board.board,
+            task,
+            verdict == tervin_core::Verdict::Approve,
+        ))
+        .host_run
+    };
+    use tervin_core::Verdict::{Approve, Reject, SendBack};
+    let stop = format!("tmux kill-session -t '={}'", run.session);
+    let unknown = answer(SendBack).expect("nobody has asked the host");
+    assert!(
+        unknown.contains(&format!("The run on {ALIAS} was not stopped"))
+            && unknown.contains("does not know")
+            && unknown.contains(&stop),
+        "{unknown}"
+    );
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let live = answer(Reject).expect("tmux listed it live");
+    assert!(
+        live.contains("last heard it live") && live.contains(&stop),
+        "{live}"
+    );
+    assert_eq!(answer(Approve), None);
+
+    let delete = |board: &Board| {
+        tervin_app::work::delete_task(
+            &board.board,
+            host.local.to_str().unwrap(),
+            &board.task,
+            &Default::default(),
+            &host.local.join("no-containers"),
+        )
+        .unwrap()
+    };
+    assert_eq!(delete(&board), Some(live));
+    assert!(alive(), "Tervin stopped a run on a host");
+    // The command it names does stop it.
+    assert!(host.ssh().args([ALIAS, &stop]).status().unwrap().success());
+    assert!(!alive(), "{stop} left it going");
+
+    // The same key cuts the same branch, which the run just stopped still holds.
+    host.git_in(
+        &host.repo,
+        &["worktree", "remove", "--force", &run.worktree],
+    );
+    host.git_in(&host.repo, &["branch", "-D", &branch]);
+    let ended = ended_run(&host, "claude-code");
+    assert_eq!(delete(&ended), None, "an ended run has nothing to stop");
 }

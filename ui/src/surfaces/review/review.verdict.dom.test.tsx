@@ -92,6 +92,16 @@ it("requires_a_written_note_before_send_back_or_reject_and_uses_pr_answer_words"
   expect(api.taskVerdict).not.toHaveBeenCalled();
 });
 
+it("says_when_a_verdict_left_a_run_on_a_host_going", async () => {
+  const left = "The run on box was not stopped.";
+  vi.mocked(api.gateAnswer).mockResolvedValue({ ...task(), host_run: left });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "No" } });
+  fireEvent.click(view.getByRole("button", { name: "Reject" }));
+  await waitFor(() => expect(useWorkspace.getState().notices.at(-1)).toContain(left));
+});
+
 it("uses_task_identity_for_legacy_verdicts_and_never_infers_it_from_a_branch", async () => {
   vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_legacy"), false)]);
   const view = render(<ReviewSurface />);

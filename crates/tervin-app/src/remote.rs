@@ -413,6 +413,28 @@ pub fn unfetched(board: &Board, task: &Task) -> Result<Option<String>> {
         .map(|run| run.alias))
 }
 
+/// What an answer that lets go of a Task says about a run on a host: that it was not stopped,
+/// and how to stop it, unless the host's tmux last listed it as ended or gone. Tervin sends no
+/// kill to a host. `None` for a Task on this machine.
+pub fn not_stopped(board: &Board, task: &tervin_core::TaskId) -> Result<Option<String>> {
+    let Some(run) = board.remote_run(task)? else {
+        return Ok(None);
+    };
+    let alias = &run.alias;
+    let heard = HEARD.lock().get(task).map(|report| report.heard);
+    let known = match heard {
+        Some(Heard::Ended | Heard::Missing) => return Ok(None),
+        Some(Heard::Live) => "Tervin last heard it live there",
+        Some(Heard::Resumed) => "Tervin has not heard from it since it was resumed",
+        None => "Tervin does not know whether it has ended",
+    };
+    Ok(Some(format!(
+        "The run on {alias} was not stopped; {known}. To stop it, run this on {alias}: \
+         tmux kill-session -t {}",
+        sh_quote(&format!("={}", run.session))
+    )))
+}
+
 /// Remove a run's worktree on its host once its merge has landed here: the Task is Done,
 /// which only an approval that squashed it makes it. `git worktree remove` without
 /// `--force`, after naming any uncommitted work, which stays on the host. Blocking.
@@ -829,6 +851,43 @@ pub fn unprompted(args: &[String], permission_mode: Option<&str>) -> Option<Stri
     ))
 }
 
+/// The words `runtime_id`'s CLI takes an effort in, as its launch on this machine passes them,
+/// or why it cannot be passed on a host.
+pub fn effort_words(runtime_id: &str, effort: &str) -> std::result::Result<Vec<String>, String> {
+    if !agent_runtime::runtime::is_effort_token(effort) {
+        return Err("This effort is not one word a launch flag can carry. Choose another.".into());
+    }
+    match runtime_id {
+        "claude-code" => Ok(vec!["--effort".into(), effort.into()]),
+        "codex" => Ok(vec![
+            "-c".into(),
+            format!("model_reasoning_effort={effort}"),
+        ]),
+        _ => Err(
+            "Tervin does not know how this profile's CLI takes an effort on a host, so it would \
+             not be sent. Leave the effort at its default, or launch it on this machine."
+                .into(),
+        ),
+    }
+}
+
+/// Why a Task held to this Role's permission level, or to a token limit, may not run on a host.
+pub fn unheld(strict: bool, limited: bool) -> Option<&'static str> {
+    if strict {
+        Some(
+            "This Role asks or only plans, and Tervin has no gate on a host to hold the agent to \
+             it there. Launch it on this machine, or choose another Role.",
+        )
+    } else if limited {
+        Some(
+            "This Task has a token limit, and Tervin has no gate on a host to hold the agent to \
+             it there. Launch it on this machine, or take the limit off.",
+        )
+    } else {
+        None
+    }
+}
+
 /// The tmux session name for a launch: letters, digits and `-` only, so it means the same
 /// to tmux, to `sh` and to a login shell, and never contains tmux's `.` or `:`.
 fn session_name(task_key: &str, thread: &ThreadId) -> String {
@@ -1016,6 +1075,7 @@ pub fn preview(
     binary: &str,
     args: &[String],
     model: Option<&str>,
+    effort: &[String],
     prompt: &str,
 ) -> Result<HostPreview> {
     let alias = draft.alias.trim();
@@ -1059,6 +1119,7 @@ pub fn preview(
     if let Some(model) = model {
         argv.extend(["--model".to_string(), model.to_string()]);
     }
+    argv.extend(effort.iter().cloned());
     let quoted_argv: Vec<String> = argv.iter().map(|w| sh_quote(w)).collect();
     let delim = delimiter(prompt);
     let stdin = format!(
@@ -1268,6 +1329,13 @@ pub fn launch(
     // Before the claim, as a launch on this machine holds it (#786). Only until this returns: the
     // run is the host's tmux's, and any Tervin may reconnect to it.
     let _held = crate::work::hold_task(board, &prepared.task.id)?;
+    // A limit set since the preview. The claim below asks the same of a Role made stricter.
+    let limited = board
+        .token_use(&prepared.task.id)?
+        .is_some_and(|tokens| tokens.limit.is_some());
+    if let Some(why) = unheld(false, limited) {
+        return Err(CommandError::new("launch_unmet", why));
+    }
     board.claim_task_launch(
         &prepared.task,
         &prepared.criteria,
@@ -1290,6 +1358,8 @@ pub fn launch(
         }
         return Err(CommandError::new(&error.code, message));
     }
+    // What was heard was about the Task's earlier run, which this one replaces on the card.
+    HEARD.lock().remove(&prepared.task.id);
     run.outcome = Outcome::Ok;
     let mut problems = Vec::new();
     if let Err(e) = ledger.append_run(&run) {

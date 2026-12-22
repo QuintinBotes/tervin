@@ -598,6 +598,12 @@ an arena, and a Task made from an Unknot slice, whose confinement is a Claude Co
 asks for the branch to be fetched first; the project's checks and the merge queue then read the
 fetched worktree, and a queued merge that lands removes the host's worktree as an approve does.
 
+Nor is a Task whose Role asks or only plans, or one with a token limit: the gates that hold an agent
+to those are on this Mac, so the launch is refused and says why. An effort you choose is passed to
+Claude Code and Codex in the words their launches here use, and refused for any other CLI. Send back,
+Reject and Delete stop nothing on the host. Unless its tmux last listed the run as ended or gone, the
+answer says the run was not stopped and gives the `tmux kill-session` command that stops it.
+
 ### Two to four agents on one Task: an arena
 
 **Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four

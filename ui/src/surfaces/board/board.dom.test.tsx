@@ -208,7 +208,7 @@ describe("a card's checks", () => {
     });
     vi.spyOn(api, "taskVerdict").mockImplementation(async (...args) => {
       did.push(args);
-      return checked("in_progress").task;
+      return { ...checked("in_progress").task, host_run: "The run on box was not stopped." };
     });
     await open([checked("in_progress")]);
     fireEvent.click(screen.getByTestId("board-send-back"));
@@ -224,6 +224,7 @@ describe("a card's checks", () => {
       ["a", "in_review"],
       ["a", "send_back", "Fix the test."],
     ]);
+    expect(useWorkspace.getState().notices.at(-1)).toContain("The run on box was not stopped.");
     expect(screen.queryByLabelText("Note")).toBeNull();
   });
 
@@ -895,12 +896,21 @@ function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
 }
 
 describe("deleting a card asks first", () => {
+  it("says_when_a_run_on_a_host_was_not_stopped", async () => {
+    const left = "The run on box was not stopped.";
+    vi.spyOn(api, "taskDelete").mockResolvedValue(left);
+    const view = await open([card("a", "backlog")]);
+    choose(view, "a", "Delete");
+    await act(async () => fireEvent.click(view.getByTestId("board-delete-confirm")));
+    expect(useWorkspace.getState().notices.at(-1)).toContain(left);
+  });
+
   it("names_the_task_and_what_goes_with_it_and_writes_nothing_until_it_is_answered", async () => {
     // The design says "destructive, confirm" and this product's premise is classifying
     // risk and gating what somebody is about to do, so an unconfirmed one-click cascade is
     // off-message here in a way it would not be elsewhere. The host cascades to the
     // criteria, the transitions, the verdicts and the gate requests, and there is no undo.
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const measured = card("a", "backlog");
     measured.criteria = [
       { id: "c1", task_id: "a", text: "x", test_name: null, met_at: null },
@@ -921,7 +931,7 @@ describe("deleting a card asks first", () => {
   });
 
   it("performs_no_write_at_all_when_the_confirmation_is_declined", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await open([card("a", "backlog")]);
 
     choose(view, "a", "Delete");
@@ -954,7 +964,7 @@ describe("deleting a card asks first", () => {
   });
 
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await open([card("a", "backlog")]);
     const host = render(<ToastHost />).getByTestId("toast-host");
 
@@ -1053,7 +1063,7 @@ describe("focus when a removal and a dialog overlap", () => {
     // the other keys reaching it.
     const gate = held<api.TaskCard>();
     vi.spyOn(api, "taskArchive").mockReturnValue(gate.promise);
-    vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     vi.spyOn(api, "taskList")
       .mockResolvedValueOnce([card("a", "backlog"), card("b", "backlog"), card("c", "backlog")])
       .mockResolvedValue([card("b", "backlog"), card("c", "backlog")]);
@@ -1200,7 +1210,7 @@ describe("focus when a removal and a dialog overlap", () => {
     // before its parent's, so reading `document.activeElement` in a parent effect recorded
     // the dialog. Cancelling then returned focus to a node being removed and it landed on
     // `document.body` with the Task still there.
-    vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await open([card("a", "backlog"), card("b", "backlog")]);
 
     choose(view, "a", "Delete");
