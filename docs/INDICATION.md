@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 100 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 99 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 102 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 101 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 100 expressions and 99 controls, all of them accounted for in
+the tree, and it is current: 102 expressions and 101 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-100 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 100 are below: 99 controls and, as in §1's `.catch` count, one comment
+102 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 102 are below: 101 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -364,6 +364,8 @@ settles it, and nobody has done that hover.
 | `settings/appearance.tsx` · the chrome choices | retired: the Theme row is System, Dark and Light, and none is ever dimmed | none needed | the dimmed Paper and Graphite choices went with the chromes in spec 048 |
 | `settings/controls.tsx` · `BusyButton`, the shared busy-button primitive | nothing of its own: `busy` is a pass-through, and it renders whichever of `SettingsButton`'s two spellings the flag asks for | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Six controls in Settings have this shape, and the union on `SettingsButtonProps` is what stops any of them being dim and silent: `disabled={busy}` does not compile without a reason beside it. `ChoiceRow` beside it is the second pass-through, for a `ToggleGroup` rather than a button, and it has no disabling caller since the chrome pair above it went; the rows under it that name a section file are describing controls whose expression is one of these two | recorded, and it replaced `Choice`, which was `SettingsPanel.tsx`'s and went with that file |
 | `surfaces/review/VerdictBar.tsx` · the verdict's three endings | a verdict is being sent, or the gate is not waiting on one | the reason drawn as text beside each button and joined to it by `aria-describedby`. Three expressions | added by spec 048 phase 7, which redrew the bar on the stock Button |
+| `surfaces/review/VerdictBar.tsx` · Pick a lane | a verdict or a pick is being recorded, or the list is being read | the reason drawn as text beside the button by the same `Action`. One expression | added by spec 031 (#127) |
+| `surfaces/review/VerdictBar.tsx` · Show what a lane committed | its diff is being read | the label reads "Reading what Lane B committed". One expression | added by spec 031 (#127) |
 | `surfaces/review/VerdictBar.tsx` · Draft pull request | a draft is being composed | "Composing the draft" drawn as text beside the button by the same `Action`, joined to it by `aria-describedby`. One expression | added by spec 013 T030 |
 | `surfaces/review/VerdictBar.tsx` · Refresh pull request, Create pull request, Merge pull request, Send ticked to the agent | a read, a write or a verdict is in flight, nothing is ticked, or the Task has no Thread to send to | the reason drawn as text beside each button by the same `Action`. Four expressions, and each hands its reason to `Action`. Approve is dimmed by the first read too, "Reading the pull request", because the answer decides which Approve it is | added by spec 043 US3 |
 | `surfaces/board/NewTask.tsx` · the fields, Cancel and File task | the Task is being filed | the label reads "Filing…". Three expressions: the fieldset, so that what is drawn is what is filed, and the two buttons | added by spec 001, `feat-factory` |

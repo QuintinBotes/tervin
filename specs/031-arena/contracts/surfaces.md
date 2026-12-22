@@ -1,5 +1,10 @@
 # Surface contract: what each slot draws
 
+**As built on 2026-12-22**, after spec 048's redesign: the launch window's control is "Lanes" and
+offers 2 to 4, the card and Review draw the same rows (`ui/src/design/tervin/Lanes.tsx`, words from
+`ui/src/surfaces/board/lanes.ts`), and Review's are in the verdict bar. There is no card pill, no
+estimated-cost row and no judge. The table below is the plan of 2026-11-17.
+
 The spec's Design authority table is the authority for every string and slot; this file maps each
 slot to the file that draws it and the function that decides its words. Every word is decided in
 one place: pure functions in `ui/src/lib/arena.ts`, read by the hooks. Design lines are the spec's

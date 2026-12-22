@@ -492,6 +492,18 @@ describe("what the graph reads besides the Threads", () => {
   });
 });
 
+it("the_lanes_of_an_arena_are_agents_in_one_task_box_with_no_edge_between_them", async () => {
+  // Spec 031: nothing links two lanes, so an edge would claim a handoff nobody made.
+  const ids = ["thr_a", "thr_b", "thr_c"];
+  useWorkspace.setState({ threads: Object.fromEntries(ids.map((id) => [id, thread({ id })])) });
+  vi.spyOn(api, "taskList").mockResolvedValue([{ task: task(), criteria: [] }]);
+  vi.spyOn(api, "runList").mockResolvedValue(ids.map((id) => sealedRun({ thread_id: id, task_id: "task_one" })));
+  const { result } = renderHook(useFleet);
+  await waitFor(() => expect(result.current.clusters).toEqual([{ id: "task_one", label: "T-14" }]));
+  expect(result.current.nodes.map((node) => node.cluster)).toEqual(["task_one", "task_one", "task_one"]);
+  expect(result.current.edges).toEqual([]);
+});
+
 describe("the stall clock (spec 010 T033)", () => {
   it("the_stall_clock_does_not_exist_while_nothing_is_in_flight_or_no_graph_is_on_screen", () => {
     // A stall is measured to the present, so something has to read the present again; and it

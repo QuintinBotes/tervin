@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import {
+  COLUMNS,
   DRAWN_COLUMNS,
   drawnColumnFor,
   type Column,
@@ -36,15 +37,14 @@ import {
 } from "../../lib/board";
 import type { BoardDragTarget } from "../../lib/boarddrag";
 import { overlapLines } from "../../lib/overlap";
-import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { announceVerdictRequest, pushVerbToast, showThreadInTerminal } from "../../lib/toastverbs";
 import { t } from "../../lib/strings";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { useHostRead } from "../review/useHostRead";
-import { agentGlyph } from "../terminal/panefacts";
 import { testsLine, useLastTests, type TestsLine } from "../review/testsline";
+import { arenaLine, boardGlyph, laneViews, type LaneView } from "./lanes";
 
 /**
  * Who is working on a card, as far as this window can say.
@@ -140,6 +140,8 @@ export interface BoardCardView {
    * one the list does not hold (D:132's letter avatar; never an id as a word).
    */
   role: { name: string; colour: string; letter: string } | null;
+  /** Its arena's lanes and the line above them (spec 031), or null where it has none. */
+  arena: { line: { text: string; waiting: boolean } | null; lanes: LaneView[] } | null;
   /** Open the Spec this Task was filed under, or null for a Task filed under none. */
   openSpec: (() => void) | null;
   /** Assign an agent: the launch consent dialog. Null where a launch is not the next step. */
@@ -236,7 +238,7 @@ export interface BoardView {
     send: (note: string) => Promise<void>;
     cancel: () => void;
   } | null;
-  pendingLaunch: { id: string; source: "menu" | "card" | "drag"; purpose?: "grill" } | null;
+  pendingLaunch: { id: string; source: "menu" | "card" | "drag"; purpose?: "grill" | "arena" } | null;
   pendingOrbit: { id: string } | null;
   cancelOrbit: () => void;
   pendingPartner: { id: string } | null;
@@ -245,7 +247,7 @@ export interface BoardView {
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
   /** A launch landed: re-read and move the keyboard. The host writes the Thread's Role. */
-  launched: (task: api.Task) => void;
+  launched: (task: api.Task, lanes?: api.LaneLaunched[]) => void;
   /** Put the dialog away, writing nothing at all. */
   cancelDelete: () => void;
   /** The Task whose token limit is being set, or null. */
@@ -325,15 +327,6 @@ export function findings(gate: api.TaskGate): string {
 /** A Rust column under the title the board draws it with. */
 function titleOf(column: Column): string {
   return DRAWN_COLUMNS.find((drawn) => drawn.drop?.id === column.id)?.title ?? column.title;
-}
-
-/**
- * The agent's state on a card: the pane header's glyph, with Observed where Tervin can
- * see the Thread working and could not stop it.
- */
-function boardGlyph(thread: ThreadView, pending: readonly api.ApprovalRequest[]): GlyphState | null {
-  const glyph = agentGlyph(thread, [...pending]);
-  return glyph === "running" && !threadStatus(thread, pending).enforceable ? "observed" : glyph;
 }
 
 /** The last segment of a path, which is what a card calls its repository. */
@@ -698,7 +691,8 @@ export function useBoard(): BoardView {
       pushNotice(refusal);
       return;
     }
-    if (column.id === "in_progress") {
+    // An open arena is launched already, and where it was interrupted this is its way to Review.
+    if (column.id === "in_progress" && !(held?.arena && held.arena.closed_at === null)) {
       launchCard(id, "drag");
       return;
     }
@@ -766,6 +760,11 @@ export function useBoard(): BoardView {
     setFocus(landing);
   };
 
+  /** A launch is the next step only where nobody is on it and no verdict is pending. */
+  const launchable = ({ task, arena }: api.TaskCard): boolean =>
+    task.thread_id === null && task.status !== "done" && task.status !== "cancelled" && task.status !== "in_review" &&
+    (!arena || arena.closed_at !== null);
+
   /**
    * One card's own actions, and every one of them either runs or says why it will not.
    *
@@ -788,6 +787,17 @@ export function useBoard(): BoardView {
         disabled: clarifying(entry),
         onSelect: () => launchCard(task.id, "menu"),
       },
+      // Only on a Task never launched: the host refuses any other, and says so (spec 031).
+      ...(launchable(entry) && task.branch === null && !entry.arena
+        ? [{
+            label: "Start arena run",
+            disabled: clarifying(entry),
+            onSelect: () => { if (stillThisProject()) setLaunching({ id: task.id, source: "menu", purpose: "arena" }); },
+          }]
+        : []),
+      ...(entry.arena && entry.arena.closed_at === null && drawnColumnFor(task.status)?.id === "backlog"
+        ? [{ label: "Move to In progress", onSelect: () => void dropCard(task.id, COLUMNS.find((column) => column.id === "in_progress")!) }]
+        : []),
       // Off without a Spec, said at the foot: the host refuses it too (spec 018 US1).
       {
         label: t("grill.row"),
@@ -967,9 +977,7 @@ export function useBoard(): BoardView {
     const met = entry.criteria.filter((c) => c.met_at !== null).length;
     const ended = task.status === "done" || task.status === "cancelled" ? task.status : null;
     const asking = clarifying(entry) ? (entry.open_questions ?? 0) : 0;
-    // A launch is the next step only where nobody is on it and no verdict is pending.
-    const launchable =
-      task.thread_id === null && ended === null && task.status !== "in_review";
+    const lanes = entry.arena ? laneViews(entry.arena, threads, pendingApprovals) : [];
     return {
       tests: task.thread_id === null ? null : testsLine(lastRun[task.thread_id] ?? null),
       id: task.id,
@@ -1025,13 +1033,14 @@ export function useBoard(): BoardView {
                     paneId: thread.windowPaneId ?? null,
                   }),
               },
+      arena: entry.arena ? { line: arenaLine(entry.arena, lanes), lanes } : null,
       openSpec:
         task.spec_id === null
           ? null
           : () => {
               if (stillThisProject()) useWorkspace.getState().showSpec(task.spec_id!);
             },
-      assign: launchable ? () => launchCard(task.id, "card") : null,
+      assign: launchable(entry) ? () => launchCard(task.id, "card") : null,
       openReview:
         task.status === "in_review"
           ? () => {
@@ -1156,11 +1165,18 @@ export function useBoard(): BoardView {
     },
     launchCard,
     cancelLaunch: () => setLaunching(null),
-    launched: (task) => {
+    launched: (task, lanes) => {
       if (!sameProject()) return;
+      for (const lane of lanes ?? []) {
+        if (lane.said === null) continue;
+        const what = lane.started ? "started, with a problem" : "did not start";
+        pushNotice(`Lane ${lane.letter.toUpperCase()} ${what}: ${lane.said}`);
+      }
       const thread = task.thread_id ? useWorkspace.getState().threads[task.thread_id] : undefined;
       const agent = thread?.role?.name ?? thread?.displayName ?? thread?.runtimeId;
-      const text = agent ? `Agent launched: ${agent} on ${task.title}` : `Agent launched on ${task.title}`;
+      const started = lanes?.filter((lane) => lane.started).length;
+      const text = started !== undefined ? `Arena launched: ${started} ${started === 1 ? "lane" : "lanes"} on ${task.title}`
+        : agent ? `Agent launched: ${agent} on ${task.title}` : `Agent launched on ${task.title}`;
       pushVerbToast("agentLaunched", text, task.thread_id);
       void read().then(() => {
         if (!sameProject()) return;
