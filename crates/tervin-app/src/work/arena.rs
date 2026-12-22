@@ -160,6 +160,7 @@ pub fn preview_arena(
             "the number in the PORT environment variable; this is not a listening-socket \
              observation",
             prepared.review_note.as_deref(),
+            prepared.orbit_packet.as_deref(),
             &prepared.decisions,
             prepared.role.as_ref(),
             &prepared.skills.0,

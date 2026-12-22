@@ -91,7 +91,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
   busy: boolean;
   onMerged: (taskId: string, line: string) => void;
   /** The reason to merge over Orbit's failing verify: `null` while one is needed and empty. */
-  orbitOverride?: string | null;
+  orbitOverride?: api.OrbitOverride | null;
 }) {
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const thread = useWorkspace((s) => task?.thread_id ? s.threads[task.thread_id] : undefined);

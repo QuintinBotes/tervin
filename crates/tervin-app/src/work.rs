@@ -1833,7 +1833,9 @@ pub async fn merge_pull_request(
     blocking(move || {
         let task = task_row(&board, &project, &of)?;
         let root = Path::new(&task.project_root);
-        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_deref())? {
+        let approved = orbit::approve_note(&board, &of)?;
+        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_ref(), approved.as_deref())?
+        {
             orbit::note_override(&dir, root, &of, &line)?;
         }
         Ok(())
@@ -2442,14 +2444,19 @@ fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> b
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn task_verdict(
     state: State<'_, Arc<AppState>>,
     task_id: String,
     verdict: Verdict,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
     decide_verdict(
         verdict_host(&state),
@@ -2458,21 +2465,27 @@ pub async fn task_verdict(
         verdict,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
     .await
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn gate_answer(
     state: State<'_, Arc<AppState>>,
     id: String,
     outcome: GateAnswer,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
     decide_gate(
         verdict_host(&state),
@@ -2480,8 +2493,9 @@ pub async fn gate_answer(
         outcome,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
     .await
 }
@@ -2993,17 +3007,22 @@ pub async fn answer_review_gate_on(
     head: Option<&str>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
-    decide_gate(host, id, outcome, note, head, None, over_unknot).await
+    decide_gate(host, id, outcome, note, head, None, over_unknot, None).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 async fn decide_gate(
     host: VerdictHost<'_>,
     id: &str,
     outcome: GateAnswer,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
@@ -3026,6 +3045,7 @@ async fn decide_gate(
         head,
         orbit_override,
         over_unknot,
+        orbit_cut,
     )
     .await
 }
@@ -3059,7 +3079,7 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
-    decide_verdict(host, id, gate_id, verdict, note, head, None, None).await
+    decide_verdict(host, id, gate_id, verdict, note, head, None, None, None).await
 }
 
 /// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
@@ -3158,17 +3178,19 @@ pub async fn decide_verdict(
     verdict: Verdict,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
     let project = project_key(&host.root);
     let task_id = id.clone();
     let requested_gate = gate_id.map(str::to_owned);
-    let reason = orbit_override.map(str::to_owned);
+    let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
-    let (task, override_line) = blocking(move || {
+    let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
+    let (task, override_line, cut) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -3190,15 +3212,27 @@ pub async fn decide_verdict(
         }
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
-        let line = if verdict == Verdict::Approve {
-            let root = Path::new(&task.project_root);
-            let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
-            orbit::candidate(&orbit_dir, root, &task_id, task.worktree.is_some())?;
-            line
-        } else {
-            None
-        };
-        Ok((task, line))
+        if verdict != Verdict::Approve {
+            return Ok((task, None, None));
+        }
+        let root = Path::new(&task.project_root);
+        let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
+        // The whole of it, so a branch checked out or created since Review drew this is a
+        // refusal, and so is an Approve meant for a pull request of the Task's own branch.
+        if cut != shown {
+            return Err(CommandError::new(
+                "orbit_candidate_moved",
+                "What this Approve would merge is not what Review showed. Refresh Review and read it again.",
+            ));
+        }
+        if let Some(cut) = &cut {
+            orbit::verified_this(&checkout, &orbit_dir, root, &task_id, cut)?;
+        }
+        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
+        if let Some(line) = &line {
+            orbit::note_override(&orbit_dir, root, &task_id, line)?;
+        }
+        Ok((task, line, cut))
     })
     .await?;
     let mut note = note
@@ -3228,7 +3262,8 @@ pub async fn decide_verdict(
     } else {
         note
     };
-    let merged_on_github = if verdict == Verdict::Approve {
+    // A pull request of the Task's own branch is about other work than Orbit's candidate.
+    let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
         match approve_commit(&host, &task, head, note.as_deref()).await? {
             OnGithub::Open => return Ok(task),
             OnGithub::Merged => true,
@@ -3266,17 +3301,20 @@ pub async fn decide_verdict(
     let reviewed = head.map(str::to_owned);
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
-    let runtime_id = live
-        .as_ref()
-        .map(|(_, runtime)| runtime.clone())
-        .unwrap_or_else(|| "unknown-agent".into());
+    let runtime_id = match &cut {
+        Some(_) => "orbit".into(),
+        None => live
+            .as_ref()
+            .map(|(_, runtime)| runtime.clone())
+            .unwrap_or_else(|| "unknown-agent".into()),
+    };
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
-                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
+                merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
@@ -3524,7 +3562,8 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
 
 struct VerdictMerge {
     repo: PathBuf,
-    path: PathBuf,
+    /// Absent where the branch was cut for this merge and has no checkout.
+    path: Option<PathBuf>,
     branch: String,
     source_tip: String,
 }
@@ -3533,30 +3572,35 @@ fn squash_for_verdict(
     git: &git_service::GitService,
     root: &Path,
     task: &Task,
+    cut: Option<&orbit::Cut>,
     spec_slug: Option<&str>,
     runtime_id: &str,
     reviewed: Option<&str>,
 ) -> Result<Option<VerdictMerge>> {
-    let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
+    let own = (task.worktree.as_ref(), task.branch.as_ref());
+    if cut.is_none() && (own.0.is_none() || own.1.is_none()) {
         if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
             return Ok(None);
         }
         return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
-    };
+    }
     let repo = git.repo_root(root).ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's project is no longer a Git repository.",
         )
     })?;
-    let path = Path::new(path)
-        .canonicalize()
-        .map_err(|e| CommandError::new("verdict_checkout", e))?;
-    let checkout = git.worktrees(&repo).map_err(|e| CommandError::new("git", e))?.into_iter()
-        .find(|w| Path::new(&w.path) == path && w.branch.as_ref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
-        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
-    if path == repo {
-        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
+    let source = match (cut, own) {
+        (None, (Some(path), Some(branch))) => Some(task_checkout(git, &repo, path, branch)?),
+        _ => None,
+    };
+    if let (Some((_, _, tip)), Some(commit)) = (&source, reviewed) {
+        if commit != tip {
+            return Err(CommandError::new(
+                "verdict_checkout",
+                "The branch has moved since it was shown, so nothing was merged. Refresh Review and read it again.",
+            ));
+        }
     }
     let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
     if status.detached
@@ -3566,26 +3610,81 @@ fn squash_for_verdict(
     {
         return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
     }
-    let source_tip = checkout.head_sha.ok_or_else(|| {
+    // Stopping a Thread and asking Unknot take time, and a checkout can be switched in it.
+    if cut.is_some_and(|c| {
+        status.branch.as_ref() != Some(&c.into)
+            || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
+    }) {
+        return Err(CommandError::new("verdict_destination", "The project's checkout has moved since Review was read. Nothing was merged. Refresh Review and read it again."));
+    }
+    let merged = match (source, cut) {
+        (Some((path, branch, source_tip)), _) => VerdictMerge {
+            repo,
+            path: Some(path),
+            branch,
+            source_tip,
+        },
+        (None, Some(cut)) => {
+            // Git refuses a name that is taken, so what is deleted later is this branch.
+            git.create_branch(&repo, &cut.branch, &cut.candidate)
+                .map_err(|e| CommandError::new("verdict_merge", format!("Branch {} could not be cut at Orbit's candidate: {e}. Nothing was merged.", cut.branch)))?;
+            VerdictMerge {
+                repo,
+                path: None,
+                branch: cut.branch.clone(),
+                source_tip: cut.candidate.clone(),
+            }
+        }
+        (None, None) => return Ok(None),
+    };
+    if let Err(e) = git.merge_squash(
+        &merged.repo,
+        &merged.source_tip,
+        &git_service::SquashMessage {
+            task_key: &task.key,
+            task_title: &task.title,
+            spec_slug,
+            runtime_id,
+        },
+    ) {
+        // The candidate is Orbit's to keep, so a branch cut for a merge that did not land goes.
+        if merged.path.is_none() {
+            let gone = branch_unmoved(git, &merged).and_then(|()| {
+                git.delete_branch_force(&merged.repo, &merged.branch)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(e) = gone {
+                tracing::warn!("Branch {} was left behind: {e}", merged.branch);
+            }
+        }
+        return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
+    }
+    Ok(Some(merged))
+}
+
+/// The Task's own worktree as Git lists it: its path, its branch and the commit it is at.
+fn task_checkout(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &str,
+    branch: &str,
+) -> Result<(PathBuf, String, String)> {
+    let path = Path::new(path)
+        .canonicalize()
+        .map_err(|e| CommandError::new("verdict_checkout", e))?;
+    let checkout = git.worktrees(repo).map_err(|e| CommandError::new("git", e))?.into_iter()
+        .find(|w| Path::new(&w.path) == path && w.branch.as_deref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
+        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
+    if path == repo {
+        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
+    }
+    let tip = checkout.head_sha.ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's branch has no commit to merge.",
         )
     })?;
-    if reviewed.is_some_and(|commit| commit != source_tip) {
-        return Err(CommandError::new(
-            "verdict_checkout",
-            "The branch has moved since it was shown, so nothing was merged. Refresh Review and read it again.",
-        ));
-    }
-    git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
-        .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
-    Ok(Some(VerdictMerge {
-        repo,
-        path,
-        branch: branch.clone(),
-        source_tip,
-    }))
+    Ok((path, branch.into(), tip))
 }
 
 /// The one way a Thread's worktree is removed: the quarantine check, then
@@ -3608,34 +3707,40 @@ pub(crate) fn remove_thread_worktree(
     Ok(())
 }
 
+fn branch_unmoved(
+    git: &git_service::GitService,
+    merged: &VerdictMerge,
+) -> std::result::Result<(), String> {
+    let tip = git
+        .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
+        .map_err(|e| e.to_string())?;
+    if tip != merged.source_tip {
+        return Err(format!(
+            "Branch {} advanced after the squash and has been kept.",
+            merged.branch
+        ));
+    }
+    Ok(())
+}
+
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
     records: &Path,
 ) -> std::result::Result<(), String> {
-    let unchanged = || -> std::result::Result<(), String> {
-        let tip = git
-            .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
-            .map_err(|e| e.to_string())?;
-        if tip != merged.source_tip {
-            return Err(format!(
-                "Branch {} advanced after the squash and has been kept.",
-                merged.branch
-            ));
-        }
-        Ok(())
-    };
-    unchanged()?;
+    branch_unmoved(git, merged)?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
-        format!(
-            "Worktree {} and branch {} were kept: {e}",
-            merged.path.display(),
-            merged.branch
-        )
-    })?;
-    unchanged()?;
+    if let Some(path) = &merged.path {
+        remove_thread_worktree(git, &merged.repo, path, records).map_err(|e| {
+            format!(
+                "Worktree {} and branch {} were kept: {e}",
+                path.display(),
+                merged.branch
+            )
+        })?;
+        branch_unmoved(git, merged)?;
+    }
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
 }
@@ -6785,6 +6890,9 @@ pub struct LaunchIsolation {
     pub skills_home: Option<PathBuf>,
     /// What picks the agent when the draft names no profile (spec 002).
     pub routing: LaunchRouting,
+    /// Where Orbit's run records are, whose report a launch after a Send back carries (spec
+    /// 028 T043). `None` reads none.
+    pub orbit: Option<PathBuf>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -6856,6 +6964,7 @@ impl Default for LaunchIsolation {
             defaults: Default::default(),
             skills_home: None,
             routing: Default::default(),
+            orbit: None,
         }
     }
 }
@@ -6869,6 +6978,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
+    docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
     docker
 }
 
@@ -7302,6 +7412,8 @@ pub struct PreparedLaunch {
     /// The approved notes the preview counted, which the launch renders or refuses.
     notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
+    /// Orbit's report on the work that came back, as the preview rendered it.
+    orbit_packet: Option<String>,
     /// The person's answers on the Task and its Spec, read once at preview so the prompt
     /// sent is the prompt shown (spec 032).
     decisions: Vec<(String, String)>,
@@ -7349,6 +7461,8 @@ impl PreparedLaunch {
         self.launched_by = block_engine::run::Actor::External {
             tool: tool.to_string(),
         };
+        // Nobody was shown this prompt, and Orbit's report goes only where a person read it.
+        self.orbit_packet = None;
         self
     }
 }
@@ -7839,6 +7953,10 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    let orbit_packet = match (&review_note, &docker.orbit) {
+        (Some(_), Some(dir)) => orbit::packet(board, dir, root, &task)?,
+        _ => None,
+    };
     let decisions = launch_decisions(board, &task)?;
     let prompt = match (&grill, &spec_path) {
         (Some(Ok(text)), Some(path)) => grill_prompt(&task, &criteria, path, text),
@@ -7854,6 +7972,7 @@ pub fn preview_launch(
                 .port
                 .map_or_else(|| PORT_LATER.into(), |port| port.to_string()),
             review_note.as_deref(),
+            orbit_packet.as_deref(),
             &decisions,
             role.as_ref(),
             &skills.0,
@@ -7919,7 +8038,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None })
 }
 
 /// The prompt's Port line before the launch has allocated one.
@@ -7938,6 +8057,7 @@ fn launch_prompt(
     branch: &str,
     port: &str,
     review_note: Option<&str>,
+    orbit_packet: Option<&str>,
     decisions: &[(String, String)],
     role: Option<&Role>,
     skills: &[LaunchSkill],
@@ -7977,6 +8097,10 @@ fn launch_prompt(
     if !named.is_empty() {
         prompt.push_str("\nSkills: ");
         prompt.push_str(&serde_json::Value::from(named).to_string());
+    }
+    if let Some(packet) = orbit_packet {
+        prompt.push_str("\n\n");
+        prompt.push_str(packet);
     }
     // Last, so nothing after the person's text can be imitated by it.
     if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
@@ -8407,6 +8531,7 @@ pub fn attempt_launch<T>(
                 &view.branch,
                 &port.to_string(),
                 prepared.review_note.as_deref(),
+                prepared.orbit_packet.as_deref(),
                 &prepared.decisions,
                 prepared.role.as_ref(),
                 &prepared.skills.0,
@@ -9348,6 +9473,75 @@ pub async fn launch_prepared(
 
 #[cfg(test)]
 mod tests {
+    /// Review of feat-orbit-018c, P1: the checkout is switched after Review was read, while the
+    /// Approve waits on a Thread or on Unknot.
+    #[test]
+    fn a_checkout_moved_while_an_approve_waited_gets_nothing_of_orbits_candidate() {
+        let git = git_service::GitService::new();
+        if !git.is_available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.name", "Fixture"]);
+        run(&["config", "user.email", "fixture@localhost"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        let first = run(&["rev-parse", "HEAD"]);
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), name).unwrap();
+            run(&["add", name]);
+            run(&["commit", "-q", "-m", name]);
+            run(&["rev-parse", "HEAD"])
+        };
+        let base = commit("unseen");
+        run(&["switch", "-q", "--detach"]);
+        let candidate = commit("shown");
+        let board = Board::open(&dir.path().join(".git/board.sqlite3")).unwrap();
+        let draft = TaskDraft {
+            spec_id: None,
+            title: "Cache".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        };
+        let task = create_task(&board, &root.display().to_string(), &draft)
+            .unwrap()
+            .task;
+        let cut = orbit::Cut {
+            candidate,
+            base,
+            branch: "task/x".into(),
+            into: "main".into(),
+        };
+        let squash = || squash_for_verdict(&git, &root, &task, Some(&cut), None, "orbit", None);
+        // Another branch with the same merge base, then `main` itself moved back.
+        run(&["switch", "-q", "-c", "other", &cut.base]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        run(&["switch", "-q", "main"]);
+        run(&["reset", "-q", "--hard", &first]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        assert_eq!(run(&["rev-parse", "HEAD"]), first);
+        assert!(!run(&["branch"]).contains("task/x"));
+        run(&["reset", "-q", "--hard", &cut.base]);
+        assert!(squash().is_ok());
+    }
+
     /// Review of feat-orbit-018b, P1: a resumed Thread is built from its record, which carries
     /// none of a Grill's refusals, so a Grill keeps no record to resume from.
     #[test]
