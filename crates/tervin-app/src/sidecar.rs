@@ -24,8 +24,8 @@
 //!
 //! **Identity.** Each launch is handed a fresh 32-byte nonce in `TERVIN_SIDECAR_TOKEN` and the
 //! socket path in `TERVIN_CTL_SOCKET`. A request carrying a live nonce came from the process Tervin
-//! started or from one it gave the nonce to; under the default access mode the socket also walks
-//! the caller up to the process recorded here at the spawn (`ctl::descends`). The nonce lives in memory
+//! started or from one it gave the nonce to, so the socket also walks the caller up to the process
+//! recorded here at the spawn, under either access mode (`ctl::descends`). The nonce lives in memory
 //! only and is forgotten the moment its process is seen to exit.
 //!
 //! The process-group lifecycle (spawn, SIGTERM then SIGKILL to the group, reaping under one lock)
@@ -46,12 +46,16 @@ pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
     check_form, check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
 };
+use block_engine::run::spec_hash;
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+
+use tervin_work::findings::{self, ReviewFinding, Side};
+use tervin_work::{FindingState, KeptFinding, TaskStatus};
 
 use crate::macos::notify::program::{clean_text, clean_to};
 use crate::state::{AppState, Consent, HeldAnswer};
@@ -89,9 +93,12 @@ const NOT_COVERED: &str = "Files from this repository that a sidecar's command l
 /// The largest repository file Tervin hashes for a command line; past it, nothing starts.
 const MOST_BOUND_BYTES: u64 = 64 * 1024 * 1024;
 
+/// What every sidecar's name in a row opens with, so a reviewer of the person's may not take it.
+pub(crate) const ACTOR_PREFIX: &str = "sidecar “";
+
 /// The audit actor for a sidecar, the one spelling every row uses.
 pub fn actor(name: &str) -> String {
-    format!("sidecar “{name}”")
+    format!("{ACTOR_PREFIX}{name}”")
 }
 
 /// What a start did.
@@ -1425,6 +1432,8 @@ const MOST_FIELDS: usize = 12;
 const OPEN_FORMS: usize = 1;
 /// Leave time to poll an earlier answer without keeping a history of what the person typed.
 const KEPT_ANSWERS: usize = 16;
+/// A path longer than macOS will open names no file.
+const PATH_CHARS: usize = 1024;
 /// Leave at least half the log for other lines even if a quoted key is all four-byte characters.
 const REFUSAL_CHARS: usize = LOG_RING_BYTES / 8;
 
@@ -1475,7 +1484,104 @@ enum ContributionKind {
     Badge(Badge),
     Row(Row),
     Form(Form),
-    Finding,
+}
+
+/// One claim about a line of a Task's work, in spec 043's shape less `failing_case`, which Review
+/// offers to type at a prompt: nothing a sidecar says fills a pane (spec 041 T026).
+struct Finding {
+    task: String,
+    finding: ReviewFinding,
+}
+
+impl Finding {
+    fn read(input: &Fields<'_>) -> Result<Self, String> {
+        input.only(&[
+            "kind", "task", "id", "path", "line", "end_line", "side", "severity", "text",
+            "evidence",
+        ])?;
+        let number = |key: &str| {
+            input
+                .0
+                .get(key)
+                .map(|v| {
+                    v.as_u64()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| format!("The field “{key}” needs a line number from 1."))
+                })
+                .transpose()
+        };
+        let side = match input.0.get("side").map(Value::as_str) {
+            None | Some(Some("new")) => Side::New,
+            Some(Some("old")) => Side::Old,
+            Some(_) => return Err("The field “side” is new or old.".into()),
+        };
+        let finding = ReviewFinding {
+            id: input.optional("id", ROW_CHARS)?,
+            path: input.text("path", PATH_CHARS)?,
+            line: number("line")?.ok_or("The field “line” needs a line number from 1.")?,
+            end_line: number("end_line")?,
+            side,
+            severity: input.optional("severity", LABEL_CHARS)?,
+            text: input.text("text", findings::MAX_TEXT_CHARS)?,
+            failing_case: None,
+            evidence: input.optional("evidence", findings::MAX_TEXT_CHARS)?,
+            cut: Vec::new(),
+        };
+        if finding.path.is_empty() || finding.text.is_empty() {
+            return Err("A finding needs a path and some text.".into());
+        }
+        Ok(Self {
+            task: input.text("task", ROW_CHARS)?,
+            finding,
+        })
+    }
+
+    /// The row this becomes, a candidate on the unfinished Task it names by id or key, with the
+    /// hunk its line is on in that Task's changes now.
+    fn on_its_task(
+        self,
+        state: &AppState,
+        root: &Path,
+        name: &str,
+        nonce: &str,
+    ) -> Result<KeptFinding, String> {
+        let filter = tervin_work::TaskFilter {
+            project_root: Some(crate::work::project_key(root)),
+            ..Default::default()
+        };
+        let task = state
+            .work
+            .tasks(&filter)
+            .map_err(|e| format!("The board could not be read: {e}"))?
+            .into_iter()
+            .find(|task| task.id.as_str() == self.task || task.key == self.task)
+            .filter(|task| !matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled))
+            .ok_or_else(|| format!("There is no unfinished Task “{}”.", self.task))?;
+        let patch = task.worktree.as_deref().and_then(|tree| {
+            let path = Some(self.finding.path.clone());
+            let mode = git_service::DiffMode::WorkingTree;
+            let files =
+                crate::commands::review_diff(&state.git, Path::new(tree), mode, path).ok()?;
+            crate::reviewers::hunk_of(&files, &self.finding)
+        });
+        Ok(KeptFinding {
+            id: tervin_work::mint_id("fnd"),
+            task_id: task.id,
+            // One launch's findings are drawn together. A digest, as the nonce is a credential.
+            run_id: format!("{name}-{}", &spec_hash(nonce)[..12]),
+            // The words Rules and the audit call it by, which `reviewers.toml` may not take.
+            reviewer: actor(name),
+            head: None,
+            patch,
+            finding: self.finding,
+            diff_mark: String::new(),
+            not_drawn: 0,
+            state: FindingState::Candidate,
+            judged_by: None,
+            judged_at: None,
+            created_at: tervin_core::now(),
+        })
+    }
 }
 
 /// A closed list of keys at each level. Even a field that would be ignored by a normal
@@ -1664,7 +1770,6 @@ impl ContributionKind {
                 }))
             }
             "form" => Form::read(input).map(Self::Form),
-            "finding" => Ok(Self::Finding),
             other => Err(format!(
                 "Tervin does not know the contribution kind “{other}”."
             )),
@@ -1738,11 +1843,6 @@ impl Group {
                 let reply = json!({ "ok": true, "form_id": form.form_id });
                 self.forms.push(form);
                 return Ok(reply);
-            }
-            ContributionKind::Finding => {
-                return Err(
-                    "Tervin does not draw a sidecar's finding yet, so nothing was kept.".into(),
-                )
             }
         }
         Ok(json!({ "ok": true }))
@@ -1891,6 +1991,24 @@ pub(crate) fn request(
             fields.only(&["form_id"])?;
             let id = fields.word("form_id")?;
             return live()?.read_form(id);
+        }
+        if fields.word("kind")? == "finding" {
+            let found = Finding::read(&fields)?.on_its_task(state, &root, name, nonce)?;
+            // Held over the write, so a launch that has ended adds nothing to the board.
+            let session = live()?;
+            let kept = state.work.add_finding(&found, findings::MAX_FINDINGS);
+            drop(session);
+            return match kept {
+                Ok(true) => {
+                    state.sidecars.tell("partner://changed", Value::Null);
+                    Ok(json!({ "ok": true }))
+                }
+                Ok(false) => Err(format!(
+                    "A sidecar can keep at most {} findings on a Task.",
+                    findings::MAX_FINDINGS
+                )),
+                Err(e) => Err(format!("The finding could not be kept: {e}")),
+            };
         }
         let item = ContributionKind::read(&fields, |target| target_exists(state, target))?;
         let reply = live()?.contribute(name, item)?;

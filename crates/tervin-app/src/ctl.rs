@@ -1228,7 +1228,7 @@ pub(crate) const WIDEN: &str =
 /// program that detached from a pane reads the same.
 /// The origin a live sidecar nonce gives a request: the fourth one the access mode admits
 /// (spec 040 T033). The nonce proves the caller holds what Tervin handed that launch, not which
-/// process it is; `SECURITY.md` says so.
+/// process it is, so [`descent`] asks that too.
 fn sidecar_origin(deps: &CtlDeps) -> String {
     let name = deps
         .nonces
@@ -1244,11 +1244,11 @@ fn sidecar_origin(deps: &CtlDeps) -> String {
 /// Whether a request carrying a live nonce is answered (spec 040 T033, spec 041 T012).
 ///
 /// The nonce sits in the sidecar's environment, which any program running as the person can
-/// read, so under the default mode it is honoured only from the process Tervin started for that
-/// launch or one descended from it: the walk `admit` makes, with that process (id and start time,
-/// read at the spawn) as the one it looks for. Under the wide mode any program is answered, and
-/// the nonce attributes on possession. A refusal is recorded, as the sidecar: the nonce was live,
-/// so it was read out of a running sidecar's hands or the sidecar handed it on.
+/// read, so it is honoured only from the process Tervin started for that launch or one descended
+/// from it: the walk `admit` makes, with that process (id and start time, read at the spawn) as
+/// the one it looks for. The access mode is not asked: the wide one answers any program as
+/// itself, not as a sidecar (#142). A refusal is recorded, as the sidecar: the nonce was live, so
+/// it was read out of a running sidecar's hands or the sidecar handed it on.
 pub(crate) fn descends(
     deps: &CtlDeps,
     verb: &str,
@@ -1277,11 +1277,6 @@ fn descent(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<Str
     let Some((name, _)) = deps.nonces.sidecar.as_ref() else {
         return Ok(origin);
     };
-    if Mode::read(&deps.store) == Mode::SameUser {
-        return Ok(format!(
-            "{origin}; answered because the access mode admits any program running as you"
-        ));
-    }
     let launched = deps.nonces.launched;
     let walked = crate::peer::judge(peer, &terminal_core::process::read_lineage, &|| {
         Ok(vec![(name.clone(), launched)])
@@ -1295,17 +1290,18 @@ fn descent(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<Str
         Origin::NotTraced { .. } if launched.is_none() => format!(
             "The program that sent sidecar “{name}”'s nonce was not answered: Tervin could not \
              read the process it started for that sidecar, so it cannot tell whether the program \
-             descends from it. {WIDEN}"
+             descends from it. Stop the sidecar and start it again to have it read again."
         ),
         Origin::NotTraced { .. } => format!(
             "The program that sent sidecar “{name}”'s nonce does not descend from the process \
              Tervin started for that sidecar, so it answered nothing: a sidecar's nonce is \
-             honoured only from the sidecar and the programs it starts. {WIDEN}"
+             honoured only from the sidecar and the programs it starts, whatever the access mode. \
+             Without the nonce the program is judged as any other is."
         ),
         Origin::CouldNotEstablish { reason } => format!(
             "The program that sent sidecar “{name}”'s nonce was not answered: Tervin could not \
              establish whether it descends from the process Tervin started for that sidecar \
-             ({reason}). {WIDEN}"
+             ({reason}), which it asks whatever the access mode."
         ),
     };
     Err(refusal)
@@ -1546,14 +1542,13 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
             // admitted only because it was wide ends when the mode is narrowed; one a sidecar's
-            // nonce admitted ends, at its next event, once that launch has or once it is no
-            // longer admitted under the mode as it is then.
+            // nonce admitted ends, at its next event, once that launch has or once its caller no
+            // longer descends from it.
             Ok(Request::Watch) => {
                 let judging = deps.clone();
                 // The fd stays this connection's for as long as the watch is served.
                 let still: Arc<dyn Fn() -> bool + Send + Sync> = if judging.nonces.sidecar.is_some()
                 {
-                    // The mode is read again too: one narrowed since asks for descent.
                     Arc::new(move || {
                         judging.nonces.retired().is_none()
                             && descent(&judging, &|| crate::peer::peer_pid(fd)).is_ok()

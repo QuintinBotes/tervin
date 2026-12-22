@@ -179,6 +179,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing at startup, nothing on a timer, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). The issue sheet of a spec-kit feature (`issues.rs`) uses the same `gh`: it reads the repository's name as GitHub gives it, its issues and labels, and the body of an issue whose title names one of the feature's Tasks, when you open it, and Create issues runs one `gh issue create` per issue it showed, on that press, each read by Tervin Rules first. Launchpad (`issues.rs`) reads that repository's open issues and pull requests when you open or refresh it, and one issue's text when you press Make a Task, and changes nothing there (`an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. On Create issues: each issue's title, labels and body as the sheet showed them, the body on stdin. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
 | `tervin-app/src/orbit.rs` | Claude through your own Orbit's workers. Codex receives sanitized code and diffs only when `.orbit/config.yaml` sets `providers.codex.data_policy_eligible: true`. Run, Resume, Verify and Initialise each require your press through Tervin Rules. Doctor runs on a press, and where `.orbit/config.yaml` exists only from the sheet that shows the file, because doctor starts the providers the file names. At startup Tervin only asks `orbit status <run>` for a run whose child has no recorded end. | The repository path and, for an existing run, its id. A new run receives the goal you saw on the sheet on standard input. Orbit's workers have the repository and run what `.orbit/config.yaml` names: the sheet shows the whole file, and Launch is refused if the file or the goal changed since. Tervin's hooks do not cover those actions. |
 | `tervin-app/src/partner.rs` | OpenAI through `codex`, or Meta through `muse`, by the stack's own `stack-partner`, which Tervin starts by its absolute path in the stack's install folder only from the partner sheet, after your press and after Tervin Rules has read the command line. `stack-partner check`, run when the sheet or Settings opens, reaches nothing. | The brief file, for a review the diff `<base>...HEAD`, and whatever the partner reads in the worktree; the sheet names all three before Confirm. The wrapper appends one line per run (ids, counts and outcomes) to `<config>/stack/partner-ledger.jsonl` in your Claude config. Tervin passes its own environment, with `PATH` replaced by the search path a login shell builds (as for `gh`, `orbit` and `proofmesh`) and `STACK_PARTNERS` as your login shell has it, unchanged, and otherwise sets no `STACK_*` or `CLAUDE_CONFIG_DIR` variable. Tervin's own process opens no connection. |
+| `tervin-app/src/review_voice.rs` | api.github.com, by the review-voice plugin's `queue`, only when you press Ask Review Voice in the Launchpad. It reads and starts no review. The other verbs this file runs open one local SQLite file, with an empty `PATH`. | review-voice's own reads: who you are on GitHub, and searches of your whole account for pull requests that ask for you, are assigned to you or that you reviewed. Those outside the repositories the open project's `.review-voice/config.yaml` lists it counts and leaves out; of the others it reads the reviews and the changed files. Where that file sets `queue.relevance`, it also reads your teams, `CODEOWNERS`, and recent pull requests nobody asked you about. A project that is not the top of its repository is refused, since the file read would be another's. It uses the token `gh auth token` gives it; Tervin passes no token and reads none (`a_queue_is_read_in_the_project_with_no_token_of_tervins_and_partial_output_is_not_an_answer`). |
 | `tervin-app/src/review_voice_run.rs` | Claude, through your own Claude Code, by the review-voice plugin's `review`. It starts only from Run on a sheet Tervin builds first from local commits. Nothing is posted to GitHub. | The diff and the convention documents, which the sheet shows whole, and whatever its agents then read of the rest: any file of that commit, and everything review-voice writes in the review's folder, which is the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, its configuration at the base commit (reviewer names, repository list, commands), and excerpts of past reviews from its store, which can be other people's and from other repositories. Tervin does not check which account Claude Code is signed in to. No API key and no GitHub token is passed. |
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. No scrollback, file or environment. Tervin keeps the URL and the variable's name; the token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
 | `tervin-app/src/preview_guard.rs` | This machine only: the address you opened a browser preview on, and any you named with `--also`. It is the proxy that preview's page is given, and it refuses every other address. | What the page sends to the dev server it came from. Nothing of Tervin's. |
@@ -196,7 +197,8 @@ that program sends. **A reviewer is one too** (spec 043): a program you name by 
 `reviewers.toml`, run as you only when you press Run on its sheet, and handed its arguments, the
 change set the sheet listed on its standard input, a working directory, `HOME` and
 `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and no other variable. It can read your files and reach the
-network on its own, and the sheet says so. And **the model endpoint client respects proxy settings** in the environment
+network on its own, and the sheet says so. One that is an MCP tool is called by a Claude Code Thread you
+start from its sheet, and Tervin hands the change set to that Thread and to no server. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind. The ACP registry
@@ -829,6 +831,12 @@ by everything that would act on it, and worded differently to you, who are owed 
 covers file contents rather than parsed documents, because a notebook's fenced commands and a
 layout's panes are not parsed at that stage and would otherwise be free to change under an answer.
 
+**An older grant never stands over a newer withdrawal.** Each answer about a `.tervin/`, given or
+taken back, moves a revision the database keeps beside it, and Enable names the revision of the
+listing you pressed it under. Where that is no longer the current one, nothing is enabled and the
+listing is read again. Withdrawing names none, and is never refused for being late. A Tervin older than
+this, open on the same database, still presses Enable by the rules it was built with.
+
 **The bounds exist because the input is somebody else's**, and each reports rather than skips: 512
 members, 256 KiB per member taken from the directory entry so an enormous file is *named* as
 over-cap without being read, and four levels of nesting. Hitting one sets `truncated` instead of
@@ -875,7 +883,8 @@ bytes, so an edit takes the allows out of force at once. A read that finds other
 the approval, also audited, so an agent that edits an approved file loses the allows rather than
 adding one. An allow also never decides for a pane on another host, inside another repository
 checked out within the project (a directory with its own `.git`), or for a line Tervin rates
-critical, which asks whatever rule allows it. What the file cannot do: remove or switch off a rule of yours or a
+high or critical, which asks whatever rule allows it (a check you switched off in Settings does not
+ask; a control-socket verb is decided by its own `match: control` rule). What the file cannot do: remove or switch off a rule of yours or a
 built-in one, answer a request, or speak outside its project. Every rule it adds is scoped to the
 project's canonical root and decides only an action whose directory is inside it, or inside a
 Thread worktree cut from it wherever that is checked out; an action whose
@@ -921,19 +930,21 @@ the program may use the network and that Tervin does not watch it.
 random bytes in `TERVIN_SIDECAR_TOKEN`, held in memory only and dead when the process exits. A
 request carrying a live one acts as `sidecar “<name>”` with the name from `sidecars.toml`; a dead
 one is refused whole rather than downgraded. The nonce sits in the sidecar's environment, which
-any program running as you can read (`KERN_PROCARGS2`), so under the default access mode it is
-honoured only from the sidecar's own process or one descended from it: the walk the mode makes for
-a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
+any program running as you can read (`KERN_PROCARGS2`), so under either access mode it is
+honoured only from the sidecar's own process or one descended from it: the walk the default mode
+makes for a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
 that launch, matched by id and the start time read at the spawn, refusing at a process being
 debugged, and reading the caller again after the walk. A live nonce from anywhere else is refused,
 and the refusal is recorded as an audit pair under the sidecar's name, since the nonce was taken
 from it or handed on by it. An admitted request's `requested` row records "started by Tervin as
-sidecar <name>" and that its caller descends from it. Under *Any program running as you* the nonce
-attributes on possession, as that mode answers any such program anyway. Conceded: a program the
+sidecar <name>" and that its caller descends from it. *Any program running as you* answers such a
+program as itself, when it sends no nonce, and never as the sidecar. Conceded: a program the
 sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field
-reaches an HTML sink, and none can place an approve, allow or merge control. A form's answer goes
+reaches an HTML sink, and none can place an approve, allow or merge control. A finding is the one thing it
+says that is stored: a row on the Task it names, under Tervin's name for the sidecar, a candidate that
+decides nothing and carries no command. A form's answer goes
 only to the run that asked, and the sheet says not to type a password into it.
 
 ### The files Tervin writes for you
@@ -1040,7 +1051,12 @@ and says which trigger and why.
 top of the Rules decision. That consent is read when a match is *dispatched* rather than when the
 file was loaded, which is what makes a `git pull` rewriting `triggers.toml` turn its command off
 without a restart. A withheld match is emptied rather than flagged: it reaches the interface with
-no command line and no prompt, only a count of what was held back and the reason.
+no command line and no prompt, only a count of what was held back and the reason. The consent has to
+cover the files the matching set was read from as well as the ones on disk, so a trigger loaded from a
+version nobody approved runs nothing; approved in another window, the new files are loaded here within
+a few seconds. While a match of a trigger you once approved is withheld for either reason, no other trigger runs a
+command in that pane in its place until the command it matched in finishes; one from changed files
+you never approved holds nothing.
 
 **A match waits, so whether it may run is asked once more as it does.** The host numbers what
 matched, and the write or the launch that carries it out hands the number back. It is refused, and
@@ -1170,6 +1186,14 @@ also whatever the classifier's git reader finds doing the same thing; an allow r
 this way. `the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_one` and
 `the_force_push_rule_holds_back_every_spelling_git_reads_as_one` are the claims, and
 `no_git_rule_matches_less_than_its_regex` is the guard on what must not move.
+
+**A wrapped command is rated as what it runs, or it asks.** A subshell, a group, `!`, process
+substitution, an upper-case program name, git's own global options and an interpreter's inline program
+are read for the command inside
+(`every_wrapped_form_in_the_specification_rates_at_least_as_high_as_its_bare_form`), and shell grammar
+Tervin does not expand is rated High rather than guessed at. **Tervin does not parse another
+language.** A program that perl, PHP or awk builds in a variable before running it is High and not
+Critical, since what it will run is not on the line.
 
 ## Why unsigned was a decision, and what changed
 

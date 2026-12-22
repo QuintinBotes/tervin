@@ -32,16 +32,18 @@ async function open(list: api.ReviewerList) {
 
 describe("reviewers", () => {
   it("reviewers_are_listed_from_the_file_and_named_as_read_only", async () => {
-    await open({ file: FILE, problem: null, reviewers: [{ name: "partner", command: ["/opt/bin/partner", "--json"] }] });
+    await open({ file: FILE, problem: null, reviewers: [{ name: "partner", command: ["/opt/bin/partner", "--json"] }],
+      tools: [{ name: "lint", tool: "mcp__house__lint" }] });
     const panel = screen.getByTestId("settings-reviewers");
     expect(panel.textContent).toContain(`Read from ${FILE}. Tervin never writes this file; edit it yourself.`);
     expect(screen.getByText("partner")).toBeTruthy();
     expect(screen.getByText("/opt/bin/partner --json")).toBeTruthy();
+    expect(screen.getByText("mcp__house__lint")).toBeTruthy();
     expect(panel.querySelector("input, textarea")).toBeNull();
   });
 
   it("a_file_that_was_not_read_says_why", async () => {
-    await open({ file: FILE, problem: "Two reviewers are named \"a\".", reviewers: [] });
+    await open({ file: FILE, problem: "Two reviewers are named \"a\".", reviewers: [], tools: [] });
     expect(within(screen.getByTestId("settings-reviewers")).getByRole("alert").textContent).toBe("Two reviewers are named \"a\".");
   });
 });

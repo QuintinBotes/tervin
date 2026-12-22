@@ -31,7 +31,8 @@ afterEach(()=>{ cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it("waits_150ms_before_fetching_and_names_the_host_commit_prompt_and_absences", async()=>{
   const read=vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount();
-  expect(screen.getByRole("dialog").textContent).toContain("fetch");
+  // The preview reaches no remote, so before the host has answered nothing says it does.
+  expect(screen.getByRole("dialog").textContent).not.toContain("fetches");
   await flush(149); expect(read).not.toHaveBeenCalled(); await flush(1);
   expect(read).toHaveBeenCalledExactlyOnceWith({taskId:"task-a"});
   expect(screen.getByRole("dialog").textContent).toContain("abc123");

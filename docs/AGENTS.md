@@ -202,6 +202,11 @@ before its own rules, for every agent that asks Tervin.
   agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
   `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
   with nothing uncommitted has no diff to choose, so its session is offered there by name.
+- **The merge queue asks it too.** Before a queued Task is rebased, `cb check-stop` is read in its
+  worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
+  and stops nothing, and the project's own checks still run.
+- **circuit-breaker's refusal says it was its own.** The row in History, Decisions has its words under
+  the action, from the audit log. A row whose reason was not recorded has none.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code
@@ -806,6 +811,15 @@ all, and Tervin holds it as above. Which of the two a prompt gets is decided in 
 `agent_runtime::runtime::dispatch_prompt`, so no host is sent a steer it did not declare
 (`a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a_steer`).
 
+### A Thread longer than the window holds
+
+A Thread's panel holds its newest 5,000 events. Of older ones it leaves out only messages, command
+output and the like, says how many are not shown, and reads them back a page at a time when you press
+**Show earlier events**
+(`asking_for_earlier_events_loads_the_page_above_and_says_when_there_are_no_more`). Requests, plans, tool
+calls and costs stay, so nothing that waits on you is among what was left out. Events the history
+retention setting removed cannot be read back, and the window says so.
+
 ## Reading the permission status
 
 The Thread panel states who decides. There are four states and they are not
@@ -981,7 +995,8 @@ Settings, Approvals lists the rules in force, each marked built in or yours, and
 own: a name, how it matches (starts with, exact, program, or a regular expression), the text, and
 the reason an agent is told when it is refused. A rule you add **denies**; asking and allowing are
 not added from the window, because a rule that asks can leave a standing approval behind it and a
-rule that allows answers before Tervin reads the line. **Always deny this** on an approval adds one
+rule that allows lets something through. One in a project's file never answers for a command Tervin
+rates high or critical: you are asked. The request does not name that rule. **Always deny this** on an approval adds one
 for that line, however it is spaced, and refuses the request.
 
 **A built-in rule that asks can be switched off**, one at a time or by the switch over what it is
@@ -1500,6 +1515,9 @@ the gate cover them:
   non-empty `env` list is refused before Tervin Rules are asked, and runs nothing: the rules
   rate the command line, and `GIT_CONFIG_COUNT` and its keys there would choose a program
   `git` runs that the line does not show.
+- A write or a command nobody answered is refused, as a denied one is: the file is not made and the
+  command is not started (`an_unanswered_write_is_refused_and_the_file_is_never_made`,
+  `an_unanswered_command_is_never_started`).
 
 That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
 agent that answers `initialize` with any other version, or with none, is disconnected before a
@@ -1547,6 +1565,20 @@ Task holding the change set until you drop them; where no Task holds it they las
 the run says so. This is **Partial**: it is tested
 with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
 been run in a running window yet.
+
+A reviewer that is an MCP tool is an entry of its own in that file, with the tool as Claude Code names it:
+
+```toml
+[[mcp_reviewer]]
+name = "lint"
+tool = "mcp__house__lint"
+```
+
+Review's Checks then offers Run lint. Its sheet shows the whole message, and Run starts a paid Claude Code
+Thread in the Task's checkout, without its own edit, shell and subagent tools, told to call that one tool.
+Tervin calls no MCP server, and the server may send the change set elsewhere. A finding is kept only where
+Tervin saw the tool answer. Tervin does not read that answer, so the finding is filed as `lint, told by Claude`. This is **Partial**: it is tested
+against a stand-in `claude`, and no real server has answered one.
 
 ## Driving a preview
 
@@ -1618,7 +1650,12 @@ own Claude Code, on whichever account that is signed in to, which Tervin does no
 commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
 reasons, are drawn as review-voice printed them. Keep, Dismiss,
 Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
-rules reads. Why these findings shows its `explain` for the run. Tervin posts nothing to GitHub. Stop, 45 minutes or
+rules reads. Why these findings shows its `explain` for the run. In Review's Launchpad, Ask Review Voice runs its `queue`: it
+reads GitHub with your `gh` sign-in for the repositories its configuration lists, and draws each pull request under its own
+word. It starts no review. A whole review's findings are kept on the
+Task that holds the commits, each a candidate under From reviewers until you verify or drop it. The merge queue starts no
+review: its row says what the last review of the approved commit raised, or that none is on record, and a `blocking` finding
+on that commit that you have not dropped stops the merge before the rebase. Tervin posts nothing to GitHub. Stop, 45 minutes or
 quitting Tervin ends a review.
 
 This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in
@@ -1641,7 +1678,8 @@ Tervin walks the caller's parent chain to the process it started in a pane, and 
 else in words naming Settings → Bridge, where *Any program running as you* widens it. A request
 carrying a live sidecar nonce is the one other caller admitted by default, and only from that
 sidecar's process or a program it started (the same parent walk, to the process Tervin started
-for it); the audit row says so. `browser-act` and `browser-read` are admitted by the token Tervin gave
+for it), which *Any program running as you* does not widen; the audit row says so. Keep that connection open until
+the reply: a caller that has gone cannot be placed, and is refused. `browser-act` and `browser-read` are admitted by the token Tervin gave
 the Thread, from wherever its agent runs (see "Driving a preview"). A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
@@ -1692,7 +1730,16 @@ tervin ctl read-form <form-id>
 ```
 
 `contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
-from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row or form. A form returns
+from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A finding names an unfinished Task by its key or
+id, a path and a line, and is kept on that Task under From reviewers in Review as `sidecar “<name>”`'s
+claim, a candidate until you verify or drop it. It stays after the sidecar exits, one you dropped does not
+come back in the same words about the same line, and a sidecar has at most 100 you have not dropped on a Task:
+
+```sh
+tervin ctl contribute '{"kind":"finding","task":"TERV-12","path":"src/a.rs","line":12,"text":"Two where one was meant."}'
+```
+
+It holds no `failing_case`, because Review offers one to your prompt. A form returns
 a `form_id`. Only that launch can read the form as `pending`, `answered` with the submitted
 values, `declined` or `cancelled`. Neither verb can run a command or grant an approval.
 

@@ -55,7 +55,7 @@ export function Toast({ tone, text, leaving, action, onDismiss, onHold, onReleas
       <Icon aria-hidden className={cn("size-4 flex-none", ink)} />
       <span
         data-slot="toast-text"
-        className={cn("min-w-0", parts ? "[overflow-wrap:anywhere]" : wrap ? "text-pretty" : "whitespace-nowrap")}
+        className={cn("min-w-0", parts ? "[overflow-wrap:anywhere]" : wrap ? "text-pretty [overflow-wrap:anywhere]" : "whitespace-nowrap")}
       >
         {parts ? <Said text={parts} /> : text}
       </span>

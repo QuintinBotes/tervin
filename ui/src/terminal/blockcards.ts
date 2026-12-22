@@ -580,7 +580,9 @@ function chromeColour(name: string): string | null {
   const root = document.documentElement;
   const inline = root.style.getPropertyValue(name).trim();
   const value = inline || getComputedStyle(root).getPropertyValue(name).trim();
-  return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : null;
+  // The built stylesheet is minified and says `#fff` for the light card's `#ffffff`.
+  const long = value.replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3");
+  return /^#[0-9A-Fa-f]{6}$/.test(long) ? long : null;
 }
 
 /**
@@ -1125,10 +1127,17 @@ function growOpenCards(term: Terminal): void {
   // Nothing grows while a full-screen program owns the grid. `block-engine` counts rather
   // than captures there, the decoration elements are hidden anyway, and a marker
   // registered against the alternate buffer dies when the program exits.
-  if (buffer.type === "alternate") return;
+  //
+  // The tints do go: a cell colour is looked up by line number whichever buffer is drawn, so
+  // the card's ground was painted over the program's own first rows.
+  if (buffer.type === "alternate") {
+    for (const card of held.open) if (card.tints.length > 0) disposeTints(card);
+    return;
+  }
   for (const card of [...held.open]) {
     const line = card.start.line;
     if (line < 0) continue;
+    if (card.tints.length === 0) refreshTints(card, null);
     const rows = buffer.baseY + buffer.cursorY - line + 1;
     if (rows > card.rows) extendCard(card.blockId, rows);
   }
@@ -1577,6 +1586,32 @@ function refreshTints(card: Card, at: number | null): void {
     watchRowTime(card.term, held);
     card.diffScan = read.exit;
     tints += 1;
+  }
+}
+
+/**
+ * Fill this terminal's cards again after the theme or the column count changed.
+ *
+ * A tint's colour and width are fixed at registration, and a line that wraps on a reflow gains
+ * a row no marker is on. So a command running across a switch to Light kept the dark ground
+ * under dark ink, and one running across a split had bare rows in the middle of its card.
+ */
+export function retintCards(term: Terminal): void {
+  for (const card of cards.values()) {
+    if (card.term !== term || card.tints.length === 0) continue;
+    disposeTints(card);
+    // A running card only grows with its cursor, so a line that unwrapped left it a row too
+    // tall. Counted again to the last row written, which can be below the cursor.
+    const { active } = term.buffer;
+    if (growers.get(term)?.open.has(card) && active.type === "normal" && card.start.line >= 0) {
+      let last = active.baseY + active.cursorY;
+      for (let y = active.baseY + term.rows - 1; y > last; y--) {
+        if (active.getLine(y)?.translateToString(true)) last = y;
+      }
+      card.rows = Math.max(1, last - card.start.line + 1);
+      refreshAccent(card);
+    }
+    refreshTints(card, null);
   }
 }
 

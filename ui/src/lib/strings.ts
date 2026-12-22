@@ -123,12 +123,16 @@ export const STRINGS = {
   "checks.title": "Checks, per the stack",
   "checks.run": "Run Ponytail",
   "checks.asking": "Asking Claude for its plugins",
-  "checks.running": "Ponytail is running as a Thread in this checkout. Its findings arrive here when it ends.",
+  "checks.with": "Run {name}",
+  "checks.running": "{name} is running as a Thread in this checkout. Its findings arrive here when it ends.",
   "checks.notStarted": "The check did not start: {reason}",
   "checks.empty": "No finding from a check is kept on this change set. Run one above.",
   "checks.sends": "Starts Claude Code under {profile}, with that profile's own arguments and account, and sends it this message. Changed files in it: {count}. It is a paid agent run.",
   "checks.held":
-    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says. Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
+    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says.",
+  "checks.held.ponytail": "Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
+  "checks.held.tool":
+    "The agent is told to call {tool}, and that server may send the change set elsewhere. Tervin does not call it or know whether this profile has it. A finding is kept only where Tervin saw the tool answer, and is the agent's account of that answer.",
   "checks.files": "Files sent",
   "checks.send": "Run",
   "checks.cancel": "Cancel",
@@ -745,6 +749,8 @@ export const STRINGS = {
   "ledger.unsealable":
     "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "What the audit log says of this refusal. The seal does not cover it.",
   "ledger.row.does":
     "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",
@@ -1996,6 +2002,8 @@ export const STRINGS = {
 
   "triggers.consent.given": "This project's .tervin/ is approved.",
   "triggers.consent.none": "This project's .tervin/ has not been approved.",
+  "triggers.consent.otherFiles":
+    "This project's .tervin/ is approved, and these triggers were read from other files than the approved ones.",
   "triggers.consent.stale":
     "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.",
   "triggers.notOffered.highlight":
@@ -2660,7 +2668,7 @@ export const STRINGS = {
   "settings.ctlMode.spawned.why":
     "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
   "settings.ctlMode.sameUser.why":
-    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included.",
+    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included. Only a sidecar and the programs it starts can act under its name.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
@@ -3169,6 +3177,14 @@ export const STRINGS = {
   "launchpad.take": "Make a Task",
   "launchpad.takeOne": "Make a Task of #{n}",
   "launchpad.held": "On {key}",
+  "launchpad.voice": "Ask Review Voice what needs your review",
+  "launchpad.voice.sentence":
+    "Runs review-voice with the sign-in your gh holds. It searches your whole GitHub account for pull requests that ask for you, are assigned to you or that you reviewed, and lists those in the repositories this project's .review-voice/config.yaml names. That file can also have it read your teams, CODEOWNERS and pull requests nobody asked you about. It starts no review.",
+  "launchpad.voice.title": "Needs your review, per review-voice",
+  "launchpad.voice.none": "It lists none.",
+  "launchpad.voice.more": "{reached} not reached in this pass, {outside} search results outside the repositories it lists.",
+  "launchpad.voice.cut": "It says its search may be incomplete.",
+  "launchpad.voice.asking": "Asking review-voice",
   "launchpad.took": "#{n} is {key} on the Board.",
 
   // --- The merge queue in Review (spec 013 US2) ---
@@ -3190,6 +3206,9 @@ export const STRINGS = {
   "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
+  "mergeQueue.voice": "review-voice: {words}.",
+  "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
   "mergeQueue.approved":
     "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
@@ -3982,6 +4001,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // covering what it was given for.
   "triggers.notOffered.highlight",
   "triggers.consent.stale",
+  "triggers.consent.otherFiles",
   // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
   // taking the steps out produces. Each is the clause that keeps a control from reading
   // as more, or less, final than it is.

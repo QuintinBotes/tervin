@@ -128,6 +128,13 @@ describe("the events Tervin's hook is registered on", () => {
     );
   });
 
+  it("the_hook_list_wraps_rather_than_taking_a_line_each_from_the_timeline", () => {
+    const { container } = mount(info(REGISTERED.map((event) => ({ event, fired: false }))));
+    const first = container.querySelector("[data-testid='thread-hook-event']")!;
+    expect(first.parentElement!.className).toContain("flex-wrap");
+    expect(first.parentElement!.children).toHaveLength(REGISTERED.length);
+  });
+
   it("a_fired_event_is_marked_fired", () => {
     const { container } = mount(
       info(REGISTERED.map((event) => ({ event, fired: event === "PreToolUse" }))),

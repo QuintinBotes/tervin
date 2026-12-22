@@ -448,14 +448,18 @@ nothing else: one that started after the finding was kept, in the Task's checkou
 is the finding's one-line failing case and which exited non-zero, 126 and 127 aside. It runs
 nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is never matched.
 
-The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
+The same module starts Review's checks, Run Ponytail and one for each MCP tool an `[[mcp_reviewer]]` of
+`reviewers.toml` names (spec 043 T017): a Claude Code Thread in the checkout
 the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
 set the sheet showed. `check_sheet` answers why it cannot run and `check_run` starts it, one per
 Task, under the verdict lock, only where git says the path is still the Task's checkout on its
 branch and the profile is the one that was shown. A verdict that releases the Task stops it. The
 Thread carries no launch record, so it is not resumed with its tools. When it ends, its last
-message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`,
+message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`
+or the reviewer's name,
 `check://ended` says what became of it, and its session and registration go.
+Tervin calls no MCP server: the agent is told to, and where that tool was not seen to answer without
+an error nothing is kept, because what the agent wrote is then its own and not the tool's.
 
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
@@ -545,6 +549,13 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 `cb acknowledge`, `cb interrupt` and `cb end`, which `cb` refuses to an agent: its command answers a
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
+
+A refusal's Run is named after the audit row that says who refused and why: `refused-<audit id>`, set by
+the recorder, which writes the two in order. The id is inside the seal, so what joins them is too; the
+reason is the audit log's and is not. `ledger::recent` reads the two together, and History's Decisions
+draws the reason under the action, in circuit-breaker's words where the refusal was its own
+(`a_cb_refusals_run_names_the_audit_row_that_says_who_refused`). A Run whose audit row was not written,
+an unanswered request and a person's denial draw no reason.
 
 `tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's
 own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
@@ -810,6 +821,17 @@ finds the same median chunk count on both paths, which makes "the socket is not 
 the pump coalesced" a measurement. The supervisor is OS threads and a blocking `UnixListener` for
 the same reason: an async runtime would have to be threaded through `PtySession`, where the timing
 lives.
+
+The synchronized-output hold is bounded twice. It is measured from the first request, so a program
+that repeats the request cannot restart it, and a held batch is released at a quarter of a daemon
+frame whatever the clock says
+(`a_synchronized_hold_is_measured_from_the_first_request_and_bounded_in_bytes`).
+
+**Input goes out on a thread of the pane's own.** `PtySession::write` queues the bytes and returns, so
+a program that has stopped reading its terminal holds up its own pane and no other on the connection
+(`a_pane_whose_program_is_not_reading_does_not_stop_input_to_another`). The queue is bounded, and a
+write past the bound is refused with the pane and the count rather than dropped
+(`input_to_a_pane_that_stopped_reading_is_refused_past_the_bound_and_says_how_much`).
 **Terminal bytes never become JSON on this socket either.** Control is one JSON object per line, always
 opening `{`; terminal bytes are a binary frame carrying the chunk's own bytes verbatim, with the
 non-byte half of `PtyChunk` omitted when empty. `a_plain_chunk_carries_no_json_at_all` asserts that
@@ -1004,6 +1026,23 @@ and `runs.spec_hash`, to 3 for the ledger's recorded end, and to 4 when spec 005
 `runs.role_id` and `runs.role_name`; the ledger section below says why sealed columns are worth a
 bump when an unseen column usually is not.
 
+**One connection migrates a file at a time.** The app and `tervin mcp` open the same databases, so both
+this store and the board's take SQLite's write lock before they read the version, and read it again
+under that lock. The one that waited finds the work done, or refuses a version that became newer than
+it while it waited (`two_openers_of_a_board_one_version_behind_run_its_step_once`,
+`a_newer_stamp_committed_while_a_workspace_opener_waits_is_refused_and_left_as_it_is`). A wait past the
+five-second busy timeout fails the open with a sentence naming the file, and changes nothing in it
+(`an_opener_that_cannot_get_the_lock_fails_by_name_and_changes_nothing`).
+
+**A long Thread is held whole at its new end only.** The window keeps the newest 5,000 events of a
+Thread, live or read back, and every older one of a kind some view derives a state from: requests,
+answers, plans, tool calls, costs and edits. `Store::thread_page` applies the same rule in one
+transaction, except that it reads at most 15,000 of the older tool calls and file reads and says when
+there were more (`a_long_thread_s_newest_page_is_its_newest_rows_in_insertion_order`,
+`the_cap_never_drops_an_event_a_waiting_state_depends_on`). What is left out is counted, and Show
+earlier events reads it a page at a time into the panel, never through the live reducer. A live run of
+nothing but tool calls is therefore not bounded.
+
 ### A trigger matches where the Block is assembled, not where the bytes arrive
 
 A trigger is a user's regular expression run over output a line at a time. It lives in
@@ -1027,6 +1066,16 @@ pane's foreground process is. `block://finished` is the shell's own hook saying 
 prompt, and that is the whole of the evidence there is. A match with no Block is refused by name.
 What was true as it matched may not be by then, so `AppState::match_refusal` asks again at the two
 doors it leaves by, `pty_write` and `start_thread_agent`, and is the one place that does.
+
+**A project's trigger runs only from the files that were approved.** The set in force carries the
+digest it was read at, and `AppState::match_answer` lets a command or a Thread out only where the
+answer covers both that and the files on disk. Files approved in another window leave this one with a
+set nobody approved, which is `TriggerConsent::OtherFiles` and is said as that; the thread that
+follows the stored triggers then loads the approved files, within a few seconds (#444). A match
+withheld because its trigger is not the one approved keeps its pane until its Block finishes, as its
+command would have, so no other trigger's runs in its place. One from a directory nobody approved,
+or from changed files that were never the approved ones, keeps nothing, so neither a clone nor a
+pull can stop the reader's own triggers.
 
 ### A capture waits for the Block it will be written on
 
@@ -1155,7 +1204,10 @@ Spec 006 lets a person add rules from the window, and narrows that to the one di
 let anything through: `rules_add` takes a `RuleDraft` (no id, no source; `deny_unknown_fields`
 refuses one that carries either) and refuses every effect but `deny`, because a deny rule decides
 before grants and holds nothing, while an ask rule can seed a standing grant that outlives it and an
-allow rule answers before the classifier. `rules_remove` takes only a rule whose `RuleSource` is
+allow rule lets something through. An allow rule never decides a command line the classifier asks
+about, nor any other action rated High or Critical (`an_allow_rule_never_decides_a_line_the_classifier_asks_about`); a
+check switched off in Settings is not one that asks, and a control-socket verb is decided by its
+`match: control` rule at any rating below Critical, because no other rule can allow it. `rules_remove` takes only a rule whose `RuleSource` is
 `user`.
 
 `rules_switch` takes only a built-in rule that asks (`PolicyRule::can_be_switched`). The classifier
@@ -1538,7 +1590,10 @@ is made to refuse it. A file that cannot be read is never read as no defaults: w
 chosen in the launch modal the preview refuses and names the file. It and the container records
 are written by `paths::write_private_within`, which refuses a symbolic link at the file or at a
 directory between the configuration directory and it, where `paths::write_private` keeps a
-dotfile link on purpose. The defaults file sits directly in the configuration directory and is
+dotfile link on purpose.
+Both write a temporary file beside the target, sync it and rename it, so a crash leaves the old
+contents or the new and never an empty file
+(`a_private_file_is_replaced_whole_and_never_emptied_in_place`). The defaults file sits directly in the configuration directory and is
 read by `paths::open_not_following`, which refuses a link at the file's own name and nowhere
 else. The records are read, listed and removed through `paths::CheckedDir`, which holds
 `containers/` open by a descriptor opened without following a link and does each inside it, so a
@@ -1616,6 +1671,18 @@ section, and what a person makes of it is what Merge next merges, up to the numb
 rebase was replaying; more than that is work nobody approved. A process that ends between the rebase
 and the note of it asks for the approval again. An approval of a stopped, up to date branch merges it
 without the checks: that is a person's own answer, and Review says so beside it.
+
+**A circuit-breaker session in the Task's worktree is asked first** (spec 022 T031). `cb check-stop` is
+read of the branch as the step found it, before the rebase: after one, every verification in the
+session would be of another tree. It is read without `AppState::verdicts`, and the approval is asked
+again after it (`a_commit_made_while_circuit_breaker_was_asked_is_not_merged`). Only its exit 2,
+`unsupported`, stops the step, before the rebase and the squash
+(`an_unsupported_session_stops_the_queue_and_nothing_is_merged`); all a stopped step has done to the
+branch is put back the commits an interrupted one had squashed. An honest unknown, or a session that
+could not be read, is said on the row and in the sentence a merge ends with, and is never drawn as
+verified. No answer of `cb` skips a check. A step that rebased and then stopped, or a conflict a person
+settled, leaves a new tree, whose session `cb` can call unverified until it is verified again or ended;
+an approval that merges without the queue, above, does not ask `cb` at all.
 
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
@@ -2295,7 +2362,9 @@ it runs the same checks are read again every two seconds against what it was sta
 stops it and says which. It runs in a process group of its own with a fresh 32-byte nonce in
 `TERVIN_SIDECAR_TOKEN`, keeps 64 KiB of what it prints, restarts on failure from 1 s doubling to
 60 s, stops after five failures in ten minutes, and seals one Run per run as `Actor::Sidecar`. A
-restart asks Rules with `preview` and holds nothing. Project close and quit end every group.
+restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
+it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
+lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -2321,11 +2390,14 @@ because a notebook's fenced commands and a layout's panes are not parsed at that
 are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal deletes the row,
 because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
 `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
-`stale`. A listing carries the row it read, and a grant is written only where that row is still the
-one stored (an unreadable one counts as none): an answer given in another window or another Tervin
-since is the later one, and the grant is refused (#493). Each grant's row is its own, so a grant
-since is told apart from the one read even for the same files. A grant and a withdrawal both made
-since a listing that found no answer leave no answer, and are not told apart from none. An answer
+`stale`. Beside the answer the database keeps a revision, which its own triggers move each time an
+answer is written or taken back, whichever Tervin does it, and which never goes down. A listing
+carries the revision read in the same statement as its answer, and a grant is written only where that
+is still the current one, so an answer given or taken back in another window or another Tervin since
+is the later one, and the grant is refused, also where both happened and nothing is stored again
+(#493). A withdrawal compares nothing and always moves it, so it is never refused as stale. An
+older Tervin on the same database moves the revision where an answer was stored, and does not check
+it. An answer
 names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.
@@ -3388,7 +3460,8 @@ status bar went in spec 048 phase 3.
 `tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
 as `node <bundle> <verb>` and drawn as what it printed. A store verb gets a cleared environment, `/` as its
 directory and `/var/empty` as its `PATH`, so nothing inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a
-`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. The bundle is one canonical
+`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. `queue` is the exception, on its
+own press: it reads GitHub, so it runs in the project with the search path its `gh` is on, and no token. The bundle is one canonical
 path, the saved one or the one enabled install a host lists, so the file whose identity is checked is
 the file `node` runs. The store is the one review-voice's own lexical `path.join` names, and is never
 created by Tervin: with no store file the answer is review-voice's `/review-voice:init` sentence and
@@ -3412,6 +3485,12 @@ Tervin is no longer its parent. Git calls and agents review-voice starts in proc
 are its to end. The programs and the store named on the sheet are compared again before the run. Each
 review is a Ledger Run, held in a marker with its owner's pid until the row is written, so another
 Tervin on the same database leaves it alone.
+
+`keep` files a whole review's findings on the Task under `review-voice`, and leaves the head, the merge
+base and the count under `review_voice.last.<task>` in the Ledger's key and value rows. `standing` is
+the merge queue's read of them, before the rebase: a `blocking` finding on the approved commit that nobody
+dropped stops the step, and anything else is words on the row. A review sends code and costs
+allowance, so the queue starts none, and having none is said and never drawn as a pass.
 
 An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
 version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.
@@ -3591,9 +3670,11 @@ arbiter and `resolve_request` write nothing themselves: they queue their rows on
 `tervin-app/src/recorder.rs`, one thread and one queue, which is also what keeps a request's rows in
 the order they were decided. A denial, a rule's or a person's, and a hold that ran out go to the
 agent without waiting for any of it. That is this path's half only: other work that keeps a Tokio
-worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and an
-approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
-changes no answer: whether it should is not decided. The agent's waiter is registered, and its
+worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and no
+longer than the agent's hold: past it the call is refused, with a denied row after the late one
+(`an_allow_not_recorded_by_the_end_of_the_hold_is_refused_then`). An
+approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said. It
+turns an allow Tervin would have given by itself into a refusal (#587) and changes no other answer. The agent's waiter is registered, and its
 `held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
 anything can answer it. At quit the recorder stops queueing behind the wait: a denial decided then
 waits for its own row before it is sent, so none is delivered and lost (#523).

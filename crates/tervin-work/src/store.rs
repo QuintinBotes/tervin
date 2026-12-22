@@ -847,6 +847,8 @@ pub struct SpeckitLine {
     pub ticked: bool,
     /// Every T-id it waits on, by its own tail or by an earlier phase.
     pub depends_on: Vec<String>,
+    /// The Spec criteria it names, each the id and the words the new Task's own criterion has.
+    pub criteria: Vec<(String, String)>,
 }
 
 /// One feature's lines, to be made Tasks of.
@@ -3386,6 +3388,17 @@ impl Store {
                     line.line
                 ],
             )?;
+            for (id, text) in &line.criteria {
+                let criterion = Criterion {
+                    id: mint_id("crit"),
+                    task_id: task.id.clone(),
+                    text: text.clone(),
+                    test_name: None,
+                    met_at: None,
+                    spec_criterion: Some(id.clone()),
+                };
+                insert_criterion(&tx, &task.id, &criterion)?;
+            }
             held.insert(line.t_id.clone(), (task.id.clone(), line.line.clone()));
             out.created.push(task);
             next += 1;
@@ -8871,6 +8884,7 @@ mod tests {
                 line: format!("- [{}] {t_id} Do it", if *ticked { "x" } else { " " }),
                 ticked: *ticked,
                 depends_on: waits.iter().map(|w| w.to_string()).collect(),
+                criteria: Vec::new(),
             })
             .collect();
         store
@@ -9007,6 +9021,7 @@ mod tests {
             line: format!("- [ ] {t_id} {text}"),
             ticked: false,
             depends_on: waits.iter().map(|w| w.to_string()).collect(),
+            criteria: Vec::new(),
         };
         let read = |lines: &[SpeckitLine]| {
             store

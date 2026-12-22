@@ -680,7 +680,7 @@ function WardenRow() {
                   {t("settings.warden.check")}
                 </Button>
               )}
-          {probe.note !== null && <span className="text-muted-foreground">{probe.note}</span>}
+          {probe.note !== null && <span className="max-w-80 break-words text-right text-muted-foreground">{probe.note}</span>}
         </span>
       )}
     </SettingsRow>

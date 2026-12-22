@@ -160,6 +160,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          Setting it is asking review-voice to send code to Claude.",
     ),
     (
+        "[\"queue\", \"--json\"]",
+        "review-voice's verb that reads GitHub, as the argv literal it is started with. The \
+         program is `node`, so the verb is the only scannable shape it has.",
+    ),
+    (
         "locate(\"scf-cli\")",
         "resolving SCF's command line to ask it for one read, which is asking a program to \
          reach the SCF server the person named. The spawn uses the absolute path this returns.",
@@ -263,6 +268,7 @@ struct Site {
 /// the sheet that shows it.
 /// The twenty-fourth is spec 033's read of the ACP registry: one `GET` of one fixed address, on
 /// the press of the button that names it.
+/// The twenty-fifth is spec 020's queue: review-voice reads GitHub, on the press that asks it.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -507,6 +513,17 @@ const OUTBOUND: &[Site] = &[
                   partner reads in the worktree; the sheet names all three. The wrapper \
                   appends one line per run to `<config>/stack/partner-ledger.jsonl`. \
                   Tervin's own process opens no connection.",
+    },
+    Site {
+        path: "crates/tervin-app/src/review_voice.rs",
+        constructs: &["[\"queue\", \"--json\"]"],
+        reaches: "api.github.com, by the review-voice plugin's `queue`, started only by Ask \
+                  Review Voice in the Launchpad. It reads and never starts a review. The \
+                  module's other verbs open one local SQLite file and get an empty `PATH`.",
+        carries: "review-voice's own searches and reads: who the person is, the pull requests \
+                  of the repositories its configuration lists, their reviews and changed \
+                  files. The credential is what `gh auth token` answers it; Tervin passes none \
+                  and reads none. Tervin's own process opens no connection.",
     },
     Site {
         path: "crates/tervin-app/src/review_voice_run.rs",

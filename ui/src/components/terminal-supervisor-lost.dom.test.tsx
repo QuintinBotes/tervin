@@ -318,6 +318,20 @@ describe("A pane whose supervisor went away", () => {
     expect(screen).not.toContain("the one above has ended");
   });
 
+  // Nothing listening is the common way to lose a daemon, and the row the refusal is written on
+  // is under the strip.
+  it("says_on_the_strip_why_a_new_session_could_not_start", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    vi.mocked(api.ptySpawn).mockRejectedValue({ code: "daemon", message: "no daemon is listening" });
+    fireEvent.click(document.querySelectorAll('[data-testid="supervisor-lost"] button')[1]!);
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="supervisor-lost"]')?.textContent).toContain(
+        "no daemon is listening.",
+      ),
+    );
+  });
+
   it("raises_one_notice_for_the_window_that_says_what_was_not_concluded", async () => {
     await aRunningPane();
     await theSupervisorGoes();
@@ -330,7 +344,7 @@ describe("A pane whose supervisor went away", () => {
       .getState()
       .notices.filter((notice) => notice.includes("pane supervisor"));
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toContain(REASON);
+    expect(notices[0]).toContain(`${REASON}. Each pane`);
     expect(notices[0]).toContain("nothing was observed exiting");
   });
 
@@ -445,7 +459,9 @@ describe("Reattaching after a supervisor went away", () => {
     await theSupervisorGoes();
 
     onAttach = () => {
-      throw new Error("pane backend_1 is not open in this daemon");
+      // What a refused command rejects with over the bridge: an object, which `String` prints as
+      // "[object Object]".
+      throw { code: "pane_not_found", message: "pane backend_1 is not open in this daemon" };
     };
     fireEvent.click(document.querySelector('[data-testid="supervisor-lost"] button')!);
 

@@ -216,7 +216,7 @@ pub fn thread_branch_name(label: &str) -> String {
 /// and git clears when it moves into another repository; `GIT_NAMESPACE` is added because
 /// it narrows which refs every command sees. A `-c` handed down from a parent `git`
 /// (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`) is on git's list for the same reason.
-const REPOSITORY_VARIABLES: [&str; 16] = [
+pub const REPOSITORY_VARIABLES: [&str; 16] = [
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_CONFIG",
     "GIT_CONFIG_PARAMETERS",
@@ -5067,6 +5067,21 @@ mod tests {
             assert_eq!(file.blocks[0].ours, "OURS\n");
             assert_eq!(file.blocks[0].theirs, "THEIRS\n");
         }
+    }
+
+    #[test]
+    fn a_conflicted_file_is_unmerged_in_the_unstaged_diff_and_not_missing_from_it() {
+        if !have_git() {
+            return;
+        }
+        // Missing, it reads as wholly staged, which is what Review calls accepted.
+        let repo = conflicted_repo("a.txt");
+        let files = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            (files[0].path.as_str(), files[0].kind),
+            ("a.txt", ChangeKind::Unmerged)
+        );
     }
 
     #[test]

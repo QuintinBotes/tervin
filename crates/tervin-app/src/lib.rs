@@ -1626,6 +1626,7 @@ pub fn run() -> anyhow::Result<()> {
             review_voice::review_voice_policy,
             review_voice::review_voice_feedback,
             review_voice::review_voice_explain,
+            review_voice::review_voice_queue,
             review_voice_run::review_voice_prepare,
             review_voice_run::review_voice_run,
             review_voice_run::review_voice_stop,

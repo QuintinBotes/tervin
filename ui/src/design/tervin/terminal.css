@@ -43,7 +43,11 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 0 8px;
+    /* 4px above and below, so the scrolling box does not cut a tab's focus ring. */
+    padding: 4px 8px;
+    /* More tabs than fit used to run over whatever stood beside the strip. */
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .tv-tab {

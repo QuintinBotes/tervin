@@ -140,10 +140,10 @@ impl Events {
 }
 
 /// Said when a watch's caller is no longer admitted: the access mode was narrowed, or the
-/// caller no longer descends from a pane's process.
-pub const NARROWED: &str = "This watch is no longer admitted by the access mode, so it has \
-                            ended. Start it again from a Tervin pane, or widen the mode under \
-                            External control in Settings, Bridge.";
+/// caller no longer descends from the pane or the sidecar that admitted it.
+pub const NARROWED: &str = "This watch has ended: the access mode was narrowed, or its caller no \
+                            longer descends from the pane or the running sidecar it was \
+                            admitted through. Start it again from one of those.";
 
 /// Serve one `watch` on a connection until the caller hangs up or the server stops.
 ///

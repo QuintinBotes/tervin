@@ -26,10 +26,30 @@ pub fn parse_unified_diff(input: &[u8]) -> Result<Vec<FileDiff>> {
     for raw in input.split_inclusive(|b| *b == b'\n') {
         let shown = String::from_utf8_lossy(raw);
         let line = shown.strip_suffix('\n').unwrap_or(&shown);
-        let content =
-            (hunk.is_some() && !line.starts_with("diff --git ")) || line.starts_with("@@");
-        if !content && std::str::from_utf8(raw).is_err() {
+        let conflicted = unmerged_path(line);
+        let content = (hunk.is_some() && !line.starts_with("diff --git ") && conflicted.is_none())
+            || line.starts_with("@@");
+        // Past a conflicted file nothing is kept until the next name, so its bytes may be any.
+        let kept = current.is_some() || conflicted.is_some() || line.starts_with("diff --git ");
+        if kept && !content && std::str::from_utf8(raw).is_err() {
             return Err(non_utf8(raw));
+        }
+        // A conflicted file is named and not drawn: its diff is a combined one, which has no
+        // side to stage. Unnamed, its lines were read as the end of the file before it.
+        if let Some(path) = conflicted {
+            finish_hunk(&mut current, &mut hunk);
+            files.extend(current.take());
+            files.push(FileDiff {
+                path: unquote(path)?,
+                old_path: None,
+                kind: ChangeKind::Unmerged,
+                binary: false,
+                hunks: Vec::new(),
+                added_lines: 0,
+                removed_lines: 0,
+                raw_header: vec![line.to_string()],
+            });
+            continue;
         }
         if line.starts_with("diff --git ") {
             finish_hunk(&mut current, &mut hunk);
@@ -225,6 +245,14 @@ fn parse_range(s: &str) -> Option<(u32, u32)> {
         Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
         None => Some((s.parse().ok()?, 1)),
     }
+}
+
+/// The path of a file git reports as unmerged: with a combined diff where both sides hold
+/// it, and with one line where a side deleted it. No line of a hunk can start with either.
+fn unmerged_path(line: &str) -> Option<&str> {
+    line.strip_prefix("diff --cc ")
+        .or_else(|| line.strip_prefix("diff --combined "))
+        .or_else(|| line.strip_prefix("* Unmerged path "))
 }
 
 /// Pull both paths out of `diff --git a/x b/y`.
@@ -508,6 +536,34 @@ diff --git a/a.txt b/a.txt
         let mut files = parse_unified_diff(input.as_bytes()).unwrap();
         files[0].hunks[0].raw.clear();
         assert!(files[0].patch_for_hunks(&[0], false).is_none());
+    }
+
+    #[test]
+    fn a_conflicted_file_is_named_and_leaves_the_file_before_it_alone() {
+        let before = "\
+diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-a
++b
+";
+        let input = format!(
+            "{before}diff --cc \"caf\\303\\251\"\nindex 1,2..0\n--- a/x\n+++ b/x\n@@@ -1,1 -1,1 +1,3 @@@\n++<<<<<<< HEAD\n +m\n+ s\n* Unmerged path gone.txt\n"
+        );
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
+        let named: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.kind)).collect();
+        assert_eq!(
+            named,
+            [
+                ("a.txt", ChangeKind::Modified),
+                ("caf\u{e9}", ChangeKind::Unmerged),
+                ("gone.txt", ChangeKind::Unmerged),
+            ]
+        );
+        let alone = parse_unified_diff(before.as_bytes()).unwrap();
+        assert_eq!(files[0].hunks[0].raw, alone[0].hunks[0].raw);
+        assert!(files[1].hunks.is_empty());
     }
 
     #[test]

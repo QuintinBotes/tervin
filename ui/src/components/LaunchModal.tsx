@@ -388,8 +388,6 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
       {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
     </DialogHeader>
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
-    {/* A handoff starts from a branch of this machine's own, and fetches nothing. */}
-    {purpose !== "handoff" && <p className="text-xs text-muted-foreground">Opening this preview fetches the configured remote before naming the base commit.</p>}
     {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
     {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
     {launching ? <p role="status">Starting the reviewed launch attempt…</p> : <>

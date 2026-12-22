@@ -6259,7 +6259,16 @@ pub fn set_task_criteria(
 ) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
     let linking = drafts.iter().any(|d| link_of(d).is_some());
-    let (_operation, written) = spec_links(board, project, task.spec_id.as_ref(), linking)?;
+    // An imported Task is under no Spec of Tervin's: its criteria name its feature's `spec.md`,
+    // which Tervin never saves a criterion out of, so there is no operation to hold.
+    let feature = match linking && task.spec_id.is_none() {
+        true => crate::speckit::criterion_ids(board, &task)?,
+        false => None,
+    };
+    let (_operation, written) = match feature {
+        Some(written) => (None, written),
+        None => spec_links(board, project, task.spec_id.as_ref(), linking)?,
+    };
     let links = checked_links(drafts, &written)?;
     let existing = board
         .criteria(&task.id)

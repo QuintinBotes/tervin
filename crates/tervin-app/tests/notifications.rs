@@ -233,6 +233,7 @@ fn a_refusal_that_reaches_no_channel_is_still_in_the_ledger() {
     };
     tervin_app::ledger::record_refusal(
         &ledger,
+        tervin_core::RunId::new(),
         &thread,
         "claude-code",
         "rm -rf /",

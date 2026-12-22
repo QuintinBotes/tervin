@@ -27,7 +27,7 @@ const review = (id: string, seen: Partial<api.GateReview> = {}): api.GateReview 
   runtime_name: null, runtime_source: null, tests: null, tests_command: null, ...seen,
 });
 const row = (id: string, over: Partial<api.MergeQueueRow> = {}): api.MergeQueueRow => ({
-  task_id: id, key: id, title: `Review ${id}`, state: "queued", reason: null, target: "main", checks: [], ...over,
+  task_id: id, key: id, title: `Review ${id}`, state: "queued", reason: null, target: "main", checks: [], breaker: null, voice: null, lane: null, ...over,
 });
 const check = (over: Partial<api.TaskGate>): api.TaskGate => ({
   position: 0, name: "tests", command: "pnpm test", result: "pass", said: "exit 0", output: "", at: "2026-12-22T00:00:00Z", ...over,
@@ -99,6 +99,31 @@ it("a_stopped_row_draws_why_and_the_check_tervin_observed_and_can_be_tried_again
   expect(queue.getByText("1 failed")).toBeTruthy();
   expect(queue.getByText(/without these checks/)).toBeTruthy();
   expect(next()!.disabled).toBe(false);
+});
+
+it("what_circuit_breaker_said_is_a_line_of_its_own_and_an_unknown_is_not_drawn_as_verified", async () => {
+  const { queue } = await section([row("T-1", {
+    state: "merging", breaker: "honestly unverified: reproduction, and the report says so",
+  }), row("T-2")]);
+  expect(queue.getByText(
+    "circuit-breaker, asked before the rebase: honestly unverified: reproduction, and the report says so.")).toBeTruthy();
+  expect(queue.getAllByText(/circuit-breaker/)).toHaveLength(1);
+});
+
+it("what_is_on_record_of_a_review_voice_review_is_a_line_and_none_is_never_drawn_as_a_pass", async () => {
+  const { queue } = await section([row("T-1", {
+    state: "merging", voice: "no whole review of the approved commit 1234abcd is on record, and the queue starts none",
+  }), row("T-2")]);
+  expect(queue.getByText(
+    "review-voice: no whole review of the approved commit 1234abcd is on record, and the queue starts none.")).toBeTruthy();
+  expect(queue.getAllByText(/review-voice/)).toHaveLength(1);
+});
+
+it("the_picked_lane_is_named_before_where_its_row_is", async () => {
+  const { queue } = await section([row("T-1", { lane: "B" }), row("T-2")]);
+  const rows = queue.getAllByTestId("merge-queue-row").map((entry) => entry.textContent);
+  expect(rows[0]).toContain("Arena lane B, picked by you. Next to merge into main.");
+  expect(rows[1]).not.toContain("Arena");
 });
 
 it("a_stopped_row_whose_checks_were_run_again_since_still_says_approve_skips_them", async () => {

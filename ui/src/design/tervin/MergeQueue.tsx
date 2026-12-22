@@ -24,6 +24,8 @@ export function MergeQueueSection({ queue }: { queue: ReturnType<typeof useMerge
                 <StateGlyph state={row.state} />
               </div>
               {row.sub && <p className="m-0 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground">{row.sub}</p>}
+              {row.voice && <p className="m-0 [overflow-wrap:anywhere] text-muted-foreground">{row.voice}</p>}
+              {row.breaker && <p className="m-0 [overflow-wrap:anywhere] text-muted-foreground">{row.breaker}</p>}
               {row.checks.map((check) => (
                 <div key={check.key} className="flex flex-col gap-1">
                   <span className={check.failed ? "text-destructive" : "text-muted-foreground"}>{check.text}</span>

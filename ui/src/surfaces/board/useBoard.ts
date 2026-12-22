@@ -941,7 +941,8 @@ export function useBoard(): BoardView {
         entry.criteria.map((criterion) => ({
           text: criterion.text,
           testName: criterion.test_name ?? undefined,
-          specCriterion: criterion.spec_criterion ?? undefined,
+          // An imported Task's criteria link to its feature's file, which its copy is no line of.
+          specCriterion: task.spec_id ? criterion.spec_criterion ?? undefined : undefined,
         })),
       );
     } catch (e: unknown) {
