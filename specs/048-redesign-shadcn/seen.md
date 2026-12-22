@@ -1513,6 +1513,7 @@ running Tervin; jsdom holds them.
 | --- | --- |
 | New task, from the Board's header | `Dialog`, `Input`, `Picker` (the launch dialog's own), the textarea classes `Triggers` uses |
 | New task filled in from a Block, from the palette or a trigger notice (spec 012 T030) | the same sheet, with one more field in New task's own textarea classes and a muted note |
+| A handoff that is due, on a Task's card (spec 012 T029) | the card's muted line, "Handoff ready: to Reviewer, because …", and a small outline button, **Launch handoff**; the launch dialog titled "Hand off this Task". Not seen in a real window |
 | A spec-kit feature's row and its panel, in Specs | the Spec row and its facts line, the Spec panel's question and document blocks, read only |
 | A feature's `tasks.md`, below its document in Specs: the count, where it and the Board differ, Import and Save | the Spec panel's label, note and `Button` |
 | What a card waits on | one muted line under the card's facts |

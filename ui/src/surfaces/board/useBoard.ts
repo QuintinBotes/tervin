@@ -40,6 +40,7 @@ import { overlapLines } from "../../lib/overlap";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { announceVerdictRequest, pushVerbToast, showThreadInTerminal } from "../../lib/toastverbs";
 import { t } from "../../lib/strings";
+import { formatClock } from "../../lib/time";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { useHostRead } from "../review/useHostRead";
@@ -111,6 +112,8 @@ export interface BoardCardView {
   tokens: string | null;
   /** What it waits on, in the host's words, or null where it may start. */
   waitsOn: string | null;
+  /** The handoff its Role's rule asks for, and the press that opens its preview; null where none is. */
+  handoff: { line: string; launch: () => void } | null;
   /** "2 open questions on glow-chrome": its Spec's open questions, or null where none are (spec 032). */
   questions: string | null;
   /** "#9 closed on GitHub": its issue as GitHub was last read, or null where it has none. */
@@ -238,7 +241,7 @@ export interface BoardView {
     send: (note: string) => Promise<void>;
     cancel: () => void;
   } | null;
-  pendingLaunch: { id: string; source: "menu" | "card" | "drag"; purpose?: "grill" | "arena" } | null;
+  pendingLaunch: { id: string; source: "menu" | "card" | "drag"; purpose?: "grill" | "arena" | "handoff" } | null;
   pendingOrbit: { id: string } | null;
   cancelOrbit: () => void;
   pendingPartner: { id: string } | null;
@@ -305,6 +308,13 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
 }
 
 /** "1,200 of 50,000 tokens used", or null where the Task has no limit. */
+function handoffLine({ to_role: role, because }: api.HandoffReady): string {
+  const time = formatClock(because.at);
+  return because.kind === "tests_passed"
+    ? t("board.handoff.tests", { role, block: because.block_id, time })
+    : t("board.handoff.ended", { role, time });
+}
+
 function limitLine(tokens: api.TaskCard["tokens"]): string | null {
   if (!tokens?.limit) return null;
   const limit = tokens.limit.toLocaleString();
@@ -613,6 +623,19 @@ export function useBoard(): BoardView {
     );
     return () => listening.forEach((stop) => void stop.then((done) => done()));
   }, [read]);
+
+  // A handoff is due once its Thread's turn ends, and withdrawn when another begins. Only a card
+  // in progress has one, so no other Thread costs a read.
+  const turns = cards
+    .flatMap(({ task }) => (task.status === "in_progress" && task.thread_id ? [task.thread_id] : []))
+    .map((id) => `${id}:${threads[id]?.state === "completed"}`)
+    .join();
+  const drawnTurns = useRef(turns);
+  useEffect(() => {
+    if (drawnTurns.current === turns) return;
+    drawnTurns.current = turns;
+    void read();
+  }, [turns, read]);
 
   /**
    * Whether the project is still the one this closure was built for.
@@ -1005,6 +1028,14 @@ export function useBoard(): BoardView {
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
+      handoff: entry.handoff
+        ? {
+            line: handoffLine(entry.handoff),
+            launch: () => {
+              if (stillThisProject()) setLaunching({ id: task.id, source: "card", purpose: "handoff" });
+            },
+          }
+        : null,
       questions:
         asking === 0
           ? null

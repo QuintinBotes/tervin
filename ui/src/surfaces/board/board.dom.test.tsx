@@ -296,6 +296,41 @@ describe("the card", () => {
     expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
   });
 
+  it("a_proposed_handoff_is_a_line_with_its_reason_and_a_launch_action", async () => {
+    const ready = (id: string, because: api.HandoffReady["because"]) => ({
+      ...card(id, "in_progress", { thread_id: `thr_${id}` }),
+      handoff: { to_role: "Reviewer", because },
+    });
+    const at = new Date(2026, 8, 1, 10, 42).toISOString();
+    const preview = vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
+    await open([
+      ready("a", { kind: "tests_passed", block_id: "b12", passed: 3, at }),
+      ready("b", { kind: "thread_completed", at }),
+      card("c", "in_progress", { thread_id: "thr_c" }),
+    ]);
+    expect(screen.getAllByTestId("board-card-handoff").map((el) => el.firstChild?.textContent)).toEqual([
+      "Handoff ready: to Reviewer, because tests passed in Block b12 at 10:42",
+      "Handoff ready: to Reviewer, because the Thread completed at 10:42",
+    ]);
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Launch handoff" })[0]!));
+    // The modal reads its first preview 150ms after it opens.
+    await waitFor(() => expect(preview).toHaveBeenCalledWith({ taskId: "a", purpose: "handoff" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Hand off this Task");
+  });
+
+  it("the_board_is_read_again_when_a_cards_agent_ends_its_turn", async () => {
+    const thread = (state: api.ThreadState) =>
+      act(async () => useWorkspace.setState({ threads: { thr_a: { id: "thr_a", title: "Coder", state } as never } }));
+    await open([card("a", "in_progress", { thread_id: "thr_a" })]);
+    await thread("editing");
+    const read = vi.mocked(api.taskList);
+    const before = read.mock.calls.length;
+    await thread("testing");
+    expect(read.mock.calls.length).toBe(before);
+    await thread("completed");
+    expect(read.mock.calls.length).toBe(before + 1);
+  });
+
   it("says_how_many_of_its_specs_questions_are_open_and_nothing_when_none_are", async () => {
     const asking = { ...card("a", "backlog"), open_questions: 2, spec_slug: "glow-chrome" };
     await open([asking, card("b", "backlog")]);

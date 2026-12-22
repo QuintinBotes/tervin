@@ -1381,6 +1381,22 @@ prompt that merely looks like a packet, or repeats one, is not marked.
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
 
+### A Task handed from one Role to the next
+
+A Role can carry a rule, "to Reviewer when tests pass" or "to Reviewer". Once what it waits for is
+recorded, the Task's card on the Board says so: "Handoff ready: to Reviewer, because tests passed
+in Block … at 10:42". It is history and never a claim about the work now: the Thread's newest
+*finished* command exited 0 with tests passed and none failed, or the Thread completed and was
+asked nothing since. A command still running is not recorded, so it withdraws nothing until it ends.
+
+Nothing hands a Task on by itself. **Launch handoff** opens the launch dialog with the receiving
+Role, a branch of its own cut from the last commit on the Task's branch, and the whole prompt: the
+Task, and the packet of the Thread that worked on it. The launch is refused while that Thread can
+still take a prompt, and while its worktree holds uncommitted changes, which the next agent would
+start without. After it, the Task belongs to the new Thread; the earlier worktree and branch stay.
+If the agent starts and the prompt does not reach it, Tervin says so and the new Thread holds the
+Task.
+
 ### Work that has moved more than once
 
 One handoff is the easy case. The one that matters is the second: Claude Code hands to an

@@ -780,6 +780,136 @@ pub struct TaskCard {
     /// Its arena with every lane, open or closed (spec 031). What a lane's agent is doing is the
     /// window's to say: a row records what this process did, not what a process is doing now.
     pub arena: Option<tervin_work::Arena>,
+    /// The handoff its Role's rule asks for, once what the rule waits for was recorded (spec 012
+    /// US4). Filled by `task_list` alone, which can read the Thread's record.
+    pub handoff: Option<HandoffReady>,
+}
+
+/// A handoff a person may launch. Nothing launches one by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HandoffReady {
+    /// The receiving Role's name, from the first rule that names a Role in the project.
+    pub to_role: String,
+    pub because: HandoffBecause,
+}
+
+/// What was recorded, and when. History, never a claim about the work now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HandoffBecause {
+    /// The Thread's newest recorded Block exited 0 with tests passed and none failed. A command
+    /// still running is not recorded, so it withdraws nothing until it ends.
+    TestsPassed {
+        block_id: tervin_core::BlockId,
+        passed: u32,
+        at: tervin_core::Timestamp,
+    },
+    /// The Thread reported it was done, and nothing was asked of it since.
+    ThreadCompleted { at: tervin_core::Timestamp },
+}
+
+/// How many of a Thread's newest Blocks are read for the one that ended last: they are ordered by
+/// when they started, and only commands that ran at once can end in another order.
+const HANDOFF_BLOCKS: usize = 20;
+
+/// How many events from the newest `thread.completed` on are read for a later prompt. A prompt is
+/// among the first things a new turn records.
+const HANDOFF_EVENTS: usize = 50;
+
+/// Fill in [`TaskCard::handoff`]. A Thread whose record cannot be read proposes nothing and costs
+/// no card.
+pub fn propose_handoffs(
+    cards: &mut [TaskCard],
+    board: &Board,
+    store: &block_engine::Store,
+    project: &str,
+) -> Result<()> {
+    let roles = board.roles(project)?;
+    let tools = coordinator_roles(&roles);
+    for card in cards {
+        let task = &card.task;
+        let (Some(thread), Some(role)) = (&task.thread_id, &task.role_id) else {
+            continue;
+        };
+        if task.status != TaskStatus::InProgress || task.archived_at.is_some() {
+            continue;
+        }
+        let Some((target, when)) = roles
+            .iter()
+            .find(|r| &r.id == role)
+            .and_then(|role| tervin_work::coordinator::handoff_target(&role.handoff_rules, &tools))
+        else {
+            continue;
+        };
+        match handoff_because(store, thread, when) {
+            Ok(because) => {
+                card.handoff = because.map(|because| HandoffReady {
+                    to_role: target.name.clone(),
+                    because,
+                })
+            }
+            Err(e) => tracing::warn!("a Task's handoff could not be read: {e}"),
+        }
+    }
+    Ok(())
+}
+
+fn handoff_because(
+    store: &block_engine::Store,
+    thread: &ThreadId,
+    when: tervin_work::coordinator::When,
+) -> std::result::Result<Option<HandoffBecause>, block_engine::StoreError> {
+    use tervin_core::EventPayload as E;
+    match when {
+        tervin_work::coordinator::When::TestsPass => {
+            let ended = |b: &block_engine::BlockSummary| {
+                let ran = i64::try_from(b.duration_ms.unwrap_or_default()).unwrap_or(i64::MAX);
+                b.started_at
+                    .checked_add(jiff::SignedDuration::from_millis(ran))
+                    .unwrap_or(b.started_at)
+            };
+            let newest = store
+                .query_blocks(&block_engine::BlockFilter {
+                    thread_id: Some(thread.clone()),
+                    limit: HANDOFF_BLOCKS,
+                    ..Default::default()
+                })?
+                .into_iter()
+                .max_by_key(|b| (ended(b), b.started_at));
+            Ok(newest.and_then(|b| {
+                let tests = b.tests.as_ref()?;
+                (b.exit_code == Some(0) && tests.passed > 0 && tests.failed == 0).then(|| {
+                    HandoffBecause::TestsPassed {
+                        passed: tests.passed,
+                        at: ended(&b),
+                        block_id: b.id.clone(),
+                    }
+                })
+            }))
+        }
+        tervin_work::coordinator::When::ThreadEnds => {
+            let since =
+                store.thread_events_from_newest(thread, "thread.completed", HANDOFF_EVENTS)?;
+            let undone = |e: &tervin_core::TervinEvent| {
+                matches!(e.payload, E::UserPrompted { .. } | E::ThreadFailed { .. })
+            };
+            Ok(since
+                .first()
+                .filter(|_| !since.iter().any(undone))
+                .map(|done| HandoffBecause::ThreadCompleted { at: done.ts }))
+        }
+    }
+}
+
+/// The project's Roles as the coordinator reads them.
+fn coordinator_roles(roles: &[Role]) -> Vec<tervin_work::coordinator::RoleTools> {
+    roles
+        .iter()
+        .map(|r| tervin_work::coordinator::RoleTools {
+            name: r.name.clone(),
+            tools: r.tools.clone(),
+        })
+        .collect()
 }
 
 /// Which cards a listing is asking for.
@@ -2226,10 +2356,15 @@ pub async fn task_list(
     state: State<'_, Arc<AppState>>,
     filter: Option<TaskQuery>,
 ) -> Result<Vec<TaskCard>> {
-    let board = state.work.clone();
+    let (board, store) = (state.work.clone(), state.store.clone());
     let project = project_key(&state.project_root());
     let filter = filter.unwrap_or_default();
-    blocking(move || list_tasks(&board, &project, &filter)).await
+    blocking(move || {
+        let mut cards = list_tasks(&board, &project, &filter)?;
+        propose_handoffs(&mut cards, &board, &store, &project)?;
+        Ok(cards)
+    })
+    .await
 }
 
 /// File a new card and its criteria on this project's board.
@@ -5589,6 +5724,7 @@ fn read_card(
     let issue = board.issue(&task.id)?;
     let arena = board.arena(&task.id)?;
     Ok(TaskCard {
+        handoff: None,
         arena,
         issue,
         open_questions,
@@ -6970,14 +7106,16 @@ pub struct LaunchDraft {
     pub purpose: LaunchPurpose,
 }
 
-/// A work launch, or a Grill: a read-only Thread asked Orbit's inquisition over the Task and
-/// its Spec (spec 018 US1). 032's `clarify` is the next arm.
+/// A work launch; a Grill: a read-only Thread asked Orbit's inquisition over the Task and its
+/// Spec (spec 018 US1); or a handoff: the Task moves from the Thread that holds it to a new one
+/// (spec 012 US4). 032's `clarify` is the next arm.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LaunchPurpose {
     #[default]
     Work,
     Grill,
+    Handoff,
 }
 
 /// Whether a launched Thread keeps a record to resume from after a restart.
@@ -7121,6 +7259,10 @@ pub struct LaunchIsolation {
     /// Where Orbit's run records are, whose report a launch after a Send back carries (spec
     /// 028 T043). `None` reads none.
     pub orbit: Option<PathBuf>,
+    /// The Threads whose session can still take a prompt: a handoff waits for its maker's to end.
+    pub live: HashSet<ThreadId>,
+    /// The packet of the Thread that holds the Task, for a handoff.
+    pub packet: Option<crate::commands::TaskPacket>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -7193,6 +7335,8 @@ impl Default for LaunchIsolation {
             skills_home: None,
             routing: Default::default(),
             orbit: None,
+            live: HashSet::new(),
+            packet: None,
         }
     }
 }
@@ -7207,6 +7351,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
     docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
+    docker.live = live_review_threads(&state.threads);
     docker
 }
 
@@ -7679,6 +7824,8 @@ pub struct PreparedLaunch {
     grill_spec: Option<String>,
     /// Which lane of an arena this is; `None` for an ordinary launch (spec 031).
     lane: Option<arena::Seat>,
+    /// What a handoff hands on, and from which Thread; `None` for every other launch.
+    handoff: Option<crate::commands::TaskPacket>,
 }
 
 impl PreparedLaunch {
@@ -7713,6 +7860,18 @@ impl PreparedLaunch {
     /// The Task as the preparation read it, which is the row the launch claims.
     pub fn task(&self) -> &Task {
         &self.task
+    }
+
+    /// The Role the Task was held under as the preview read it.
+    fn maker_name(&self, board: &Board) -> Result<Option<String>> {
+        let Some(id) = &self.task.role_id else {
+            return Ok(None);
+        };
+        Ok(board
+            .roles(&self.task.project_root)?
+            .into_iter()
+            .find(|role| &role.id == id)
+            .map(|role| role.name))
     }
 
     /// Who the card's move into In progress is recorded as.
@@ -7785,6 +7944,21 @@ impl Launches {
             held.remove(0);
         }
         held.push(prepared);
+    }
+    /// Drop the previews holding a packet of a forgotten Thread, or of any where all were.
+    pub fn forget_packets(&self, thread: Option<&ThreadId>) {
+        self.0.lock().retain(|held| {
+            !held
+                .handoff
+                .as_ref()
+                .is_some_and(|packet| thread.is_none_or(|thread| thread == &packet.from))
+        });
+    }
+    /// The packet the newest preview of a handoff from `from` was drawn with.
+    fn packet(&self, from: &ThreadId) -> Option<crate::commands::TaskPacket> {
+        let held = self.0.lock();
+        let mut packets = held.iter().rev().filter_map(|held| held.handoff.as_ref());
+        packets.find(|packet| &packet.from == from).cloned()
     }
     pub fn take(&self, draft: &LaunchDraft, root: &Path) -> Result<PreparedLaunch> {
         let mut held = self.0.lock();
@@ -7880,11 +8054,24 @@ pub fn preview_launch(
             )
         })?
         .to_path_buf();
-    let branches = git.branches(root)?;
+    let handing = draft.purpose == LaunchPurpose::Handoff;
+    let mut branches = git.branches(root)?;
+    let branch_names: HashSet<String> = branches.iter().map(|b| b.name.clone()).collect();
+    if handing {
+        // The maker's branch is the one base a handoff has, so it is the one choice drawn.
+        branches.retain(|b| Some(&b.name) == task.branch.as_ref());
+        if branches.is_empty() {
+            return Err(CommandError::new(
+                "no_handoff",
+                "This Task has no branch of its own yet, so there is no work to hand off.",
+            ));
+        }
+    }
     let chosen_base = draft
         .base_branch
         .as_deref()
-        .filter(|s| !s.trim().is_empty())
+        .filter(|s| !handing && !s.trim().is_empty())
+        .or_else(|| task.branch.as_deref().filter(|_| handing))
         .or_else(|| {
             ["main", "master"]
                 .into_iter()
@@ -7902,11 +8089,19 @@ pub fn preview_launch(
         .ok_or_else(|| {
             CommandError::new("base_required", "Choose an existing local base branch.")
         })?;
-    let reference = git
-        .upstream_ref(root, &base.name)?
-        .unwrap_or_else(|| format!("refs/heads/{}", base.name));
+    let reference = if handing {
+        // What the maker committed here, not what a remote of the same name was last seen at.
+        None
+    } else {
+        git.upstream_ref(root, &base.name)?
+    }
+    .unwrap_or_else(|| format!("refs/heads/{}", base.name));
     let base_sha = git.resolve_commit(root, &reference)?;
-    let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
+    let fetch_note = if handing {
+        format!("Cut from the last commit on {}, this Task's own branch. Nothing is fetched. The launch stops if that branch has moved.", base.name)
+    } else {
+        format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.")
+    };
     // Each id once, as its first profile in file order: every lookup by id, this one's
     // included, takes the first, so a second row sharing the id is a control that never
     // takes effect (#258). Settings still lists it, marked shadowed.
@@ -8033,6 +8228,7 @@ pub fn preview_launch(
         // own (spec 005 T016).
         Some("") => None,
         Some(id) => Some(RoleId::from_external(id)),
+        None if handing => None,
         None => task.role_id.clone(),
     };
     // The Task's own project and not `project_key(root)`, though `task_row` above looked
@@ -8040,6 +8236,24 @@ pub fn preview_launch(
     // was fetched with two statements up, and reading the scope off the row the picker is
     // being built for is what keeps the two from drifting if the lookup ever changes.
     let project_roles = board.roles(&task.project_root)?;
+    let maker = task
+        .role_id
+        .as_ref()
+        .and_then(|id| project_roles.iter().find(|r| &r.id == id));
+    let role_id = if handing && draft.role_id.is_none() {
+        // The rule's receiver, unless the person chose another tile or none.
+        maker
+            .and_then(|maker| {
+                let tools = coordinator_roles(&project_roles);
+                tervin_work::coordinator::handoff_target(&maker.handoff_rules, &tools)
+                    .map(|(target, _)| target.name.clone())
+            })
+            .and_then(|name| project_roles.iter().find(|r| r.name == name))
+            .map(|r| r.id.clone())
+    } else {
+        role_id
+    };
+    let maker_name = maker.map(|r| r.name.clone());
     // The row this preview is composed from, kept so the launch sends what was shown.
     let role = role_id
         .as_ref()
@@ -8060,13 +8274,7 @@ pub fn preview_launch(
             Some(s) if supervised => board.plan_filed(&s.id)?,
             _ => false,
         },
-        roles: project_roles
-            .iter()
-            .map(|r| tervin_work::coordinator::RoleTools {
-                name: r.name.clone(),
-                tools: r.tools.clone(),
-            })
-            .collect(),
+        roles: coordinator_roles(&project_roles),
     });
     let roles: Vec<_> = project_roles
         .into_iter()
@@ -8143,19 +8351,25 @@ pub fn preview_launch(
             })
         }
     });
+    let handoff_unmet = handing
+        .then(|| handoff_refusal(git, &repo, &task, maker_name.as_deref(), docker))
+        .flatten();
     let mut unmet = None;
     if let Some(Err(why)) = &grill {
         unmet = Some(why.clone());
     } else if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
-    } else if task.thread_id.is_some() {
+    } else if let Some(why) = handoff_unmet {
+        unmet = Some(why);
+    } else if !handing && task.thread_id.is_some() {
         unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
     } else if board
         .arena(&task.id)?
         .is_some_and(|arena| arena.closed_at.is_none())
     {
         unmet = Some(tervin_work::store::ARENA_OPEN.into());
-    } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
+    } else if !handing && !tervin_work::status::can_transition(task.status, TaskStatus::InProgress)
+    {
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
         unmet = Some(said);
@@ -8225,10 +8439,17 @@ pub fn preview_launch(
         .clone()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| {
-            let first = format!("task/{}", task.key.to_lowercase());
+            let mut first = format!("task/{}", task.key.to_lowercase());
+            if handing {
+                let slug = role
+                    .as_ref()
+                    .map_or_else(String::new, |r| role_slug(&r.name));
+                first.push_str(if slug.is_empty() { "-handoff" } else { "-" });
+                first.push_str(&slug);
+            }
             // Send back keeps the previous checkout. Each later attempt needs its
             // own branch, named in the preview before anything is created.
-            if task.branch.is_some() || branches.iter().any(|branch| branch.name == first) {
+            if (task.branch.is_some() && !handing) || branch_names.contains(&first) {
                 format!("{first}-{}", thread_id.as_str())
             } else {
                 first
@@ -8258,8 +8479,11 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    let handoff = docker.packet.clone().filter(|_| handing);
     let orbit_packet = match (&review_note, &docker.orbit) {
-        (Some(_), Some(dir)) => orbit::packet(board, dir, root, &task)?,
+        // Orbit's report is for the agent the work came back to; the next one reads what that
+        // agent did with it.
+        (Some(_), Some(dir)) if !handing => orbit::packet(board, dir, root, &task)?,
         _ => None,
     };
     let decisions = launch_decisions(board, &task)?;
@@ -8277,13 +8501,20 @@ pub fn preview_launch(
                 .port
                 .map_or_else(|| PORT_LATER.into(), |port| port.to_string()),
             review_note.as_deref(),
-            orbit_packet.as_deref(),
+            handoff
+                .as_ref()
+                .map(|packet| packet.text.as_str())
+                .or(orbit_packet.as_deref()),
             &decisions,
             role.as_ref(),
             &skills.0,
         ),
     };
-    let purpose_note = grill.is_some().then(|| grill_note(&profile.runtime_id));
+    let purpose_note = if handing {
+        Some(handoff_note(maker_name.as_deref()))
+    } else {
+        grill.is_some().then(|| grill_note(&profile.runtime_id))
+    };
     let grill_spec = grill.and_then(|read| read.ok());
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
@@ -8341,9 +8572,74 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
+        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff })
+}
+
+/// Why the Task cannot be handed on from the Thread that holds it, asked at the preview and again
+/// at the press.
+fn handoff_refusal(
+    git: &git_service::GitService,
+    repo: &Path,
+    task: &Task,
+    maker: Option<&str>,
+    now: &LaunchIsolation,
+) -> Option<String> {
+    let whose = maker.map_or_else(|| "The earlier".to_string(), |name| format!("{name}'s"));
+    let Some(from) = &task.thread_id else {
+        return Some("No Thread holds this Task, so there is no work to hand off.".into());
+    };
+    if task.status != TaskStatus::InProgress {
+        return Some("Only a Task In progress is handed from one agent to the next.".into());
+    }
+    // A press never stops a live maker (spec 012 T039).
+    if now.live.contains(from) {
+        return Some(format!(
+            "{whose} Thread is still running on this Task. Stop it or wait for it to end."
+        ));
+    }
+    let branch = task.branch.as_deref().unwrap_or_default();
+    // Gone from disk, there is nothing in it to leave behind.
+    let path = task.worktree.as_deref().filter(|p| Path::new(p).exists())?;
+    let said = match task_checkout(git, repo, path, branch) {
+        Err(_) => format!(
+            "{whose} worktree at {path} is not on {branch} as Git lists it, so Tervin cannot say \
+             that branch holds its work."
+        ),
+        Ok(_) => match git.status(Path::new(path)) {
+            Err(e) => format!("{whose} worktree at {path} could not be read: {e}."),
+            Ok(status) if status.files.is_empty() => return None,
+            Ok(status) => {
+                let n = status.files.len();
+                let files = if n == 1 { "file" } else { "files" };
+                format!(
+                    "{whose} worktree has uncommitted changes in {n} {files}, and the next agent \
+                     starts from the last commit on {branch}, without them. Commit them in {path} \
+                     first, or discard them."
+                )
+            }
+        },
+    };
+    Some(said)
+}
+
+/// What the preview says a handoff is.
+fn handoff_note(maker: Option<&str>) -> String {
+    let whose = maker.map_or_else(|| "the earlier".to_string(), |name| format!("{name}'s"));
+    format!(
+        "Handoff: this Task moves from {whose} Thread to the new one. The prompt below carries what \
+         Tervin recorded of that Thread. Its worktree and branch are kept."
+    )
+}
+
+/// A Role's name as the end of a branch name: lower-case letters and digits, words joined by `-`.
+fn role_slug(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// The prompt's Port line before the launch has allocated one.
@@ -8479,11 +8775,16 @@ pub struct LaunchAttempt<T> {
     pub problem: Option<String>,
     /// Kept with the registered Thread, for as long as it is registered.
     pub task_hold: TaskHold,
+    /// A handoff's packet and its whole prompt, which the agent was started without and which is
+    /// still to be sent.
+    pub handoff: Option<(crate::commands::TaskPacket, String)>,
 }
 
 /// Fetch, and refuse a base that is no longer the commit the preview showed.
 fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch) -> Result<()> {
-    git.fetch_if_remote(&prepared.repo)?;
+    if prepared.handoff.is_none() {
+        git.fetch_if_remote(&prepared.repo)?;
+    }
     if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != prepared.view.base_sha {
         return Err(CommandError::new(
             "stale_preview",
@@ -8560,6 +8861,19 @@ pub fn attempt_launch<T>(
     if prepared.lane.is_none() {
         fetch_and_check_base(git, prepared)?;
     }
+    if let Some(packet) = &prepared.handoff {
+        let maker = prepared.maker_name(board)?;
+        let task = &prepared.task;
+        if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
+            return Err(CommandError::new("launch_unmet", why));
+        }
+        if !ledger.thread_exists(&packet.from)? {
+            return Err(CommandError::new(
+                "stale_preview",
+                "The Thread this handoff was built from was forgotten. Preview again.",
+            ));
+        }
+    }
     // Asked of the file again: a preview can stand open while its spec.md is edited.
     if let Some(reason) = feature_questions_open(board, &prepared.task)? {
         return Err(CommandError::new("launch_unmet", reason));
@@ -8618,6 +8932,13 @@ pub fn attempt_launch<T>(
         // No key for a work launch, so its row is the string it always was.
         if prepared.grill_spec.is_some() {
             row["purpose"] = serde_json::json!(LaunchPurpose::Grill);
+        }
+        // The Run `record_handoff_run` writes once the prompt is sent has both Threads; this one
+        // says what the agent was started for.
+        if let Some(packet) = &prepared.handoff {
+            row["purpose"] = serde_json::json!(LaunchPurpose::Handoff);
+            row["from_thread"] = serde_json::json!(packet.from);
+            row["bundle_sha256"] = serde_json::json!(crate::handoff_snapshots::sha256_hex(prompt));
         }
         if let Some(seat) = &prepared.lane {
             row["arena"] = serde_json::json!({"lane": seat.letter, "of": seat.of});
@@ -8681,24 +9002,25 @@ pub fn attempt_launch<T>(
         // The arena reserved every lane together, against the row the preview read.
         board.arena_lane_may_start(&prepared.thread_id)?;
     } else {
-        board
-            .claim_task_launch(
-                &prepared.task,
-                &prepared.criteria,
-                prepared.approved_hash.as_deref(),
-                &prepared.thread_id,
-                prepared.role.as_ref(),
-            )
-            .map_err(|e| match (e, &prepared.role) {
-                (tervin_work::WorkError::RoleChanged, Some(shown)) => CommandError::new(
-                    "stale_preview",
-                    format!(
-                        "The Role {} changed since this preview. Preview again.",
-                        shown.name
-                    ),
+        let (task, criteria) = (&prepared.task, &prepared.criteria);
+        let (hash, role) = (prepared.approved_hash.as_deref(), prepared.role.as_ref());
+        let thread = &prepared.thread_id;
+        match &prepared.handoff {
+            Some(packet) => {
+                board.claim_task_handoff(task, criteria, hash, &packet.from, thread, role)
+            }
+            None => board.claim_task_launch(task, criteria, hash, thread, role),
+        }
+        .map_err(|e| match (e, &prepared.role) {
+            (tervin_work::WorkError::RoleChanged, Some(shown)) => CommandError::new(
+                "stale_preview",
+                format!(
+                    "The Role {} changed since this preview. Preview again.",
+                    shown.name
                 ),
-                (other, _) => other.into(),
-            })?;
+            ),
+            (other, _) => other.into(),
+        })?;
     }
     let mut created = None;
     let mut recorded = None;
@@ -8844,13 +9166,21 @@ pub fn attempt_launch<T>(
                 &view.branch,
                 &port.to_string(),
                 prepared.review_note.as_deref(),
-                prepared.orbit_packet.as_deref(),
+                prepared
+                    .handoff
+                    .as_ref()
+                    .map(|packet| packet.text.as_str())
+                    .or(prepared.orbit_packet.as_deref()),
                 &prepared.decisions,
                 prepared.role.as_ref(),
                 &prepared.skills.0,
             ),
         });
         submitted_prompt = config.prompt.clone().unwrap_or_default();
+        if prepared.handoff.is_some() {
+            // Sent once the Thread is registered, by the one path that records a handoff.
+            config.prompt = None;
+        }
         config.task_title = Some(prepared.task.title.clone());
         config.model = view.model.clone();
         config.effort = view.effort.clone();
@@ -9056,7 +9386,11 @@ pub fn attempt_launch<T>(
                 permission: role.permission,
                 tools: Some(role.tools.clone()),
             });
-            Ok(LaunchAttempt {task, role, worktree, port, tier, launched, task_hold, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+            let handoff = prepared
+                .handoff
+                .clone()
+                .map(|packet| (packet, submitted_prompt));
+            Ok(LaunchAttempt {task, role, worktree, port, tier, launched, task_hold, handoff, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
         Err(error) => {
             let error: CommandError = error;
@@ -9115,6 +9449,7 @@ pub fn attempt_launch<T>(
                     &prepared.task.id,
                     &prepared.thread_id,
                     allocated_port,
+                    prepared.handoff.as_ref().map(|packet| &packet.from),
                 ) {
                     message.push_str(&format!(" Launch claim could not be released: {e}"));
                 }
@@ -9243,6 +9578,19 @@ pub fn prepare_launch(
             &config.routing.rules,
             config.default_profile.as_deref(),
         );
+        if draft.purpose == LaunchPurpose::Handoff {
+            let id = TaskId::from_external(&draft.task_id);
+            let holder = task_row(&state.work, &project_key(root), &id)?.thread_id;
+            if let Some(from) = holder {
+                docker.packet = Some(crate::commands::task_packet(
+                    &state.store,
+                    &state.handoff_snapshots,
+                    &from,
+                    &crate::commands::runtime_display_names(&state.agents.read()),
+                    state.launches.packet(&from),
+                )?);
+            }
+        }
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
@@ -9662,6 +10010,12 @@ pub async fn launch_prepared(
         )
     })?;
     let current = runtime.launch_options();
+    // A handoff is refused while its maker can still take a prompt, so no resume of the maker may
+    // run between that reading and the claim. A person's resume and stop take the same lock.
+    let ordered = match prepared.handoff {
+        Some(_) => Some(state.verdicts.lock().await),
+        None => None,
+    };
     let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
@@ -9707,13 +10061,17 @@ pub async fn launch_prepared(
                 // Held until the agent has started, so no restore runs between the two.
                 let _gate = bridge
                     .block_on(crate::checkpoints::held(config.thread_id.as_str()).lock_owned());
-                if let Some(refused) = crate::checkpoints::before_prompt(
-                    &host.git,
-                    &tervin_core::paths::data_dir(),
-                    Path::new(&prepared.view.worktree),
-                    config.thread_id.as_str(),
-                    config.prompt.as_deref().unwrap_or_default(),
-                ) {
+                // A handoff's prompt is sent after the start, and its checkpoint is taken there.
+                let refused = config.prompt.as_deref().and_then(|prompt| {
+                    crate::checkpoints::before_prompt(
+                        &host.git,
+                        &tervin_core::paths::data_dir(),
+                        Path::new(&prepared.view.worktree),
+                        config.thread_id.as_str(),
+                        prompt,
+                    )
+                });
+                if let Some(refused) = refused {
                     crate::checkpoints::refused(&refused);
                 }
                 let chosen = (
@@ -9745,8 +10103,9 @@ pub async fn launch_prepared(
     if attempt.is_err() {
         state.placing.write().remove(&thread_id);
     }
+    drop(ordered);
     let attempt = attempt?;
-    let problem = attempt.problem.clone();
+    let mut problem = attempt.problem.clone();
     let role = attempt.role.clone();
     let port = attempt.port;
     let (launched, (model, effort, permission_mode, project)) = attempt.launched;
@@ -9755,7 +10114,7 @@ pub async fn launch_prepared(
         tier: attempt.tier,
     };
     let mut thread =
-        crate::commands::launched_thread(identity, thread_id, String::new(), title, role);
+        crate::commands::launched_thread(identity, thread_id.clone(), String::new(), title, role);
     if resumable(attempt.tier, grill) {
         thread.launch = Some(tervin_core::thread::LaunchRecord {
             profile_id: profile.id.clone(),
@@ -9784,6 +10143,22 @@ pub async fn launch_prepared(
         false,
     )
     .await;
+    if let (Some((packet, text)), true) = (attempt.handoff, registration.is_ok()) {
+        let emit = |receipt: &tervin_core::TervinEvent| {
+            use tauri::Emitter;
+            let _ = app.emit("thread://event", receipt);
+        };
+        let sent =
+            crate::commands::send_task_handoff(&state, &packet, text, &thread_id, emit).await;
+        let unsaid = match sent {
+            Ok(sent) => sent.receipt_problem,
+            Err(e) => Some(e.message),
+        };
+        problem = match (problem, unsaid) {
+            (Some(first), Some(then)) => Some(format!("{first} {then}")),
+            (first, then) => first.or(then),
+        };
+    }
     if let Some(problem) = problem {
         let problem = match registration {
             Ok(_) => problem,
